@@ -275,9 +275,18 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
         combined = "\n".join(reviewer_web.evals)
         return 'id=\\"owned-indicator-badge\\"' in combined or 'id="owned-indicator-badge"' in combined
 
+    def _assert_hud_rendered(self, reviewer_web: _FakeReviewerWeb) -> None:
+        self.assertTrue(reviewer_web.evals, "expected HUD repaint JS to be emitted")
+        combined = "\n".join(reviewer_web.evals)
+        self.assertTrue(
+            'id=\\"ankimon-hud\\"' in combined or 'id="ankimon-hud"' in combined,
+            f"expected rendered #ankimon-hud markup in evals, got: {combined!r}",
+        )
+
     def _repaint(self, mgr, reviewer) -> bool:
         reviewer.web.evals.clear()
         mgr.update_life_bar(reviewer, 0, 0)
+        self._assert_hud_rendered(reviewer.web)
         return self._has_owned_badge(reviewer.web)
 
     def test_catch_and_release_only_copy_updates_hud_and_keeps_history(self):
@@ -736,6 +745,7 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
         with patch.object(mgr, "refresh_hud", wraps=mgr.refresh_hud) as refresh_spy:
             self.assertTrue(self.db.delete_pokemon("pika-2"))
             refresh_spy.assert_called_once()
+        self._assert_hud_rendered(reviewer.web)
         self.assertFalse(self._has_owned_badge(reviewer.web))
 
     def test_save_pokemon_species_change_and_delete_missing_keep_counts_exact(self):
@@ -759,6 +769,7 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
             self.assertTrue(self.db.save_pokemon(_make_pokemon("slot-1", 26, "Raichu")))
             refresh_spy.assert_called_once()
         self.assertEqual(self.db.get_all_pokemon_ids(), {26})
+        self._assert_hud_rendered(reviewer.web)
         self.assertFalse(self._has_owned_badge(reviewer.web))
 
     def test_save_item_evolution_updates_counts_and_repaints_active_hud(self):
@@ -797,6 +808,7 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
             refresh_spy.assert_called_once()
             self.assertEqual(self.db.get_all_pokemon_ids(), {26})
         self.assertEqual(scans, [])
+        self._assert_hud_rendered(reviewer.web)
         self.assertFalse(self._has_owned_badge(reviewer.web))
 
     def test_commit_then_cold_read_then_apply_does_not_drift_counts(self):
@@ -975,6 +987,7 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
         with patch.object(mgr, "refresh_hud", wraps=mgr.refresh_hud) as refresh_spy:
             self.assertTrue(self.db.delete_pokemon("pika-1"))
             refresh_spy.assert_called_once()
+        self._assert_hud_rendered(reviewer.web)
         self.assertFalse(self._has_owned_badge(reviewer.web))
 
     def test_bool_id_does_not_drift_owned_counts(self):
@@ -1035,7 +1048,40 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
 
         saved = self.db.get_pokemon("main-1")
         self.assertEqual(saved["current_hp"], 44)
+        self._assert_hud_rendered(reviewer.web)
         self.assertFalse(self._has_owned_badge(reviewer.web))
+
+    def test_refresh_hud_persist_hp_false_supports_three_arg_update_life_bar_replacement(self):
+        mgr, reviewer = self._make_manager(enemy_id=25)
+        self.reviewer_mod.mw.state = "review"
+        healed = _make_pokemon("main-1", 25, "Pikachu")
+        healed["current_hp"] = 44
+        healed["max_hp"] = 44
+        healed["level"] = 20
+        self.assertTrue(self.db.save_main_pokemon(healed))
+        mgr.main_pokemon = _FakePokemon(25, "Pikachu")
+        mgr.main_pokemon.individual_id = "main-1"
+        mgr.main_pokemon.hp = 10
+        mgr.main_pokemon.current_hp = 10
+        mgr.main_pokemon.max_hp = 44
+        mgr.main_pokemon.level = 20
+
+        orig_update = mgr.update_life_bar
+        calls = []
+
+        def onigiri_replacement(rev, card, ease):
+            calls.append((rev, card, ease, mgr._suppress_hp_persist))
+            return orig_update(rev, card, ease)
+
+        mgr.update_life_bar = onigiri_replacement
+        reviewer.web.evals.clear()
+        mgr.refresh_hud(persist_hp=False)
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1:], (0, 0, 1))
+        self.assertEqual(mgr._suppress_hp_persist, 0)
+        self.assertEqual(self.db.get_pokemon("main-1")["current_hp"], 44)
+        self._assert_hud_rendered(reviewer.web)
 
     def test_decrement_absent_species_invalidates_warm_cache(self):
         self.assertTrue(self.db.save_pokemon(_make_pokemon("bulba-1", 1, "Bulbasaur")))

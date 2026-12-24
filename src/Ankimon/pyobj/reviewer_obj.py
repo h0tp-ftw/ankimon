@@ -41,6 +41,7 @@ class Reviewer_Manager:
         self._last_state = None  # skip redundant HUD repaints when nothing changed
         self._hp_sync_key = None  # live HP already reconciled with the saved row
         self._hp_synced = False  # whether this repaint has saved the live HP
+        self._suppress_hp_persist = 0  # scoped counter for Onigiri-safe repaints
         self._listener_registered = (
             False  # JS keydown listener registered once per view
         )
@@ -171,6 +172,8 @@ class Reviewer_Manager:
         just committed to SQLite.
         """
         self._hp_synced = False
+        if not persist_hp:
+            self._suppress_hp_persist = getattr(self, "_suppress_hp_persist", 0) + 1
         try:
             from aqt import mw
 
@@ -179,9 +182,14 @@ class Reviewer_Manager:
 
             shim = _ReviewerShim()
             shim.web = mw.reviewer.web
-            self.update_life_bar(shim, 0, 0, persist_hp=persist_hp)
+            self.update_life_bar(shim, 0, 0)
         except Exception:
             pass
+        finally:
+            if not persist_hp:
+                self._suppress_hp_persist = max(
+                    0, getattr(self, "_suppress_hp_persist", 1) - 1
+                )
         # update_life_bar does both of these too, but Onigiri's HUD puts its own function
         # in its place. Damage was then undone by a restart, and Flee and Items stayed
         # after the wild Pokémon fainted.
@@ -360,7 +368,7 @@ class Reviewer_Manager:
             self._hp_sync_key = None
         return main_hp, main_max
 
-    def update_life_bar(self, reviewer, card, ease, *, persist_hp: bool = True):
+    def update_life_bar(self, reviewer, card, ease):
         # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
         # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
         # Card object and a non-zero ease; those are handled by battle_loop's
@@ -378,7 +386,9 @@ class Reviewer_Manager:
             self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
         )
 
-        synced = self._sync_live_hp(persist_hp=persist_hp)
+        synced = self._sync_live_hp(
+            persist_hp=not getattr(self, "_suppress_hp_persist", 0)
+        )
         if synced is None:
             if services.logger is not None:
                 services.logger.log(
