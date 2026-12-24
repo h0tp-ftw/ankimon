@@ -274,12 +274,13 @@ def _check_consumables(driver, bag, db):
 
     assert db.add_item("Net-Ball", 1)
     assert db.add_item("net-ball", 3)
-    bag.enemy_pokemon.type = ["water"]
-    with patch.object(
-        bag, "modified_pokeball_chances", wraps=bag.modified_pokeball_chances
-    ) as bonus:
+    with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
+        bag.enemy_pokemon.type = ["normal"]
+        normal = bag.catch_chance("Net-Ball")
+        bag.enemy_pokemon.type = ["water"]
+        assert bag.catch_chance("Net-Ball") > normal
+        bag.enemy_pokemon.id = 150  # Hard to catch, so this throw misses.
         assert bag.dispatch_use("Net-Ball")["ok"]
-        bonus.assert_called_once_with("net-ball", bag.pokeball_chances["net-ball"])
     assert db.get_item("Net-Ball") is None
     assert db.get_item("net-ball")["quantity"] == 3
 
@@ -450,12 +451,32 @@ def _check_poke_balls(driver, bag, db):
         return (db.get_item("poke-ball") or {"quantity": 0})["quantity"]
 
     def throw(roll):
-        with patch.object(item_window.random, "randint", return_value=roll):
+        with patch.object(item_window.random, "random", return_value=roll):
             return bag.dispatch_use("poke-ball", from_reviewer=True)
 
     total, balls = db.get_pokemon_count(), left()
-    # One point above the chance misses.
-    result = throw(9)
+    # Pidgey has the highest capture rate, and each thing below makes it easier.
+    chance = bag.catch_chance("poke-ball")
+    assert round(chance, 1) == 33.3
+    wild.battle_status = "slp"
+    assert round(bag.catch_chance("poke-ball"), 1) == 66.7
+    wild.battle_status = "fighting"
+    wild.level = 5
+    assert bag.catch_chance("nest-ball") > chance
+    wild.level = 9
+    services.tracker.pokemon_encounter = 0
+    assert bag.catch_chance("quick-ball") == 100
+    services.tracker.pokemon_encounter = 10
+    assert round(bag.catch_chance("quick-ball")) == 33
+    assert round(bag.catch_chance("timer-ball")) == 67
+    for ids, expected in ((set(), 33), ({16}, 100)):
+        with patch.object(db, "get_caught_ids", return_value=ids):
+            assert round(bag.catch_chance("repeat-ball")) == expected
+    for time, expected in (("day", 33), ("night", 100)):
+        with patch.object(item_window, "get_time_of_day", return_value=time):
+            assert round(bag.catch_chance("dusk-ball")) == expected
+
+    result = throw(0.34)
     assert result["ok"] and not result["caught"] and "broke free" in result["message"]
     assert (db.get_pokemon_count(), left()) == (total, balls - 1)
     assert wild._ankimon_encounter_token is token and not caught
@@ -467,12 +488,12 @@ def _check_poke_balls(driver, bag, db):
         ),
         patch.object(services.ui, "warn"),
     ):
-        assert not throw(8)["ok"]
+        assert not throw(0.33)["ok"]
     assert (db.get_pokemon_count(), left()) == (total, balls - 1)
 
     wild.hp = wild.current_hp = 3
     before = {row["individual_id"] for row in db.get_all_pokemon()}
-    result = throw(8)
+    result = throw(0.33)
     assert result["ok"] and result["caught"], result
     assert (db.get_pokemon_count(), left()) == (total + 1, balls - 2)
     (new,) = [r for r in db.get_all_pokemon() if r["individual_id"] not in before]
@@ -484,7 +505,7 @@ def _check_poke_balls(driver, bag, db):
     # After a faint the catch is free, so the ball stays in the bag.
     wild.hp = wild.current_hp = 0
     with patch.object(bag.logger, "log_and_showinfo"):
-        assert not throw(1)["ok"]
+        assert not throw(0)["ok"]
     assert (db.get_pokemon_count(), left()) == (total + 1, balls - 2)
     set_enemy(services, driver.events, {"species": "Pidgey"})
 

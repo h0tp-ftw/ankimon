@@ -3169,10 +3169,10 @@ class AnkimonItemsWeb(QDialog):
                 return "fossil"
             if name == rotom.CATALOG:
                 return "form"
-            # Smoke Ball is also in pokeball_chances. Match dispatch_use.
+            # Smoke Ball is also in poke_balls. Match dispatch_use.
             if name in getattr(bag, "escape_items", {}):
                 return "escape"
-            if name in getattr(bag, "pokeball_chances", {}):
+            if name in getattr(bag, "poke_balls", {}):
                 return "pokeball"
             if name in getattr(bag, "evolution_items", set()):
                 return "evolution"

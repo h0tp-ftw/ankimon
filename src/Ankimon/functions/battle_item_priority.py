@@ -15,7 +15,7 @@ class BattleItemChoice(NamedTuple):
     heal: int = 0
     waste: int = 0
     match: Optional[BattleItemMatch] = None
-    chance: int = 0  # Percent, for a Poké Ball
+    chance: float = 0  # Percent, for a Poké Ball
 
     @property
     def usable(self):
@@ -29,7 +29,8 @@ class BattleItemChoice(NamedTuple):
 
     def ball_order(self):
         # The best chance first, but never suggest wasting a Master Ball.
-        return (self.chance >= 100, -self.chance, -self.quantity, self.key)
+        master = self.key.lower() == "master-ball"
+        return (master, -self.chance, -self.quantity, self.key)
 
 
 def _xp_opportunity(main, enemy, battle):

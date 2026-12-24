@@ -219,7 +219,7 @@ def _make_window(mod, db, main_pokemon=None):
     win.renewWidgets = MagicMock()
     win.hp_heal_items = {"potion": 20, "full-restore": 0}
     win.fossil_pokemon = {}
-    win.pokeball_chances = {}
+    win.poke_balls = {}
     win._item_action_in_progress = False
     mod.services.db = db
     if (

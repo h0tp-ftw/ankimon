@@ -31,8 +31,11 @@ from ..pyobj.starter_window import StarterWindow
 
 from ..business import get_id_and_description_by_item_name
 from ..functions.pokedex_functions import (
+    get_capture_rate,
     get_pretty_name_for_id,
     get_pretty_name_for_name,
+    get_species_id,
+    get_time_of_day,
     safe_int,
     search_pokedex,
     search_pokedex_by_id,
@@ -46,7 +49,7 @@ from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
 from ..functions import rotom
-from ..functions.poke_balls import POKEBALL_CHANCES
+from ..functions.poke_balls import POKE_BALLS, catch_chance
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import changes_encounter
 from ..functions.ev_items import (
@@ -112,7 +115,7 @@ class ItemWindow(QWidget):
             set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
         )
 
-        self.pokeball_chances = dict(POKEBALL_CHANCES)
+        self.poke_balls = set(POKE_BALLS)
 
         self.escape_items = {
             "poke-doll": True,
@@ -247,7 +250,7 @@ class ItemWindow(QWidget):
                 1: FOSSIL_HALVES.union(self.fossil_pokemon),
                 3: self.hp_heal_items,
                 4: self.evolution_items,
-                5: self.pokeball_chances,
+                5: self.poke_balls,
             }
             if category_index == 2:
                 filtered_items = [
@@ -410,7 +413,7 @@ class ItemWindow(QWidget):
         elif name in self.escape_items:
             use_item_button = QPushButton("Escape from battle")
             use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
-        elif name in self.pokeball_chances:
+        elif name in self.poke_balls:
             use_item_button = QPushButton("Try catching wild Pokemon")
             use_item_button.clicked.connect(lambda: self.Handle_Pokeball(item_name))
         elif item_type == "TM":
@@ -474,7 +477,7 @@ class ItemWindow(QWidget):
             return "heal"
         if name in self.escape_items:
             return "escape"
-        if name in self.pokeball_chances:
+        if name in self.poke_balls:
             return "ball"
         if is_unavailable_in_picker(name):
             return "unavailable"
@@ -648,7 +651,7 @@ class ItemWindow(QWidget):
                 if self.Handle_EscapeItem(item_name, from_reviewer=from_reviewer):
                     return {"ok": True, "message": f"Escaped using {name}."}
                 return {"ok": False, "message": f"Could not escape using {name}."}
-            if name in self.pokeball_chances:
+            if name in self.poke_balls:
                 return self.Handle_Pokeball(item_name, from_reviewer=from_reviewer)
             if name in self.evolution_items:
                 self._prompt_and_check_evo_item(item_name)
@@ -983,23 +986,6 @@ class ItemWindow(QWidget):
         finally:
             self._item_action_in_progress = False
 
-    def modified_pokeball_chances(self, item_name: str, catch_chance: int):
-        # Adjust catch chance based on Pokémon type and Poké Ball
-        enemy_types = {
-            t.lower() for t in (self.enemy_pokemon.type or []) if isinstance(t, str)
-        }
-        if item_name == "net-ball" and ("water" in enemy_types or "bug" in enemy_types):
-            catch_chance += 10  # Additional 10% for Water or Bug-type Pokémon
-            self.logger.log(
-                "game", f"{item_name} gets a bonus for Water/Bug-type Pokémon!"
-            )
-
-        elif item_name == "dive-ball" and "water" in enemy_types:
-            catch_chance += 10  # Additional 10% for Water-type Pokémon
-            self.logger.log("game", f"{item_name} gets a bonus for Water-type Pokémon!")
-
-        return catch_chance
-
     @changes_encounter
     def Handle_EscapeItem(self, item_name: str, *, from_reviewer: bool = False) -> bool:
         """Spend an escape item, replace the encounter, and record its outcome."""
@@ -1104,11 +1090,28 @@ class ItemWindow(QWidget):
         else:
             self.logger.log_and_showinfo("info", message)
 
-    def catch_chance(self, item_name: str) -> int:
-        """Percent chance that this ball catches the current wild Pokémon."""
-        name = item_name.lower()
-        chance = self.modified_pokeball_chances(name, self.pokeball_chances[name])
-        return min(100, chance)
+    def catch_chance(self, item_name: str) -> float:
+        """Percent chance that this ball catches the current wild Pokémon now."""
+        enemy = self.enemy_pokemon
+        ball = item_name.lower()
+        caught = False
+        if ball == "repeat-ball":
+            species = get_species_id(enemy.id)
+            caught = any(
+                get_species_id(id_) == species for id_ in services.db.get_caught_ids()
+            )
+        return catch_chance(
+            ball,
+            rate=get_capture_rate(enemy.id),
+            hp=enemy.hp,
+            max_hp=enemy.max_hp,
+            status=enemy.battle_status,
+            types=enemy.type,
+            level=enemy.level,
+            turns=services.tracker.pokemon_encounter,
+            night=get_time_of_day() == "night",
+            caught=caught,
+        )
 
     @changes_encounter
     def Handle_Pokeball(self, item_name: str, *, from_reviewer: bool = False) -> dict:
@@ -1147,7 +1150,7 @@ class ItemWindow(QWidget):
         if not item or not self._consume_one(item_name):
             return refuse(f"You have no {_item_title(item_name)} left.")
 
-        if random.randint(1, 100) > chance:
+        if random.random() * 100 >= chance:
             message = translate("ball_missed", pokemon_name=name)
             self._report_item_use(message, from_reviewer)
             return {"ok": True, "message": message, "caught": False}

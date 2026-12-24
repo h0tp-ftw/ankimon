@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount, heal_item_summary
 from ..functions.item_usage import is_unavailable_in_picker
+from ..functions.poke_balls import chance_text
 from ..functions.pokedex_functions import (
     _load_moves_cache,
     load_items_cost_index,
@@ -685,7 +686,7 @@ class BattleItemsDialog(PixelDialog):
         if action == "heal":
             return self.tr_text("battle_item_heal", amount=choice.heal)
         if action == "ball":
-            return self.tr_text("battle_item_ball", chance=choice.chance)
+            return self.tr_text("battle_item_ball", chance=chance_text(choice.chance))
         if choice.match:
             return self._equipment_hint(choice)  # The button says "Equip".
         return self.tr_text(

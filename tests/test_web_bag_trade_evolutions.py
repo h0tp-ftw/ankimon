@@ -284,7 +284,7 @@ def test_web_bag_recognizes_sprite_cased_items(shop_obj, name, category):
         evolution_items={"peat-block"},
         hp_heal_items={"super-potion": 60},
         fossil_pokemon={"helix-fossil": 138},
-        pokeball_chances={"net-ball": 12, "smoke-ball": 1},
+        poke_balls={"net-ball": 12, "smoke-ball": 1},
         escape_items={"smoke-ball": True},
         ev_items={"fresh-start-mochi"},
     )
