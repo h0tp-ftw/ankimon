@@ -1411,6 +1411,56 @@ def test_mobile_lucky_egg_boosts_only_its_own_holder(
     assert db.get_pokemon("MAIN")["xp"] == 0
 
 
+@pytest.mark.parametrize(
+    ("choice", "before", "after", "stale"),
+    [
+        ("defeat", "lucky-egg", None, True),
+        ("defeat", None, "lucky-egg", True),
+        ("defeat", None, "", False),  # both mean no item
+        ("catch", "lucky-egg", None, False),  # a catch gives no XP
+    ],
+)
+def test_a_defeat_replayed_with_another_held_item_is_stale(
+    friendship_companion, monkeypatch, choice, before, after, stale,
+):
+    """The preview showed XP for the item held then, so it can't be paid with another."""
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    fighter = state.create(individual_id="FIGHTER", held_item=before)
+    holder = state.create(individual_id="HOLDER")
+    db.save_team([{"individual_id": "FIGHTER"}, {"individual_id": "HOLDER"}])
+    _queue(db, 1)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "trainer.xp_share": holder.individual_id,
+        "trainer.xp_share_mode": "classic",
+    })
+    pending = _preview(state, "FIGHTER", main, settings)
+
+    # The item changes after the commit's first checks, just before its transaction.
+    transaction = state.sync._mobile_transaction
+
+    def change_item_first(*args, **kwargs):
+        with db.pokemon_reward_transaction("FIGHTER") as record:
+            record["held_item"] = after
+        return transaction(*args, **kwargs)
+
+    monkeypatch.setattr(state.sync, "_mobile_transaction", change_item_first)
+    result = state.sync.commit_replay_outcome(choice, pending, db, settings, None, main)
+
+    assert result["success"] is not stale, result
+    assert result.get("stale", False) is stale
+    assert db.get_pending_mobile_count() == (1 if stale else 0)
+    assert len(db.get_mobile_history()) == (0 if stale else 1)
+    if stale:
+        assert db.get_pokemon("FIGHTER")["xp"] == 0
+        assert db.get_pokemon("HOLDER")["xp"] == 0
+
+
 def test_a_preview_resolved_by_a_bulk_run_is_stale(friendship_companion, monkeypatch):
     state = friendship_companion
     db = state.db

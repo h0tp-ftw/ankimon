@@ -1833,6 +1833,8 @@ def _run_mobile_battles_impl(
             # [species, uses]}), and the save they were simulated against.
             "move_uses": move_uses,
             "db_identity": db.identity_token(),
+            # battle_xp includes this item's boost.
+            "companion_held_item": getattr(main_pokemon_clone, "held_item", None),
         }
 
         pending_total_at_start = len(all_unresolved)
@@ -2563,7 +2565,8 @@ def commit_replay_outcome(
     The battle's rewards, its move-use progress, its history entry and marking
     its reviews resolved commit together in one transaction, or not at all. A
     preview whose reviews were already resolved (committed twice, or resolved
-    by a bulk run since) or that belongs to another save is refused as stale.
+    by a bulk run since) or that belongs to another save is refused as stale. So
+    is a win whose companion now holds another item, which would change its XP.
     One whose reviews ran out before anyone fainted has no outcome to save.
 
     Without ``on_complete`` this runs here and returns the result. With it, the
@@ -2716,6 +2719,16 @@ def commit_replay_outcome(
                 raise StaleMobileReplay(
                     "The companion is no longer available. Replay the battle again."
                 )
+            if battle_xp and "companion_held_item" in outcome_data:
+                # The transaction holds the writer by now, so this is the item
+                # that the reward above used.
+                companion = db.get_pokemon(companion_id)
+                if companion is not None and (companion.get("held_item") or None) != (
+                    outcome_data["companion_held_item"] or None
+                ):
+                    raise StaleMobileReplay(
+                        "The companion's held item changed. Replay the battle again."
+                    )
             if review_ids and settings_obj:
                 terms = _cash_terms(db, settings_obj, main_pokemon, today_str)
                 gained_cash = terms.reward(len(review_ids))
