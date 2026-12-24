@@ -1266,6 +1266,48 @@ class Rules(unittest.TestCase):
                 with self.subTest(move=move, stages=stages):
                     self.assertRatio(times, dealt(**stages) / dealt(), 0.06)
 
+    def test_supercell_slam_crashes_when_it_fails(self):
+        for name, target, answer, left in (
+            ("a hit", mon(types=["normal"], speed=200), "splash", H),
+            ("Protect", mon(types=["normal"], speed=200), "protect", 500),
+            ("Volt Absorb", mon(ability="voltabsorb", types=["normal"], speed=200), "splash", 500),
+            ("a Ground type", mon(types=["ground"], speed=200), "splash", 500),
+        ):
+            with self.subTest(name):
+                turn = self.turn(mon(speed=1), target, "supercellslam", answer)
+                hit = [(p, s) for p, s in turn if self.active(s, FOE).hp < H]
+                self.assertEqual(self.hp(hit or turn, USER), {left})
+        for types in (["ground"], ["normal"]):
+            for move in ("supercellslam", "highjumpkick"):
+                with self.subTest("the target has just fainted", types=types, move=move):
+                    turn = self.turn(mon(speed=1), mon(types=types, speed=200), move, "memento")
+                    self.assertEqual(self.hp(turn, USER), {H})
+        for target, answer in ((mon(speed=200), "protect"), (mon(types=["ground"], speed=200), "splash")):
+            turn = self.turn(mon(ability="magicguard", speed=1), target, "supercellslam", answer)
+            self.assertEqual(self.hp(turn, USER), {H})
+
+    def test_infernal_parade_is_twice_as_strong_against_a_status(self):
+        def dealt(**kwargs):
+            # A burn it leaves behind would add its own damage.
+            return damage(mon(types=["normal"], speed=200), mon(types=["water"], item="covertcloak", speed=1, **kwargs), "infernalparade")
+
+        for target in ({"status": "par"}, {"status": "slp"}, {"ability": "comatose"}):
+            with self.subTest(target):
+                self.assertRatio(2.0, dealt(**target) / dealt(), 0.04)
+
+    def test_grass_pelt_raises_defense_in_grassy_terrain(self):
+        def dealt(ability, move, terrain=constants.GRASSY_TERRAIN, attacker=None):
+            st = state(mon(ability=attacker, types=["normal"], speed=200), mon(ability=ability, types=["normal"], speed=1))
+            st.field = terrain
+            return sum(p * (H - s.opponent.active.hp) for p, s in outcomes(st, move, "splash"))
+
+        for move, wanted in (("tackle", 2 / 3), ("psyshock", 2 / 3), ("psychic", 1)):
+            with self.subTest(move=move):
+                self.assertRatio(wanted, dealt("grasspelt", move) / dealt(None, move), 0.05)
+                self.assertRatio(1, dealt("grasspelt", move, None) / dealt(None, move, None), 0.01)
+                for breaker in ("moldbreaker", GAS):
+                    self.assertRatio(1, dealt("grasspelt", move, attacker=breaker) / dealt(None, move, attacker=breaker), 0.01)
+
     def test_dry_skin_hurts_a_quarter_more_from_fire_and_heals_from_water(self):
         self.assertRatio(1.25, damage(mon(speed=200), mon(ability="dryskin"), "flamethrower") / damage(mon(speed=200), mon(), "flamethrower"), 0.03)
         self.assertRatio(1.0, damage(mon(speed=200), mon(ability="dryskin"), "tackle") / damage(mon(speed=200), mon(), "tackle"), 0.01)
