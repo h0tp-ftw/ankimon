@@ -228,6 +228,9 @@ input, pre { user-select: text; -webkit-user-select: text; }
 #git-info { flex: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; text-align: right; overflow-wrap: anywhere; color: var(--text-muted); }
 .row-value .px-arrow { width: 7px; height: 20px; margin-right: 2px; }
 
+#recent-changes .px-heading { margin-bottom: 8px; }
+/* An easter egg at the end of a long list, so it has the Game Boy's letters. */
+.commit-limit { margin-top: 14px; font: 0.75rem/1.6 "Pokemon GB", monospace; color: var(--text-muted); }
 .commit-list { list-style: none; padding: 0; }
 .commit-list.commit-list .px-row { min-height: 0; padding-block: 1px; }
 .commit-list .px-name { font-size: 0.94rem; overflow-wrap: anywhere; cursor: pointer; }

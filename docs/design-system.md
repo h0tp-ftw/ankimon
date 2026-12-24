@@ -107,7 +107,8 @@ at all three window sizes.
 ## Type
 
 The font is Outfit, which ships with the add-on. Nothing is smaller than 0.75rem, except
-the type on a small tile and the words on a keycap.
+the type on a small tile and the words on a keycap. As an easter egg, the line under a long
+list of changes in Updates has the Game Boy's letters.
 
 | What | Size and weight |
 | --- | --- |

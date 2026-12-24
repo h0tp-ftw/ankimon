@@ -174,7 +174,7 @@ def test_corners_are_stepped_and_nothing_loads_from_the_internet():
 def test_exported_card_uses_the_font_that_ships():
     """A canvas falls back to a system font without a word if the name is wrong."""
     card = (WEB / "ankimon_profile_web" / "trainer-card.js").read_text(encoding="utf-8")
-    [family] = re.findall(r'@font-face \{\s*font-family: "([^"]+)"', CSS)
+    family, _easter_egg = re.findall(r'@font-face \{\s*font-family: "([^"]+)"', CSS)
     fonts = re.findall(r"px (?:\"([^\"]+)\"|(\w+))[^`]*`", card)
     assert len(fonts) == 2 and {quoted for quoted, _bare in fonts} == {family}, fonts
 
