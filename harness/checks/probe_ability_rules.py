@@ -1268,6 +1268,15 @@ class Rules(unittest.TestCase):
         outcomes(state(shown, mon()), "splash", "splash")
         self.assertEqual(stats(shown), before, "only the engine's view of the stats changes")
 
+    def test_shields_down_does_nothing_for_anyone_but_minior(self):
+        other = mon(ability="shieldsdown", types=["normal"], speed=1)
+        turn = self.turn(mon(speed=200), other, "toxic")
+        self.assertIn("tox", self.status(turn, FOE))
+        turn = self.turn(mon(ability="shieldsdown", speed=200, hp=600), mon(), "rest")
+        self.assertEqual(self.status(turn, USER), {"slp"})
+        orb = mon(ability="shieldsdown", types=["normal"], item="flameorb")
+        self.assertEqual(self.status(self.turn(mon(), orb, "splash"), FOE), {"brn"})
+
     def test_shields_down_waits_for_the_end_of_the_turn(self):
         core, meteor = "minior", "miniormeteor"
 
