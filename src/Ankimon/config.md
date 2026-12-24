@@ -200,6 +200,7 @@ Enable an element to show it; disable it to hide it.
 
 - `misc.YouShallNotPass_Ankimon_News` [true/false]: Hide the update patch notes popup at startup when set to `true`.
 - `misc.ssh` [true/false] (default: true): Allow automatic update checks and changelog downloads at startup. This setting is labelled **Allow Background Checks** (formerly **SSH Access**). Disable it if these checks cause connection errors, such as on restricted networks. Restart Anki after changing it. Sprite update checks run independently and remain enabled.
+- `misc.ankiweb_updates` [true/false] (default: false): Let Anki offer new versions of Ankimon from AnkiWeb, in its own pop-up and in **Tools → Add-ons → Check for Updates**. While it is off, Ankimon tells you about new versions itself, through its [Update Manager](https://github.com/h0tp-ftw/ankimon/blob/main/docs/update_manager.md), and Anki only offers one if Ankimon fails to start. This setting is labelled **AnkiWeb updates**.
 
 ## Language
 

@@ -89,6 +89,7 @@
     "misc.remove_level_cap": "Your team and wild Pokémon can go past level 100.",
     "misc.language": "Select language ID for Pokémon names and descriptions. [1: Japanese (Hir & Kata), 2: Japanese (Roomaji), 3: Korean, 4: Chinese (Traditional), 5: French, 6: German, 7: Spanish, 8: Italian, 9: English, 10: Czech, 11: Japanese, 12: Chinese (Simplified), 13: Portuguese (Brazil), 14: Spanish (Latin America)]",
     "misc.ssh": "Check for updates and news at startup. Restart Anki to apply.",
+    "misc.ankiweb_updates": "Let Anki offer new versions of Ankimon from AnkiWeb.",
     "misc.leaderboard": "Share your progress using your leaderboard username and API key.",
     "misc.YouShallNotPass_Ankimon_News": "Skip the news pop-up when Anki opens.",
     "misc.discord_rich_presence": "Show “Playing Ankimon” on Discord.",

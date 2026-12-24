@@ -363,6 +363,7 @@ class SettingsWindow(QMainWindow):
                     "Technical Settings": {
                         "settings": [
                             "Allow Background Checks",
+                            "Allow AnkiWeb Updates",
                             "Prevent Ankimon News on Startup",
                             "Developer Mode",
                         ]

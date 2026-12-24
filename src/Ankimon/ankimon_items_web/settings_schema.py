@@ -16,6 +16,7 @@ GROUPS = [
             "Color Theme",
             {"heading": "When Anki opens"},
             "Allow Background Checks",
+            "Allow AnkiWeb Updates",
             "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
             {"heading": "Advanced"},

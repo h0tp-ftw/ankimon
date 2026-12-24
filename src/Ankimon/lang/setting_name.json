@@ -94,6 +94,7 @@
     "misc.remove_level_cap": "Remove Level Cap",
     "misc.language": "Language",
     "misc.ssh": "Allow Background Checks",
+    "misc.ankiweb_updates": "Allow AnkiWeb Updates",
     "misc.leaderboard": "Enable Leaderboard Sync",
     "misc.YouShallNotPass_Ankimon_News": "Prevent Ankimon News on Startup",
     "misc.discord_rich_presence": "Discord Rich Presence - Ankimon",

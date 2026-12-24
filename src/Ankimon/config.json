@@ -84,6 +84,7 @@
     "misc.leaderboard": false,
     "misc.language": 9,
     "misc.ssh": true,
+    "misc.ankiweb_updates": false,
     "misc.YouShallNotPass_Ankimon_News": false,
     "misc.discord_rich_presence": false,
     "misc.discord_rich_presence_text": 1,
