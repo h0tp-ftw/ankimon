@@ -177,6 +177,7 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
 
             const_mod = types.ModuleType("Ankimon.const")
             const_mod.status_colors_html = {}
+            const_mod.status_names = {}
             sys.modules["Ankimon.const"] = const_mod
 
             self.fake_services = types.SimpleNamespace(
@@ -200,7 +201,6 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
                 "Ankimon.pyobj.pokemon_obj",
                 "Ankimon.functions.pokemon_functions",
                 "Ankimon.functions.create_css_for_reviewer",
-                "Ankimon.functions.create_gui_functions",
                 "Ankimon.functions.pokedex_functions",
                 "Ankimon.reviewer_ui",
                 "Ankimon.utils",
@@ -211,6 +211,11 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
             sys.modules["Ankimon.functions.pokedex_functions"].is_valid_base_stats.return_value = True
             sys.modules["Ankimon.utils"].repair_pokemon_tier.return_value = None
 
+            _load_file_module("Ankimon.pixel_theme", "Ankimon/pixel_theme.py")
+            _load_file_module(
+                "Ankimon.functions.create_gui_functions",
+                "Ankimon/functions/create_gui_functions.py",
+            )
             self.db_mod = _load_file_module(
                 "Ankimon.pyobj.database_manager", "Ankimon/pyobj/database_manager.py"
             )
@@ -984,6 +989,66 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
             {"PyQt6.QtWidgets": MagicMock(), "PyQt6.QtCore": MagicMock()},
         ):
             self.assertTrue(self.db_mod._is_main_thread())
+
+    def test_save_main_pokemon_rolls_back_owned_tx_after_savepoint_failure(self):
+        conn = self.db._get_connection()
+        pika = _make_pokemon("pika-fail", 25, "Pikachu")
+        with patch.object(self.db, "_obfuscate", side_effect=RuntimeError("encode boom")):
+            with self.assertRaises(RuntimeError):
+                self.db.save_main_pokemon(pika)
+        # Owned BEGIN IMMEDIATE must have been rolled back, not left open holding write lock.
+        self.assertFalse(conn._in_transaction())
+
+        # Caller-owned outer transaction must stay open on inner failure.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            with patch.object(self.db, "_obfuscate", side_effect=RuntimeError("encode boom")):
+                with self.assertRaises(RuntimeError):
+                    self.db.save_main_pokemon(pika)
+            self.assertTrue(conn._in_transaction())
+        finally:
+            conn.rollback()
+
+    def test_ownership_repaint_does_not_persist_stale_live_hp_over_saved_heal(self):
+        mgr, reviewer = self._make_manager(enemy_id=25)
+        self.reviewer_mod.mw.state = "review"
+        # Level 20 with base HP 35, 0 IV/EV computes max_hp=44 in AnkimonDB.
+        wounded = _make_pokemon("main-1", 25, "Pikachu")
+        wounded["current_hp"] = 10
+        wounded["max_hp"] = 44
+        wounded["level"] = 20
+        self.assertTrue(self.db.save_main_pokemon(wounded))
+        mgr.main_pokemon = _FakePokemon(25, "Pikachu")
+        mgr.main_pokemon.individual_id = "main-1"
+        mgr.main_pokemon.hp = 10
+        mgr.main_pokemon.current_hp = 10
+        mgr.main_pokemon.max_hp = 44
+        mgr.main_pokemon.level = 20
+
+        # Evolution commits full heal (44/44) and moves species 25->26 while enemy_id=25.
+        reviewer.web.evals.clear()
+        healed_evo = _make_pokemon("main-1", 26, "Raichu")
+        healed_evo["current_hp"] = 44
+        healed_evo["max_hp"] = 44
+        healed_evo["level"] = 20
+        self.assertTrue(self.db.save_pokemon(healed_evo))
+
+        saved = self.db.get_pokemon("main-1")
+        self.assertEqual(saved["current_hp"], 44)
+        self.assertFalse(self._has_owned_badge(reviewer.web))
+
+    def test_decrement_absent_species_invalidates_warm_cache(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("bulba-1", 1, "Bulbasaur")))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1})
+        self.assertIsNotNone(self.db._owned_id_counts)
+
+        # Decrementing absent species 25 signals cache desync -> must drop warm cache.
+        self.db._apply_owned_id_change(25, None, committed=True)
+        self.assertIsNone(self.db._owned_id_counts)
+        self.assertIsNone(self.db._all_pokemon_ids_cache)
+        # Subsequent insert delta takes cold path and never creates a phantom count.
+        self.db._apply_owned_id_change(None, 25, committed=True)
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1})
 
 
 if __name__ == "__main__":

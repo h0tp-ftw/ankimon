@@ -2332,7 +2332,10 @@ class AnkimonDB:
                 return
             self._hud_refresh_local.active = True
             try:
-                reviewer.refresh_hud()
+                try:
+                    reviewer.refresh_hud(persist_hp=False)
+                except TypeError:
+                    reviewer.refresh_hud()
             except Exception:
                 pass
             finally:
@@ -2436,20 +2439,27 @@ class AnkimonDB:
                 cache_mutated = False
                 if old_pid is not None:
                     prev = counts.get(old_pid, 0)
-                    if prev <= 1:
-                        if old_pid in counts:
-                            del counts[old_pid]
-                            changed_ids.add(old_pid)
-                            cache_mutated = True
+                    if prev == 0:
+                        # Decrement for an absent species means the warm cache is
+                        # out of sync; drop it so the next delta/read rebuilds.
+                        self._owned_id_counts = None
+                        self._all_pokemon_ids_cache = None
+                        counts = None
+                        warm = False
+                        changed_ids.clear()
+                    elif prev == 1:
+                        del counts[old_pid]
+                        changed_ids.add(old_pid)
+                        cache_mutated = True
                     else:
                         counts[old_pid] = prev - 1
-                if new_pid is not None:
+                if counts is not None and new_pid is not None:
                     prev = counts.get(new_pid, 0)
                     counts[new_pid] = prev + 1
                     if prev == 0:
                         changed_ids.add(new_pid)
                         cache_mutated = True
-                if cache_mutated:
+                if counts is not None and cache_mutated:
                     self._all_pokemon_ids_cache = frozenset(counts)
 
         if warm:
@@ -2799,6 +2809,9 @@ class AnkimonDB:
                     cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
                 except Exception:
                     if (began_tx or not had_transaction) and not conn._disable_commit:
+                        conn.rollback()
+                else:
+                    if began_tx and not conn._disable_commit:
                         conn.rollback()
             elif (began_tx or conn.in_transaction) and not conn._disable_commit:
                 conn.rollback()
