@@ -491,31 +491,39 @@ def test_xp_share_exact_threshold_keeps_stored_xp(monkeypatch):
     assert record["xp"] == needed
 
 
-def test_defeat_at_cap_reports_no_xp(monkeypatch, no_levelup_moves):
-    """No 'gained XP / needed for next level' message for a capped Pokémon."""
+def _defeat(monkeypatch, level, xp, remove_cap=False, popups=False, in_bulk=False):
+    """Defeat a wild Magikarp; return the live Pokémon, the messages and the pop-ups."""
     from Ankimon.functions import encounter_functions as ef
+    from Ankimon.pyobj.translator import Translator
     from Ankimon.services import services
 
-    settings = _cap_settings(False)
-    monkeypatch.setattr(ef, "settings_obj", settings, raising=False)
-    monkeypatch.setattr(ef, "translator", mock.MagicMock(), raising=False)
-    monkeypatch.setattr(ef, "tooltipWithColour", mock.MagicMock(), raising=False)
-    monkeypatch.setattr(
-        ef, "check_evolution_for_pokemon", mock.MagicMock(return_value=None)
+    settings = _cap_settings(remove_cap)
+    get = settings.get
+    settings.get = lambda k, d=None: (
+        popups if k == "gui.pop_up_dialog_message_on_defeat" else get(k, d)
     )
+    shown, popped = [], []
+    monkeypatch.setattr(ef, "settings_obj", settings, raising=False)
+    monkeypatch.setattr(ef, "translator", Translator(9), raising=False)
+    monkeypatch.setattr(ef, "show_message", lambda msg, color: shown.append(msg))
+    monkeypatch.setattr(ef, "show_battle_info", lambda logger, msg: popped.append(msg))
+    monkeypatch.setattr(ef, "_in_bulk_resolve", lambda: in_bulk)
+    monkeypatch.setattr(ef, "check_for_badge", lambda *a: True)
+    monkeypatch.setattr(ef, "check_evolution_for_pokemon", lambda *a, **k: None)
     monkeypatch.setattr(
-        ef, "check_friendship_evolution_for_pokemon", mock.MagicMock(return_value=None)
+        ef, "check_friendship_evolution_for_pokemon", lambda *a, **k: None
     )
     monkeypatch.setattr(services, "settings", settings, raising=False)
     monkeypatch.setattr(services, "logger", mock.MagicMock(), raising=False)
     monkeypatch.setattr(
-        services, "db", _FakeRewardDB(_reward_record(100, 700)), raising=False
+        services, "db", _FakeRewardDB(_reward_record(level, xp)), raising=False
     )
     main = types.SimpleNamespace(
         name="Feebas",
+        display_name="Feebas",
         growth_rate="medium-fast",
-        level=100,
-        xp=700,
+        level=level,
+        xp=xp,
         individual_id="iid",
         id=349,
         everstone=False,
@@ -530,11 +538,44 @@ def test_defeat_at_cap_reports_no_xp(monkeypatch, no_levelup_moves):
         invalidate_cp_cache=lambda: None,
         update_stats=lambda: None,
     )
-    enemy = types.SimpleNamespace(ev_yield={})
+    enemy = types.SimpleNamespace(ev_yield={}, display_name="Magikarp")
+    ef.save_main_pokemon_progress(main, enemy, 1000, {}, mock.MagicMock(), None)
+    assert main.xp == services.db.record["xp"]
+    return main, shown, popped
 
-    level = ef.save_main_pokemon_progress(main, enemy, 1000, {}, mock.MagicMock(), None)
-    assert level == 100
-    assert main.xp == 700
-    assert services.db.record["xp"] == 700
-    keys = [c.args[0] for c in ef.translator.translate.call_args_list if c.args]
-    assert "mainpokemon_gained_xp" not in keys
+
+DEFEATED = "You defeated the wild Magikarp!"
+
+
+@pytest.mark.parametrize("level", [100, 105])
+def test_defeat_at_cap_tells_of_the_defeat_and_not_of_xp(
+    monkeypatch, no_levelup_moves, level
+):
+    main, shown, popped = _defeat(monkeypatch, level, 700, popups=True)
+    assert (main.level, main.xp) == (level, 700)
+    assert shown == popped == [DEFEATED]  # "Pop-Up on Defeat" still works
+
+
+def test_defeat_that_reaches_the_cap_tells_of_the_level_and_the_defeat(
+    monkeypatch, no_levelup_moves
+):
+    main, shown, popped = _defeat(monkeypatch, 99, 29700)
+    assert main.level == 100
+    assert shown == ["Your Feebas is now level 100 !", DEFEATED]
+    assert popped == []
+
+
+@pytest.mark.parametrize("level,remove_cap", [(99, False), (100, True), (105, True)])
+def test_defeat_with_a_next_level_still_tells_of_xp(
+    monkeypatch, no_levelup_moves, level, remove_cap
+):
+    main, shown, _ = _defeat(monkeypatch, level, 700, remove_cap=remove_cap)
+    assert (main.level, main.xp) == (level, 1700)
+    assert len(shown) == 1 and "has gained 1000 XP" in shown[0]
+
+
+def test_defeat_at_cap_is_silent_while_many_battles_are_resolved(
+    monkeypatch, no_levelup_moves
+):
+    _, shown, popped = _defeat(monkeypatch, 100, 700, popups=True, in_bulk=True)
+    assert shown == popped == []

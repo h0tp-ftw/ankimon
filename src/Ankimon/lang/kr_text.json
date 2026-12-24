@@ -20,6 +20,7 @@
   "selected_attack_not_found": "{selected_attack} 기술을 찾을 수 없습니다.",
   "replaced_attack": "{selected_attack}을(를) {new_attack}으로(로) 교체했습니다.",
   "caught_wild_pokemon": "야생 {enemy_pokemon_name}을(를) 잡았습니다!",
+  "defeated_wild_pokemon": "야생 {enemy_pokemon_name}을(를) 쓰러뜨렸습니다!",
   "already_caught_pokemon": "이미 이 포켓몬을 잡았습니다. 이 창을 닫아주세요!",
   "multiplier": "배율",
   "pokemon_chose_attack": "{pokemon_name}이(가) {pokemon_attack}을(를) 선택했습니다!",

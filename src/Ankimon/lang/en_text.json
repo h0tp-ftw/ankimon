@@ -21,6 +21,7 @@
   "selected_attack_not_found": "{selected_attack} not found in the list",
   "replaced_attack": "Replaced {selected_attack} with {new_attack}",
   "caught_wild_pokemon": "You caught a wild {enemy_pokemon_name} !",
+  "defeated_wild_pokemon": "You defeated the wild {enemy_pokemon_name}!",
   "already_caught_pokemon": "You have already caught this pokemon. Please close this window!",
   "multiplier": "Multiplier",
   "pokemon_chose_attack": "{pokemon_name} chose {pokemon_attack}!",

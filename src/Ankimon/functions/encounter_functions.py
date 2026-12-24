@@ -1792,9 +1792,6 @@ def save_main_pokemon_progress(
                 )
 
     remove_level_cap = settings_obj.get("misc.remove_level_cap")
-    # At the level cap the reward keeps no XP, so there is no "gained XP /
-    # needed for the next level" to report; reaching the cap is announced by
-    # the level-up message above (#1047).
     if remove_level_cap or main_pokemon.level < 100:
         experience_till_next_level = int(
             find_experience_for_level(
@@ -1803,16 +1800,20 @@ def save_main_pokemon_progress(
                 remove_level_cap,
             )
         )
-        notify(
-            translator.translate(
-                "mainpokemon_gained_xp",
-                main_pokemon_name=_disp_name(main_pokemon),
-                exp=exp,
-                experience_till_next_level=experience_till_next_level,
-                main_pokemon_xp=main_pokemon.xp,
-            ),
-            "#a17cf7",
+        message = translator.translate(
+            "mainpokemon_gained_xp",
+            main_pokemon_name=_disp_name(main_pokemon),
+            exp=exp,
+            experience_till_next_level=experience_till_next_level,
+            main_pokemon_xp=main_pokemon.xp,
         )
+    else:
+        # At the level cap no XP is added, so say only that the wild Pokémon was
+        # defeated. Nothing else tells the player about an automatic defeat (#1047).
+        message = translator.translate(
+            "defeated_wild_pokemon", enemy_pokemon_name=_disp_name(enemy_pokemon)
+        )
+    notify(message, "#a17cf7")
 
     # Skip the friendship-evolution offer when the evo window is dead/None
     # (F31 lazy singletons can leave services.evo_window None):
