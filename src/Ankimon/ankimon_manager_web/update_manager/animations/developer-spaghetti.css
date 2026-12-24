@@ -4,7 +4,8 @@
 .app-container:has(.custom-select-trigger[aria-expanded="true"]) ~ .noodle { visibility: hidden; }
 
 /* The outlines have been pulled off. What they held stays, and so does the keyboard's line. */
-[data-noodle] :is(.side-frame, .section-tabs .px-tab:not(:focus-visible), #github-link:not(:focus-visible)) { box-shadow: none; }
+[data-noodle] :is(.section-tabs .px-tab:not(:focus-visible), #github-link:not(:focus-visible)) { box-shadow: none; }
+[data-noodle] .side-frame { --line: var(--bg-card); }
 [data-noodle] .sidebar { border-color: transparent; }
 /* The frame of the dialogue box is a picture with its filling: cut away all but the filling. */
 [data-noodle] #update-dialogue { position: relative; isolation: isolate; border-image: none; }

@@ -101,30 +101,33 @@ core modules' top-level imports (guard or lazy-import) so they stay headless-imp
 
 #### UI design system — required for every interface
 
-**Anything a person looks at must use the Ankimon pixel UI.** That covers new and
-restyled web screens, pop-ups, Qt windows, mock-ups, prototypes and demo pages, even
-throwaway ones. Read [`docs/design-system.md`](docs/design-system.md) before you write any
-markup or styles, and open `docs/design-system/index.html` to see every part.
+**Ankimon's own windows use the pixel UI.** That covers new and restyled web screens,
+pop-ups, mock-ups, prototypes and demo pages, even throwaway ones. Whatever is **over a
+card** (HUD, battle messages, buttons, item and move pickers) looks like Anki instead.
+Read [`docs/design-system.md`](docs/design-system.md) before you write any markup or
+styles, and open `docs/design-system/index.html` to see every part.
 
 - Link `src/Ankimon/web/pixel-ui.css` and put `class="pixel-ui"` on `<body>`. Build with
-  its `px-*` parts and color variables. A page's own stylesheet does layout only. Screens
-  in the web shell can also link `ankimon_items_web/pixel-shell.css` for the sidebar, title
-  row and dialogue box.
-- Rows have no boxes or dividing lines. The gold pixel cursor marks the current row, and
-  the dialogue box explains it.
-- Corners are stepped, never rounded (`border-radius: 0`). Lines are 2px and drawn inside.
-- Use a switch for on/off, arrows for up to four named choices, and a pixel badge for a
-  cost such as **Half XP**. A click anywhere on a row works its control.
-- Names line up with the page title, and controls share one right edge.
+  its `px-*` parts and color variables. A page's own stylesheet does layout only.
+- Use the guide's numbers for [space](docs/design-system.md#space) and
+  [type](docs/design-system.md#type). Uneven padding is the most common fault, so look at
+  the result at every window size before you show it.
+- Corners are stepped, never rounded (`border-radius: 0`), and the line follows the steps
+  without a gap: `background: var(--box)`, not a `box-shadow`.
+- A row gets the gold cursor, a tile a blue fill. Gold means only "you are here". Blue
+  text can be changed or pressed, so prices, stats and counts are white.
+- Say each thing once, in one sentence. Leave out boxes, dividing lines and dots between
+  facts.
+- The name of a shiny Pokémon is in `px-shiny` gold everywhere, without a star.
 - Everything works with the arrow keys, with sprites hidden, and in dark and light mode.
+- Show a new look as working options on a local page before you build it. The pull request
+  has pictures of before and after.
 - Need a part that doesn't exist? Add it to `pixel-ui.css`, the guide and the example page
   together. `tests/test_design_system.py` fails if they drift apart.
-- Don't restyle an older screen as a side effect of other work. Move it to the pixel UI
-  when the task is about how that screen looks.
+- Don't restyle an older screen as a side effect of other work.
 
-Settings (`ankimon_items_web/settings.*`) is the reference implementation. See
-[Ankimon UI design](docs/design.md) for the Poké Ball window icon, Settings, the reviewer
-controls and screenshots from Anki.
+See [Ankimon UI design](docs/design.md) for each screen, the Poké Ball window icon, the
+reviewer controls and screenshots from Anki.
 
 Several screens render as QWebEngine web views inside one shared window:
 

@@ -241,7 +241,8 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
             assert _contrast(PIXEL_LIGHT[f"--{text}"], PIXEL_LIGHT[f"--{shade}"]) >= 4.5
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
-    assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
+    for text in ("bright", "main", "muted"):
+        assert _contrast(PIXEL_LIGHT[f"--text-{text}"], PIXEL_LIGHT["--tile-on"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--value"], PIXEL_LIGHT["--menu-current-from"]) >= 4.5
     # The cursor, the alert, health bars and a switch that is off are shapes, not text.
     for name in ("cursor", "reward", "switch-off", "hp", "hp-half"):

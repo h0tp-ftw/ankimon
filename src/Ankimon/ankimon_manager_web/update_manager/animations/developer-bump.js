@@ -83,7 +83,7 @@
 		// The tones go from the slope that has the light to the one that has none.
 		const tones = document.documentElement.dataset.theme === 'light' ? [['white', 0.9], ['black', 0.02], ['black', 0.07], ['black', 0.16], ['black', 0.3]]
 			: [[shine, 0.56], [shine, 0.34], [shine, 0.18], ['black', 0.12], ['black', 0.4]];
-		const frames = shown('.side-frame, .custom-select-trigger').map((frame) => ({ ...frame, fill: styleOf('background-color', frame.element), line: styleOf('--line', frame.element) }));
+		const frames = shown('.side-frame, .custom-select-trigger').map((frame) => ({ ...frame, fill: styleOf('--plate', frame.element), line: styleOf('--line', frame.element) }));
 		Object.assign(scene, { box, b, floor, track, page, line, shine, tones, frames, arrow: shown('.pair-arrow')[0], stale: false });
 		if (scene.letters.length) spell();
 	}

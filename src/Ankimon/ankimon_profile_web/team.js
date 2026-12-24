@@ -378,6 +378,7 @@
         });
         for (const button of $('foes').children) {
             const chosen = button.dataset.foe === foe;
+            button.classList.toggle('chosen', chosen);
             button.setAttribute('aria-checked', chosen);
             button.tabIndex = chosen ? 0 : -1;
         }

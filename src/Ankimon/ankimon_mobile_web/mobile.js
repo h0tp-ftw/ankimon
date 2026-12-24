@@ -1145,7 +1145,7 @@ function renderReplayTeamSelector(activeCompanionId) {
             card.dataset.individualId = member.individual_id;
 
             card.onclick = function() {
-                if (card.classList.contains('active-selected')) return;
+                if (card.classList.contains('chosen')) return;
                 // Never swap the battle while its outcome is being saved.
                 if (_replayCommit) return;
 
@@ -1180,7 +1180,7 @@ function renderReplayTeamSelector(activeCompanionId) {
             ? (_replayCompanionOverride === indId)
             : (activeCompanionId === indId);
 
-        card.classList.toggle('active-selected', isSelected);
+        card.classList.toggle('chosen', isSelected);
         card.setAttribute('aria-pressed', isSelected);
     });
 }

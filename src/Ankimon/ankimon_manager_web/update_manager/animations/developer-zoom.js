@@ -264,12 +264,13 @@
 			const first = scroller.contains(element) ? scroller.getBoundingClientRect().y : 0;
 			const add = (x, y, w, h, ...ink) => w > 1 && min(y + h, H) > max(y, first) && sketch.push([x, max(y, first), w, min(y + h, H) - max(y, first), ...ink]);
 			const { x, y, width, height } = element.getBoundingClientRect();
-			const { visibility, backgroundColor, boxShadow, color } = getComputedStyle(element);
+			const { visibility, backgroundColor, backgroundSize, boxShadow, color } = getComputedStyle(element);
 			if (visibility === 'hidden') return;
 			if (element.matches('.pair-arrow')) for (let n = 0; n < 6; n += 1) add(x + n * 4, y + (n < 3 ? 9 : (n - 3) * 4), 4, n < 3 ? 9 : 27 - (n - 3) * 8, 'value');
 			else if (element.matches('.px-box')) add(x, y, width, height, 'bg-card', 'line-hover');
-			// A button is its line, and the plate inside it is a pseudo-element.
-			else if (element.matches('.px-button') && getComputedStyle(element, '::before').content !== 'none') add(x, y, width, height, getComputedStyle(element, '::before').backgroundColor, backgroundColor);
+			// A button is its line, and the plate inside it is a pseudo-element. A field has both in its background.
+			else if (element.matches('.px-button, .px-panel') && getComputedStyle(element, '::before').content !== 'none') add(x, y, width, height, getComputedStyle(element, '::before').backgroundColor, backgroundColor);
+			else if (backgroundSize.startsWith('calc(100% - ')) add(x, y, width, height, getComputedStyle(element).getPropertyValue('--plate').trim(), backgroundColor);
 			else add(x, y, width, height, element.src ? element : backgroundColor, /^(.+\)) 0px 0px 0px 2px inset/.exec(boxShadow)?.[1]);
 			[...element.childNodes].filter((node) => node.nodeType === 3 && node.data.trim()).forEach((node) => {
 				const words = document.createRange();

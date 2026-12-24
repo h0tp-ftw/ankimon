@@ -118,10 +118,11 @@ input { user-select: text; -webkit-user-select: text; }
 .type-choice { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 5px 8px; }
 
 .view-buttons { display: flex; align-items: center; gap: 2px; }
-.view-button { display: grid; flex: none; place-items: center; width: 34px; height: 34px; color: var(--text-muted); }
+.view-button { display: grid; flex: none; place-items: center; width: 34px; height: 34px; color: var(--text-muted); --step: 4px; }
 .view-button:hover { background: var(--bg-card); color: var(--text-bright); }
-.view-button[aria-pressed="true"] { background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line); color: var(--value); }
-.view-button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+.view-button[aria-pressed="true"] { --plate: var(--selection); --line: var(--selection-line); background: var(--box); color: var(--value); }
+.view-button:focus-visible { --line: var(--cursor); outline: none; background: var(--box); }
+.view-button:not([aria-pressed="true"]):focus-visible { --plate: var(--bg-dark); }
 .view-button svg { width: 14px; height: 14px; }
 #sprite-toggle { margin-left: 6px; }
 svg use { fill: currentColor; shape-rendering: crispEdges; }
@@ -197,8 +198,7 @@ body:not(.ankimon-sprites-hidden) :is(.caught-mark, .marks .locked, .marks .foss
 .dex-tile .name { position: relative; z-index: 1; grid-area: name;  /* In front of a tall sprite */ font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; color: var(--text-bright); }
 .dex-tile .types { grid-area: types; justify-content: center; align-self: end; }
 .dex-tile .px-type { font-size: 0.68rem; padding: 1px 6px 2px; }
-.dex-tile[aria-current="true"] { background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line); }
-.dex-tile:focus-visible { box-shadow: inset 0 0 0 2px var(--cursor); }
+.dex-tile[aria-current="true"] { --line: var(--selection-line); background: var(--box); }
 
 .types { display: flex; flex-wrap: wrap; gap: 4px; }
 
@@ -250,7 +250,7 @@ body:not(.ankimon-sprites-hidden) :is(.caught-mark, .marks .locked, .marks .foss
 .list .dex-tile .types { justify-content: flex-end; align-self: center; }
 .list .dex-tile .px-type { font-size: 0.75rem; }
 .list .dex-tile[aria-current="true"] .name { font-weight: 650; color: var(--value); }
-.list .dex-tile:focus-visible { box-shadow: none; }
+.list .dex-tile.dex-tile:focus-visible { background: none; }
 .list .dex-tile.current::before {
     content: "";
     position: absolute;
@@ -315,8 +315,7 @@ body:not(.details-open) .detail-panel { display: none; }
 .evo-condition { font-size: 0.84rem; line-height: 1.3; color: var(--text-muted); }
 #det-evo { margin: 0 -8px; }
 #det-evo p { padding: 4px 8px; color: var(--text-muted); }
-.evo-node[aria-current="true"], .mini-tile[aria-current="true"] { background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line); }
-.evo-node:focus-visible, .mini-tile:focus-visible { box-shadow: inset 0 0 0 2px var(--cursor); }
+.evo-node[aria-current="true"], .mini-tile[aria-current="true"] { --line: var(--selection-line); background: var(--box); }
 
 #source-item { display: flex; align-items: center; gap: 12px; font-size: 0.94rem; }
 #source-item:not(:empty) { margin: 8px 0 6px; }
@@ -370,8 +369,9 @@ body:not(.details-open) .detail-panel { display: none; }
 }
 
 .discovery-node {
-    --frame-line: var(--line-soft, #2a3543);
-    --fill: var(--bg-side);
+    --line: var(--line-soft, #2a3543);
+    --plate: var(--bg-side);
+    --step: 4px;
     position: absolute;
     display: grid;
     align-content: start;
@@ -379,19 +379,18 @@ body:not(.details-open) .detail-panel { display: none; }
     width: 100px;
     height: 112px;
     transform: translate(-50%, -50%);
-    background: var(--fill);
-    box-shadow: inset 0 0 0 2px var(--frame-line);
+    background: var(--box);
 }
 .discovery-node .picture { width: 96px; height: 90px; }
 .discovery-node .name { position: absolute; inset: auto 5px 7px; overflow: hidden; font-size: 0.8rem; font-weight: 550; line-height: 1.2; text-align: center; text-overflow: ellipsis; white-space: nowrap; color: var(--text-bright); }
-.discovery-node .mark { position: absolute; top: 5px; right: 5px; box-sizing: content-box; width: 13px; height: 13px; padding: 3px; background: var(--fill); color: var(--accent-blue); }
+.discovery-node .mark { position: absolute; top: 5px; right: 5px; box-sizing: content-box; width: 13px; height: 13px; padding: 3px; background: var(--plate); color: var(--accent-blue); }
 .discovery-node:is(.state-locked, .state-in-progress) .mark { color: var(--text-hint, #7e8b9c); }
-.discovery-node.state-available { --frame-line: var(--line-hover); }
-.discovery-node.state-caught { --frame-line: var(--selection-line); --fill: var(--tile-hover, #14283f); }
-.discovery-node[aria-current="true"] { --frame-line: var(--accent-blue); --fill: var(--selection); }
+.discovery-node.state-available { --line: var(--line-hover); }
+.discovery-node.state-caught { --line: var(--selection-line); --plate: var(--tile-hover, #14283f); }
+.discovery-node[aria-current="true"] { --line: var(--accent-blue); --plate: var(--selection); }
 /* The one under the mouse or the keyboard lights up. */
-.discovery-node:is(:hover, :focus-visible) { --fill: var(--selection-line); --frame-line: var(--cursor); outline: none; box-shadow: inset 0 0 0 4px var(--frame-line); }
-.discovery-node:active { --fill: var(--selection); }
+.discovery-node:is(:hover, :focus-visible) { --plate: var(--selection-line); --line: var(--cursor); --thick: 4px; outline: none; }
+.discovery-node:active { --plate: var(--selection); }
 
 /* What the pointer or the cursor is on */
 #dex-dialogue { flex-shrink: 0; gap: 14px; height: var(--dialogue-height); margin-block: 12px 24px; padding: 0 14px 0 4px; font-size: 1rem; }
