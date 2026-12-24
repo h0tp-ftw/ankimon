@@ -7,29 +7,13 @@
     <!-- renderAll replaces the placeholders once the settings arrive. -->
     <style>
         html { background: var(--bg-dark, #0d1117); }
-        .skeleton {
-            background: var(--bg-card, #161b22);
-            border: 1px solid var(--border-main, #30363d);
-            border-radius: 12px;
-            animation: skeleton-pulse 1.5s ease-in-out infinite;
-        }
-        .skeleton-section {
-            background: transparent;
-            border: none;
-            margin-bottom: 36px;
-            animation: none;
-        }
-        .skeleton-row { height: 44px; margin-bottom: 8px; }
-        @keyframes skeleton-pulse {
-            0%, 100% { opacity: 0.35; }
-            50%      { opacity: 0.6; }
-        }
+        .skeleton-row { height: 44px; margin-bottom: 8px; background: var(--bg-card, #161b22); opacity: 0.5; }
     </style>
     <link rel="stylesheet" href="shop.css?v=20261222">
     <link rel="stylesheet" href="theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261224.1">
     <link rel="stylesheet" href="pixel-shell.css?v=20261224.1">
-    <link rel="stylesheet" href="settings.css?v=20261224.1">
+    <link rel="stylesheet" href="settings.css?v=20261224.2">
     <link rel="stylesheet" href="nav-switcher.css?v=20261224">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -72,13 +56,13 @@
 
             <div class="content-scroll">
                 <div id="settings-content" class="page-content">
-                    <div class="skeleton-section" aria-label="Loading settings">
-                        <div class="skeleton skeleton-row"></div>
-                        <div class="skeleton skeleton-row"></div>
-                        <div class="skeleton skeleton-row"></div>
+                    <div aria-label="Loading settings">
+                        <div class="skeleton-row"></div>
+                        <div class="skeleton-row"></div>
+                        <div class="skeleton-row"></div>
                     </div>
                 </div>
-                <div id="settings-empty" class="shop-empty hidden" role="status">No settings match your search.</div>
+                <div id="settings-empty" class="page-content hidden" role="status">No settings match your search.</div>
             </div>
 
             <div id="setting-help" class="page-help px-box px-dialogue hidden" role="status" aria-atomic="true">
@@ -95,6 +79,6 @@
 
     <script src="../web/pixel-menu.js?v=20261223"></script>
     <script src="nav-switcher.js?v=20261223.9"></script>
-    <script src="settings.js?v=20261224.1"></script>
+    <script src="settings.js?v=20261224.2"></script>
 </body>
 </html>

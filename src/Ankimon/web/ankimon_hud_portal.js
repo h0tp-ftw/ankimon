@@ -127,6 +127,10 @@
           themeIsDark = Boolean(hudRoot.firstElementChild?.matches(".night_mode"));
           matchCard();
           showChanges();
+          // The glint on a gold name goes on where it was before this card.
+          for (const name of hudRoot.querySelectorAll(".foil")) {
+            for (const glint of name.getAnimations()) glint.startTime = 0;
+          }
           if (!watching && document.body) {
             // Anki sets the class of <body> for each card.
             watching = true;

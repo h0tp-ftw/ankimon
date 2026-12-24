@@ -63,7 +63,7 @@
 		});
 		const crowded = () => {
 			const box = lab.getBoundingClientRect();
-			return words.some((word) => word.right + 8 > box.left && word.left < box.right && word.bottom > box.top);
+			return words.some((word) => word.right + 4 > box.left && word.left < box.right && word.bottom > box.top);
 		};
 		let size = arrow.offsetWidth / 9;
 		do lab.style.setProperty('--u', `${size}px`); while (crowded() && --size > 1);

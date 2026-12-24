@@ -186,7 +186,6 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .dex-tile .number { grid-area: number; text-align: left; font-size: 0.78rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .dex-tile .marks { grid-area: mark; display: flex; gap: 5px; }
 .dex-tile .marks svg { width: 13px; height: 13px; color: var(--accent-blue); }
-.dex-tile .marks .shiny { color: var(--text-active, white); }
 .dex-tile .marks .fossil { color: var(--text-muted); }
 .dex-tile .marks .locked { color: var(--text-hint, #7e8b9c); }
 
@@ -290,7 +289,7 @@ body:not(.details-open) .detail-panel { display: none; }
 .facts { margin: 0; }
 .facts div { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 29px; font-size: 0.94rem; }
 .facts dt { color: var(--text-main); }
-.facts dd { margin: 0; font-weight: 600; text-align: right; color: var(--value); }
+.facts dd { margin: 0; font-weight: 600; text-align: right; color: var(--text-bright); }
 
 .detail-row { min-height: 34px; padding: 2px 0; font-size: 0.94rem; cursor: pointer; }
 .detail-row small { font-size: 0.82rem; color: var(--text-muted); }
@@ -303,10 +302,10 @@ body:not(.details-open) .detail-panel { display: none; }
 .stat-chart .shape { fill: var(--accent-blue); fill-opacity: 0.35; stroke: var(--accent-blue); stroke-width: 2; }
 .stat-chart rect { fill: var(--text-bright); }
 .stat-chart text { font-size: 0.84rem; fill: var(--text-main); }
-.stat-chart .value { font-weight: 650; font-variant-numeric: tabular-nums; fill: var(--value); }
+.stat-chart .value { font-weight: 650; font-variant-numeric: tabular-nums; fill: var(--text-bright); }
 #det-stats { padding-top: 8px; }
-.chart-total { position: absolute; margin-top: calc(var(--line-y) - 15px); font-size: 0.84rem; line-height: 20px; color: var(--text-bright); }
-.chart-total b { margin-left: 7px; font-weight: 650; color: var(--value); }
+.chart-total { position: absolute; margin-top: calc(var(--line-y) - 15px); font-size: 0.84rem; line-height: 20px; color: var(--text-main); }
+.chart-total b { margin-left: 7px; font-weight: 650; color: var(--text-bright); }
 
 .evo-node { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 4px 8px; text-align: left; }
 .evo-node .picture { flex: none; width: 56px; height: 56px; }
@@ -383,6 +382,8 @@ body:not(.details-open) .detail-panel { display: none; }
 }
 .discovery-node .picture { width: 96px; height: 90px; }
 .discovery-node .name { position: absolute; inset: auto 5px 7px; overflow: hidden; font-size: 0.8rem; font-weight: 550; line-height: 1.2; text-align: center; text-overflow: ellipsis; white-space: nowrap; color: var(--text-bright); }
+/* The foil makes its own dots at the end of a long name, or they would be white. */
+.discovery-node .name .px-shiny { display: block; overflow: hidden; text-overflow: ellipsis; }
 .discovery-node .mark { position: absolute; top: 5px; right: 5px; box-sizing: content-box; width: 13px; height: 13px; padding: 3px; background: var(--plate); color: var(--accent-blue); }
 .discovery-node:is(.state-locked, .state-in-progress) .mark { color: var(--text-hint, #7e8b9c); }
 .discovery-node.state-available { --line: var(--line-hover); }
@@ -391,6 +392,8 @@ body:not(.details-open) .detail-panel { display: none; }
 /* The one under the mouse or the keyboard lights up. */
 .discovery-node:is(:hover, :focus-visible) { --plate: var(--selection-line); --line: var(--cursor); --thick: 4px; outline: none; }
 .discovery-node:active { --plate: var(--selection); }
+/* Gold is too faint on that blue in light mode. */
+:root[data-theme="light"] .discovery-node:is(:hover, :focus-visible) { --shiny: var(--shiny-glint); }
 
 /* What the pointer or the cursor is on */
 #dex-dialogue { flex-shrink: 0; gap: 14px; height: var(--dialogue-height); margin-block: 12px 24px; padding: 0 14px 0 4px; font-size: 1rem; }

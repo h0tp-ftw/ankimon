@@ -106,6 +106,11 @@
 	const sourceTypeSelect = byId('source-type-select');
 	// Leaves the same text alone, so a screen reader doesn't repeat it.
 	const setText = (id, value) => { if (byId(id).textContent !== value) byId(id).textContent = value; };
+	// Each fact on a line is an element of its own, so that there is a gap between them.
+	const setFacts = (id, facts) => byId(id).replaceChildren(...facts.filter(Boolean).flatMap((fact, index) => {
+		const part = Object.assign(document.createElement('span'), { textContent: fact });
+		return index ? [' ', part] : [part];
+	}));
 	const setVisible = (element, visible) => element.classList.toggle('hidden', !visible);
 	const plural = (count, word) => `${requestCount(count)} ${word}${count === 1 ? '' : 's'}`;
 	// Rendered at all: false for display:none on the element or any ancestor.
@@ -423,7 +428,7 @@
 			? 'No sparkle for new sprites this week.' : 'Hides the sparkle for new sprites for a week.',
 		'source-type-row': () => SOURCES[selectedSourceType].help,
 		'token-row': () => accessPanel.open ? 'Use a fine-grained token with public read access.'
-			: `A token raises GitHub’s limit.${resetTime() ? ` ${requestCount(access.remaining)} of ${requestCount(access.limit)} checks left.` : ''}`,
+			: `A token raises GitHub’s limit.${resetTime() ? ` ${requestCount(access.remaining)}/${requestCount(access.limit)} checks left.` : ''}`,
 		'warning-row': () => 'What untested code can do to your save.',
 		'git-row': () => gitHelp,
 	};
@@ -762,11 +767,11 @@
 		return [...dropdown.querySelectorAll('.custom-select-option')];
 	}
 
-	// The keyboard highlight (is-active) is remembered by value, so it
-	// survives the list re-rendering on a search, a page change or a reload.
+	// The choice with the cursor is remembered by value, so it survives the
+	// list re-rendering on a search, a page change or a reload.
 	function highlightOption(dropdown, option, scroll = true) {
 		dropdownOptions(dropdown).forEach((item) => {
-			item.classList.toggle('is-active', item === option);
+			item.classList.toggle('current', item === option);
 		});
 		dropdown.dataset.activeValue = option ? option.dataset.value : '';
 		if (option && scroll) option.scrollIntoView({ block: 'nearest' });
@@ -817,7 +822,7 @@
 			const onTrigger = event.target === trigger;
 			if (!dropdown.classList.contains('open')) return;
 			const options = dropdownOptions(dropdown);
-			const current = options.findIndex((option) => option.classList.contains('is-active'));
+			const current = options.findIndex((option) => option.classList.contains('current'));
 			let next = null;
 			if (event.key === 'Escape') {
 				event.preventDefault();
@@ -861,6 +866,11 @@
 			const option = event.target.closest('.custom-select-option');
 			if (option) highlightOption(dropdown, option, false);
 		});
+		// The cursor goes to the choice under the mouse, and typing still searches.
+		menu.addEventListener('pointermove', (event) => {
+			const option = event.pointerType === 'mouse' && event.target.closest('.custom-select-option');
+			if (option && !option.classList.contains('current')) highlightOption(dropdown, option, false);
+		});
 		// Tabbing away closes the menu. A click on the menu's empty space moves
 		// focus nowhere (no relatedTarget) and leaves it open.
 		dropdown.addEventListener('focusout', (event) => {
@@ -895,19 +905,22 @@
 		options.replaceChildren(...visibleEntries.map((entry) => {
 			const option = document.createElement('button');
 			option.type = 'button';
-			option.className = 'custom-select-option px-tile';
+			option.className = 'custom-select-option';
 			option.setAttribute('role', 'option');
 			option.setAttribute('aria-selected', String(entry.value === selectedValue));
 			option.dataset.value = entry.value;
 			if (entry.note) option.dataset.note = entry.note;
+			const name = document.createElement('span');
+			name.className = 'px-name';
 			const label = document.createElement('span');
 			label.textContent = entry.label;
 			if (entry.number) {
 				const number = document.createElement('b');
 				number.textContent = `#${entry.number}`;
-				option.append(number, ' ');
+				name.append(number, ' ');
 			}
-			option.append(label);
+			name.append(label);
+			option.append(name);
 			option.addEventListener('click', () => {
 				closeDropdown(dropdown);
 				forgetResult();
@@ -964,7 +977,7 @@
 		byId('installed-version').replaceChildren(section === 'developer' && (type || data.git_clone) && data.active_branch !== 'detached'
 			? sourceLink(sourceLinkTarget('installed'), title) : title);
 		byId('installed-version').title = title;
-		setText('installed-from', (version ? [number, commit, day] : [channel, day]).filter(Boolean).join(' · '));
+		setFacts('installed-from', version ? [number, commit, day] : [channel, day]);
 
 		setVisible(document.querySelector('.source-details'), Boolean(type || data.git_clone));
 		setText('version-label', version ? 'Version' : 'Release');
@@ -1143,7 +1156,7 @@
 		setVisible(byId('branch-badge'), Boolean(remoteSha && highRisk));
 		byId('branch-commit').replaceChildren(remoteSha
 			? commitLink(remoteSha, remoteSha.slice(0, 7), 'px-link out') : 'Not available');
-		setText('branch-changes', [label, changes].filter(Boolean).join(' · '));
+		setFacts('branch-changes', [label, changes]);
 		setText('branch-updates-title', inPreRelease ? 'Recent changes on main' : `Changes in ${label}`);
 		renderCommits(byId('recent-commits'), commits);
 		setVisible(byId('recent-changes'), commits.length > 0);
@@ -1165,7 +1178,7 @@
 	function renderGit(data) {
 		const { branch, sha, dirty } = data.git_info || {};
 		setVisible(byId('git-notice'), data.git_clone);
-		setText('git-info', [data.active_branch, sha].filter(Boolean).join(' · '));
+		setFacts('git-info', [data.active_branch, sha]);
 		const apart = {
 			behind: `Your branch is ahead of ${data.active_branch} on GitHub.`,
 			diverged: `Your branch has diverged from ${data.active_branch} on GitHub.`,
@@ -1303,8 +1316,8 @@
 		const release = type === 'tag' && updateData.releases.find((entry) => entry.name === selectedTarget);
 		setVisible(byId('source-badge'), highRisk || Boolean(release?.older));
 		setText('source-badge', highRisk ? 'Unreleased' : 'Older');
-		setText('source-target-note', !selected ? '' : type === 'pr' ? selected.title || ''
-			: release ? `${CHANNEL_LABELS[release.channel] || 'Published'} release · ${formatSourceDate(release.published_at, DAY_FORMAT)}` : '');
+		setFacts('source-target-note', !selected ? [] : type === 'pr' ? [selected.title]
+			: release ? [`${CHANNEL_LABELS[release.channel] || 'Published'} release`, formatSourceDate(release.published_at, DAY_FORMAT)] : []);
 
 		const install = { action: 'developer-install-btn', label: 'Install' };
 		const installed = sourceLinkTarget('installed');

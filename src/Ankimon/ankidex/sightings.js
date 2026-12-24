@@ -31,25 +31,25 @@ const SCENES = {
   hooh: {
     pokemon: 250,
     before: "Something huge is flying over…",
-    after: "A rainbow! That was Ho-Oh!",
+    after: () => `A rainbow! That was ${foilHtml(250, "Ho-Oh")}!`,
     play: drawRainbow,
   },
   ditto: {
     pokemon: DITTO,
     before: "Hm? Something is off about this one…",
-    after: "They were all Ditto the whole time!",
+    after: () => `They were all ${foilHtml(DITTO, "Ditto")} the whole time!`,
     play: becomeDitto,
   },
   mew: {
     pokemon: MEW,
     before: "Huh? They're floating…",
-    after: "Mew only wanted to play!",
+    after: () => `${foilHtml(MEW, "Mew")} only wanted to play!`,
     play: floatAround,
   },
   rapidash: {
     pokemon: 10163,
     before: "Do you hear hooves?",
-    after: "A whole herd of Rapidash ran through!",
+    after: () => `A whole herd of ${foilHtml(10163, "Rapidash")} ran through!`,
     play: stampede,
   },
 };
@@ -74,7 +74,7 @@ async function playSighting(kind, element) {
     else tell(before, "", ROTOM, "caught");
     // In full color, even if the player hasn't met it
     const reveal = () => {
-      tell(after, reward, pokemon, "caught");
+      tell(after(), reward, pokemon, "caught");
       byId("dialogue-picture").classList.add("visitor");
     };
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) reveal();
@@ -405,7 +405,7 @@ async function becomeDitto(element, sprite, reveal) {
     real.set(picture, { src: picture.getAttribute("src"), name, html: name?.innerHTML });
     picture.src = sprite.src;
     setVisitor(picture, true);
-    if (name) name.textContent = state.speciesMap[DITTO].name;
+    if (name) name.innerHTML = loreNameHtml(state.speciesMap[DITTO]);
   };
   const restore = (picture) => {
     setVisitor(picture, false);
