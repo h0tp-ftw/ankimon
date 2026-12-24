@@ -28,6 +28,13 @@ def add_defeat_pokemon_hook(func):
     defeat_pokemon_hooks.append(func)
 
 
+def run_catch_hooks():
+    # A hook can change this public bucket while it runs. Iterate a snapshot
+    # so later hooks still receive the completed catch.
+    for hook in list(catch_pokemon_hooks):
+        hook()
+
+
 @changes_encounter
 def CatchPokemonHook(collected_pokemon_ids):
     if enemy_pokemon.hp < 1:
@@ -51,10 +58,7 @@ def CatchPokemonHook(collected_pokemon_ids):
             reviewer_obj,
             update_hud=True,
         )
-    # A hook can change this public bucket while it runs. Iterate a snapshot
-    # so later hooks still receive the completed catch.
-    for hook in list(catch_pokemon_hooks):
-        hook()
+    run_catch_hooks()
 
 
 @changes_encounter
@@ -78,6 +82,6 @@ def DefeatPokemonHook():
             reviewer_obj,
             update_hud=True,
         )
-    # See CatchPokemonHook: external hooks may mutate this bucket.
+    # See run_catch_hooks: external hooks may mutate this bucket.
     for hook in list(defeat_pokemon_hooks):
         hook()

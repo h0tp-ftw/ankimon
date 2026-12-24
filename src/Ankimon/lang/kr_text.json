@@ -40,6 +40,8 @@
   "battle_items": "배틀 도구",
   "battle_item_heal": "HP +{amount}",
   "battle_item_escape": "바로 도망가기",
+  "battle_item_ball": "포획률 {chance}%",
+  "ball_missed": "{pokemon_name}이(가) 볼에서 빠져나왔다!",
   "battle_item_use": "사용",
   "battle_item_again_equip": "한 번 더 눌러 지니기",
   "battle_item_again_use": "한 번 더 눌러 사용",

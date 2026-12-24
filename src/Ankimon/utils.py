@@ -17,6 +17,7 @@ from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
 from .functions.item_usage import KUBFU_SCROLLS, ONE_TIME_ITEMS, is_berry_or_gem
+from .functions.poke_balls import POKEBALL_CHANCES
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -496,7 +497,10 @@ def random_item() -> Optional[str]:
             # The EV reset is sold through the rotating Mart.
             if name == "fresh-start-mochi" or name in ONE_TIME_ITEMS | USELESS_ITEMS:
                 return
-            if name.endswith(
+            # A Master Ball never drops. Balls that catch nothing, such as Light
+            # Ball, are held items.
+            catches = name in POKEBALL_CHANCES and name != "master-ball"
+            if not catches and name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
             ):
                 return

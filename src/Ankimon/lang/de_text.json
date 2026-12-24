@@ -40,6 +40,8 @@
   "battle_items": "Kampf-Items",
   "battle_item_heal": "+{amount} KP",
   "battle_item_escape": "Sofort fliehen",
+  "battle_item_ball": "Fangchance {chance} %",
+  "ball_missed": "{pokemon_name} hat sich befreit!",
   "battle_item_use": "Einsetzen",
   "battle_item_again_equip": "Nochmal: geben",
   "battle_item_again_use": "Nochmal: einsetzen",

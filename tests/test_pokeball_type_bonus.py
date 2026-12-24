@@ -85,8 +85,6 @@ def item_window_mod():
         ("net-ball", ["Fire"], 50),
         ("dive-ball", ["Water", "Ground"], 60),
         ("dive-ball", ["Grass"], 50),
-        ("iron-ball", ["Steel", "Psychic"], 60),
-        ("iron-ball", ["Normal"], 50),
         ("net-ball", [], 50),
         ("net-ball", None, 50),
     ],

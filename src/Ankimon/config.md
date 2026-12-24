@@ -100,13 +100,14 @@ Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game
 
 The picker applies fixed rules when it opens. Search and paging preserve the order of the matching items. Reopen the picker to refresh it after the battle changes.
 
-- **Flee now** spends one escape item immediately. If Shadow Tag blocks normal Flee, escape items come first.
+- **Flee now** spends one escape item (Poké Doll, Poké Toy, Fluffy Tail or Smoke Ball) immediately. If Shadow Tag blocks normal Flee, escape items come first.
 - **Healing** favors the smallest heal that fills your HP bar. If none can, it picks the largest available heal. Each row shows the HP you would recover. At full HP, healing items are disabled.
 - **↑ Sp. Atk** means Choice Specs boost Special Attack. A move name like **↑ Psychic** shows one move that would be stronger with the suggested item. **vs Earthquake** means the item can help against a move the opponent knows. The picker cannot predict the next attack.
+- **8% catch** is the chance that a Poké Ball catches the wild Pokémon before it faints. A miss only uses up the ball.
 - **HP/turn** marks gradual healing. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and a defeat could grant extra XP. **↑ Cash** marks equipment that could increase the next review’s cash reward under the daily cap.
 
-When many items qualify, the first page makes room for a heal, an escape and different effects before showing similar alternatives.
+When many items qualify, the first page makes room for a heal, an escape, a Poké Ball and different effects before showing similar alternatives.
 
 ## Reviewer display
 

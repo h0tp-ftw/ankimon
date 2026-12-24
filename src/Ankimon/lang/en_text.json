@@ -41,6 +41,8 @@
   "battle_items": "Battle items",
   "battle_item_heal": "+{amount} HP",
   "battle_item_escape": "Flee now",
+  "battle_item_ball": "{chance}% catch",
+  "ball_missed": "{pokemon_name} broke free!",
   "battle_item_use": "Use",
   "battle_item_again_equip": "Press again to equip",
   "battle_item_again_use": "Press again to use",

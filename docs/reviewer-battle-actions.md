@@ -10,7 +10,7 @@ The first two buttons change when the **wild Pokémon** faints. Their keys work 
 
 ![Flee is checked while an escape is queued. Items and Cycle Team are beside it.](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png)
 
-A blue **Flee** button with a checkmark means your escape is queued. A message says so too, but only the first three times on each computer. A round can take several cards. To leave immediately, spend a **Flee now** item such as a Smoke Ball. If [Shadow Tag blocks Flee](screenshots/reviewer-battle-actions/trapped.png), escape items move to the top of the list.
+A blue **Flee** button with a checkmark means your escape is queued. A message says so too, but only the first three times on each computer. A round can take several cards. To leave immediately, spend a **Flee now** item: a Poké Doll, Poké Toy, Fluffy Tail or Smoke Ball. If [Shadow Tag blocks Flee](screenshots/reviewer-battle-actions/trapped.png), escape items move to the top of the list.
 
 ## Use an item without grading the card
 
@@ -38,6 +38,7 @@ The picker applies fixed rules each time it opens. Search keeps matches in the s
 
 - **Healing** favors the smallest heal that fills the bar, or the largest available heal if none can. Each row shows the HP you would recover. When you’re [missing just 4 HP](screenshots/reviewer-battle-actions/small-heal.png), a Potion can come first. At [full HP](screenshots/reviewer-battle-actions/full-hp.png), healing is disabled.
 - **↑ Sp. Atk** means Choice Specs boost Special Attack. **↑ Iron Tail** gives an example of a move that would be stronger than it is with your current gear. Air Balloon shows **vs Earthquake** because Garchomp knows Earthquake. The picker doesn’t predict the next attack.
+- **8% catch** is the chance that a Poké Ball catches the wild Pokémon before it faints. A catch adds it to your collection without XP, and a new wild Pokémon appears. A miss only uses up the ball. The ball with the best chance comes first, but a Master Ball comes last.
 - **HP/turn** marks gradual healing from items like Leftovers. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and defeating it could earn extra XP. **↑ Cash** marks gear that could increase the next review’s payout under the daily limit.
 

@@ -54,6 +54,8 @@ def _exercise_bag(profile):
     _check_rotom_catalog(driver, bag, db)
     _check_held_item(driver.services.main_pokemon, bag, db)
     _check_battle_equipment(driver, bag, db)
+    _check_poke_balls(driver, bag, db)
+    _check_escape_items(driver, bag, db)
 
 
 def _check_evolution(driver, bag, db, singletons):
@@ -404,7 +406,7 @@ def _check_battle_equipment(driver, bag, db):
     assert state.user.active.hp == hp and state.user.active.speed_boost == 2
     assert equip("Everstone")
     assert db.get_item("Flame-Plate")["quantity"] == 2
-    for blocked in ("poke-ball", "revive", "shiny-charm", "oran-berry", "fire-gem"):
+    for blocked in ("revive", "shiny-charm", "oran-berry", "fire-gem"):
         assert db.add_item(blocked, 1)
         assert not equip(blocked)
         assert db.get_item(blocked)["quantity"] == 1
@@ -425,6 +427,81 @@ def _check_battle_equipment(driver, bag, db):
     prepare_battle_state(main, wild, state, COMPANION_SWITCH)
     assert state.user.active.item == "everstone"
     assert db.get_item("Flame-Plate")["quantity"] == 2
+
+
+def _check_poke_balls(driver, bag, db):
+    """A throw catches the Pokémon in front of the player, or only costs a ball."""
+    from Ankimon import hook_registry
+    from Ankimon.functions import encounter_functions
+    from Ankimon.pyobj import item_window
+    from harness.fixtures import set_enemy
+
+    services = driver.services
+    caught = []
+    hook_registry.add_catch_pokemon_hook(lambda: caught.append(1))
+    # No review screen here to paint the message on.
+    services.settings.config["gui.reviewer_text_message_box"] = False
+    services.main_pokemon.stat_stages["atk"] = 2
+    wild = set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+    token = wild._ankimon_encounter_token = object()
+    db.add_item("poke-ball", 5)
+
+    def left():
+        return (db.get_item("poke-ball") or {"quantity": 0})["quantity"]
+
+    def throw(roll):
+        with patch.object(item_window.random, "randint", return_value=roll):
+            return bag.dispatch_use("poke-ball", from_reviewer=True)
+
+    total, balls = db.get_pokemon_count(), left()
+    # One point above the chance misses.
+    result = throw(9)
+    assert result["ok"] and not result["caught"] and "broke free" in result["message"]
+    assert (db.get_pokemon_count(), left()) == (total, balls - 1)
+    assert wild._ankimon_encounter_token is token and not caught
+
+    # The catch can't be saved: the ball comes back, and the next throw works.
+    with (
+        patch.object(
+            encounter_functions, "save_caught_pokemon", side_effect=OSError("full")
+        ),
+        patch.object(services.ui, "warn"),
+    ):
+        assert not throw(8)["ok"]
+    assert (db.get_pokemon_count(), left()) == (total, balls - 1)
+
+    wild.hp = wild.current_hp = 3
+    before = {row["individual_id"] for row in db.get_all_pokemon()}
+    result = throw(8)
+    assert result["ok"] and result["caught"], result
+    assert (db.get_pokemon_count(), left()) == (total + 1, balls - 2)
+    (new,) = [r for r in db.get_all_pokemon() if r["individual_id"] not in before]
+    assert (new["id"], new["level"]) == (16, 9) and new["current_hp"] > 3
+    assert wild._ankimon_encounter_token is not token and wild.hp == wild.max_hp
+    assert caught == [1] and services.tracker.caught == 0
+    assert services.main_pokemon.stat_stages["atk"] == 0
+
+    # After a faint the catch is free, so the ball stays in the bag.
+    wild.hp = wild.current_hp = 0
+    with patch.object(bag.logger, "log_and_showinfo"):
+        assert not throw(1)["ok"]
+    assert (db.get_pokemon_count(), left()) == (total + 1, balls - 2)
+    set_enemy(services, driver.events, {"species": "Pidgey"})
+
+    # These are held items. Throwing them would waste them.
+    assert bag.battle_item_action("light-ball") == "equip"
+    assert bag.battle_item_action("iron-ball") == "equip"
+
+
+def _check_escape_items(driver, bag, db):
+    wild = driver.services.enemy_pokemon
+    for item in ("poke-doll", "poke-toy", "fluffy-tail"):
+        db.add_item(item, 1)
+        token = wild._ankimon_encounter_token
+        total = db.get_pokemon_count()
+        assert bag.dispatch_use(item, from_reviewer=True)["ok"], item
+        assert wild._ankimon_encounter_token is not token
+        assert db.get_item(item) is None and db.get_pokemon_count() == total
 
 
 if __name__ == "__main__":

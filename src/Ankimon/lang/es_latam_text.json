@@ -40,6 +40,8 @@
   "battle_items": "Objetos de combate",
   "battle_item_heal": "+{amount} PS",
   "battle_item_escape": "Huir ahora",
+  "battle_item_ball": "Captura: {chance} %",
+  "ball_missed": "¡{pokemon_name} se escapó de la Ball!",
   "battle_item_use": "Usar",
   "battle_item_again_equip": "Otra vez para equipar",
   "battle_item_again_use": "Otra vez para usar",
