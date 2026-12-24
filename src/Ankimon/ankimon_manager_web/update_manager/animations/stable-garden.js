@@ -1,7 +1,7 @@
-// Stable: a sand garden. The floor of the page fills with sand, the panels are its stones, and
+// Stable: a sand garden. The floor of the whole window fills with sand, the panels are its stones, and
 // Sandslash rakes it lane by lane as far as the install is, walking backwards, until it stands on the
-// last bare patch. How it gets off that without a footprint is the ending, and then it gets dark and it
-// sleeps in the middle of the finished garden.
+// last bare patch, in the corner under the sidebar. How it gets off that without a footprint is the
+// ending, and then it gets dark and it sleeps there, beside the finished garden.
 (() => {
 	'use strict';
 	const CELL = 2, LANE = 8;  // Pixels of the window in one square, and squares in one groove
@@ -55,6 +55,7 @@
 	const luck = (n) => Math.abs(Math.sin(n * 12.9898) * 43758.5) % 1;
 	const clamp = (value, least, most) => Math.max(least, Math.min(most, value));
 	const blend = (from, to, part) => from.map((value, n) => Math.round(value + (to[n] - value) * part));
+	const room = () => document.querySelector('.app-container');
 	const hidden = () => document.body.classList.contains('ankimon-sprites-hidden');
 	const changed = new ResizeObserver(relay), looks = new Map();
 	const paint = () => `${document.documentElement.dataset.theme} ${hidden()}`;
@@ -99,22 +100,22 @@
 		const range = document.createRange(), scroll = document.querySelector('.content-scroll').getBoundingClientRect();
 		const box = (part) => {
 			range.selectNodeContents(part);
-			const { left, right, top, bottom } = (part.matches('h2, h3, .px-name') ? range : part).getBoundingClientRect(), first = part.closest('.content-scroll') ? scroll.top : -99;
+			const { left, right, top, bottom } = (part.matches('h2, h3, .px-name, .px-nav:not([aria-current="true"])') ? range : part).getBoundingClientRect(), first = part.closest('.content-scroll') ? scroll.top : -99;
 			return { left: (left - home.left) / CELL, right: (right - home.left) / CELL, top: (Math.max(top, first) - home.top) / CELL, bottom: (Math.max(bottom, first) - home.top) / CELL };
 		};
 		const around = (selector, more) => {
 			const boxes = all(selector).map(box).filter(({ top, bottom }) => bottom > top), side = (name, pick) => pick(...boxes.map((one) => one[name]));
 			return boxes.length ? [{ left: side('left', Math.min), right: side('right', Math.max), top: side('top', Math.min) + 1, bottom: side('bottom', Math.max) - 1, ...more }] : [];
 		};
-		return [...['.side', '#update-dialogue', '#github-link'].flatMap(all).map(box).map((place, n) => ({ ...place, solid: place.bottom > place.top, rings: n > 2 ? 1 : 2 })),
-			...['h2, #section-select', '.section-tabs .px-tab', '.group .px-heading, .group .px-name', '.group .px-stepper, .group .px-switch'].flatMap((parts) => around(parts, { rings: 1, flat: 5 }))];
+		return [...['.side', '#update-dialogue', '#github-link', '.sidebar-nav [aria-current="true"]'].flatMap(all).map(box).map((place, n) => ({ ...place, solid: place.bottom > place.top, rings: n > 2 ? 1 : 2 })),
+			...['.nav-trigger', '.sidebar-nav .px-nav:not([aria-current="true"])', 'h2, #section-select', '.section-tabs .px-tab', '.group .px-heading, .group .px-name', '.group .px-stepper, .group .px-switch'].flatMap((parts) => around(parts, { rings: 1, flat: 5 }))];
 	}
 
 	// Plans the garden for the window as it is: the stones, the way Sandslash goes, and for every square
 	// how it looks before and after raking and when its turn is.
 	function lay() {
-		const { sand: { canvas } } = scene, main = document.querySelector('.main-content'), home = main.getBoundingClientRect();
-		const w = Math.ceil(home.width / CELL), h = Math.ceil(home.height / CELL), size = w * h, stones = findStones(home), [first, second, box] = stones, foot = Math.max(...stones.map(({ bottom, flat }) => (flat ? bottom : 0)));
+		const { sand: { canvas } } = scene, home = room().getBoundingClientRect(), side = document.querySelector('.sidebar').getBoundingClientRect();
+		const w = Math.ceil(home.width / CELL), h = Math.ceil(home.height / CELL), size = w * h, stones = findStones(home), [first, second, box] = stones;
 		[canvas, scene.stage.canvas].forEach((one) => { Object.assign(one, { width: w, height: h }).style.width = `${w * CELL}px`; });
 		const tabs = Math.max(...all('.section-tabs .px-tab').map((tab) => tab.getBoundingClientRect().right));
 		const away = (x, y) => {
@@ -125,10 +126,12 @@
 			}
 			return [Math.sqrt(far), found, right, down];
 		};
-		// The last patch is where there is most room below, and the pebble lies in the lower corner.
-		let spot = { x: w / 2, y: h - 20 }, best = -1e9;
-		for (let y = Math.ceil(box.bottom) + 14; y < h - 12; y += 2) for (let x = 20; x < w - 20; x += 2) {
-			const value = Math.min(away(x, y)[0], 34, h - y, x) - Math.abs(x - w * 0.36) * 0.08 - Math.abs(y - h * 0.84) * 0.05;
+		// The last patch is in the corner under the sidebar. In a narrow window, where that is a bar at the
+		// top, it is where there is most room below. The pebble lies in the other corner.
+		const corner = side.width < home.width / 2 ? side.width / CELL : 0, middle = corner ? corner / 2 : w * 0.36;
+		let spot = { x: middle, y: h - 20 }, best = -1e9;
+		for (let y = Math.ceil(box.bottom) + 14; y < h - 12; y += 2) for (let x = 20; x < (corner || w) - 20; x += 2) {
+			const value = Math.min(away(x, y)[0], 34, h - y, x) - Math.abs(x - middle) * 0.08 - Math.abs(y - h * 0.84) * 0.05;
 			if (value > best) [best, spot] = [value, { x, y }];
 		}
 		const rock = { x: w - 40, y: h - 15 }, pebble = away(rock.x, rock.y)[0] > 16 && rock.x - spot.x > 90 ? rock : null;
@@ -154,10 +157,10 @@
 		for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
 			const at = y * w + x, px = x + 0.5, py = y + 0.5, [near, stone, dx, dy] = away(px, py), far = Math.max(0, near - (stone.flat || 0));
 			const clump = 0.5 + 0.25 * Math.sin(x / 17 + 2 * Math.sin(y / 13)) + 0.25 * Math.sin(y / 19 + 2 * Math.sin(x / 23));
-			// The evening comes from far away and leaves some light around the one who rests. Behind the words it is
-			// dark from edge to edge, so that nothing has the shape of a box.
+			// The evening comes from far away and leaves some light around the one who rests. The rest of the garden
+			// stays, too, as far as moonlight shows it.
 			const mesh = MESH[(y & 3) << 2 | x & 3] / 16;
-			dusk[at] = clamp(0.25 + 0.75 * Math.max(Math.hypot((px - spot.x) / w / 0.55, (py - spot.y) / h / 0.36) - 0.15, spot.y > foot ? 1 - (Math.max(0, py - foot) / 48) ** 1.5 : 0), 0, 2) * LEVELS + mesh;
+			dusk[at] = clamp(0.2 + 0.7 * Math.hypot((px - spot.x) / w / 0.5, (py - spot.y) / h / 0.6), 0, 0.74) * LEVELS + mesh;
 			cover[at] = 0.02 + 0.6 * clump * Math.min(1, near / 40) + 0.36 * luck(at);
 			const grain = 0.5 + (luck(x * 7.3 + y * 131) - 0.5) * (far ? 1 : 0.9);  // Calmer behind words
 			rough[at] = grain < 0.04 ? 1 : grain > 0.97 ? 3 : 2;
@@ -473,21 +476,21 @@
 		clear();
 		looks.clear();
 		inks = mixInks();
-		const sand = pen(1, 1, 'garden'), stage = pen(1, 1, 'garden stage'), main = document.querySelector('.main-content'), page = color('bg-dark');
+		const sand = pen(1, 1, 'garden'), stage = pen(1, 1, 'garden stage'), page = color('bg-dark');
 		// The same nine tones for every step of the evening, closer and closer to the color of the page
 		const tones = Array.from({ length: LEVELS + 1 }, (_, level) => sandTones().map((tone) => blend(tone, page, level / LEVELS)).map(([r, g, b]) => (255 << 24 | b << 16 | g << 8 | r) >>> 0));
-		main.append(sand.canvas, stage.canvas);
+		room().append(sand.canvas, stage.canvas);
 		scene = { sand, stage, tones, beat: 0, since: 0, idle: 0, way: 0, shown: 0, fall, paint: paint() };
 		lay();
 		// Whoever comes back to the tab finds it at work.
 		if (seen) Object.assign(scene, { act: 'rake', shown: percent, fall: 1, way: due((percent - 15) / 85) });
-		changed.observe(main);
+		changed.observe(room());
 		[document.documentElement, document.body].forEach((part) => themed.observe(part, { attributes: true, attributeFilter: ['data-theme', 'class'] }));
 		document.querySelector('.content-scroll').addEventListener('scroll', relay);
 		if (!still.matches) timer = setInterval(draw, TICK);
 	}
 	function relay() {
-		const { width, height } = document.querySelector('.main-content').getBoundingClientRect(), { w, h, scrolled } = scene;
+		const { width, height } = room().getBoundingClientRect(), { w, h, scrolled } = scene;
 		if (Math.ceil(width / CELL) === w && Math.ceil(height / CELL) === h && document.querySelector('.content-scroll').scrollTop === scrolled) return;
 		lay();
 		if (phase !== 'installing') return rest();
