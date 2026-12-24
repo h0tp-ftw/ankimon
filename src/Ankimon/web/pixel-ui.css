@@ -21,6 +21,12 @@
     font-display: swap;
 }
 
+/* For the easter egg in Updates only. It loads where it is used. */
+@font-face {
+    font-family: "Pokemon GB";
+    src: url("assetts/PokemonGB.ttf");
+}
+
 :root {
     /* Surfaces, from the page up */
     --bg-dark: #0d1117;
