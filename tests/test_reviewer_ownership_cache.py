@@ -850,3 +850,29 @@ def test_repaint_keeps_live_max_when_saved_row_trails_a_level_up():
     assert mgr.main_pokemon.max_hp == 30
     assert mgr.main_pokemon.hp == mgr.main_pokemon.current_hp == 30
     assert db._pokemon["current_hp"] == 30
+
+
+def test_hp_is_saved_without_ankimons_hud(monkeypatch):
+    """With Onigiri's HUD, a restart in the middle of a battle undid the damage. An
+    Onigimon item reads the saved HP, so any of them healed the Pokémon, too."""
+    db, mgr = _hp_sync_manager(saved_hp=19, live_hp=12)
+    replacement = MagicMock(side_effect=[None, RuntimeError("its own problem"), None])
+    monkeypatch.setattr(mgr, "update_life_bar", replacement)
+
+    mgr.refresh_hud()
+    assert db._pokemon["current_hp"] == 12
+    mgr.main_pokemon.hp = mgr.main_pokemon.current_hp = 9
+    mgr.refresh_hud()
+    assert db._pokemon["current_hp"] == 9
+
+    # Nothing moved: the review path stays off the database here as well.
+    mgr.refresh_hud()
+    assert db.get_pokemon_args == ["main", "main"]
+    assert db.update_pokemon_current_hp.call_count == 2
+
+
+def test_ankimons_hud_saves_hp_once():
+    db, mgr = _hp_sync_manager(saved_hp=19, live_hp=12)
+    db.write_token = lambda: None  # Without it, each look at the HP is a read.
+    mgr.refresh_hud()
+    assert db.get_pokemon_args == ["main"]
