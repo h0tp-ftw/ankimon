@@ -1,0 +1,73 @@
+/* Developer: Porygon2 in the Installed panel. See section_animation.js.
+   --px is one pixel of the picture, and the box shows 40 x 56 of its 96 x 96. */
+.porygon {
+	--px: 2px;
+	--from: calc(8 * var(--px)) 0;  /* Pieces come from the side of the other panel. */
+	position: absolute;
+	z-index: 0;
+	right: 16px;
+	bottom: 2px;
+	width: calc(40 * var(--px));
+	height: calc(56 * var(--px));
+	pointer-events: none;
+}
+.ankimon-sprites-hidden .porygon { display: none; }
+
+.porygon b, .porygon i::before, .porygon i::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: var(--old) calc((var(--x, 0) * -8 - 27) * var(--px)) calc((var(--y, 0) * -8 - 20) * var(--px)) / calc(96 * var(--px));
+	filter: hue-rotate(var(--old-hue));
+	image-rendering: pixelated;
+}
+.porygon b { transform-origin: calc(19.5 * var(--px)) 0; }
+/* The line between the loose head and the rest of Porygon-Z */
+.porygon.loose b {
+	--w: calc(29 * var(--px));
+	--neck: calc(13 * var(--px));
+	--chin: calc(22 * var(--px));
+	--h: calc(24 * var(--px));
+	clip-path: polygon(0 var(--chin), var(--neck) var(--chin), var(--neck) var(--h), var(--w) var(--h), var(--w) 0, 100% 0, 100% 100%, 0 100%);
+}
+.porygon.loose .head {
+	clip-path: polygon(0 var(--chin), var(--neck) var(--chin), var(--neck) var(--h), var(--w) var(--h), var(--w) 0, 0 0);
+	transform-origin: calc(17.5 * var(--px)) calc(13 * var(--px));
+}
+
+/* Every piece has the old picture and the new one. The old one is gray while it waits
+   to be replaced, so the colored part is how far it is, and goes when the new one is there. */
+.porygon i {
+	position: absolute;
+	left: calc(var(--x) * 8 * var(--px));
+	top: calc(var(--y) * 8 * var(--px));
+	width: calc(8 * var(--px));
+	height: calc(8 * var(--px));
+}
+.porygon i::before { filter: grayscale(1); }
+.porygon i::after { z-index: 1; visibility: hidden; background-image: var(--new); filter: hue-rotate(var(--new-hue)); }
+.porygon .new::after { visibility: visible; animation: porygon-piece 0.24s steps(2); }
+.porygon .new::before { visibility: hidden; transition: visibility 0s 0.24s; }
+
+/* A pop-up tells the result first. What happens to Porygon waits until it is closed. */
+body:has(> .update-modal.hidden) .porygon {
+	&.failed i::before { visibility: visible; transition: none; filter: hue-rotate(var(--old-hue)); }
+	&.failed .new::after { translate: 0 calc((6 - var(--y)) * 8 * var(--px)); animation: porygon-fall 0.4s steps(4); }
+	&.failed .new:nth-child(even)::after { rotate: 90deg; }
+	&:is(.look, .dizzy) b:last-child { animation: porygon-look 0.7s step-end; }
+	&.dizzy b.head { animation: porygon-dizzy 1.5s step-end; }
+}
+
+@keyframes porygon-piece { from { translate: var(--from); } }
+@keyframes porygon-fall { from { translate: 0 0; } }
+@keyframes porygon-look { from { scale: -1 1; } }
+@keyframes porygon-dizzy { 20% { scale: -1 1; } 40% { scale: -1 -1; } 60% { scale: 1 -1; } 80% { scale: 1 1; } }
+
+/* Between the panels, over the arrow, where the panel has no room beside its text */
+@media (max-width: 1119px) { .porygon { --px: 1px; --from: 0 -8px; right: -50px; bottom: calc(50% + 20px); } }
+@media (max-width: 950px) { .porygon { right: -41px; bottom: calc(50% + 15px); } }
+@media (max-width: 535px) { .porygon { --from: 8px 0; right: 14px; bottom: 10px; } }
+
+@media (prefers-reduced-motion: reduce) {
+	.porygon :is(b, i)::before, .porygon b, .porygon i::after { animation: none !important; transition: none !important; }
+}

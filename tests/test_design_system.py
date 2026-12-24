@@ -1,0 +1,186 @@
+"""Keep the pixel UI stylesheet, its guide and its example page in step."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "src" / "Ankimon"
+CSS = (WEB / "web" / "pixel-ui.css").read_text(encoding="utf-8")
+GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
+EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
+MENU_CSS = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
+SHELL_CSS = (WEB / "ankimon_items_web" / "pixel-shell.css").read_text(encoding="utf-8")
+# Page, scripts and layout of every screen on the pixel UI. Add a screen here when
+# it moves to it.
+SCREENS = {
+    name: [
+        "\n".join(
+            (WEB / folder / file).read_text(encoding="utf-8") for file in part.split()
+        )
+        for part in parts
+    ]
+    for name, folder, *parts in (
+        (
+            "settings",
+            "ankimon_items_web",
+            "settings.html",
+            "settings.js",
+            "settings.css",
+        ),
+        ("items", "ankimon_items_web", "shop.html", "shop.js", "items.css"),
+        ("ankidex", "ankidex", "ankidex.html", "ankidex.js", "ankidex.css"),
+        (
+            "profile",
+            "ankimon_profile_web",
+            "profile.html",
+            "profile.js",
+            "profile.css",
+        ),
+        (
+            "backup_manager",
+            "ankimon_manager_web/backup_manager",
+            "backup_manager.html",
+            "backup_manager.js",
+            "backup_manager.css",
+        ),
+        (
+            "update_manager",
+            "ankimon_manager_web/update_manager",
+            "update_manager.html",
+            "update_manager.js",
+            "update_manager.css",
+        ),
+        ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
+        (
+            "mobile",
+            "ankimon_mobile_web",
+            "mobile.html",
+            "mobile.js menu.js entrances.js",
+            "mobile.css wreck.css",
+        ),
+        (
+            "history",
+            "ankimon_mobile_web",
+            "history.html",
+            "history.js menu.js",
+            "mobile.css",
+        ),
+    )
+}
+# The two pages of Mobile & Web Reviews share one layout.
+LAYOUTS = {name: f"{name}.css" for name in SCREENS} | {"history": "mobile.css"}
+
+
+def _classes(text):
+    return set(re.findall(r"\bpx-[a-z]+\b", text))
+
+
+def test_every_part_is_documented_and_shown():
+    parts = _classes(re.sub(r"/\*.*?\*/", "", CSS, flags=re.S))
+    assert parts, "pixel-ui.css defines no parts"
+    assert parts == _classes(GUIDE), "update the parts table in docs/design-system.md"
+    assert parts == _classes(EXAMPLES), "show the part in docs/design-system/index.html"
+    for name, files in {**SCREENS, "pixel-shell.css": [SHELL_CSS]}.items():
+        unknown = set().union(*map(_classes, files)) - parts
+        assert not unknown, f"{name} uses parts that pixel-ui.css lacks: {unknown}"
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_screens_use_the_shared_stylesheet(name):
+    page, _script, layout = SCREENS[name]
+    assert page.index("../web/pixel-ui.css") < page.index(f'href="{LAYOUTS[name]}')
+    assert re.search(r'<body class="[^"]*\bpixel-ui\b', page)
+    assert "@font-face" not in layout and "--cursor:" not in layout
+    assert not re.search(r'(?:href|src)="(?:https?:)?//', page), "Qt can block it"
+
+
+@pytest.mark.parametrize("name", ["settings", "items", "mobile", "history"])
+def test_shared_layout_loads_between_the_parts_and_the_page(name):
+    page = SCREENS[name][0]
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', page)
+    pixel = sheets.index("../web/pixel-ui.css")
+    shell, layout = sheets[pixel + 1 : pixel + 3]
+    assert shell.split("/")[-1] == "pixel-shell.css" and layout == LAYOUTS[name]
+    assert "page-title" in page
+    # Items explains things in a panel instead of the dialogue box.
+    assert ("page-panel" if name == "items" else "page-help") in page
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_dropdowns_open_the_pixel_menu(name):
+    """Without the script, a dropdown opens the system's own menu."""
+    page, script, _layout = SCREENS[name]
+    # A stepper goes through its choices and has no menu.
+    page = re.sub(r'px-stepper">.*?</select>', "", page, flags=re.DOTALL)
+    if "<select" in page or "createElement('select')" in script:
+        # Team opens its lists with the menu that holds a Pokémon's commands.
+        assert "../web/pixel-menu.js" in page or "function openMenu(" in script
+    menu = (WEB / "web" / "pixel-menu.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in menu, "a choice can be a name from a save"
+
+
+def test_shell_menu_needs_no_other_stylesheet():
+    """Its colors must exist on a screen that loads only the pixel UI."""
+    missing = set(re.findall(r"var\((--[\w-]+)\)", MENU_CSS)) - set(
+        re.findall(r"^\s*(--[\w-]+):", CSS, flags=re.M)
+    )
+    assert not missing, f"add a fallback in nav-switcher.css: {missing}"
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_buttons_look_the_same_on_every_screen(name):
+    """A page may size and place a px-button, but not draw it."""
+    layout = re.sub(r"/\*.*?\*/", "", SCREENS[name][2], flags=re.S)
+    for selector, rules in re.findall(r"([^{}]*\.px-button[^{}]*)\{([^}]*)\}", layout):
+        drawn = re.findall(r"(?:^|;)\s*(background|box-shadow|clip-path|--step)", rules)
+        assert not drawn, f"{selector.strip()} sets {drawn}"
+
+
+def test_corners_are_stepped_and_nothing_loads_from_the_internet():
+    layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
+    parts = (WEB / "ankimon_manager_web" / "update_manager").rglob("*.css")
+    layouts.update({path.name: path.read_text(encoding="utf-8") for path in parts})
+    layouts |= {"nav-switcher.css": MENU_CSS, "pixel-shell.css": SHELL_CSS}
+    for name, text in {"pixel-ui.css": CSS, **layouts}.items():
+        radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
+        assert not radii, f"{name} rounds a corner: {radii}"
+        remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)
+        assert not remote, f"{name} loads {remote}"
+
+
+def test_exported_card_uses_the_font_that_ships():
+    """A canvas falls back to a system font without a word if the name is wrong."""
+    card = (WEB / "ankimon_profile_web" / "trainer-card.js").read_text(encoding="utf-8")
+    [family] = re.findall(r'@font-face \{\s*font-family: "([^"]+)"', CSS)
+    fonts = re.findall(r"px (?:\"([^\"]+)\"|(\w+))[^`]*`", card)
+    assert len(fonts) == 2 and {quoted for quoted, _bare in fonts} == {family}, fonts
+
+
+def test_menu_and_dialogue_box_share_one_frame():
+    """The menu's frame only adds a gradient, so both keep one outline and color."""
+    outlines = {
+        name: [
+            (
+                re.search(r"fill='(%23\w{6})'", image)[1],
+                re.findall(r" d='([^']+)'", image),
+            )
+            for image in re.findall(rf"^    {name}: url\((.+)\);$", CSS, re.MULTILINE)
+        ]
+        for name in ("--frame", "--menu-frame")
+    }
+    assert len(outlines["--frame"]) == 2, "one frame for dark and one for light"
+    assert outlines["--frame"] == outlines["--menu-frame"]
+    assert ".px-box.px-box, .px-places::after {" in CSS
+
+
+def test_shared_parts_hold_still_for_players_who_reduce_motion():
+    allowed = r"@media \(prefers-reduced-motion: no-preference\) \{.*?^\}"
+    moving = re.sub(allowed, "", CSS, flags=re.DOTALL | re.MULTILINE)
+    assert "animation:" not in moving and "transition:" not in moving
+
+
+def test_agents_guide_points_to_the_design_system():
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "docs/design-system.md" in agents and "pixel-ui.css" in agents

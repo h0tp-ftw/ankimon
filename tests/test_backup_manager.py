@@ -218,6 +218,33 @@ def test_dual_db_summary(mock_env):
     assert summary["trainer_cash"] == 999
 
 
+def test_summary_identifies_the_lead_pokemon(mock_env):
+    bm, *_ = mock_env
+    backup_dir = bm.backups_path / "backup_2026-06-02_10-00-00"
+    backup_dir.mkdir(parents=True)
+    _seed_db(backup_dir / "ankimon.db", "Blue", 999)
+    lead = {"name": "Pikachu", "level": 33, "id": 25, "shiny": True, "gender": "F"}
+    with closing(sqlite3.connect(backup_dir / "ankimon.db")) as conn, conn:
+        conn.execute(
+            "INSERT INTO captured_pokemon (individual_id, data, is_main) VALUES (?, ?, 1)",
+            ("lead", json.dumps(lead)),
+        )
+
+    summary = bm._generate_summary(backup_dir)
+
+    assert {key: summary[f"main_pokemon_{key}"] for key in lead} == lead
+    assert summary["pokemon_count"] == 1
+    assert "unreadable" not in summary
+
+
+def test_damaged_save_is_not_reported_as_empty(mock_env):
+    bm, _db, user_files_dir, _addon_dir = mock_env
+    damaged = user_files_dir / "damaged.db"
+    damaged.write_bytes(b"not a database" * 100)
+
+    assert bm._get_db_file_stats(damaged)["unreadable"] is True
+
+
 def test_get_backups_active_db_filtering(mock_env):
     bm, db, user_files_dir, addon_dir = mock_env
 
@@ -886,6 +913,116 @@ def _fake_backups(bm, count):
         os.utime(directory, (stamp, stamp))
         made.append(directory)
     return made
+
+
+def _age(directory, days):
+    stamp = time.time() - days * 24 * 3600
+    os.utime(directory, (stamp, stamp))
+
+
+def test_a_backup_made_by_hand_outlives_every_automatic_one(mock_env):
+    """#1308: it counted as one of the five, so the fifth close deleted it."""
+    bm, _, _, _ = mock_env
+    assert bm.create_backup(manual=True)
+    (mine,) = bm.backups_path.glob("backup_*")
+    _age(mine, 400)
+
+    for _ in range(bm.MAX_BACKUPS + 2):
+        bm.on_anki_close()
+        for directory in set(bm.backups_path.glob("backup_*")) - {mine}:
+            stamp = directory.stat().st_mtime - 24 * 3600
+            os.utime(directory, (stamp, stamp))
+
+    kept = [backup["manual"] for backup in bm.get_backups()]
+    assert mine.is_dir()
+    assert sorted(kept) == [False] * bm.MAX_BACKUPS + [True], (
+        "a backup made by hand should not take the place of an automatic one"
+    )
+
+
+def test_making_backups_by_hand_deletes_nothing(mock_env):
+    bm, _, _, _ = mock_env
+    made = _fake_backups(bm, bm.MAX_BACKUPS)
+
+    for _ in range(bm.MAX_BACKUPS + 1):
+        assert bm.create_backup(manual=True)
+
+    assert all(directory.is_dir() for directory in made)
+    assert sum(backup.get("manual", False) for backup in bm.get_backups()) == (
+        bm.MAX_BACKUPS + 1
+    )
+
+
+def test_a_long_break_does_not_cost_the_newest_automatic_backups(mock_env):
+    """#1308: the first close after two weeks away left only its own backup."""
+    bm, _, _, _ = mock_env
+    made = _fake_backups(bm, bm.MAX_BACKUPS)
+    for index, directory in enumerate(made):
+        _age(directory, bm.MAX_BACKUP_AGE_DAYS + 30 - index)
+
+    bm.on_anki_close()
+
+    left = set(bm.backups_path.glob("backup_*"))
+    assert len(left) == bm.MAX_BACKUPS
+    assert left > set(made[1:]), "only the oldest should make room for the new one"
+
+
+def test_developer_mode_deletes_by_age_beyond_the_newest_five(mock_env):
+    bm, _, _, _ = mock_env
+    bm.settings_obj.get.side_effect = lambda key, default=None: (
+        key == "misc.developer_mode" or default
+    )
+    made = _fake_backups(bm, bm.MAX_BACKUPS + 3)
+    # Half days, so that a clock change in between doesn't move one over the limit.
+    _age(made[0], bm.MAX_BACKUP_AGE_DAYS + 2.5)
+    _age(made[1], bm.MAX_BACKUP_AGE_DAYS + 1.5)
+    _age(made[2], bm.MAX_BACKUP_AGE_DAYS + 0.5)
+
+    bm.cleanup_backups()
+    assert sorted(bm.backups_path.glob("backup_*")) == made[2:]
+
+    for index, directory in enumerate(made[2:]):
+        _age(directory, bm.MAX_BACKUP_AGE_DAYS + 30 - index)
+    bm.cleanup_backups()
+    assert sorted(bm.backups_path.glob("backup_*")) == made[3:]
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [None, b"", b"{", b"\xff", b"[]", b"null", b"{}", b'{"manual": "false"}'],
+)
+def test_a_backup_that_does_not_say_who_made_it_counts_as_automatic(mock_env, summary):
+    """Nothing would ever delete it otherwise, and a damaged one isn't listed."""
+    bm, _, _, _ = mock_env
+    made = _fake_backups(bm, bm.MAX_BACKUPS + 1)
+    if summary is not None:
+        (made[0] / "summary.json").write_bytes(summary)
+        _age(made[0], 1)
+
+    bm.cleanup_backups()
+
+    assert sorted(bm.backups_path.glob("backup_*")) == made[1:]
+
+
+def test_a_locked_summary_postpones_the_decision(mock_env, monkeypatch):
+    """The backup may be one made by hand, and deleting it can't be undone."""
+    bm, _, _, _ = mock_env
+    made = _fake_backups(bm, bm.MAX_BACKUPS + 1)
+    (made[0] / "summary.json").write_text('{"manual": false}', encoding="utf-8")
+    _age(made[0], 1)
+
+    def locked(path, *args, **kwargs):
+        if Path(path) == made[0] / "summary.json":
+            raise PermissionError("simulated antivirus lock on the summary")
+        return open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(_bm_mod, "open", locked, raising=False)
+        bm.cleanup_backups()
+    assert sorted(bm.backups_path.glob("backup_*")) == made
+
+    bm.cleanup_backups()
+    assert sorted(bm.backups_path.glob("backup_*")) == made[1:]
 
 
 def test_retention_failure_cannot_abort_anki_closing(mock_env, monkeypatch):

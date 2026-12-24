@@ -1,0 +1,62 @@
+/* Experimental: the Ditto in the beaker. --u is one pixel of the drawing. */
+.lab {
+	--ditto: var(--type-fairy);
+	--goo: var(--ditto);
+	--new: var(--type-electric);
+	position: absolute;
+	z-index: -1;  /* Over its own panel, but under all text and the right panel. */
+	right: 18px;
+	bottom: 2px;
+	width: calc(34 * var(--u));
+	height: calc(29 * var(--u));
+	pointer-events: none;
+}
+@supports (color: color-mix(in srgb, red, red)) {
+	.lab { --ditto: color-mix(in srgb, var(--type-fairy), var(--type-flying)); }
+}
+.lab > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.lab.crowded > svg { display: none; }
+.lab[data-section="pre-release"] { --new: var(--type-fire); }
+.lab:is([data-phase="same"], [data-phase="done"]) { --goo: var(--new); }
+.lab .inside { fill: var(--bg-darker); opacity: 0.5; }
+.lab .glass { fill: var(--line-hover); }
+.lab .goo { fill: var(--goo); }
+.lab .old { fill: var(--ditto); }
+.lab :is(.new, .drop) { fill: var(--new); }
+.lab .shade { fill: black; opacity: 0.25; }
+.lab .shine { fill: white; opacity: 0.5; }
+.lab [data-phases] { display: none; }
+.lab:is([data-phase="idle"], [data-phase="same"], [data-phase="loading"], [data-phase="checking"]) [data-phases~="idle"],
+.lab[data-phase="installing"] [data-phases="installing"],
+.lab[data-phase="done"] [data-phases="done"],
+.lab[data-phase="failed"] [data-phases="failed"] { display: inline; }
+.lab[data-phase="checking"] .eyes { transform: translateX(3px); }
+
+/* Ditto melts into the mixture and rises out of it again. */
+.lab .ditto { transition: transform 0.4s steps(4); }
+.lab :is(.ditto, .face) { animation: lab-rise 0.4s steps(4); }
+.lab .mixture { visibility: hidden; transition: visibility 0s 0.4s; }
+.lab .new { transition: transform 0.4s steps(4); }
+.lab[data-phase="installing"] .ditto { transform: translateY(8px); }
+.lab[data-phase="installing"] .mixture { visibility: visible; transition: none; }
+.lab[data-phase="installing"] .new { transition: none; }
+.lab :is(.drop, .splash) { opacity: 0; }
+@keyframes lab-rise { from { transform: translateY(8px); } }
+
+/* A glass tube takes the place of the arrow. It ends under the right panel. */
+.pair-arrow.dripping { visibility: hidden; }
+.lab:not([data-phase="installing"]) :is(.tube, .drop, .splash) { display: none; }
+.lab .tube { d: path("M70 -6.5H24.5V-3"); fill: none; stroke: var(--line-hover); stroke-width: 3; }
+.lab .filling { stroke: var(--new); stroke-width: 1; stroke-dasharray: 1; animation: lab-fill 0.4s steps(5); }
+@keyframes lab-fill { from { stroke-dashoffset: 1; } }
+
+/* The panels are stacked: the tube comes up from the lower one, where the arrow was. */
+@media (max-width: 535px) {
+	.lab { right: auto; left: calc(50% - 37 * var(--u)); }
+	.lab .tube { d: path("M37 42V-6.5H24.5V-3"); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lab, .lab * { animation: none !important; transition: none !important; }
+	.lab[data-phase="installing"] .drop { opacity: 1; transform: translateY(-6px); }
+}

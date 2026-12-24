@@ -15,7 +15,7 @@ driver = Driver(
     first_encounter=False,
     settings_overrides={"battle.review_based_damage": False},
 )
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
 from Ankimon.poke_engine import constants
 
 def battle(user, opponent, user_move, opponent_move, state=None):

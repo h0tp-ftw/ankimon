@@ -13804,6 +13804,7 @@
     "color": "Brown",
     "prevo": "Nincada",
     "evoLevel": 20,
+    "evoCondition": "when Nincada evolves with a free place on your team",
     "eggGroups": [
       "Mineral"
     ],
@@ -20568,7 +20569,7 @@
     "weightkg": 34,
     "color": "Black",
     "prevo": "Sneasel",
-    "evoType": "levelHold",
+    "evoType": "useItem",
     "evoItem": "Razor Claw",
     "evoCondition": "at night",
     "eggGroups": [
@@ -20937,7 +20938,7 @@
     "weightkg": 42.5,
     "color": "Purple",
     "prevo": "Gligar",
-    "evoType": "levelHold",
+    "evoType": "useItem",
     "evoItem": "Razor Fang",
     "evoCondition": "at night",
     "eggGroups": [
@@ -26515,13 +26516,13 @@
     "weightkg": 33,
     "color": "Gray",
     "prevo": "Karrablast",
-    "evoType": "trade",
-    "evoCondition": "with a Shelmet",
+    "evoType": "useItem",
     "eggGroups": [
       "Bug"
     ],
     "tier": "Illegal",
-    "isNonstandard": "Past"
+    "isNonstandard": "Past",
+    "evoItem": "Linking Cord"
   },
   "foongus": {
     "species_id": 590,
@@ -27473,13 +27474,13 @@
     "weightkg": 25.3,
     "color": "Red",
     "prevo": "Shelmet",
-    "evoType": "trade",
-    "evoCondition": "with a Karrablast",
+    "evoType": "useItem",
     "eggGroups": [
       "Bug"
     ],
     "tier": "Illegal",
-    "isNonstandard": "Past"
+    "isNonstandard": "Past",
+    "evoItem": "Linking Cord"
   },
   "stunfisk": {
     "species_id": 618,
@@ -30825,7 +30826,6 @@
     "color": "Blue",
     "prevo": "Inkay",
     "evoLevel": 30,
-    "evoCondition": "with the console turned upside-down",
     "eggGroups": [
       "Water 1",
       "Water 2"
@@ -31381,8 +31381,8 @@
     "weightkg": 23.5,
     "color": "Pink",
     "prevo": "Eevee",
-    "evoType": "levelExtra",
-    "evoCondition": "with a Fairy-type move and two levels of Affection",
+    "evoType": "levelFriendship",
+    "evoCondition": "with a Fairy-type move",
     "eggGroups": [
       "Field"
     ],
@@ -31652,7 +31652,6 @@
     "color": "Purple",
     "prevo": "Sliggoo",
     "evoLevel": 50,
-    "evoCondition": "during rain",
     "eggGroups": [
       "Dragon"
     ],
@@ -31693,7 +31692,6 @@
     "color": "Purple",
     "prevo": "Sliggoo-Hisui",
     "evoLevel": 50,
-    "evoCondition": "during rain",
     "eggGroups": [
       "Dragon"
     ],
@@ -33740,7 +33738,8 @@
     "color": "Brown",
     "evos": [
       "Lycanroc",
-      "Lycanroc-Midnight"
+      "Lycanroc-Midnight",
+      "Lycanroc-Dusk"
     ],
     "eggGroups": [
       "Field"
@@ -33884,7 +33883,7 @@
     "color": "Brown",
     "prevo": "Rockruff-Dusk",
     "evoLevel": 25,
-    "evoCondition": "from a special Rockruff during the evening",
+    "evoCondition": "with Own Tempo, during the evening",
     "eggGroups": [
       "Field"
     ],
@@ -39939,13 +39938,14 @@
     "color": "White",
     "prevo": "Farfetch’d-Galar",
     "evoType": "other",
-    "evoCondition": "Land 3 critical hits in 1 battle",
+    "evoCondition": "minimumDefeated",
     "eggGroups": [
       "Flying",
       "Field"
     ],
     "tier": "Illegal",
-    "isNonstandard": "Past"
+    "isNonstandard": "Past",
+    "evoDefeated": 100
   },
   "mrrime": {
     "species_id": 866,
@@ -40003,13 +40003,13 @@
     "color": "Gray",
     "prevo": "Yamask-Galar",
     "evoType": "other",
-    "evoCondition": "Have 49+ HP lost and walk under stone sculpture in Dusty Bowl",
     "eggGroups": [
       "Mineral",
       "Amorphous"
     ],
     "tier": "Illegal",
-    "isNonstandard": "Past"
+    "isNonstandard": "Past",
+    "evoHpLost": 49
   },
   "milcery": {
     "species_id": 868,
@@ -40068,8 +40068,7 @@
     "weightkg": 0.5,
     "color": "White",
     "prevo": "Milcery",
-    "evoType": "other",
-    "evoCondition": "spin while holding a Sweet",
+    "evoType": "useItem",
     "eggGroups": [
       "Fairy",
       "Amorphous"
@@ -40096,7 +40095,8 @@
       "Alcremie-Rainbow-Swirl"
     ],
     "canGigantamax": "G-Max Finale",
-    "tier": "ZUBL"
+    "tier": "ZUBL",
+    "evoItem": "Sweet"
   },
   "alcremiegmax": {
     "species_id": 869,
@@ -41691,8 +41691,7 @@
     "weightkg": 290,
     "color": "Brown",
     "prevo": "Ursaring",
-    "evoType": "other",
-    "evoCondition": "Peat Block when there's a full moon",
+    "evoType": "useItem",
     "eggGroups": [
       "Field"
     ],
@@ -41703,7 +41702,8 @@
       "Ursaluna",
       "Ursaluna-Bloodmoon"
     ],
-    "tier": "UUBL"
+    "tier": "UUBL",
+    "evoItem": "Peat Block"
   },
   "ursalunabloodmoon": {
     "species_id": 901,
@@ -41764,7 +41764,7 @@
     "color": "Green",
     "prevo": "Basculin-White-Striped",
     "evoType": "other",
-    "evoCondition": "Receive 294+ recoil without fainting",
+    "evoCondition": "minimumDefeated",
     "eggGroups": [
       "Water 2"
     ],
@@ -41775,7 +41775,8 @@
       "Basculegion",
       "Basculegion-F"
     ],
-    "tier": "NU"
+    "tier": "NU",
+    "evoDefeated": 100
   },
   "basculegionf": {
     "species_id": 902,
@@ -41806,11 +41807,12 @@
     "color": "Green",
     "prevo": "Basculin-White-Striped",
     "evoType": "other",
-    "evoCondition": "Receive 294+ recoil without fainting",
+    "evoCondition": "minimumDefeated",
     "eggGroups": [
       "Water 2"
     ],
-    "tier": "RU"
+    "tier": "RU",
+    "evoDefeated": 100
   },
   "sneasler": {
     "species_id": 903,
@@ -41837,7 +41839,7 @@
     "weightkg": 43,
     "color": "Blue",
     "prevo": "Sneasel-Hisui",
-    "evoType": "levelHold",
+    "evoType": "useItem",
     "evoItem": "Razor Claw",
     "evoCondition": "during the day",
     "eggGroups": [
@@ -43474,11 +43476,12 @@
     "color": "Brown",
     "prevo": "Bramblin",
     "evoType": "other",
-    "evoCondition": "Walk 1000 steps in Let's Go",
+    "evoCondition": "minimumDefeated",
     "eggGroups": [
       "Grass"
     ],
-    "tier": "NU"
+    "tier": "NU",
+    "evoDefeated": 100
   },
   "toedscool": {
     "species_id": 948,
@@ -45477,11 +45480,12 @@
     "color": "Yellow",
     "prevo": "Gimmighoul",
     "evoType": "other",
-    "evoCondition": "Level up with 999 Coins in the bag",
+    "evoCondition": "minimumDefeated",
     "eggGroups": [
       "Undiscovered"
     ],
-    "tier": "OU"
+    "tier": "OU",
+    "evoDefeated": 100
   },
   "wochien": {
     "species_id": 1001,

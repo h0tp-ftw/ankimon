@@ -1,0 +1,30 @@
+/* Stable: the keeper's light. The canvases are drawn in stable-lighthouse.js; a pixel of theirs
+   is a whole pixel of the page's own arrow, or two thirds of one in a narrow window. */
+.keepers-light > * { position: fixed; z-index: 2; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+.keepers-light > .behind { z-index: -1; }
+
+/* The night is behind the page, so the page lets it through. */
+.light-kept :is(.app-container, .sidebar, .main-content) { background: none; }
+.light-kept .sidebar { border-color: transparent; }
+.light-kept .pair-arrow.moving { background: var(--value); animation: none; }
+
+/* In light mode the words on the evening sky turn white as the dusk comes past them. */
+:root[data-theme="light"] .after-dark {
+	--text-bright: white; --text-main: white; --text-nav: white; --text-active: white; --value-hover: white;
+	--text-muted: var(--type-steel); --text-off: var(--type-steel); --value: var(--type-ice); --nav-current: transparent;
+}
+:root[data-theme="light"] .after-dark.px-nav { --bg-card: transparent; }
+:root[data-theme="light"] .after-dark :is(.px-button, option) { color: black; }
+:root[data-theme="light"] .after-dark #section-select { color: white; }
+
+/* The changes of a pre-release lie where the sea is. They leave for the night too, until the lamp is turned down. */
+.light-kept #recent-changes > * { transition: opacity 0.3s steps(4); }
+.light-kept:not(.light-low) #recent-changes:not(:hover, :focus-within) > .after-dark { opacity: 0; }
+.light-kept:not(.light-low) #recent-changes:is(:hover, :focus-within) { --veil: color-mix(in srgb, black 65%, transparent); background: var(--veil); box-shadow: 0 0 0 8px var(--veil); }
+
+/* A folded window has its sea where the rows are. They leave at night, and return for a pointer or Tab, or with the peace. */
+@media (max-width: 760px) {
+	.light-kept .group > * { transition: opacity 0.3s steps(4); }
+	.light-kept:not(.light-low) .group:not(:hover, :focus-within) > .after-dark { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .light-kept .group:is(.group, #recent-changes) > * { transition: none; } }

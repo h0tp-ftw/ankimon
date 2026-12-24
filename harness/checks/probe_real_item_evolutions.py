@@ -157,7 +157,7 @@ def _run(directory, fixtures):
     assert not window.handle_buy("Psychic-Gem", False)["ok"]
     assert d.services.settings.get("trainer.cash") == 20000
     click('[data-item-name="linking-cord"]')
-    click(".det-action-btn.buy")
+    click("#buy-btn")
     assert _wait_until(lambda: db.get_item("linking-cord")["quantity"] == 13)
     assert d.services.settings.get("trainer.cash") == 20000 - cord["price"]
     screenshot("linking-cord-shop")
@@ -165,7 +165,7 @@ def _run(directory, fixtures):
     # A paid reroll and its confirmation preference share the stock's study day.
     click("#reroll-btn")
     assert _wait_until(
-        lambda: js("!!document.querySelector('#confirm-modal:not(.hidden)')")
+        lambda: js("!!document.querySelector('#confirm-modal[open]')")
     )
     click("#confirm-skip")
     click("#confirm-ok")
@@ -183,7 +183,7 @@ def _run(directory, fixtures):
     def open_picker(item):
         """Select an owned item and open its populated evolution picker."""
         # Bag view includes the Oval Stone, which need not be in today's stock.
-        click('.nav-item[data-filter="owned"]')
+        click('.view[data-view="owned"]')
         assert _wait_until(
             lambda: js(
                 f"Boolean(document.querySelector('[data-item-name=\"{item}\"]'))"
@@ -191,19 +191,19 @@ def _run(directory, fixtures):
         )
         click(f'[data-item-name="{item}"]')
         assert "Evolve a Pokémon" in js(
-            "document.querySelector('.det-action-btn.use')?.textContent || ''"
+            "document.querySelector('#use-btn')?.textContent || ''"
         )
-        click(".det-action-btn.use")
+        click("#use-btn")
         assert _wait_until(
             lambda: (
-                js("document.querySelectorAll('#picker-grid .pokemon-card').length") > 0
+                js("document.querySelectorAll('#picker-grid .item-tile').length") > 0
             )
         )
 
     def choose(mon):
         """Select a fixture Pokemon and wait for its native evolution prompt."""
         assert js(
-            f"(() => {{ const c = [...document.querySelectorAll('#picker-grid .pokemon-card')].find(c => c.textContent.includes({json.dumps(mon['nickname'])})); if (!c) return false; c.click(); return true; }})()"
+            f"(() => {{ const c = [...document.querySelectorAll('#picker-grid .item-tile')].find(c => c.textContent.includes({json.dumps(mon['nickname'])})); if (!c) return false; c.click(); return true; }})()"
         ), mon["id"]
         assert _wait_until(lambda: get_evo_window().isVisible())
 
@@ -220,7 +220,7 @@ def _run(directory, fixtures):
 
     # Cancellation must preserve both the selected Pokemon and its item.
     open_picker("linking-cord")
-    assert js("document.querySelectorAll('#picker-grid .pokemon-card').length") == 12
+    assert js("document.querySelectorAll('#picker-grid .item-tile').length") == 12
     screenshot("linking-cord-picker")
     mon, _, _ = records[0]
     choose(mon)
@@ -345,19 +345,19 @@ def _run(directory, fixtures):
     for item in (*unavailable, "Scroll-of-Darkness", "scroll-of-waters", "leftovers"):
         assert db.add_item(item, 1)
     window.update_ui_data()
-    click('.nav-item[data-filter="owned"]')
+    click('.view[data-view="owned"]')
     target_id = records[0][0]["individual_id"]
     for item in unavailable:
         selector = f'[data-item-name="{item}"]'
         assert _wait_until(lambda: js(f"!!document.querySelector('{selector}')"))
         click(selector)
-        assert js("document.querySelector('.det-action-btn.use').disabled")
+        assert js("document.querySelector('#use-btn').disabled")
         assert (
-            js("document.querySelector('.det-action-btn.use span').textContent")
+            js("document.querySelector('#use-btn span').textContent")
             == "Unavailable"
         )
         assert (
-            js(f"document.querySelector('{selector} .cat-pill').textContent")
+            js(f"document.querySelector('{selector} .tile-note').textContent")
             == "Unavailable"
         )
         assert js(

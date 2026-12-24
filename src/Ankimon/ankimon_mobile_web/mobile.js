@@ -1,4 +1,5 @@
-// State machine: "loading" → "empty" | "pending"
+// Mobile & Web Reviews: "empty" | "pending" | "replay".
+// The cursor, the dialogue box and pop-ups are in menu.js.
 
 // Escape HTML metacharacters before interpolating user-controlled strings
 // (Pokemon nicknames) into innerHTML — prevents stored-XSS from malicious names.
@@ -23,13 +24,20 @@ const MOBILE_I18N = {
         enemy_vulnerable: 'Wild {enemy} is vulnerable! What will you do?',
         companion_used: '{companion} used {move}!',
         enemy_used: 'Wild {enemy} used {move}!',
-        caught: 'You caught {enemy}! <span style="color: var(--accent-green)">Success!</span>',
+        caught: 'You caught {enemy}!',
         defeated: '{enemy} was defeated! {xp}',
         btn_catch: 'Catch',
         btn_defeat: 'Defeat',
         btn_continue: 'Continue',
-        btn_next_battle: 'Next Battle ▶',
-        btn_finish: 'Finish ✓',
+        btn_next_battle: 'Next Battle',
+        btn_finish: 'Finish',
+        searching: 'Looking for a wild Pokémon…',
+        rare_near: 'Something rare is close…!',
+        choice_help: 'Catch it, or defeat it for {xp} XP.',
+        saved: 'Saved to your game.',
+        unfinished: 'Wild {enemy} is still standing, but you’re out of reviews!',
+        unfinished_help: 'Your reviews stay in the queue. Review more on your phone or AnkiWeb, then sync.',
+        unfinished_switch: 'Your reviews stay in the queue. Review more on your phone, or choose another attacker.',
     },
     jp: {
         wild_appeared: '野生の{enemy}が現れた！',
@@ -42,8 +50,15 @@ const MOBILE_I18N = {
         btn_catch: '捕まえる',
         btn_defeat: 'たおす',
         btn_continue: 'つづける',
-        btn_next_battle: 'つぎのバトル ▶',
-        btn_finish: '完了 ✓',
+        btn_next_battle: 'つぎのバトル',
+        btn_finish: '完了',
+        searching: '野生のポケモンをさがしています…',
+        rare_near: '珍しいポケモンの気配がする…！',
+        choice_help: '捕まえるか、たおして経験値{xp}を手に入れよう。',
+        saved: 'ゲームに保存しました。',
+        unfinished: '野生の{enemy}はまだ倒れていない！でも復習カードが足りない…',
+        unfinished_help: '復習はそのまま残ります。スマホやAnkiWebで復習してから同期しよう。',
+        unfinished_switch: '復習はそのまま残ります。スマホでもっと復習するか、別のポケモンを選ぼう。',
     },
     sp: {
         wild_appeared: '¡Un {enemy} salvaje apareció!',
@@ -51,13 +66,20 @@ const MOBILE_I18N = {
         enemy_vulnerable: '¡El {enemy} salvaje está vulnerable! ¿Qué quieres hacer?',
         companion_used: '¡{companion} usó {move}!',
         enemy_used: '¡El {enemy} salvaje usó {move}!',
-        caught: '¡Atrapaste a {enemy}! <span style="color: var(--accent-green)">¡Bien hecho!</span>',
+        caught: '¡Atrapaste a {enemy}! ¡Bien hecho!',
         defeated: '¡Derrotaste al {enemy} salvaje! {xp}',
         btn_catch: 'Atrapar',
         btn_defeat: 'Derrotar',
         btn_continue: 'Continuar',
-        btn_next_battle: 'Siguiente combate ▶',
-        btn_finish: 'Finalizar ✓',
+        btn_next_battle: 'Siguiente combate',
+        btn_finish: 'Finalizar',
+        searching: 'Buscando un Pokémon salvaje…',
+        rare_near: '¡Algo muy raro se acerca…!',
+        choice_help: 'Atrápalo o derrótalo para ganar {xp} XP.',
+        saved: 'Guardado en tu partida.',
+        unfinished: '¡El {enemy} salvaje sigue en pie, pero no quedan repasos!',
+        unfinished_help: 'Tus repasos siguen en la cola. Repasa más en el móvil o en AnkiWeb y sincroniza.',
+        unfinished_switch: 'Tus repasos siguen en la cola. Repasa más en el móvil o elige a otro atacante.',
     },
 };
 MOBILE_I18N.es_latam = MOBILE_I18N.sp;
@@ -94,109 +116,17 @@ function applyMobileBattleI18n() {
     }
 }
 
-function showConfirm(message, onConfirm, onCancel = null) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.style.zIndex = '1000';
-
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.maxWidth = '400px';
-
-    const head = document.createElement('div');
-    head.className = 'modal-head';
-    const title = document.createElement('h3');
-    title.textContent = 'Confirmation';
-    head.appendChild(title);
-
-    const body = document.createElement('div');
-    body.className = 'modal-body';
-    body.style.padding = '18px';
-    body.style.fontSize = '0.95rem';
-    body.style.lineHeight = '1.4';
-    body.style.color = 'var(--text-main)';
-    body.innerHTML = message;
-
-    const foot = document.createElement('div');
-    foot.className = 'modal-foot';
-    foot.style.gap = '10px';
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'btn btn-secondary';
-    cancelBtn.textContent = 'Cancel';
-    cancelBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        if (onCancel) onCancel();
-    };
-
-    const confirmBtn = document.createElement('button');
-    confirmBtn.className = 'btn btn-primary';
-    confirmBtn.textContent = 'Confirm';
-    confirmBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        onConfirm();
-    };
-
-    foot.appendChild(cancelBtn);
-    foot.appendChild(confirmBtn);
-
-    modal.appendChild(head);
-    modal.appendChild(body);
-    modal.appendChild(foot);
-    overlay.appendChild(modal);
-
-    document.body.appendChild(overlay);
-}
-
-function showAlert(message, onOk = null) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.style.zIndex = '1000';
-
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.maxWidth = '400px';
-
-    const head = document.createElement('div');
-    head.className = 'modal-head';
-    const title = document.createElement('h3');
-    title.textContent = 'Notification';
-    head.appendChild(title);
-
-    const body = document.createElement('div');
-    body.className = 'modal-body';
-    body.style.padding = '18px';
-    body.style.fontSize = '0.95rem';
-    body.style.lineHeight = '1.4';
-    body.style.color = 'var(--text-main)';
-    body.textContent = message;
-
-    const foot = document.createElement('div');
-    foot.className = 'modal-foot';
-
-    const okBtn = document.createElement('button');
-    okBtn.className = 'btn btn-primary';
-    okBtn.textContent = 'OK';
-    okBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        if (onOk) onOk();
-    };
-
-    foot.appendChild(okBtn);
-
-    modal.appendChild(head);
-    modal.appendChild(body);
-    modal.appendChild(foot);
-    overlay.appendChild(modal);
-
-    document.body.appendChild(overlay);
-}
-
+const byId = id => document.getElementById(id);
+const count = (n, word) => `${Number(n).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const gain = (n, suffix = '') => `+${Number(n || 0).toLocaleString()}${suffix}`;
 
 let mobileBridge = null;
 let nav = null;
 let _currentMobileStatus = null;
 let _replayCompanionOverride = null;
+// What the last replay saved, shown in the dialogue box after it ends.
+let _replayReport = '';
+let _syncing = false;
 
 new QWebChannel(qt.webChannelTransport, function(channel) {
     window.parentChannel = channel; // Expose to iframe picker
@@ -217,63 +147,76 @@ function loadStatus() {
 }
 
 function refreshStatus() {
-    const icons = document.querySelectorAll('.spin-icon');
-    icons.forEach(icon => icon.classList.add('spinning'));
-    if (!mobileBridge) {
-        setTimeout(() => icons.forEach(icon => icon.classList.remove('spinning')), 500);
-        return;
-    }
+    if (!mobileBridge || _syncing) return;
+    // Not `disabled`, which would take the keyboard focus away.
+    const button = byId('sync-btn');
+    _syncing = true;
+    button.textContent = 'Syncing…';
+    _replayReport = '';
     mobileBridge.triggerAnkiSync(function(res) {
-        if (!res.success) showAlert(res.error);
+        if (!res.success) Menu.alert('Sync didn’t start', res.error);
         mobileBridge.getMobileStatus(function(status) {
+            Menu.forget();
             render(status);
-            setTimeout(() => icons.forEach(icon => icon.classList.remove('spinning')), 600);
+            _syncing = false;
+            button.textContent = 'Sync & Refresh';
         });
     });
 }
 
+// The panel above the queue says why rewards wait, or that the shared game is
+// ready. Undo is in the title row, for the last action only.
 function renderHandoff(status) {
-    const panel = document.getElementById('mobile-handoff');
-    if (!panel) return;
-    const undo = document.getElementById('undo-mobile');
-    const compare = document.getElementById('compare-mobile');
-    const action = status.undo;
-    panel.hidden = !(status.hold || status.paired || action);
-    panel.classList.toggle('waiting', Boolean(status.hold));
+    const compare = byId('compare-mobile');
+    byId('mobile-handoff').hidden = !(status.hold || status.paired);
+    document.body.classList.toggle('on-hold', Boolean(status.hold));
     compare.hidden = !status.compare;
+    byId('entrances-btn').hidden = !status.entrances;
     compare.onclick = () => mobileBridge.compareMobileSaves();
     document.querySelectorAll('.actions-box button').forEach(btn => {
         btn.disabled = Boolean(status.hold);
     });
-    undo.hidden = !action || Boolean(status.hold);
-    if (panel.hidden) return;
-
-    let title = 'Shared game ready';
-    let detail = 'Resolve reviews on either computer. Let sync finish before switching.';
-    if (status.hold) {
-        title = 'Mobile rewards paused';
-        detail = status.hold;
-    } else if (action) {
-        const verb = action.kind === 'dismiss' ? 'Dismissed' : 'Resolved';
-        title = `${verb} ${action.reviews} mobile review${action.reviews === 1 ? '' : 's'}`;
-        detail = status.paired
-            ? 'Undo is available while rewards are unchanged. Sync before switching computers.'
-            : 'Undo returns these reviews to the queue if their rewards are unchanged.';
-        undo.disabled = false;
-        undo.onclick = () => {
-            undo.disabled = true;
-            mobileBridge.undoMobileAction(action.id, result => {
-                undo.disabled = false;
-                if (result.error) showAlert(result.error);
-                if (!result.cancelled) loadStatus();
-            });
-        };
-    }
-    document.getElementById('handoff-title').textContent = title;
-    document.getElementById('handoff-detail').textContent = detail;
+    byId('handoff-title').textContent = status.error ? 'Reviews couldn’t be loaded'
+        : status.hold ? 'Mobile rewards paused' : 'Shared game ready';
+    byId('handoff-detail').textContent = status.hold
+        || 'Resolve reviews on either computer. Let sync finish before switching.';
+    renderUndo(status);
 }
 
+function renderUndo(status) {
+    const undo = byId('undo-mobile');
+    const action = status.undo;
+    undo.hidden = !action || Boolean(status.hold);
+    byId('last-action').textContent = '';
+    if (undo.hidden) return;
+
+    const reviews = count(action.reviews, 'review');
+    const sync = status.paired ? ' Sync before switching computers.' : '';
+    if (action.kind === 'dismiss') {
+        byId('last-action').textContent = `You dismissed ${reviews} without rewards.`;
+        undo.dataset.help = `Put the ${reviews} you dismissed back in the queue.|${sync.trim()}`;
+    } else {
+        byId('last-action').textContent = `You resolved ${reviews}. The rewards are in your game.`;
+        undo.dataset.help = `Take back the rewards of the last ${reviews} and queue them again.`
+            + `|This works while the rewards are unchanged.${sync}`;
+    }
+    let asking = false;
+    undo.onclick = () => {
+        if (asking) return;
+        asking = true;
+        _replayReport = '';
+        mobileBridge.undoMobileAction(action.id, result => {
+            asking = false;
+            Menu.forget();
+            if (result.error) Menu.alert('Undo didn’t go through', result.error);
+            if (!result.cancelled) loadStatus();
+        });
+    };
+}
+
+// The shell calls this when the screen opens, perhaps on another profile.
 window.initializeMobile = function(status) {
+    _replayReport = '';
     render(status);
 };
 
@@ -282,99 +225,22 @@ window.liveRefreshMobile = function(status) {
 };
 
 window.updateMobileEstimates = function(estimates) {
-    if (estimates.error) {
-        const loader = document.getElementById('estimates-loader');
-        loader.querySelector('img').hidden = true;
-        loader.querySelector('span').textContent = 'Preview unavailable. Your reviews are still pending.';
-        loader.classList.remove('hidden');
-        return;
-    }
-    if (_currentMobileStatus) {
+    if (_currentMobileStatus && !estimates.error) {
         _currentMobileStatus.estimates = estimates;
         _currentMobileStatus.estimates_loading = false;
-        _currentMobileStatus.battle_count = estimates.encounters;
-        
-        // Update top badge count display with correct battle count
-        const countDisplay = document.getElementById('top-count-display');
-        if (countDisplay && _currentMobileStatus.pending_count > 0) {
-            countDisplay.textContent = `${_currentMobileStatus.pending_count} / ${_currentMobileStatus.cap || 10000}`;
-            countDisplay.classList.remove('hidden');
-        }
     }
-
-    const estXp = document.getElementById('est-xp');
-    if (estXp) estXp.textContent = `+${estimates.xp || 0}`;
-    const estEncounters = document.getElementById('est-encounters');
-    if (estEncounters) estEncounters.textContent = estimates.encounters || 0;
-    const estCatches = document.getElementById('est-catches');
-    if (estCatches) estCatches.textContent = estimates.catches || 0;
-    const estCashEl = document.getElementById('est-cash');
-    if (estCashEl) {
-        estCashEl.textContent = `+${estimates.cash || 0}`;
-    }
-
-    const caughtListContainer = document.getElementById('caught-list-container');
-    const caughtListEl = document.getElementById('caught-list');
-
-    if (caughtListEl) {
-        caughtListEl.innerHTML = '';
-        if (caughtListContainer) {
-            const existingNote = caughtListContainer.querySelector('.truncation-note');
-            if (existingNote) {
-                existingNote.remove();
-            }
-        }
-        const caughtList = estimates.caught_list || [];
-        if (caughtList.length > 0) {
-            if (caughtListContainer) caughtListContainer.style.display = 'block';
-            caughtList.forEach(pkmn => {
-                const item = document.createElement('div');
-                item.className = 'caught-pokemon-item';
-                const shinyIcon = pkmn.shiny ? '<span class="shiny-badge">✨</span> ' : '';
-                item.innerHTML = `
-                    <span class="caught-pokemon-name">${shinyIcon}${escapeHtml(pkmn.name)}</span>
-                    <span class="caught-pokemon-lvl">Lv.${pkmn.level}</span>
-                `;
-                caughtListEl.appendChild(item);
-            });
-        } else {
-            if (caughtListContainer) caughtListContainer.style.display = 'block';
-            caughtListEl.innerHTML = `
-                <div style="font-size: 12px; color: var(--text-muted); font-style: italic; padding: 4px 0;">
-                    No Pokémon will be caught.
-                </div>
-            `;
-        }
-
-        if (estimates.is_truncated && caughtListContainer) {
-            const noteEl = document.createElement('div');
-            noteEl.className = 'truncation-note';
-            noteEl.innerHTML = `
-  ⚠ Preview shows first ${estimates.simulated_reviews} of ${estimates.total_reviews} reviews.
-  XP and encounter counts include estimates for the remainder.
-            `.trim();
-            caughtListContainer.appendChild(noteEl);
-        }
-    }
-
-    const loaderEl = document.getElementById('estimates-loader');
-    if (loaderEl) {
-        loaderEl.classList.add('hidden');
-    }
+    renderEstimates(estimates);
 };
 
 window.onResolveNextReady = function(result) {
     absorbLang(result);
     if (!_replayRunning) return;
     if (result.done) {
-        _replayRunning = false;
-        loadStatus();
+        finishReplay();
         return;
     }
     if (result.error) {
-        _replayRunning = false;
-        showAlert('Replay error: ' + result.error);
-        loadStatus();
+        stopReplay(result.error);
         return;
     }
     renderReplayBattle(result);
@@ -383,259 +249,344 @@ window.onResolveNextReady = function(result) {
 
 function render(status) {
     absorbLang(status);
-    applyMobileBattleI18n();
-    _currentMobileStatus = status;
-    const loadingEl = document.getElementById('loading');
-    if (loadingEl) {
-        loadingEl.style.display = 'none';
-    }
-
-    const countDisplay = document.getElementById('top-count-display');
-    if (countDisplay) {
-        if (status.pending_count > 0) {
-            countDisplay.textContent = `${status.pending_count} / ${status.cap || 10000}`;
-            countDisplay.classList.remove('hidden');
-        } else {
-            countDisplay.classList.add('hidden');
-        }
-    }
+    // A replay sets its own labels, such as Continue and Finish.
+    if (!_replayRunning) applyMobileBattleI18n();
 
     if (status.error) {
-        renderHandoff({hold: status.error});
+        // Keep the last good status, and nothing to press but Sync & Refresh.
+        renderHandoff({hold: status.error, error: true});
+        document.querySelectorAll('.team-card').forEach(tile => { tile.disabled = true; });
+        if (!_replayRunning) {
+            leaveReplay();
+            byId('commands').hidden = true;
+            Menu.say('Something went wrong while loading.', 'Press Sync & Refresh to try again.', 'quick-ball');
+        }
         return;
     }
+    _currentMobileStatus = status;
     renderHandoff(status);
 
+    if (_replaySave && status.save !== _replaySave) {
+        // Another profile or save is open now. The replay belongs to the old one.
+        _replayRunning = false;
+        _currentReplayResult = null;
+        _replaySave = '';
+        _replayReport = '';
+        forgetDiscovery();
+        clearReplayTimeouts();
+        applyMobileBattleI18n();
+    }
     if (_replayRunning) {
+        updateReplayCounter(status.pending_count);
         return;
     }
+    showState(status.pending_count === 0 ? 'empty' : 'pending', status);
+}
 
-    if (status.pending_count === 0) {
-        showState('empty');
-    } else {
-        showState('pending', status);
-    }
+function leaveReplay() {
+    RareEntrance.stop();
+    byId('state-replay').classList.remove('active');
+    document.body.classList.remove('in-replay');
+    byId('page-title').textContent = 'Mobile & Web Reviews';
 }
 
 function showState(name, data) {
-    document.querySelectorAll('#state-empty, #state-pending, #state-summary, #state-replay')
-            .forEach(el => el.classList.remove('active'));
-    const el = document.getElementById(`state-${name}`);
-    if (el) {
-        el.classList.add('active');
-        if (name === 'pending' && data) fillPending(data);
+    document.querySelectorAll('.state-container').forEach(el => el.classList.remove('active'));
+    leaveReplay();
+    byId(`state-${name}`).classList.add('active');
+    if (name === 'pending') fillPending(data);
+
+    const inReplay = name === 'replay';
+    if (inReplay) {
+        document.body.classList.add('in-replay');
+        byId('page-title').textContent = 'Battle replay';
     }
-    
-    // Toggle in-replay class on body for conditional styling
-    document.body.classList.toggle('in-replay', name === 'replay');
+    byId('commands').hidden = name === 'empty';
+    if (inReplay) return;
+
+    if (name === 'empty') {
+        Menu.say(_replayReport || 'You’re all caught up.', 'Review on your phone or AnkiWeb, then press Sync & Refresh.', 'poke-ball');
+    } else if (data.hold) {
+        Menu.say('These reviews are safe and still waiting.', 'Nothing is added to your game while rewards are paused.', 'quick-ball');
+    } else {
+        const waiting = `${count(data.pending_count, 'review')} ${data.pending_count === 1 ? 'is' : 'are'} waiting.`;
+        if (_replayReport) Menu.say(_replayReport, `${waiting} Start Replay continues from here.`, 'quick-ball');
+        else Menu.say(`${waiting} What will you do?`, 'Their rewards are not in your game yet.', 'quick-ball');
+    }
+    Menu.refresh();
 }
 
 function fillPending(data) {
-    // Count / cap
-    const countEl = document.getElementById('count-display') || document.getElementById('top-count-display');
-    if (countEl) {
-        countEl.textContent = `${data.pending_count} / ${data.cap}`;
-    }
+    byId('pending-count').textContent = count(data.pending_count, 'review');
+    renderGrades(data.ease_breakdown || {}, data.unused_grades || []);
+    renderBattleSettings(data);
+    renderEstimates(data.estimates_loading ? null : data.estimates || {});
+    renderTeam((data.team_status && data.team_status.team) || [], Boolean(data.hold));
+}
 
-    // Ease breakdown
-    const eb = data.ease_breakdown || {};
-    const easeAgain = document.getElementById('ease-again');
-    if (easeAgain) easeAgain.textContent = eb["1"] || 0;
-    const easeHard = document.getElementById('ease-hard');
-    if (easeHard) easeHard.textContent = eb["2"] || 0;
-    const easeGood = document.getElementById('ease-good');
-    if (easeGood) easeGood.textContent = eb["3"] || 0;
-    const easeEasy = document.getElementById('ease-easy');
-    if (easeEasy) easeEasy.textContent = eb["4"] || 0;
+const AUTO_BATTLE_HELP = {
+    1: 'Catch every wild Pokémon. Catching gives no Pokémon XP.',
+    2: 'Defeat wild Pokémon for XP. Shiny, wishlist and always-caught ones are still caught.',
+};
+const THIS_PAGE_ONLY = 'Only for mobile and web reviews. Your battle settings stay as they are.';
 
-    // Show/hide estimates loader
-    const loaderEl = document.getElementById('estimates-loader');
-    if (loaderEl) {
-        if (data.estimates_loading) {
-            loaderEl.querySelector('img').hidden = false;
-            loaderEl.querySelector('span').textContent = 'Calculating estimates...';
-            loaderEl.classList.remove('hidden');
-        } else {
-            loaderEl.classList.add('hidden');
-        }
-    }
+// Auto-Resolve All has its own two settings, apart from those in Settings.
+function renderBattleSettings(data) {
+    const onHold = Boolean(data.hold);
+    byId('auto-battle').value = data.auto_battle;
+    byId('catch-rare').setAttribute('aria-checked', Boolean(data.catch_rare));
+    byId('catch-rare').firstElementChild.textContent = data.catch_rare ? 'On' : 'Off';
+    document.querySelectorAll('#battle-settings :is(button, select)').forEach(control => { control.disabled = onHold; });
 
-    // Auto-resolve preview
-    const est = data.estimates || {};
-    const estXp = document.getElementById('est-xp');
-    if (estXp) estXp.textContent = `+${est.xp || 0}`;
-    const estEncounters = document.getElementById('est-encounters');
-    if (estEncounters) estEncounters.textContent = est.encounters || 0;
-    const estCatches = document.getElementById('est-catches');
-    if (estCatches) estCatches.textContent = est.catches || 0;
-    const estCashEl = document.getElementById('est-cash');
-    if (estCashEl) {
-        estCashEl.textContent = `+${est.cash || 0}`;
-    }
+    const missing = data.catch_new_scope === 'collection' ? 'missing from your PC' : 'you have never caught';
+    const paused = 'This can’t change while rewards are paused.';
+    byId('auto-battle-row').dataset.help = onHold ? paused
+        : `${AUTO_BATTLE_HELP[data.auto_battle] || `Catch Pokémon ${missing} and defeat the rest for XP.`}|${THIS_PAGE_ONLY}`;
+    byId('catch-rare-row').dataset.help = onHold ? paused
+        : data.catch_rare
+            ? `Always caught: ${(data.rare_kinds || []).join(', ')}.|Pick the tiers in Settings. This switch is only for mobile and web reviews.`
+            : `Rare Pokémon follow Auto-Battle like any other.|${THIS_PAGE_ONLY}`;
+}
 
-    const autoBattleStatus = document.getElementById('auto-battle-status');
-    if (autoBattleStatus) {
-        autoBattleStatus.textContent = data.auto_battle_mode || 'OFF';
-    }
+function saveBattleSetting(name, value, save) {
+    if (!mobileBridge || _currentMobileStatus.hold) return;
+    // Show the choice at once, then load what was saved.
+    _currentMobileStatus[name] = value;
+    renderBattleSettings(_currentMobileStatus);
+    renderEstimates(null);
+    Menu.refresh();
+    mobileBridge[save](value, res => {
+        if (!res.success) Menu.alert('Setting not saved', res.error);
+        loadStatus();
+    });
+}
 
-    const rareCatchEl = document.getElementById('rare-catch-status');
-    if (rareCatchEl) {
-        rareCatchEl.textContent = data.rare_catch_active ? 'ON' : 'OFF';
-    }
+// A click anywhere on a row takes the next choice or flips the switch.
+byId('auto-battle-row').onclick = event => {
+    const choice = byId('auto-battle');
+    const step = event.target.closest('.previous') ? choice.length - 1 : 1;
+    if (event.target !== choice) saveBattleSetting('auto_battle', Number(choice.options[(choice.selectedIndex + step) % choice.length].value), 'setAutoBattle');
+};
+byId('auto-battle').onchange = event => saveBattleSetting('auto_battle', Number(event.target.value), 'setAutoBattle');
+byId('catch-rare-row').onclick = () => saveBattleSetting('catch_rare', !_currentMobileStatus.catch_rare, 'setCatchRare');
 
-    // Populate caught list
-    const caughtListContainer = document.getElementById('caught-list-container');
-    const caughtListEl = document.getElementById('caught-list');
+const NOT_CAUGHT = 'These Pokémon have not been caught yet, results might differ.';
 
-    if (caughtListEl) {
-        caughtListEl.innerHTML = '';
-        if (caughtListContainer) {
-            const existingNote = caughtListContainer.querySelector('.truncation-note');
-            if (existingNote) {
-                existingNote.remove();
-            }
-        }
-        const caughtList = est.caught_list || [];
-        if (caughtList.length > 0) {
-            if (caughtListContainer) caughtListContainer.style.display = 'block';
-            caughtList.forEach(pkmn => {
-                const item = document.createElement('div');
-                item.className = 'caught-pokemon-item';
-
-                const shinyIcon = pkmn.shiny ? '<span class="shiny-badge">✨</span> ' : '';
-
-                item.innerHTML = `
-                    <span class="caught-pokemon-name">${shinyIcon}${escapeHtml(pkmn.name)}</span>
-                    <span class="caught-pokemon-lvl">Lv.${pkmn.level}</span>
-                `;
-                caughtListEl.appendChild(item);
-            });
-        } else {
-            if (caughtListContainer) caughtListContainer.style.display = 'block';
-            caughtListEl.innerHTML = `
-                <div style="font-size: 12px; color: var(--text-muted); font-style: italic; padding: 4px 0;">
-                    No Pokémon will be caught.
-                </div>
-            `;
-        }
-
-        if (est.is_truncated && caughtListContainer) {
-            const noteEl = document.createElement('div');
-            noteEl.className = 'truncation-note';
-            noteEl.innerHTML = `
-  ⚠ Preview shows first ${est.simulated_reviews} of ${est.total_reviews} reviews.
-  XP and encounter counts include estimates for the remainder.
-            `.trim();
-            caughtListContainer.appendChild(noteEl);
-        }
-    }
-
-
-
-    // Render Team Grid
-    const teamGrid = document.getElementById('team-grid');
-    if (teamGrid && data.team_status && data.team_status.team) {
-        teamGrid.innerHTML = '';
-        data.team_status.team.forEach(member => {
-            const card = document.createElement('div');
-            card.className = 'team-card' + (member.inactive ? ' inactive' : '');
-            card.setAttribute('data-id', member.individual_id);
-            if (!data.hold) card.onclick = () => toggleMobileCompanion(member.individual_id);
-
-            const memberName = escapeHtml(member.name);
-            card.innerHTML = `
-                <div class="team-sprite-wrap">
-                    <img class="team-sprite" src="${escapeHtml(member.sprite_path)}" alt="${memberName}"
-                         onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='../user_files/sprites/front_default/0.png'; }">
-                </div>
-                <div class="team-name"></div>
-                <div class="team-level">Lv.${member.level}</div>
-            `;
-            setPokemonName(card.querySelector('.team-name'), member.name, member.shiny);
-            teamGrid.appendChild(card);
+// Hard and Easy leave the page if the player doesn't use them. Python only says
+// so when none are waiting, so the grades always add up.
+function renderGrades(grades, unused) {
+    const shown = [[1, 'again', '--danger'], [2, 'hard', '--hp-half'], [3, 'good', '--accent-blue'], [4, 'easy', '--hp']]
+        .filter(([ease, name]) => {
+            const cell = byId(`ease-${name}`);
+            cell.textContent = Number(grades[ease] || 0).toLocaleString();
+            cell.parentElement.hidden = unused.includes(ease);
+            return !cell.parentElement.hidden;
         });
+    renderBar('grade-bar', shown.map(([ease, , fill]) => ({part: grades[ease] || 0, fill})));
+}
+
+// The line under a title shows its data. Parts keep their place, so they can grow.
+function renderBar(id, parts) {
+    const bar = byId(id);
+    const wanted = parts.filter(({part = 1}) => part > 0);
+    while (bar.children.length > wanted.length) bar.lastChild.remove();
+    wanted.forEach(({part = 1, fill = '--accent-blue', off = false}, i) => {
+        const segment = bar.children[i] || bar.appendChild(make('i'));
+        segment.style.setProperty('--part', part);
+        segment.style.setProperty('--fill', `var(${fill})`);
+        segment.classList.toggle('off', off);
+    });
+}
+
+// `estimates` is null while they are being calculated.
+function renderEstimates(estimates) {
+    const ready = estimates && !estimates.error;
+    const partial = ready && estimates.is_truncated;
+    byId('estimates-note').textContent = partial ? 'Rough guess' : ready ? '' : estimates ? 'Unavailable' : 'Calculating…';
+    byId('estimates-heading').dataset.help = 'The blue part of the line is what you should catch, out of every wild Pokémon you meet.|'
+        + (partial ? `Only the first ${estimates.simulated_reviews} reviews were tested. The rest is a guess.` : 'Results may differ.');
+    const show = (id, text) => { byId(id).textContent = ready ? text : estimates ? '–' : '…'; };
+    const {xp, encounters, catches, cash, caught_list: caught = []} = estimates || {};
+    show('est-xp', gain(xp));
+    show('est-encounters', Number(encounters || 0).toLocaleString());
+    show('est-catches', Number(catches || 0).toLocaleString());
+    show('est-cash', gain(cash, '¥'));
+
+    // Blue is what you catch, out of everything you meet. Hollow means no estimate.
+    renderBar('estimate-bar', ready && encounters
+        ? [{part: catches || 0}, {part: Math.max(encounters - (catches || 0), 0), fill: '--line'}]
+        : [{off: true}]);
+
+    // The list opens in a pop-up. It covers the first 100 reviews.
+    byId('show-catches').hidden = !(ready && caught.length);
+    byId('caught-list').replaceChildren(ready ? caughtTable(caught, '') : '');
+    byId('truncation-note').textContent = partial
+        ? `${NOT_CAUGHT} This list covers the first ${estimates.simulated_reviews} of ${count(estimates.total_reviews, 'review')}.` : NOT_CAUGHT;
+}
+
+function showCatches() {
+    Menu.show(byId('catches-modal'), () => byId('catches-modal').close());
+}
+
+function make(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+}
+
+// A table of catches. Results also list the CP.
+function caughtTable(caught, none, showCp) {
+    if (!caught.length) return make('p', 'note', none);
+    const table = make('table', 'px-table');
+    const row = (parent, tag, cells) => {
+        const line = parent.insertRow();
+        cells.forEach(([className, text]) => line.appendChild(make(tag, className, text)));
+        return line;
+    };
+    row(table.createTHead(), 'th', [['', 'Pokémon'], ['', 'Tier'], ['number', 'Level'], ...(showCp ? [['number', 'CP']] : [])]);
+    const body = table.createTBody();
+    caught.forEach(pokemon => {
+        const tier = pokemon.tier && pokemon.tier !== 'Normal' ? pokemon.tier : '–';
+        const line = row(body, 'td', [
+            ['name'], [tier === '–' ? 'none' : '', tier], ['number', pokemon.level],
+            ...(showCp ? [['number', Number(pokemon.cp || 10).toLocaleString()]] : []),
+        ]);
+        setPokemonName(line.cells[0], pokemon.name, pokemon.shiny);
+    });
+    return table;
+}
+
+// Fall back from the animated sprite to the still one, then to the placeholder.
+function setSprite(image, path) {
+    image.onerror = () => {
+        if (image.src.includes('_gif')) {
+            image.src = image.src.replace('_gif', '').replace('.gif', '.png');
+        } else {
+            image.onerror = null;
+            image.src = '../user_files/sprites/front_default/0.png';
+        }
+    };
+    image.src = path;
+}
+
+// A tile with a sprite, a name and one more line.
+function memberTile(prefix, member, line) {
+    const tile = make('button', `${prefix}-card px-tile`);
+    tile.type = 'button';
+    const image = tile.appendChild(make('img', `${prefix}-sprite`));
+    image.alt = '';
+    setSprite(image, member.sprite_path);
+    setPokemonName(tile.appendChild(make('span', `${prefix}-name`)), member.name, member.shiny);
+    tile.appendChild(make('small', `${prefix}-line`, line));
+    return tile;
+}
+
+function renderTeam(team, onHold) {
+    const grid = byId('team-grid');
+    // Keep the tiles when only the switches changed, so the cursor stays put.
+    const key = JSON.stringify(team.map(({inactive, ...member}) => member));
+    if (grid.dataset.team !== key) {
+        grid.dataset.team = key;
+        grid.replaceChildren(...team.map(member => {
+            const tile = memberTile('team', member, `Lv.${member.level}`);
+            tile.classList.add('px-switch');
+            tile.dataset.icon = 'poke-ball';
+            tile.dataset.off = 'Your team can’t change while rewards are paused.';
+            tile.onclick = () => toggleMobileCompanion(member.individual_id);
+            return tile;
+        }));
     }
+    renderBar('team-bar', team.map(member => ({off: Boolean(member.inactive)})));
+    const nobody = team.every(member => member.inactive);
+    team.forEach((member, i) => {
+        const tile = grid.children[i];
+        tile.disabled = onHold;
+        tile.setAttribute('aria-pressed', !member.inactive);
+        const name = member.name.replaceAll('|', '/');
+        tile.dataset.help = member.inactive
+            ? `${name} will sit out.|${nobody ? 'With nobody picked, your main Pokémon battles alone.' : 'Press to bring it back.'}`
+            : `${name} will battle.|Press to let it sit out.`;
+    });
 }
 
 function toggleMobileCompanion(individualId) {
     if (!mobileBridge) return;
 
-    // Optimistic UI: toggle the active/inactive state immediately for instant feedback
-    const cards = document.querySelectorAll('.team-card');
-    cards.forEach(card => {
-        if (card.getAttribute('data-id') === individualId) {
-            card.classList.toggle('inactive');
-        }
-    });
-
-    // Show the loader immediately
-    const loaderEl = document.getElementById('estimates-loader');
-    if (loaderEl) {
-        loaderEl.classList.remove('hidden');
-    }
+    // Flip the switch at once, then load what was saved.
+    const team = _currentMobileStatus.team_status.team;
+    const member = team.find(other => other.individual_id === individualId);
+    member.inactive = !member.inactive;
+    renderTeam(team, false);
+    renderEstimates(null);
+    Menu.refresh();
 
     mobileBridge.toggleMobileCompanion(individualId, function(res) {
-        if (res.success) {
-            loadStatus();
-        } else {
-            showAlert('Error toggling companion: ' + res.error);
-        }
+        if (!res.success) Menu.alert('Team not changed', res.error);
+        loadStatus();
     });
 }
 
-
-
 function dismissAll() {
     if (!mobileBridge) return;
-    showConfirm('Dismiss all pending reviews without rewards? You can undo this until the next mobile action.', function() {
-        mobileBridge.dismissAll(function(result) {
-            if (result.success) {
-                loadStatus();  // Re-render (will show State 1)
-            } else {
-                showAlert('Error: ' + result.error);
-            }
-        });
+    Menu.confirm({
+        title: 'Dismiss all reviews?',
+        text: `${count(_currentMobileStatus ? _currentMobileStatus.pending_count : 0, 'review')} will be cleared without any rewards.`,
+        note: 'You can undo this until your next mobile action.',
+        action: 'Dismiss All',
+        onConfirm() {
+            _replayReport = '';
+            Menu.forget();
+            mobileBridge.dismissAll(function(result) {
+                if (result.success) {
+                    loadStatus();
+                } else {
+                    Menu.alert('Reviews not dismissed', result.error);
+                }
+            });
+        },
     });
 }
 
 function resolveAll() {
     if (!mobileBridge) return;
-    const message = 'Resolve all pending battles? Ankimon will recalculate catches and XP using your current collection and settings. Results may differ from the preview.'
-        + '<br/><br/><strong style="color: #ff5555; display: block; text-align: center;">⚠️ To avoid losing progress, wait until auto-resolve finishes before reviewing cards on desktop.</strong>';
-    showConfirm(message, function() {
-        const totalReviews = _currentMobileStatus ? _currentMobileStatus.pending_count : 0;
-        runChunkedResolve(totalReviews);
+    const total = _currentMobileStatus ? _currentMobileStatus.pending_count : 0;
+    Menu.confirm({
+        title: 'Auto-resolve all battles?',
+        text: `Ankimon will battle ${count(total, 'review')} with your current collection and settings. Results may differ from the estimate.`,
+        note: 'Wait until it finishes before reviewing on this computer, or you could lose progress.',
+        action: 'Auto-Resolve All',
+        onConfirm: () => runChunkedResolve(total),
     });
 }
 
 let _isResolvePaused = false;
+// Closes the "Stop auto-resolving?" pop-up if the run ends under it.
+let _closeStopConfirm = null;
+
+function showResolvePaused(paused) {
+    _isResolvePaused = paused;
+    byId('resolve-pause-btn').textContent = paused ? 'Resume' : 'Pause';
+    byId('resolve-progress-title').textContent = paused ? 'Auto-resolve paused' : 'Auto-resolving battles';
+}
 
 function togglePauseResolve() {
     if (!mobileBridge) return;
-    const btn = document.getElementById('resolve-pause-btn');
     if (_isResolvePaused) {
-        mobileBridge.resumeBulkResolve(function() {
-            _isResolvePaused = false;
-            if (btn) btn.textContent = 'Pause';
-            const headEl = document.querySelector('#resolve-progress-modal h3');
-            if (headEl) headEl.textContent = 'Auto-Resolving Battles';
-        });
+        mobileBridge.resumeBulkResolve(() => showResolvePaused(false));
     } else {
-        mobileBridge.pauseBulkResolve(function() {
-            _isResolvePaused = true;
-            if (btn) btn.textContent = 'Resume';
-            const headEl = document.querySelector('#resolve-progress-modal h3');
-            if (headEl) headEl.textContent = 'Auto-Resolve Paused';
-        });
+        mobileBridge.pauseBulkResolve(() => showResolvePaused(true));
     }
 }
 
 function stopResolve() {
     if (!mobileBridge) return;
-    showConfirm('Stop auto-resolving? Any reviews processed so far will be saved.', function() {
-        mobileBridge.stopBulkResolve(function() {
-            // Background thread will exit, poller will pick up the completion.
-        });
+    _closeStopConfirm = Menu.confirm({
+        title: 'Stop auto-resolving?',
+        text: 'Everything earned so far is saved. The wild Pokémon in the current battle gets away, and unused reviews stay in the queue.',
+        action: 'Stop',
+        // The worker stops by itself, and the poller below picks up the result.
+        onConfirm: () => mobileBridge.stopBulkResolve(function() {}),
     });
 }
 
@@ -643,31 +594,16 @@ function runChunkedResolve(totalReviews) {
     if (totalReviews <= 0) return;
     if (!mobileBridge) return;
 
-    _isResolvePaused = false;
-    const btn = document.getElementById('resolve-pause-btn');
-    if (btn) btn.textContent = 'Pause';
-    const headEl = document.querySelector('#resolve-progress-modal h3');
-    if (headEl) headEl.textContent = 'Auto-Resolving Battles';
+    _replayReport = '';
+    showResolvePaused(false);
+    const progressModal = byId('resolve-progress-modal');
+    Menu.show(progressModal);
 
-    const progressModal = document.getElementById('resolve-progress-modal');
-    const textEl = document.getElementById('resolve-progress-text');
-    const encountersEl = document.getElementById('resolve-progress-encounters');
-    const barEl = document.getElementById('resolve-progress-bar-fill');
-
-    if (progressModal) {
-        progressModal.classList.remove('hidden');
-    }
-    
     function updateProgress(proc, total, encs) {
-        if (textEl) {
-            textEl.textContent = `Processed reviews: ${proc} / ${total} (${Math.round(proc * 100 / (total || 1))}%);`;
-        }
-        if (encountersEl) {
-            encountersEl.textContent = `Encounters resolved: ${encs}`;
-        }
-        if (barEl) {
-            barEl.style.width = `${Math.min(100, Math.round(proc * 100 / (total || 1)))}%`;
-        }
+        const percent = Math.min(100, Math.round(proc * 100 / (total || 1)));
+        byId('resolve-progress-text').textContent = `${Number(proc).toLocaleString()} of ${Number(total).toLocaleString()} (${percent}%)`;
+        byId('resolve-progress-encounters').textContent = Number(encs || 0).toLocaleString();
+        setLevel(byId('resolve-progress-bar'), percent);
     }
 
     updateProgress(0, totalReviews, 0);
@@ -677,26 +613,17 @@ function runChunkedResolve(totalReviews) {
         // Poll for progress updates
         let poller = setInterval(function() {
             mobileBridge.getBulkResolveProgress(function(progress) {
+                if (!poller) return;  // A reply that was under way when the run ended.
                 updateProgress(progress.processed, progress.total, progress.resolved);
-
-                // Update pause state dynamically
-                const btnVal = document.getElementById('resolve-pause-btn');
-                const headVal = document.querySelector('#resolve-progress-modal h3');
-                if (progress.paused) {
-                    _isResolvePaused = true;
-                    if (btnVal) btnVal.textContent = 'Resume';
-                    if (headVal) headVal.textContent = 'Auto-Resolve Paused';
-                } else {
-                    _isResolvePaused = false;
-                    if (btnVal) btnVal.textContent = 'Pause';
-                    if (headVal) headVal.textContent = 'Auto-Resolving Battles';
-                }
+                showResolvePaused(Boolean(progress.paused));
 
                 if (progress.done) {
                     clearInterval(poller);
-                    if (progressModal) progressModal.classList.add('hidden');
+                    poller = null;
+                    if (_closeStopConfirm) _closeStopConfirm();
+                    progressModal.close();
                     if (progress.error) {
-                        showAlert("Error in bulk resolve:\n" + progress.error);
+                        Menu.alert('Auto-resolve stopped', progress.error);
                     } else {
                         showSummaryModal(progress);
                     }
@@ -707,57 +634,39 @@ function runChunkedResolve(totalReviews) {
     });
 }
 
+function setLevel(meter, value, max = 100) {
+    // The least there can be still shows.
+    meter.style.setProperty('--level', value > 0 ? `max(5px, ${value * 100 / max}%)` : '0%');
+    meter.setAttribute('aria-valuemin', 0);
+    meter.setAttribute('aria-valuemax', max);
+    meter.setAttribute('aria-valuenow', value);
+}
+
 function showSummaryModal(result) {
-    // Fill summary data in modal
-    document.getElementById('modal-summary-xp').textContent = `+${result.xp_gained || 0}`;
-    document.getElementById('modal-summary-encounters').textContent = result.resolved || 0;
-    document.getElementById('modal-summary-catches').textContent = result.catches || 0;
-    document.getElementById('modal-summary-cash').textContent = `+${result.cash_gained || 0}¥`;
-    document.getElementById('modal-summary-trainer-xp').textContent = `+${result.trainer_xp_gained || 0}`;
-
-    // Populate caught list
-    const listEl = document.getElementById('modal-summary-caught-list');
-    listEl.innerHTML = '';
-    const caught = result.caught_list || [];
-    if (caught.length === 0) {
-        listEl.innerHTML = '<div style="color:var(--text-muted); font-size: 13px; text-align: center; padding: 12px 0;">No Pokémon caught.</div>';
-    } else {
-        caught.forEach(p => {
-            const item = document.createElement('div');
-            item.className = 'caught-pokemon-item';
-            const shiny = p.shiny ? '<span class="shiny-badge">✨</span> ' : '';
-            const tier = (p.tier && p.tier !== 'Normal') ? `<span class="tier-badge">${p.tier}</span>` : '';
-            item.innerHTML = `
-                <span class="caught-pokemon-name">${shiny}${escapeHtml(p.name)} ${tier}</span>
-                <div style="display: flex; align-items: center; gap: 6px;">
-                    <span class="caught-pokemon-lvl">Lv.${p.level}</span>
-                    <span class="caught-pokemon-cp">CP ${p.cp || 10}</span>
-                </div>
-            `;
-            listEl.appendChild(item);
-        });
-    }
-
-    // Show modal overlay
-    const modal = document.getElementById('summary-modal');
-    if (modal) {
-        modal.classList.remove('hidden');
-    }
+    const battles = result.resolved || 0;
+    byId('summary-text').textContent = battles || result.processed ? 'These rewards are now in your game.' : 'It stopped before the first battle, so nothing changed.';
+    byId('modal-summary-xp').textContent = gain(result.xp_gained);
+    byId('modal-summary-encounters').textContent = battles.toLocaleString();
+    byId('modal-summary-catches').textContent = Number(result.catches || 0).toLocaleString();
+    byId('modal-summary-cash').textContent = gain(result.cash_gained, '¥');
+    byId('modal-summary-trainer-xp').textContent = gain(result.trainer_xp_gained);
+    byId('modal-summary-caught-list').replaceChildren(caughtTable(result.caught_list || [], 'No Pokémon caught.', true));
+    Menu.show(byId('summary-modal'), closeSummaryModal);
 }
 
 function closeSummaryModal() {
-    const modal = document.getElementById('summary-modal');
-    if (modal) {
-        modal.classList.add('hidden');
-    }
-    loadStatus();  // Re-render: will show State 1 (no more pending battles)
+    byId('summary-modal').close();
+    loadStatus();
 }
 
 // ===== Replay State =====
 
 let _replayRunning = false;
-let _replayTotal = 0;
-let _replayResolved = 0;
+// Battles and rewards saved since this replay started, and the save it plays on.
+let _replaySaved = null;
+let _replaySave = '';
+// The rare Pokémon that already had its entrance.
+let _rareMet = '';
 let _currentReplayResult = null;
 let _replayTimeouts = [];
 // The replay commit waiting for its result, as {id, handle(result)}.
@@ -775,26 +684,61 @@ function replayCompanionFainted(result) {
     const turns = (result && result.turns) || [];
     if (turns.length === 0) return false;
     const last = turns[turns.length - 1];
-    return last.comp_hp_pct <= 0 && last.enemy_hp_pct > 0;
+    return last.comp_hp <= 0 && last.enemy_hp > 0;
 }
 
 function startReplay() {
     _replayCompanionOverride = null;
     if (!mobileBridge) return;
     _replayRunning = true;
+    _replayReport = '';
+    _replaySaved = {battles: 0, caught: 0, xp: 0, cash: 0};
+    _rareMet = '';
     clearReplayTimeouts();
     // Get total count from current pending status before starting
     mobileBridge.getMobileStatus(function(status) {
+        if (status.error) {
+            _replayRunning = false;
+            render(status);
+            return;
+        }
         _currentMobileStatus = status;
-        // The team may have changed since the previous replay session.
-        document.getElementById('replay-team-selector').replaceChildren();
-        _replayTotal = status.battle_count || 0;
-        _replayResolved = 0;
+        _replaySave = status.save;
+        // The team may have changed since the previous replay session. Draw it
+        // now, so the scene keeps its size when the first battle starts.
+        byId('replay-team-selector').replaceChildren();
+        renderReplayTeamSelector('');
+        byId('state-replay').classList.add('searching');
+        byId('replay-choice-controls').classList.add('hidden');
+        byId('replay-next-btn').classList.add('hidden');
         showState('replay');
-        updateReplayCounter();
+        Menu.narrate(mt('searching'));
+        updateReplayCounter(status.pending_count);
         // Kick off the first battle
         loadNextBattle();
     });
+}
+
+// What the replay saved, for the dialogue box: "3 battles saved: +960 XP, 1 caught."
+function describeReplay(verb) {
+    const {battles, caught, xp, cash} = _replaySaved || {battles: 0};
+    if (!battles) return `Replay ${verb}. No battles were saved.`;
+    const rewards = [xp && gain(xp, ' XP'), cash && gain(cash, '¥'), caught && `${caught} caught`].filter(Boolean).join(', ');
+    return `Replay ${verb}. ${count(battles, 'battle')} saved${rewards ? `: ${rewards}` : ''}.`;
+}
+
+function finishReplay() {
+    showDiscovery();
+    _replayRunning = false;
+    _replayReport = describeReplay('finished');
+    loadStatus();
+}
+
+function stopReplay(error) {
+    _replayRunning = false;
+    _replayReport = describeReplay('stopped');
+    Menu.alert('Replay stopped', error);
+    loadStatus();
 }
 
 function loadNextBattle() {
@@ -803,7 +747,7 @@ function loadNextBattle() {
     if (!mobileBridge || !_replayRunning) return;
     // Disable button while loading
     const btn = document.getElementById('replay-next-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Resolving…'; }
+    if (btn) { btn.disabled = true; btn.textContent = mt('btn_next_battle'); }
 
     const companionOverrideId = _replayCompanionOverride || "";
     _replayCompanionOverride = null;
@@ -819,34 +763,46 @@ function loadNextBattle() {
             return;
         }
         if (result.done) {
-            // All done — show summary equivalent
-            _replayRunning = false;
-            loadStatus();  // will show State 1 (empty)
+            finishReplay();
             return;
         }
         if (result.error) {
-            _replayRunning = false;
-            showAlert('Replay error: ' + result.error);
-            loadStatus();
+            stopReplay(result.error);
             return;
         }
         renderReplayBattle(result);
     });
 }
 
+const strong = (name, shiny) => `<strong${shiny ? ' class="px-shiny"' : ''}>${escapeHtml(name)}</strong>`;
+
+// A shiny Pokémon's name is in foil. Only screen readers get the word.
 function setPokemonName(label, name, shiny) {
-    label.textContent = name;
-    if (shiny) {
-        const badge = document.createElement('span');
-        badge.className = 'shiny-badge';
-        badge.textContent = '✨';
-        label.prepend(badge, ' ');
+    if (!shiny) {
+        label.textContent = name;
+        return;
     }
+    const foil = make('span', 'px-shiny');
+    foil.append(make('span', 'sr-only', 'Shiny '), name);
+    label.replaceChildren(foil);
+}
+
+// The colors, their limits and the mirrored number are those of the reviewer's HUD.
+function setHp(side, hp, max) {
+    const bar = byId(`replay-${side}-hp`);
+    bar.classList.toggle('low', hp <= max / 4);
+    bar.classList.toggle('half', hp > max / 4 && hp <= max / 2);
+    setLevel(bar, hp, max);
+    const label = byId(`replay-${side}-hp-text`);
+    const text = left => (side === 'enemy' ? `${left}/${max} HP` : `HP ${left}/${max}`);
+    label.textContent = text(hp);
+    label.dataset.full = text(max);
 }
 
 function renderReplayBattle(result) {
     _currentReplayResult = result;
     clearReplayTimeouts();
+    byId('state-replay').classList.remove('searching');
 
     // Hide controls initially during animation sequence
     const nextBtn = document.getElementById('replay-next-btn');
@@ -854,33 +810,18 @@ function renderReplayBattle(result) {
     const choiceBox = document.getElementById('replay-choice-controls');
     if (choiceBox) { choiceBox.classList.add('hidden'); }
 
-    // Update counter
-    updateReplayCounter();
-
-    // Reset HP bars and colors
-    const enemyHpBar = document.getElementById('replay-enemy-hp');
-    const playerHpBar = document.getElementById('replay-player-hp');
-    if (enemyHpBar) {
-        enemyHpBar.style.width = '100%';
-        enemyHpBar.className = 'hp-bar-fill hp-green';
-    }
-    if (playerHpBar) {
-        playerHpBar.style.width = '100%';
-        playerHpBar.className = 'hp-bar-fill player-hp hp-blue';
-    }
+    const {enemy_max_hp: enemyMax, companion_max_hp: playerMax} = result;
+    setHp('enemy', enemyMax, enemyMax);
+    setHp('player', playerMax, playerMax);
 
     // Reset sprites and names
     const enemySprite = document.getElementById('replay-enemy-sprite');
-    enemySprite.src = result.enemy_sprite || `../user_files/sprites/front_default/${result.enemy_id}.png`;
-    enemySprite.className = 'battle-sprite enemy-battle-sprite'; // remove caught/fainted fade classes
+    setSprite(enemySprite, result.enemy_sprite || `../user_files/sprites/front_default/${result.enemy_id}.png`);
+    enemySprite.className = ''; // remove caught/fainted fade classes
 
     const playerSprite = document.getElementById('replay-player-sprite');
-    if (playerSprite) {
-        if (result.companion_sprite) {
-            playerSprite.src = result.companion_sprite;
-        }
-        playerSprite.className = 'battle-sprite player-battle-sprite'; // remove fainted-fade class
-    }
+    if (result.companion_sprite) setSprite(playerSprite, result.companion_sprite);
+    playerSprite.className = ''; // remove fainted-fade class
 
     setPokemonName(
         document.getElementById('replay-enemy-name'), result.enemy_name || '???', result.enemy_shiny
@@ -895,35 +836,21 @@ function renderReplayBattle(result) {
     // Render the compact selector
     renderReplayTeamSelector(result.companion_id);
 
-    // Tier badge
-    const tierEl = document.getElementById('replay-enemy-tier');
-    if (tierEl) {
-        tierEl.textContent = (result.enemy_tier && result.enemy_tier !== 'Normal') ? result.enemy_tier : '';
-        tierEl.style.display = (result.enemy_tier && result.enemy_tier !== 'Normal') ? 'inline' : 'none';
-    }
+    byId('replay-enemy-tier').textContent = (result.enemy_tier && result.enemy_tier !== 'Normal') ? result.enemy_tier : '';
 
-    // Reset cards entry animations
+    // Restart the entry animations
     const enemyCard = document.querySelector('.enemy-side');
     const playerCard = document.querySelector('.player-side');
-    enemyCard.classList.remove('slide-in', 'damaged');
-    playerCard.classList.remove('slide-in', 'attack-dash');
+    const slideIn = () => {
+        for (const card of [enemyCard, playerCard]) {
+            card.classList.remove('slide-in', 'damaged', 'attack-dash');
+            void card.offsetWidth;
+            card.classList.add('slide-in');
+        }
+    };
 
-    // Trigger slide-in entry path animations
-    void enemyCard.offsetWidth; // Reflow to restart animations
-    enemyCard.classList.add('slide-in');
-    playerCard.classList.add('slide-in');
-
-    // Setup catch flash
-    const catchFlash = document.getElementById('replay-catch-flash');
-    if (catchFlash) {
-        catchFlash.classList.add('hidden');
-    }
-
-    // Set initial narration
-    const narrateEl = document.getElementById('narration-text');
-    if (narrateEl) {
-        narrateEl.innerHTML = `<span class="narrate-encounter">${mt('wild_appeared', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` })}</span>`;
-    }
+    byId('replay-catch-flash').classList.add('hidden');
+    const greet = detail => Menu.narrate(mt('wild_appeared', { enemy: strong(result.enemy_name, result.enemy_shiny) }), detail);
 
     // Timeline sequence: animate turns list sequentially
     const turns = result.turns || [];
@@ -933,6 +860,17 @@ function renderReplayBattle(result) {
         if (idx >= turns.length) {
             const catchBtn = document.getElementById('replay-catch-btn');
             const defeatBtn = document.getElementById('replay-defeat-btn');
+            if (result.unfinished) {
+                // The reviews ran out before anyone fainted. There is nothing to
+                // save yet, so they stay in the queue for when there are more.
+                const others = document.querySelectorAll('.replay-member-card').length > 1;
+                Menu.narrate(
+                    mt('unfinished', { enemy: strong(result.enemy_name, result.enemy_shiny) }),
+                    mt(others ? 'unfinished_switch' : 'unfinished_help')
+                );
+                Menu.follow(document.querySelector('.command.pause .px-name'));
+                return;
+            }
             if (replayCompanionFainted(result)) {
                 // Companion fainted while the enemy is still standing — the battle
                 // was lost, so there is nothing to catch. Only allow acknowledging.
@@ -945,13 +883,10 @@ function renderReplayBattle(result) {
                     if (defeatBtn) {
                         defeatBtn.disabled = false;
                         defeatBtn.textContent = mt('btn_continue');
-                        defeatBtn.classList.remove('btn-danger');
-                        defeatBtn.classList.add('btn-secondary');
                     }
                 }
-                if (narrateEl) {
-                    narrateEl.innerHTML = mt('companion_lost', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
-                }
+                Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy: strong(result.enemy_name, result.enemy_shiny) }));
+                Menu.follow(defeatBtn);
                 return;
             }
             // Battle finished, show choice controls
@@ -964,13 +899,13 @@ function renderReplayBattle(result) {
                 if (defeatBtn) {
                     defeatBtn.disabled = false;
                     defeatBtn.textContent = mt('btn_defeat');
-                    defeatBtn.classList.remove('btn-secondary');
-                    defeatBtn.classList.add('btn-danger');
                 }
             }
-            if (narrateEl) {
-                narrateEl.innerHTML = mt('enemy_vulnerable', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
-            }
+            Menu.narrate(
+                mt('enemy_vulnerable', { enemy: strong(result.enemy_name, result.enemy_shiny) }),
+                result.xp_gained > 0 ? mt('choice_help', { xp: Number(result.xp_gained).toLocaleString() }) : ''
+            );
+            Menu.follow(catchBtn);
             return;
         }
 
@@ -978,55 +913,34 @@ function renderReplayBattle(result) {
         
         // 1. Player Attack
         playerCard.classList.add('attack-dash');
-        if (narrateEl) {
-            narrateEl.innerHTML = mt('companion_used', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, move: `<strong>${escapeHtml(turn.user_attack)}</strong>` });
-        }
+        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny), move: strong(turn.user_attack) }));
 
         const tPlayer = setTimeout(() => {
             playerCard.classList.remove('attack-dash');
             
             // Shake enemy and deplete enemy HP
             enemyCard.classList.add('damaged');
-            if (enemyHpBar) {
-                enemyHpBar.style.width = `${turn.enemy_hp_pct}%`;
-                if (turn.enemy_hp_pct < 20) {
-                    enemyHpBar.className = 'hp-bar-fill hp-red';
-                } else if (turn.enemy_hp_pct < 50) {
-                    enemyHpBar.className = 'hp-bar-fill hp-yellow';
-                } else {
-                    enemyHpBar.className = 'hp-bar-fill hp-green';
-                }
-            }
+            setHp('enemy', turn.enemy_hp, enemyMax);
 
             const tEnemyHurt = setTimeout(() => {
                 enemyCard.classList.remove('damaged');
 
-                // If enemy fainted, skip enemy turn and finish battle
-                if (turn.enemy_hp_pct <= 0) {
+                // If enemy fainted, skip enemy turn and finish battle. It may have hit first.
+                if (turn.enemy_hp <= 0) {
+                    setHp('player', turn.comp_hp, playerMax);
                     animateTurn(idx + 1);
                     return;
                 }
 
                 // 2. Enemy Attack
                 enemyCard.classList.add('attack-dash');
-                if (narrateEl) {
-                    narrateEl.innerHTML = mt('enemy_used', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>`, move: `<strong>${escapeHtml(turn.enemy_attack)}</strong>` });
-                }
+                Menu.narrate(mt('enemy_used', { enemy: strong(result.enemy_name, result.enemy_shiny), move: strong(turn.enemy_attack) }));
 
                 const tEnemyAttack = setTimeout(() => {
                     enemyCard.classList.remove('attack-dash');
                     playerCard.classList.add('damaged');
 
-                    if (playerHpBar) {
-                        playerHpBar.style.width = `${turn.comp_hp_pct}%`;
-                        if (turn.comp_hp_pct < 20) {
-                            playerHpBar.className = 'hp-bar-fill player-hp hp-red';
-                        } else if (turn.comp_hp_pct < 50) {
-                            playerHpBar.className = 'hp-bar-fill player-hp hp-yellow';
-                        } else {
-                            playerHpBar.className = 'hp-bar-fill player-hp hp-blue';
-                        }
-                    }
+                    setHp('player', turn.comp_hp, playerMax);
 
                     const tPlayerHurt = setTimeout(() => {
                         playerCard.classList.remove('damaged');
@@ -1044,10 +958,28 @@ function renderReplayBattle(result) {
         _replayTimeouts.push(tPlayer);
     }
 
-    const tStart = setTimeout(() => {
-        animateTurn(0);
-    }, 100);
-    _replayTimeouts.push(tStart);
+    const start = () => {
+        slideIn();
+        _replayTimeouts.push(setTimeout(() => animateTurn(0), 100));
+    };
+
+    // Another attacker replays the battle, but the entrance plays only once.
+    const meeting = `${result.battle_number}:${result.enemy_id}`;
+    const kind = result.enemy_entrance;
+    const {blast, turn = 0, more_lines: lines} = result.entrance_effects || {};
+    const light = {kind, tier: result.enemy_tier, shiny: result.enemy_shiny, lines};
+    if (kind && _rareMet !== meeting) {
+        _rareMet = meeting;
+        for (const card of [enemyCard, playerCard]) card.classList.remove('slide-in', 'damaged', 'attack-dash');
+        Menu.narrate(mt('rare_near'));
+        RareEntrance.play({...light, blast, turn, onReveal: greet, onEnd: start});
+        mobileBridge.entrancePlayed(kind, noteDiscovery);
+        return;
+    }
+    if (kind) RareEntrance.glow(light);
+    else RareEntrance.stop();
+    greet();
+    start();
 
 }
 
@@ -1071,13 +1003,28 @@ function chooseOutcome(choice) {
 
     const battle = _currentReplayResult;
     const requestId = Date.now() + "-" + (++_commitSequence);
+    const saved = _replaySaved;
+    const lost = replayCompanionFainted(battle);
     _replayCommit = {
         id: requestId,
         handle: function(res) {
+            if (res.success) {
+                saved.battles++;
+                saved.cash += res.cash_gained || 0;
+                if (res.outcome === 'caught') saved.caught++;
+                else if (!lost) saved.xp += res.xp_gained || 0;
+            }
             // The player may have left this battle while it was being saved.
-            if (!_replayRunning || _currentReplayResult !== battle) return;
+            if (!_replayRunning || _currentReplayResult !== battle) {
+                if (res.success && !_replayRunning && _replayReport && _replaySaved === saved) {
+                    _replayReport = describeReplay('paused');
+                    loadStatus();
+                }
+                return;
+            }
             if (!res.success) {
-                showAlert("Outcome error: " + (res.error || "unknown error"));
+                Menu.alert('Battle not saved', res.error || 'Something went wrong. You can choose again.',
+                    () => Menu.follow(lost ? defeatBtn : catchBtn));
                 if (res.stale) {
                     // Already saved, or the queue changed: start over from it.
                     pauseReplay();
@@ -1085,10 +1032,9 @@ function chooseOutcome(choice) {
                 }
                 // Nothing was saved: let the player try again. A lost battle
                 // still has nothing to catch.
-                const lostBattle = replayCompanionFainted(battle);
                 if (catchBtn) {
-                    catchBtn.disabled = lostBattle;
-                    catchBtn.classList.toggle('hidden', lostBattle);
+                    catchBtn.disabled = lost;
+                    catchBtn.classList.toggle('hidden', lost);
                 }
                 if (defeatBtn) defeatBtn.disabled = false;
                 return;
@@ -1099,7 +1045,7 @@ function chooseOutcome(choice) {
                 choiceBox.classList.add('hidden');
             }
 
-            _replayResolved++;
+            updateReplayCounter(res.remaining);
             if (typeof res.cash_gained !== 'undefined') {
                 battle.cash_gained = res.cash_gained;
             }
@@ -1120,13 +1066,12 @@ function animateResolution(outcome, xp_gained, remaining) {
     const result = _currentReplayResult;
     const enemySprite = document.getElementById('replay-enemy-sprite');
     const catchFlash = document.getElementById('replay-catch-flash');
-    const narrateEl = document.getElementById('narration-text');
     const nextBtn = document.getElementById('replay-next-btn');
+    const enemy = strong(result.enemy_name, result.enemy_shiny);
+    const cash = result.cash_gained > 0 ? ` <b>${gain(result.cash_gained, '¥')}</b>` : '';
 
     if (outcome === 'caught') {
-        if (narrateEl) {
-            narrateEl.innerHTML = mt('caught', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
-        }
+        Menu.narrate(mt('caught', { enemy }) + cash, mt('saved'));
         if (catchFlash) {
             catchFlash.classList.remove('hidden');
             setTimeout(() => catchFlash.classList.add('hidden'), 300);
@@ -1134,18 +1079,11 @@ function animateResolution(outcome, xp_gained, remaining) {
         enemySprite.classList.add('caught-fade');
     } else if (replayCompanionFainted(result)) {
         // The companion fainted — this encounter was lost, not a victory.
-        if (narrateEl) {
-            narrateEl.innerHTML = mt('companion_lost', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
-        }
+        Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy }) + cash, mt('saved'));
         const playerSprite = document.getElementById('replay-player-sprite');
         if (playerSprite) playerSprite.classList.add('fainted-fade');
     } else {
-        if (narrateEl) {
-            narrateEl.innerHTML = mt('defeated', {
-                enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>`,
-                xp: `<span style="color: var(--accent-blue)">+${xp_gained} XP</span>`,
-            }) + (result.cash_gained > 0 ? ` <span style="color: var(--accent-gold)">+${result.cash_gained}¥</span>` : '');
-        }
+        Menu.narrate(mt('defeated', { enemy, xp: `<b>${gain(xp_gained, ' XP')}</b>` }) + cash, mt('saved'));
         enemySprite.classList.add('fainted-fade');
     }
 
@@ -1153,16 +1091,21 @@ function animateResolution(outcome, xp_gained, remaining) {
         nextBtn.classList.remove('hidden');
         if (remaining === 0) {
             nextBtn.textContent = mt('btn_finish');
-            nextBtn.onclick = function() { _replayRunning = false; loadStatus(); };
+            nextBtn.onclick = finishReplay;
         } else {
             nextBtn.textContent = mt('btn_next_battle');
             nextBtn.onclick = nextReplayBattle;
         }
         nextBtn.disabled = false;
+        Menu.follow(nextBtn);
+        // Let the result sink in before showing what this battle uncovered.
+        _replayTimeouts.push(setTimeout(showDiscovery, 900));
     }
 }
 
 function nextReplayBattle() {
+    clearReplayTimeouts();
+    if (showDiscovery()) return;
     loadNextBattle();
 }
 
@@ -1171,20 +1114,16 @@ function pauseReplay() {
     // A paused battle is never committed; Replay previews it afresh.
     _currentReplayResult = null;
     clearReplayTimeouts();
+    _replayReport = describeReplay('paused');
+    showDiscovery();
     // Return to pending state (or empty if all resolved)
     loadStatus();
 }
 
-function updateReplayCounter() {
-    const el = document.getElementById('replay-battle-counter');
-    if (el && _currentReplayResult) {
-        const cpr = (_currentMobileStatus && _currentMobileStatus.cards_per_round) || 2;
-        const totalReviews = (_currentMobileStatus && _currentMobileStatus.pending_count_at_start) || (_replayTotal * cpr);
-        const resolvedReviews = _replayResolved * cpr;
-        const remainingReviews = Math.max(0, totalReviews - resolvedReviews);
-        
-        el.textContent = `(${remainingReviews} reviews remaining)`;
-    }
+// Always the number the database gave us: one battle can use several rounds of
+// reviews, so it can't be worked out from the battles on this page.
+function updateReplayCounter(remaining) {
+    byId('replay-battle-counter').textContent = `${count(remaining, 'review')} left`;
 }
 
 function renderReplayTeamSelector(activeCompanionId) {
@@ -1201,23 +1140,10 @@ function renderReplayTeamSelector(activeCompanionId) {
     // Only build team selector DOM cards once
     if (container.children.length === 0) {
         team.forEach(member => {
-            const card = document.createElement('div');
-            card.className = 'replay-member-card';
+            const card = memberTile('replay-member', member, member.inactive ? 'Not in Team' : `Lv.${member.level}`);
+            card.classList.toggle('inactive', Boolean(member.inactive));
             card.dataset.individualId = member.individual_id;
-            if (member.inactive) {
-                card.classList.add('inactive');
-            }
 
-            const memberName = escapeHtml(member.name);
-            card.innerHTML = `
-                <div class="replay-member-sprite-wrap">
-                    <img class="replay-member-sprite" src="${escapeHtml(member.sprite_path)}" alt="${memberName}"
-                         onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='../user_files/sprites/front_default/0.png'; }">
-                </div>
-                <div class="replay-member-name"></div>
-            `;
-
-            setPokemonName(card.querySelector('.replay-member-name'), member.name, member.shiny);
             card.onclick = function() {
                 if (card.classList.contains('active-selected')) return;
                 // Never swap the battle while its outcome is being saved.
@@ -1230,7 +1156,7 @@ function renderReplayTeamSelector(activeCompanionId) {
                         return;
                     }
                     if (result.error) {
-                        showAlert('Replay error: ' + result.error);
+                        Menu.alert('Attacker not changed', result.error);
                         return;
                     }
                     renderReplayBattle(result);
@@ -1241,6 +1167,11 @@ function renderReplayTeamSelector(activeCompanionId) {
         });
     }
 
+    renderBar('attacker-bar', team.map(member => ({
+        fill: member.individual_id === (_replayCompanionOverride || activeCompanionId) ? '--accent-blue' : '--line',
+        off: Boolean(member.inactive) && member.individual_id !== (_replayCompanionOverride || activeCompanionId),
+    })));
+
     // Update active selections dynamically to avoid complete DOM re-creations
     const cards = container.querySelectorAll('.replay-member-card');
     cards.forEach(card => {
@@ -1249,30 +1180,12 @@ function renderReplayTeamSelector(activeCompanionId) {
             ? (_replayCompanionOverride === indId)
             : (activeCompanionId === indId);
 
-        if (isSelected) {
-            card.classList.add('active-selected');
-        } else {
-            card.classList.remove('active-selected');
-        }
+        card.classList.toggle('active-selected', isSelected);
+        card.setAttribute('aria-pressed', isSelected);
     });
 }
 
-function formatTime(timestamp) {
-    if (!timestamp) return "";
-    const ts = Number(timestamp);
-    if (isNaN(ts) || ts <= 0) return "";
-    const diffMs = Date.now() - ts;
-    const diffSecs = Math.floor(diffMs / 1000);
-    const diffMins = Math.floor(diffSecs / 60);
-    const diffHours = Math.floor(diffMins / 60);
-    
-    if (diffSecs < 60) return "Just now";
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    
-    const d = new Date(ts);
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
+document.addEventListener('keydown', event => { if (event.key === 'Escape') RareEntrance.skip(); });
 
 function goToMobileReviews() {
     // Already on Mobile Reviews tab

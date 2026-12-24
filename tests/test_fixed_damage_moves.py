@@ -36,7 +36,7 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
     if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
         del sys.modules[_name]
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon.poke_engine_hooks.patches import moves as bridge
 from Ankimon.functions import smart_move_selection
 from Ankimon.poke_engine import constants, damage_calculator, find_state_instructions
 from Ankimon.poke_engine.objects import Pokemon as EnginePokemon

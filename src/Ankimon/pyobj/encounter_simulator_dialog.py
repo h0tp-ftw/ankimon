@@ -49,6 +49,7 @@ from ..functions.pokedex_functions import (
     search_pokedex_by_id,
     safe_int,
 )
+from ..functions.gui_functions import set_window_icon
 
 
 class SimulatorBridge(QObject):
@@ -194,6 +195,7 @@ class EncounterSimulatorDialog(QDialog):
 
     def __init__(self, addon_dir=None):
         super().__init__()
+        set_window_icon(self)
         # Resolve the addon directory (the package root, where the
         # ``encounter_simulator/`` asset folder lives). Defaults to this
         # package so the dialog is self-contained; a caller (menu glue or the

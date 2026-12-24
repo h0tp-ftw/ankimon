@@ -37,10 +37,14 @@ from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..functions.trainer_functions import fit_new_moves, xp_share_gain_exp
+from ..functions.auto_move_replacement import saved_moves
+from ..functions.trainer_functions import (
+    fit_new_moves,
+    learned_moves_message,
+    xp_share_gain_exp,
+)
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.drawing_utils import tooltipWithColour
-from ..move_names import format_move_name, normalize_move_id
 from ..utils import (
     get_ev_spread,
     get_tier_by_id,
@@ -55,6 +59,8 @@ from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
 from .encounter_persistence import save_current_encounter
+from .spinda import SPINDA_ID
+from .spinda_sprites import schedule_cleanup
 from . import encounter_data
 
 if TYPE_CHECKING:
@@ -86,6 +92,13 @@ RARE_ENCOUNTER_TIERS = frozenset(
 )
 
 
+def is_rare_encounter(pokemon) -> bool:
+    """Whether a wild Pokémon deserves a fuss: shiny, or in a rare tier."""
+    return bool(pokemon.shiny) or any(
+        has_tier(pokemon.tier, tier) for tier in RARE_ENCOUNTER_TIERS
+    )
+
+
 def _disp_name(pokemon) -> str:
     """Localized display name for a PokemonObject, with an English fallback."""
     return getattr(pokemon, "display_name", None) or get_pretty_name_for_name(
@@ -109,35 +122,6 @@ def _evo_display_name(evo_id, fallback: str) -> str:
     except Exception:
         pass
     return fallback
-
-
-ALL_NATURES = [
-    "Hardy",
-    "Lonely",
-    "Brave",
-    "Adamant",
-    "Naughty",
-    "Bold",
-    "Docile",
-    "Relaxed",
-    "Impish",
-    "Lax",
-    "Timid",
-    "Hasty",
-    "Serious",
-    "Jolly",
-    "Naive",
-    "Modest",
-    "Mild",
-    "Quiet",
-    "Bashful",
-    "Rash",
-    "Calm",
-    "Gentle",
-    "Sassy",
-    "Careful",
-    "Quirky",
-]
 
 
 _regional_lookup_built = False
@@ -1237,7 +1221,7 @@ def generate_random_pokemon(
     )
     stat_names = ["hp", "atk", "def", "spa", "spd", "spe"]
     iv = {stat: random.randint(0, 31) for stat in stat_names}
-    nature = random.choice(ALL_NATURES)
+    nature = random.choice(encounter_data.ALL_NATURES)
     final_stats = base_stats
 
     ankimon_tracker_obj.pokemon_encounter = 0  # 0: Start of Battle: 1: Current Battle
@@ -1316,7 +1300,7 @@ def new_pokemon(
     # `main_pokemon` persists across encounters — so a confusion/taunt/leechseed
     # left over from the battle that just ended would otherwise follow the
     # player into the next one and be re-sent to the engine on turn 1. The
-    # hooks-level reset in ankimon_hooks_to_poke_engine only runs on the
+    # hooks-level reset in poke_engine_hooks only runs on the
     # `state is not None` path, and this function forces `_state.new_state =
     # None` immediately above, so it can never cover this.
     if main_pokemon is not None and hasattr(main_pokemon, "volatile_status"):
@@ -1360,6 +1344,7 @@ def new_pokemon(
         is_shiny,
         nature,
     ) = generate_random_pokemon(roll_level, ankimon_tracker_obj, **roll_kwargs)
+    replaces_spinda = pokemon.id == SPINDA_ID
     pokemon_data = {
         "name": name,
         "id": pkmn_id,
@@ -1444,6 +1429,12 @@ def new_pokemon(
         if services.logger is not None:
             services.logger.log("error", f"Could not save the current encounter: {e}")
 
+    # However the last encounter ended, a Spinda that was not caught takes its
+    # painted sprites with it. Once the new encounter is saved, as the cleanup
+    # keeps the pattern of the saved one.
+    if replaces_spinda:
+        schedule_cleanup()
+
     # Track as seen in Pokedex. mark_as_seen ships with the Ankidex leaf;
     # until it lands, fall back to a user_data-backed seen list so no
     # sighting is lost either way.
@@ -1484,9 +1475,7 @@ def new_pokemon(
         not _in_bulk_resolve()
         and settings_obj.get("gui.pop_up_dialog_message_on_encounter") is True
     ):
-        if pokemon.shiny or any(
-            has_tier(pokemon.tier, rare_tier) for rare_tier in RARE_ENCOUNTER_TIERS
-        ):
+        if is_rare_encounter(pokemon):
             if pokemon.shiny:
                 msg = f"A Shiny wild {get_pretty_name_for_name(pokemon.name)} appeared!"
             else:
@@ -1561,21 +1550,22 @@ def save_main_pokemon_progress(
     rewards = list(_unsaved_defeat_rewards.get(key, [])) + [
         (exp, dict(getattr(enemy_pokemon, "ev_yield", None) or {}))
     ]
-    notes, learned, pending = [], [], []
+    notes, pending = [], []
     saved_level = None
-    record = None
+    record = moves_before = None
     try:
         with db.pokemon_reward_transaction(
             individual_id, expected_db_identity=db.identity_token()
         ) as stored:
             if stored is not None:
                 record = stored
+                moves_before = saved_moves(record)
                 saved_level = int(record.get("level") or 1)
                 record.setdefault("growth_rate", main_pokemon.growth_rate)
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
                 for reward_exp, ev_yield in rewards:
-                    reward_notes, reward_learned, reward_pending = (
+                    reward_notes, _, reward_pending = (
                         _calculate_mobile_reward(
                             record,
                             reward_exp,
@@ -1586,7 +1576,6 @@ def save_main_pokemon_progress(
                         )
                     )
                     notes += reward_notes
-                    learned += [m for m in reward_learned if m not in learned]
                     pending += [m for m in reward_pending if m not in pending]
                 keep_rest_clock(record, db._derived_max_hp(record))
     except sqlite3.OperationalError as error:
@@ -1649,8 +1638,10 @@ def save_main_pokemon_progress(
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
     chosen = (
-        fit_new_moves(logger, _disp_name(main_pokemon), attacks, pending)
-        if pending
+        fit_new_moves(
+            logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
+        )
+        if pending and moves_before is not None
         else attacks
     )
     if chosen != attacks:
@@ -1659,7 +1650,7 @@ def save_main_pokemon_progress(
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
-            learned = []  # The offered set no longer describes this record.
+            moves_before = None  # The offered set no longer describes this record.
             show_battle_info(
                 logger,
                 "Could not teach new moves: "
@@ -1675,21 +1666,17 @@ def save_main_pokemon_progress(
                 main_pokemon.attacks = list(attacks)
         else:
             record = updated
-            # The checklist can replace a move that just filled a free slot.
-            # Compare the saved selection with the moves known before the reward.
-            known_before = {normalize_move_id(m) for m in attacks if m not in learned}
             attacks = list(updated.get("attacks") or chosen)
             main_pokemon.attacks = list(attacks)
-            learned = [m for m in attacks if normalize_move_id(m) not in known_before]
 
-    if learned:
-        notify(
-            translator.translate(
-                "mainpokemon_learned_new_attack",
-                main_pokemon_name=_disp_name(main_pokemon),
-                new_attack_name=", ".join(format_move_name(m) for m in learned),
-            )
-        )
+    # Compare with the moves known before the reward. The checklist or a later
+    # reward can replace a move that had only just filled a free slot.
+    if levels_gained and moves_before is not None:
+        message = learned_moves_message(_disp_name(main_pokemon), moves_before, attacks)
+        if message:
+            # The tooltip can be turned off, so the log always has it.
+            logger.log("info", message)
+            notify(message)
 
     # Evolution checks see the committed level, defeat count and the moveset
     # including any move just learned, so a move-based (levelMove) evolution
@@ -1764,6 +1751,7 @@ def save_main_pokemon_progress(
             # The committed moveset, which includes moves learned just now.
             attacks=attacks,
             pokemon_defeated=main_pokemon.pokemon_defeated,
+            gender=getattr(main_pokemon, "gender", None),
         )
         if friendship_evo_id is not None:
             events.emit(
@@ -1797,7 +1785,7 @@ def save_main_pokemon_progress(
         # the next turn writes the pre-level-up HP back.
         try:
             from ..battle_loop import _state
-            from .ankimon_hooks_to_poke_engine import (
+            from ..poke_engine_hooks import (
                 sync_active_pokemon_hp,
                 sync_active_pokemon_stats,
             )

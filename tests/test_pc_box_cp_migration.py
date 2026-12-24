@@ -168,6 +168,7 @@ def pc_box():
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
             "move_category_path": lambda *a, **k: Path("/nonexistent"),
+            "set_window_icon": lambda *a, **k: None,
         },
     }
 
@@ -347,3 +348,35 @@ def test_placeholder_prompt_is_hidden_when_sprites_are_disabled(pc_box):
     placeholder.deleteLater()
     window.deleteLater()
     app.processEvents()
+
+
+def test_grid_rows_carry_what_places_spindas_spots(pc_box):
+    """The grid draws from these light rows, not from the full records."""
+    import json
+    import sqlite3
+
+    iv = {"hp": 19, "atk": 16, "def": 21, "spa": 17, "spd": 3, "spe": 29}
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    connection.execute(
+        "CREATE TABLE captured_pokemon (individual_id, name, level, pokedex_id, "
+        "shiny, captured_date, data)"
+    )
+    for pokedex_id, name in ((327, "Spinda"), (25, "Pikachu")):
+        data = json.dumps({"iv": iv, "gender": "F", "nature": "Hardy"})
+        connection.execute(
+            "INSERT INTO captured_pokemon VALUES (?, ?, 5, ?, 0, '', ?)",
+            (name, name, pokedex_id, data),
+        )
+    pc_box.services.db = types.SimpleNamespace(execute=connection.execute)
+    widgets = (
+        "search_edit type_combo generation_combo tier_combo filter_shiny "
+        "filter_favorites filter_is_holding_item sort_combo desc_sort "
+        "_pokemon_cache _last_filter_state logger"
+    )
+    box = types.SimpleNamespace(**dict.fromkeys(widgets.split()))
+
+    rows = {row["id"]: row for row in pc_box.PokemonPC.fetch_filtered_pokemon(box)}
+    spinda = rows[327]
+    assert (spinda["iv"], spinda["gender"], spinda["nature"]) == (iv, "F", "Hardy")
+    assert "iv" not in rows[25]

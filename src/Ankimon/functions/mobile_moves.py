@@ -1,6 +1,5 @@
 """Recover level-up choices after mobile battles commit or a profile reopens."""
 
-import json
 import threading
 
 from ..events import events
@@ -30,14 +29,24 @@ def schedule_mobile_moves(db):
 
 
 def _choose_moves(pokemon, moves):
-    """Fill newly vacant slots, then ask once about any remaining moves."""
-    from .trainer_functions import MAX_MOVES, _apply_moveset_choice
+    """Resolve pending moves using the preference in effect at recovery."""
+    from .auto_move_replacement import (
+        MAX_MOVES,
+        auto_move_replacement_enabled,
+        saved_moves,
+    )
+    from .trainer_functions import _apply_moveset_choice, auto_learn_moves
 
-    original = pokemon.get("attacks")
-    if isinstance(original, str):
-        original = json.loads(original)
-    if not isinstance(original, list) or not all(isinstance(m, str) for m in original):
+    original = saved_moves(pokemon)
+    if original is None:
         raise ValueError("Unreadable saved moveset")
+    # Read the live preference in case it changed while these choices waited.
+    if auto_move_replacement_enabled(services.settings):
+        chosen = auto_learn_moves(pokemon, original, moves)
+        if chosen is None:
+            # Settling would throw the offers away. They wait instead.
+            raise ValueError("No automatic choice could be made")
+        return chosen if chosen != original else None
 
     # Legacy saves can occupy multiple slots with spellings of the same move.
     attacks, new = [], []
@@ -64,6 +73,9 @@ def _choose_moves(pokemon, moves):
 
 
 def _offer_recipient(db, identity, rows, same_save):
+    from .auto_move_replacement import auto_move_replacement_enabled, saved_moves
+    from .trainer_functions import learned_moves_message, show_learned_moves
+
     individual_id = rows[0]["individual_id"]
     pokemon_id = rows[0]["pokemon_id"]
     # A concurrent edit invalidates the offer. Try once with the new moveset,
@@ -91,6 +103,13 @@ def _offer_recipient(db, identity, rows, same_save):
             ):
                 main.attacks = list(attacks)
             events.emit("moves_changed", individual_id=individual_id, attacks=attacks)
+            if auto_move_replacement_enabled(services.settings):
+                name = str(pokemon.get("nickname") or pokemon.get("name") or "Pokémon")
+                show_learned_moves(
+                    learned_moves_message(
+                        name.capitalize(), saved_moves(pokemon), attacks
+                    )
+                )
         return
     _warn(f"Mobile moves still pending for {individual_id}: moveset changed")
 

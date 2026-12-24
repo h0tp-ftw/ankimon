@@ -1,5 +1,7 @@
 from copy import deepcopy
+from datetime import datetime
 import random
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -23,8 +25,24 @@ from PyQt6.QtWidgets import (
 )
 
 from ..services import services
+from ..functions.evolution_requirements import (
+    NINCADA,
+    NINJASK,
+    SHEDINJA,
+    TEAM_SIZE,
+)
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
+from ..functions.auto_move_replacement import (
+    MAX_MOVES,
+    auto_move_replacement_enabled,
+    saved_moves,
+)
+from ..functions.trainer_functions import (
+    auto_learn_moves,
+    learned_moves_message,
+    show_learned_moves,
+)
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
     evolution_required_time,
@@ -33,6 +51,7 @@ from ..functions.pokedex_functions import (
     get_growth_rate,
     return_name_for_id,
     search_pokedex,
+    search_pokedex_by_id,
     maybe_grant_shiny_charm
 )
 from ..functions.pokemon_functions import (
@@ -58,6 +77,7 @@ from ..resources import (
     addon_dir,
     evolve_image_path,
 )
+from ..functions.gui_functions import set_window_icon
 
 
 def _load_evolution_sprite(
@@ -89,6 +109,16 @@ def _moves_gained_on_evolution(species_name, level):
     return moves
 
 
+def _prepare_evolution_moves(pokemon, offered):
+    """Return the moves to keep and any offers left for the manual dialogs."""
+    attacks = pokemon.get("attacks", [])
+    if auto_move_replacement_enabled(services.settings):
+        chosen = auto_learn_moves(pokemon, attacks, offered)
+        if chosen is not None:
+            return chosen, ()
+    return attacks, offered
+
+
 class EvoWindow(QWidget):
     def __init__(
         self,
@@ -101,6 +131,7 @@ class EvoWindow(QWidget):
         achievements: dict,
     ):
         super().__init__()
+        set_window_icon(self)
         self._display_request = None
         self._evolution_movies = []
         self._evolution_canvas = None
@@ -673,6 +704,76 @@ class EvoWindow(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
 
+    def _leave_shedinja(self, db, ninjask, attacks):
+        """Add the Shedinja that appears when a Nincada evolves, as in the games.
+
+        ``attacks`` are the moves Nincada knew, without those Ninjask gained.
+
+        It shares Nincada's level, IVs, EVs, nature, moves and shininess, but is
+        a Pokémon of its own: no nickname, held item, friendship or record. It
+        joins the team, and does not appear when there is no free place on it.
+        The spare Poké Ball the games also ask for is not needed.
+        """
+        # A released or traded Pokémon stays in the saved team, but its place
+        # is free.
+        team = [
+            member
+            for member in db.get_team()
+            if db.get_pokemon(member["individual_id"])
+        ]
+        if len(team) >= TEAM_SIZE:
+            self.logger.log_and_showinfo(
+                "info",
+                "A Shedinja would have appeared too, but your team has no free place.",
+            )
+            return
+        if not team:
+            # Without a team, the active Pokémon fights the mobile battles.
+            # Shedinja must not take its place.
+            active = db.get_main_pokemon()
+            if active:
+                team = [{"individual_id": active["individual_id"]}]
+        shedinja = deepcopy(ninjask)
+        name = search_pokedex_by_id(SHEDINJA)
+        base_stats = search_pokedex(name, "baseStats")
+        shedinja.update(
+            individual_id=str(uuid.uuid4()),
+            id=SHEDINJA,
+            name=name.capitalize(),
+            nickname="",
+            gender="N",
+            type=search_pokedex(name, "types"),
+            ability=search_pokedex(name, "abilities")["0"],
+            base_stats=base_stats,
+            stats=base_stats,
+            attacks=list(attacks),
+            current_hp=1,
+            growth_rate=get_growth_rate(SHEDINJA),
+            base_experience=get_base_experience(SHEDINJA),
+            friendship=0,
+            pokemon_defeated=0,
+            held_item=None,
+            everstone=False,
+            is_favorite=False,
+            captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        shedinja["cp"] = calculate_cp_from_dict(shedinja)
+        if not db.save_pokemon(shedinja):
+            raise RuntimeError("the save refused it")
+        try:
+            db.save_team([*team, {"individual_id": shedinja["individual_id"]}])
+        except Exception as e:
+            self.logger.log("error", f"Could not put Shedinja on the team: {e}")
+            self.logger.log_and_showinfo(
+                "warning",
+                "A Shedinja appeared too, but it could not join your team. "
+                "You can add it from your PC.",
+            )
+            return
+        if services.trainer_card is not None:
+            services.trainer_card.reload_team()
+        self.logger.log_and_showinfo("info", "A Shedinja appeared on your team too!")
+
     def evolve_pokemon(
         self,
         individual_id,
@@ -724,14 +825,18 @@ class EvoWindow(QWidget):
             pokemon["name"] = evo_name.capitalize()
             pokemon["id"] = evo_id
             pokemon["type"] = search_pokedex(evo_name.lower(), "types")
-            attacks = pokemon["attacks"]
-            new_attacks = _moves_gained_on_evolution(
-                evo_name.lower(), int(pokemon["level"])
+            base_stats = search_pokedex(evo_name.lower(), "baseStats")
+            pokemon["base_stats"] = base_stats
+            pokemon["stats"] = base_stats
+            moves_before = saved_moves(pokemon)
+            attacks, new_attacks = _prepare_evolution_moves(
+                pokemon,
+                _moves_gained_on_evolution(evo_name.lower(), int(pokemon["level"])),
             )
             replaced_moves = []
             for new_attack in new_attacks:
                 if new_attack not in attacks:
-                    if len(attacks) < 4:
+                    if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
                     else:
                         # Parent to the Anki main window, not this evolution
@@ -773,9 +878,6 @@ class EvoWindow(QWidget):
                                 "info", self.translator.translate("no_attack_selected")
                             )
             pokemon["attacks"] = attacks
-            base_stats = search_pokedex(evo_name.lower(), "baseStats")
-            pokemon["base_stats"] = base_stats
-            pokemon["stats"] = base_stats
             pokemon["xp"] = 0
             hp_stat = int(base_stats["hp"])
             iv = pokemon["iv"]
@@ -897,6 +999,17 @@ class EvoWindow(QWidget):
                 )
                 return
 
+            if int(prevo_id) == NINCADA and int(evo_id) == NINJASK:
+                try:
+                    self._leave_shedinja(db, pokemon, moves_before or [])
+                except Exception as e:
+                    # Ninjask is saved already, so finish its evolution.
+                    self.logger.log("error", f"Could not add Shedinja: {e}")
+                    self.logger.log_and_showinfo(
+                        "warning",
+                        "A Shedinja should have appeared too, but it could not be saved.",
+                    )
+
             # Evolving cures its status (saved as "fighting" above): the
             # lasting status a benched Pokémon would bring back in, and the
             # live one of the active Pokémon, which its reload keeps.
@@ -907,6 +1020,14 @@ class EvoWindow(QWidget):
             # add shiny charm if evolution completed pokedex.
             maybe_grant_shiny_charm(db)
 
+            if (
+                auto_move_replacement_enabled(services.settings)
+                and moves_before is not None
+                and not replaced_moves
+            ):
+                show_learned_moves(
+                    learned_moves_message(pokemon["nickname"], moves_before, attacks)
+                )
             for selected_attack, new_attack in replaced_moves:
                 self.logger.log_and_showinfo(
                     "info",
@@ -1015,10 +1136,14 @@ class EvoWindow(QWidget):
             # Level-up moves only: the Pokemon stays as prevo_name, so the
             # evolution-only ("9L0") moves must not be granted here.
             new_attacks = get_levelup_move_for_pokemon(prevo_name.lower(), int(level))
+            if auto_move_replacement_enabled(services.settings):
+                # The level-up already chose from these. Choosing again could
+                # only undo what the player changed in the PC since then.
+                new_attacks = ()
 
             for new_attack in new_attacks:
                 if new_attack not in attacks:
-                    if len(attacks) < 4:
+                    if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
                     else:
                         # Parent to the Anki main window, not this evolution

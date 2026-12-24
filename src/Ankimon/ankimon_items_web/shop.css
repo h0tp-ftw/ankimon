@@ -58,7 +58,7 @@ body {
     background: var(--bg-dark);
     border-radius: 0;
     overflow: hidden;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    box-shadow: 0 20px 50px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
 }
 
 /* Sidebar */
@@ -84,14 +84,14 @@ body {
 .app-logo {
     width: 32px;
     height: 32px;
-    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.2));
+    filter: drop-shadow(0 0 10px rgba(var(--tint-rgb, 255, 255, 255), 0.2));
 }
 
 .pokedex-logo h1 {
     font-size: 1.4rem;
     font-weight: 800;
     letter-spacing: -0.5px;
-    background: linear-gradient(to bottom, #fff, #ccc);
+    background: linear-gradient(to bottom, var(--text-bright), var(--title-fade, #ccc));
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -181,7 +181,7 @@ body {
 .gen-progress-mini {
     width: 100%;
     height: 3px;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     border-radius: 2px;
     overflow: hidden;
 }
@@ -391,7 +391,7 @@ body {
 }
 
 .meta-item {
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.02);
     padding: 12px;
     border-radius: 8px;
     display: flex;
@@ -543,7 +543,7 @@ body {
     transform: translateY(-4px);
     border-color: var(--accent-blue);
     background: var(--bg-card-hover);
-    box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    box-shadow: 0 10px 25px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
 }
 
 /* State-based card badges removed per user request */
@@ -566,7 +566,7 @@ body {
 }
 
 .pokemon-card.state-seen {
-    border-color: rgba(255, 255, 255, 0.05);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .pokemon-card.state-seen .card-sprite img {
@@ -807,7 +807,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     letter-spacing: 0.5px;
 }
 
-.det-status-pill.caught { background: var(--accent-blue); color: #000; }
+.det-status-pill.caught { background: var(--accent-blue); color: var(--on-accent, #000); }
 .det-status-pill.seen { background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-main); }
 .det-status-pill.unseen { background: transparent; color: var(--text-muted); border: 1px dashed var(--border-main); }
 
@@ -855,8 +855,8 @@ body.ankimon-sprites-hidden #detail-placeholder {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.1);
     color: var(--text-muted);
     display: flex;
     align-items: center;
@@ -868,7 +868,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 }
 
 .close-btn:hover {
-    background: rgba(255, 255, 255, 0.15);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.15);
     color: var(--text-bright);
     transform: rotate(90deg);
 }
@@ -1216,7 +1216,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     margin: 0 auto 24px;
     background: url('../user_files/sprites/items/poke-doll.png') no-repeat center;
     background-size: contain;
-    filter: drop-shadow(0 10px 15px rgba(0, 0, 0, 0.3));
+    filter: drop-shadow(0 10px 15px rgba(var(--shadow-rgb, 0, 0, 0), 0.3));
 }
 
 @keyframes fadeIn {
@@ -1244,10 +1244,10 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 /* Lore / Description */
 .lore-section {
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.01) 100%);
+    background: linear-gradient(135deg, rgba(var(--tint-rgb, 255, 255, 255), 0.03) 0%, rgba(var(--tint-rgb, 255, 255, 255), 0.01) 100%);
     border-radius: 16px;
     padding: 24px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     position: relative;
     overflow: hidden;
 }
@@ -1331,7 +1331,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     line-height: 1.4;
     padding: 10px;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.02);
     border-left: 3px solid var(--border-main);
 }
 
@@ -1356,7 +1356,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 .detail-form-item:hover {
     border-color: var(--accent-blue);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .detail-form-item.active {
@@ -1394,10 +1394,10 @@ body.ankimon-sprites-hidden #detail-placeholder {
 }
 
 .ability-item {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.03);
     border-radius: 12px;
     padding: 12px 16px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -1434,10 +1434,10 @@ body.ankimon-sprites-hidden #detail-placeholder {
     flex: 1;
     display: flex;
     flex-direction: column;
-    background: #05070a; /* Deep tech background */
+    background: var(--map-bg, #05070a); /* Deep tech background */
     overflow: hidden;
     position: relative;
-    color: #e0e6ed;
+    color: var(--map-text, #e0e6ed);
 }
 
 /* ---- Map Controls Overlay ---- */
@@ -1457,7 +1457,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 .overlay-zoom-btn {
     width: 40px;
     height: 40px;
-    background: rgba(13, 17, 23, 0.95);
+    background: var(--overlay-bg, rgba(13, 17, 23, 0.95));
     border: 1px solid var(--border-main);
     color: var(--text-bright);
     border-radius: 8px;
@@ -1469,14 +1469,14 @@ body.ankimon-sprites-hidden #detail-placeholder {
     cursor: pointer;
     pointer-events: auto;
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 4px 12px rgba(var(--shadow-rgb, 0, 0, 0), 0.3);
 }
 
 .overlay-zoom-btn:hover {
     background: var(--bg-card-hover);
     border-color: var(--accent-blue);
     transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+    box-shadow: 0 6px 16px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
     color: var(--accent-blue);
 }
 
@@ -1494,12 +1494,12 @@ body.ankimon-sprites-hidden #detail-placeholder {
     top: 24px;
     right: 24px;
     z-index: 1000;
-    background: rgba(13, 17, 23, 0.95);
+    background: var(--overlay-bg, rgba(13, 17, 23, 0.95));
     border: 1px solid var(--border-main);
     border-radius: 12px;
     padding: 16px;
     width: 280px;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    box-shadow: 0 10px 30px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
     pointer-events: auto;
     transform: translateZ(0);
     will-change: transform;
@@ -1524,7 +1524,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 .map-progress-bar {
     height: 6px;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     border-radius: 3px;
     overflow: hidden;
     margin-bottom: 12px;
@@ -1563,8 +1563,8 @@ body.ankimon-sprites-hidden #detail-placeholder {
     cursor: grab;
     background: var(--bg-dark);
     background-image: 
-        linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+        linear-gradient(rgba(var(--tint-rgb, 255, 255, 255), 0.015) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(var(--tint-rgb, 255, 255, 255), 0.015) 1px, transparent 1px);
     background-size: 60px 60px;
     contain: paint;
 }
@@ -1612,7 +1612,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 /* ---- Discovery Nodes ---- */
 .discovery-node {
     position: absolute;
-    background: #12171e;
+    background: var(--node-bg, #12171e);
     border: 1px solid rgba(88, 166, 255, 0.4);
     border-radius: 12px;
     display: flex;
@@ -1626,18 +1626,18 @@ body.ankimon-sprites-hidden #detail-placeholder {
     will-change: transform, border-color;
     backface-visibility: hidden;
     z-index: 11;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    box-shadow: 0 2px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
 }
 
 .discovery-node:hover {
-    border-color: #00f2ff;
-    background: #1a222c;
+    border-color: var(--map-highlight, #00f2ff);
+    background: var(--node-bg-raised, #1a222c);
     box-shadow: 0 0 20px rgba(0, 242, 255, 0.15);
 }
 
 .discovery-node.selected {
-    border-color: #00f2ff;
-    background: #1c2632;
+    border-color: var(--map-highlight, #00f2ff);
+    background: var(--node-bg-raised, #1c2632);
     box-shadow: 0 0 30px rgba(0, 242, 255, 0.25);
     z-index: 20;
 }
@@ -1664,7 +1664,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     font-size: 2.7rem;
     font-weight: 950;
     color: var(--text-bright);
-    text-shadow: 0 2px 8px rgba(0,0,0,1);
+    text-shadow: 0 2px 8px var(--label-halo, rgba(0,0,0,1));
     text-align: center;
     text-transform: capitalize;
     white-space: nowrap;
@@ -1687,9 +1687,9 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 /* 1. CAUGHT (vis-2) */
 .discovery-node.vis-2 {
-    border-color: rgba(255, 255, 255, 0.3);
-    background: #1a222c;
-    box-shadow: 0 0 15px rgba(255, 255, 255, 0.05);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.3);
+    background: var(--node-bg-raised, #1a222c);
+    box-shadow: 0 0 15px rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .discovery-node.vis-2::after {
@@ -1709,25 +1709,25 @@ body.ankimon-sprites-hidden #detail-placeholder {
     justify-content: center;
     line-height: 18px;
     text-align: center;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    box-shadow: 0 2px 4px rgba(var(--shadow-rgb, 0, 0, 0), 0.3);
 }
 
 /* 2. SEEN BUT NOT CAUGHT (vis-1) */
 .discovery-node.vis-1 {
-    border-color: rgba(255, 255, 255, 0.15);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.15);
     background: transparent;
 }
 
 /* 3. UNSEEN (vis-0) */
 .discovery-node.vis-0 {
-    border-color: rgba(255, 255, 255, 0.05);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     background: transparent;
 }
 
 /* 4. LOCKED / NOT ENCOUNTERABLE */
 .discovery-node.state-restricted {
     border-style: dashed;
-    border-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.1);
 }
 
 .discovery-node.state-restricted::after {
@@ -1737,7 +1737,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     right: -6px;
     width: 16px;
     height: 16px;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.1);
     color: var(--text-muted);
     border-radius: 50%;
     font-size: 0.6rem;
@@ -1781,7 +1781,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 /* ---- Connection Lines Redesign ---- */
 .discovery-line {
-    stroke: rgba(255, 255, 255, 0.05); /* Blocked / Unavailable / Default structure */
+    stroke: rgba(var(--tint-rgb, 255, 255, 255), 0.05); /* Blocked / Unavailable / Default structure */
     stroke-width: 2;
     fill: none;
     transition: all 0.2s ease;
@@ -1789,13 +1789,13 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 /* Prerequisites that are fulfilled (Source Caught) */
 .discovery-line.line-met {
-    stroke: rgba(255, 255, 255, 0.25); /* Calm, resolved */
+    stroke: rgba(var(--tint-rgb, 255, 255, 255), 0.25); /* Calm, resolved */
     stroke-width: 3;
 }
 
 /* Fully completed path (Target Caught) */
 .discovery-line.line-completed {
-    stroke: rgba(255, 255, 255, 0.15); /* Calm */
+    stroke: rgba(var(--tint-rgb, 255, 255, 255), 0.15); /* Calm */
     stroke-width: 3;
 }
 
@@ -1819,7 +1819,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     position: absolute;
     bottom: 16px;
     right: 16px;
-    background: rgba(13, 17, 23, 0.9);
+    background: var(--overlay-bg, rgba(13, 17, 23, 0.9));
     border: 1px solid var(--border-main);
     border-radius: 8px;
     padding: 8px;
@@ -1839,7 +1839,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 .mini-map-canvas {
     display: block;
     border-radius: 4px;
-    border: 1px solid rgba(255,255,255,0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .mini-map-viewport {
@@ -1864,7 +1864,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     flex-direction: column;
     overflow-y: auto;
     position: relative;
-    box-shadow: -10px 0 30px rgba(0,0,0,0.3);
+    box-shadow: -10px 0 30px rgba(var(--shadow-rgb, 0, 0, 0), 0.3);
 }
 
 .detail-placeholder, .briefing-placeholder {
@@ -1954,8 +1954,8 @@ body.ankimon-sprites-hidden #detail-placeholder {
     align-items: center;
     gap: 10px;
     padding: 6px 14px;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid rgba(255,255,255,0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.04);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     border-radius: 24px;
     font-size: 0.8rem;
     font-weight: 600;
@@ -1964,7 +1964,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 }
 
 .insp-context-chip:hover {
-    background: rgba(255,255,255,0.08);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.08);
     border-color: var(--accent-blue);
     transform: translateY(-1px);
 }
@@ -2034,7 +2034,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     width: 16px;
     height: 16px;
     background: var(--accent-green);
-    color: #000;
+    color: var(--on-accent, #000);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -2060,7 +2060,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     line-height: 1.4;
     color: var(--text-muted);
     padding-top: 4px;
-    border-top: 1px solid rgba(255, 255, 255, 0.03);
+    border-top: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.03);
     margin-top: 4px;
 }
 
@@ -2088,14 +2088,14 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 .panel-mode-btn:hover {
     color: var(--text-main);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .panel-mode-btn.active {
     background: var(--bg-card);
     border-color: var(--border-main);
     color: var(--text-bright);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    box-shadow: 0 2px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.2);
 }
 
 /* ---- Chain Briefing View ---- */
@@ -2113,7 +2113,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     padding: 20px;
     gap: 16px;
     border-bottom: 1px solid var(--border-main);
-    background: linear-gradient(180deg, rgba(255,255,255,0.02) 0%, transparent 100%);
+    background: linear-gradient(180deg, rgba(var(--tint-rgb, 255, 255, 255), 0.02) 0%, transparent 100%);
 }
 
 #briefing-sprite {
@@ -2121,10 +2121,10 @@ body.ankimon-sprites-hidden #detail-placeholder {
     height: 60px;
     object-fit: contain;
     image-rendering: pixelated;
-    background: rgba(0,0,0,0.2);
+    background: var(--well, rgba(0,0,0,0.2));
     border-radius: 8px;
     padding: 4px;
-    border: 1px solid rgba(255,255,255,0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .briefing-identity {
@@ -2186,7 +2186,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 
 .panel-mode-btn:hover {
     color: var(--text-bright);
-    background: rgba(255,255,255,0.03);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.03);
 }
 
 .panel-mode-btn.active {
@@ -2195,7 +2195,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     border-color: rgba(88, 166, 255, 0.2);
 }
 
-.state-badge.locked { color: var(--text-muted); border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); }
+.state-badge.locked { color: var(--text-muted); border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.15); background: rgba(var(--tint-rgb, 255, 255, 255), 0.05); }
 .state-badge.available { color: var(--accent-blue); border-color: rgba(88,166,255,0.25); background: rgba(88,166,255,0.1); }
 .state-badge.in-progress { color: var(--accent-gold); border-color: rgba(210,153,34,0.25); background: rgba(210,153,34,0.1); }
 .state-badge.completed { color: var(--accent-green); border-color: rgba(63,185,80,0.25); background: rgba(63,185,80,0.1); }
@@ -2276,7 +2276,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 }
 
 .req-row:hover {
-    border-color: rgba(255,255,255,0.2);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.2);
     background: var(--bg-card-hover);
 }
 
@@ -2318,9 +2318,9 @@ body.ankimon-sprites-hidden #detail-placeholder {
     top: 12px;
     right: 12px;
     z-index: 100;
-    background: rgba(0, 0, 0, 0.4);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: white;
+    background: var(--overlay-bg, rgba(0, 0, 0, 0.4));
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.1);
+    color: var(--text-bright);
     width: 32px;
     height: 32px;
     border-radius: 50%;
@@ -2332,7 +2332,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 }
 
 .detail-close-global:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.1);
     transform: scale(1.1);
 }
 
@@ -2341,30 +2341,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
 }
 
 
-/* ====================================================================
- * SHOP-SPECIFIC OVERRIDES (Phase 1)
- * Everything above is verbatim from ankidex.css. Phase 2 will extract
- * the intersection into web_shell/shell.css.
- * ==================================================================== */
-
-/* --- Search input (shell CSS keys on #pokemon-search; mirror it here) --- */
-#shop-search {
-    width: 100%;
-    background: transparent;
-    border: none;
-    color: var(--text-main);
-    font-family: inherit;
-    font-size: 0.95rem;
-    outline: none;
-    padding-right: 30px;
-}
-
-#shop-search::placeholder {
-    color: var(--text-muted);
-    opacity: 0.7;
-}
-
-/* --- Sidebar tweaks --- */
+/* Parts that other screens still use from the old Items page */
 .nav-icon {
     display: inline-flex;
     width: 14px;
@@ -2395,530 +2372,6 @@ body.ankimon-sprites-hidden #detail-placeholder {
     cursor: not-allowed;
 }
 
-.reroll-cost-pill {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: var(--accent-gold);
-    background: rgba(210, 153, 34, 0.12);
-    border: 1px solid rgba(210, 153, 34, 0.3);
-    padding: 1px 7px;
-    border-radius: 4px;
-}
-
-/* --- Currency card (sidebar footer) — premium feel --- */
-.shop-currency-card {
-    margin: 16px;
-    padding: 18px 18px 16px;
-    background:
-        linear-gradient(135deg,
-            rgba(210, 153, 34, 0.10),
-            rgba(210, 153, 34, 0.02) 50%,
-            transparent),
-        var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 14px;
-    position: relative;
-    overflow: hidden;
-}
-
-.shop-currency-card::before {
-    content: '';
-    position: absolute;
-    top: -40px;
-    right: -40px;
-    width: 120px;
-    height: 120px;
-    background: radial-gradient(circle, rgba(210, 153, 34, 0.18), transparent 60%);
-    pointer-events: none;
-}
-
-.currency-label-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 6px;
-    position: relative;
-    z-index: 1;
-}
-
-.shop-currency-label {
-    font-size: 0.7rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    letter-spacing: 1.5px;
-}
-
-.currency-icon {
-    font-size: 0.95rem;
-    opacity: 0.7;
-}
-
-.shop-currency-value {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 1.55rem;
-    font-weight: 700;
-    color: var(--accent-gold);
-    letter-spacing: -0.5px;
-    line-height: 1.1;
-    text-shadow: 0 0 24px rgba(210, 153, 34, 0.35);
-    position: relative;
-    z-index: 1;
-}
-
-.currency-sub {
-    font-size: 0.65rem;
-    color: var(--text-muted);
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    margin-top: 4px;
-    opacity: 0.7;
-    position: relative;
-    z-index: 1;
-}
-
-/* --- Top bar count chips --- */
-.shop-stat-chip {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 10px;
-    padding: 6px 14px;
-    min-width: 58px;
-}
-
-.shop-stat-chip-label {
-    font-size: 0.6rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-}
-
-.shop-stat-chip-value {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 1.1rem;
-    font-weight: 700;
-    color: var(--text-bright);
-    line-height: 1.2;
-}
-
-/* --- Section headers (use Ankidex's gradient-underline pattern) --- */
-.shop-section {
-    margin-bottom: 36px;
-}
-
-.shop-section-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 18px;
-}
-
-.shop-section-title {
-    font-size: 0.8rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    color: var(--text-bright);
-    position: relative;
-    padding-left: 12px;
-}
-
-.shop-section-title::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 4px;
-    height: 16px;
-    border-radius: 2px;
-    background: var(--accent-blue);
-}
-
-.shop-section-title.items::before { background: var(--accent-red); }
-.shop-section-title.tms::before { background: var(--accent-blue); }
-
-.shop-section-sub {
-    font-size: 0.7rem;
-    color: var(--text-muted);
-    letter-spacing: 0.5px;
-    flex: 1;
-    border-bottom: 1px dashed var(--border-main);
-    padding-bottom: 4px;
-    margin-left: 4px;
-}
-
-/* --- Grid uses Ankidex's pokemon-grid behaviour --- */
-.shop-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-    gap: 14px;
-    /* Scope reflow/paint to the grid so refreshing the cards (e.g. after
-     * a buy/use/reroll) doesn't cause perceptible layout shift elsewhere. */
-    contain: layout style;
-}
-
-/* --- Shop card — built on .pokemon-card hover + structure --- */
-.shop-card {
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 16px;
-    padding: 12px 12px 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    position: relative;
-    cursor: pointer;
-    transition: var(--transition-mid);
-    overflow: hidden;
-    height: 200px; /* Fixed, uniform height for all slots */
-    box-sizing: border-box;
-}
-
-.shop-card:hover {
-    transform: translateY(-4px);
-    border-color: var(--accent-blue);
-    background: var(--bg-card-hover);
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
-}
-
-.shop-card.selected {
-    border-color: var(--accent-blue);
-    background: rgba(88, 166, 255, 0.05);
-    box-shadow: 0 0 0 2px var(--accent-blue);
-}
-
-.shop-card.owned {
-    border-color: rgba(63, 185, 80, 0.4);
-}
-
-.shop-card.unaffordable {
-    opacity: 0.6;
-}
-
-.shop-card.unaffordable .shop-card-sprite img {
-    filter: grayscale(0.6);
-}
-
-/* Item type / category strip badge in corner */
-.shop-card-tag {
-    position: absolute;
-    top: 10px;
-    left: 12px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.6rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    letter-spacing: 1.2px;
-    max-width: 52%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.shop-card-tag.items { color: var(--accent-red); }
-.shop-card-tag.tms { color: var(--accent-blue); }
-
-.shop-card-badges {
-    position: absolute;
-    top: 9px;
-    right: 10px;
-    display: flex;
-    gap: 4px;
-    max-width: 42%;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-}
-
-.shop-card-badge {
-    font-size: 0.6rem;
-    font-weight: 800;
-    padding: 2px 6px;
-    border-radius: 4px;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-}
-
-.shop-card-badge.owned {
-    color: var(--accent-green);
-    background: rgba(63, 185, 80, 0.12);
-    border: 1px solid rgba(63, 185, 80, 0.4);
-}
-
-.shop-card-badge.qty {
-    color: var(--text-bright);
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    font-family: 'JetBrains Mono', monospace;
-}
-
-/* Sprite */
-.shop-card-sprite {
-    width: 80px;
-    height: 80px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 8px 0 6px;
-}
-
-.shop-card-sprite img {
-    /* width/height + object-fit so tiny TM discs scale up to fill the
-     * container while larger item sprites still fit naturally — both
-     * preserve aspect ratio. */
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    image-rendering: pixelated;
-    transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-}
-
-.shop-card:hover .shop-card-sprite img {
-    transform: scale(1.15);
-}
-
-.shop-card-name {
-    display: block;
-    font-weight: 700;
-    font-size: 0.9rem;
-    text-align: center;
-    color: var(--text-bright);
-    margin-bottom: 4px;
-    line-height: 1.2;
-    min-height: 2.2em;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-/* TM move-type pill (uses Ankidex's --type-* colors) */
-.shop-card-types {
-    display: flex;
-    justify-content: center;
-    gap: 4px;
-    margin-bottom: 10px;
-    min-height: 18px;
-}
-
-.shop-card-types .mini-type {
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 0.6rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    color: white;
-}
-
-/* Price pill — gold, like a type badge but currency-themed */
-.shop-card-price-pill {
-    padding: 5px 12px;
-    border-radius: 12px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.75rem;
-    font-weight: 700;
-    color: var(--accent-gold);
-    background: rgba(210, 153, 34, 0.12);
-    border: 1px solid rgba(210, 153, 34, 0.35);
-    box-shadow: 0 2px 8px rgba(210, 153, 34, 0.08);
-    letter-spacing: 0.3px;
-    margin-top: 6px; /* Push below tags-row when present */
-}
-
-.shop-card.unaffordable .shop-card-price-pill {
-    color: var(--accent-red);
-    background: rgba(248, 81, 73, 0.10);
-    border-color: rgba(248, 81, 73, 0.35);
-}
-
-/* --- Detail panel customization --- */
-.detail-sprite {
-    /* Fixed 180x180 container gives consistent hero proportions across all
-     * sprite sizes — tiny TM discs (~28px native) and large item sprites
-     * both land at the same visual scale. */
-    margin-top: 20px;
-    margin-bottom: 16px;
-    width: 180px;
-    height: 180px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-    z-index: 1;
-}
-
-.detail-sprite img,
-.detail-sprite #det-sprite {
-    /* Override Ankidex's stretching 180x180 rule. object-fit:contain
-     * scales the image to fill the container while preserving its
-     * natural aspect ratio. */
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    image-rendering: pixelated;
-}
-
-#det-id {
-    text-transform: uppercase;
-}
-
-.det-status-row .det-pill {
-    padding: 4px 10px;
-    border-radius: 10px;
-    font-size: 0.65rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-}
-
-.det-pill.price {
-    color: var(--accent-gold);
-    background: rgba(210, 153, 34, 0.12);
-    border: 1px solid rgba(210, 153, 34, 0.4);
-    font-family: 'JetBrains Mono', monospace;
-}
-
-.det-pill.owned {
-    color: var(--accent-green);
-    background: rgba(63, 185, 80, 0.10);
-    border: 1px solid rgba(63, 185, 80, 0.4);
-}
-
-.det-pill.move-type {
-    color: white;
-}
-
-.dex-entry-text {
-    font-size: 0.9rem;
-    line-height: 1.55;
-    color: var(--text-main);
-}
-
-/* Move stats use Ankidex .stats-grid pattern */
-#det-move-stats .stat-item {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-#det-move-stats .stat-label {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-#det-move-stats .stat-label .stat-val {
-    font-family: 'JetBrains Mono', monospace;
-    color: var(--text-bright);
-    font-weight: 800;
-    letter-spacing: 0;
-}
-
-#det-move-stats .stat-bar-bg {
-    height: 6px;
-    background: var(--bg-dark);
-    border-radius: 3px;
-    overflow: hidden;
-}
-
-#det-move-stats .stat-bar-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--accent-blue), #79c0ff);
-    border-radius: 3px;
-    width: 0;
-    transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Purchase row */
-.purchase-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    padding: 14px 16px;
-    gap: 14px;
-}
-
-.purchase-price {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.purchase-label {
-    font-size: 0.65rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    letter-spacing: 1px;
-}
-
-.purchase-value {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 1.4rem;
-    font-weight: 700;
-    color: var(--accent-gold);
-    line-height: 1;
-    text-shadow: 0 0 18px rgba(210, 153, 34, 0.3);
-}
-
-.det-buy-btn {
-    background: linear-gradient(135deg, var(--accent-blue), #4a8edb);
-    color: #0d1117;
-    border: none;
-    padding: 12px 28px;
-    border-radius: 10px;
-    font-family: 'Outfit', sans-serif;
-    font-size: 0.92rem;
-    font-weight: 400;
-    text-transform: none;
-    letter-spacing: normal;
-    cursor: pointer;
-    transition: var(--transition-fast);
-    box-shadow: 0 4px 14px rgba(88, 166, 255, 0.3);
-}
-
-.det-buy-btn:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 20px rgba(88, 166, 255, 0.45);
-    background: linear-gradient(135deg, #79c0ff, var(--accent-blue));
-}
-
-.det-buy-btn:disabled {
-    background: var(--bg-card-hover);
-    color: var(--text-muted);
-    box-shadow: none;
-    cursor: not-allowed;
-}
-
-.affordability-hint {
-    margin-top: 10px;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    text-align: center;
-    min-height: 1em;
-}
-
-.affordability-hint.error {
-    color: var(--accent-red);
-}
-
-.affordability-hint.success {
-    color: var(--accent-green);
-}
-
-/* --- Empty state --- */
 .shop-empty {
     grid-column: 1 / -1;
     text-align: center;
@@ -2927,8 +2380,9 @@ body.ankimon-sprites-hidden #detail-placeholder {
     font-size: 0.85rem;
     border: 1px dashed var(--border-main);
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.01);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.01);
 }
+.shop-empty.hidden { display: none; }
 
 /* --- Toast --- */
 .shop-toast {
@@ -2943,7 +2397,7 @@ body.ankimon-sprites-hidden #detail-placeholder {
     padding: 12px 22px;
     font-size: 0.88rem;
     font-weight: 600;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 10px 30px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
     opacity: 0;
     transition: opacity 0.25s ease, transform 0.25s ease;
     pointer-events: none;
@@ -2959,756 +2413,4 @@ body.ankimon-sprites-hidden #detail-placeholder {
 .shop-toast.error {
     border-color: var(--accent-red);
     box-shadow: 0 10px 30px rgba(248, 81, 73, 0.25);
-}
-
-/* --- Close button visibility tweak for shop --- */
-.detail-close-global.hidden {
-    display: none;
-}
-
-/* --- Confirmation modal --- */
-.confirm-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 1500;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    animation: fadeIn 0.18s ease-out;
-}
-
-.confirm-modal.hidden {
-    display: none;
-}
-
-.confirm-backdrop {
-    position: absolute;
-    inset: 0;
-    background: rgba(8, 10, 12, 0.7);
-}
-
-.confirm-card {
-    position: relative;
-    background: linear-gradient(160deg, var(--bg-card), var(--bg-darker));
-    border: 1px solid var(--border-main);
-    border-radius: 18px;
-    padding: 22px 24px 18px;
-    width: 340px;
-    max-width: calc(100vw - 40px);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-    text-align: center;
-    animation: confirmPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes confirmPop {
-    0% { transform: scale(0.92); opacity: 0; }
-    100% { transform: scale(1); opacity: 1; }
-}
-
-.confirm-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    margin: 0 auto 10px;
-    background:
-        radial-gradient(circle at 30% 30%, rgba(248, 81, 73, 0.35), transparent 60%),
-        var(--bg-darker);
-    border: 1px solid rgba(248, 81, 73, 0.4);
-    color: var(--accent-red);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 0 24px rgba(248, 81, 73, 0.18);
-}
-
-.confirm-title {
-    font-size: 1.1rem;
-    font-weight: 800;
-    color: var(--text-bright);
-    margin-bottom: 10px;
-    letter-spacing: -0.3px;
-}
-
-.confirm-cost {
-    font-family: 'JetBrains Mono', monospace;
-    color: var(--accent-gold);
-    font-weight: 700;
-}
-
-.confirm-summary {
-    display: flex;
-    align-items: baseline;
-    justify-content: center;
-    gap: 8px;
-    margin-bottom: 14px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.9rem;
-    font-weight: 700;
-}
-
-.confirm-summary-arrow {
-    color: var(--text-muted);
-    font-weight: 400;
-}
-
-.confirm-summary-suffix {
-    font-family: 'Outfit', sans-serif;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-}
-
-.confirm-balance-value {
-    color: var(--accent-gold);
-}
-
-.confirm-summary.insufficient .confirm-balance-value {
-    color: var(--accent-red);
-}
-
-.confirm-skip {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin: 0 0 14px;
-    font-size: 0.78rem;
-    color: var(--text-muted);
-    cursor: pointer;
-    user-select: none;
-    transition: color 0.15s ease;
-}
-
-.confirm-skip:hover {
-    color: var(--text-bright);
-}
-
-.confirm-skip input[type="checkbox"] {
-    appearance: none;
-    -webkit-appearance: none;
-    width: 14px;
-    height: 14px;
-    margin: 0;
-    border-radius: 4px;
-    border: 1px solid var(--border-main);
-    background: var(--bg-darker);
-    cursor: pointer;
-    position: relative;
-    transition: var(--transition-fast);
-}
-
-.confirm-skip:hover input[type="checkbox"] {
-    border-color: var(--text-muted);
-}
-
-.confirm-skip input[type="checkbox"]:checked {
-    background: var(--accent-red);
-    border-color: var(--accent-red);
-}
-
-.confirm-skip input[type="checkbox"]:checked::after {
-    content: '';
-    position: absolute;
-    left: 3px;
-    top: 0px;
-    width: 4px;
-    height: 8px;
-    border: solid var(--text-bright);
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-}
-
-.confirm-actions {
-    display: flex;
-    gap: 10px;
-}
-
-.confirm-btn {
-    flex: 1;
-    padding: 10px 16px;
-    border-radius: 10px;
-    font-family: 'Outfit', sans-serif;
-    font-size: 0.88rem;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    cursor: pointer;
-    transition: var(--transition-fast);
-    border: 1px solid transparent;
-}
-
-.confirm-btn.cancel {
-    background: transparent;
-    color: var(--text-muted);
-    border-color: var(--border-main);
-}
-
-.confirm-btn.cancel:hover {
-    background: var(--bg-card-hover);
-    color: var(--text-bright);
-    border-color: var(--text-muted);
-}
-
-.confirm-btn.primary {
-    background: linear-gradient(135deg, var(--accent-red), #c93b34);
-    color: var(--text-bright);
-    box-shadow: 0 4px 14px rgba(248, 81, 73, 0.3);
-}
-
-.confirm-btn.primary:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 18px rgba(248, 81, 73, 0.45);
-}
-
-.confirm-btn.primary:disabled {
-    background: var(--bg-card-hover);
-    color: var(--text-muted);
-    box-shadow: none;
-    cursor: not-allowed;
-}
-
-/* --- Pokémon picker modal (evolution + held items) --- */
-/* Picker reuses the `.pokemon-card` Ankidex visuals — same hover, same
-   sprite scaling. The team-specific bits (level pill, active outline,
-   held-item line) live in `.team-card` overrides below. */
-.picker-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 1500;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    animation: fadeIn 0.18s ease-out;
-}
-
-.picker-modal.hidden {
-    display: none;
-}
-
-.picker-backdrop {
-    position: absolute;
-    inset: 0;
-    background: rgba(8, 10, 12, 0.7);
-}
-
-.picker-card {
-    position: relative;
-    background: linear-gradient(160deg, var(--bg-card), var(--bg-darker));
-    border: 1px solid var(--border-main);
-    border-radius: 18px;
-    width: min(960px, calc(100vw - 60px));
-    height: min(720px, calc(100vh - 60px));
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    animation: confirmPop 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.picker-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 18px 22px 14px;
-    border-bottom: 1px solid var(--border-main);
-    flex-shrink: 0;
-}
-
-.picker-header-text {
-    flex: 1;
-    min-width: 0;
-}
-
-.picker-title {
-    font-size: 1.1rem;
-    font-weight: 800;
-    color: var(--text-bright);
-    letter-spacing: -0.3px;
-    margin: 0;
-}
-
-.picker-subtitle {
-    margin: 4px 0 0;
-    font-size: 0.78rem;
-    color: var(--text-muted);
-    letter-spacing: 0.4px;
-    text-transform: uppercase;
-    font-weight: 600;
-}
-
-.picker-close {
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--text-muted);
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    font-size: 1rem;
-    cursor: pointer;
-    transition: var(--transition-fast);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.picker-close:hover {
-    background: var(--bg-card-hover);
-    color: var(--text-bright);
-    border-color: var(--border-main);
-}
-
-.picker-toolbar {
-    padding: 12px 22px 10px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-shrink: 0;
-}
-
-.picker-search {
-    flex: 1;
-    box-sizing: border-box;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 10px;
-    padding: 9px 14px;
-    color: var(--text-bright);
-    font-family: 'Outfit', sans-serif;
-    font-size: 0.9rem;
-    transition: var(--transition-fast);
-}
-
-.picker-search:focus {
-    outline: none;
-    border-color: var(--accent-blue);
-    box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.15);
-}
-
-.picker-count {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.78rem;
-    color: var(--text-muted);
-    padding: 4px 10px;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 8px;
-    flex-shrink: 0;
-    min-width: 36px;
-    text-align: center;
-    white-space: nowrap;
-}
-
-.picker-count.truncated {
-    color: var(--accent-blue);
-    border-color: rgba(88, 166, 255, 0.4);
-    background: rgba(88, 166, 255, 0.08);
-}
-
-.picker-more-hint {
-    grid-column: 1 / -1;
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 0.82rem;
-    padding: 18px 12px 8px;
-    border-top: 1px dashed var(--border-main);
-    margin-top: 6px;
-}
-
-.picker-grid {
-    flex: 1;
-    overflow-y: auto;
-    padding: 8px 18px 12px;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 14px;
-    align-content: start;
-}
-
-.picker-grid::-webkit-scrollbar {
-    width: 10px;
-}
-
-.picker-grid::-webkit-scrollbar-thumb {
-    background: var(--border-main);
-    border-radius: 5px;
-}
-
-.picker-grid::-webkit-scrollbar-thumb:hover {
-    background: var(--text-muted);
-}
-
-/* Team-card variant of pokemon-card — drops the per-card hover lift
-   (modal is finite, we want the grid to feel stable) but keeps the
-   sprite scale + border-glow on hover. Fixed dimensions ensure the
-   grid stays uniform whether sprites have decoded yet or not. */
-.pokemon-card.team-card {
-    /* Lock card dimensions so the grid doesn't reflow as sprites load
-       and missing/404 sprites don't collapse the row. */
-    min-height: 180px;
-    padding: 36px 12px 14px;       /* room for absolute level pill + marks */
-    justify-content: flex-start;
-    cursor: pointer;
-}
-
-.pokemon-card.team-card:hover {
-    transform: none;
-    border-color: var(--accent-blue);
-    background: var(--bg-card-hover);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-}
-
-.pokemon-card.team-card.is-main {
-    border-color: var(--accent-blue);
-    background: rgba(88, 166, 255, 0.05);
-    box-shadow: inset 0 0 0 1px rgba(88, 166, 255, 0.4);
-}
-
-/* Always reserve the full sprite footprint — `flex-shrink: 0` keeps the
-   container at 96×96 even when img hasn't loaded (no intrinsic size). */
-.pokemon-card.team-card .card-sprite {
-    width: 96px;
-    height: 96px;
-    flex-shrink: 0;
-    margin: 0 0 8px;
-}
-
-.pokemon-card.team-card .card-sprite img {
-    width: 96px;
-    height: 96px;
-    object-fit: contain;
-}
-
-.pokemon-card.team-card .card-info {
-    min-height: 22px;              /* reserve space for the name line */
-}
-.team-card-level {
-    position: absolute;
-    top: 10px;
-    left: 12px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
-    font-weight: 800;
-    color: var(--text-bright);
-    padding: 2px 8px;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 6px;
-}
-
-.team-card-cp {
-    position: absolute;
-    top: 36px;
-    left: 12px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem;
-    font-weight: 700;
-    color: #58a6ff;
-    padding: 1px 6px;
-    background: rgba(88, 166, 255, 0.1);
-    border: 1px solid rgba(88, 166, 255, 0.3);
-    border-radius: 4px;
-}
-
-.pokemon-card.team-card.is-eligible {
-    border-color: rgba(63, 185, 80, 0.4);
-    background: rgba(63, 185, 80, 0.02);
-    box-shadow: 0 0 12px rgba(63, 185, 80, 0.08);
-}
-
-.pokemon-card.team-card.is-eligible:hover {
-    border-color: rgba(63, 185, 80, 0.7);
-    box-shadow: 0 0 20px rgba(63, 185, 80, 0.2);
-}
-
-.team-card-marks {
-    position: absolute;
-    top: 10px;
-    right: 12px;
-    display: flex;
-    gap: 4px;
-    font-size: 0.85rem;
-}
-
-.team-card-marks .mark {
-    line-height: 1;
-}
-
-.team-card-marks .mark-main { color: var(--accent-blue); }
-.team-card-marks .mark-shiny { color: var(--accent-gold); }
-
-.team-card-meta {
-    margin-top: 6px;
-    font-size: 0.7rem;
-    color: var(--text-muted);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    justify-content: center;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.team-card-meta .meta-held {
-    color: var(--accent-green);
-    font-weight: 700;
-}
-
-.picker-empty {
-    padding: 40px 22px;
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 0.9rem;
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.picker-actions {
-    padding: 12px 22px 16px;
-    border-top: 1px solid var(--border-main);
-    display: flex;
-    justify-content: flex-end;
-    flex-shrink: 0;
-}
-
-.picker-actions .confirm-btn {
-    flex: 0 0 auto;
-    min-width: 110px;
-}
-
-/* --- Unified inventory: card-state additions --- */
-.nav-count {
-    margin-left: auto;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 4px;
-    padding: 1px 6px;
-    min-width: 22px;
-    text-align: center;
-}
-
-.nav-item.active .nav-count {
-    color: var(--accent-blue);
-    border-color: rgba(88, 166, 255, 0.4);
-    background: rgba(88, 166, 255, 0.08);
-}
-
-.shop-card.owned-only {
-    border-color: rgba(63, 185, 80, 0.35);
-}
-
-.shop-card.in-shop-only {
-    border-color: rgba(248, 81, 73, 0.30);
-}
-
-.shop-card.in-shop-and-owned {
-    border-color: rgba(210, 153, 34, 0.40);
-}
-
-.shop-card-tag.owned-only { color: var(--accent-green); }
-.shop-card-tag.in-shop-only { color: var(--accent-red); }
-.shop-card-tag.in-shop-and-owned { color: var(--accent-gold); }
-.shop-card-tag.tm { color: var(--accent-blue); }
-
-.shop-card-tags-row {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-    justify-content: center;
-    margin-top: auto; /* Push down to the bottom area of the uniform height card */
-    margin-bottom: 0;
-    min-height: 18px;
-}
-
-.shop-card-tags-row .mini-type {
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 0.6rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    color: white;
-}
-
-.shop-card-tags-row .cat-pill {
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 0.58rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    background: var(--bg-darker);
-    color: var(--text-muted);
-    border: 1px solid var(--border-main);
-}
-
-/* Detail panel: action buttons row */
-.actions-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.det-action-btn {
-    width: 100%;
-    padding: 12px 18px;
-    border-radius: 10px;
-    font-family: 'Outfit', sans-serif;
-    font-size: 0.92rem;
-    font-weight: 400;
-    text-transform: none;
-    letter-spacing: normal;
-    cursor: pointer;
-    transition: var(--transition-fast);
-    border: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-}
-
-.det-action-btn .det-action-meta {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: inherit;
-    font-weight: inherit;
-    opacity: 0.85;
-    letter-spacing: 0;
-    text-transform: none;
-}
-
-.det-action-btn.buy {
-    background: linear-gradient(135deg, var(--accent-gold), #b58319);
-    color: #1a1308;
-    box-shadow: 0 4px 14px rgba(210, 153, 34, 0.28);
-}
-
-.det-action-btn.buy:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 20px rgba(210, 153, 34, 0.45);
-    background: linear-gradient(135deg, #f0b536, var(--accent-gold));
-}
-
-.det-action-btn.use {
-    background: linear-gradient(135deg, var(--accent-green), #2c8c3c);
-    color: #0a1f0e;
-    box-shadow: 0 4px 14px rgba(63, 185, 80, 0.28);
-}
-
-.det-action-btn.use:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 20px rgba(63, 185, 80, 0.45);
-    background: linear-gradient(135deg, #5ed16f, var(--accent-green));
-}
-
-.det-action-btn:disabled {
-    background: var(--bg-card-hover);
-    color: var(--text-muted);
-    box-shadow: none;
-    cursor: not-allowed;
-}
-
-.shop-empty.hidden { display: none; }
-
-/* --- In-grid section headers (used when both Items and TMs are visible) --- */
-.shop-section-header.inline {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-top: 6px;
-    margin-bottom: 4px;
-}
-
-.shop-section-header.inline:first-child {
-    margin-top: 0;
-}
-
-/* --- Reroll icon (used in sidebar button and confirmation modal) --- */
-.icon-reroll {
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
-    display: block;
-}
-
-.nav-item .icon-reroll {
-    color: var(--accent-red);
-}
-
-.confirm-icon .icon-reroll {
-    width: 18px;
-    height: 18px;
-}
-
-/* --- Equipped Items Styling --- */
-.shop-card.equipped {
-    border-color: rgba(255, 140, 0, 0.45); /* Orange/Amber outline for equipped items */
-    box-shadow: 0 0 10px rgba(255, 140, 0, 0.08);
-}
-
-.shop-card.equipped:hover {
-    border-color: rgba(255, 140, 0, 0.7);
-    box-shadow: 0 0 16px rgba(255, 140, 0, 0.18);
-}
-
-.shop-card-badge.equipped {
-    background: rgba(255, 140, 0, 0.15);
-    color: #ff8c00;
-    border: 1px solid rgba(255, 140, 0, 0.4);
-    font-weight: 800;
-}
-
-.shop-card-tag.equipped {
-    color: #ff8c00;
-}
-
-/* Equipped by list inside the side details panel */
-.equipped-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 6px;
-}
-
-.equipped-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 8px;
-}
-
-.equipped-poke-name {
-    font-family: 'Outfit', sans-serif;
-    font-size: 0.88rem;
-    font-weight: 700;
-    color: var(--text-bright);
-}
-
-.equipped-unequip-btn {
-    background: rgba(248, 81, 73, 0.1);
-    color: var(--accent-red);
-    border: 1px solid rgba(248, 81, 73, 0.3);
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-family: 'Outfit', sans-serif;
-    font-size: 0.75rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition: var(--transition-fast);
-}
-
-.equipped-unequip-btn:hover {
-    background: var(--accent-red);
-    color: white;
-    border-color: var(--accent-red);
 }

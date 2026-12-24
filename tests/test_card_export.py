@@ -1,0 +1,84 @@
+"""Saving the exported trainer card. ``probe_real_profile`` covers the rest in Qt."""
+
+import importlib.util
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+MODULE = (
+    Path(__file__).resolve().parents[1]
+    / "src/Ankimon/ankimon_profile_web/card_export.py"
+)
+spec = importlib.util.spec_from_file_location("_card_export_test", MODULE)
+card_export = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(card_export)
+
+
+def test_every_card_gets_its_own_file(tmp_path):
+    folder = tmp_path / "Pictures" / "Ankimon"
+    saved = [card_export.save_png(png, "Rowan", folder) for png in (b"one", b"two")]
+    today = date.today().isoformat()
+    assert [p.name for p in saved] == [f"Rowan {today}.png", f"Rowan {today} (2).png"]
+    assert [p.read_bytes() for p in saved] == [b"one", b"two"]
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("../../etc/passwd", "etcpasswd"),
+        ("C:\\Users\\Ash", "CUsersAsh"),
+        ("Zoë & サトシ", "Zoë & サトシ"),
+        ("हिन्दी", "हिन्दी"),
+        ("Ash. . ", "Ash"),
+        ("Two\nlines", "Twolines"),
+        ("A" * 300, "A" * 60),
+        ("???", "Trainer"),
+        (None, "Trainer"),
+    ],
+)
+def test_a_trainer_name_is_safe_as_a_file_name(tmp_path, name, expected):
+    path = card_export.save_png(b"png", name, tmp_path)
+    assert path.parent == tmp_path
+    assert path.name == f"{expected} {date.today().isoformat()}.png"
+
+
+def test_a_full_disk_leaves_no_broken_picture(tmp_path, monkeypatch):
+    class FullDisk:
+        def __init__(self, path, mode):
+            self.file = open(path, mode)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.file.close()
+
+        def write(self, png):
+            self.file.write(png[:3])
+            raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(card_export, "open", FullDisk, raising=False)
+    with pytest.raises(OSError, match="No space"):
+        card_export.save_png(b"picture", "Rowan", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_only_sprite_folders_are_read(tmp_path):
+    addon, user = tmp_path / "addon", tmp_path / "user_files"
+
+    def find(url):
+        return card_export._picture_file(url, addon, user)
+
+    trainers = addon.resolve() / "addon_sprites" / "trainers"
+    assert find("../addon_sprites/trainers/ash.png") == trainers / "ash.png"
+    badges = user.resolve() / "sprites" / "badges"
+    assert find("../user_files/sprites/badges/1.png") == badges / "1.png"
+    for url in (
+        "../addon_sprites/trainers/../../../secret.png",
+        "../user_files/sprites/../ankimon.db",
+        "file:///etc/passwd",
+        "",
+        None,
+    ):
+        assert find(url) is None

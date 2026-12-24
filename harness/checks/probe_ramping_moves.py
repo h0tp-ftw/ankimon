@@ -65,7 +65,7 @@ class RampingPower(unittest.TestCase):
             {"species": "Snorlax", "level": 100, "moves": ["Tackle"]},
             {"species": "Blissey", "level": 100, "moves": ["splash"]},
         )
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
 
         self.bridge = bridge
         self.main = self.driver.services.main_pokemon
@@ -387,7 +387,7 @@ class MobileLockIn(unittest.TestCase):
             {"species": "Snorlax", "level": 50, "moves": ["rollout", "tackle"]},
             {"species": "Blissey", "level": 100, "moves": ["rollout", "tackle"]},
         )
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
         from Ankimon.functions.mobile_sync import _mobile_turn_moves
 
         self.select = _mobile_turn_moves

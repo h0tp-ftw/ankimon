@@ -12,7 +12,8 @@ _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
+from Ankimon.poke_engine_hooks import battle as battle_module
 from Ankimon.functions import battle_functions
 from Ankimon.poke_engine import constants
 from Ankimon.poke_engine.objects import Pokemon as EnginePokemon
@@ -53,7 +54,7 @@ def _battler(name, speed, moves, ability="runaway", types=("normal",)):
 
 def _turn(monkeypatch, user_move, enemy_move, enemy_speed=60, state=None, **kwargs):
     """One turn of a speed-150 user against an opponent; returns (battle_info, damage dealt)."""
-    monkeypatch.setattr(bridge, "settings_obj", None)
+    monkeypatch.setattr(battle_module, "settings_obj", None)
     battle_info, _, _, dmg_to_opponent, _, _ = bridge.simulate_battle_with_poke_engine(
         _battler("persian", 150, [user_move]),
         _battler("rattata", enemy_speed, [enemy_move]),
@@ -215,7 +216,7 @@ def _battle_log(monkeypatch, battle_info):
     translator = SimpleNamespace(
         translate=lambda key, **kw: texts.get(key, key).format(**kw)
     )
-    return battle_functions.process_battle_data(
+    return battle_functions.battle_lines(
         battle_info={"instructions": [], **battle_info},
         multiplier=1.0,
         main_pokemon=_battler("persian", 150, ["Me First"]),
@@ -234,11 +235,19 @@ def _battle_log(monkeypatch, battle_info):
     )
 
 
+def test_both_names_are_moves_and_a_failure_is_an_effect(monkeypatch):
+    """Settings can hide the moves or the effects."""
+    lines = _battle_log(monkeypatch, {"me_first_copied": "tackle"})
+    assert [line.short for line in lines if line.move][-2:] == ["Me First", "Tackle"]
+    lines = _battle_log(monkeypatch, {"me_first_copied": None})
+    assert [line.move for line in lines if line == "But it failed!"] == [False]
+
+
 def test_the_battle_log_names_the_copied_move(monkeypatch):
-    log = _battle_log(monkeypatch, {"me_first_copied": "tackle"})
+    log = "\n".join(_battle_log(monkeypatch, {"me_first_copied": "tackle"}))
     assert "Persian used Me First!\nPersian used Tackle!" in log
 
 
 def test_the_battle_log_says_a_failed_me_first_failed(monkeypatch):
-    log = _battle_log(monkeypatch, {"me_first_copied": None})
+    log = "\n".join(_battle_log(monkeypatch, {"me_first_copied": None}))
     assert "Persian used Me First!\nBut it failed!" in log

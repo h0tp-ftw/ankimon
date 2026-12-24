@@ -181,8 +181,12 @@ def test_token_only_on_initial_api_requests(monkeypatch):
     assert api.change_token(TOKEN) == ""
     updater._api_get("branches")
     assert updater._fetch_submodule_sha("main") == "1234567"
+    assert len(seen) == 3
+    # Archives come from github.com, outside the API and its rate limit.
     Path(updater._download_pr_zip("1234567")).unlink()
-    assert len(seen) == 4
+    archive = seen.pop()
+    assert archive.host == "github.com"
+    assert not archive.has_header("Authorization")
     for req in seen:
         assert req.get_header("Authorization") == "Bearer " + TOKEN
         assert TOKEN not in req.full_url

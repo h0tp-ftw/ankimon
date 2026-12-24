@@ -18,7 +18,7 @@ The end-to-end seed->golden behaviour of the whole battle path is additionally
 covered by the GAMEPLAY harness gates (probe_real_play / longrun / economy).
 """
 
-import importlib.util
+import importlib
 import sys
 import types
 from pathlib import Path
@@ -63,15 +63,8 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
 
 from Ankimon.poke_engine import constants, instruction_generator
 
-# Load the module under test fresh from its file; importing installs the
-# poke-engine damage-wrapper monkeypatch (idempotently).
-_spec = importlib.util.spec_from_file_location(
-    "Ankimon.functions.ankimon_hooks_to_poke_engine",
-    _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py",
-)
-hook = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = hook
-_spec.loader.exec_module(hook)
+# Import the module that owns Ankimon's shared damage behavior.
+hook = importlib.import_module("Ankimon.poke_engine_hooks.ankimon_mechanics")
 
 
 class _FakeMutator:
@@ -185,6 +178,18 @@ def test_monkeypatch_is_idempotent_on_reload():
     assert instruction_generator.get_instructions_from_damage is fn_before
     assert hook._original_get_instructions_from_damage is original_before
     assert getattr(original_before, "_ankimon_review_wrapped", False) is False
+
+
+def test_a_failed_damage_wrapper_install_is_not_swallowed(monkeypatch):
+    """Without the wrapper every battle is wrong, so the import has to fail."""
+    registry = importlib.import_module("Ankimon.poke_engine_hooks.patch_registry")
+
+    def broken_install():
+        raise RuntimeError("engine layout changed")
+
+    monkeypatch.setattr(registry, "_install_damage_mechanics", broken_install)
+    with pytest.raises(RuntimeError, match="engine layout changed"):
+        registry.install_engine_patches()
 
 
 def test_normalize_name_fix_matters_for_reset_trigger():

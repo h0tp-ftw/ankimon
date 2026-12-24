@@ -1,0 +1,19 @@
+/* Developer: spaghetti code. One canvas over the page draws the noodle and Munchlax. It lies
+   under pop-ups and menus, and steps aside while a list is open. */
+.noodle { position: fixed; z-index: 3; top: 0; left: 0; pointer-events: none; image-rendering: pixelated; }
+.app-container:has(.custom-select-trigger[aria-expanded="true"]) ~ .noodle { visibility: hidden; }
+
+/* The outlines have been pulled off. What they held stays, and so does the keyboard's line. */
+[data-noodle] :is(.side-frame, .section-tabs .px-tab:not(:focus-visible), #github-link:not(:focus-visible)) { box-shadow: none; }
+[data-noodle] .sidebar { border-color: transparent; }
+/* The frame of the dialogue box is a picture with its filling: cut away all but the filling. */
+[data-noodle] #update-dialogue { position: relative; isolation: isolate; border-image: none; }
+[data-noodle] #update-dialogue::before {
+	--a: calc(100% - 3px); --b: calc(100% - 7px); --c: calc(100% - 11px);
+	content: ""; position: absolute; z-index: -1; inset: -12px;
+	border: 12px solid transparent; border-image: var(--frame) 12 fill;
+	clip-path: polygon(11px 3px, var(--c) 3px, var(--c) 7px, var(--b) 7px, var(--b) 11px, var(--a) 11px, var(--a) var(--c), var(--b) var(--c), var(--b) var(--b),
+		var(--c) var(--b), var(--c) var(--a), 11px var(--a), 11px var(--b), 7px var(--b), 7px var(--c), 3px var(--c), 3px 11px, 7px 11px, 7px 7px, 11px 7px);
+}
+/* Where the panels stack in Releases, these words would be behind Munchlax. */
+@media (max-width: 535px) { .app-container:has(~ .noodle) #installed-from { justify-content: start; text-align: left; } }

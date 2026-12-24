@@ -1,0 +1,81 @@
+/* Developer: a receipt hangs out of the dialogue box and Meowth hangs on to it. */
+#update-dialogue { position: relative; }
+.pair:has([aria-expanded="true"]) { z-index: 2; }  /* The picker's list opens over the slot. */
+.bill {
+	--paper: var(--text-bright); --ink: var(--bg-dark); --edge: var(--line-hover);
+	--half: calc(var(--px) * 72);
+	position: absolute;
+	z-index: 1;
+	top: calc(100% + 6px);  /* On the frame */
+	left: calc(var(--at, 66%) - var(--half));  /* Between the names of the rows and their values */
+	width: calc(var(--half) * 2);
+	pointer-events: none;
+}
+:root[data-theme="light"] .bill { --paper: var(--bg-card); --ink: var(--text-bright); }
+.bill svg { display: block; overflow: visible; width: calc(var(--px) * var(--w)); height: calc(var(--px) * var(--h)); }
+.bill-slot { position: absolute; left: calc(var(--px) * 22); width: calc(var(--px) * 100); height: 12px; background: var(--bg-darker); box-shadow: inset 0 0 0 3px var(--edge); }
+.bill-room { position: absolute; top: 6px; width: 100%; height: var(--room); overflow: clip; }
+.bill-room > * { position: absolute; }
+
+.bill .paper { fill: var(--paper); } .bill .ink, .bill .shade { fill: var(--ink); } .bill .shade { opacity: 0.14; }
+.bill :is(.edge, .e) { fill: var(--edge); } .bill .r { fill: var(--line); }
+.bill .o { fill: var(--type-dark); } .bill .f { fill: var(--type-fire); } .bill .p { fill: var(--type-fairy); } .bill .t { fill: var(--type-psychic); } .bill .a { fill: var(--type-water); }
+.bill :is(.c, .s) { fill: var(--type-ground); } .bill :is(.g, .y) { fill: var(--type-electric); }
+.bill :is(.k, .b) { fill: black; } .bill :is(.w, .pale) { fill: white; } .bill .pale { opacity: 0.6; }
+
+/* The paper. On a light page it needs an outline. */
+.bill-feed, .bill-stub { z-index: 1; left: calc(var(--px) * 28); width: calc(var(--px) * 88); }
+.bill-strip { display: flex; flex-direction: column; overflow: clip; overflow-clip-margin: 3px; }
+.bill-line { flex: none; translate: calc(var(--px) * var(--sway)); background: var(--paper); }
+:root[data-theme="light"] :is(.bill-line, [data-act="wrap"] .bill-strip) { box-shadow: inset var(--px) 0 var(--edge), inset calc(-1 * var(--px)) 0 var(--edge); }
+:root[data-theme="light"] :is(.bill-slip, .bill-stub, .bill-folds svg) { filter: drop-shadow(2px 0 var(--edge)) drop-shadow(-2px 0 var(--edge)) drop-shadow(0 2px var(--edge)); }
+.bill-end, .bill-folds { height: 0; overflow: clip; transition: height 0.24s steps(6); }
+:is([data-act="total"], [data-act="snap"], [data-act="wrap"]) .bill-end { height: calc(var(--px) * 38); }
+.bill-roll { margin-left: calc(var(--px) * -2); }
+.bill-strip:has(.bill-paper:empty) + .bill-roll { animation: bill-wait 0.8s steps(2) infinite alternate; }
+@keyframes bill-wait { to { translate: 0 calc(var(--px) * 2); } }
+[data-act="wrap"] .bill-strip { background: var(--paper); }
+.bill-wrap { margin: calc(var(--px) * -4) calc(var(--px) * -13); }
+
+/* Meowth. He holds the paper by its edges. */
+.bill-head, .bill-body { left: calc(var(--px) * (50 + var(--x))); top: calc(var(--px) * var(--y)); transition: left 0.24s steps(6), top 0.16s steps(4); }
+.bill-body { margin-top: calc(var(--px) * 26); }
+.bill-paw { z-index: 3; left: calc(var(--px) * var(--edge-at)); top: calc(var(--px) * (var(--y) + 22)); transition: top 0.16s steps(4); }
+.bill-paw.left { --edge-at: 24; } .bill-paw.right { --edge-at: 112; }
+:is([data-act="hold"], [data-act="total"], [data-act="snap"], [data-act="tug"], [data-act="peek"][data-side="front"]) .bill-head { z-index: 2; }
+
+/* Paper jam: folds in the slot. He hangs on the line that sticks out. */
+:is([data-act="jam"], [data-act="tug"]) .bill-folds { height: calc(var(--px) * 20); overflow-clip-margin: 9px; transition: height 0.42s steps(5); }
+:is([data-act="jam"], [data-act="tug"]) .bill-slot { --edge: var(--danger); animation: bill-shake 0.42s steps(1); }
+@keyframes bill-shake { 0%, 50% { translate: 3px; } 25%, 75% { translate: -3px; } }
+.bill-slip { left: calc(var(--px) * 32); top: calc(var(--px) * (var(--y) - 16)); transition: top 0.16s steps(4); }
+[data-act="tug"] .bill-paw { top: calc(var(--px) * (var(--y) - 6)); }
+[data-act="tug"] .left { --edge-at: 52; } [data-act="tug"] .right { --edge-at: 84; }
+
+/* What can't be seen */
+[data-act="idle"] .bill-room > :not(.bill-stub), .bill:not([data-act="idle"]) .bill-stub, .bill:not([data-act="tug"]) :is(.bill-slip, .arms), [data-act="tug"] .bill-roll { display: none; }
+:is([data-act="print"], [data-act="wrap"]) .bill-room > svg, :is([data-act="duck"], [data-act="jam"], [data-act="snap"]) .bill-paw, [data-act="wrap"] .bill-paper,
+[data-act="peek"]:not([data-side="right"]) .right, [data-act="peek"]:not([data-side="left"]) .left { visibility: hidden; }
+
+/* When the show is over and other rows than the last two are below it, or the window is very narrow,
+   the slot pulls him in, so that he covers no words. His tail, or his feet, still hang out. */
+#update-dialogue:has(~ .group:not(.hidden, [hidden]) ~ .group:not(.hidden, [hidden])) { --crowded: 1; }
+[data-act="wrap"] { --in: -32; }
+[data-act="tug"] { --in: -68; }
+[data-rest] .bill-room > * { transform: translateY(calc(var(--px) * var(--in) * var(--crowded, 0))); transition: transform 0.6s steps(12); }
+
+/* His face */
+.bill :is(.shut, .tight, .smile, .grin, .gasp, .frown), :is([data-face="happy"], [data-face="pull"]) .open { display: none; }
+:is([data-face="watch"], [data-face="read"], [data-face="up"], [data-face="pull"]) .smile, [data-face="pull"] .tight, [data-face="gasp"] .gasp, [data-face="frown"] .frown,
+:is([data-face="left"], [data-face="right"], [data-face="happy"]) .grin, [data-face="happy"] .shut { display: inline; }
+[data-face="left"] .face { translate: -3px; } [data-face="left"] .open.b { translate: -1px; }
+[data-face="right"] .face { translate: 3px; } [data-face="right"] .open.b { translate: 2px; }
+:is([data-face="up"], [data-face="watch"]) .open.b { translate: 0 -1px; }
+:is([data-face="gasp"], [data-face="watch"][data-look="down"]) .open.b { translate: 0 1px; }
+[data-face="read"] .open.b { animation: bill-read 0.33s steps(1) infinite; }
+@keyframes bill-read { 0% { translate: -1px 1px; } 33% { translate: 0 1px; } 66% { translate: 2px 1px; } }
+
+@media (max-width: 950px) { .bill { --at: min(62%, 100% - 199px); } }
+@media (max-width: 515px) { .bill { --at: min(62%, 100% - 152px); } }
+@media (max-width: 415px) { #update-dialogue { --crowded: 1; } }
+@media (prefers-reduced-motion: reduce) { .bill * { animation: none !important; transition: none !important; } }

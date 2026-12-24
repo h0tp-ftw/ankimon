@@ -56,6 +56,7 @@ from ..functions.friendship_evolution import evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
 from ..functions.sprite_functions import get_sprite_path
 from ..gui_entities import MovieSplashLabel
+from .pixel_font_label import PixelFontLabel
 from ..utils import format_move_name, load_custom_font
 from ..resources import (
     icon_path,
@@ -151,6 +152,13 @@ def PokemonCollectionDetailsSplit(
             # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
             "nature": nature,
+            # With the two above, decides what a Wurmple, Dunsparce or Tandemaus
+            # evolves into.
+            "iv": iv,
+            # Tyrogue compares its Attack and Defense, which EVs raise.
+            "ev": ev,
+            # Rockruff with Own Tempo.
+            "ability": ability,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
@@ -179,7 +187,15 @@ def PokemonCollectionDetailsSplit(
         sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
-            "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
+            "front",
+            "gif" if gif_in_collection else "png",
+            id,
+            shiny,
+            gender,
+            name,
+            {"iv": iv, "gender": gender, "nature": nature},
+            # The panel is not drawn again once an animation is painted.
+            wait=True,
         )
 
         if not show_sprites:
@@ -247,8 +263,6 @@ def PokemonCollectionDetailsSplit(
 
         # Custom font
         custom_font = load_custom_font(20, language)
-        namefont = load_custom_font(30, language)
-        namefont.setUnderline(True)
 
         # Resolve species_id for the [No. XXX] display. We use the internal
         # 'name' to look up the species_id because forms share dex numbers.
@@ -363,8 +377,7 @@ def PokemonCollectionDetailsSplit(
             if gender_symbol
             else capitalized_name
         )
-        name_label = QLabel(display_full_name)
-        name_label.setFont(namefont)
+        name_label = PixelFontLabel(display_full_name, 30, language, underline=True)
         description_label = QLabel(description_txt)
         level_label = QLabel(lvl)
         cp_label = QLabel(cp_txt)
@@ -1333,6 +1346,7 @@ def _create_iv_ev_bar(color: QColor, filled_width: int, max_width: int) -> QPixm
 
 def attack_details_window(attacks):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     layout = QVBoxLayout()
     # HTML content
@@ -1370,6 +1384,7 @@ def remember_attack_details_window(
     individual_id, attack_set, all_attacks, logger, refresh_callback=None
 ):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()
@@ -1433,6 +1448,7 @@ def forget_attack_details_window(
         None
     """
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()

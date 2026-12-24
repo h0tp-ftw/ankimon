@@ -461,6 +461,7 @@ def setup_ankimon_sync_hooks(
                     get_desktop_session_revlog_ids,
                     clear_desktop_session,
                     mobile_sync_guard,
+                    replay_in_progress,
                     MOBILE_QUEUE_CAP,
                 )
                 from ..menu_buttons import update_mobile_badge
@@ -582,11 +583,13 @@ def setup_ankimon_sync_hooks(
 
                     # A peer's revlog rows can arrive before its media. Until
                     # its ledger arrives they look identical to phone reviews.
-                    if (
+                    automatic = (
                         process_active
                         and resolution_mode == "auto"
                         and not (save_sync and save_sync.active())
-                    ):
+                    )
+                    # A sync must not finish the battles of a paused replay.
+                    if automatic and not replay_in_progress(db):
                         try:
                             from ..ankimon_items_web.shop_obj import MobileBridge
 
@@ -622,8 +625,14 @@ def setup_ankimon_sync_hooks(
                             )
                             logger.log("error", f"Auto-resolve error: {ex}")
                     else:
+                        next_step = (
+                            "Auto-resolve is waiting for the replay you paused. "
+                            "Finish it in Ankimon → Mobile & Web Reviews."
+                            if automatic
+                            else "Open Ankimon → Mobile & Web Reviews to resolve."
+                        )
                         tooltip(
-                            f"⚔ Mobile/web reviews synced: {', '.join(msg_parts)}! Open Ankimon → Mobile & Web Reviews to resolve."
+                            f"⚔ Mobile/web reviews synced: {', '.join(msg_parts)}! {next_step}"
                         )
                         logger.log(
                             "info",

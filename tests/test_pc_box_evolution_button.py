@@ -22,6 +22,7 @@ has mocked PyQt6. Run standalone with::
 
 import importlib.util
 import json
+import sqlite3
 import sys
 import types
 from pathlib import Path
@@ -170,6 +171,7 @@ def pc_box(qapp):
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
             "move_category_path": lambda *a, **k: Path("/nonexistent"),
+            "set_window_icon": lambda *a, **k: None,
         },
     }
 
@@ -250,6 +252,30 @@ def test_toxel_preview_and_evolve_use_same_nature(pc_box, monkeypatch, saved):
     preview["trigger_evo_callback"]("level")
     assert preview["nature"] == saved.get("nature")
     assert readiness.call_args.args[0].get("nature") == preview["nature"]
+
+
+def test_grid_knows_the_ability(pc_box):
+    """Only a Rockruff with Own Tempo waits for the evening, so its badge needs it."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE captured_pokemon"
+        " (individual_id, name, level, pokedex_id, shiny, captured_date, data)"
+    )
+    conn.execute(
+        "INSERT INTO captured_pokemon VALUES ('r', 'rockruff', 25, 744, 0, '', ?)",
+        (json.dumps({"ability": "Own Tempo"}),),
+    )
+    pc_box._services_obj.db = types.SimpleNamespace(execute=conn.execute)
+    pc = types.SimpleNamespace(logger=None, _pokemon_cache=None)
+    for widget in (
+        "search_edit type_combo generation_combo tier_combo filter_shiny"
+        " filter_favorites filter_is_holding_item sort_combo desc_sort"
+    ).split():
+        setattr(pc, widget, None)
+
+    (rockruff,) = pc_box.PokemonPC.fetch_filtered_pokemon(pc)
+    assert rockruff["ability"] == "Own Tempo"
 
 
 def test_integrate_move_manager_replaces_evolution_button(pc_box, monkeypatch):
