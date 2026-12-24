@@ -164,11 +164,13 @@ def hook_env(monkeypatch):
             "_install_double_shock": lambda: None,
             "_install_fixed_damage_moves": lambda: None,
             "_install_memento": lambda: None,
+            "_install_multi_hit_moves": lambda: None,
             "_install_nihil_light": lambda: None,
             "_install_ohko_reversal_flail_logic": lambda: None,
             "_install_ramping_moves": lambda: None,
             "_install_stancechange_compat": lambda: None,
             "_install_two_turn_release": lambda: None,
+            "_install_weight_moves": lambda: None,
         },
         "abilities": {"install": lambda: None},
     }
