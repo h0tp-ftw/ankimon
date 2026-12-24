@@ -20,6 +20,7 @@
   "selected_attack_not_found": "{selected_attack} nenalezeno v seznamu",
   "replaced_attack": "Útok {selected_attack} byl nahrazen útokem {new_attack}",
   "caught_wild_pokemon": "Chytili jste divokého {enemy_pokemon_name}!",
+  "defeated_wild_pokemon": "Porazili jste divokého {enemy_pokemon_name}!",
   "already_caught_pokemon": "Tento pokémon byl již chycen. Prosím, zavřete toto okno!",
   "multiplier": "Množitel",
   "pokemon_chose_attack": "{pokemon_name} vybral {pokemon_attack}!",

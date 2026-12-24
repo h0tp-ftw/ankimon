@@ -20,6 +20,7 @@
   "selected_attack_not_found": "{selected_attack}がリストに見つかりません",
   "replaced_attack": "{selected_attack}を{new_attack}に入れ替えました。",
   "caught_wild_pokemon": "野生の{enemy_pokemon_name}を捕まえました！",
+  "defeated_wild_pokemon": "野生の{enemy_pokemon_name}を倒しました！",
   "already_caught_pokemon": "このポケモンはすでに捕まえています。このウィンドウを閉じてください！",
   "multiplier": "倍率",
   "pokemon_chose_attack": "{pokemon_name}は{pokemon_attack}を選んだ！",

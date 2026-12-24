@@ -3124,10 +3124,11 @@ def _calculate_mobile_reward(
     if remove_cap:
         xp += xp_gained
         level_cap = None
-    elif level != 100:
+    elif level < 100:
         xp += xp_gained
         level_cap = 100
     else:
+        # At (or, with the cap switched back on, above) the cap: nothing to add.
         level_cap = 100
 
     messages, learned, pending = [], [], []
