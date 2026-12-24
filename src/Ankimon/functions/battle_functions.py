@@ -257,13 +257,15 @@ class BattleLine(str):
     ``side`` is the Pokémon it stands with, or None for a line that only the Battle
     Window shows. ``short`` replaces it, if given, where the HUD already names the
     Pokémon, and "" leaves it out there. The ``headline`` is what the Pokémon did, such as its move.
+    ``move`` marks the lines that name a move. Every other line is an effect.
     """
 
-    def __new__(cls, text, side=None, *, short=None, headline=False):
+    def __new__(cls, text, side=None, *, short=None, headline=False, move=False):
         line = super().__new__(cls, text)
         line.side = side
         line.short = short
         line.headline = headline
+        line.move = move
         return line
 
 
@@ -973,7 +975,7 @@ def battle_lines(
                         pokemon_name=pokemon.display_name,
                         attack_name=name,
                     )
-                    say(text, short=name, headline=True)
+                    say(text, short=name, headline=True, move=True)
 
                 announcement(attack)
                 if side == constants.USER and "me_first_copied" in battle_info:

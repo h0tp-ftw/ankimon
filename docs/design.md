@@ -70,6 +70,9 @@ own](screenshots/settings/shortcuts.png) that work at any time.
 
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
+`hud-preview-minimal.png` is the same with **Status style** on Minimal, and
+`hud-preview-plain.png` with **Styling** off. The page
+[fits the default window](screenshots/settings/elements.png) without scrolling.
 
 In **Training → XP and rewards**, compare
 [Classic XP Share](screenshots/settings/classic.png) with
@@ -390,7 +393,7 @@ saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
 The card stays the easiest thing to read, and everything around it looks like part of
 Anki. Put plain text on Anki's own background and line it up. Don't add dark boxes,
 frames or stepped outlines here: over the card they look heavy and restless. The pixel
-UI shows in the font, the bars, the arrows and the cursor.
+UI shows in the font, the bars, the arrows and the cursor. The one box is a condition's.
 
 **HUD.** [`create_gui_functions.py`](../src/Ankimon/functions/create_gui_functions.py)
 builds the markup and
@@ -399,8 +402,12 @@ the styles.
 
 - The text stands on the card itself, over an HP bar for each half of the window. XP
   is one more line along the bottom or top edge.
-- Conditions such as Burned are text too, beside the sprite and before the stat boosts
-  with their arrows. Nothing says that a Pokémon is battling.
+- A condition such as Burned stands above the name, beside the sprite and before the
+  stat boosts with their arrows. Both Pokémon can have one, each with its own switch.
+  Nothing says that a Pokémon is battling.
+- By default, a condition is in a small box of its own color, the `--status-` colors in
+  `pixel-ui.css`. **Status style** can turn it into plain text like the boosts. Nothing
+  else moves between the two.
 - The part of a bar that is gone is the same color, only faint. Bars are bright in
   both themes.
 - The layout is a grid, not fixed positions, so parts can't cover each other. A
@@ -419,17 +426,23 @@ the styles.
 [`reviewer_messages.py`](../src/Ankimon/pyobj/reviewer_messages.py) shows the turn on
 two sides: what your Pokémon did over its HP, and what the wild one did over its own.
 
+- Both parts are centered over the HP number of their Pokémon, and close to it. Long
+  details wrap to stay there. Only a move whose name is too wide shifts outward, so that
+  the two sides never touch. In a narrow battle view, where the numbers are at opposite
+  ends, both parts stand beside the middle.
 - The move is the main line. What else happened to that Pokémon is small and gray below
   it. Weather stands with the wild one. The damage multiplier is only in the Ankimon
   Window.
+- In Settings, **Moves** and **Effects** each hide their part. An effect is everything but
+  the name of a move, including the HP change. Other news stays until **Battle Log** is off.
 - The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
   text moves. Without room there, it is the first line of the message. The text is
   "-5 HP" in every language: the HUD of the Onigiri add-on looks for exactly that.
 - The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
   or without that Pokémon, they are full sentences, apart from the HP change.
 - A `BattleLine` in
-  [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side
-  and its short text.
+  [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side,
+  its short text and whether it names a move.
 - A new wild Pokémon clears the wild side. Other news, such as a catch or a level-up, is
   centered above.
 - The text has the card's own background behind it, so that it reads over a long card.

@@ -72,7 +72,7 @@ class Reviewer_Manager:
             _hook.append(_handler)
         setattr(services, _RECORD_ATTR, _handlers)
 
-    def show_battle_message(self, message, color, position, period, lines=()):
+    def show_battle_message(self, message, color, position, period, lines=None):
         if getattr(mw, "state", None) != "review":
             return False
         active_window = mw.app.activeWindow()
@@ -502,7 +502,9 @@ class Reviewer_Manager:
             getattr(self.main_pokemon, "gender", None),
             self.settings.get("gui.hud_pokemon_lvl"),
             self.settings.get("gui.hud_pokemon_name"),
-            self.settings.get("gui.hud_status_badge"),
+            self.settings.get("gui.hud_player_status_badge"),
+            self.settings.get("gui.hud_enemy_status_badge"),
+            self.settings.get("gui.hud_status_style"),
             self.settings.get("gui.hud_owned_indicator"),
             self.settings.get("battle.automatic_battle", 0),
             self.settings.get("gui.hud_enemy_shiny_indicator"),

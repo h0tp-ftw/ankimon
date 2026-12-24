@@ -105,6 +105,7 @@ none of these has the right meaning.
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, through `px-shiny` |
 | `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
 | `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |
+| `--status-brn` and the other 8 | A Pokémon's condition, in its box in the reviewer. The text on them is `--type-ink`, or `--type-paper` on the dark ones |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 | `--type-fire` and the other 17 | The Pokémon type, in a `px-type` or on a Discovery Map link |
 

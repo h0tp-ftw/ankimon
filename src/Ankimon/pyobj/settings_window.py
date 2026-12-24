@@ -254,6 +254,7 @@ class SettingsWindow(QMainWindow):
             if key == "battle.automatic_battle":
                 combo.currentIndexChanged.connect(self._update_auto_catch_scope)
             self.input_widgets[key] = combo
+            self.setting_control_widgets[key] = combo
             layout.addWidget(combo)
             created_widgets.append(combo)
             return created_widgets, friendly_name, description
@@ -460,11 +461,15 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
-                            "Show Status",
+                            "Show Player Status",
+                            "Show Enemy Status",
+                            "Status Style",
                             "Show Pokéball Icon",
                             "Show Enemy Shiny Star",
                             "Show Player Shiny Star",
                             "Show Text Message Box in Reviewer",
+                            "Show Moves in Battle Log",
+                            "Show Effects in Battle Log",
                             "Styling",
                         ]
                     }
@@ -717,7 +722,7 @@ class SettingsWindow(QMainWindow):
             else bool(self.config.get("gui.hud_styling", True))
         )
 
-        for key in ("gui.hud_xp_bar", "gui.hud_hp_bars"):
+        for key in ("gui.hud_xp_bar", "gui.hud_hp_bars", "gui.hud_status_style"):
             for button in getattr(self.input_widgets.get(key), "buttons", lambda: [])():
                 button.setEnabled(styling_enabled)
             for widgets in (

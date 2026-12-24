@@ -49,7 +49,7 @@
     const tooClose = (a, b) =>
       a.left < b.right + 5 && b.left < a.right + 5 && a.top < b.bottom && b.top < a.bottom;
     // Shows them beside the HP numbers. For each Pokémon, returns whether the HUD shows
-    // it, whether there was room for its changes, and the inner edge of its HP number.
+    // it, whether there was room for its changes, and the center of its HP number.
     const showChanges = () => [".player", ".wild"].map((name, i) => {
       const side = host.isConnected && hudRoot.querySelector(`${name} :is(.stats, .sprite)`);
       const hp = side && hudRoot.querySelector(`${name} .value`);
@@ -70,7 +70,7 @@
         && ![...hudRoot.querySelectorAll(`${name} .name-line > *, .sprite`)]
           .some((part) => tooClose(place, part.getBoundingClientRect()));
       if (!fits || !changes[i].length) box.remove();
-      return [true, fits, i ? left : right];
+      return [true, fits, (left + right) / 2];
     });
 
     // The card's own color, or undefined if it is see-through. A gradient or a
