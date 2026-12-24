@@ -56,6 +56,8 @@ class _Cause(NamedTuple):
     through_substitute: bool = True
     #: How many of the turn's instructions came before the move that makes them.
     began: int = 0
+    #: Whether that is a status move.
+    status_move: bool = False
 
 
 _cause = ContextVar("ankimon_stat_change_cause", default=_Cause())
@@ -66,13 +68,19 @@ class _TurnedBack(dict):
 
 
 @contextmanager
-def caused_by(side, *, through_substitute=True, began=0):
+def caused_by(side, **details):
     """Mark ``side`` as causing the stat changes the engine resolves in this block."""
-    token = _cause.set(_Cause(side, through_substitute, began))
+    token = _cause.set(_Cause(side, **details))
     try:
         yield
     finally:
         _cause.reset(token)
+
+
+def by_status_move_of(side):
+    """Whether what is being resolved comes from a status move ``side`` uses."""
+    cause = _cause.get()
+    return cause.side == side and cause.status_move
 
 
 def refuses_drop(ability, item, stat):
@@ -123,8 +131,11 @@ def _for_holder(holder, striker, boosts, behind_substitute):
 
     The engine refuses every drop for those attributes; here they refuse only a
     drop ``striker`` caused. Contrary has already inverted the move's stages.
-    ``behind_substitute``: a Substitute took the move for ``holder``.
+    ``behind_substitute``: a Substitute took the ``striker``'s move, so none of it
+    reaches ``holder``.
     """
+    if behind_substitute:
+        return {}, {}, {}
     ability = holder.ability
     item = effective_item(holder, striker)
     kept, reflected = {}, {}
@@ -135,9 +146,8 @@ def _for_holder(holder, striker, boosts, behind_substitute):
             if refuses_drop(ability, item, stat):
                 continue
             if ability == _MIRROR_ARMOR and holder.get_boost_from_boost_string(stat) > -_MAX:
-                # A Substitute keeps the drop off its holder altogether, so nothing
-                # is left to send back, and a fainted holder sends nothing back.
-                if holder.hp > 0 and not behind_substitute:
+                # A fainted holder sends nothing back.
+                if holder.hp > 0:
                     reflected[stat] = stages
                 continue
         kept[stat] = stages
@@ -239,14 +249,18 @@ def _boosts(original):
                     for stat, stages in boosts.items()
                 }
             # The hit that breaks a Substitute does not reach its holder either.
-            behind_substitute = not cause.through_substitute and (
-                constants.SUBSTITUTE in holder.volatile_status
-                or (
-                    constants.MUTATOR_REMOVE_VOLATILE_STATUS,
-                    side_string,
-                    constants.SUBSTITUTE,
+            behind_substitute = (
+                striker is not None
+                and not cause.through_substitute
+                and (
+                    constants.SUBSTITUTE in holder.volatile_status
+                    or (
+                        constants.MUTATOR_REMOVE_VOLATILE_STATUS,
+                        side_string,
+                        constants.SUBSTITUTE,
+                    )
+                    in instruction.instructions[cause.began :]
                 )
-                in instruction.instructions[cause.began :]
             )
             kept, reflected, hide = _for_holder(holder, striker, boosts, behind_substitute)
         finally:
@@ -290,6 +304,7 @@ def _action(original):
             attacker,
             through_substitute=through_substitute,
             began=len(instructions.instructions),
+            status_move=attacking_move.get(constants.CATEGORY) == constants.STATUS,
         ):
             return original(
                 mutator,

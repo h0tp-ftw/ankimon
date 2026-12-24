@@ -124,6 +124,13 @@ def simulate_battle_with_poke_engine(
         state = prepare_battle_state(
             main_pokemon, enemy_pokemon, state, mutator_full_reset, entry_changes
         )
+        # A status an ability shook off on entry has to end on the Pokémon as well,
+        # which follows the turn's instructions.
+        entry_cures = [
+            [constants.MUTATOR_REMOVE_STATUS, change["key"].split(".")[0], change["before"]]
+            for change in entry_changes
+            if change["key"].endswith(".active.status") and change["after"] is None
+        ]
         mutator = StateMutator(state)
         _track_paradox_field_changes(mutator)
 
@@ -295,7 +302,7 @@ def simulate_battle_with_poke_engine(
         # the choices in transpose_instructions, based on factors like accuracy rate, the chance to
         # inflict a certain status (like sleep or paralyze), etc.
 
-        battle_effects = []
+        battle_effects = entry_cures
         for instr in instrs:
             battle_effects.append(list(instr))  # Convert tuples to lists
 

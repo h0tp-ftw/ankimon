@@ -13,6 +13,7 @@ way, which is what Knock Off, Trick and Acrobatics ask.
 from ...poke_engine import constants, find_state_instructions, instruction_generator
 from ...poke_engine.special_effects.moves import modify_move
 from .layering import layer, layer_lookup, strike_start
+from .stat_stages import by_status_move_of
 from .suppression import (
     KLUTZ,
     EngineView,
@@ -56,12 +57,15 @@ def _dispatches_nothing(holder_at, foe_at):
     return wrap
 
 
-def _fit_blunder_policy(mutator, outcomes, acting, first_added, attacker, striker, holder):
+def _fit_blunder_policy(
+    mutator, outcomes, acting, first_added, attacker, striker, holder, *, rolled_to_hit
+):
     """Give the Speed Blunder Policy raises on a miss the stages it should have.
 
     The engine writes that stage change itself instead of resolving it as one:
     Simple does not double it, and nothing stops it at the highest stage, past
-    which the engine cannot work out a Speed.
+    which the engine cannot work out a Speed. The engine also writes it where the
+    move did hit and only its added status did not follow (not ``rolled_to_hit``).
     """
     raised = (constants.MUTATOR_BOOST, attacker, constants.SPEED, 2)
     missed = [
@@ -70,6 +74,10 @@ def _fit_blunder_policy(mutator, outcomes, acting, first_added, attacker, strike
         if outcome is not acting and raised in outcome.instructions[first_added:]
     ]
     if not missed:
+        return
+    if not rolled_to_hit:
+        for outcome in missed:
+            del outcome.instructions[outcome.instructions.index(raised, first_added)]
         return
     # As the strike found the striker: what a hit does to it is no part of a miss.
     before = acting.instructions[:first_added]
@@ -103,7 +111,14 @@ def _strike(original):
             holder,
         )
         _fit_blunder_policy(
-            mutator, results, instruction, start, _OPPOSITE[defender], striker, holder
+            mutator,
+            results,
+            instruction,
+            start,
+            _OPPOSITE[defender],
+            striker,
+            holder,
+            rolled_to_hit=True,
         )
         return results
 
@@ -125,7 +140,14 @@ def _status(original):
             holder,
         )
         _fit_blunder_policy(
-            mutator, results, instruction, start, _OPPOSITE[defender], striker, holder
+            mutator,
+            results,
+            instruction,
+            start,
+            _OPPOSITE[defender],
+            striker,
+            holder,
+            rolled_to_hit=by_status_move_of(_OPPOSITE[defender]),
         )
         return results
 

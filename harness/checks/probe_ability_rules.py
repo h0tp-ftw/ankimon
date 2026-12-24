@@ -413,6 +413,16 @@ class Rules(unittest.TestCase):
         bridge._apply_switch_in_effects(bridge.StateMutator(turn[0][1]), both_enter=True)
         self.assertEqual(stage(self.active(turn[0][1], FOE), ATK), -2)
 
+    def test_a_blunder_policy_waits_for_a_miss(self):
+        for ability, raised in ((None, 2), ("simple", 4)):
+            with self.subTest(ability=ability):
+                policy = mon(ability=ability, item="blunderpolicy", speed=200)
+                for move, missable in (("willowisp", True), ("bodyslam", False), ("icebeam", False)):
+                    turn = self.turn(policy, mon(), move)
+                    self.assertEqual(self.stage(turn, USER, SPE), {0, raised} if missable else {0}, move)
+        turn = self.turn(mon(), mon(ability="static", types=["water"], item="blunderpolicy"), "tackle")
+        self.assertEqual(self.stage(turn, FOE, SPE), {0}, "Static that does not follow is no miss")
+
     def test_simple_blunder_policy_never_raises_past_the_stage_limit(self):
         for start, reached in ((0, 4), (3, 6), (4, 6), (5, 6), (6, 6)):
             with self.subTest(start=start):
@@ -454,6 +464,9 @@ class Rules(unittest.TestCase):
                 turn = self.turn(source, self.holder("mirrorarmor"), "growl")
                 self.assertEqual(self.stage(turn, USER, ATK), {wanted})
                 self.assertEqual(self.stage(turn, FOE, ATK), {0})
+        for ability in ("simple", "contrary"):
+            turn = self.turn(mon(speed=200), self.behind_a_substitute(self.holder(ability)), "leer")
+            self.assertEqual(self.stage(turn, FOE, DEF), {0}, "a Substitute takes the move for its holder")
         shielded = self.behind_a_substitute(self.holder("mirrorarmor"))
         for move, stat, back in (("leer", DEF, 0), ("growl", ATK, -1), ("playnice", ATK, -1)):
             with self.subTest(behind_a_substitute=move):
@@ -545,7 +558,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(self.stage(turn, USER, SPE), {-1})
         for move in ("growl", "thunderwave", "toxic", "nastyplot", "protect", "painsplit"):
             with self.subTest(move=move):
-                turn = self.turn(mon(speed=200), holder, move)
+                turn = self.turn(mon(speed=200, hp=600), holder, move)
                 self.assertEqual(self.stage(turn, USER, SPE), {0})
         shielded = self.holder("cottondown")
         shielded.volatile_status.add("substitute")
@@ -959,6 +972,41 @@ class Rules(unittest.TestCase):
                     self.assertFalse(left_with(ability, attacker, move), attacker)
                 self.assertTrue(left_with(ability, GAS, move), "under gas it cures nothing")
         self.assertTrue(left_with("sweetveil", "moldbreaker", "spore"), "this one only keeps sleep off")
+
+    def test_what_landed_under_gas_goes_with_the_gas(self):
+        for ability, status, foe, left in (
+            ("immunity", "tox", None, None),
+            ("limber", "par", None, None),
+            ("immunity", "tox", GAS, "tox"),
+            ("immunity", "brn", None, "brn"),
+            ("sweetveil", "slp", None, "slp"),
+        ):
+            for ill in (USER, FOE):
+                with self.subTest(ability=ability, status=status, foe=foe, side=ill):
+                    battlers = [mon(ability=ability, status=status), mon(ability=foe)]
+                    st = state(*(battlers if ill == USER else battlers[::-1]))
+                    getattr(st, ill).active.volatile_status.add("confusion")
+                    bridge._apply_switch_in_effects(bridge.StateMutator(st), both_enter=False)
+                    self.assertEqual(getattr(st, ill).active.status, left)
+                    self.assertEqual(getattr(st, ill).active.volatile_status, {"confusion"})
+        # The Pokémon itself is cured with it, and the battle text says so.
+        from harness.fixtures import build_pokemon
+        from Ankimon.functions.battle_functions import update_pokemon_battle_status
+
+        for ability, left in (("Immunity", "fighting"), ("Thick Fat", "tox")):
+            with self.subTest(after_a_whole_turn=ability):
+                main = build_pokemon({"species": "Snorlax", "ability": ability, "level": 40, "moves": ["Splash"]})
+                foe = build_pokemon({"species": "Blissey", "level": 40, "moves": ["Splash"]})
+                main.battle_status = "tox"
+                info, *_, changes = bridge.simulate_battle_with_poke_engine(main, foe, "Splash", "Splash", 1, None)
+                update_pokemon_battle_status(info, foe, main)
+                self.assertEqual(main.battle_status, left)
+                self.assertEqual(any(c["key"] == "user.active.status" for c in changes), left == "fighting")
+        calm = mon(ability="owntempo")
+        calm.volatile_status.add("confusion")
+        st = state(mon(), calm)
+        bridge._apply_switch_in_effects(bridge.StateMutator(st), both_enter=False)
+        self.assertEqual(calm.volatile_status, set())
 
     def test_an_ability_shield_keeps_mold_breaker_out(self):
         for ability, move in (("levitate", "earthquake"), ("windrider", "gust"), ("flashfire", "flamethrower")):

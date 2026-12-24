@@ -169,10 +169,15 @@ def effective_weather(first, second, weather):
     return weather
 
 
+def keeps_off(ability, status):
+    """Whether a working ``ability`` leaves its holder without ``status``, whatever causes it."""
+    return status in _CURES.get(ability, ())
+
+
 def stays_clear_of(pokemon, status):
-    """Whether ``pokemon``'s ability leaves it without ``status``, whatever causes it."""
+    """``keeps_off`` for a battler as the engine is shown it."""
     target, ability = _target.get()
-    return status in _CURES.get(ability if pokemon is target else pokemon.ability, ())
+    return keeps_off(ability if pokemon is target else pokemon.ability, status)
 
 
 #: The engine's MOVE_TARGET_OPPONENT leaves out moves that may hit any other

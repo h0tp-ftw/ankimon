@@ -33,6 +33,8 @@ _WIND_RIDER = "windrider"
 _COTTON_DOWN = "cottondown"
 _RATTLED = "rattled"
 _TANGLING_HAIR = "tanglinghair"
+#: The engine evens out the HP by making the move an attack, but it hits nothing.
+_PAIN_SPLIT = "painsplit"
 _HIT_REACTIONS = frozenset({_COTTON_DOWN, _RATTLED, _TANGLING_HAIR})
 _RATTLED_BY = frozenset({"dark", "bug", "ghost"})
 #: Set on a move the holder's ability turned away, to that ability.
@@ -163,8 +165,7 @@ def _damage(original):
     ):
         if (
             not damage
-            # Pain Split takes this way as well, and is no hit.
-            or attacking_move.get(constants.CATEGORY) not in constants.DAMAGING_CATEGORIES
+            or attacking_move.get(constants.ID) == _PAIN_SPLIT
             or strike_start(instruction) is None
             or _ACTIVE(mutator.state, defender).active.ability not in _HIT_REACTIONS
         ):
