@@ -5,6 +5,7 @@ import uuid
 import copy
 import json
 import os
+import sqlite3
 import time
 from datetime import datetime
 import threading
@@ -1016,11 +1017,13 @@ def _save_encounter_count(conn, count):
     )
 
 
-def _seed_encounter(all_reviews, index, cards_per_round):
-    position = min(len(all_reviews), (index + 1) * cards_per_round)
-    review = all_reviews[position - 1]
-    random.seed(review.get("revlog_id") or review.get("id") or 42)
-    return position
+def _seed_encounter(first_review):
+    """Seed from the review that starts the encounter.
+
+    It stays the first one waiting until the battle is saved, so the same wild
+    Pokémon is still there after a pause, however many reviews arrive meanwhile.
+    """
+    random.seed(first_review.get("revlog_id") or first_review.get("id") or 42)
 
 
 def _simulate_turn(companion, enemy, engine_state, reset, reviews, settings, tracker):
@@ -1056,6 +1059,45 @@ def _simulate_turn(companion, enemy, engine_state, reset, reviews, settings, tra
     finally:
         if has_tracker:
             tracker.multiplier = original
+
+
+def replay_in_progress(db) -> bool:
+    """Whether reviews are waiting that belong to a replay the player paused."""
+    return (
+        db.execute(
+            "SELECT 1 FROM pending_mobile_battles WHERE resolved = 0 AND id <= "
+            "(SELECT CAST(value AS INTEGER) FROM metadata WHERE key = 'mobile_replay_end')"
+            " LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+
+
+def _remember_replay(db, unfinished):
+    """Save which reviews this replay covers, for ``replay_in_progress``.
+
+    Queue ids only grow, so this never needs clearing once they are resolved, and
+    Undo brings a paused replay back with its reviews. A battle that ran out of
+    reviews used all of them, so the player has nothing left to play by hand.
+    """
+    end = None
+    if not unfinished:
+        end = db.execute(
+            "SELECT MAX(id) FROM pending_mobile_battles WHERE resolved = 0"
+        ).fetchone()[0]
+    saved = db.execute(
+        "SELECT value FROM metadata WHERE key = 'mobile_replay_end'"
+    ).fetchone()
+    if (saved and saved[0]) == (None if end is None else str(end)):
+        return
+    with db._get_connection() as conn:
+        if end is None:
+            conn.execute("DELETE FROM metadata WHERE key = 'mobile_replay_end'")
+        else:
+            conn.execute(
+                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('mobile_replay_end', ?)",
+                (str(end),),
+            )
 
 
 class StaleMobileReplay(ValueError):
@@ -1403,7 +1445,22 @@ def run_mobile_battles(
             if not commit or mode == "next":
                 result = _run_mobile_battles_impl(**options)
                 if "current_pending_outcome" in result:
-                    result["current_pending_outcome"]["permission"] = permission
+                    outcome = result["current_pending_outcome"]
+                    outcome["permission"] = permission
+                    # Only a sync that resolves battles by itself needs to know.
+                    # A paired save never does.
+                    if (
+                        permission.scan is None
+                        and settings_obj
+                        and settings_obj.get("mobile.resolution_mode") == "auto"
+                    ):
+                        try:
+                            _remember_replay(db, outcome["unfinished"])
+                        except sqlite3.Error as error:
+                            if logger:
+                                logger.log(
+                                    "warning", f"Could not remember the replay: {error}"
+                                )
                 return result
             after_commit = []
             with _mobile_transaction(db, kind="bulk", expected=expected):
@@ -1503,10 +1560,10 @@ def _run_mobile_battles_impl(
 
         first_review = all_unresolved[0]
         encounter_idx = _encounter_count(db, cards_per_round, resolved_count)
-        cards_in_encounter = _seed_encounter(
-            all_reviews, encounter_idx, cards_per_round
+        _seed_encounter(first_review)
+        temp_tracker = TempTracker(
+            initial_reviews + (encounter_idx + 1) * cards_per_round
         )
-        temp_tracker = TempTracker(initial_reviews + cards_in_encounter)
 
         enc_data = _generate_encounter(
             stable_max_level,
@@ -1649,6 +1706,10 @@ def _run_mobile_battles_impl(
             if comp_hp_after <= 0 or enemy_hp_after <= 0:
                 break
 
+        # The reviews ran out first. They all stay in the queue: the encounter is
+        # seeded, so the same battle goes on from here once there are more.
+        unfinished = comp_hp_after > 0 and enemy_hp_after > 0
+
         # Calculate rewards
         battle_xp = 0
         total_trainer_xp = 0
@@ -1726,6 +1787,7 @@ def _run_mobile_battles_impl(
             "enemy_max_hp": enemy_max_hp,
             "xp_gained": battle_xp,
             "turns": turns_log,
+            "unfinished": unfinished,
             "language": _mobile_battle_language(),
         }
 
@@ -1739,6 +1801,7 @@ def _run_mobile_battles_impl(
             **companion_details,
             "review_ids": [r["id"] for r in reviews_list],
             "companion_fainted": comp_hp_after <= 0 and enemy_hp_after > 0,
+            "unfinished": unfinished,
             "gained_cash": gained_cash,
             # Landed uses of a move-use evolution's move ({individual_id:
             # [species, uses]}), and the save they were simulated against.
@@ -1747,7 +1810,9 @@ def _run_mobile_battles_impl(
         }
 
         pending_total_at_start = len(all_unresolved)
-        remaining_reviews = pending_total_at_start - len(reviews_list)
+        remaining_reviews = pending_total_at_start - (
+            0 if unfinished else len(reviews_list)
+        )
         last_result_data.update(
             {
                 "remaining": remaining_reviews,
@@ -1789,7 +1854,7 @@ def _run_mobile_battles_impl(
             }
 
     encounter_idx = _encounter_count(db, cards_per_round, resolved_count)
-    _seed_encounter(all_reviews, encounter_idx, cards_per_round)
+    _seed_encounter(reviews_list[0])
 
     auto_battle_setting = mobile_auto_battle(settings_obj)
     rare_catches = mobile_rare_catches(settings_obj)
@@ -1988,7 +2053,7 @@ def _run_mobile_battles_impl(
                     encounters_fought += 1
                     current_encounter_reviews = len(current_turn_reviews)
 
-                    _seed_encounter(all_reviews, encounter_idx, cards_per_round)
+                    _seed_encounter(current_turn_reviews[0])
                     encounter_idx += 1
 
                     enc_data = _generate_encounter(
@@ -2476,6 +2541,7 @@ def commit_replay_outcome(
     its reviews resolved commit together in one transaction, or not at all. A
     preview whose reviews were already resolved (committed twice, or resolved
     by a bulk run since) or that belongs to another save is refused as stale.
+    One whose reviews ran out before anyone fainted has no outcome to save.
 
     Without ``on_complete`` this runs here and returns the result. With it, the
     database work runs on a background worker, ``on_complete(result)`` gets the
@@ -2486,6 +2552,11 @@ def commit_replay_outcome(
             return {"success": False, "error": "No pending battle to resolve."}
         if choice not in ("catch", "defeat"):
             return {"success": False, "error": "Choose catch or defeat."}
+        if outcome_data.get("unfinished"):
+            return {
+                "success": False,
+                "error": "This battle isn't over yet. Its reviews are still waiting.",
+            }
         if choice == "catch" and outcome_data.get("companion_fainted"):
             return {
                 "success": False,

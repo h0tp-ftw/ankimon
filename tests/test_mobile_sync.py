@@ -947,6 +947,7 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     encounter = main.to_dict()
     encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+    _bash_turns(monkeypatch, state, lambda turn: False, win_on=1)
     settings = _Settings({"battle.cards_per_round": 1})
     replay = state.sync.resolve_next(
         selected.individual_id, state.db, settings, None, None, main, day_cutoff=1,
@@ -1054,8 +1055,8 @@ def test_mobile_counts_landed_uses_once_with_the_battle(
     db.save_team([{"individual_id": battler.individual_id}])
     _queue(db, 3)
     _encounter(monkeypatch, state, battler)
-    # A miss, then two hits; nobody faints.
-    tracked = _bash_turns(monkeypatch, state, lambda turn: turn != 1)
+    # A miss, then two hits. The last one wins.
+    tracked = _bash_turns(monkeypatch, state, lambda turn: turn != 1, win_on=3)
     settings = _Settings({"battle.cards_per_round": 1})
 
     pending = _preview(state, battler.individual_id, main, settings)
@@ -1286,7 +1287,7 @@ def test_a_preview_resolved_by_a_bulk_run_is_stale(friendship_companion, monkeyp
     db.save_team([{"individual_id": main.individual_id}])
     _queue(db, 2)
     _encounter(monkeypatch, state, main)
-    _bash_turns(monkeypatch, state, lambda turn: True)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=2)
     settings = _Settings({"battle.cards_per_round": 1})
 
     pending = _preview(state, main.individual_id, main, settings)
@@ -1420,10 +1421,10 @@ def test_the_real_engine_reports_the_landed_uses_mobile_counts(
     main.level = 30
     db.save_main_pokemon(main.to_dict())
     db.save_team([{"individual_id": main.individual_id}])
-    _queue(db, 6)
+    _queue(db, 60)  # more than the battle needs, so that it ends
     encounter = main.to_dict()
     encounter.update(
-        id=143, name="snorlax", level=60, attacks=["splash"], base_experience=7,
+        id=143, name="snorlax", level=30, attacks=["splash"], base_experience=7,
         battle_status="fighting", ev_yield={}, individual_id="WILD",
         base_stats={"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30},
         type=["Normal"], ability="thickfat",
@@ -1442,6 +1443,7 @@ def test_the_real_engine_reports_the_landed_uses_mobile_counts(
     settings = _Settings({"battle.cards_per_round": 1})
     pending = _preview(state, main.individual_id, main, settings)
 
+    assert not pending["unfinished"]
     assert landed and all(move == "psyshieldbash" for move, _ in landed)
     hits = sum(1 for _, hit in landed if hit)
     assert pending["move_uses"].get(main.individual_id, [234, 0])[1] == hits
