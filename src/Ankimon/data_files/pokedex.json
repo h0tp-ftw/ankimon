@@ -13804,6 +13804,7 @@
     "color": "Brown",
     "prevo": "Nincada",
     "evoLevel": 20,
+    "evoCondition": "when Nincada evolves with a free place on your team",
     "eggGroups": [
       "Mineral"
     ],

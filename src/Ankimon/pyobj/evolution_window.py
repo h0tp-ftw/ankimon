@@ -694,9 +694,25 @@ class EvoWindow(QWidget):
         joins the team, and does not appear when there is no free place on it.
         The spare Poké Ball the games also ask for is not needed.
         """
-        team = db.get_team()
+        # A released or traded Pokémon stays in the saved team, but its place
+        # is free.
+        team = [
+            member
+            for member in db.get_team()
+            if db.get_pokemon(member["individual_id"])
+        ]
         if len(team) >= TEAM_SIZE:
+            self.logger.log_and_showinfo(
+                "info",
+                "A Shedinja would have appeared too, but your team has no free place.",
+            )
             return
+        if not team:
+            # Without a team, the active Pokémon fights the mobile battles.
+            # Shedinja must not take its place.
+            active = db.get_main_pokemon()
+            if active:
+                team = [{"individual_id": active["individual_id"]}]
         shedinja = deepcopy(ninjask)
         name = search_pokedex_by_id(SHEDINJA)
         base_stats = search_pokedex(name, "baseStats")
