@@ -624,12 +624,6 @@ class SettingsWindow(QMainWindow):
         from .. import singletons
 
         try:
-            if is_alive(services.pokemon_pc):
-                services.pokemon_pc.refresh_gui()
-        except Exception:
-            pass
-
-        try:
             if is_alive(services.reviewer):
                 services.reviewer.refresh_hud()
         except Exception:
@@ -657,8 +651,7 @@ class SettingsWindow(QMainWindow):
             pass
 
         # Refresh the live AnkimonItemsWeb view if it is open. The web shell
-        # displays the reviewer and PC box content, both of which depend on
-        # the sprite visibility setting.
+        # shows sprites on most screens, such as the Pokémon PC.
         try:
             items_web = singletons._items_web_window
             if is_alive(items_web):

@@ -189,6 +189,15 @@ def _coerce_int(value: Any, default: int) -> int:
         return default
 
 
+def day_hours() -> tuple:
+    """The hours at which the day and the night start, from the settings."""
+    get = _settings().get  # registry-backed; no singletons/aqt import
+    return (
+        _coerce_hour(get("evolution.day_start_hour", 6), 6),
+        _coerce_hour(get("evolution.night_start_hour", 18), 18),
+    )
+
+
 def get_time_of_day(now: Optional[datetime] = None) -> str:
     """Return the current in-game time of day as ``"day"`` or ``"night"``.
 
@@ -203,13 +212,9 @@ def get_time_of_day(now: Optional[datetime] = None) -> str:
     Returns:
         ``"day"`` or ``"night"``.
     """
-    settings_obj = _settings()  # registry-backed; no singletons/aqt import
-
     moment = now if now is not None else _now_in_configured_tz()
-    hour = moment.hour
-    day_start = _coerce_hour(settings_obj.get("evolution.day_start_hour", 6), 6)
-    night_start = _coerce_hour(settings_obj.get("evolution.night_start_hour", 18), 18)
-    return "day" if day_start <= hour < night_start else "night"
+    day_start, night_start = day_hours()
+    return "day" if day_start <= moment.hour < night_start else "night"
 
 
 def is_evening(now: Optional[datetime] = None) -> bool:
@@ -219,38 +224,7 @@ def is_evening(now: Optional[datetime] = None) -> bool:
     still ``"day"`` to :func:`get_time_of_day`, so nothing else changes.
     """
     moment = now if now is not None else _now_in_configured_tz()
-    night_start = _coerce_hour(_settings().get("evolution.night_start_hour", 18), 18)
-    return moment.hour == (night_start - 1) % 24
-
-
-def current_time_label(now: Optional[datetime] = None) -> str:
-    """Return a human-readable label for the current time of day.
-
-    Examples:
-        ``"☀️ Day · 09:12"`` or, with a manual time zone,
-        ``"🌙 Night · 21:34 · UTC-5"``.
-
-    Args:
-        now: Optional :class:`datetime`. When omitted, the user's configured
-            time zone is used.
-
-    Returns:
-        A short, emoji-prefixed label including the current ``HH:MM`` time (and
-        the UTC offset when a manual time zone is configured).
-    """
-    settings_obj = _settings()  # registry-backed; no singletons/aqt import
-
-    moment = now if now is not None else _now_in_configured_tz()
-    time_of_day = get_time_of_day(moment)
-    icon = "☀️ Day" if time_of_day == "day" else "🌙 Night"
-    label = f"{icon} · {moment.strftime('%H:%M')}"
-    if not settings_obj.get("evolution.timezone_auto", True):
-        try:
-            offset = float(settings_obj.get("evolution.timezone_offset", 0.0))
-            label += f" · {_format_utc_offset(offset)}"
-        except (TypeError, ValueError):
-            pass
-    return label
+    return moment.hour == (day_hours()[1] - 1) % 24
 
 
 # Canonical Pokémon type ids, matching the ``known_move_type_id`` column of the
@@ -833,8 +807,8 @@ def evolution_readiness(
 ) -> dict:
     """Compute manual-evolution readiness for a single Pokémon.
 
-    Covers friendship/time, item-based, and plain level-up evolutions, so the PC's
-    "Evolve now" button and ✨ badge work. Friendship takes precedence. A ready
+    Covers friendship/time, item-based, and plain level-up evolutions, for the Evolve
+    button and the marks of the Pokémon PC. Friendship takes precedence. A ready
     level route takes precedence over an informational item hint; an unready
     level route can appear alongside the item hint. Accepts a dict or an object with
     ``id`` / ``friendship`` / ``everstone`` / ``level`` (missing -> 0 / False / 1).
@@ -1246,7 +1220,7 @@ def _level_readiness(
     # Vespiquen needs a female Combee, Salazzle a female Salandit, and Burmy
     # splits into Wormadam (female) / Mothim (male). This mirrors the gate
     # ``check_evolution_for_pokemon`` applies on the automatic level-up path —
-    # without it the PC's manual "Evolve now" button is a way around it, and a
+    # without it the Evolve button of the PC is a way around it, and a
     # male Burmy is offered Wormadam (lowest evo_id) instead of Mothim.
     #
     # Unlike the region filter above this narrows the choice but never widens
@@ -1447,7 +1421,7 @@ def _build_status_text(
     required_move_type: Optional[str] = None,
     gated_alternatives: tuple = (),
 ) -> str:
-    """Build the human-readable readiness line shown in the UI.
+    """Build one human-readable line about the readiness.
 
     ``required_move_type`` is an unmet move-type gate on the chosen evolution
     and always wins the line, because nothing else the player does will unblock
@@ -1456,15 +1430,8 @@ def _build_status_text(
     appended as a hint so the branch is discoverable at all (without it a Fairy
     move silently redirects an Eevee to Sylveon with no prior warning).
 
-    Where the hint actually surfaces today: the only consumer of ``status_text``
-    is the details panel (``gui_classes/pokemon_details.py``), and it renders the
-    line only while ``ready`` is False — which for a friendship evolution is the
-    whole climb from 0 to ``min_happiness`` (every capture starts at friendship
-    0, Eevee needs 160), so the player sees it for the entire period they can act
-    on it. Once ``ready`` flips the panel shows an "Evolve now" button instead
-    and the line is not drawn. The hint is still appended to the ready branches
-    below so the string stays correct for any consumer that does render it —
-    just don't read those variants as something a user sees today.
+    No screen shows this line today: the Pokémon PC lists every evolution with its
+    own words (``evolution_routes``).
 
     Examples:
         - ``"Everstone prevents evolution"``

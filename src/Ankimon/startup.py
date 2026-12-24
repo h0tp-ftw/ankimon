@@ -38,6 +38,7 @@ from .functions.hp_recovery import regenerates
 from .functions.pokedex_functions import warm_evolution_caches
 from .functions.tm_learnset import warm_tm_learnset_cache
 from .functions.badges_functions import get_achieved_badges
+from .functions.collection_repair import repair_collection
 from .functions.rate_addon_functions import rate_this_addon
 from .functions.spinda_sprites import schedule_cleanup
 from .gui_entities import CheckFiles
@@ -291,6 +292,13 @@ def run_startup_ui_callbacks(results):
     # Painted Spinda that a crash, a release or a mobile battle left behind.
     if results["database_complete"]:
         schedule_cleanup()
+
+    # Fill in what older versions left out of saved Pokémon, or saved differently,
+    # such as the CP that Team shows. The migration above can bring more of them.
+    try:
+        repair_collection()
+    except Exception as e:
+        logger.log("error", f"Error repairing saved Pokémon: {e}")
 
     # Reset the encounter counter for the new session, and the answers given
     # while it was starting: the battle loop skipped those cards.

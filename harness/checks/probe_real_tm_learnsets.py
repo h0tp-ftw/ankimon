@@ -1,28 +1,19 @@
-"""Real modal TM and level-up move learning, backed by throwaway SQLite.
+"""TM and level-up moves in the Pokémon PC, backed by throwaway SQLite.
 
-Run ``python -m harness.checks.probe_real_tm_learnsets``. Optionally set
-ANKIMON_TM_SCREENSHOTS to an artifact directory for selected move-picker screenshots.
-Only the move picker's native modal loop is restored; unrelated startup dialogs
-keep the harness's non-blocking stub.
+Run ``python -m harness.checks.probe_real_tm_learnsets``. It asks the bridge of the
+real web shell for its two lists of moves and teaches from them, as the page does. The
+page itself is checked by ``probe_real_pc``.
 """
 
+import json
 import os
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6 import sip
-from PyQt6.QtCore import QCoreApplication, QEvent, Qt, QTimer
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QDialog
-
 from harness.fixtures import build_pokemon
 from harness.real_driver import RealDriver
-
-_REAL_EXEC = QDialog.exec
 
 # Independent expected bundled tables, not keys derived by the resolver.
 CASES = (
@@ -73,154 +64,74 @@ class TMLearningTests(unittest.TestCase):
             },
         )
         from Ankimon.functions import tm_learnset
+        from Ankimon.singletons import get_items_window
 
         cls.tm = tm_learnset
         cls.db = cls.driver.services.db
+        cls.pc = get_items_window().pc_bridge
         for move in OWNED:
             assert cls.db.add_item(move, 1, {"type": "TM"})
 
     def setUp(self):
-        self.widgets = []
-        self.errors = []
-        self.calls = 0
-        self.old_excepthook = sys.excepthook
-        sys.excepthook = lambda kind, value, tb: self.errors.append(value)
+        # Startup must have warmed the actual TM cache. The PC may not read the
+        # file again while the player waits for a list.
+        self.assertTrue(self.tm._tm_learnsets_cache)
+        cold = patch.object(
+            self.tm, "open", create=True, side_effect=AssertionError("cold TM cache")
+        )
+        cold.start()
+        self.addCleanup(cold.stop)
 
     def tearDown(self):
-        for widget in reversed(self.widgets):
-            if not sip.isdeleted(widget):
-                widget.close()
-                widget.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        self.driver.env.app.processEvents()
-        sys.excepthook = self.old_excepthook
-        self.assertFalse(self.errors, self.errors)
         self.assertFalse(
             [e for e in self.driver.drain_events() if e["type"] == "error"]
         )
 
-    def _exec_picker(self, dialog, species_id, table_key, target, cancel):
-        self.widgets.append(dialog)
-        self.calls += 1
-
-        def interact():
-            try:
-                self.assertTrue(dialog.isVisible())
-                self.assertTrue(dialog.isModal())
-                available = [
-                    dialog.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
-                    for row in range(dialog.table.rowCount())
-                ]
-                if table_key is not None:
-                    self.assertEqual(
-                        set(available),
-                        set(self.tm._tm_learnsets_cache[table_key]) & OWNED,
-                    )
-                self.assertIn(target, available)
-                dialog.table.selectRow(available.index(target))
-                self.assertTrue(dialog.learn_btn.isEnabled())
-                artifacts = os.environ.get("ANKIMON_TM_SCREENSHOTS")
-                if (
-                    artifacts
-                    and species_id in (681, 10251, 10078, 10301)
-                    and not cancel
-                ):
-                    directory = Path(artifacts)
-                    directory.mkdir(parents=True, exist_ok=True)
-                    prefix = "tm" if table_key is not None else "relearn"
-                    self.assertTrue(
-                        dialog.grab().save(
-                            str(directory / f"{prefix}-{species_id}.png")
-                        )
-                    )
-                if cancel:
-                    QTest.keyClick(dialog, Qt.Key.Key_Escape)
-                else:
-                    QTest.mouseClick(dialog.learn_btn, Qt.MouseButton.LeftButton)
-            except BaseException as exc:
-                # Exceptions raised by Qt callbacks must not reach PyQt's fatal
-                # excepthook or leave the nested event loop hanging.
-                self.errors.append(exc)
-                dialog.reject()
-
-        def timed_out():
-            self.errors.append(AssertionError("TM picker modal did not finish"))
-            dialog.reject()
-
-        guard = QTimer(dialog)
-        guard.setSingleShot(True)
-        guard.timeout.connect(timed_out)
-        guard.start(5000)
-        QTimer.singleShot(0, interact)
-        try:
-            result = _REAL_EXEC(dialog)
-        finally:
-            guard.stop()
-        self.assertFalse(self.errors, self.errors)
-        expected = (
-            QDialog.DialogCode.Rejected if cancel else QDialog.DialogCode.Accepted
-        )
-        self.assertEqual(result, expected)
-        return result
-
-    def _learn(self, case, surface, cancel=False):
-        from Ankimon.gui_classes.pokemon_details import tm_attack_details_window
-        from Ankimon.pyobj.move_picker import MovePickerDialog
-        from Ankimon.pyobj.pc_box import MoveManagerWidget
-
-        species_id, table_key, target = case
+    def _caught(self, species_id):
+        """A saved Pokémon that only knows Tackle, and both of its lists of moves."""
         pokemon = build_pokemon({"id": species_id, "level": 50, "moves": ["tackle"]})
-        iid = pokemon.individual_id
         self.db.save_pokemon(pokemon.to_dict())
-        before = self.calls
-        logger = self.driver.services.logger
-        # Startup must have warmed the actual TM cache. No TM file reads are
-        # allowed when clicking either UI surface (other sprite/UI I/O is real).
-        self.assertTrue(self.tm._tm_learnsets_cache)
-        with (
-            patch.object(
-                self.tm,
-                "open",
-                create=True,
-                side_effect=AssertionError("cold TM cache"),
-            ),
-            patch.object(
-                MovePickerDialog,
-                "exec",
-                lambda dialog: self._exec_picker(
-                    dialog, species_id, table_key, target, cancel
-                ),
-            ),
-        ):
-            if surface == "pc":
-                widget = MoveManagerWidget(
-                    iid, species_id, logger, self.db.save_pokemon
-                )
-                self.widgets.append(widget)
-                widget.show()
-                self.driver.env.app.processEvents()
-                QTest.mouseClick(widget.tm_btn, Qt.MouseButton.LeftButton)
-            else:
-                tm_attack_details_window(species_id, iid, ["tackle"], logger)
-        self.assertEqual(self.calls, before + 1, "TM picker was never opened")
-        self.assertFalse(self.errors, self.errors)
-        expected = ["tackle"] if cancel else ["tackle", target]
-        self.assertEqual(self.db.get_pokemon(iid)["attacks"], expected)
+        choices = self.pc.getMoveChoices(pokemon.individual_id)
+        self.assertTrue(choices["ok"], choices)
+        lists = [{move["m"] for move in choices[key]} for key in ("level", "tms")]
+        return pokemon.individual_id, *lists
 
-    def test_form_tms_are_filtered_learned_and_saved_from_both_screens(self):
-        for case in CASES:
-            for surface in ("pc", "details"):
-                with self.subTest(species=case[0], surface=surface):
-                    self._learn(case, surface)
+    def _teach(self, individual_id, slot, move):
+        shown = json.dumps(self._moves(individual_id))
+        return self.pc.teachMove(individual_id, slot, move, shown)
 
-    def test_cancelling_either_picker_leaves_saved_moves_unchanged(self):
-        for surface in ("pc", "details"):
-            with self.subTest(surface=surface):
-                self._learn(CASES[0], surface, cancel=True)
+    def _moves(self, individual_id):
+        return self.db.get_pokemon(individual_id)["attacks"]
+
+    def test_form_tms_are_filtered_learned_and_saved(self):
+        for species_id, table_key, target in CASES:
+            with self.subTest(species=species_id):
+                iid, _, tms = self._caught(species_id)
+                expected = set(self.tm._tm_learnsets_cache[table_key]) & OWNED
+                self.assertEqual(tms, expected)
+                answer = self._teach(iid, -1, target)
+                self.assertTrue(answer["ok"], answer)
+                self.assertEqual(self._moves(iid), ["tackle", target])
+                shown = [move["m"] for move in answer["details"]["moves"]]
+                self.assertEqual(shown, ["tackle", target])
+
+    def test_a_tm_for_another_form_is_refused(self):
+        for species_id, _, _ in CASES:
+            iid, level, tms = self._caught(species_id)
+            for move in OWNED - tms - level:
+                with self.subTest(species=species_id, move=move):
+                    answer = self._teach(iid, -1, move)
+                    self.assertFalse(answer["ok"])
+                    self.assertTrue(answer["message"])
+                    self.assertEqual(self._moves(iid), ["tackle"])
+
+    def test_looking_at_the_moves_changes_nothing(self):
+        iid, _, tms = self._caught(CASES[0][0])
+        self.assertIn(CASES[0][2], tms)
+        self.assertEqual(self._moves(iid), ["tackle"])
 
     def test_pc_relearns_nihil_light_from_a_saved_move_pool(self):
         from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
-        from Ankimon.pyobj.move_picker import MovePickerDialog
 
         attacks = ["thousandarrows", "coreenforcer", "thousandwaves", "crunch"]
         pokemon = build_pokemon({"id": 10301, "level": 50, "moves": attacks})
@@ -231,27 +142,14 @@ class TMLearningTests(unittest.TestCase):
         self.assertNotIn("nihillight", row["all_attacks"])
         self.db.save_pokemon(row)
 
-        pc = self.driver.services.pokemon_pc
-        self.addCleanup(pc.close)
-        pc.show()
-        selected = {"individual_id": pokemon.individual_id}
-        pc.show_pokemon_details(selected)
-        self.driver.env.app.processEvents()
-        with patch.object(
-            MovePickerDialog,
-            "exec",
-            lambda dialog: self._exec_picker(dialog, 10301, None, "nihillight", False),
-        ):
-            QTest.mouseClick(
-                pc.move_manager.slots[1]["learn_btn"], Qt.MouseButton.LeftButton
-            )
+        iid = pokemon.individual_id
+        choices = self.pc.getMoveChoices(iid)
+        self.assertIn("nihillight", [move["m"] for move in choices["level"]])
+        self.assertTrue(self._teach(iid, 1, "nihillight")["ok"])
         expected = ["thousandarrows", "nihillight", "thousandwaves", "crunch"]
-        self.assertEqual(self.calls, 1)
-        self.assertEqual(
-            self.db.get_pokemon(pokemon.individual_id)["attacks"], expected
-        )
-        pc.show_pokemon_details(selected)
-        self.assertEqual([slot["move"] for slot in pc.move_manager.slots], expected)
+        self.assertEqual(self._moves(iid), expected)
+        shown = [move["m"] for move in self.pc.getDetails(iid)["moves"]]
+        self.assertEqual(shown, expected)
 
 
 if __name__ == "__main__":

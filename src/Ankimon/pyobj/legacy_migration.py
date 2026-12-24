@@ -7,6 +7,7 @@ from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..functions.move_locks import carry
 from .database_manager import (
     aggregate_legacy_items,
     canonical_pokemon_name,
@@ -416,7 +417,10 @@ class LegacyMigration:
                     # ownership, not permission to restore or replace live rows.
                     pokemon = existing
                 else:
-                    pokemon = self.prepare_legacy_pokemon(pokemon)
+                    # The save keeps the row's move locks, so expect them back.
+                    pokemon = carry(
+                        existing or {}, self.prepare_legacy_pokemon(pokemon)
+                    )
                 with self.atomic_batch():
                     if not (preserve_existing or protected_main):
                         if not self.db.save_pokemon(pokemon):
@@ -541,7 +545,7 @@ class LegacyMigration:
                 )
             member = existing
         else:
-            member = self.prepare_legacy_pokemon(member)
+            member = carry(existing or {}, self.prepare_legacy_pokemon(member))
         with self.atomic_batch():
             if not self.db.save_main_pokemon(member):
                 raise ValueError("main Pokemon failed the save/read-back check")

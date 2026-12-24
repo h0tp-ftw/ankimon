@@ -1,10 +1,10 @@
 """
 harness/fakes.py — recording stand-ins for the GUI windows.
 
-Production wires ``services.test_window`` / ``evo_window`` / ``pokemon_pc`` /
-``reviewer`` to real Qt windows. Headless, the harness wires these fakes: every
-method call becomes a structured ``ui`` event (so the agent can see that a HUD
-repaint / death screen / etc. *would* have happened) and otherwise does nothing.
+Production wires ``services.test_window`` / ``evo_window`` / ``reviewer`` to real
+Qt windows. Headless, the harness wires these fakes: every method call becomes a
+structured ``ui`` event (so the agent can see that a HUD repaint / death screen /
+etc. *would* have happened) and otherwise does nothing.
 
 The only fakes with real behavior are:
   * FakeEvoWindow.ask_pokemon_evo — applies the evolution policy (default:
@@ -55,12 +55,6 @@ class FakeTestWindow(_RecordingFake):
     _pokemon_death all become recorded no-ops via the generic recorder."""
 
     _target = "test_window"
-
-
-class FakePokemonPC(_RecordingFake):
-    """Stands in for PokemonPC (refresh_pokemon_grid etc.)."""
-
-    _target = "pokemon_pc"
 
 
 class FakeReviewer(_RecordingFake):
@@ -127,6 +121,5 @@ def install_fakes(evolution_policy: str = "decline") -> None:
     services.populate(
         test_window=FakeTestWindow(),
         evo_window=FakeEvoWindow(policy=evolution_policy),
-        pokemon_pc=FakePokemonPC(),
         reviewer=FakeReviewer(),
     )

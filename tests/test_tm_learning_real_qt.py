@@ -1,4 +1,4 @@
-"""Run native modal TM regressions outside the suite's Qt/Anki mocks."""
+"""Run the TM regressions outside the suite's Qt/Anki mocks."""
 
 import os
 from pathlib import Path

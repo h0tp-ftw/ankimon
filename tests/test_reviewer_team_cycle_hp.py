@@ -302,6 +302,35 @@ def test_cycle_leaves_the_rest_clock_to_the_save(team_cycle):
     assert "hp_regen_at" not in saved
 
 
+def test_cycle_keeps_the_move_locks(team_cycle, tmp_path):
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    ui, services, PokemonObject = team_cycle
+    services.db = db = AnkimonDB(db_path=tmp_path / "locks.db")
+    ui.reviewer_obj, ui.tooltip = MagicMock(), MagicMock()
+    fields = {
+        "first": {"locked_moves": ["psychic"]},
+        "second": {"locked_moves": []},
+    }
+    try:
+        for individual_id, extra in fields.items():
+            db.save_pokemon(_incoming_row(individual_id=individual_id, **extra))
+        db.save_team([{"individual_id": individual_id} for individual_id in fields])
+        ui.main_pokemon = PokemonObject(
+            **_incoming_row(individual_id="first"), base_stats=_INCOMING_BASE_STATS
+        )
+        db.save_main_pokemon(ui.main_pokemon.to_dict())
+        for individual_id in ("second", "first"):
+            ui.cycle_team_pokemon()
+            assert db.get_main_pokemon()["individual_id"] == individual_id
+        for individual_id, extra in fields.items():
+            saved = db.get_pokemon(individual_id)
+            assert saved["locked_moves"] == extra["locked_moves"]
+            assert "last_auto_moves" not in saved
+    finally:
+        db.close()
+
+
 def test_heal_on_swap_restores_the_cycled_in_pokemon(team_cycle, monkeypatch):
     """Classic rule (battle.heal_on_swap): cycling fully heals the newcomer."""
     monkeypatch.setattr(

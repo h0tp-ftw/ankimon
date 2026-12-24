@@ -77,11 +77,14 @@ def mark_cloak_as_caught(db, pokemon_id) -> None:
 
 
 def show_cloak_in_pc() -> None:
-    """The PC redraws by itself only when the number of Pokémon changes."""
-    from ..utils import is_alive
+    """An open PC shows the new cloak. A closed one reads it when it opens."""
+    try:
+        from ..singletons import notify_stats_changed
 
-    if is_alive(services.pokemon_pc):
-        services.pokemon_pc.redraw_when_shown()
+        notify_stats_changed()
+    except Exception as error:
+        if services.logger is not None:
+            services.logger.log("warning", f"Could not show the cloak: {error}")
 
 
 def cloak_message(cloak, name) -> str:

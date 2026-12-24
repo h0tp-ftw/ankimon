@@ -571,7 +571,7 @@ def test_gif_visibility_ui_and_setting_copy_are_wired():
 
     assert names["gui.gif_in_collection"] == "Show GIFs Across Ankimon"
     assert descriptions["gui.gif_in_collection"] == (
-        "Use GIFs in the PC Box, reviews and other windows."
+        "Use GIFs in the Pokémon PC, reviews and other windows."
     )
     assert descriptions["gui.show_sprites_across_ankimon"] == (
         "Turn off to hide sprites, GIFs and HP/XP bars.\n"

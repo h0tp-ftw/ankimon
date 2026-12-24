@@ -17,6 +17,7 @@ SCREEN_BRIDGE_NAMES = {
     "settings": ("settings", "nav"),
     "profile": ("trainer", "nav"),
     "team": ("team", "nav"),
+    "pc": ("pc", "nav"),
     "mobile": ("mobile", "nav"),
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),

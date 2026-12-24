@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 
 from aqt import mw
-from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QMenu
 
@@ -39,7 +38,6 @@ if TYPE_CHECKING:
     from .pyobj.backup_manager import BackupManager
     from .pyobj.InfoLogger import ShowInfoLogger
     from .pyobj.item_window import ItemWindow
-    from .pyobj.pc_box import PokemonPC
     from .pyobj.settings import Settings
     from .pyobj.settings_window import SettingsWindow
     from .pyobj.test_window import TestWindow
@@ -106,7 +104,6 @@ def create_menu_actions(
     open_leaderboard_url: Callable,
     settings_obj: Settings,
     addon_dir: Path,
-    pokemon_pc: PokemonPC,
     backup_manager: BackupManager,
 ):
     from .pyobj.db_diagnostics import trigger_database_diagnostics
@@ -119,7 +116,7 @@ def create_menu_actions(
     root.menuAction().setMenuRole(QAction.MenuRole.NoRole)
 
     def _open_shell_at(screen, view=None, action=None):
-        # Every web-shell screen (Items/Shop, Ankidex, Profile, Team, Settings,
+        # Every web-shell screen (Items/Shop, Ankidex, Profile, Team, PC, Settings,
         # Mobile) lives in the one unified shell window, resolved through the
         # singletons factory (never raw mw). `view` (Items only) forces the Mart
         # vs Bag filter; `action` (Profile only) selects the trainer card, sprite
@@ -179,17 +176,7 @@ def create_menu_actions(
 
     collection_menu = _submenu(root, "ankimon_collection_button_title")
     if database_complete:
-
-        def _open_pokemon_pc():
-            if pokemon_pc.isMinimized():
-                pokemon_pc.setWindowState(
-                    pokemon_pc.windowState() & ~Qt.WindowState.WindowMinimized
-                )
-            pokemon_pc.show()
-            pokemon_pc.raise_()
-            pokemon_pc.activateWindow()
-
-        _action(collection_menu, "pokemon_pc_button", _open_pokemon_pc)
+        _action(collection_menu, "pokemon_pc_button", lambda: _open_shell_at("pc"))
     _action(
         collection_menu, "choose_pokemon_team_button", lambda: _open_shell_at("team")
     )

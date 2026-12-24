@@ -193,7 +193,7 @@ main { flex: 1; min-height: 0; }
 .fighter:is([data-height="0"], [data-height="1"]) .signs span:last-child { font-weight: 600; color: var(--danger); }
 
 /* With sprites hidden, the team stays in its Poké Balls, which are drawn here, and the
-   sun says which type it is. */
+   sun says which type it is. The word is on the sun, which has the same color in both themes. */
 .ankimon-sprites-hidden .fighter[data-height]::before {
     content: "";
     position: absolute;
@@ -205,7 +205,7 @@ main { flex: 1; min-height: 0; }
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Cpath fill='%230c1118' d='M4 0h5v1h2v1h1v2h1v5h-1v2h-1v1H9v1H4v-1H2v-1H1V9H0V4h1V2h1V1h2z'/%3E%3Cpath fill='%23e5484d' d='M4 1h5v1h2v2h1v2H9V5H8V4H5v1H4v1H1V4h1V2h2z'/%3E%3Cpath fill='%23fff' d='M1 7h3v1h1v1h3V8h1V7h3v2h-1v2H9v1H4v-1H2V9H1zM5 5h3v3H5z'/%3E%3Cpath fill='%23ff9aa0' d='M4 2h2v1H4zM3 3h1v1H3z'/%3E%3C/svg%3E");
     transform: translateX(-50%);
 }
-.ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; }
+.ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; color: var(--on-type); }
 
 /* Under the arena, each type with the same rocks, small */
 .foes { flex: none; padding-block: 14px 18px; }

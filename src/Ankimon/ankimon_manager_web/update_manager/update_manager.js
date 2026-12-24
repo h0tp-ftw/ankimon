@@ -270,10 +270,11 @@
 		const open = ANIMATED[state.view] === section;
 		const home = Object.keys(ANIMATED).find((view) => name.startsWith(`${ANIMATED[view]}-`));
 		play({ ...state, section, view: name.startsWith(`${section}-`) ? state.view : open ? home : '' });
-		// It has its turn when it plays for an install, however often the player leaves and comes back.
-		if (state.phase !== 'installing' || operation.played || !open) return;
-		operation.played = true;
-		bridge.animationPlayed(name);
+		// It has its turn when the player sees an install end well. After a failure, or when they were
+		// somewhere else, it is still new.
+		if (!operation) return;
+		if (operation.watched && open && state.phase === 'done') bridge.animationPlayed(name);
+		operation.watched = open && state.phase === 'installing';
 	}
 
 	function animate(state) {

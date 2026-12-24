@@ -204,7 +204,7 @@ Support my Caffeine Addiction (something that helps building this Addon):
 
    In the XP Share moveset dialog, select exactly four distinct moves to confirm. Duplicate spellings that differ only in capitalization, spaces, or hyphens count as one move and appear once. Each confirmed move is retained once, with retained moves keeping their original slots where possible. If fewer than four distinct moves are available in total, new moves are learned automatically without a dialog.
 
-   If the recipient was released, its species or moves changed, or you switched saves while the dialog was open, the old move choice is skipped. Use **Remember Attacks** on the intended Pokémon to teach skipped or declined moves later.
+   If the recipient was released, its species or moves changed, or you switched saves while the dialog was open, the old move choice is skipped. To teach skipped or declined moves later, open **Ankimon → Collection → Pokémon PC**, choose the Pokémon and click the move to replace.
 
    Use vitamins, wings, mochi, and effort candies from the Bag to train your main Pokémon's EVs (effort values). The item is consumed and the training saved together: if validation or saving fails, the attempt leaves your item and Pokémon unchanged. If mobile reviews are being resolved, wait for them to finish and try again. An item is still consumed when the EV caps (252 per stat, 510 total) prevent any gain.
 

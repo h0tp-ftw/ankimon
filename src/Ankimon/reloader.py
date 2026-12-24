@@ -206,7 +206,7 @@ def _teardown_windows(addon_package, services):
     # Close + delete the registry-held windows, then null the slots so the
     # singletons factories rebuild them. (Their is_alive() checks would rebuild
     # a dead one anyway, but nulling avoids ever handing out a deleted C++ object.)
-    for slot in ("test_window", "evo_window", "pokemon_pc"):
+    for slot in ("test_window", "evo_window"):
         _close_widget(getattr(services, slot, None))
         setattr(services, slot, None)
     # The reviewer manager is not a widget; its gui_hooks were just removed, so
