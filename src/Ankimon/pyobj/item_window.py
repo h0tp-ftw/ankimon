@@ -79,6 +79,10 @@ def _item_title(item_name: str) -> str:
     return item_name.replace("-", " ").title()
 
 
+# Marks a wild Pokémon that was caught but could not be replaced by the next one.
+_CAUGHT = object()
+
+
 class ItemWindow(QWidget):
     def __init__(
         self,
@@ -1135,6 +1139,10 @@ class ItemWindow(QWidget):
                 "The wild Pokémon has fainted. You can catch it without a Poké Ball."
             )
 
+        token = getattr(enemy, "_ankimon_encounter_token", None)
+        if token is _CAUGHT:
+            return refuse("You have already caught this Pokémon.")
+
         # Resolve imports before spending the ball, as for an escape item.
         from .. import reviewer_ui
         from ..functions.encounter_functions import catch_pokemon, new_pokemon
@@ -1185,6 +1193,8 @@ class ItemWindow(QWidget):
             new_pokemon(enemy, test_window, tracker, reviewer_obj, update_hud=True)
         except Exception as exc:
             self.logger.log("error", f"Error after catching {name}: {exc}")
+            if getattr(enemy, "_ankimon_encounter_token", None) is token:
+                enemy._ankimon_encounter_token = _CAUGHT  # Don't catch it twice.
         try:
             run_catch_hooks()
         except Exception as exc:

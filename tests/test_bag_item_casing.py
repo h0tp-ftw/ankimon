@@ -524,6 +524,18 @@ def _check_poke_balls(driver, bag, db):
     assert wild._ankimon_encounter_token is not token
     total, balls = total + 1, balls - 1
 
+    # The next Pokémon can't be made: this one stays, but can't be caught again.
+    set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+    with patch.object(
+        encounter_functions, "generate_random_pokemon", side_effect=OSError("roll")
+    ):
+        assert throw(0)["caught"]
+    with patch.object(bag.logger, "log_and_showinfo"):
+        assert not throw(0)["ok"]
+    assert (db.get_pokemon_count(), left()) == (total + 2, balls - 3)
+    encounter_functions.new_pokemon(wild, None, services.tracker, None)
+    total, balls = total + 1, balls - 1
+
     # After a faint the catch is free, so the ball stays in the bag.
     wild.hp = wild.current_hp = 0
     with patch.object(bag.logger, "log_and_showinfo"):
