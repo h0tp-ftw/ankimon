@@ -252,11 +252,11 @@ def run_proof(screenshots=None):
             h["individual_id"] == pokemon["individual_id"] for h in db.get_history()
         )
         assert species_id in db.get_caught_ids(), "PC release erased capture history"
-        check_icon(True, "released catch")
+        check_icon(False, "released catch clears owned icon")
         pc.close()
 
-        # Reopen the reviewer and construct a fresh manager to rule out a stale
-        # True in either Python's ownership cache or the previous page's DOM.
+        # Reopen the reviewer and construct a fresh manager to confirm the
+        # released species remains absent across Python and DOM state.
         services.reviewer = Reviewer_Manager(
             services.settings,
             services.main_pokemon,
@@ -266,22 +266,23 @@ def run_proof(screenshots=None):
         load_reviewer()
         for layout in (0, 1, 2):
             services.settings.set("gui.show_mainpkmn_in_reviewer", layout)
-            check_icon(True, f"released history after reopening, layout {layout}")
+            check_icon(False, f"released catch after reopening, layout {layout}")
         save_screenshot("reviewer-after-release.png")
 
         services.settings.set("gui.hud_owned_indicator", False)
         check_icon(False, "indicator setting disabled")
         services.settings.set("gui.hud_owned_indicator", True)
-        check_icon(True, "indicator setting enabled")
+        check_icon(False, "indicator setting enabled for released catch")
         set_enemy(services, driver.events, {"id": 133, "level": 12})
         check_icon(False, "new uncaught species")
         set_enemy(services, driver.events, {"id": species_id, "level": 12, "hp": 0})
-        check_icon(True, "released history in a later fainted encounter")
+        check_icon(False, "released catch in a later fainted encounter")
         view.close()
         print(
             f"PASS: Chromium {qWebEngineChromiumVersion()}, real PC release, "
-            "persistent caught icon after reviewer rebuild, three layouts, setting toggle, "
-            "uncaught/fainted encounters, icon drawn, unsafe asset requests blocked"
+            "capture history preserved, owned icon cleared after release and reviewer rebuild, "
+            "three layouts, setting toggle, uncaught/fainted encounters, icon drawn, "
+            "unsafe asset requests blocked"
         )
 
 

@@ -188,7 +188,7 @@ Enable an element to show it; disable it to hide it.
 
 **Status Style** (`gui.hud_status_style`) (default: `box`): **Box** (`box`) shows each condition in a box of its own color. **Minimal** (`minimal`) shows it as plain text. Needs Styling.
 
-`gui.hud_owned_indicator` [true/false] (default: true): Mark wild Pokémon whose exact species or form you have caught before. With Styling on, this setting is called **Pokéball Icon** and shows a Pokéball. With Styling off, it is called **Captured State** and shows `[CAPTURED]` beside the opponent's name or status. The marker remains after you release, evolve, or trade away that Pokémon. New catches and incoming trades update it without a restart.
+`gui.hud_owned_indicator` [true/false] (default: true): Mark wild Pokémon whose exact species or form is currently in your collection. With Styling on, this setting is called **Pokéball Icon** and shows a Pokéball. With Styling off, it is called **Captured State** and shows `[CAPTURED]` beside the opponent's name or status. The marker clears when you release, evolve, or trade away the last copy. New catches, releases, evolutions, and trades update it without a restart.
 
 ## Sound
 

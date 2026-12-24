@@ -41,6 +41,7 @@ class Reviewer_Manager:
         self._last_state = None  # skip redundant HUD repaints when nothing changed
         self._hp_sync_key = None  # live HP already reconciled with the saved row
         self._hp_synced = False  # whether this repaint has saved the live HP
+        self._suppress_hp_persist = 0  # scoped counter for Onigiri-safe repaints
         self._listener_registered = (
             False  # JS keydown listener registered once per view
         )
@@ -156,7 +157,7 @@ class Reviewer_Manager:
         """This function is now a no-op. The HUD is injected via the Shadow DOM portal."""
         return web_content
 
-    def refresh_hud(self):
+    def refresh_hud(self, *, persist_hp: bool = True):
         """Re-render the HUD against the live reviewer webview.
 
         Builds the tiny reviewer shim ``update_life_bar`` expects (an object with
@@ -166,9 +167,13 @@ class Reviewer_Manager:
         single entry point battle_loop / encounter_functions use to repaint.
 
         NOTE: this also saves the live battle HP and updates the buttons, so callers
-        on the battle path get both by routing through here.
+        on the battle path get both by routing through here. Ownership-driven repaints
+        pass ``persist_hp=False`` so a stale live object cannot undo a heal that was
+        just committed to SQLite.
         """
         self._hp_synced = False
+        if not persist_hp:
+            self._suppress_hp_persist = getattr(self, "_suppress_hp_persist", 0) + 1
         try:
             from aqt import mw
 
@@ -180,11 +185,16 @@ class Reviewer_Manager:
             self.update_life_bar(shim, 0, 0)
         except Exception:
             pass
+        finally:
+            if not persist_hp:
+                self._suppress_hp_persist = max(
+                    0, getattr(self, "_suppress_hp_persist", 1) - 1
+                )
         # update_life_bar does both of these too, but Onigiri's HUD puts its own function
         # in its place. Damage was then undone by a restart, and Flee and Items stayed
         # after the wild Pokémon fainted.
         try:
-            if not self._hp_synced:
+            if persist_hp and not self._hp_synced:
                 self._sync_live_hp()
         except Exception:
             pass
@@ -287,7 +297,7 @@ class Reviewer_Manager:
             getattr(main, "max_hp", None),
         )
 
-    def _sync_live_hp(self):
+    def _sync_live_hp(self, *, persist_hp: bool = True):
         """Clamp the live HP and save it, if it or the saved row has changed.
 
         Returns it with the maximum, or None if the active Pokémon has no valid HP."""
@@ -348,13 +358,13 @@ class Reviewer_Manager:
         self.main_pokemon.hp = main_hp
         self.main_pokemon.current_hp = main_hp
 
-        if saved and individual_id:
+        if persist_hp and saved and individual_id:
             persisted = self._persist_live_hp(individual_id, saved, main_hp, main_max)
             # Keyed after the write, so the write itself does not invalidate it.
             self._hp_sync_key = (
                 self._live_hp_sync_key(individual_id) if persisted else None
             )
-        elif not hp_in_sync:
+        elif not persist_hp or not hp_in_sync:
             self._hp_sync_key = None
         return main_hp, main_max
 
@@ -376,7 +386,9 @@ class Reviewer_Manager:
             self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
         )
 
-        synced = self._sync_live_hp()
+        synced = self._sync_live_hp(
+            persist_hp=not getattr(self, "_suppress_hp_persist", 0)
+        )
         if synced is None:
             if services.logger is not None:
                 services.logger.log(
@@ -404,13 +416,15 @@ class Reviewer_Manager:
 
         main_hp, main_max_hp = self._safe_hp_pair(main_hp, main_max)
 
-        # The Pokeball records a previous catch, including released or evolved
-        # Pokemon. Keep exact form IDs and cache the result for this encounter.
+        # The Pokeball marks exact species/form IDs currently in the collection.
+        # Cache the result for this encounter; DB mutations invalidate the cache.
         is_pokemon_owned = self._ownership_cache.get(self.enemy_pokemon.id)
         if is_pokemon_owned is None:
             is_pokemon_owned = False
             try:
-                is_pokemon_owned = self.enemy_pokemon.id in services.db.get_caught_ids()
+                is_pokemon_owned = (
+                    self.enemy_pokemon.id in services.db.get_all_pokemon_ids()
+                )
                 self._ownership_cache[self.enemy_pokemon.id] = is_pokemon_owned
             except Exception:
                 pass

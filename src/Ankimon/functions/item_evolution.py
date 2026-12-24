@@ -86,6 +86,8 @@ def save_item_evolution(db, expected_pokemon, evolved_pokemon, item_name) -> boo
 
     deadline = time.monotonic() + _LOCK_TOTAL_BUDGET_S
     while True:
+        seq_fn = getattr(db, "_current_owned_ids_populate_seq", None)
+        pre_pop_seq = seq_fn() if callable(seq_fn) else None
         try:
             committed = _commit_once(
                 db,
@@ -103,7 +105,16 @@ def save_item_evolution(db, expected_pokemon, evolved_pokemon, item_name) -> boo
             continue
 
         if committed:
-            db._clear_reviewer_ownership_cache()
+            apply_change = getattr(db, "_apply_owned_id_change", None)
+            if callable(apply_change):
+                apply_change(
+                    species_ids[0],
+                    species_ids[1],
+                    committed=True,
+                    pre_pop_seq=pre_pop_seq,
+                )
+            else:
+                db._clear_reviewer_ownership_cache()
         return committed
 
 

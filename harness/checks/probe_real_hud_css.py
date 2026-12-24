@@ -1166,6 +1166,22 @@ def main():
     hud.main.shiny = hud.enemy.shiny = True
     hud.enemy.battle_status = "par"
     session.services.db.mark_as_caught(hud.enemy.id)
+    enemy_max = max(1, int(getattr(hud.enemy, "max_hp", 20) or 20))
+    assert session.services.db.save_pokemon(
+        {
+            "individual_id": f"probe-owned-{hud.enemy.id}",
+            "id": hud.enemy.id,
+            "name": getattr(hud.enemy, "name", "Pikachu"),
+            "level": getattr(hud.enemy, "level", 5),
+            "xp": 0,
+            "current_hp": enemy_max,
+            "max_hp": enemy_max,
+            "base_stats": getattr(hud.enemy, "base_stats", None),
+            "ev": getattr(hud.enemy, "ev", None),
+            "iv": getattr(hud.enemy, "iv", None),
+            "attacks": list(getattr(hud.enemy, "attacks", []) or []),
+        }
+    ), "probe fixture: seeding owned enemy species failed"
 
     # XP Values remains independently visible when Styling and the XP bar are off.
     # Plain text has no bars and uses normal flow. It is black on Anki's light
