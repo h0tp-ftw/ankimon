@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-
 from conftest import isolated_modules
 
 _SRC = Path(__file__).resolve().parent.parent / "src"
