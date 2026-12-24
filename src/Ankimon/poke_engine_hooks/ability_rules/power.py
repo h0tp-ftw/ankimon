@@ -1,7 +1,7 @@
 """How strong a move is for one ability, and against which defense.
 
 The engine's handlers for Transistor, Reckless and Dry Skin stop short of what
-the abilities do, and its damage formula reads Unaware on the defender against
+the abilities do, it has none for Grass Pelt, and its damage formula reads Unaware on the defender against
 the wrong stat: a special move still gets the attacker's stat stages.
 
 Psyshock and its like are special moves that hit Defense. The engine gives them
@@ -9,18 +9,18 @@ the ratio of the target's two defenses as extra power, and leaves out what else
 changes either one: an Assault Vest, a sandstorm, Fur Coat.
 """
 
-from ...poke_engine import constants
+from ...poke_engine import constants, instruction_generator
+from ...poke_engine.data import all_move_json
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
 from ...poke_engine.special_effects.items import modify_attack_against as items_against
 from ...poke_engine.special_effects.moves import modify_move
-from .layering import layer_damage, layer_lookup
+from .layering import layer, layer_damage, layer_lookup
 from .on_hit import turns_away
 from .suppression import effective_ability, shown_as
 
 UNAWARE = "unaware"
-#: Moves whose user crashes on a miss, which the engine's move data does not say.
-_CRASHES_TOO = frozenset({"supercellslam"})
+GRASS_PELT = "grasspelt"
 #: Special moves that hit Defense.
 _HITS_DEFENSE = frozenset({"psyshock", "psystrike", "secretsword"})
 #: The volatile statuses with which Protosynthesis and Quark Drive raise a defense.
@@ -48,11 +48,7 @@ def _reckless(
 ):
     """Reckless: moves that hurt their own user, by recoil or by crashing, are
     1.2 times as strong."""
-    if (
-        constants.RECOIL in attacking_move
-        or constants.CRASH in attacking_move
-        or attacking_move[constants.ID] in _CRASHES_TOO
-    ):
+    if constants.RECOIL in attacking_move or constants.CRASH in attacking_move:
         attacking_move = _times_power(attacking_move, 1.2)
     return attacking_move
 
@@ -105,6 +101,48 @@ def _by_defense(original):
     return against
 
 
+def _crash_when_stopped(original):
+    """Supercell Slam: its user also crashes into a Ground type.
+
+    The engine ends an Electric move against one before the step that has users crash.
+    """
+
+    def get_instructions_from_statuses_that_freeze_the_state(
+        mutator, attacker, defender, move, opponent_move, instruction
+    ):
+        stopped = instruction.frozen
+        outcomes = original(mutator, attacker, defender, move, opponent_move, instruction)
+        crash = move.get(constants.CRASH)
+        if crash and instruction.frozen and not stopped:
+            mutator.apply(instruction.instructions)
+            user = instruction_generator.get_side_from_state(mutator.state, attacker).active
+            lost = min(user.hp, int(user.maxhp * crash[0] / crash[1]))
+            mutator.reverse(instruction.instructions)
+            instruction.add_instruction((constants.MUTATOR_DAMAGE, attacker, lost))
+        return outcomes
+
+    return get_instructions_from_statuses_that_freeze_the_state
+
+
+def _grass_pelt(original):
+    """Grass Pelt: half as much Defense again in Grassy Terrain."""
+
+    def calculate(attacker, defender, move, conditions=None, calc_type="average"):
+        if (
+            defender.ability != GRASS_PELT
+            or not isinstance(move, dict)
+            or (conditions or {}).get(constants.TERRAIN) != constants.GRASSY_TERRAIN
+            or effective_ability(defender, attacker, move_user=attacker) != GRASS_PELT
+        ):
+            return original(attacker, defender, move, conditions, calc_type)
+        # The formula has ``_HITS_DEFENSE`` divide by Special Defense: see there.
+        stat = "special_defense" if move[constants.ID] in _HITS_DEFENSE else "defense"
+        with shown_as(defender, **{stat: getattr(defender, stat) * 1.5}):
+            return original(attacker, defender, move, conditions, calc_type)
+
+    return calculate
+
+
 def _damage(original):
     def calculate(attacker, defender, move, conditions=None, calc_type="average"):
         # Zero stages make the engine's own Unaware branch land on the plain stat.
@@ -135,3 +173,12 @@ def install():
         )
     layer_lookup(items_against.item_lookup, "assaultvest", "power.defense", _by_defense)
     layer_damage("power", _damage)
+    layer_damage("power.grass_pelt", _grass_pelt)
+    # The engine's move data leaves out that its user crashes when it fails.
+    all_move_json["supercellslam"][constants.CRASH] = [1, 2]
+    layer(
+        instruction_generator,
+        "get_instructions_from_statuses_that_freeze_the_state",
+        "power.crash",
+        _crash_when_stopped,
+    )

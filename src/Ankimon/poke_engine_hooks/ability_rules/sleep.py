@@ -2,12 +2,14 @@
 
 Comatose, and a Shields Down holder whose shields are up, cannot be put to
 sleep, which the engine knows. Comatose is asleep for everything else, so
-Dream Eater works on its holder, and Hex and Wake-Up Slap are twice as strong.
+Dream Eater works on its holder, and Hex, Infernal Parade and Wake-Up Slap are twice
+as strong.
 Rest asks the question the other way round: it fails for a Pokémon that cannot
 be put to sleep. A held Flame Orb or Toxic Orb does nothing to either of them;
 the engine asks only for the holder's type.
 
-The engine has no rule for Wake-Up Slap, which also wakes whom it hits.
+The engine has no rule for Infernal Parade, nor for Wake-Up Slap, which also wakes
+whom it hits.
 """
 
 from ...poke_engine import constants, find_state_instructions
@@ -80,7 +82,9 @@ def _orb(original):
 def install():
     layer(find_state_instructions, "update_attacking_move", "sleep", _move)
     modify_move.move_lookup.update(
-        hex=_doubled_against(_has_status), wakeupslap=_doubled_against(asleep)
+        hex=_doubled_against(_has_status),
+        infernalparade=_doubled_against(_has_status),
+        wakeupslap=_doubled_against(asleep),
     )
     # after_move dispatches through the module's globals().
     after_move.wakeupslap = _wakes
