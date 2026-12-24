@@ -425,8 +425,18 @@ class Reviewer_Manager:
                 let originalParent = null;
                 let hudHost = null;
 
+                // In a text field, 8 is part of the answer. The path also finds
+                // a field inside a shadow root.
+                function isTyping(event) {
+                    const field = event.composedPath()[0];
+                    return field.isContentEditable || Boolean(field.closest?.(
+                        'textarea, select, input:not([type=checkbox])' +
+                        ':not([type=radio]):not([type=button])'
+                    ));
+                }
+
                 document.addEventListener('keydown', function(event) {
-                    if (event.key === '8') {
+                    if (event.key === '8' && !isTyping(event)) {
                         if (!hudHost) {
                             hudHost = document.getElementById('ankimon-hud-host');
                             if (hudHost) {
