@@ -483,6 +483,10 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - Other add-ons change this bar too: fewer, more or wider answer buttons, no Edit or
   More, other margins. Measure what is there instead of assuming Anki's buttons, and
   never push one out of the window.
+- Onigiri holds the bar at the height of one row and undoes Anki's own resize. For it,
+  the page asks for an exact height (`askForRoom` in
+  [`texts.py`](../src/Ankimon/texts.py)), again each time Onigiri resets it. The buttons
+  of a row share one center line there too.
 
 **Pickers.** The Items and move pickers have Anki's window color and share
 [`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py). Their buttons are round like Anki's

@@ -556,10 +556,18 @@ def setup_reviewer_ui(
         gui_hooks.reviewer_will_show_context_menu.append(_add_more_actions)
 
         def _linkHandler_wrap(self, url, _old):
-            if url == "ankimon_resize":
+            command, _, height = url.partition(":")
+            if command == "ankimon_resize":
                 # Anki can hide the bar. It sets the height when it shows it again.
-                if not getattr(self.bottom.web, "hidden", False):
-                    self.bottom.web.adjustHeightToFit()
+                # Onigiri hides it with a height of 0.
+                web = self.bottom.web
+                if getattr(web, "hidden", False) or web.maximumHeight() == 0:
+                    return True
+                if height.isdecimal():
+                    # Onigiri undoes adjustHeightToFit, so its bar gets the exact height.
+                    web.setFixedHeight(int(height))
+                else:
+                    web.adjustHeightToFit()
                 return True
             if _button_mode == "disabled":
                 return _old(self, url)
