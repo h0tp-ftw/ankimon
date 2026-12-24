@@ -13,7 +13,6 @@ from PyQt6.QtGui import (
     QAction,
     QColor,
     QFont,
-    QFontDatabase,
     QFontMetrics,
     QIcon,
     QPainter,
@@ -30,6 +29,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..fonts import register_font
 from ..pixel_theme import FONT, colors
 from ..resources import icon_path
 
@@ -68,7 +68,7 @@ def theme():
 def _load_font():
     # The web pages' variable font can't be used: Qt draws it at its thinnest.
     for weight in ("medium", "bold"):
-        QFontDatabase.addApplicationFont(str(_FONTS / f"outfit-latin-{weight}.ttf"))
+        register_font(_FONTS / f"outfit-latin-{weight}.ttf")
 
 
 def pixel_font(size, bold=False):

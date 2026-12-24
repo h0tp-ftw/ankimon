@@ -179,6 +179,18 @@ def _is_addon_module(name):
     return parts[0] == "Ankimon" and parts[1:2] != ["poke_engine"]
 
 
+def test_fonts_are_not_registered_by_path():
+    """Windows can't delete a font that Qt registered by path, so Ankimon could not
+    update itself. Use fonts.register_font()."""
+    bad = [
+        f"{path.relative_to(SRC)}:{node.lineno}"
+        for path in _addon_files(".py")
+        for node in ast.walk(_tree(path))
+        if isinstance(node, ast.Attribute) and node.attr == "addApplicationFont"
+    ]
+    assert not bad, "Use fonts.register_font() instead:\n" + "\n".join(bad)
+
+
 def test_poke_engine_imports_nothing_from_ankimon():
     """The engine is an upstream submodule; it must not depend on the add-on."""
     bad = []

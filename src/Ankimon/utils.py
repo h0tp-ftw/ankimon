@@ -42,6 +42,7 @@ from .resources import (
     POKEMON_TIERS,
     pokedex_path,
 )
+from .fonts import register_font
 from .move_names import format_move_name
 
 
@@ -809,23 +810,22 @@ def load_custom_font(font_size, language):
         font_file = "Early GameBoy.ttf"
         font_size = int((font_size * 2) / 5)
 
-    # Register the custom font with its file path — but ONLY the first time
-    # per file. addApplicationFont() adds a brand new entry to Qt's font
-    # database on every call, even for a file already registered; this
-    # function is called on every battle-scene redraw, so without caching it
-    # could silently register the same font hundreds of times over a play
-    # session — bloating the font database until fontconfig's internal
-    # font-set sort crashes with a stack overflow (observed: SIGSEGV inside
-    # FcFontSetSort). Qt imported lazily so utils stays importable headless
-    # (custom fonts are a GUI-only concern).
-    from PyQt6.QtGui import QFontDatabase, QFont
+    # Register the custom font — but ONLY the first time per file. Registering
+    # adds a brand new entry to Qt's font database on every call, even for a
+    # file already registered; this function is called on every battle-scene
+    # redraw, so without caching it could silently register the same font
+    # hundreds of times over a play session — bloating the font database until
+    # fontconfig's internal font-set sort crashes with a stack overflow
+    # (observed: SIGSEGV inside FcFontSetSort). Qt imported lazily so utils
+    # stays importable headless (custom fonts are a GUI-only concern).
+    from PyQt6.QtGui import QFont
 
     if font_file not in _registered_fonts:
-        # addApplicationFont() returns -1 on failure. Only cache the file as
+        # register_font() returns -1 on failure. Only cache the file as
         # "registered" when it actually succeeded — caching a failure here
         # would silently and permanently skip every retry for that file.
-        font_id = QFontDatabase.addApplicationFont(str(font_path / font_file))
-        # In a test env where QFontDatabase itself is mocked, addApplicationFont
+        font_id = register_font(font_path / font_file)
+        # In a test env where QFontDatabase itself is mocked, register_font
         # can return a MagicMock instead of a real int — not a failure signal,
         # just not a real Qt call, so treat anything other than a genuine
         # negative int as success (preserves the old always-cache behavior

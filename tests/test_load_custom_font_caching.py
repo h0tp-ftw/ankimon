@@ -1,4 +1,4 @@
-"""load_custom_font() used to call QFontDatabase.addApplicationFont() on
+"""load_custom_font() used to register its font with Qt on
 every single call — with no caching, a brand-new duplicate font entry got
 registered every time, even for a file already registered (confirmed live:
 20 uncached calls returned 20 distinct font ids — Qt's own
@@ -29,16 +29,15 @@ def qapp():
 
 def test_repeated_calls_register_the_font_file_only_once(qapp, monkeypatch):
     import Ankimon.utils as ankimon_utils
-    from PyQt6.QtGui import QFontDatabase
 
     calls = []
-    real_add = QFontDatabase.addApplicationFont
+    real_add = ankimon_utils.register_font
 
     def spy_add(path):
-        calls.append(path)
+        calls.append(str(path))
         return real_add(path)
 
-    monkeypatch.setattr(QFontDatabase, "addApplicationFont", staticmethod(spy_add))
+    monkeypatch.setattr(ankimon_utils, "register_font", spy_add)
     # The cache is a module-level set, shared across the whole process —
     # reset it so an earlier test's registration doesn't hide a regression.
     monkeypatch.setattr(ankimon_utils, "_registered_fonts", set())
@@ -48,7 +47,7 @@ def test_repeated_calls_register_the_font_file_only_once(qapp, monkeypatch):
         assert font is not None
 
     assert len(calls) == 1, (
-        f"expected exactly 1 addApplicationFont() call across 20 load_custom_font() "
+        f"expected exactly 1 register_font() call across 20 load_custom_font() "
         f"calls for the same font file, got {len(calls)}"
     )
 
@@ -57,16 +56,15 @@ def test_different_language_fonts_each_register_once(qapp, monkeypatch):
     """language=1 (Western) and language=0 (default) use different font
     files — both should still register at most once each, not per-call."""
     import Ankimon.utils as ankimon_utils
-    from PyQt6.QtGui import QFontDatabase
 
     calls = []
-    real_add = QFontDatabase.addApplicationFont
+    real_add = ankimon_utils.register_font
 
     def spy_add(path):
-        calls.append(path)
+        calls.append(str(path))
         return real_add(path)
 
-    monkeypatch.setattr(QFontDatabase, "addApplicationFont", staticmethod(spy_add))
+    monkeypatch.setattr(ankimon_utils, "register_font", spy_add)
     monkeypatch.setattr(ankimon_utils, "_registered_fonts", set())
 
     for _ in range(10):
@@ -93,23 +91,22 @@ def test_different_language_fonts_each_register_once(qapp, monkeypatch):
 
 
 def test_a_failed_registration_is_retried_on_the_next_call(qapp, monkeypatch):
-    """addApplicationFont() returning -1 (failure) must not be cached as a
+    """register_font() returning -1 (failure) must not be cached as a
     success — otherwise every later call for that file silently gives up
     retrying forever. First call fails, second call (for the same file)
     should genuinely retry the real registration rather than skip it."""
     import Ankimon.utils as ankimon_utils
-    from PyQt6.QtGui import QFontDatabase
 
-    real_add = QFontDatabase.addApplicationFont
+    real_add = ankimon_utils.register_font
     calls = []
 
     def flaky_add(path):
-        calls.append(path)
+        calls.append(str(path))
         if len(calls) == 1:
             return -1  # simulate a failed registration
         return real_add(path)
 
-    monkeypatch.setattr(QFontDatabase, "addApplicationFont", staticmethod(flaky_add))
+    monkeypatch.setattr(ankimon_utils, "register_font", flaky_add)
     monkeypatch.setattr(ankimon_utils, "_registered_fonts", set())
 
     font1 = ankimon_utils.load_custom_font(20, 0)
