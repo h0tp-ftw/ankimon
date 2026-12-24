@@ -1206,6 +1206,27 @@ class Rules(unittest.TestCase):
         turn = self.turn(mon(ability="comatose", speed=200), mon(), "tackle")
         self.assertGreater(next(iter(self.lost(turn, FOE))), 0, "it is not too sleepy to move")
 
+    def test_hex_and_wake_up_slap_are_twice_as_strong_against_a_sleeper(self):
+        def dealt(move, attacker=None, **target):
+            return damage(mon(ability=attacker, speed=200), mon(types=["water"], speed=1, **target), move)
+
+        for move in ("hex", "wakeupslap"):
+            with self.subTest(move=move):
+                plain = dealt(move)
+                self.assertRatio(2.0, dealt(move, status="slp") / plain, 0.03)
+                for attacker in (None, GAS, "moldbreaker"):
+                    self.assertRatio(2.0, dealt(move, attacker, ability="comatose") / plain, 0.03)
+        self.assertRatio(2.0, dealt("hex", status="par") / dealt("hex"), 0.03)
+        self.assertRatio(1.0, dealt("wakeupslap", status="par") / dealt("wakeupslap"), 0.01)
+
+    def test_wake_up_slap_wakes_whom_it_hits(self):
+        sleeper = mon(speed=1, status="slp")
+        turn = self.turn(mon(speed=200), sleeper, "wakeupslap", "tackle")
+        self.assertEqual(self.status(turn, FOE), {None})
+        self.assertLess(max(self.hp(turn, USER)), H, "in time to move")
+        shielded = self.turn(mon(speed=200), self.behind_a_substitute(sleeper), "wakeupslap")
+        self.assertIn("slp", self.status(shielded, FOE), "a Substitute sleeps through it")
+
     def test_rest_fails_for_whoever_cannot_be_put_to_sleep(self):
         cases = (
             ("plain", mon(speed=200, hp=300), mon(), True),
