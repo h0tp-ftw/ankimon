@@ -46,6 +46,9 @@ page only holds the title:
 <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
 ```
 
+Keep the title to one short word, such as **Updates** for the Update Manager. The
+narrowest sidebar must fit it on one line with the sparkle and the arrow.
+
 To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
 `shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
 as part of Mobile & Web Reviews.
