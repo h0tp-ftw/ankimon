@@ -299,6 +299,21 @@ def test_active_region_none_survives_db_roundtrip(isolated_env):
     assert reloaded.get("misc.active_region") is None
 
 
+def test_no_xp_share_holder_survives_db_roundtrip(isolated_env):
+    """Without a holder, the active Pokémon gets all the XP (#1325). As the text
+    "None", the setting looked like a holder, and half the XP went to nobody."""
+    env = isolated_env
+    settings, _ = _settings_with_real_db(env)
+    settings.set("trainer.xp_share", "some-individual-id")
+    env["services"].db = env["db_mod"].AnkimonDB()  # simulate a restart
+    reloaded = env["settings_mod"].Settings()
+    assert reloaded.get("trainer.xp_share") == "some-individual-id"
+
+    reloaded.set("trainer.xp_share", None)
+    env["services"].db = env["db_mod"].AnkimonDB()
+    assert env["settings_mod"].Settings().get("trainer.xp_share") is None
+
+
 def test_team_cycle_count_str_coerced_to_int(isolated_env):
     env = isolated_env
     db = env["db_mod"].AnkimonDB()
