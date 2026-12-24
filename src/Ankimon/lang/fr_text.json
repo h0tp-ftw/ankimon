@@ -315,6 +315,8 @@
   "volatile_perishsong_remove": "{pokemon_name} échappe au Chant Funèbre !",
   "volatile_saltcure_apply": "{pokemon_name} est saumuré !",
   "volatile_saltcure_remove": "{pokemon_name} n'est plus affecté par la saumure !",
+  "volatile_flashfire_apply": "La puissance des capacités de type Feu de {pokemon_name} augmente !",
+  "volatile_flashfire_remove": "Les capacités de type Feu de {pokemon_name} retrouvent leur puissance normale !",
   "volatile_substitute_apply": "{pokemon_name} crée un clone !",
   "volatile_substitute_remove": "Le clone de {pokemon_name} disparaît !",
   "volatile_endure_apply": "{pokemon_name} se prépare !",

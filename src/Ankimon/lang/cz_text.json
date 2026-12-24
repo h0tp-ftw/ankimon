@@ -315,6 +315,8 @@
   "volatile_perishsong_remove": "{pokemon_name} uniká Písni zkázy!",
   "volatile_saltcure_apply": "{pokemon_name} je léčen solí!",
   "volatile_saltcure_remove": "{pokemon_name} už není ovlivněn léčbou solí!",
+  "volatile_flashfire_apply": "Síla ohnivých útoků {pokemon_name} vzrostla!",
+  "volatile_flashfire_remove": "Ohnivé útoky {pokemon_name} mají opět běžnou sílu!",
   "volatile_substitute_apply": "{pokemon_name} vytváří náhradu!",
   "volatile_substitute_remove": "Náhrada pokémona {pokemon_name} mizí!",
   "volatile_endure_apply": "{pokemon_name} se připravuje snést útok!",

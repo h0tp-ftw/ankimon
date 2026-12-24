@@ -444,6 +444,7 @@ class Checks:
         t.assertTrue(battle_abilities.traps_player(gengar, P("Overgrow")))
         t.assertFalse(battle_abilities.traps_player(gengar, P("Levitate", ("Ghost",))))
         t.assertFalse(battle_abilities.traps_player(gengar, P("Run Away")))
+        t.assertFalse(battle_abilities.traps_player(gengar, P("Neutralizing Gas")))
         t.assertFalse(
             battle_abilities.traps_player(gengar, P("Overgrow", held_item="Smoke Ball"))
         )

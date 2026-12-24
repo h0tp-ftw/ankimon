@@ -13,7 +13,6 @@ from ...poke_engine.helpers import normalize_name
 from ...poke_engine.special_effects.moves import modify_move
 from ..ankimon_mechanics import review_scaled_damage
 from ...functions import ramping_moves
-from .items import _ability_suppressed
 from ..move_tracking import (
     _ACTED,
     _MOVE_MARKERS,
@@ -112,14 +111,7 @@ def _ohko_damage_outcomes(original, mutator, defender, damage, accuracy, move, i
         instruction.update_percentage(accuracy / 100)
 
     damage = max(damage, move.get("_ankimon_substitute_hp", 0))
-    holder = move.get("_ankimon_bypassed_sturdy")
-    if holder is not None:
-        holder.ability = None
-    try:
-        results = original(mutator, defender, damage, True, move, instruction)
-    finally:
-        if holder is not None:
-            holder.ability = "sturdy"
+    results = original(mutator, defender, damage, True, move, instruction)
     if miss is not None:
         results.append(miss)
     return results
@@ -128,19 +120,23 @@ def _ohko_damage_outcomes(original, mutator, defender, damage, accuracy, move, i
 def _resolve_endure_at_one_hp(
     resolve_damage, mutator, defender, accuracy, move, instruction
 ):
-    """Keep the engine's hit and miss branches when Endure prevents all HP loss."""
+    """Keep the engine's hit and miss branches when Endure prevents all HP loss.
+
+    The hit takes 1 HP from a target shown with one more than it has. So it
+    leaves the target standing, for everything that reacts to a hit, and what it
+    took is dropped again.
+    """
+    from ..ability_rules.suppression import shown_as
+
     start = len(instruction.instructions)
     move = {**move, constants.DRAIN: None, constants.RECOIL: None}
-    results = resolve_damage(mutator, defender, 1, accuracy, move, instruction)
+    target = instruction_generator.get_side_from_state(mutator.state, defender).active
+    with shown_as(target, hp=target.hp + 1):
+        results = resolve_damage(mutator, defender, 1, accuracy, move, instruction)
     for outcome in results:
-        if outcome.frozen:
-            continue
-        added = outcome.instructions[start:]
+        added = outcome.instructions[start : start + 1]
         if added and added[0][:2] == (constants.MUTATOR_DAMAGE, defender):
-            end = start + 1
-            if len(added) > 1 and added[1][0] == constants.MUTATOR_BOOST:
-                end += 1
-            del outcome.instructions[start:end]
+            del outcome.instructions[start]
     return results
 
 
@@ -191,9 +187,11 @@ def review_blocks_ohko(grade):
 def _fissure_target(attacker, defender):
     """Apply grounding to the target seen by Fissure's type and ability checks."""
     volatile = defender.volatile_status
+    from ..ability_rules.suppression import effective_ability
+
     grounded = bool(volatile.intersection(("smackdown", "ingrain"))) or (
         defender.item == "ironball"
-        and (defender.ability != "klutz" or attacker.ability == "neutralizinggas")
+        and effective_ability(defender, attacker, move_user=attacker) != "klutz"
     )
     if not grounded and not (
         constants.ROOST in volatile and "flying" in defender.types
@@ -315,6 +313,7 @@ def _install_nihil_light():
     """Register the move and share its effective target between AI and battle."""
     from ...poke_engine import damage_calculator, find_state_instructions
     from ...poke_engine.data import all_move_json
+    from ..ability_rules.suppression import shown_as
 
     # Nihil Light is Core Enforcer's upgrade: same type, category, accuracy, PP,
     # target and flags, but 200 power (Legends: Z-A). Use the engine's
@@ -373,9 +372,15 @@ def _install_nihil_light():
     def calculate_damage(
         attacker, defender, move, conditions=None, calc_type="average"
     ):
-        if isinstance(move, dict):
-            defender = move.get(_NIHIL_TARGET, defender)
-        return calculate(attacker, defender, move, conditions, calc_type)
+        target = move.get(_NIHIL_TARGET) if isinstance(move, dict) else None
+        if target is None:
+            return calculate(attacker, defender, move, conditions, calc_type)
+        # Shown on the defender itself, not on its copy: Shields Down keeps the
+        # form each battler began the turn in.
+        with shown_as(
+            defender, types=target.types, special_defense_boost=target.special_defense_boost
+        ):
+            return calculate(attacker, defender, move, conditions, calc_type)
 
     calculate_damage._ankimon_nihil_light = True
     damage_calculator._calculate_damage = calculate_damage
@@ -389,6 +394,7 @@ def _install_ohko_reversal_flail_logic():
     from ...business import _load_type_chart
     from ...poke_engine import damage_calculator, find_state_instructions
     from ...poke_engine.special_effects.moves import modify_move
+    from ..ability_rules.suppression import effective_ability
 
     modify_move.move_lookup.update(reversal=_reversal_power, flail=_reversal_power)
     native_calculate = damage_calculator._calculate_damage
@@ -406,9 +412,6 @@ def _install_ohko_reversal_flail_logic():
         if (
             constants.VOLATILE_ENDURE in defender.volatile_status
             and not substitute_absorbs_hit(attacker, defender, move)
-            # The pinned engine already leaves a full-health Sturdy defender
-            # on 1 HP. Capping its input too would leave it on 2.
-            and (ohko or defender.ability != "sturdy" or defender.hp != defender.maxhp)
         ):
             move = {**move, "_ankimon_endure_damage": max(0, defender.hp - 1)}
         if not ohko:
@@ -421,10 +424,7 @@ def _install_ohko_reversal_flail_logic():
         if (
             level_bonus < 0
             or immune_type in defender.types
-            or (
-                defender.ability == "sturdy"
-                and not _ability_suppressed(attacker, defender)
-            )
+            or effective_ability(defender, attacker, move_user=attacker) == "sturdy"
         ):
             return {**move, "_ankimon_ohko_failed": True}
 
@@ -432,8 +432,6 @@ def _install_ohko_reversal_flail_logic():
         if immune_type and immune_type not in attacker.types:
             chance -= 10
         move = {**move, constants.BASE_POWER: defender.hp}
-        if defender.ability == "sturdy":
-            move["_ankimon_bypassed_sturdy"] = defender
         if substitute_absorbs_hit(attacker, defender, move):
             move["_ankimon_substitute_hp"] = defender.maxhp / 4
 
@@ -494,8 +492,10 @@ def _install_ohko_reversal_flail_logic():
         ):
             return [0]
         # No Guard can reach a target even during Phantom Force or Shadow Force.
-        abilities = (attacker.ability, defender.ability)
-        no_guard = "noguard" in abilities and "neutralizinggas" not in abilities
+        no_guard = any(
+            effective_ability(pokemon, other) == "noguard"
+            for pokemon, other in ((attacker, defender), (defender, attacker))
+        )
         hidden = defender.volatile_status.intersection(
             ("fly", "bounce", "dive", "phantomforce", "shadowforce", "skydrop")
         )
@@ -772,6 +772,22 @@ def _install_stancechange_compat():
     before_move.stancechange = patched_stancechange
 
 
+def _install_double_shock():
+    """Keep Double Shock from stripping its user's Electric type off the live battle.
+
+    The engine records the type its user loses with the old and new types
+    swapped: applying it changes nothing, and undoing it, as every look ahead
+    within a turn does, takes the type away. The move then fails for a user that
+    moves second. Double Shock has never cost the type in Ankimon, so it doesn't here.
+    """
+    from ...poke_engine.special_effects.moves import after_move
+
+    def doubleshock(*_turn):
+        return None
+
+    after_move.doubleshock = doubleshock
+
+
 def _install_ramping_moves():
     from ...poke_engine.special_effects.moves import modify_move
     modify_move.move_lookup.update(ramping_moves.MOVE_POWERS)
@@ -782,27 +798,25 @@ def _install_fixed_damage_moves():
     from functools import wraps
 
     from ...poke_engine import damage_calculator, find_state_instructions
+    from ..ability_rules.suppression import effective_ability
 
     _semi_invulnerable_volatiles = frozenset(
         {"fly", "bounce", "dig", "dive", "phantomforce", "shadowforce", "skydrop"}
     )
 
-    def _effective_ability(active, foe):
-        if (
-            getattr(foe, "hp", 0) > 0
-            and str(getattr(foe, "ability", "") or "").lower() == "neutralizinggas"
-            and str(getattr(active, "item", "") or "").lower() != "abilityshield"
-        ):
-            return None
-        return str(getattr(active, "ability", "") or "").lower()
+    def _wonder_guard_stops(attacker, defender, move_type, types):
+        return (
+            effective_ability(defender, attacker, move_user=attacker) == "wonderguard"
+            and damage_calculator.type_effectiveness_modifier(move_type, types) <= 1
+        )
 
     def _is_semi_invulnerable(attacker, defender):
         volatiles = getattr(defender, "volatile_status", None) or ()
         if not any(v in _semi_invulnerable_volatiles for v in volatiles):
             return False
         return "noguard" not in (
-            _effective_ability(attacker, defender),
-            _effective_ability(defender, attacker),
+            effective_ability(attacker, defender),
+            effective_ability(defender, attacker),
         )
 
     # [0] tells the engine the move had no effect. None would let Life Orb recoil
@@ -814,11 +828,7 @@ def _install_fixed_damage_moves():
         resolved_type = str(move_type or "dragon").lower()
         if resolved_type == "dragon" and "fairy" in types:
             return [0]
-        if (
-            str(getattr(defender, "ability", "") or "").lower() == "wonderguard"
-            and not _ability_suppressed(attacker, defender)
-            and damage_calculator.type_effectiveness_modifier(resolved_type, types) <= 1
-        ):
+        if _wonder_guard_stops(attacker, defender, resolved_type, types):
             return [0]
         return [40]
 
@@ -827,22 +837,13 @@ def _install_fixed_damage_moves():
             return [0]
         types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
         resolved_type = str(move_type or "normal").lower()
-        attacker_ability = str(getattr(attacker, "ability", "") or "").lower()
-        defender_ability = str(getattr(defender, "ability", "") or "").lower()
         if (
             resolved_type == "normal"
             and "ghost" in types
-            and (
-                defender_ability == "neutralizinggas"
-                or attacker_ability not in ("scrappy", "mindseye")
-            )
+            and effective_ability(attacker, defender) not in ("scrappy", "mindseye")
         ):
             return [0]
-        if (
-            defender_ability == "wonderguard"
-            and not _ability_suppressed(attacker, defender)
-            and damage_calculator.type_effectiveness_modifier(resolved_type, types) <= 1
-        ):
+        if _wonder_guard_stops(attacker, defender, resolved_type, types):
             return [0]
         return [20]
 

@@ -315,6 +315,8 @@
   "volatile_perishsong_remove": "{pokemon_name} entkommt dem Abgesang!",
   "volatile_saltcure_apply": "{pokemon_name} wird mit Salz geheilt!",
   "volatile_saltcure_remove": "{pokemon_name} ist nicht länger von der Salzheilung betroffen!",
+  "volatile_flashfire_apply": "Die Stärke der Feuer-Attacken von {pokemon_name} ist gestiegen!",
+  "volatile_flashfire_remove": "Die Feuer-Attacken von {pokemon_name} sind wieder so stark wie zuvor!",
   "volatile_substitute_apply": "{pokemon_name} erschafft einen Doppelgänger!",
   "volatile_substitute_remove": "{pokemon_name}s Doppelgänger verschwindet!",
   "volatile_endure_apply": "{pokemon_name} bereitet sich vor!",

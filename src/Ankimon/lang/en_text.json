@@ -331,6 +331,8 @@
   "volatile_perishsong_remove": "{pokemon_name} escapes the Perish Song!",
   "volatile_saltcure_apply": "{pokemon_name} is cured with salt!",
   "volatile_saltcure_remove": "{pokemon_name} is no longer affected by salt cure!",
+  "volatile_flashfire_apply": "The power of {pokemon_name}'s Fire-type moves rose!",
+  "volatile_flashfire_remove": "{pokemon_name}'s Fire-type moves are back to their usual power!",
   "volatile_substitute_apply": "{pokemon_name} creates a substitute!",
   "volatile_substitute_remove": "{pokemon_name}'s substitute fades away!",
   "volatile_endure_apply": "{pokemon_name} braces itself!",

@@ -64,11 +64,18 @@ def _engine_ability(battle_info, side, pokemon):
     """``side``'s ability as the engine resolved it this turn, normalized.
 
     Read from the turn's resulting state when there is one (it reflects anything
-    that changed the ability mid-turn), else from the Pokemon itself.
+    that changed the ability mid-turn), else from the Pokemon itself. Empty when
+    the other side's Neutralizing Gas switched it off.
     """
+    from ..poke_engine_hooks.ability_rules.suppression import switched_off
+
     state = battle_info.get("state") if isinstance(battle_info, dict) else None
     active = getattr(getattr(state, side, None), "active", None)
+    other = constants.OPPONENT if side == constants.USER else constants.USER
+    foe = getattr(getattr(state, other, None), "active", None)
     ability = getattr(active, "ability", None)
+    if isinstance(ability, str) and foe is not None and switched_off(active, foe):
+        return ""
     if not isinstance(ability, str):
         ability = getattr(pokemon, "ability", None)
     if not isinstance(ability, str):

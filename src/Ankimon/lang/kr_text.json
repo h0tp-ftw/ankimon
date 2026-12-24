@@ -315,6 +315,8 @@
   "volatile_perishsong_remove": "{pokemon_name}이(가) 멸망의노래에서 벗어났다!",
   "volatile_saltcure_apply": "{pokemon_name}이(가) 염장에 걸렸다!",
   "volatile_saltcure_remove": "{pokemon_name}이(가) 더 이상 염장의 영향을 받지 않는다!",
+  "volatile_flashfire_apply": "{pokemon_name}의 불꽃 타입 기술의 위력이 올라갔다!",
+  "volatile_flashfire_remove": "{pokemon_name}의 불꽃 타입 기술의 위력이 원래대로 돌아왔다!",
   "volatile_substitute_apply": "{pokemon_name}이(가) 분신을 만들었다!",
   "volatile_substitute_remove": "{pokemon_name}의 분신이 사라졌다!",
   "volatile_endure_apply": "{pokemon_name}이(가) 버티기 자세를 취했다!",

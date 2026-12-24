@@ -159,9 +159,9 @@ def hook_env(monkeypatch):
         },
         "items": {
             "_install_on_hit_boost_items": lambda: None,
-            "_ability_suppressed": lambda *a, **k: False,
         },
         "moves": {
+            "_install_double_shock": lambda: None,
             "_install_fixed_damage_moves": lambda: None,
             "_install_nihil_light": lambda: None,
             "_install_ohko_reversal_flail_logic": lambda: None,
@@ -186,6 +186,12 @@ def hook_env(monkeypatch):
     setattr(hooks, "pokemon_conversion", conversion)
     monkeypatch.setitem(sys.modules, mechanics.__name__, mechanics)
     monkeypatch.setitem(sys.modules, tracking.__name__, tracking)
+
+    # The real package wraps the engine at import; the registry only lists its
+    # installers.
+    ability_rules = _module("Ankimon.poke_engine_hooks.ability_rules", installers=())
+    monkeypatch.setitem(sys.modules, ability_rules.__name__, ability_rules)
+    setattr(hooks, "ability_rules", ability_rules)
 
     spec = importlib.util.spec_from_file_location(
         "Ankimon.poke_engine_hooks.patches.moves_under_test", _HOOK_PATH
