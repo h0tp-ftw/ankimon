@@ -68,6 +68,7 @@ STATE = {
     # --- Bundled data and constants ---
     "Ankimon.functions.pokedex_functions:_poke_evo_cache": (PROCESS, "bundled evolution CSV, kept warm across profiles on purpose (preserve_evolution=True)"),
     "Ankimon.functions.pokedex_functions:_poke_evo_index": (PROCESS, "index over _poke_evo_cache, kept with it"),
+    "Ankimon.pyobj.pc_box:_AFTER_DRAG_CALLBACKS": (PROCESS, "work held only while a PC slot is being dragged; start_drag always empties it when the drag ends"),
     "Ankimon.business:_load_type_chart": (PROCESS, _BUNDLED),
     "Ankimon.localized_text:_load": (PROCESS, _BUNDLED),
     "Ankimon.move_names:_english_move_names": (PROCESS, _BUNDLED),

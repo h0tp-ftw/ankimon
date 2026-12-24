@@ -115,7 +115,7 @@ def test_stale_save_is_refused_and_keeps_the_newer_party(env):
     assert env.team.add_to_party(env.db, "c").ok  # edit made in the Pokémon PC
     res = env.profile.handle_save_team(["a", "b"], "a", None, loaded_team_ids=["a"])
     assert res["ok"] is False and res.get("stale") is True
-    assert "changed elsewhere" in res["message"] and "Choose Pokemon Team" in res["message"]
+    assert "changed elsewhere" in res["message"] and "Pokémon Team" in res["message"]
     assert _team(env.db) == ["a", "c"]  # the PC edit survived
     env.settings.set.assert_not_called()  # XP Share untouched too
 
@@ -268,3 +268,110 @@ def test_companion_that_cannot_be_applied_still_reports_the_committed_team(env, 
     assert "companion was not applied" in res["message"]
     assert res["team_ids"] == ["a", "b"] == _team(env.db)
     env.profile._apply_companion.assert_called_once()
+
+
+def _failing(message="database is locked"):
+    """Build a callable that raises like an unreadable database."""
+
+    def boom(*args, **kwargs):
+        """Raise the configured read error."""
+        raise RuntimeError(message)
+
+    return boom
+
+
+def test_failed_member_read_cannot_be_saved_over_the_party(env):
+    """The page gets a load-failed payload; a later XP Share save is refused.
+
+    Without this, the empty view plus the real stored ids would pass the stale
+    check and the save would replace the party with nothing.
+    """
+    env.db.save_team([{"individual_id": "a"}, {"individual_id": "b"}])
+    with patch.object(env.db, "get_pokemons_by_individual_ids", side_effect=_failing()):
+        payload = env.profile.get_team_data()
+
+    assert payload["team_load_failed"] is True
+    assert payload["team"] == []
+    assert payload["team_ids"] == [env.profile.TEAM_LOAD_FAILED_ID]
+    assert "could not be loaded" in payload["load_failed_message"]
+
+    # The user picks an XP Share holder on that empty view and saves.
+    res = env.profile.handle_save_team([], "a", None, loaded_team_ids=payload["team_ids"])
+
+    assert res["ok"] is False and res.get("load_failed") is True and not res.get("stale")
+    assert "could not be loaded" in res["message"]
+    assert _team(env.db) == ["a", "b"]
+    env.settings.set.assert_not_called()
+
+
+def test_failed_team_table_read_is_a_load_failure_too(env):
+    """An unreadable team table yields the same refused stand-in, not an empty party."""
+    env.db.save_team([{"individual_id": "a"}])
+    with patch.object(env.db, "get_team", side_effect=_failing()):
+        payload = env.profile.get_team_data()
+    assert payload["team_load_failed"] is True
+    assert payload["team_ids"] == [env.profile.TEAM_LOAD_FAILED_ID]
+    res = env.profile.handle_save_team(["b"], None, None, loaded_team_ids=payload["team_ids"])
+    assert res["ok"] is False and res.get("load_failed") is True
+    assert _team(env.db) == ["a"]
+
+
+def test_loaded_party_payload_is_marked_as_loaded(env):
+    """A readable party is not flagged, and its save still goes through."""
+    env.db.save_team([{"individual_id": "a"}])
+    payload = env.profile.get_team_data()
+    assert payload["team_load_failed"] is False
+    assert payload["team_ids"] == ["a"]
+    res = env.profile.handle_save_team(["a", "b"], None, None, loaded_team_ids=payload["team_ids"])
+    assert res["ok"] is True and _team(env.db) == ["a", "b"]
+
+
+def test_unreadable_member_row_blocks_the_save_instead_of_dropping_it(env):
+    """A member whose row exists but cannot be read is never pruned by a Team save.
+
+    No read raises here: the row simply yields no record, so the page would
+    show one member fewer. That view counts as a failed load.
+    """
+    env.db.save_team([{"individual_id": "a"}, {"individual_id": "b"}])
+    conn = env.db._get_connection()
+    conn.execute(
+        "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+        (env.db._obfuscate([]), "b"),
+    )
+    conn.commit()
+
+    payload = env.profile.get_team_data()
+    assert payload["team_load_failed"] is True and payload["team"] == []
+    res = env.profile.handle_save_team(["a"], "a", None, loaded_team_ids=payload["team_ids"])
+
+    assert res["ok"] is False and res.get("load_failed") is True
+    assert _team(env.db) == ["a", "b"]
+
+
+def test_failed_main_pokemon_read_still_returns_a_payload(env):
+    """The display-only main-Pokémon read cannot make the whole payload raise."""
+    env.db.save_team([{"individual_id": "a"}])
+    with patch.object(env.db, "get_main_pokemon", side_effect=_failing()):
+        payload = env.profile.get_team_data()
+    assert payload["team_load_failed"] is False
+    assert payload["team_ids"] == ["a"] and payload["companion"] is None
+
+
+def test_save_never_stores_ids_without_a_pokemon(env):
+    """Draft and XP Share ids released meanwhile are dropped, not written as ghosts."""
+    env.db.save_team([{"individual_id": "a"}])
+    assert env.db.delete_pokemon("c")  # released in the PC; the party is unchanged
+    res = env.profile.handle_save_team(["a", "c", "b"], "c", None, loaded_team_ids=["a"])
+    assert res["ok"] is True and res["team_ids"] == ["a", "b"]
+    assert _team(env.db) == ["a", "b"]
+    assert env.db.get_config_value("trainer.xp_share") in (None, "", "None")
+    env.settings.set.assert_called_with("trainer.xp_share", None)
+
+
+def test_the_load_failed_stand_in_is_refused_in_the_draft_too(env):
+    """The sentinel id can never be written, wherever it shows up."""
+    env.db.save_team([{"individual_id": "a"}])
+    sentinel = env.profile.TEAM_LOAD_FAILED_ID
+    res = env.profile.handle_save_team([sentinel, "b"], None, None, loaded_team_ids=["a"])
+    assert res["ok"] is False and res.get("load_failed") is True
+    assert _team(env.db) == ["a"]

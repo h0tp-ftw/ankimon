@@ -350,14 +350,32 @@ class TeamBridge(QObject):
     # JSON string in (PyQt QVariant-list unwrap is unreliable on first call).
     @pyqtSlot(str, str, str, str, result="QVariant")
     def saveTeam(self, team_json, xp_share_id, companion_id, loaded_json=""):
-        """Save the team; ``loaded_json`` is the party the page loaded, so a
-        save built on a party that changed elsewhere is refused."""
+        """Save the team chosen on the Team page.
+
+        Parameters
+        ----------
+        team_json : str
+            JSON list of the chosen individual ids, in slot order.
+        xp_share_id : str
+            XP Share holder, or ``""`` for none.
+        companion_id : str
+            Deferred companion override (the page sends ``""``).
+        loaded_json : str
+            JSON list of the party the page loaded. A save without it is
+            refused, because the stale and failed-load checks need it.
+
+        Returns
+        -------
+        dict
+            The result of ``ProfileData.handle_save_team``, or
+            ``{"ok": False, "message": ...}`` for an invalid payload.
+        """
         try:
             team_ids = json.loads(team_json) if team_json else []
             if not isinstance(team_ids, list):
                 raise ValueError("team payload must be a list")
             loaded_ids = json.loads(loaded_json) if loaded_json else None
-            if loaded_ids is not None and not isinstance(loaded_ids, list):
+            if not isinstance(loaded_ids, list):
                 raise ValueError("loaded team payload must be a list")
         except (TypeError, ValueError) as e:
             return {"ok": False, "message": f"Invalid team payload: {e}"}
@@ -2628,6 +2646,9 @@ class AnkimonItemsWeb(QDialog):
             visible = self.isVisible()
         except RuntimeError:  # C++ object deleted; services.items_web is stale
             return
+        # A released or traded Pokémon must not be offered by the pickers again.
+        # First, because a hidden window keeps these caches too.
+        self._invalidate_pokemon_cache()
         if not visible or self.current_screen != SCREEN_TEAM:
             return
         if SCREEN_TEAM not in self.ready_screens:

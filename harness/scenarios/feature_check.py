@@ -404,18 +404,31 @@ def check_pc_fits_1024x768(d, app, db, pc, pool):
     switches to compact sprite tiles, the layout minimum stays within the window,
     and every main control (party, grid, search, filters, details with a Pokemon
     selected, trade/release/rename) is fully inside the window."""
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtWidgets import QPushButton
+
     iid = pool[-1]
     # A long nickname must wrap inside the details panel, not widen the window.
     pkmn = db.get_pokemon(iid); pkmn["nickname"] = "Review Pikachu Longname"; db.save_pokemon(pkmn)
     pc.show_pokemon_details(db.get_pokemon(iid)); app.processEvents(); app.processEvents()
+    # The header clock's text depends on the time of day; pin the wide night
+    # form so that the result is the same at any hour.
+    if pc.time_label is not None and pc.time_label.isVisible():
+        pc._set_time_label_text("\U0001F319 Night \u00b7 22:37 \u00b7 UTC-5")
     pc.resize(1024, 768); app.processEvents(); app.processEvents()
     layout_min = pc.layout().minimumSize()
     controls = {
         "party_slot": pc.party_slots[0], "grid": pc.scroll_area, "search": pc.search_edit,
         "type_filter": pc.type_combo, "details": pc.details_panel_stack,
     }
+    # The details panel is rebuilt per Pokémon, so find its buttons by their text.
+    for text in ("Trade", "Release", "Rename"):
+        found = [b for b in pc.details_panel_stack.findChildren(QPushButton)
+                 if text in b.text() and b.isVisible()]
+        controls[text.lower()] = found[0] if found else None
     clipped = [name for name, w in controls.items()
-               if not w.isVisible() or not pc.rect().contains(w.mapTo(pc, w.rect().bottomRight()))]
+               if w is None or not w.isVisible()
+               or not pc.rect().contains(QRect(w.mapTo(pc, w.rect().topLeft()), w.size()))]
     compact_ok = pc._party_compact and pc.party_panel.width() <= pc.party_compact_width + 4
     small_w, small_h = pc.width(), pc.height()
     fits = small_w <= 1024 and small_h <= 768 and layout_min.width() <= pc.minimumWidth() <= 1024

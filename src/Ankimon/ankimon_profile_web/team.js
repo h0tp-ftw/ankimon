@@ -17,7 +17,10 @@
     const state = {
         team: [],              // One Pokémon or null for each slot
         xpShare: null,         // The holder, who may be outside the team
-        saved: { team: [], xpShare: null },
+        saved: { team: [], xpShare: null, ids: [] },  // ids: as stored, also those that cannot be shown
+        outdated: false,       // The stored team changed under the edits on the page
+        loadFailed: false,     // The team could not be read, so nothing may be saved
+        messages: {},          // What to say about those two; the text is in profile_data.py
         activeId: null,        // The Pokémon in battle
         wholeTeamXp: false,    // ORAS mode: everyone gets XP, so the holder is ignored
         rotation: 3,           // The rotation key steps through this many members
@@ -185,9 +188,12 @@
     }
 
     function discard() {
+        const reload = state.outdated || state.loadFailed;
         state.team = state.saved.team;
         state.xpShare = state.saved.xpShare;
         render();
+        // What the page started from is not what is stored any more.
+        if (reload) bridge?.getTeam?.().then(load);
     }
 
     // One save at a time. An edit made while it runs stays marked as unsaved.
@@ -197,23 +203,43 @@
         return saving;
     }
 
+    // The last team that the Pokémon PC sent, to compare with after a save.
+    let pushed = null;
+
     async function store() {
+        if (state.loadFailed) {
+            toast(state.messages.loadFailed, true);
+            return false;
+        }
         if (!changeCount()) return true;
         const { team, xpShare, saved } = state;
         const members = team.filter(Boolean);
+        const before = pushed;
         const result = bridge?.saveTeam
             // The third argument is for a future picker of the active Pokémon.
-            ? await bridge.saveTeam(JSON.stringify(members.map((m) => String(m.id))), String(xpShare?.id ?? ''), '')
+            // The fourth is the team these edits started from: a save over a newer one is refused.
+            ? await bridge.saveTeam(JSON.stringify(members.map((m) => String(m.id))), String(xpShare?.id ?? ''), '', JSON.stringify(saved.ids))
             : { ok: true };
         if (!result?.ok) {
+            if (result?.stale && state.saved === saved) {
+                state.outdated = true;
+                render();
+            }
             toast(result?.message || 'Your team was not saved.', true);
             return false;
         }
         if (state.saved !== saved) return true;  // The shell sent newer data in the meantime.
-        // What was stored is the team without gaps. Keep any edit made since.
-        const stored = team.map((_, slot) => members[slot] || null);
+        // What was stored is the team without gaps, and without a Pokémon released in
+        // the meantime. Keep any edit made since.
+        const ids = result.team_ids?.map(String) ?? members.map((m) => String(m.id));
+        const kept = ids.map((id) => members.find((m) => String(m.id) === id)).filter(Boolean);
+        const stored = team.map((_, slot) => kept[slot] || null);
+        const holder = result.xp_share === null ? null : xpShare;
         if (state.team === team) state.team = stored;
-        state.saved = { team: stored, xpShare };
+        if (state.xpShare === xpShare) state.xpShare = holder;
+        state.saved = { team: stored, xpShare: holder, ids };
+        // A change that arrived while this save was running still counts.
+        state.outdated = pushed !== before && !sameIds(pushed, ids);
         render();
         if (!changeCount()) $('save-btn').textContent = 'Saved';
         return true;
@@ -383,6 +409,12 @@
         }
     }
 
+    function renderNotice() {
+        const text = state.loadFailed ? state.messages.loadFailed : state.outdated ? state.messages.stale : '';
+        $('team-notice').classList.toggle('hidden', !text);
+        $('team-notice').innerHTML = esc(text).replace('TEAM page', `${itemIcon('great-ball')}TEAM page`);
+    }
+
     function render() {
         const focused = document.activeElement;
         const keyboard = focused.matches(':focus-visible');
@@ -391,10 +423,12 @@
         renderMatchups();
 
         const changes = changeCount();
-        $('save-btn').disabled = !changes;
+        $('save-btn').disabled = !changes || state.loadFailed;
         $('save-btn').textContent = changes ? `Save Team (${changes})` : 'Save Team';
-        $('discard-btn').classList.toggle('hidden', !changes);
+        $('discard-btn').classList.toggle('hidden', !changes && !state.outdated && !state.loadFailed);
+        $('discard-btn').textContent = state.outdated || state.loadFailed ? 'Reload' : 'Discard';
         $('save-status').textContent = changes ? `${changes} unsaved` : 'All saved';
+        renderNotice();
 
         const animated = state.spriteMode === 'animated';
         $('animated').setAttribute('aria-checked', animated);
@@ -514,6 +548,10 @@
         $('picker').classList.remove('hidden');
         $('page').inert = true;
         $('picker-search').focus();
+        await loadRoster(target);
+    }
+
+    async function loadRoster(target) {
         if (!state.roster) {
             const loaded = await bridge?.getRoster?.();
             if (state.picker !== target) return;  // Closed or changed in the meantime
@@ -521,6 +559,8 @@
         }
         const present = TYPES.filter((type) => state.roster.some((m) => m.types?.includes(type)));
         $('picker-type').replaceChildren(new Option('All types', 'all'), ...present.map((type) => new Option(type, type)));
+        if (!present.includes(state.type)) state.type = 'all';
+        $('picker-type').value = state.type;
         renderRoster();
     }
 
@@ -811,14 +851,24 @@
 
     // The shell also calls this each time the page is shown again.
     window.initializeTeam = (data) => {
-        closeMenu();
         closeUnsaved();
         closePicker();
+        load(data);
+    };
+
+    const sameIds = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const storedIds = (data) => (data?.team_ids ?? (data?.team || []).map((m) => m.id)).map(String);
+
+    function load(data) {
+        closeMenu();
         const members = data?.team || [];
         state.team = Array.from({ length: data?.max_size || 6 }, (_, slot) => members[slot] || null);
         // A holder that cannot be looked up right now must not get lost in the next save.
         state.xpShare = data?.xp_share_info || (data?.xp_share ? { id: data.xp_share, n: 'Unknown Pokémon' } : null);
-        state.saved = { team: state.team, xpShare: state.xpShare };
+        state.saved = { team: state.team, xpShare: state.xpShare, ids: storedIds(data) };
+        state.outdated = false;
+        state.loadFailed = Boolean(data?.team_load_failed);
+        state.messages = { stale: data?.stale_message || '', loadFailed: data?.load_failed_message || '' };
         state.activeId = data?.companion ?? null;
         state.foe = null;
         state.wholeTeamXp = data?.xp_share_mode === 'oras';
@@ -827,7 +877,39 @@
         state.spriteMode = data?.sprite_mode || 'static';
         state.roster = null;  // Pokémon may have been caught or released since.
         render();
+    }
+
+    // The team was edited in the Pokémon PC, or a Pokémon was released or traded.
+    // Without edits here the page follows. Edits stay, but they cannot be saved over
+    // a different team.
+    window.teamChangedElsewhere = (data) => {
+        pushed = storedIds(data);
+        if (!data.team_load_failed && (state.loadFailed || !changeCount())) {
+            load(data);
+        } else {
+            // An update that could not be read must not replace the team on screen.
+            state.outdated = !sameIds(pushed, state.saved.ids);
+            state.roster = null;
+            render();
+            if (state.outdated) toast(state.messages.stale, true);
+        }
+        if (state.picker) {
+            renderRoster();
+            loadRoster(state.picker);
+        }
     };
+
+    // For probe_real_team_sync.
+    window.getTeamState = () => ({
+        team: state.team.filter(Boolean).map((m) => String(m.id)),
+        ids: state.saved.ids,
+        xpShare: state.xpShare && String(state.xpShare.id),
+        changes: changeCount(),
+        outdated: state.outdated,
+        loadFailed: state.loadFailed,
+        saving: Boolean(saving),
+        roster: state.picker && state.roster ? state.roster.map((m) => String(m.id)) : null,
+    });
 
     // Animations were painted, so load them where the static sprite stood in. Only the
     // pictures change: a new list would lose the player's place in the picker.

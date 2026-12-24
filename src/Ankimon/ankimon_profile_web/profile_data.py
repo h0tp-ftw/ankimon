@@ -10,7 +10,7 @@ import json
 import re
 
 from ..services import services
-from ..functions.team_functions import get_team_ids
+from ..functions.team_functions import existing_ids, get_team_ids
 
 from ..utils import get_all_sprites, POKEMON_NAME_LOOKUP, is_alive
 from ..resources import trainer_sprites_path
@@ -538,11 +538,31 @@ class ProfileData:
     # ------------------------------------------------------------------
     # Team data
     # ------------------------------------------------------------------
-    def _team_member_stubs(self):
-        """Ordered current-team members as lightweight render stubs."""
+    def _team_member_stubs(self, strict=False):
+        """Ordered current-team members as lightweight render stubs.
+
+        Parameters
+        ----------
+        strict : bool, optional
+            When True a failing database read raises instead of returning an
+            empty list. The Team screen uses this so "could not load" is never
+            shown, and later saved, as "no party".
+
+        Returns
+        -------
+        list of dict
+            One stub per readable member, in slot order.
+
+        Raises
+        ------
+        Exception
+            Whatever the database raised, when ``strict`` is True.
+        """
         try:
             team_data = services.db.get_team() or []
         except Exception:
+            if strict:
+                raise
             return []
 
         ordered_ids = [
@@ -556,6 +576,8 @@ class ProfileData:
         try:
             rows = services.db.get_pokemons_by_individual_ids(ordered_ids) or []
         except Exception:
+            if strict:
+                raise
             return []
         by_id = {str(p.get("individual_id")): p for p in rows}
 
@@ -726,8 +748,18 @@ class ProfileData:
             ``team`` (renderable member stubs), ``team_ids`` (raw stored ids in
             slot order), ``xp_share``, ``companion``, display settings and the
             ``stale_message`` the page shows when the party changes elsewhere.
+            When the party could not be read, ``team_load_failed`` is True,
+            ``team`` is empty and ``team_ids`` holds only
+            :attr:`TEAM_LOAD_FAILED_ID`, which :meth:`handle_save_team`
+            refuses, so the empty view can never be saved over the real party.
         """
-        members = self._team_member_stubs()
+        load_failed = False
+        try:
+            members = self._team_member_stubs(strict=True)
+        except Exception as e:
+            self._log_safely("error", f"Team screen could not load the party: {e}")
+            members = []
+            load_failed = True
         for m in members:
             m["cp"] = self._calc_cp(m["id"])
 
@@ -753,7 +785,12 @@ class ProfileData:
         # render them yet — see handle_save_team). Kept so that UI can wire in
         # without a Python change.
         db = services.db
-        main_pkmn = db.get_main_pokemon() if db else None
+        try:
+            main_pkmn = db.get_main_pokemon() if db else None
+        except Exception as e:
+            # Display-only: it must not leave the page without a payload.
+            self._log_safely("warning", f"Team screen could not read the main Pokémon: {e}")
+            main_pkmn = None
         companion_id = main_pkmn.get("individual_id") if main_pkmn else None
 
         # Raw stored ids, in slot order, including any whose Pokémon record is
@@ -762,13 +799,28 @@ class ProfileData:
         # stored ids and never refuses a save over a row it could not render.
         try:
             team_ids = get_team_ids(db, strict=True) if db else []
-        except Exception:
-            team_ids = []
+            # A stored member whose row exists but cannot be read is not in
+            # ``members`` either. Saving that view would drop it from the
+            # party, so it counts as a failed load. An id with no row at all
+            # (released elsewhere) is fine: the save prunes it.
+            rendered = {str(m["id"]) for m in members}
+            unrendered = [ind_id for ind_id in team_ids if ind_id not in rendered]
+            if unrendered and existing_ids(db, unrendered):
+                self._log_safely("error", "Team screen: a party member's record cannot be read.")
+                load_failed = True
+        except Exception as e:
+            self._log_safely("error", f"Team screen could not read the team table: {e}")
+            load_failed = True
+        if load_failed:
+            members = []
+            team_ids = [self.TEAM_LOAD_FAILED_ID]
 
         return {
             "max_size": MAX_TEAM_SIZE,
             "team": members,
             "team_ids": team_ids,
+            "team_load_failed": load_failed,
+            "load_failed_message": self.TEAM_LOAD_FAILED_MESSAGE,
             "stale_message": self.STALE_TEAM_MESSAGE,
             "xp_share": str(xp_share) if xp_share else None,
             "xp_share_info": holder,
@@ -926,7 +978,17 @@ class ProfileData:
 
     STALE_TEAM_MESSAGE = (
         "Your Team has been changed elsewhere. Please reload the TEAM page "
-        "(Ankimon \u2192 Game \u2192 Choose Pokemon Team) to make Team changes."
+        "(Ankimon \u2192 Collection \u2192 Pok\u00e9mon Team) to make Team changes."
+    )
+
+    #: Stand-in for the loaded party when it could not be read. The page sends
+    #: it back with Save and :meth:`handle_save_team` refuses it.
+    TEAM_LOAD_FAILED_ID = "__team_load_failed__"
+
+    TEAM_LOAD_FAILED_MESSAGE = (
+        "Your Team could not be loaded, so it cannot be changed here right now. "
+        "If reloading does not help, a team member's data is unreadable: remove "
+        "it from the team in the Pok\u00e9mon PC."
     )
 
     def _log_safely(self, level, message):
@@ -1019,9 +1081,21 @@ class ProfileData:
         -------
         dict
             ``{"ok": bool, "message": str}`` plus ``count`` and ``team_ids``
-            (the ids actually stored, deduplicated and capped) on success, and
-            ``stale: True`` when refused as out of date.
+            (the ids actually stored, deduplicated and capped) and
+            ``xp_share`` (the holder actually stored) on success,
+            ``stale: True`` when refused as out of date, or
+            ``load_failed: True`` when the page never loaded the party.
         """
+        if self.TEAM_LOAD_FAILED_ID in [
+            str(x) for x in list(loaded_team_ids or []) + list(team_ids or [])
+        ]:
+            # The page is showing an empty stand-in for a party it could not
+            # read; saving it would replace the real party.
+            return {
+                "ok": False,
+                "load_failed": True,
+                "message": self.TEAM_LOAD_FAILED_MESSAGE,
+            }
         if loaded_team_ids is not None:
             try:
                 current = get_team_ids(services.db, strict=True)
@@ -1042,9 +1116,22 @@ class ProfileData:
             if len(clean_ids) >= MAX_TEAM_SIZE:
                 break
 
-        team_data = [{"individual_id": ind_id} for ind_id in clean_ids]
         xp_share_id = str(xp_share_id) if xp_share_id else None
         companion_id = str(companion_id) if companion_id else None
+
+        # The draft may name a Pokémon that was released or traded away while
+        # the page was open (that need not change the party, so the stale
+        # check passes). Never store an id that no longer has a Pokémon.
+        try:
+            owned = existing_ids(
+                services.db, clean_ids + ([xp_share_id] if xp_share_id else [])
+            )
+        except Exception as e:
+            return {"ok": False, "message": f"Failed to verify the team: {e}"}
+        clean_ids = [ind_id for ind_id in clean_ids if ind_id in owned]
+        if xp_share_id not in owned:
+            xp_share_id = None
+        team_data = [{"individual_id": ind_id} for ind_id in clean_ids]
 
         # NOTE: no legacy "trainer.team" config write — the DB team table
         # (services.db.save_team) is the sole source of truth every read path
@@ -1140,7 +1227,13 @@ class ProfileData:
         self._roster_cache = None
         # team_ids: what was actually stored (deduplicated, capped), so the page
         # takes its baseline from the backend rather than its own draft.
-        return {"ok": True, "message": message, "count": len(team_data), "team_ids": clean_ids}
+        return {
+            "ok": True,
+            "message": message,
+            "count": len(team_data),
+            "team_ids": clean_ids,
+            "xp_share": xp_share_id,
+        }
 
     # ------------------------------------------------------------------
     # Trainer sprite picker

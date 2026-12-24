@@ -18,6 +18,8 @@ from unittest import mock
 
 import pytest
 
+from conftest import isolated_modules
+
 pytest.importorskip("PyQt6")  # Qt env only; skipped in the aqt-free Tier-1 env.
 
 
@@ -27,17 +29,16 @@ _SRC = Path(__file__).parent.parent / "src"
 
 @pytest.fixture(autouse=True)
 def _env_guard():
-    """Skip when another test file has mocked PyQt6 in this process."""
-    from PyQt6.QtWidgets import QDialog
-
-    if not isinstance(QDialog, type):  # PyQt6 was mocked by another test
-        pytest.skip(
-            "real PyQt6 not active (mocked by another test); "
-            "run tests/test_pc_box_party_panel.py standalone"
-        )
+    """Use the real PyQt6, also after another test file has mocked it."""
     if str(_SRC) not in sys.path:
         sys.path.insert(0, str(_SRC))
-    yield
+    if isinstance(sys.modules.get("PyQt6"), mock.Mock) or isinstance(
+        sys.modules.get("PyQt6.QtWidgets"), mock.Mock
+    ):
+        with isolated_modules("PyQt6"):
+            yield
+    else:
+        yield
 
 
 def _is_alive_like_utils(obj):
@@ -161,6 +162,7 @@ def pc_box(qapp):
         },
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
+            "set_window_icon": lambda *a, **k: None,
             "move_category_path": lambda *a, **k: Path("/nonexistent"),
         },
         "Ankimon.functions.tm_learnset": {"get_tm_learnset": lambda *a, **k: {}},
@@ -397,7 +399,7 @@ def test_update_count_label_excludes_party_from_box_total(pc_box):
         count_label=QLabel(),
         _filtered_pokemon=[1, 2, 3],
         _total_pokemon_count=52,
-        _party_members=[{}] * 6,
+        _party_ids=["p%d" % i for i in range(6)],
     )
     pc_box.PokemonPC._update_count_label(host)
     assert host.count_label.text() == "Showing 3 / 46 Pokémon"
@@ -759,8 +761,14 @@ def test_party_slot_shows_bff_state(pc_box):
     assert "bff_tooltip" in slot.toolTip()
 
 
-def test_compact_party_mode_shows_sprite_only_tiles_with_tooltips(pc_box):
+def test_compact_party_mode_shows_sprite_only_tiles_with_tooltips(pc_box, tmp_path, monkeypatch):
     """Below the width threshold the column shrinks to sprite tiles; text moves to tooltips."""
+    from PyQt6.QtGui import QPixmap
+
+    picture = QPixmap(8, 8)
+    picture.fill()
+    assert picture.save(str(tmp_path / "sprite.png"))
+    monkeypatch.setattr(pc_box, "get_sprite_path", lambda *a, **k: str(tmp_path / "sprite.png"))
     host = _host(pc_box)
     host._build_party_panel()
     host._party_members = [_member("m1", name="lickilicky", level=25)]
@@ -1012,8 +1020,10 @@ def test_fetch_resolves_party_once_for_grid_and_column(pc_box, monkeypatch):
         {"individual_id": "broken", "name": "???", "level": "?", "unreadable": True},
         _member("ok"),
     ]
-    monkeypatch.setattr(pc_box, "get_team_ids", lambda db: ["broken", "ok"])
-    monkeypatch.setattr(pc_box, "load_party", lambda db, logger=None, ids=None: list(members))
+    monkeypatch.setattr(pc_box, "get_team_ids", lambda db, strict=False: ["broken", "ok"])
+    monkeypatch.setattr(
+        pc_box, "load_party", lambda db, logger=None, ids=None, strict=False: list(members)
+    )
     host = types.SimpleNamespace(
         logger=None,
         search_edit=None, type_combo=None, generation_combo=None, tier_combo=None,
@@ -1021,9 +1031,12 @@ def test_fetch_resolves_party_once_for_grid_and_column(pc_box, monkeypatch):
         sort_combo=None, desc_sort=None, selected_sort_key="date",
         _pokemon_cache=None, _last_filter_state=None, _total_pokemon_count=0,
     )
+    host._load_party_state = types.MethodType(pc_box.PokemonPC._load_party_state, host)
 
     pc_box.PokemonPC.fetch_filtered_pokemon(host)
 
+    assert host._party_load_failed is False
+    assert host._last_filter_state["party_loaded"] is True
     assert host._party_ids == ["broken", "ok"]
     assert [m["individual_id"] for m in host._party_members] == ["broken", "ok"]
     assert host._team_ids_raw == ["broken", "ok"]
@@ -1035,14 +1048,166 @@ def test_fetch_resolves_party_once_for_grid_and_column(pc_box, monkeypatch):
 def test_team_is_current_detects_edits_made_elsewhere(pc_box, monkeypatch):
     """Re-showing the PC after the web Team screen saved a new team triggers a refresh."""
     host = types.SimpleNamespace(_team_ids_raw=["a", "b"])
-    monkeypatch.setattr(pc_box, "get_team_ids", lambda db: ["a", "b"])
+    monkeypatch.setattr(pc_box, "get_team_ids", lambda db, strict=False: ["a", "b"])
     assert pc_box.PokemonPC._team_is_current(host) is True
-    monkeypatch.setattr(pc_box, "get_team_ids", lambda db: ["b", "a"])
+    host._party_load_failed = True  # a failed load always forces the retry
+    assert pc_box.PokemonPC._team_is_current(host) is False
+    host._party_load_failed = False
+    monkeypatch.setattr(pc_box, "get_team_ids", lambda db, strict=False: ["b", "a"])
     assert pc_box.PokemonPC._team_is_current(host) is False
 
-    def boom(db):
+    def boom(db, strict=False):
         """Simulate an unreadable team table."""
         raise RuntimeError("db gone")
 
     monkeypatch.setattr(pc_box, "get_team_ids", boom)
     assert pc_box.PokemonPC._team_is_current(host) is False
+
+
+def _party_state_host(pc_box, known_ids=("a", "b")):
+    """A window stand-in with the real party-loading and edit-guard methods."""
+    host = types.SimpleNamespace(
+        logger=mock.MagicMock(),
+        translator=types.SimpleNamespace(translate=lambda key, **kw: key),
+        _team_ids_raw=list(known_ids),
+        _party_members=[_member(i) for i in known_ids],
+        _party_ids=list(known_ids),
+        _party_load_failed=False,
+        _toast=mock.MagicMock(),
+        refresh_pokemon_grid=mock.MagicMock(),
+        _report_team_change=mock.MagicMock(),
+    )
+    for name in ("_load_party_state", "_party_editable", "_record_for_message"):
+        setattr(host, name, types.MethodType(getattr(pc_box.PokemonPC, name), host))
+    return host
+
+
+def test_failed_party_load_is_not_shown_as_an_empty_party(pc_box, monkeypatch):
+    """A read failure sets the failed flag and keeps the known ids out of the boxes."""
+    host = _party_state_host(pc_box)
+    monkeypatch.setattr(pc_box, "get_team_ids", lambda db, strict=False: ["a", "b"])
+
+    def boom(db, logger=None, ids=None, strict=False):
+        """Fail like a locked database."""
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(pc_box, "load_party", boom)
+    host._load_party_state()
+
+    assert host._party_load_failed is True
+    assert host._party_members == []
+    assert host._party_ids == ["a", "b"] == host._team_ids_raw  # still excluded from the grid
+
+    # The next successful load clears the flag again.
+    monkeypatch.setattr(
+        pc_box, "load_party", lambda db, logger=None, ids=None, strict=False: [_member("a")]
+    )
+    host._load_party_state()
+    assert host._party_load_failed is False and host._party_ids == ["a"]
+
+
+def test_party_edits_are_refused_while_the_party_is_unloaded(pc_box, monkeypatch):
+    """Drops and menu actions retry the load once and write nothing if it still fails."""
+    host = _party_state_host(pc_box)
+    host._party_load_failed = True
+    writers = {
+        name: mock.MagicMock()
+        for name in ("add_to_party", "remove_from_party", "move_in_party", "place_in_party")
+    }
+    for name, writer in writers.items():
+        monkeypatch.setattr(pc_box, name, writer)
+    pc_box._services_obj.db = mock.MagicMock()
+
+    pc_box.PokemonPC.on_party_slot_drop(host, 0, "c", "box")
+    pc_box.PokemonPC.on_party_slot_drop(host, 0, "a", "party")
+    pc_box.PokemonPC.on_box_drop(host, "a", "party")
+    pc_box.PokemonPC.add_to_team(host, {"individual_id": "c"})
+    pc_box.PokemonPC.remove_from_team(host, {"individual_id": "a"})
+
+    for writer in writers.values():
+        writer.assert_not_called()
+    assert host.refresh_pokemon_grid.call_count == 5  # one retry per attempt
+    assert host._toast.call_count == 5
+    host._toast.assert_called_with("pc_team_change_failed")
+    host._report_team_change.assert_not_called()
+
+
+def test_party_edit_goes_through_once_the_retry_loads_the_party(pc_box, monkeypatch):
+    """A retry that succeeds lets the edit run."""
+    TeamChange = sys.modules["Ankimon.functions.team_functions"].TeamChange
+    host = _party_state_host(pc_box)
+    host._party_load_failed = True
+
+    def reload_ok():
+        """Mimic a grid refresh whose party load now works."""
+        host._party_load_failed = False
+
+    host.refresh_pokemon_grid.side_effect = reload_ok
+    remove = mock.MagicMock(return_value=TeamChange(True, "removed"))
+    monkeypatch.setattr(pc_box, "remove_from_party", remove)
+    fake_db = mock.MagicMock()
+    pc_box._services_obj.db = fake_db
+
+    pc_box.PokemonPC.on_box_drop(host, "a", "party")
+
+    remove.assert_called_once_with(fake_db, "a", host.logger)
+    host._toast.assert_not_called()
+    host._report_team_change.assert_called_once()
+
+
+def test_message_lookup_failure_does_not_hide_the_edit_result(pc_box, monkeypatch):
+    """A failing name lookup yields the stand-in, so the outcome is still reported."""
+    TeamChange = sys.modules["Ankimon.functions.team_functions"].TeamChange
+    host = _party_state_host(pc_box)
+    fake_db = mock.MagicMock()
+    fake_db.get_pokemon.side_effect = RuntimeError("database is locked")
+    pc_box._services_obj.db = fake_db
+    result = TeamChange(False, "db_error")
+    monkeypatch.setattr(pc_box, "remove_from_party", mock.MagicMock(return_value=result))
+
+    assert host._record_for_message("a") == {"individual_id": "a", "name": "???"}
+    pc_box.PokemonPC.on_box_drop(host, "a", "party")
+
+    host._report_team_change.assert_called_once_with(
+        result, {"individual_id": "a", "name": "???"}
+    )
+
+
+def test_party_slots_are_locked_while_the_party_is_unloaded(pc_box, qapp):
+    """Slots of an unreadable party render empty and disabled, then unlock again."""
+    host = _host(pc_box, [_member("p")])
+    host._build_party_panel()
+    host._party_members = []
+    host._party_load_failed = True
+    host.refresh_party_panel()
+    assert all(not slot.isEnabled() for slot in host.party_slots)
+    assert all(slot._member is None for slot in host.party_slots)
+
+    host._party_members = [_member("p")]
+    host._party_load_failed = False
+    host.refresh_party_panel()
+    assert all(slot.isEnabled() for slot in host.party_slots)
+    assert host.party_slots[0]._individual_id == "p"
+
+
+def test_an_unreadable_member_is_never_a_blank_compact_tile(pc_box, qapp):
+    """Without a picture the compact tile shows the name, also with sprites on."""
+    broken = {"individual_id": "x", "name": "???", "level": "?", "unreadable": True}
+    host = _host(pc_box, [broken])
+    host.show_sprites_across_ankimon = True
+    host._build_party_panel()
+    host.refresh_party_panel()
+    host._set_party_compact(True)
+    slot = host.party_slots[0]
+    assert slot._has_sprite is False
+    assert not slot._name_label.isHidden() and slot._name_label.text() == "???"
+    assert slot._sprite_holder.isHidden()
+
+
+def test_a_member_with_a_numeric_id_ignores_a_drop_on_itself(pc_box, qapp):
+    """Migrated records can hold a number, but a drag always carries text."""
+    host = _host(pc_box, [_member(42), _member("b")])
+    host._build_party_panel()
+    host.refresh_party_panel()
+    assert not _Drop(pc_box, "42", "party", "enter").send(host.party_slots[0])
+    assert _Drop(pc_box, "42", "party", "enter").send(host.party_slots[1])

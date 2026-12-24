@@ -924,8 +924,11 @@ class AnkimonDB:
     @contextlib.contextmanager
     def lease_connection(self):
         """Lease a connection wrapper, ensuring it won't be closed until the lease is released."""
-        conn = self._get_connection()
-        conn.acquire_lease()
+        # Under the (re-entrant) lock: otherwise a repair or close on another
+        # thread could close this wrapper before the lease protects it.
+        with self._conn_lock:
+            conn = self._get_connection()
+            conn.acquire_lease()
         try:
             yield conn
         finally:
@@ -3269,19 +3272,28 @@ class AnkimonDB:
         # cannot close this connection in between (leases nest, so a caller
         # already holding one for its own transaction is unaffected).
         with self.lease_connection() as conn:
-            with conn.cursor() as cursor:
-                # clear existing team
-                cursor.execute("DELETE FROM team")
+            try:
+                with conn.cursor() as cursor:
+                    # clear existing team
+                    cursor.execute("DELETE FROM team")
 
-                for i, member in enumerate(team_list):
-                    individual_id = member.get("individual_id")
-                    if individual_id:
-                        cursor.execute(
-                            "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
-                            (i + 1, individual_id),
-                        )
-            if commit:
-                conn.commit()
+                    for i, member in enumerate(team_list):
+                        individual_id = member.get("individual_id")
+                        if individual_id:
+                            cursor.execute(
+                                "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
+                                (i + 1, individual_id),
+                            )
+                if commit:
+                    conn.commit()
+            except Exception:
+                if commit:
+                    # Otherwise the caller owns the transaction and rolls back.
+                    try:
+                        conn.rollback()
+                    except Exception as rollback_error:
+                        self._log("error", f"Could not roll back the team save: {rollback_error}")
+                raise
         return True
 
     def get_team(self) -> List[Dict[str, Any]]:

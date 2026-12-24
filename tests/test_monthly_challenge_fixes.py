@@ -1070,7 +1070,7 @@ def test_trade_reports_failure_when_the_db_rolls_back():
     host.refresh_callback.assert_not_called()
     notify.assert_not_called()
     level, message = host.logger.log_and_showinfo.call_args.args
-    assert level == "error" and "unchanged" in message
+    assert level == "warning" and "nothing changed" in message
 
 
 def test_trade_announces_success_after_a_committed_replace():

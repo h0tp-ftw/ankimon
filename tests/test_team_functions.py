@@ -10,6 +10,7 @@ the file is safe both standalone and inside the full suite.
 import csv
 import importlib.util
 import sys
+import threading
 import types
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -543,14 +544,14 @@ def test_release_pokemon_unknown_id_changes_nothing(team_env):
 
 
 def test_replace_pokemon_rolls_back_when_the_team_update_fails(team_env):
-    """A trade whose team statement fails reports False with nothing changed."""
+    """A trade whose team statement fails raises with nothing changed."""
     db, team_functions = team_env.db, team_env.team
     (a,) = _seed(db, "a")
     assert team_functions.add_to_party(db, a).ok
     conn = db._get_connection()
     with _fail_statement(conn, "UPDATE team"):
-        result = db.replace_pokemon(_mon("traded", name="eevee", pokedex_id=133), a)
-    assert result is False
+        with pytest.raises(RuntimeError, match="disk full"):
+            db.replace_pokemon(_mon("traded", name="eevee", pokedex_id=133), a)
     assert db.get_pokemon(a) is not None
     assert db.get_pokemon("traded") is None
     assert _team_ids(db) == [a]
@@ -644,3 +645,86 @@ def test_unreadable_team_member_keeps_its_slot_as_a_placeholder(team_env):
     placed = team_functions.place_in_party(db, b, 0)
     assert (placed.outcome, placed.replaced) == ("swapped", "broken")
     assert _team_ids(db) == [b, a]
+
+
+def test_load_party_strict_raises_instead_of_reporting_an_empty_party(team_env):
+    """Strict loading surfaces a read failure; the default still returns []."""
+    db, team_functions = team_env.db, team_env.team
+    a, b = _seed(db, "a", "b")
+    db.save_team([{"individual_id": a}, {"individual_id": b}])
+
+    def boom(ids):
+        """Fail like a locked database."""
+        raise RuntimeError("database is locked")
+
+    with patch.object(db, "get_pokemons_by_individual_ids", side_effect=boom):
+        assert team_functions.load_party(db) == []
+        with pytest.raises(RuntimeError):
+            team_functions.load_party(db, strict=True)
+    assert _team_ids(db) == [a, b]
+
+
+def test_save_team_rolls_back_its_own_failed_rewrite(team_env):
+    """A default save that fails part-way leaves no pending wipe on the connection."""
+    db = team_env.db
+    a, b = _seed(db, "a", "b")
+    db.save_team([{"individual_id": a}])
+    conn = db._get_connection()
+    with _fail_statement(conn, "INSERT INTO team"):
+        with pytest.raises(Exception):
+            db.save_team([{"individual_id": b}])
+    assert conn._lease_count == 0
+    conn.commit()  # a later unrelated commit must not finish the wipe
+    assert _team_ids(db) == [a]
+
+
+def test_a_lease_is_taken_before_another_thread_can_close_the_connection(team_env):
+    """Fetching the connection and leasing it happen under one lock."""
+    db = team_env.db
+    conn = db._get_connection()
+    held = []
+    real_acquire = conn.acquire_lease
+
+    def acquire():
+        """Try the lock from another thread at the moment the lease is taken."""
+
+        def probe():
+            """Record whether the lock was free."""
+            free = db._conn_lock.acquire(blocking=False)
+            held.append(not free)
+            if free:
+                db._conn_lock.release()
+
+        thread = threading.Thread(target=probe)
+        thread.start()
+        thread.join()
+        return real_acquire()
+
+    with patch.object(conn, "acquire_lease", side_effect=acquire):
+        with db.lease_connection():
+            pass
+    assert held == [True]
+    assert conn._lease_count == 0
+
+
+def test_a_team_of_seven_only_accepts_removals(team_env):
+    """An imported seventh member is not shown, so nothing may move it around."""
+    db, team_functions = team_env.db, team_env.team
+    ids = _seed(db, "a", "b", "c", "d", "e", "f", "g", "boxed")
+    team = ids[:7]
+    db.save_team([{"individual_id": i} for i in team])
+    assert [p["individual_id"] for p in team_functions.load_party(db)] == team[:6]
+
+    for change in (
+        team_functions.add_to_party(db, "g"),
+        team_functions.add_to_party(db, "boxed"),
+        team_functions.place_in_party(db, "g", 0),
+        team_functions.place_in_party(db, "boxed", 0),
+        team_functions.move_in_party(db, "a", 2),
+    ):
+        assert (change.ok, change.outcome) == (False, "team_full")
+    assert _team_ids(db) == team
+
+    assert team_functions.remove_from_party(db, "a").ok
+    assert _team_ids(db) == team[1:]  # g is in the sixth slot now
+    assert team_functions.move_in_party(db, "g", 0).ok

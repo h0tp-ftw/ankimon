@@ -375,6 +375,7 @@ def test_grid_rows_carry_what_places_spindas_spots(pc_box):
         "_pokemon_cache _last_filter_state logger"
     )
     box = types.SimpleNamespace(**dict.fromkeys(widgets.split()))
+    box._load_party_state = types.MethodType(pc_box.PokemonPC._load_party_state, box)
 
     rows = {row["id"]: row for row in pc_box.PokemonPC.fetch_filtered_pokemon(box)}
     spinda = rows[327]

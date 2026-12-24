@@ -268,6 +268,7 @@ def test_grid_knows_the_ability(pc_box):
     )
     pc_box._services_obj.db = types.SimpleNamespace(execute=conn.execute)
     pc = types.SimpleNamespace(logger=None, _pokemon_cache=None)
+    pc._load_party_state = types.MethodType(pc_box.PokemonPC._load_party_state, pc)
     for widget in (
         "search_edit type_combo generation_combo tier_combo filter_shiny"
         " filter_favorites filter_is_holding_item sort_combo desc_sort"

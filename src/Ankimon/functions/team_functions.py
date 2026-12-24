@@ -112,7 +112,7 @@ def get_team_ids(db, *, strict: bool = False) -> list[str]:
     return ids
 
 
-def _existing_ids(db, ids: list[str]) -> set[str]:
+def existing_ids(db, ids: list[str]) -> set[str]:
     """Return the subset of ``ids`` that still has a ``captured_pokemon`` row.
 
     Existence is checked by id alone, so an unreadable (corrupt) record still
@@ -140,7 +140,7 @@ def _existing_ids(db, ids: list[str]) -> set[str]:
     return {str(row[0]) for row in cursor.fetchall()}
 
 
-def load_party(db, logger=None, ids=None) -> list[dict[str, Any]]:
+def load_party(db, logger=None, ids=None, *, strict: bool = False) -> list[dict[str, Any]]:
     """Resolve the team to full Pokémon records in slot order.
 
     Parameters
@@ -151,6 +151,9 @@ def load_party(db, logger=None, ids=None) -> list[dict[str, Any]]:
         Logger for skipped entries; defaults to ``services.logger``.
     ids : list of str, optional
         Team ids already read with :func:`get_team_ids`; saves a second read.
+    strict : bool, optional
+        When True a failing read raises instead of returning an empty list,
+        so the caller can tell "could not load" from "no party".
 
     Returns
     -------
@@ -161,16 +164,23 @@ def load_party(db, logger=None, ids=None) -> list[dict[str, Any]]:
         (``name`` ``"???"``, ``unreadable`` True) so the slot order matches
         what :func:`add_to_party` and friends operate on. The team table
         itself is never modified here.
+
+    Raises
+    ------
+    Exception
+        Whatever the database raised, when ``strict`` is True.
     """
     if ids is None:
-        ids = get_team_ids(db)
+        ids = get_team_ids(db, strict=strict)
     if not ids:
         return []
     try:
         rows = db.get_pokemons_by_individual_ids(ids) or []
-        existing = _existing_ids(db, ids)
+        existing = existing_ids(db, ids)
     except Exception as e:
         _log("error", f"Could not load party members: {e}", logger)
+        if strict:
+            raise
         return []
     by_id = {
         str(p.get("individual_id")): p for p in rows if isinstance(p, dict)
@@ -228,7 +238,7 @@ def _clean_team_ids(db, logger=None) -> tuple[list[str], int]:
         rather than treating the failure as an empty team.
     """
     ids = get_team_ids(db, strict=True)
-    existing = _existing_ids(db, ids)
+    existing = existing_ids(db, ids)
     clean: list[str] = []
     seen: set[str] = set()
     for ind_id in ids:
@@ -330,12 +340,16 @@ def add_to_party(db, individual_id, logger=None) -> TeamChange:
     if not ind_id:
         return TeamChange(False, "missing_pokemon")
     try:
-        if not _existing_ids(db, [ind_id]):
+        if not existing_ids(db, [ind_id]):
             return TeamChange(False, "missing_pokemon")
         ids, pruned = _clean_team_ids(db, logger)
     except Exception as e:
         _log("error", f"Could not read the party before adding {ind_id!r}: {e}", logger)
         return TeamChange(False, "db_error")
+    if len(ids) > MAX_TEAM_SIZE:
+        # An imported team can be larger than the column shows. Only a removal
+        # is allowed, so a member the player cannot see is never moved around.
+        return TeamChange(False, "team_full")
     if ind_id in ids:
         return TeamChange(False, "already_on_team", slot=ids.index(ind_id) + 1)
     if len(ids) >= MAX_TEAM_SIZE:
@@ -398,7 +412,8 @@ def move_in_party(db, individual_id, target_index: int, logger=None) -> TeamChan
     -------
     TeamChange
         ``"moved"`` with the new 1-based ``slot``; ``"not_on_team"`` when the
-        id is not in a slot; ``"db_error"`` when the table could not be read
+        id is not in a slot; ``"team_full"`` when more than
+        :data:`MAX_TEAM_SIZE` are stored; ``"db_error"`` when the table could not be read
         or written. A move onto its own slot rewrites the unchanged order and
         still reports ``"moved"``.
     """
@@ -412,6 +427,10 @@ def move_in_party(db, individual_id, target_index: int, logger=None) -> TeamChan
         return TeamChange(False, "db_error")
     if ind_id not in ids:
         return TeamChange(False, "not_on_team")
+    if len(ids) > MAX_TEAM_SIZE:
+        # An imported team can be larger than the column shows. Only a removal
+        # is allowed, so a member the player cannot see is never moved around.
+        return TeamChange(False, "team_full")
     ids.remove(ind_id)
     target = max(0, min(int(target_index), len(ids)))
     ids.insert(target, ind_id)
@@ -449,12 +468,16 @@ def place_in_party(db, individual_id, target_index: int, logger=None) -> TeamCha
     if not ind_id:
         return TeamChange(False, "missing_pokemon")
     try:
-        if not _existing_ids(db, [ind_id]):
+        if not existing_ids(db, [ind_id]):
             return TeamChange(False, "missing_pokemon")
         ids, pruned = _clean_team_ids(db, logger)
     except Exception as e:
         _log("error", f"Could not read the party before placing {ind_id!r}: {e}", logger)
         return TeamChange(False, "db_error")
+    if len(ids) > MAX_TEAM_SIZE:
+        # An imported team can be larger than the column shows. Only a removal
+        # is allowed, so a member the player cannot see is never moved around.
+        return TeamChange(False, "team_full")
     if ind_id in ids:
         return move_in_party(db, ind_id, target_index, logger)
     target = max(0, int(target_index))

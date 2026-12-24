@@ -707,6 +707,14 @@ PARTY_COMPACT_BELOW_WIDTH = 1180
 # In compact mode the collection column also gives up most of its side margins.
 COLLECTION_MARGIN_FULL = 20
 COLLECTION_MARGIN_COMPACT = 6
+#: Width of the "Box n/m" label in the full and the compact layout.
+BOX_LABEL_WIDTH_FULL = 150
+BOX_LABEL_WIDTH_COMPACT = 136
+#: The day/night clock's text changes with the time of day and the time-zone
+#: setting ("Day · 09:12" ... "Night · 21:34 · UTC-5"). It may use the room
+#: it wants, but only this much counts towards the window's minimum width, so
+#: the PC fits 1024 px at any hour.
+TIME_LABEL_MIN_WIDTH = 96
 
 
 def encode_drag_payload(individual_id, source: str) -> QMimeData:
@@ -1304,6 +1312,7 @@ class PokemonPC(QDialog):
         self.party_slots: list[PartySlotButton] = []
         self._party_members: list[dict[str, Any]] = []
         self._party_ids: list[str] = []
+        self._party_load_failed = False
         self.party_slot_width = 180
         self.party_slot_height = 62
         self.party_compact_width = 56  # sprite-only tile (52 px sprite + 2 px padding)
@@ -1512,7 +1521,7 @@ class PokemonPC(QDialog):
                 total=1,
             )
         )
-        self.curr_box_label.setFixedSize(150, 50)
+        self.curr_box_label.setFixedSize(BOX_LABEL_WIDTH_FULL, 50)
         self.curr_box_label.setFont(
             load_custom_font(20, int(self.settings.get("misc.language")))
         )
@@ -1522,8 +1531,10 @@ class PokemonPC(QDialog):
         )
 
         # Day/night time indicator
-        self.time_label = QLabel(current_time_label())
+        self.time_label = QLabel()
         self.time_label.setFixedHeight(50)
+        self.time_label.setMinimumWidth(TIME_LABEL_MIN_WIDTH)
+        self._set_time_label_text(current_time_label())
         self.time_label.setFont(
             load_custom_font(16, int(self.settings.get("misc.language")))
         )
@@ -1688,8 +1699,10 @@ class PokemonPC(QDialog):
         bool
             True when the raw slot ids are unchanged since the last grid build.
         """
+        if getattr(self, "_party_load_failed", False):
+            return False  # force the rebuild that retries the load
         try:
-            current = tuple(get_team_ids(services.db))
+            current = tuple(get_team_ids(services.db, strict=True))
         except Exception:
             return False
         return current == tuple(getattr(self, "_team_ids_raw", ()))
@@ -2068,7 +2081,7 @@ class PokemonPC(QDialog):
         # Update day/night label
         if self.time_label is not None:
             if friendship_time_enabled:
-                self.time_label.setText(current_time_label())
+                self._set_time_label_text(current_time_label())
                 self.time_label.show()
             else:
                 self.time_label.hide()
@@ -2506,6 +2519,7 @@ class PokemonPC(QDialog):
         """
         if not self.party_slots or not is_alive(self.party_slots[0]):
             return
+        load_failed = getattr(self, "_party_load_failed", False)
         for index, slot in enumerate(self.party_slots):
             member = (
                 self._party_members[index]
@@ -2513,6 +2527,9 @@ class PokemonPC(QDialog):
                 else None
             )
             self._populate_party_slot(slot, member)
+            # A party that could not be read is shown empty but locked, so the
+            # slots take no clicks, drags or drops until a reload succeeds.
+            slot.setEnabled(not load_failed)
 
     def _populate_party_slot(self, slot, member):
         """Fill one party slot with a Pokémon record, or render it empty.
@@ -2529,6 +2546,7 @@ class PokemonPC(QDialog):
         clear_layout(slot._sprite_layout)
         slot._member = member
         slot._individual_id = None
+        slot._has_sprite = False
         slot.setToolTip("")
 
         if member is None:
@@ -2602,10 +2620,12 @@ class PokemonPC(QDialog):
                 )
                 movie_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                 slot._sprite_layout.addWidget(movie_label)
+                slot._has_sprite = True
             elif sprite_path:
                 sprite_label = QLabel(slot._sprite_holder)
                 pixmap = QPixmap(sprite_path)
                 if not pixmap.isNull():
+                    slot._has_sprite = True
                     sprite_label.setPixmap(
                         pixmap.scaled(
                             sprite_side,
@@ -2636,7 +2656,9 @@ class PokemonPC(QDialog):
         # A corrupt record stays visible so slot numbers match the team table,
         # but it is not draggable: nothing useful can be done with it except
         # removing it from the party via the context menu.
-        slot._individual_id = None if member.get("unreadable") else member.get("individual_id")
+        # As text, like the id in a drag, so that a drop on itself is recognised.
+        ind_id = member.get("individual_id")
+        slot._individual_id = str(ind_id) if ind_id and not member.get("unreadable") else None
         slot.setEnabled(True)
         slot.setStyleSheet(
             f"QPushButton {{ background-color: {bg}; border: 1px solid {border}; border-radius: 6px; }}"
@@ -2762,6 +2784,12 @@ class PokemonPC(QDialog):
         if self._collection_layout is not None:
             margin = COLLECTION_MARGIN_COMPACT if compact else COLLECTION_MARGIN_FULL
             self._collection_layout.setContentsMargins(margin, 10, margin, 10)
+        box_label = getattr(self, "curr_box_label", None)
+        if box_label is not None and is_alive(box_label):
+            # A slightly narrower box label leaves the clock its full text at 1024 px.
+            box_label.setFixedSize(
+                BOX_LABEL_WIDTH_COMPACT if compact else BOX_LABEL_WIDTH_FULL, 50
+            )
         for slot in self.party_slots:
             self._apply_party_mode_to_slot(slot)
 
@@ -2786,9 +2814,10 @@ class PokemonPC(QDialog):
             slot.setFixedSize(self.party_slot_width, self.party_slot_height)
             slot._row_layout.setContentsMargins(6, 4, 6, 4)
         sprites_shown = self.show_sprites_across_ankimon and member is not None
-        # Text-only compact tiles (sprites off) keep an elided name so members
-        # stay distinguishable without hovering; the level moves to the tooltip.
-        text_only_member = compact and member is not None and not self.show_sprites_across_ankimon
+        # Compact tiles without a picture (sprites off, or none for this member,
+        # as with an unreadable record) keep an elided name, so that an occupied
+        # slot is never blank.
+        text_only_member = compact and member is not None and not slot._has_sprite
         if compact:
             if text_only_member:
                 slot._name_label.setText(
@@ -2823,7 +2852,9 @@ class PokemonPC(QDialog):
         slot._name_label.setAlignment(text_alignment)
         slot._sub_label.setAlignment(text_alignment)
         slot._sprite_holder.setVisible(
-            self.show_sprites_across_ankimon and (member is not None or not compact)
+            self.show_sprites_across_ankimon
+            and (member is not None or not compact)
+            and not text_only_member
         )
         # Rebuild the tooltip from the base each time so mode switches never
         # stack summaries. In compact mode the full name and level lead it.
@@ -2842,7 +2873,9 @@ class PokemonPC(QDialog):
         if not hasattr(self, "count_label") or not is_alive(self.count_label):
             return
         shown = len(self._filtered_pokemon) if hasattr(self, "_filtered_pokemon") else 0
-        in_party = len(getattr(self, "_party_members", []) or [])
+        # _party_ids, not _party_members: after a failed party load the
+        # members list is empty while the ids are still kept out of the boxes.
+        in_party = len(getattr(self, "_party_ids", []) or [])
         total = max(0, self._total_pokemon_count - in_party)
         self.count_label.setText(f"Showing {shown:,} / {total:,} Pokémon")
 
@@ -2861,7 +2894,7 @@ class PokemonPC(QDialog):
         """Repaint the selected-slot highlight across the boxes and the party."""
         for widget in self._slot_widgets():
             pkmn_id = getattr(widget, "_individual_id", None)
-            is_selected = pkmn_id == self._selected_individual_id
+            is_selected = str(pkmn_id) == str(self._selected_individual_id)
             bg = getattr(widget, "_base_bg", "transparent")
             h_bg = getattr(widget, "_hover_bg", "transparent")
             border = getattr(widget, "_border", "#888")
@@ -3030,6 +3063,53 @@ class PokemonPC(QDialog):
 
         return pixmap
 
+    def _load_party_state(self):
+        """Read the stored party into the window, keeping a failed read distinct.
+
+        On success ``_party_members`` / ``_party_ids`` describe the resolved
+        party. When a read fails, ``_party_load_failed`` is set, the column is
+        shown empty and locked, and the last known ids stay excluded from the
+        box grid, so an unreadable party is never presented (or edited) as an
+        empty one. Every grid refresh calls this again, which is the retry.
+        """
+        try:
+            self._team_ids_raw = get_team_ids(services.db, strict=True)
+            self._party_members = load_party(
+                services.db, self.logger, ids=self._team_ids_raw, strict=True
+            )
+        except Exception as e:
+            self._party_load_failed = True
+            self._party_members = []
+            # Keep whatever ids are known out of the boxes; never guess "none".
+            self._team_ids_raw = list(getattr(self, "_team_ids_raw", None) or [])
+            self._party_ids = [str(ind_id) for ind_id in self._team_ids_raw]
+            try:
+                self.logger.log("error", f"Pokémon PC could not load the party: {e}")
+            except Exception:
+                pass
+            return
+        self._party_load_failed = False
+        self._party_ids = [str(p.get("individual_id")) for p in self._party_members]
+
+    def _party_editable(self) -> bool:
+        """Tell whether party edits may run, retrying a failed party load once.
+
+        Returns
+        -------
+        bool
+            True when the party is loaded. After a failed load the grid (and
+            with it the party) is re-read; if that fails again the user is
+            told and False is returned, so no edit is applied to slots that
+            only look empty.
+        """
+        if not getattr(self, "_party_load_failed", False):
+            return True
+        self.refresh_pokemon_grid()
+        if not getattr(self, "_party_load_failed", False):
+            return True
+        self._toast(self.translator.translate("pc_team_change_failed"))
+        return False
+
     def fetch_filtered_pokemon(self) -> list:
         """
         Dynamically builds a SQL query to filter and sort Pokemon, fetching only the lightweight stub data needed for the grid.
@@ -3045,9 +3125,7 @@ class PokemonPC(QDialog):
         # Party members live in the left column, never in a box. The column and
         # the grid exclusion are derived from the same resolved list so a slot
         # index always maps to the same Pokémon the team seam will operate on.
-        self._team_ids_raw = get_team_ids(services.db)
-        self._party_members = load_party(services.db, self.logger, ids=self._team_ids_raw)
-        self._party_ids = [str(p.get("individual_id")) for p in self._party_members]
+        self._load_party_state()
 
         # Build current filter state for cache check
         current_state = {
@@ -3070,7 +3148,11 @@ class PokemonPC(QDialog):
             "sort": self.sort_combo.currentText() if self.sort_combo else "Date",
             "desc": self.desc_sort.isChecked() if self.desc_sort else False,
             "count": self._total_pokemon_count,  # Force refresh if count changes
-            "party": tuple(self._team_ids_raw),  # Team edits must invalidate the grid
+            # Team edits must invalidate the grid, and so must a change in which
+            # ids are kept out of it (the same team, read or not read).
+            "party": tuple(self._team_ids_raw),
+            "party_excluded": tuple(self._party_ids),
+            "party_loaded": not self._party_load_failed,
         }
 
         if self._pokemon_cache is not None and self._last_filter_state == current_state:
@@ -3459,6 +3541,8 @@ class PokemonPC(QDialog):
         pokemon_stub : dict
             Grid record; only ``individual_id`` and the display name are read.
         """
+        if not self._party_editable():
+            return
         result = add_to_party(
             services.db, pokemon_stub.get("individual_id"), self.logger
         )
@@ -3472,6 +3556,8 @@ class PokemonPC(QDialog):
         pokemon_stub : dict
             Party record; only ``individual_id`` and the display name are read.
         """
+        if not self._party_editable():
+            return
         result = remove_from_party(
             services.db, pokemon_stub.get("individual_id"), self.logger
         )
@@ -3516,6 +3602,8 @@ class PokemonPC(QDialog):
         source : str
             ``"box"`` or ``"party"``.
         """
+        if not self._party_editable():
+            return
         record = self._record_for_message(individual_id)
         if source == "party":
             result = move_in_party(services.db, individual_id, slot_index, self.logger)
@@ -3535,6 +3623,8 @@ class PokemonPC(QDialog):
         """
         if source != "party":
             return
+        if not self._party_editable():
+            return
         result = remove_from_party(services.db, individual_id, self.logger)
         self._report_team_change(result, self._record_for_message(individual_id))
 
@@ -3550,6 +3640,8 @@ class PokemonPC(QDialog):
         -------
         dict
             Always has ``individual_id`` and ``name`` so messages can be built.
+            A failing lookup yields the stand-in too: the name is only used
+            for the message and must never replace the result of the edit.
         """
         # Only used to name the Pokémon in a message: a failed read must not
         # escape the drop callback or hide the outcome of the party edit.
@@ -3928,7 +4020,21 @@ class PokemonPC(QDialog):
     def _update_time_display(self):
         """Update the day/night label with current time."""
         if self.time_label is not None and is_alive(self.time_label):
-            self.time_label.setText(current_time_label())
+            self._set_time_label_text(current_time_label())
+
+    def _set_time_label_text(self, text: str):
+        """Show ``text`` in the day/night clock and mirror it in its tooltip.
+
+        The clock may be narrower than its text on a small window (see
+        :data:`TIME_LABEL_MIN_WIDTH`), so the tooltip always has the full text.
+
+        Parameters
+        ----------
+        text : str
+            Label text from ``current_time_label``.
+        """
+        self.time_label.setText(text)
+        self.time_label.setToolTip(text)
 
     def toggle_favorite(self, pokemon: dict[list, Any]):
         """

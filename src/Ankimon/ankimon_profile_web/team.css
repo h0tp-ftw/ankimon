@@ -26,6 +26,9 @@ main { flex: 1; min-height: 0; }
 .tabs .px-tab { padding-block: 0; }
 .save-actions { display: flex; gap: 8px; margin-left: auto; }
 #save-btn { min-width: 116px; }
+/* The team was changed elsewhere, or could not be read. */
+.team-notice { flex: none; margin: 0; padding: 10px var(--edge); background: var(--bg-card); box-shadow: inset 4px 0 0 var(--danger); }
+.team-notice img { height: 1em; margin-right: 2px; vertical-align: -.15em; }
 
 .panel { flex: 1; min-height: 0; overflow-y: auto; padding: 18px var(--edge) 24px; scrollbar-width: none; }
 
