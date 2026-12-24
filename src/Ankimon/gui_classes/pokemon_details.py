@@ -46,6 +46,7 @@ from ..functions.pokedex_functions import (
     get_pokemon_descriptions,
     get_all_pokemon_moves,
     get_pretty_name_for_name,
+    get_unnamed_form,
     find_details_move,
     search_pokedex,
     search_pokedex_by_id,
@@ -312,6 +313,9 @@ def PokemonCollectionDetailsSplit(
         description_formated = "\n".join(result)
         description_txt = f"Description: \n {description_formated}"
         lvl = f" Level: {level}"
+        form = get_unnamed_form(id)
+        if form:
+            lvl = f" Form: {form}\n{lvl}"
         from ..localized_text import ability_name, ability_description, nature_name
 
         ability_local = ability_name(ability, ability.capitalize()) if ability else ""
@@ -631,8 +635,8 @@ def PokemonCollectionDetailsSplit(
                 evolve_text = translator.translate(
                     "evolve_now_button",
                     evo_name=readiness["evo_name"] or "the next form",
-                )
-                evolve_now_button = QPushButton(evolve_text.upper())
+                ).upper()
+                evolve_now_button = QPushButton(evolve_text)
                 evolve_now_button.setCursor(Qt.CursorShape.PointingHandCursor)
                 evolve_now_button.setObjectName("evolveNowButton")
 
@@ -668,6 +672,16 @@ def PokemonCollectionDetailsSplit(
                 qconnect(
                     evolve_now_button.clicked,
                     lambda: trigger_evo_callback(readiness["method"]),
+                )
+                # "Evolve into Midnight Lycanroc!" needs two lines.
+                from ..pyobj.pc_box import fit_text_to_slot  # It imports this module.
+
+                evolve_now_button.ensurePolished()
+                metrics = evolve_now_button.fontMetrics()
+                evolve_text = fit_text_to_slot(evolve_text, metrics, 200, max_lines=3)
+                evolve_now_button.setText(evolve_text)
+                evolve_now_button.setFixedHeight(
+                    40 + evolve_text.count("\n") * metrics.lineSpacing()
                 )
                 TopR_layout_Box.addWidget(evolve_now_button)
                 if readiness.get("item_status_text"):

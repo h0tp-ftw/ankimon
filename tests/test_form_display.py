@@ -62,10 +62,10 @@ def test_evolutions_are_named_as_the_player_knows_them():
         *friendship_evolution.get_item_evolutions_for_species(10027),
     ]
     assert {evo.evo_id: evo.evo_name for evo in evolutions} == {
-        10004: "Wormadam",
-        10005: "Wormadam",
+        10004: "Sandy Wormadam",
+        10005: "Trash Wormadam",
         414: "Mothim",
-        10030: "Gourgeist",
+        10030: "Small Gourgeist",
     }
     for id_ in (20001, 10027, 10107, 744):
         for find in (
@@ -77,6 +77,36 @@ def test_evolutions_are_named_as_the_player_knows_them():
                 assert not re.search(
                     r"-(Sandy|Trash|Small|Alola|Dusk|Midnight)", evo.evo_name, re.I
                 ), evo
+
+
+def test_every_form_that_shares_a_name_can_be_told_apart():
+    shared = {}
+    for id_ in (entry["actual_id"] for entry in pokedex._load_pokedex_cache().values()):
+        name = pokedex.get_pretty_name_for_id(id_)
+        shared.setdefault(name, set()).add(id_)
+    for name in pokedex._ONE_NAME_SPECIES:
+        shown = {pokedex.add_form_to_name(name, id_) for id_ in shared[name]}
+        assert len(shown) == len(shared[name]) > 1, name
+
+
+@pytest.mark.parametrize(
+    "id_,name,shown",
+    [
+        (10029, "Pumpkaboo", "Super Pumpkaboo"),
+        (710, "Pumpkaboo", "Average Pumpkaboo"),
+        (479, "Rotom", "Rotom"),
+        (10009, "Motisma", "Wash Motisma"),
+        (774, "Minior", "Meteor Minior"),
+        (10248, "Basculegion", "Female Basculegion"),
+        (10322, "Mega Tatsugiri", "Mega Tatsugiri"),
+        (10100, "Alolan Raichu", "Alolan Raichu"),
+        (25, "Pikachu", "Pikachu"),
+        (99999, "???", "???"),
+        (None, "???", "???"),
+    ],
+)
+def test_the_form_is_added_only_to_a_name_that_leaves_it_out(id_, name, shown):
+    assert pokedex.add_form_to_name(name, id_) == shown
 
 
 def test_a_name_from_any_data_file_is_the_one_the_player_knows():

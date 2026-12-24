@@ -686,6 +686,24 @@ def _has_one_name(name: str) -> bool:
     return bool(form) and species in _ONE_NAME_SPECIES and "Mega" not in form
 
 
+def get_unnamed_form(pokemon_id) -> str:
+    """The form that its name leaves out: "Wash" for a Wash Rotom, else ""."""
+    entry = _load_pokedex_cache().get(search_pokedex_by_id(pokemon_id), {})
+    form = entry.get("forme") or entry.get("baseForme") or ""
+    if entry.get("name", "").partition("-")[0] not in _ONE_NAME_SPECIES or "Mega" in form:
+        return ""
+    return {"M": "Male", "F": "Female"}.get(form, form)
+
+
+def add_form_to_name(name: str, pokemon_id) -> str:
+    """Put the form before a name that leaves it out: "Wash Rotom".
+
+    Use it where a player looks at a Pokémon or chooses one. A picture is not enough:
+    sprites can be hidden, and Large and Super Pumpkaboo share one.
+    """
+    return f"{get_unnamed_form(pokemon_id)} {name}".strip()
+
+
 def format_lore_name(name: str) -> str:
     """Transform internal hyphenated names into lore-accurate ones (e.g. Venusaur-Mega -> Mega Venusaur)."""
     if not name or not isinstance(name, str):

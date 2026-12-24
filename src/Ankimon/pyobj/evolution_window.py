@@ -46,6 +46,7 @@ from ..functions.trainer_functions import (
 )
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
+    add_form_to_name,
     evolution_required_time,
     evolution_time_allows,
     get_base_experience,
@@ -654,7 +655,7 @@ class EvoWindow(QWidget):
             150,
             35,
             f"{_shown_name(prevo_id, prevo_name)} is evolving to "
-            f"{_shown_name(evo_id, evo_name)}",
+            f"{add_form_to_name(_shown_name(evo_id, evo_name), evo_id)}",
         )
         painter.drawText(
             95, 430, "Choose to evolve your Pokémon, or cancel to keep it as is"

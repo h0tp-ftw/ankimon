@@ -30,6 +30,7 @@ from .pokedex_functions import (
     _csv_gender_id,
     _evolution_row_gender_id,
     _load_moves_cache,
+    add_form_to_name,
     evolution_rows_for_evolved_species,
     filter_gender_split_forms,
     filter_nature_split_forms,
@@ -475,8 +476,11 @@ def get_item_evolutions_for_species(
                         evolutions.append(
                             ItemEvolution(
                                 evo_id=target_id,
-                                evo_name=format_lore_name(
-                                    target_data.get("name", target_evo_name)
+                                evo_name=add_form_to_name(
+                                    format_lore_name(
+                                        target_data.get("name", target_evo_name)
+                                    ),
+                                    target_id,
                                 ),
                                 required_item=evo_item,
                                 time_of_day=evolution_required_time(target_data),
@@ -568,8 +572,11 @@ def get_level_evolutions_for_species(
                     evolutions.append(
                         LevelEvolution(
                             evo_id=target_id,
-                            evo_name=format_lore_name(
-                                target_data.get("name", target_evo_name)
+                            evo_name=add_form_to_name(
+                                format_lore_name(
+                                    target_data.get("name", target_evo_name)
+                                ),
+                                target_id,
                             ),
                             min_level=min_level,
                             time_of_day=evolution_required_time(target_data),

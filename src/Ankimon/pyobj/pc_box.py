@@ -65,6 +65,7 @@ from ..resources import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.pokedex_functions import (
+    add_form_to_name,
     find_details_move,
     get_all_pokemon_moves,
     get_form_ids,
@@ -1590,9 +1591,12 @@ class PokemonPC(QDialog):
                     )
                 else:
                     # TEXT MODE: Show species name and level
-                    display_name = pokemon.get("nickname") or get_pretty_name_for_name(
+                    display_name = pokemon.get("nickname")
+                    species_name = get_pretty_name_for_name(
                         pokemon.get("name") or "???"
                     )
+                    if not display_name or display_name == species_name:
+                        display_name = add_form_to_name(species_name, pokemon["id"])
 
                     # Create a vertical layout for the text
                     text_layout = QVBoxLayout(pokemon_button)
@@ -2351,8 +2355,9 @@ class PokemonPC(QDialog):
             gender_symbol = "♀"
         else:
             gender_symbol = ""
-        title = get_pretty_name_for_name(pokemon["name"])
-        if pokemon.get("nickname") and pokemon["nickname"] != title:
+        species_name = get_pretty_name_for_name(pokemon["name"])
+        title = add_form_to_name(species_name, pokemon["id"])
+        if pokemon.get("nickname") and pokemon["nickname"] not in (species_name, title):
             title = f"{pokemon['nickname']} ({title})"
         title += f" {gender_symbol} - lvl {pokemon['level']}"
         title_action = QAction(title, menu)

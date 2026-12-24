@@ -420,6 +420,24 @@ def test_custom_nickname_keeps_a_separate_searchable_species(
         assert "a" not in choice
 
 
+@pytest.mark.parametrize(
+    "nickname,shown",
+    [
+        ("", None),
+        ("Pumpkaboo", None),
+        ("pumpkaboosuper", None),
+        ("Super Pumpkaboo", None),
+        ("Pie", "Pie"),
+    ],
+)
+def test_a_form_can_be_told_from_the_others_of_its_species(shop_obj, nickname, shown):
+    """Large and Super Pumpkaboo have the same picture."""
+    mon = _pokemon("pumpkaboosuper", 10029)
+    mon["nickname"] = nickname
+    choice = _choices(shop_obj, [mon], "linking-cord")[mon["individual_id"]]
+    assert (choice["n"], choice.get("nk")) == ("Super Pumpkaboo", shown)
+
+
 @pytest.mark.parametrize("nickname", ["", "PIKACHU", "ピカチュウ"])
 def test_default_nicknames_do_not_override_localized_species(shop_obj, nickname):
     mon = _pokemon("pikachu", 25)

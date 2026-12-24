@@ -154,6 +154,7 @@ def pc_box():
             ),
         },
         "Ankimon.functions.pokedex_functions": {
+            "add_form_to_name": lambda name, pokemon_id: name,
             "find_details_move": lambda m: {"type": "Normal"},
             "get_all_pokemon_moves": lambda *a, **k: [],
             "get_form_ids": lambda *a, **k: [],

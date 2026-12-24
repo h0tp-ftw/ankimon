@@ -204,8 +204,9 @@ def run_proof():
         screenshot(window, f"evolution-{species}")
         window.close()
     check_forms_in_pc(driver)
+    check_form_names(driver)
     print(
-        "probe_real_recent_merges: OK (SQLite refunds, post-replacement failure, native escape and failure messages, evolution buttons, forms in the PC)"
+        "probe_real_recent_merges: OK (SQLite refunds, post-replacement failure, native escape and failure messages, evolution buttons, forms in the PC, form names)"
     )
     return True
 
@@ -258,8 +259,11 @@ def check_forms_in_pc(driver):
         pc.show_actions_submenu(button, records[20002] | {"nickname": None})
         pc.show_actions_submenu(button, records[20002] | {"nickname": "Burmy"})
         pc.show_actions_submenu(button, records[20002] | {"nickname": "Twiggy"})
-    assert [title.split(" ")[0] for title in titles] == ["Burmy", "Burmy", "Twiggy"]
-    assert "Twiggy (Burmy)" in titles[2] and "(" not in titles[1], titles
+    assert [title.split(" - ")[0].rstrip(" ♂♀") for title in titles] == [
+        "Trash Burmy",
+        "Trash Burmy",
+        "Twiggy (Trash Burmy)",
+    ]
     rotom = db.get_pokemon(records[10009]["individual_id"])
     said = []
     with patch.object(
@@ -398,6 +402,79 @@ def check_forms_in_pc(driver):
     pc.show()
     process()
     assert burmy_in_grid() == 412
+    pc.close()
+
+
+def check_form_names(driver):
+    """#1291: a player can tell forms apart where they look at or choose one."""
+    from datetime import datetime
+    from PyQt6.QtGui import QPainter
+    from PyQt6.QtWidgets import QLabel, QPushButton
+    from Ankimon.functions import friendship_evolution
+    from Ankimon.pyobj.translator import Translator
+    from Ankimon.singletons import get_evo_window, get_pokemon_pc
+    from harness.fixtures import build_pokemon
+
+    services = driver.services
+    db, process = services.db, driver.env.app.processEvents
+    services.settings.set("gui.show_sprites_across_ankimon", False)
+
+    def catch(form, nickname, **more):
+        pokemon = build_pokemon({"id": form, "level": 30, **more}).to_dict()
+        pokemon["nickname"] = nickname
+        assert db.save_pokemon(pokemon)
+        return pokemon
+
+    large = catch(10028, "Pumpkaboo")  # Catching saves the name as the nickname.
+    super_ = catch(10029, "Pumpkaboo")
+    pie = catch(10029, "Pie")
+    rockruff = catch(744, "Rockruff", gender="M")
+
+    pc = get_pokemon_pc()
+    pc.refresh_gui()
+    pc.show()
+    process()
+    buttons = pc.grid_container.findChildren(QPushButton, "pokemonSlot")
+    slots = {button.toolTip().split("\n")[0] for button in buttons}
+    assert {"Large Pumpkaboo", "Super Pumpkaboo", "Pie", "Rockruff"} <= slots, slots
+
+    def shown(kind, pokemon):
+        pc.show_pokemon_details(pokemon)
+        process()
+        return [widget.text() for widget in pc.findChildren(kind) if widget.isVisible()]
+
+    for pokemon, form in ((large, "Large"), (super_, "Super"), (pie, "Super")):
+        texts = shown(QLabel, pokemon)
+        assert any(f"Form: {form}\n" in text for text in texts), (form, texts)
+    assert not any("Form:" in text for text in shown(QLabel, rockruff))
+
+    # Rockruff's evolution depends on the hour, and can't be undone.
+    painted = []
+
+    class Painter(QPainter):
+        def drawText(self, *args):
+            painted.append(args[-1])
+            super().drawText(*args)
+
+    window = get_evo_window()
+    for hour, evo_id, name in ((12, 745, "Midday"), (23, 10126, "Midnight")):
+        now = datetime(2026, 1, 1, hour, 30)
+        for language in range(1, 15):
+            with (
+                patch.object(friendship_evolution, "_now_in_configured_tz", lambda: now),
+                patch.object(services, "translator", Translator(language)),
+            ):
+                shown(QPushButton, rockruff)
+            button = pc.findChildren(QPushButton, "evolveNowButton")[-1]
+            assert f"{name.upper()} LYCANROC" in button.text().replace("\n", " ")
+            text = button.fontMetrics().size(0, button.text())
+            # Without its margin, padding and border
+            assert text.width() <= button.width() - 18, (button.text(), text)
+            assert text.height() <= button.height() - 22, (button.text(), text)
+        with patch(f"{type(window).__module__}.QPainter", Painter):
+            window._ask_pokemon_evo_layout(rockruff["individual_id"], 744, evo_id)
+        assert f"Rockruff is evolving to {name} Lycanroc" in painted, painted
+    window.close()
     pc.close()
 
 
