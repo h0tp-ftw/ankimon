@@ -30,6 +30,10 @@ _CHECKED_DAY_KEY = "wishlist_shop_checked_day"
 # services attribute that holds the rollover timer. The registry outlives an
 # add-on reload, so the next load can find and stop the timer it left behind.
 _TIMER_RECORD = "_item_wishlist_rollover_timer"
+# services attribute: the study day whose shop notice this session already
+# showed and that still waits on the player's choice ("Visit shop" settles the
+# day; "Remind me later" leaves it for the next restart). Session-only.
+_ASKED_RECORD = "_item_wishlist_asked_day"
 
 _RECEIVED_GREETINGS = ("Congratulations", "Your hard work paid off", "Keep going")
 _RECEIVED_QUALITIES = ("cool", "great")
@@ -122,34 +126,6 @@ def clean_wishlist(incoming, saved=()) -> list[str]:
     )
 
 
-def bag_items(pool) -> list[str]:
-    """The items in ``pool`` that are in the bag.
-
-    The wishlist's picker lists these until the player searches. Bag names are
-    folded to lowercase and hyphens, the form the pool and the wishlist use.
-    """
-    if services.db is None:
-        return []
-    try:
-        rows = services.db.get_all_items() or []
-    except Exception:
-        return []
-    owned = set()
-    for row in rows:
-        name = row.get("item_name") if isinstance(row, dict) else None
-        if not isinstance(name, str):
-            continue
-        try:
-            if int(row.get("quantity") or 0) <= 0:
-                continue
-        except (TypeError, ValueError):
-            continue
-        item_id = name.strip().lower().replace(" ", "-")
-        if item_id in pool:
-            owned.add(item_id)
-    return sorted(owned)
-
-
 def _file_url(path) -> str:
     try:
         return Path(path).resolve().as_uri()
@@ -240,13 +216,36 @@ def _log_error(message: str) -> None:
         services.logger.log("error", message)
 
 
+def _asked_today() -> bool:
+    """Whether this session already showed today's notice. False when the save
+    cannot say."""
+    return getattr(services, _ASKED_RECORD, None) == study_day_key()
+
+
+def mark_shop_checked_today() -> bool:
+    """Settle today's shop notice: write the day marker so it stays quiet for
+    today, even after a restart. The pop-up's "Visit shop" calls this."""
+    db = services.db
+    if db is None:
+        return False
+    try:
+        db.set_user_data(_CHECKED_DAY_KEY, study_day_key())
+    except Exception as exc:
+        _log_error(f"Could not settle the Item Wishlist shop notice: {exc}")
+        return False
+    return True
+
+
 def notify_shop_wishlist(shop_manager=None) -> list[str]:
     """Pop up when a wished item is in today's shop, once per study day.
 
-    Returns the wished items that were found. The day is marked only once the
-    shop was read and the pop-up, if there was one to show, went out — a check
-    that could not run, that failed, or whose notice never opened is not the
-    day's check: :func:`_check_shop` asks again.
+    Returns the wished items that were found. Showing the notice does not by
+    itself settle the day: "Visit shop" on the pop-up marks
+    ``wishlist_shop_checked_day``, while "Remind me later" leaves it unset, so
+    the next restart asks again. Until the player chooses (or dismisses), a
+    session that has shown the notice does not show it twice; a check that
+    could not run, that failed, or whose notice never opened is retried by
+    :func:`_check_shop`.
     """
     db = services.db
     if db is None or services.settings is None:
@@ -256,6 +255,8 @@ def notify_shop_wishlist(shop_manager=None) -> list[str]:
     try:
         today = study_day_key()
         if db.get_user_data(_CHECKED_DAY_KEY) == today:
+            return []
+        if _asked_today():
             return []
         shop = shop_manager or _shop_manager()
         if (
@@ -280,7 +281,12 @@ def notify_shop_wishlist(shop_manager=None) -> list[str]:
                     message, detail=detail, items=found, shop_button=True
                 )
             )
-        if delivered:
+        if delivered and found:
+            # The notice is in the player's hands now. Not the day's check:
+            # "Visit shop" settles it, "Remind me later" defers it, and a
+            # restart asks again either way until then.
+            setattr(services, _ASKED_RECORD, today)
+        elif delivered:
             db.set_user_data(_CHECKED_DAY_KEY, today)
     except Exception as exc:
         _log_error(f"Could not check the Item Wishlist against the shop: {exc}")
@@ -348,14 +354,15 @@ def _check_shop(retries_left: int = _RETRIES) -> None:
 
     A review with pop-ups muted, sprites still downloading or a failing save
     can keep the check from running. Rather than go without it for the day, it
-    is tried again ten minutes later, at most ``retries_left`` times. The next
-    check is armed whether or not this one worked.
+    is tried again ten minutes later, at most ``retries_left`` times. A check
+    that ran, or whose notice is waiting on the player, waits for the next
+    study day instead.
     """
     try:
         notify_shop_wishlist()
     except Exception as exc:
         _log_error(f"Item Wishlist daily check failed: {exc}")
-    if _checked_today() or retries_left <= 0:
+    if _checked_today() or _asked_today() or retries_left <= 0:
         _start_rollover_timer()
     else:
         _arm(_RETRY_DELAY, retries_left - 1)
@@ -372,3 +379,4 @@ def on_profile_open() -> None:
 def on_profile_close() -> None:
     """A profile is closing: nothing of it may fire later."""
     _stop_rollover_timer()
+    setattr(services, _ASKED_RECORD, None)

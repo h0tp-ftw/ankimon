@@ -41,7 +41,7 @@
         const close_button = byId('wishlist-close');
         shop.hidden = !data.shop_button;
         close_button.classList.toggle('primary', !data.shop_button);
-        close_button.textContent = data.shop_button ? 'Later' : 'Close';
+        close_button.textContent = data.shop_button ? 'Remind me later' : 'Close';
     };
 
     byId('wishlist-close').addEventListener('click', close);

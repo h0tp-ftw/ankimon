@@ -90,6 +90,8 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #det-balance { margin-top: 6px; }
 #det-balance.short { color: var(--danger); }
 :is(#det-balance, #det-note):empty { display: none; }
+/* A wish, not an order: the reward yellow, bright on dark, deep on light. */
+#wishlist-btn { color: var(--reward); --line: var(--reward); }
 
 /* The label can wrap, but its number stays whole. Only a holder's name gives way. */
 .with-figure { display: flex; align-items: center; justify-content: space-between; gap: 12px; line-height: 1.25; text-align: left; }

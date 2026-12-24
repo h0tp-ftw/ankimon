@@ -330,6 +330,12 @@
         $('det-note').textContent = inShop || !owned ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
             : isCharm(item) ? 'It works on its own in your bag.' : '';
 
+        // Below the other actions: the wish, in the reward yellow. A wish the
+        // wishlist cannot hold has no button.
+        const wished = (state.data.item_wishlist || []).includes(item.name);
+        $('wishlist-btn').classList.toggle('hidden', !item.wishable);
+        paintButton($('wishlist-btn'), wished ? 'Remove from item wishlist' : 'Add to item wishlist', wished ? '✓' : '', true);
+
         // The main action comes first: buying in the shop, using in the bag.
         const main = inShop ? $('buy-box') : $('use-btn');
         if (main !== $('det-actions').firstElementChild) $('det-actions').prepend(main);
@@ -758,6 +764,10 @@
         });
         $('use-btn').addEventListener('click', onUse);
         $('take-btn').addEventListener('click', onTake);
+        $('wishlist-btn').addEventListener('click', () => {
+            const item = itemNamed(state.selected);
+            if (item) request('toggleWishlist', item.name);
+        });
 
         $('reroll-btn').addEventListener('click', onReroll);
         $('confirm-skip').addEventListener('click', (e) => {

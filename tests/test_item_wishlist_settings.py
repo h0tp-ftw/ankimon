@@ -109,29 +109,60 @@ def test_the_picker_finds_items_by_name_and_identifier(shop_obj, monkeypatch):
     assert (tm["id"], tm["name"], tm["is_tm"]) == ("firepunch", "Fire Punch", True)
 
 
-def test_the_picker_lists_what_is_in_the_bag(shop_obj, monkeypatch, tmp_path):
-    import Ankimon.resources as resources
-    import Ankimon.services as services_module
+def test_the_picker_opens_on_every_wishable_item(shop_obj, monkeypatch):
+    from types import SimpleNamespace
 
     host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
     wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
 
-    class _DB:
-        @staticmethod
-        def get_all_items():
-            return [
-                {"item_name": "linking-cord", "quantity": 2},
-                {"item_name": "Potion", "quantity": 1},
-                {"item_name": "master-ball", "quantity": 1},
-            ]
+    # A small pool keeps the answer readable: the real one holds a thousand items.
+    monkeypatch.setattr(wishlist, "item_pool", lambda: ["firepunch", "linking-cord", "potion"])
 
-    monkeypatch.setattr(resources, "items_path", tmp_path / "no-sprites-yet")
-    monkeypatch.setattr(services_module.services, "db", _DB)
+    # The picker's first view is the whole pool — bundled sprites, downloaded
+    # ones, the shop's stock and its TMs — whether or not the player owns them.
+    offered = host.handle_wishlist_items()["results"]
+    assert [item["id"] for item in offered] == ["firepunch", "linking-cord", "potion"]
+    assert offered[1]["name"] == "Linking Cord"
+    assert offered[1]["image_url"].endswith("/linking-cord.png")
 
-    # No sprites are downloaded, so the pool holds only the bundled items:
-    # the other two rows are owned but cannot be wished for yet.
-    offered = host.handle_wishlist_bag_items()["results"]
-    assert [item["id"] for item in offered] == ["linking-cord"]
+
+class _WishlistSettings:
+    """A settings service with just the wishlist key."""
+
+    def __init__(self, values=None):
+        self.values = {"gui.item_wishlist": []} | (values or {})
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+    def set(self, key, value, explicit_overrides=None):
+        self.values[key] = value
+        return True
+
+
+def test_the_items_screen_toggles_a_wish(shop_obj, monkeypatch):
+    """"Add to item wishlist" on an Items row writes the folded identifier;
+    a second click takes it off, and a name the wishlist cannot hold stays off."""
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
+    monkeypatch.setattr(wishlist, "item_pool", lambda: ["potion", "linking-cord"])
+    settings = _WishlistSettings()
+    host.shop_manager = SimpleNamespace(settings_obj=settings)
+
+    # Bag rows can name an item in any case and spacing.
+    added = host.handle_toggle_wishlist("Potion ")
+    assert added == {"ok": True, "on": True}
+    assert settings.values["gui.item_wishlist"] == ["potion"]
+
+    assert host.handle_toggle_wishlist("potion") == {"ok": True, "on": False}
+    assert settings.values["gui.item_wishlist"] == []
+
+    # A wish the pool does not hold is dropped, and says so.
+    refused = host.handle_toggle_wishlist("not-an-item")
+    assert refused == {"ok": True, "on": False}
+    assert settings.values["gui.item_wishlist"] == []
 
 
 def test_the_bridge_exposes_exactly_the_two_picker_calls():
@@ -139,5 +170,5 @@ def test_the_bridge_exposes_exactly_the_two_picker_calls():
         encoding="utf-8"
     )
     settings_bridge = bridge.split("class SettingsBridge(QObject):", 1)[1].split("\nclass ", 1)[0]
-    assert "def getWishlistBagItems(self):" in settings_bridge
+    assert "def getWishlistItems(self):" in settings_bridge
     assert "def searchWishlistItems(self, query):" in settings_bridge

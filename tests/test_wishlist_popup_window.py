@@ -95,3 +95,37 @@ def test_the_presenter_reaches_this_window(window):
     assert [alias.name for alias in target.names] == ["show_wishlist_popup"]
     assert importlib.import_module(f"Ankimon.{target.module}") is window
     assert callable(window.show_wishlist_popup)
+
+
+def test_visiting_the_shop_settles_the_days_notice(window):
+    """"Visit shop" writes the day marker before anything else, so the notice
+    never shows again today; "Remind me later" is the plain close button and
+    writes nothing."""
+    tree = ast.parse(
+        (Path(window.__file__).with_name("wishlist_popup.py").read_text(encoding="utf-8"))
+    )
+    open_shop = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "openShop"
+    )
+    def call_name(node):
+        func = node.func
+        return func.id if isinstance(func, ast.Name) else func.attr
+
+    names = [
+        call_name(node)
+        for statement in open_shop.body
+        for node in ast.walk(statement)
+        if isinstance(node, ast.Call)
+    ]
+    assert names[0] == "mark_shop_checked_today", (
+        "opening the shop must settle the day's notice first"
+    )
+    assert "open_item_shop" in names
+
+    # The page's wording: the dismissive button asks, it does not settle.
+    script = Path(window.__file__).with_name("wishlist_popup.js").read_text(encoding="utf-8")
+    assert "'Remind me later'" in script
+    assert "'Later'" not in script
+    assert "mark_shop_checked_today" not in script  # Only the bridge settles it.

@@ -23,7 +23,7 @@ from ...ankimon_items_web import web_theme
 from ...ankimon_items_web.channel_policy import register_screen_bridges
 from ...ankimon_items_web.title_bar import paint_title_bar
 from ...functions.gui_functions import set_window_icon
-from ...functions.item_wishlist import POPUP_TITLE, describe
+from ...functions.item_wishlist import POPUP_TITLE, describe, mark_shop_checked_today
 from ...resources import addon_dir
 from ...services import services
 from ...utils import is_alive
@@ -70,6 +70,9 @@ class WishlistPopupBridge(QObject):
 
     @pyqtSlot()
     def openShop(self):
+        # Going to the shop settles today's notice: write the day marker so it
+        # does not show again today, even after a restart.
+        mark_shop_checked_today()
         self._popup.close()
         open_item_shop()
 

@@ -567,10 +567,10 @@
             title: ({name}) => name,
             picker: 'Item wishlist',
             search: 'Search any item',
-            owned: 'Items in your bag',
+            owned: 'Every item you can wish for',
             none: 'Search for an item to add it.',
             noMatch: query => `No items match “${query}”.`,
-            fetchOwned: done => bridge?.getWishlistBagItems?.(done),
+            fetchOwned: done => bridge?.getWishlistItems?.(done),
             find: (query, done) => bridge?.searchWishlistItems?.(query, done),
         },
     };

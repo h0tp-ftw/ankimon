@@ -112,36 +112,6 @@ def test_clean_wishlist_saves_nothing_for_a_value_that_is_not_a_list(wishlist):
     assert wishlist.clean_wishlist("potion", saved="linking-cord") == []
 
 
-def test_bag_items_are_the_owned_items_the_wishlist_takes(wishlist):
-    from Ankimon.services import services
-
-    services.db = _Database(
-        [
-            {"item_name": "linking-cord", "quantity": 2},
-            {"item_name": "Ultra Ball", "quantity": 1},  # Folded to the pool's key.
-            {"item_name": "potion", "quantity": 0},  # Used up, so not in the bag.
-            {"item_name": "not-an-item", "quantity": 5},
-            {"item_name": "linking-cord", "quantity": 1},  # A second row.
-            {"item_name": None, "quantity": 3},
-            {"item_name": "ether", "quantity": "many"},
-        ]
-    )
-    # "not-an-item" is owned but unsaveable: the wishlist pool does not hold it.
-    pool = {"linking-cord", "ultra-ball", "potion", "ether"}
-    assert wishlist.bag_items(pool) == ["linking-cord", "ultra-ball"]
-
-
-def test_bag_items_are_empty_when_the_database_cannot_be_read(wishlist):
-    from Ankimon.services import services
-
-    class _Closed(_Database):
-        def get_all_items(self):
-            raise RuntimeError("database is closed")
-
-    services.db = _Closed()
-    assert wishlist.bag_items({"potion"}) == []
-
-
 def test_an_item_is_named_and_drawn_like_the_items_screen_shows_it(wishlist):
     entry = wishlist.describe("linking-cord")
     assert entry["id"] == "linking-cord"
@@ -202,11 +172,19 @@ def test_shop_check_names_the_wished_items_in_the_shop_once_a_study_day(wishlist
         assert popup[0]["message"] == "Potion and Fire Punch are in today's shop."
         assert popup[0]["items"] == ["potion", "firepunch"]
         assert popup[0]["shop_button"] is True
-        assert services.db.user_data == {"wishlist_shop_checked_day": today}
+        # Showing the notice is not the day's check: the pop-up's buttons settle it.
+        assert services.db.user_data == {}
+        assert wishlist._asked_today() is True
 
-        # The same day stays quiet, even after a restart's worth of forgetting.
+        # The same session stays quiet while the notice waits on the player.
         assert wishlist.notify_shop_wishlist(shop) == []
         assert _popups(events.drain()) == []
+
+        # "Visit shop" settles the day: quiet for today, restart or not.
+        assert wishlist.mark_shop_checked_today() is True
+        setattr(services, wishlist._ASKED_RECORD, None)  # As a restart would.
+        assert wishlist.notify_shop_wishlist(shop) == []
+        assert services.db.user_data == {"wishlist_shop_checked_day": today}
 
         # The next study day rolls the shop, so it is checked again.
         monkeypatch.setattr(wishlist, "study_day_key", lambda: tomorrow)
@@ -259,16 +237,17 @@ def test_shop_check_waits_for_a_whole_sprite_pack(wishlist, monkeypatch):
         # The download finishes: the same day's shop is read after all.
         (wishlist.sprites.parent / "download_complete.flag").write_bytes(b"")
         assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
-        assert services.db.user_data == {"wishlist_shop_checked_day": "2026-06-16"}
+        assert services.db.user_data == {}
+        assert wishlist._asked_today() is True
     finally:
         events.drain()  # Leave nothing for the next test's buffer.
         events.disable()
 
 
 def test_an_undelivered_notice_is_not_the_days_check(wishlist, monkeypatch):
-    """The day is marked only once the pop-up went out. A presenter that cannot
-    open the window — the page has not loaded — leaves the check retryable
-    instead of spending the day on a notice nobody saw."""
+    """A presenter that cannot open the window — the page has not loaded —
+    leaves the check retryable instead of spending the day on a notice nobody
+    saw. A delivered notice waits on the player, not on the day marker."""
     from types import SimpleNamespace
 
     from Ankimon.events import events
@@ -286,13 +265,75 @@ def test_an_undelivered_notice_is_not_the_days_check(wishlist, monkeypatch):
     try:
         assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
         assert services.db.user_data == {}
+        assert wishlist._asked_today() is False
 
-        # The window opens for the retry: the check counts.
+        # The window opens: the notice is out, and this session asks no more.
         services.ui = SimpleNamespace(show_wishlist_popup=lambda *a, **k: True)
         assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
-        assert services.db.user_data == {"wishlist_shop_checked_day": "2026-06-16"}
+        assert services.db.user_data == {}
+        assert wishlist._asked_today() is True
     finally:
         events.drain()  # Leave nothing for the next test's buffer.
+        events.disable()
+
+
+def test_remind_me_later_asks_again_on_the_next_restart(wishlist, monkeypatch):
+    """"Remind me later" writes nothing: the session stays quiet, and the day
+    marker unset means the next restart asks again."""
+    from types import SimpleNamespace
+
+    from Ankimon.events import events
+    from Ankimon.services import services
+
+    _install(wishlist, "potion")
+    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+    services.settings.values["gui.item_wishlist"] = ["potion"]
+
+    def deliver(message, **_):
+        events.emit("dialog", dialog="item_wishlist", title="Wish comes true!", message=message)
+        return True  # The window opened.
+
+    services.ui = SimpleNamespace(show_wishlist_popup=deliver)
+    events.enable()
+    try:
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
+        assert len(_popups(events.drain())) == 1  # The notice is out.
+        # "Remind me later" is the pop-up's own close button: it touches nothing.
+        assert services.db.user_data == {}
+
+        # For the rest of this session the notice does not come back.
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == []
+        assert _popups(events.drain()) == []
+
+        # A restart forgets the session, and the unset marker asks again.
+        wishlist.on_profile_close()
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
+        assert len(_popups(events.drain())) == 1
+    finally:
+        events.drain()
+        events.disable()
+
+
+def test_a_day_marked_without_the_session_record_stays_quiet(wishlist, monkeypatch):
+    """"Visit shop" writes the marker: quiet even for a session that never
+    asked, and on the next restart too."""
+    from types import SimpleNamespace
+
+    from Ankimon.events import events
+    from Ankimon.services import services
+
+    _install(wishlist, "potion")
+    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+    services.settings.values["gui.item_wishlist"] = ["potion"]
+    services.ui = SimpleNamespace(show_wishlist_popup=lambda *a, **k: True)
+    events.enable()
+    try:
+        assert wishlist.mark_shop_checked_today() is True
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == []
+        assert _popups(events.drain()) == []
+        assert wishlist._asked_today() is False
+    finally:
+        events.drain()
         events.disable()
 
 
@@ -370,6 +411,19 @@ def test_a_finished_check_waits_for_the_next_study_day(wishlist, schedule, monke
     assert schedule == [("next day",)]
 
 
+def test_a_notice_waiting_on_the_player_waits_for_the_next_study_day(
+    wishlist, schedule, monkeypatch
+):
+    """A delivered notice must not come back ten minutes later, whatever the
+    player decides; the day marker is the pop-up's buttons' to write."""
+    monkeypatch.setattr(wishlist, "notify_shop_wishlist", lambda shop_manager=None: ["potion"])
+    monkeypatch.setattr(wishlist, "_checked_today", lambda: False)
+    monkeypatch.setattr(wishlist, "_asked_today", lambda: True)
+
+    wishlist._check_shop(wishlist._RETRIES)
+    assert schedule == [("next day",)]
+
+
 def test_asking_again_gives_up_after_an_hour_and_resumes_tomorrow(
     wishlist, schedule, monkeypatch
 ):
@@ -408,7 +462,10 @@ def test_a_muted_review_makes_the_schedule_ask_again_the_same_day(
         muted["now"] = False
         schedule.clear()
         wishlist._check_shop(wishlist._RETRIES - 1)
-        assert services.db.user_data == {"wishlist_shop_checked_day": "2026-06-16"}
+        # The notice is out and waits on the player; the day marker is theirs
+        # to write, with "Visit shop".
+        assert services.db.user_data == {}
+        assert wishlist._asked_today() is True
         shown = _popups(events.drain())
         assert [p["message"] for p in shown] == ["Potion is in today's shop."]
         assert schedule == [("next day",)]
@@ -542,17 +599,17 @@ def test_wishlist_alert_sits_with_the_other_alerts():
     )
 
 
-def test_settings_page_offers_the_bag_and_then_a_search():
-    """The control is the catch wishlist's: what the player owns, then a search."""
+def test_settings_page_offers_every_item_and_then_a_search():
+    """The picker opens on the whole wishlist pool, and searches beyond it."""
     web = _SRC / "ankimon_items_web"
     script = (web / "settings.js").read_text(encoding="utf-8")
     shell = (web / "shop_obj.py").read_text(encoding="utf-8")
 
     assert "'gui.item_wishlist'" in script
-    for call in ("getWishlistBagItems", "searchWishlistItems"):
+    for call in ("getWishlistItems", "searchWishlistItems"):
         assert call in script, "the picker does not ask for %s" % call
         assert "def %s(" % call in shell, "the shell does not answer %s" % call
-    assert "Items in your bag" in script
+    assert "Every item you can wish for" in script
     # The wording the player reads and searches with.
     assert "'gui.item_wishlist': 'Item wishlist'" in script
     assert "'gui.pop_up_dialog_message_wishlist_override': 'Wishlist item alert'" in script

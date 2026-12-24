@@ -73,13 +73,12 @@ def main():
     # The pool holds the review rewards, the shop's stock and its TMs.
     pool = wishlist.item_pool()
     assert {"potion", "super-potion", "linking-cord", "firepunch"} <= set(pool)
-    assert wishlist.bag_items(pool) == []
 
     with patch.object(wishlist, "_shop_manager", return_value=shop):
         # Fire Punch is in stock but not wished for; Linking Cord is wished for
         # but not in stock.
         assert wishlist.notify_shop_wishlist() == ["potion"]
-        assert wishlist.notify_shop_wishlist() == []  # Once per study day.
+        assert wishlist.notify_shop_wishlist() == []  # This session asks once.
     shown = popups(d.drain_events())
     assert len(shown) == 1
     assert (shown[0]["title"], shown[0]["items"], shown[0]["shop_button"]) == (
@@ -88,6 +87,15 @@ def main():
         True,
     )
     assert "Potion is in today's shop." == shown[0]["message"]
+    # Showing the notice is not the day's check: the pop-up's buttons settle it.
+    assert db.get_user_data(checked) is None
+    assert wishlist._asked_today() is True
+
+    # "Visit shop" settles the day: quiet for today, restart or not.
+    assert wishlist.mark_shop_checked_today() is True
+    setattr(s, wishlist._ASKED_RECORD, None)  # As a restart would.
+    with patch.object(wishlist, "_shop_manager", return_value=shop):
+        assert wishlist.notify_shop_wishlist() == []
     assert db.get_user_data(checked) == "2026-06-15"
 
     # Two minutes later the study day, and with it the shop, has rolled over.
@@ -95,7 +103,9 @@ def main():
     with patch.object(wishlist, "_shop_manager", return_value=shop):
         assert wishlist.notify_shop_wishlist() == ["potion"]
     assert len(popups(d.drain_events())) == 1
-    assert db.get_user_data(checked) == "2026-06-16"
+    # The notice waits on the player again; the settled day stays written.
+    assert db.get_user_data(checked) == "2026-06-15"
+    assert wishlist._asked_today() is True
 
     # A reward the player wished for is announced while item pop-ups are off.
     d.set_setting("gui.pop_up_dialog_message_on_item", False)
@@ -116,9 +126,6 @@ def main():
     after = {i["item_name"]: i["quantity"] for i in db.get_all_items()}
     assert after["potion"] == before.get("potion", 0) + 1
     assert sum(after.values()) - sum(before.values()) == 1  # Once, not twice.
-
-    # The granted Potion is now offered by the picker.
-    assert wishlist.bag_items(pool) == ["potion"]
 
     # With item pop-ups back on, the wish adds nothing: the item already pops up.
     d.set_setting("gui.pop_up_dialog_message_on_item", True)
@@ -152,16 +159,24 @@ def main():
         with patch.object(reviewer_notifications, "reviewer_popups_muted", return_value=True):
             wishlist._check_shop(wishlist._RETRIES)
         assert arm.call_args.args == (wishlist._RETRY_DELAY, wishlist._RETRIES - 1)
-        assert db.get_user_data(checked) == "2026-06-16"  # Still the old check.
+        assert db.get_user_data(checked) == "2026-06-15"  # Still the old check.
         assert not rollover.called
 
-        # Ten minutes later the review is over: the check runs and the next one
-        # waits for the following study day.
+        # Ten minutes later the review is over: the notice goes out, and the
+        # schedule waits for the next study day while the player decides.
         wishlist._check_shop(wishlist._RETRIES - 1)
-        assert db.get_user_data(checked) == "2026-06-17"
+        assert db.get_user_data(checked) == "2026-06-15"
+        assert wishlist._asked_today() is True
         assert len(popups(d.drain_events())) == 1
         rollover.assert_called_once_with()
         assert arm.call_count == 1
+
+        # "Remind me later" would leave it like this: the session stays quiet,
+        # and with no day marker the next restart asks again.
+        wishlist.on_profile_close()
+        with patch.object(wishlist, "_shop_manager", return_value=shop):
+            assert wishlist.notify_shop_wishlist() == ["potion"]
+        assert len(popups(d.drain_events())) == 1
 
     # Nothing of the profile is left armed when it closes.
     wishlist.on_profile_close()

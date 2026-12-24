@@ -441,12 +441,12 @@ class SettingsBridge(QObject):
         """Return list of [{id, name, sprite_url}] for all caught/collected Pokémon."""
         return self._w.handle_get_caught_pokemon()
 
-    # The Item Wishlist's picker, like the catch wishlist's: what the player
-    # owns, then what they search for.
+    # The Item Wishlist's picker, like the catch wishlist's: everything it
+    # holds by default, then what the player searches for.
     @pyqtSlot(result="QVariant")
-    def getWishlistBagItems(self):
-        """Return [{id, name, image_url}] for the bag's items the wishlist takes."""
-        return self._w.handle_wishlist_bag_items()
+    def getWishlistItems(self):
+        """Return [{id, name, image_url}] for every item the wishlist takes."""
+        return self._w.handle_wishlist_items()
 
     @pyqtSlot(str, result="QVariant")
     def searchWishlistItems(self, query):
@@ -488,6 +488,13 @@ class ItemsBridge(QObject):
     @pyqtSlot(str, result="QVariant")
     def useItem(self, item_name):
         result = self._w.handle_use(item_name)
+        self._w.push_screen_data()
+        return result
+
+    @pyqtSlot(str, result="QVariant")
+    def toggleWishlist(self, item_name):
+        """Put the item on the Item Wishlist, or take it off."""
+        result = self._w.handle_toggle_wishlist(item_name)
         self._w.push_screen_data()
         return result
 
@@ -2896,11 +2903,15 @@ class AnkimonItemsWeb(QDialog):
         results.sort(key=lambda r: r["name"].lower())
         return {"results": results}
 
-    def handle_wishlist_bag_items(self):
-        """The bag's items that the Item Wishlist can hold, for its picker."""
-        from ..functions.item_wishlist import bag_items, describe, item_pool
+    def handle_wishlist_items(self):
+        """Every item the Item Wishlist can hold, for its picker's first view.
 
-        return {"results": [describe(item) for item in bag_items(item_pool())]}
+        The whole pool, not just the bag: bundled sprites, the downloaded
+        ones, the shop's stock and its TMs, in the pool's order.
+        """
+        from ..functions.item_wishlist import describe, item_pool
+
+        return {"results": [describe(item) for item in item_pool()]}
 
     def handle_wishlist_item_search(self, query):
         """Wishlist items whose name or identifier contains `query`, by name.
@@ -2936,6 +2947,7 @@ class AnkimonItemsWeb(QDialog):
                 "reroll_cost": 0,
                 "skip_reroll_confirm": False,
                 "items": [],
+                "item_wishlist": [],
             }
 
         # Use one day for the entire inventory, even across a rollover.
@@ -3030,11 +3042,22 @@ class AnkimonItemsWeb(QDialog):
                 )
             )
 
+        # The Item Wishlist: what is on it, and which of these items it takes.
+        from ..functions.item_wishlist import item_pool as _wishlist_pool
+
+        saved_wishlist = self._wishlist_setting_ids()
+        wishlist_pool = set(_wishlist_pool())
+        for entry in items:
+            entry["wishable"] = (
+                entry["name"] in wishlist_pool or entry["name"] in saved_wishlist
+            )
+
         return {
             "cash": int(sm.get_callback("trainer.cash") or 0),
             "reroll_cost": int(sm.daily_items_reroll_cost or 0),
             "skip_reroll_confirm": self._get_skip_reroll_today(today),
             "items": items,
+            "item_wishlist": saved_wishlist,
             # pokemon_choices intentionally NOT included — for players with
             # 10k+ captures the payload is multiple MB. JS lazy-fetches via
             # bridge.getPokemonChoices() on first picker open + caches.
@@ -3301,6 +3324,49 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": f"Reroll failed: {e}"}
 
         return {"ok": True, "message": f"Rerolled stock for {cost:,}¥"}
+
+    def _wishlist_setting_ids(self):
+        """The Item Wishlist's identifiers, from the shell's settings service."""
+        from ..functions.item_wishlist import SETTING_KEY
+
+        settings_obj = (
+            self.shop_manager.settings_obj if self.shop_manager is not None else None
+        )
+        if settings_obj is None:
+            return []
+        saved = settings_obj.get(SETTING_KEY, [])
+        if not isinstance(saved, list):
+            return []
+        return [item for item in saved if isinstance(item, str)]
+
+    def handle_toggle_wishlist(self, item_name):
+        """Put ``item_name`` on the Item Wishlist, or take it off.
+
+        The Items screen names an item the way its data does; the wishlist
+        stores the pool's folded lowercase identifiers, so the name is folded
+        first and an item the wishlist cannot hold is refused. Returns
+        ``{"ok": True, "on": <membership after the toggle>}`` so the page can
+        paint the button's next state.
+        """
+        from ..functions.item_wishlist import SETTING_KEY, clean_wishlist, item_pool
+
+        settings_obj = (
+            self.shop_manager.settings_obj if self.shop_manager is not None else None
+        )
+        if settings_obj is None:
+            return {"ok": False, "message": "Settings service is uninitialized."}
+        name = str(item_name or "").strip().lower().replace(" ", "-")
+        if not name:
+            return {"ok": False, "message": "No item selected."}
+        saved = self._wishlist_setting_ids()
+        on = name in saved
+        updated = clean_wishlist(
+            [item for item in saved if item != name] + ([name] if not on else []),
+            saved=saved,
+        )
+        if updated != saved:
+            settings_obj.set(SETTING_KEY, updated)
+        return {"ok": True, "on": name in updated}
 
     def handle_use(self, item_name):
         item = self._find_serialized(item_name)
