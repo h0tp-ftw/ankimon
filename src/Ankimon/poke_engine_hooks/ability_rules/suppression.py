@@ -196,6 +196,15 @@ def aims_at_holder(move):
     return target in constants.MOVE_TARGET_OPPONENT or target == _ANY_OTHER
 
 
+def charges_first(move, user):
+    """Whether ``user`` only gets ready for ``move`` now, so that it is not aimed at
+    anyone yet."""
+    return (
+        constants.CHARGE in move[constants.FLAGS]
+        and move[constants.ID] not in user.volatile_status
+    )
+
+
 @contextmanager
 def shown_as(obj, **changes):
     """Write ``changes`` onto ``obj`` until the block ends, then put the old values back."""

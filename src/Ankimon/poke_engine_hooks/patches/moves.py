@@ -825,6 +825,31 @@ def _install_ramping_moves():
     modify_move.move_lookup.update(storedpower=_stages_power, powertrip=_stages_power)
 
 
+def _install_memento():
+    """Have Memento's user faint only if the move reaches its target.
+
+    The engine makes the user faint even when a Substitute or Protect stops the
+    move, or the target is out of reach underground or in the air, or has just fainted.
+    """
+    from ...poke_engine import damage_calculator
+    from ...poke_engine.special_effects.moves import modify_move
+    from ..ability_rules.layering import do_nothing
+
+    # Silk Trap lets a status move through.
+    shields = {constants.PROTECT, constants.BANEFUL_BUNKER, constants.SPIKY_SHIELD}
+
+    def memento(_side, move, _other_move, user, target, *_turn):
+        reaches = (
+            target.hp > 0
+            and not substitute_absorbs_hit(user, target, move)
+            and target.volatile_status.isdisjoint(shields)
+            and damage_calculator.volatile_status_modifier(move, user, target)
+        )
+        return move if reaches else do_nothing(move)
+
+    modify_move.move_lookup["memento"] = memento
+
+
 def _install_fixed_damage_moves():
     """Register fixed-damage moves missing from poke-engine's SPECIAL_LOGIC_MOVES."""
     from functools import wraps

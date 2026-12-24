@@ -205,9 +205,8 @@ def _install_on_hit_boost_items():
 
             if effective_item(defending_pokemon, attacking_pokemon) is None:
                 return attacking_move
-            # Requiring a damaging category rules out the Electric-absorbing
-            # abilities (Volt Absorb / Lightning Rod / Motor Drive): they run first
-            # and turn the move into a STATUS move carrying their own boost.
+            # An Electric-absorbing ability (Volt Absorb / Lightning Rod / Motor
+            # Drive) runs first and leaves the move no power, so nothing is hit.
             if (
                 attacking_move[constants.CATEGORY] not in constants.DAMAGING_CATEGORIES
                 or attacking_move[constants.TYPE] != move_type

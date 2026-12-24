@@ -1,25 +1,31 @@
-"""How strong a move is for one ability.
+"""How strong a move is for one ability, and against which defense.
 
 The engine's handlers for Transistor, Reckless and Dry Skin stop short of what
 the abilities do, and its damage formula reads Unaware on the defender against
-the wrong stat: a special move still gets the attacker's stat stages. Psyshock
-and its like, special moves that hit Defense, get the ratio of the target's two
-defenses as extra power, with the stages an Unaware user ignores still in it.
+the wrong stat: a special move still gets the attacker's stat stages.
+
+Psyshock and its like are special moves that hit Defense. The engine gives them
+the ratio of the target's two defenses as extra power, and leaves out what else
+changes either one: an Assault Vest, a sandstorm, Fur Coat.
 """
 
 from ...poke_engine import constants
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
-from ...poke_engine.special_effects.abilities.modify_attack_against import (
-    waterabsorb,
-)
+from ...poke_engine.special_effects.items import modify_attack_against as items_against
 from ...poke_engine.special_effects.moves import modify_move
 from .layering import layer_damage, layer_lookup
+from .on_hit import turns_away
 from .suppression import effective_ability, shown_as
 
 UNAWARE = "unaware"
 #: Moves whose user crashes on a miss, which the engine's move data does not say.
 _CRASHES_TOO = frozenset({"supercellslam"})
+#: Special moves that hit Defense.
+_HITS_DEFENSE = frozenset({"psyshock", "psystrike", "secretsword"})
+#: The volatile statuses with which Protosynthesis and Quark Drive raise a defense.
+_RAISED_DEFENSE = frozenset({"protosynthesisdef", "quarkdrivedef"})
+_RAISED_SPECIAL_DEFENSE = frozenset({"protosynthesisspd", "quarkdrivespd"})
 
 
 def _times_power(attacking_move, factor):
@@ -54,7 +60,7 @@ def _reckless(
 def _dry_skin(attacking_move, attacking_pokemon, defending_pokemon):
     """Dry Skin: a Water move heals the holder as it does a Water Absorb holder, and
     Fire hurts it a quarter more."""
-    attacking_move = waterabsorb(attacking_move, attacking_pokemon, defending_pokemon)
+    attacking_move = turns_away(attacking_move, attacking_pokemon, defending_pokemon)
     if (
         attacking_move[constants.TYPE] == "fire"
         and attacking_move[constants.CATEGORY] in constants.DAMAGING_CATEGORIES
@@ -63,15 +69,40 @@ def _dry_skin(attacking_move, attacking_pokemon, defending_pokemon):
     return attacking_move
 
 
-def _hits_defense(original):
-    def psyshock(side, move, other_move, attacker, defender, first, weather, terrain):
-        args = (side, move, other_move, attacker, defender, first, weather, terrain)
-        if effective_ability(attacker, defender) != UNAWARE:
-            return original(*args)
-        with shown_as(defender, defense_boost=0, special_defense_boost=0):
-            return original(*args)
+def _hits_defense(side, move, other_move, attacker, defender, first, weather, terrain):
+    """Psyshock, Psystrike, Secret Sword: hit Defense instead of Special Defense.
 
-    return psyshock
+    The damage formula divides by the Special Defense of a special move's target,
+    with all it finds that raises it. The power makes up for exactly that, and
+    divides by Defense as the formula has it for a physical move.
+    """
+    if effective_ability(attacker, defender) == UNAWARE:
+        special, physical = defender.special_defense, defender.defense
+    else:
+        stats = defender.calculate_boosted_stats()
+        special, physical = stats[constants.SPECIAL_DEFENSE], stats[constants.DEFENSE]
+    if weather == constants.SAND and "rock" in defender.types:
+        special = int(special * 1.5)
+    elif weather == constants.SNOW and "ice" in defender.types:
+        physical = int(physical * 1.5)
+    if not _RAISED_SPECIAL_DEFENSE.isdisjoint(defender.volatile_status):
+        special *= 1.3
+    if not _RAISED_DEFENSE.isdisjoint(defender.volatile_status):
+        physical *= 1.3
+    return _times_power(move, special / physical)
+
+
+def _by_defense(original):
+    """Have what raises one defense only treat ``_HITS_DEFENSE`` as physical moves."""
+
+    def against(attacking_move, attacking_pokemon, defending_pokemon):
+        if attacking_move[constants.ID] not in _HITS_DEFENSE:
+            return original(attacking_move, attacking_pokemon, defending_pokemon)
+        physical = {**attacking_move, constants.CATEGORY: constants.PHYSICAL}
+        changed = original(physical, attacking_pokemon, defending_pokemon)
+        return {**changed, constants.CATEGORY: attacking_move[constants.CATEGORY]}
+
+    return against
 
 
 def _damage(original):
@@ -97,6 +128,10 @@ def install():
         transistor=_transistor, reckless=_reckless
     )
     modify_attack_against.ability_lookup["dryskin"] = _dry_skin
-    for move_id in ("psyshock", "psystrike", "secretsword"):
-        layer_lookup(modify_move.move_lookup, move_id, "power.unaware", _hits_defense)
+    modify_move.move_lookup.update(dict.fromkeys(_HITS_DEFENSE, _hits_defense))
+    for ability in ("furcoat", "marvelscale"):
+        layer_lookup(
+            modify_attack_against.ability_lookup, ability, "power.defense", _by_defense
+        )
+    layer_lookup(items_against.item_lookup, "assaultvest", "power.defense", _by_defense)
     layer_damage("power", _damage)

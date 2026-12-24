@@ -502,6 +502,34 @@ class Rules(unittest.TestCase):
                 turn = self.turn(mon(speed=200, ability=ability), self.holder("mirrorarmor"), "growl")
                 self.assertEqual((self.stage(turn, USER, ATK), self.stage(turn, FOE, ATK)), ({0}, {-1}))
 
+    def test_mementos_user_faints_only_if_the_move_reaches_its_target(self):
+        def underground():
+            target = mon(speed=200)
+            target.volatile_status.add("dig")
+            return target
+
+        shielded = self.behind_a_substitute(mon(speed=1))
+        cases = (
+            ("nothing in the way", None, mon(speed=1), "splash", 0, -2),
+            ("Clear Body", None, self.holder("clearbody"), "splash", 0, 0),
+            ("Substitute", None, shielded, "splash", H, 0),
+            ("Substitute, Infiltrator", "infiltrator", shielded, "splash", 0, -2),
+            ("Protect", None, mon(speed=200), "protect", H, 0),
+            ("Baneful Bunker", None, mon(speed=200), "banefulbunker", H, 0),
+            ("Spiky Shield", None, mon(speed=200), "spikyshield", H, 0),
+            ("underground", None, underground(), "splash", H, 0),
+            ("Good as Gold", None, self.holder("goodasgold"), "splash", H, 0),
+        )
+        for name, ability, target, answer, hp, stages in cases:
+            with self.subTest(name):
+                turn = self.turn(mon(ability=ability), target, "memento", answer)
+                self.assertEqual(self.hp(turn, USER), {hp})
+                self.assertEqual(self.stage(turn, FOE, ATK), {stages})
+                self.assertEqual(self.stage(turn, FOE, SPA), {stages})
+
+        turn = self.turn(mon(speed=1), mon(speed=200), "memento", "memento")
+        self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({H}, {0}), "no one is left to use it on")
+
     def test_mirror_armor_has_no_one_to_send_memento_back_to(self):
         turn = self.turn(mon(speed=200), self.holder("mirrorarmor"), "memento")
         self.assertEqual(self.hp(turn, USER), {0})
@@ -1155,6 +1183,117 @@ class Rules(unittest.TestCase):
         gassed = damage(mon(speed=200, ability=GAS), mon(ability="dryskin"), "flamethrower")
         self.assertRatio(1.0, gassed / damage(mon(speed=200, ability=GAS), mon(), "flamethrower"), 0.01)
 
+    def test_an_absorbed_move_does_nothing_but_what_its_ability_makes_of_it(self):
+        def everything(turn):
+            """Both Pokémon as each outcome leaves them, but for what the ability gives."""
+            return {
+                (
+                    self.active(s, USER).hp,
+                    tuple(stage(self.active(s, side), stat) for side in (USER, FOE) for stat in (ATK, DEF, SPA, SPD, SPE, "accuracy")),
+                    self.active(s, FOE).hp,
+                    self.active(s, FOE).status,
+                    frozenset(self.active(s, FOE).volatile_status),
+                )
+                for _, s in turn
+            }
+
+        absorbers = {
+            "voltabsorb": ("thunderpunch", ("thunderwave", "eerieimpulse", "thundercage", "electrify", "zapcannon")),
+            "motordrive": ("thunderpunch", ("thunderwave", "eerieimpulse", "thundercage", "nuzzle")),
+            "lightningrod": ("thunderpunch", ("thunderwave", "eerieimpulse", "thundercage", "voltswitch")),
+            "waterabsorb": ("surf", ("whirlpool", "waterpulse", "clamp", "scald")),
+            "dryskin": ("surf", ("whirlpool", "waterpulse", "clamp", "scald")),
+            "stormdrain": ("surf", ("whirlpool", "waterpulse", "clamp", "scald")),
+            "sapsipper": ("gigadrain", ("spore", "stunspore", "leechseed", "cottonspore", "snaptrap", "chloroblast")),
+            "eartheater": ("earthquake", ("sandattack", "sandtomb", "thousandarrows")),
+            "wellbakedbody": ("flamethrower", ("willowisp", "firespin", "fireblast", "overheat")),
+        }
+        gains = {
+            "motordrive": (SPE, 1), "lightningrod": (SPA, 1), "stormdrain": (SPA, 1),
+            "sapsipper": (ATK, 1), "wellbakedbody": (DEF, 2),
+        }
+        for ability, (plain, others) in absorbers.items():
+            for item in (None, "rockyhelmet"):
+                holder = mon(ability=ability, types=["normal"], speed=1, hp=500, item=item)
+                wanted = everything(self.turn(mon(speed=200), holder, plain))
+                turn = self.turn(mon(speed=200), holder, plain)
+                self.assertEqual(self.hp(turn, USER), {H}, "it never touched the helmet")
+                if ability in gains:
+                    stat, stages = gains[ability]
+                    self.assertEqual(self.stage(turn, FOE, stat), {stages})
+                    self.assertEqual(self.hp(turn, FOE), {500})
+                else:
+                    self.assertEqual(self.hp(turn, FOE), {750.0})
+                for move in others:
+                    with self.subTest(ability=ability, move=move, item=item):
+                        self.assertEqual(everything(self.turn(mon(speed=200), holder, move)), wanted)
+
+    def test_an_absorbing_ability_leaves_alone_what_is_not_aimed_at_it(self):
+        cases = (
+            ("waterabsorb", "raindance"), ("waterabsorb", "dive"), ("voltabsorb", "electricterrain"),
+            ("lightningrod", "electricterrain"), ("sapsipper", "solarbeam"), ("eartheater", "dig"),
+            ("wellbakedbody", "sunnyday"),
+        )
+        for ability, move in cases:
+            with self.subTest(ability=ability, move=move):
+                holder = mon(ability=ability, types=["normal"], speed=1, hp=500)
+                turn = self.turn(mon(speed=200), holder, move)
+                self.assertEqual(self.hp(turn, FOE), {500})
+                for side in (USER, FOE):
+                    for stat in (ATK, DEF, SPA, SPE):
+                        self.assertEqual(self.stage(turn, side, stat), {0})
+        diver = mon(speed=200)
+        diver.volatile_status.add("dive")
+        turn = self.turn(diver, mon(ability="waterabsorb", types=["normal"], hp=500, speed=1), "dive")
+        self.assertEqual(self.hp(turn, FOE), {750.0}, "it surfaces into Water Absorb")
+        self.assertEqual(self.volatiles(turn, USER), {frozenset()})
+
+    def test_an_absorbing_ability_acts_before_its_holders_immunity(self):
+        for ability, types, move, stat in (
+            ("lightningrod", ["ground", "rock"], "thunderbolt", SPA),
+            ("lightningrod", ["ground"], "thunderwave", SPA),
+            ("sapsipper", ["grass"], "spore", ATK),
+        ):
+            with self.subTest(types=types, move=move):
+                turn = self.turn(mon(speed=200), mon(ability=ability, types=types, speed=1), move)
+                self.assertEqual(self.stage(turn, FOE, stat), {1})
+                self.assertEqual(self.status(turn, FOE), {None})
+                self.assertEqual(self.hp(turn, FOE), {H})
+                turn = self.turn(mon(ability="moldbreaker", speed=200), mon(ability=ability, types=types, speed=1), move)
+                self.assertEqual(self.stage(turn, FOE, stat), {0}, "Mold Breaker ignores the ability")
+                self.assertEqual(self.status(turn, FOE), {None}, "but not the type")
+
+        floating = mon(ability="eartheater", types=["normal"], hp=500, speed=1)
+        floating.volatile_status.add("magnetrise")
+        self.assertEqual(self.hp(self.turn(mon(speed=200), floating, "earthquake"), FOE), {750.0})
+
+    def test_a_move_of_fixed_damage_is_absorbed_whole(self):
+        for ability, left in (("voltabsorb", 750.0), ("motordrive", 500), ("lightningrod", 500)):
+            for move in ("sonicboom", "superfang", "endeavor", "painsplit"):
+                with self.subTest(ability=ability, move=move):
+                    holder = mon(ability=ability, types=["normal"], hp=500, speed=1)
+                    turn = self.turn(mon(ability="galvanize", hp=300, speed=200), holder, move)
+                    self.assertEqual(self.hp(turn, FOE), {left})
+                    self.assertEqual(self.hp(turn, USER), {300})
+
+    def test_absorbing_a_move_heals_no_further_than_it_should(self):
+        for hp, left in ((900, H), (H, H), (500, 750.0)):
+            with self.subTest(hp=hp):
+                turn = self.turn(mon(speed=200), mon(ability="waterabsorb", types=["normal"], hp=hp, speed=1), "surf")
+                self.assertEqual(self.hp(turn, FOE), {left})
+        turn = self.turn(mon(speed=1), mon(ability="waterabsorb", types=["normal"], hp=100, speed=200), "surf", "lifedew")
+        self.assertEqual(self.hp(turn, FOE), {600.0}, "healing as much of its own first takes nothing away")
+        turn = self.turn(mon(speed=1), mon(ability="waterabsorb", types=["normal"], speed=200), "surf", "memento")
+        self.assertEqual(self.hp(turn, FOE), {0}, "no one gets up again for it")
+
+    def test_moves_that_always_cost_their_user_do_so_when_absorbed(self):
+        turn = self.turn(mon(speed=200), mon(ability="wellbakedbody", speed=1), "mindblown")
+        self.assertEqual(self.hp(turn, USER), {500.0})
+        self.assertEqual(self.stage(turn, FOE, DEF), {2})
+        turn = self.turn(mon(ability="galvanize", speed=200), mon(ability="lightningrod", speed=1), "explosion")
+        self.assertEqual(self.hp(turn, USER), {0})
+        self.assertEqual(self.stage(turn, FOE, SPA), {1})
+
     def test_nothing_is_absorbed_through_protect(self):
         cases = (
             ("dryskin", "surf"), ("waterabsorb", "surf"), ("waterabsorb", "aquajet"),
@@ -1209,6 +1348,37 @@ class Rules(unittest.TestCase):
                     self.assertEqual(dealt("unaware", move, **stages), dealt("unaware", move))
                     self.assertEqual(dealt("unaware", move, GAS, **stages), dealt(None, move, GAS, **stages))
             self.assertRatio(0.5, dealt(None, move, defense_boost=2) / dealt(None, move), 0.05)
+
+    def test_psyshock_meets_what_raises_defense_and_not_special_defense(self):
+        def dealt(move, weather=None, volatile=None, types=("normal",), attacker=None, **kwargs):
+            target = mon(types=list(types), speed=1, **kwargs)
+            if volatile:
+                target.volatile_status.add(volatile)
+            return damage(mon(ability=attacker, types=["normal"], speed=200), target, move, weather)
+
+        sand, snow = constants.SAND, constants.SNOW
+        # What the target has, what it is measured against, and what is left of
+        # the damage of Psyshock and of a move that hits Special Defense.
+        cases = (
+            ("Assault Vest", {"item": "assaultvest"}, {}, 1, 2 / 3),
+            ("Eviolite", {"item": "eviolite"}, {}, 2 / 3, 2 / 3),
+            ("a sandstorm on Rock", {"types": ["rock"], "weather": sand}, {"types": ["rock"]}, 1, 2 / 3),
+            ("a sandstorm on Ground", {"types": ["ground"], "weather": sand}, {"types": ["ground"]}, 1, 1),
+            ("snow on Ice", {"types": ["ice"], "weather": snow}, {"types": ["ice"]}, 2 / 3, 1),
+            ("Quark Drive, Defense", {"volatile": "quarkdrivedef"}, {}, 1 / 1.3, 1),
+            ("Protosynthesis, Special Defense", {"volatile": "protosynthesisspd"}, {}, 1, 1 / 1.3),
+            ("Fur Coat", {"ability": "furcoat"}, {}, 1 / 2, 1),
+            ("Marvel Scale", {"ability": "marvelscale", "status": "par"}, {}, 2 / 3, 1),
+            ("Marvel Scale, healthy", {"ability": "marvelscale"}, {}, 1, 1),
+            ("Ice Scales", {"ability": "icescales"}, {}, 1 / 2, 1 / 2),
+            ("Fur Coat, Mold Breaker", {"ability": "furcoat", "attacker": "moldbreaker"}, {}, 1, 1),
+            ("a Klutz's Assault Vest", {"item": "assaultvest", "ability": "klutz"}, {}, 1, 1),
+        )
+        for name, target, against, defense, special_defense in cases:
+            for move in ("psyshock", "psystrike", "secretsword", "psychic"):
+                with self.subTest(name, move=move):
+                    wanted = special_defense if move == "psychic" else defense
+                    self.assertRatio(wanted, dealt(move, **target) / dealt(move, **against), 0.02)
 
     # --- Held items -----------------------------------------------------------------
 
