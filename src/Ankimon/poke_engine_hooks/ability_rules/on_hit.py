@@ -10,7 +10,12 @@ engine reads that part of a move only when it has no secondary effect. Rattled
 has no handler, and neither has what Flash Fire and Wind Rider gain from a move
 they turn away. This module adds what the holder's ability does where the engine
 resolves the move instead.
+
+The engine folds the hits of a multi-hit move into one strike. Rattled, Cotton
+Down and Tangling Hair react to each of them.
 """
+
+import math
 
 from ...poke_engine import (
     constants,
@@ -98,14 +103,26 @@ def _turned_away_gains(state, defender, attacking_move):
     return [(defender, defender, boost)]
 
 
-def _hit_gains(state, holder, attacking_move):
-    """What a strike that landed on the holder makes either side gain."""
+def _hits_landed(attacking_move, striker_ability, damage, hp):
+    """How many hits a strike that dealt ``damage`` to ``hp`` stands for.
+
+    A move that hits two to five times counts as three, about its average. The
+    hits end with the one that knocks the target out.
+    """
+    hits = attacking_move.get("multihit") or 1
+    if isinstance(hits, (list, tuple)):
+        hits = hits[-1] if striker_ability == "skilllink" else 3
+    return min(hits, math.ceil(hits * hp / damage))
+
+
+def _hit_gains(state, holder, attacking_move, hits):
+    """What a strike of ``hits`` that landed on the holder makes either side gain."""
     target, ability = _active_with_ability(state, holder)
     if ability not in _HIT_REACTIONS:
         return []
     if ability == _RATTLED:
         if target.hp > 0 and attacking_move.get(constants.TYPE) in _RATTLED_BY:
-            return [(holder, holder, {constants.SPEED: 1})]
+            return [(holder, holder, {constants.SPEED: hits})]
         return []
     attacker = _OPPOSITE[holder]
     striker = _ACTIVE(state, attacker).active
@@ -115,7 +132,7 @@ def _hit_gains(state, holder, attacking_move):
     ):
         return []
     # The attacker loses Speed even when the holder has just fainted.
-    return [(attacker, holder, {constants.SPEED: -1})]
+    return [(attacker, holder, {constants.SPEED: -hits})]
 
 
 def _in_state(mutator, outcome, read):
@@ -174,6 +191,16 @@ def _damage(original):
         # adds a broken Substitute's removal to the outcome, which would hide
         # it from the reaction below.
         guard = _defender_guard(mutator, defender, attacking_move, instruction)
+        hits = _in_state(
+            mutator,
+            instruction,
+            lambda state: _hits_landed(
+                attacking_move,
+                _active_with_ability(state, _OPPOSITE[defender])[1],
+                damage,
+                _ACTIVE(state, defender).active.hp,
+            ),
+        )
         out = []
         for outcome in original(
             mutator, defender, damage, accuracy, attacking_move, instruction
@@ -183,7 +210,9 @@ def _damage(original):
                 out.append(outcome)
                 continue
             gains = _in_state(
-                mutator, outcome, lambda state: _hit_gains(state, defender, attacking_move)
+                mutator,
+                outcome,
+                lambda state: _hit_gains(state, defender, attacking_move, hits),
             )
             out.extend(_with_gains(mutator, outcome, gains))
         return out

@@ -586,6 +586,32 @@ class Rules(unittest.TestCase):
             turn = self.turn(mon(speed=200, ability="mirrorarmor"), mon(ability="cottondown", hp=hp), "tackle")
             self.assertEqual((self.stage(turn, USER, SPE), self.stage(turn, FOE, SPE)), ({0}, {back}))
 
+    def test_each_hit_of_a_multi_hit_move_sets_off_the_reaction(self):
+        cotton, hair = mon(ability="cottondown", types=["normal"]), mon(ability="tanglinghair", types=["normal"])
+        rattled = mon(ability="rattled", types=["normal"])
+        for user, holder, move, side, wanted in (
+            (mon(speed=200), cotton, "dragondarts", USER, -2),
+            (mon(speed=200), cotton, "surgingstrikes", USER, -3),
+            (mon(speed=200), cotton, "bulletseed", USER, -3),
+            (mon(speed=200, ability="skilllink"), cotton, "bulletseed", USER, -5),
+            (mon(speed=200, ability="simple"), cotton, "dragondarts", USER, -4),
+            (mon(speed=200, ability="contrary"), cotton, "dragondarts", USER, 2),
+            (mon(speed=200), cotton, "populationbomb", USER, -6),
+            (mon(speed=200), hair, "doublekick", USER, -2),
+            (mon(speed=200), rattled, "twineedle", FOE, 2),
+            (mon(speed=200), rattled, "pinmissile", FOE, 3),
+        ):
+            with self.subTest(user=user.ability, holder=holder.ability, move=move):
+                missed = {0}
+                self.assertEqual(self.stage(self.turn(user, holder, move), side, SPE) - missed, {wanted})
+        # The move ends with the hit that knocks the holder out.
+        plain = damage(mon(speed=200), mon(types=["normal"]), "surgingstrikes")
+        for hp, hits in ((plain // 3 - 1, 1), (plain // 3 + 2, 2), (plain - 1, 3)):
+            with self.subTest(hp=hp):
+                fragile = mon(ability="cottondown", types=["normal"], hp=hp)
+                turn = self.turn(mon(speed=200), fragile, "surgingstrikes")
+                self.assertEqual((self.hp(turn, FOE), self.stage(turn, USER, SPE)), ({0}, {-hits}))
+
     def test_wind_rider_turns_wind_away_and_rises_with_its_own_tailwind(self):
         holder = self.holder("windrider")
         for move in ("gust", "petalblizzard", "icywind", "hurricane", "aeroblast"):
