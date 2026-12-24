@@ -157,8 +157,10 @@ def pc_box(qapp):
         "Ankimon.functions.tm_learnset": {"get_tm_learnset": lambda *a, **k: []},
         "Ankimon.localized_text": {"type_name": lambda name, fallback: fallback},
         "Ankimon.functions.pokedex_functions": {
+            "add_form_to_name": lambda name, pokemon_id: name,
             "find_details_move": lambda m: {"type": "Normal"},
             "get_all_pokemon_moves": lambda *a, **k: [],
+            "get_form_ids": lambda *a, **k: [],
             "format_lore_name": lambda s: s,
             "get_pretty_name_for_name": lambda s: str(s).title(),
             "search_pokedex_by_id": lambda i: "pikachu",

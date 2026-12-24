@@ -462,7 +462,7 @@ def test_commit_replay_defeat_applies_xp_share(monkeypatch, fixed_cp):
     monkeypatch.setattr(
         ms, "_attribute_xp_and_evs_to_companion",
         lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None,
-        *, xp_share=False, after_commit=None: calls.append((str(cid), xp, xp_share)),
+        *, xp_share=False, after_commit=None, defeated_id=None: calls.append((str(cid), xp, xp_share)),
     )
 
     settings = _S({"trainer.xp_share": "TARGET"})
@@ -502,7 +502,7 @@ def test_commit_replay_defeat_no_share_when_unset(monkeypatch, fixed_cp):
     monkeypatch.setattr(
         ms, "_attribute_xp_and_evs_to_companion",
         lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None,
-        *, xp_share=False, after_commit=None: calls.append((str(cid), xp, xp_share)),
+        *, xp_share=False, after_commit=None, defeated_id=None: calls.append((str(cid), xp, xp_share)),
     )
 
     settings = _S({})  # no trainer.xp_share

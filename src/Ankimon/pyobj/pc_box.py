@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QStyle,
 )
 from PyQt6.QtCore import QSize, pyqtSignal, QTimer, QByteArray
-from PyQt6.QtGui import QIcon, QFont, QAction, QMovie, QCloseEvent, QResizeEvent
+from PyQt6.QtGui import QIcon, QFont, QAction, QCloseEvent, QResizeEvent
 
 from ..services import services
 from ..pyobj.pokemon_obj import PokemonObject
@@ -65,14 +65,16 @@ from ..resources import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.pokedex_functions import (
+    add_form_to_name,
     find_details_move,
     get_all_pokemon_moves,
-    format_lore_name,
+    get_form_ids,
     get_pretty_name_for_name,
     search_pokedex_by_id,
 )
 from ..functions.tm_learnset import get_tm_learnset
 from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
+from .animation import Animation
 
 MOVE_TYPE_COLORS = {
     "Normal": "#A8A878",
@@ -691,7 +693,7 @@ class ScaledMovieLabel(QLabel):
         super().__init__(parent)
         self.target_width = width
         self.target_height = height
-        self.movie = QMovie(gif_path, parent=self)
+        self.movie = Animation(gif_path, self)
         self.movie.frameChanged.connect(self.on_frame_changed)
         self.setFixedSize(width, height)
 
@@ -761,6 +763,7 @@ class PokemonPC(QDialog):
         # PERFORMANCE: Database result caching
         self._pokemon_cache = None
         self._last_filter_state = None
+        self._is_grid_outdated = False
 
         # LIVE SEARCH: Timer for debouncing
         self.search_timer = QTimer()
@@ -1143,10 +1146,28 @@ class PokemonPC(QDialog):
             current_count = 0
 
         grid_populated = self.pokemon_grid is not None and self.pokemon_grid.count() > 0
-        if grid_populated and current_count == self._total_pokemon_count:
+        if (
+            grid_populated
+            and current_count == self._total_pokemon_count
+            and not self._is_grid_outdated
+        ):
             return
 
-        self.refresh_pokemon_grid()
+        if self._is_grid_outdated:
+            self.refresh_gui()
+        else:
+            self.refresh_pokemon_grid()
+
+    def redraw_when_shown(self):
+        """Redraw the grid and the open details, but not before the player sees them.
+
+        For a change that leaves the number of Pokémon as it is, like a new cloak.
+        Those come after battles, which a hidden window must not slow down.
+        """
+        if self.isVisible():
+            self.refresh_gui()
+        else:
+            self._is_grid_outdated = True
 
     def setup_filters_layout(self, parent_layout):
         """
@@ -1474,6 +1495,7 @@ class PokemonPC(QDialog):
             return
 
         self._pokemon_cache = None  # Invalidate database cache
+        self._is_grid_outdated = False
         clear_layout(self.pokemon_grid)
         self.gif_in_collection = self.settings.get("gui.gif_in_collection")
         self.show_sprites_across_ankimon = self.settings.get(
@@ -1569,9 +1591,12 @@ class PokemonPC(QDialog):
                     )
                 else:
                     # TEXT MODE: Show species name and level
-                    display_name = pokemon.get("nickname") or format_lore_name(
+                    display_name = pokemon.get("nickname")
+                    species_name = get_pretty_name_for_name(
                         pokemon.get("name") or "???"
                     )
+                    if not display_name or display_name == species_name:
+                        display_name = add_form_to_name(species_name, pokemon["id"])
 
                     # Create a vertical layout for the text
                     text_layout = QVBoxLayout(pokemon_button)
@@ -2124,8 +2149,13 @@ class PokemonPC(QDialog):
                 }
                 if gen_idx in gen_ranges:
                     start_id, end_id = gen_ranges[gen_idx]
-                    query_parts.append("AND pokedex_id BETWEEN ? AND ?")
-                    params.extend([start_id, end_id])
+                    # A form belongs to its species' generation, as in the Ankidex.
+                    form_ids = get_form_ids(start_id, end_id)
+                    query_parts.append(
+                        "AND (pokedex_id BETWEEN ? AND ? OR pokedex_id IN "
+                        f"({','.join('?' * len(form_ids))}))"
+                    )
+                    params.extend([start_id, end_id, *form_ids])
 
         # Sorting
         sort_key_raw = (
@@ -2325,10 +2355,11 @@ class PokemonPC(QDialog):
             gender_symbol = "♀"
         else:
             gender_symbol = ""
-        if pokemon.get("nickname"):
-            title = f"{pokemon['nickname']} ({pokemon['name']}) {gender_symbol} - lvl {pokemon['level']}"
-        else:
-            title = f"{pokemon['name']} {gender_symbol} - lvl {pokemon['level']}"
+        species_name = get_pretty_name_for_name(pokemon["name"])
+        title = add_form_to_name(species_name, pokemon["id"])
+        if pokemon.get("nickname") and pokemon["nickname"] not in (species_name, title):
+            title = f"{pokemon['nickname']} ({title})"
+        title += f" {gender_symbol} - lvl {pokemon['level']}"
         title_action = QAction(title, menu)
         title_action.setEnabled(False)  # Disabled, so it can't be clicked
         menu.addAction(title_action)
@@ -2745,7 +2776,7 @@ class PokemonPC(QDialog):
             # Callback to handle item assignment and GUI refresh
             pokemon_obj.give_held_item(item_name)
             self.logger.log_and_showinfo(
-                "info", f"{item_name} was given to {pokemon.get('name')}."
+                "info", f"{item_name} was given to {get_pretty_name_for_name(pokemon.get('name'))}."
             )
             self.refresh_gui()
 
@@ -2791,7 +2822,7 @@ class PokemonPC(QDialog):
         pokemon_obj.remove_held_item()
         self.logger.log_and_showinfo(
             "info",
-            f"{format_item_name(pokemon['held_item'])} was removed from {pokemon.get('name')}.",
+            f"{format_item_name(pokemon['held_item'])} was removed from {get_pretty_name_for_name(pokemon.get('name'))}.",
         )
 
         # Refreshing the PC after giving the item is important in order to update the pokemon information without the held item

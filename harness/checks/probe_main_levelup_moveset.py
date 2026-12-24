@@ -181,8 +181,8 @@ class MainLevelUpMoveset(unittest.TestCase):
         # with Smokescreen and the second replaces it.
         key = (str(self.db.db_path), self.main.individual_id)
         encounter_functions._unsaved_defeat_rewards[key] = [
-            (1, {}),
-            (cost(8, 40) + 1, {}),
+            (1, {}, None),
+            (cost(8, 40) + 1, {}, None),
         ]
         events = self.defeat()
         attacks = self.saved()["attacks"]

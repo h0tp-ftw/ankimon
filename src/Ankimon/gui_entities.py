@@ -1,6 +1,6 @@
 import markdown
 import json
-from PyQt6.QtGui import QMovie, QIcon
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QLabel,
     QVBoxLayout,
@@ -38,12 +38,13 @@ from .utils import (
 from .pyobj.error_handler import show_warning_with_traceback
 from .services import services
 from .functions.gui_functions import set_window_icon
+from .pyobj.animation import Animation
 
 
 class MovieSplashLabel(QLabel):
     def __init__(self, gif_path, parent=None):
         super().__init__(parent)
-        self.movie = QMovie(gif_path)
+        self.movie = Animation(gif_path, self)
         self.movie.jumpToFrame(0)
         self.setMovie(self.movie)
         self.movie.frameChanged.connect(self.repaint)

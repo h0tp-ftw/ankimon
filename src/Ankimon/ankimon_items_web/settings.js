@@ -523,7 +523,9 @@
             sprite.onerror = null;
             sprite.src = '../user_files/sprites/front_default/0.png';
         };
-        sprite.src = `../user_files/sprites/front_default/${id}.png`;
+        // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+        const root = id > 20000 ? '../addon_sprites/pokemon' : '../user_files/sprites';
+        sprite.src = `${root}/front_default/${id}.png`;
         node('span', '', tile).textContent = name;
         return tile;
     }

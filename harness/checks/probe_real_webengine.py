@@ -930,6 +930,10 @@ def _check_ankidex(window, settings):
     )
     assert fossil["mark"] == "Fossil" and fossil["tab"] == "catch", fossil
     assert "Helix Fossil" in fossil["item"] and fossil["tile"] == "fossil", fossil
+    halves = run(
+        "selectPokemon(882); document.getElementById('source-item').textContent"
+    )
+    assert "Fossilized Fish" in halves and "Fossilized Drake" in halves, halves
     run("selectPokemon(3); document.querySelector('[data-tab=\"catch\"]').click(); 1")
 
     # For a caught one, the tab says whether another can appear.

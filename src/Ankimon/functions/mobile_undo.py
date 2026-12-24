@@ -273,6 +273,9 @@ def _refresh(db, changes):
             else:
                 services.achievements.pop(str(key), None)
     if "captured_pokemon" in changes:
+        from .burmy import show_cloak_in_pc
+
+        show_cloak_in_pc()  # An undone battle takes its cloak off again.
         main = services.main_pokemon
         if main and main.individual_id in dict(changes["captured_pokemon"]):
             from .mobile_sync import refresh_companion

@@ -40,9 +40,9 @@ def _should_use_gif() -> bool:
 
 def _local_species_name(internal_name, pokedex_id):
     """Localized species name for the current language, English fallback."""
-    from ..functions.pokedex_functions import format_lore_name
+    from ..functions.pokedex_functions import get_pretty_name_for_name
 
-    fallback = format_lore_name(internal_name or "?")
+    fallback = get_pretty_name_for_name(internal_name or "?")
     try:
         from ..services import services
         from ..functions.pokedex_functions import get_pokemon_diff_lang_name
@@ -62,6 +62,7 @@ from ..events import events
 from ..background_ops import call_when_anki_idle, run_in_background
 import os
 from ..functions.gui_functions import set_window_icon
+from .animation import Animation
 
 
 class MonthlyChallengeDialog(QDialog):
@@ -120,7 +121,7 @@ def _challenge_palette():
 def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprites):
     """Build a sprite box QFrame with the given dimensions and Pokémon data."""
     from PyQt6.QtWidgets import QSizePolicy
-    from PyQt6.QtGui import QMovie, QImageReader
+    from PyQt6.QtGui import QImageReader
 
     sprite_box = QFrame()
     sprite_box.setObjectName("spriteBox")
@@ -156,8 +157,7 @@ def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprit
             )
 
             if os.path.exists(sprite_path):
-                movie = QMovie(sprite_path)
-                movie.setParent(sprite_label)  # Keep movie alive with the label
+                movie = Animation(sprite_path, sprite_label)
                 # Read dimensions without decoding into QMovie: caching its
                 # first frame before setting the scale leaves that frame full-size.
                 frame_size = QImageReader(sprite_path).size()
@@ -1896,7 +1896,7 @@ class PokemonTrade:
 
         your_pokemon_layout = QVBoxLayout()
         your_pokemon_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        from PyQt6.QtGui import QMovie, QImage, QPixmap
+        from PyQt6.QtGui import QImage, QPixmap
 
         your_pokemon_sprite_label = QLabel()
         sprite_size = QSize(64, 64)
@@ -1921,7 +1921,7 @@ class PokemonTrade:
                 wait=True,
             )
 
-            your_pokemon_movie = QMovie(your_pokemon_gif_path)
+            your_pokemon_movie = Animation(your_pokemon_gif_path)
 
             def set_bw_frame():
                 frame = your_pokemon_movie.currentImage()
@@ -2208,7 +2208,7 @@ class PokemonTrade:
         showInfo("Trade code copied to clipboard!")
 
     def update_other_pokemon_sprite(self, code):
-        from PyQt6.QtGui import QMovie, QPixmap
+        from PyQt6.QtGui import QPixmap
 
         try:
             sprite_size = QSize(64, 64)
@@ -2276,7 +2276,7 @@ class PokemonTrade:
                     self._other_pokemon_movie.stop()
                     self._other_pokemon_movie.deleteLater()
                     self._other_pokemon_movie = None
-                other_pokemon_movie = QMovie(sprite_path)
+                other_pokemon_movie = Animation(sprite_path)
                 self._other_pokemon_movie = other_pokemon_movie
 
                 def set_other_frame():
@@ -2607,7 +2607,9 @@ class PokemonTrade:
                 settings_obj.set("trainer.xp_share", None)
 
             self.logger.log_and_showinfo(
-                "warning", f"Successfully traded for {new_pokemon['name']}!"
+                "warning",
+                "Successfully traded for "
+                f"{_local_species_name(new_pokemon['name'], new_pokemon.get('id'))}!",
             )
             self.refresh_callback()
         except Exception as e:

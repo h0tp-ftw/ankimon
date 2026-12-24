@@ -662,10 +662,55 @@ def search_pokedex_by_id(species_id):
     return id_index.get(safe_int(species_id), "Pokémon not found")
 
 
+# The games call every form of these by the species' name alone, whatever its cloak,
+# size, color or device. ankidex.js has the same list.
+_ONE_NAME_SPECIES = {
+    "Burmy",
+    "Wormadam",
+    "Rotom",
+    "Basculin",
+    "Pumpkaboo",
+    "Gourgeist",
+    "Oricorio",
+    "Lycanroc",
+    "Minior",
+    "Basculegion",
+    "Squawkabilly",
+    "Tatsugiri",
+}
+
+
+def _has_one_name(name: str) -> bool:
+    """Whether a name like "Rotom-Wash" is a form that the games don't name."""
+    species, _, form = name.partition("-")
+    return bool(form) and species in _ONE_NAME_SPECIES and "Mega" not in form
+
+
+def get_unnamed_form(pokemon_id) -> str:
+    """The form that its name leaves out: "Wash" for a Wash Rotom, else ""."""
+    entry = _load_pokedex_cache().get(search_pokedex_by_id(pokemon_id), {})
+    form = entry.get("forme") or entry.get("baseForme") or ""
+    if entry.get("name", "").partition("-")[0] not in _ONE_NAME_SPECIES or "Mega" in form:
+        return ""
+    return {"M": "Male", "F": "Female"}.get(form, form)
+
+
+def add_form_to_name(name: str, pokemon_id) -> str:
+    """Put the form before a name that leaves it out: "Wash Rotom".
+
+    Use it where a player looks at a Pokémon or chooses one. A picture is not enough:
+    sprites can be hidden, and Large and Super Pumpkaboo share one.
+    """
+    return f"{get_unnamed_form(pokemon_id)} {name}".strip()
+
+
 def format_lore_name(name: str) -> str:
     """Transform internal hyphenated names into lore-accurate ones (e.g. Venusaur-Mega -> Mega Venusaur)."""
     if not name or not isinstance(name, str):
         return name
+
+    if _has_one_name(name):
+        return name.partition("-")[0]
 
     if name.lower() == "eternatus-eternamax":
         return "Eternamax"
@@ -751,6 +796,12 @@ def get_pretty_name_for_name(pokemon_name):
         if internal_name in pokedex_data:
             raw_name = pokedex_data[internal_name].get("name", pokemon_name.title())
             return format_lore_name(raw_name)
+
+        # An evolved Pokémon is saved under its name in pokemon.csv, which can say
+        # more than the pokedex does: "Wormadam-plant", "Lycanroc-midday".
+        for pokemon_id, row in _load_pokemon_csv_cache().items():
+            if row["identifier"].replace("-", "") == internal_name:
+                return get_pretty_name_for_id(pokemon_id)
 
         # Fallback: try removing common suffixes if direct match fails
         for suffix in ["-mega", "-gmax", "-alola", "-galar", "-hisui", "-paldea"]:
@@ -853,6 +904,16 @@ def get_effort_values(actual_id: int) -> dict[str, int]:
     }
 
 
+def get_form_ids(first_species: int, last_species: int) -> set[int]:
+    """The ids of every form, 10000 and up, of the species in this range."""
+    return {
+        entry["actual_id"]
+        for entry in _load_pokedex_cache().values()
+        if safe_int(entry.get("actual_id")) >= 10000
+        and first_species <= safe_int(entry.get("species_id")) <= last_species
+    }
+
+
 def get_pokemon_descriptions(species_id, language):
     """Get pokemon descriptions from cache. Returns a random description if multiple exist."""
     language = _normalize_language_id(language)
@@ -862,6 +923,10 @@ def get_pokemon_descriptions(species_id, language):
 
     # Get descriptions for this species and language
     descriptions = all_descriptions.get((species_id, language), [])
+    if not descriptions and safe_int(species_id) >= 10000:
+        # Most forms have no text of their own, so they share their species' one.
+        base_id = safe_int(search_pokedex(search_pokedex_by_id(species_id), "species_id"))
+        descriptions = all_descriptions.get((base_id, language), [])
 
     if descriptions:
         if len(descriptions) > 1:
@@ -1016,6 +1081,8 @@ def get_pokemon_diff_lang_name(pokemon_id: int, language: int):
             base_lang_name = names_cache.get((species_id, language))
             if base_lang_name:
                 # If we have a hyphenated name, reconstruct with translated base
+                if _has_one_name(raw_pokedex_name):
+                    return base_lang_name
                 if "-" in raw_pokedex_name:
                     suffix = raw_pokedex_name[raw_pokedex_name.find("-") :]
                     localized = _localize_form_name(base_lang_name, suffix, language)
@@ -1070,6 +1137,15 @@ def resolve_display_name(
             return nickname
 
     return pretty_name
+
+
+def saved_pokemon_name(record: dict) -> str:
+    """The name a player knows a saved Pokémon by, for a message about it."""
+    settings = services.settings
+    language = 9 if settings is None else int(settings.get("misc.language", 9))
+    name = str(record.get("name") or "Pokémon")
+    nickname = record.get("nickname") or ""
+    return resolve_display_name(safe_int(record.get("id")), name, nickname, language)
 
 
 def extract_ids_from_file():

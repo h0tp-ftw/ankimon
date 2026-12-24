@@ -31,6 +31,10 @@ from ..pyobj.starter_window import StarterWindow
 
 from ..business import get_id_and_description_by_item_name
 from ..functions.pokedex_functions import (
+    get_pretty_name_for_id,
+    get_pretty_name_for_name,
+    safe_int,
+    search_pokedex,
     search_pokedex_by_id,
     return_id_for_item_name,
     check_evolution_by_item,
@@ -40,7 +44,8 @@ from ..functions.pokedex_functions import (
 
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
-from ..functions.encounter_data import FOSSILS
+from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
+from ..functions import rotom
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import changes_encounter
 from ..functions.ev_items import (
@@ -57,12 +62,17 @@ from ..functions.item_usage import (
     is_non_holdable,
     is_unavailable_in_picker,
 )
+from ..move_names import format_move_name
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
 
 # At the moment when I write this line, "UserRole" is defined as UserRole 1000 in the Ankimon __init__.py file. IDK what it's about.
 UserRole = 1000
+
+
+def _item_title(item_name: str) -> str:
+    return item_name.replace("-", " ").title()
 
 
 class ItemWindow(QWidget):
@@ -251,7 +261,7 @@ class ItemWindow(QWidget):
             # The normalized rows have string names. Keep the original spelling
             # for ItemLabel and the eventual case-sensitive inventory charge.
             categories = {
-                1: self.fossil_pokemon,
+                1: FOSSIL_HALVES.union(self.fossil_pokemon),
                 3: self.hp_heal_items,
                 4: self.evolution_items,
                 5: self.pokeball_chances,
@@ -324,7 +334,7 @@ class ItemWindow(QWidget):
 
                 self.logger.log_and_showinfo(
                     "info",
-                    f"{item_name} was given to {target_pokemon_data.get('name')}.",
+                    f"{item_name} was given to {get_pretty_name_for_name(target_pokemon_data.get('name'))}.",
                 )
                 self.renewWidgets()
 
@@ -403,6 +413,12 @@ class ItemWindow(QWidget):
             use_item_button.clicked.connect(
                 lambda: self.Evolve_Fossil(item_name, fossil_id, fossil_pokemon_name)
             )
+        elif name in FOSSIL_HALVES:
+            use_item_button = QPushButton("Combine with another fossil")
+            use_item_button.clicked.connect(lambda: self._show_fossil_pair(item_name))
+        elif name == rotom.CATALOG:
+            use_item_button = QPushButton("Change a Rotom's form")
+            use_item_button.clicked.connect(self._show_rotom_change)
         elif name in self.escape_items:
             use_item_button = QPushButton("Escape from battle")
             use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
@@ -548,7 +564,7 @@ class ItemWindow(QWidget):
                 item=item_name,
             )
             done = f"equipped {item_name}" if item_name else f"gave back {old}"
-            self._report_item_use(f"{main.name} {done}.", True)
+            self._report_item_use(f"{get_pretty_name_for_name(main.name)} {done}.", True)
             if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
                 services.pokemon_pc.refresh_gui()
             notify_stats_changed()
@@ -616,7 +632,7 @@ class ItemWindow(QWidget):
                     }
                 return {
                     "ok": True,
-                    "message": f"Healed {self.main_pokemon.name} with {name}.",
+                    "message": f"Healed {get_pretty_name_for_name(self.main_pokemon.name)} with {name}.",
                 }
             if name in self.fossil_pokemon:
                 fossil_id = self.fossil_pokemon[name]
@@ -636,6 +652,10 @@ class ItemWindow(QWidget):
                     "ok": False,
                     "message": f"Failed to revive {fossil_pokemon_name}.",
                 }
+            if name in FOSSIL_HALVES:
+                return self._combine_fossils(item_name)
+            if name == rotom.CATALOG:
+                return self._prompt_and_change_rotom()
             if name in self.escape_items:
                 if self.Handle_EscapeItem(item_name, from_reviewer=from_reviewer):
                     return {"ok": True, "message": f"Escaped using {name}."}
@@ -661,11 +681,11 @@ class ItemWindow(QWidget):
                 if granted > 0:
                     return {
                         "ok": True,
-                        "message": f"Trained {self.main_pokemon.name}'s EVs with {name}! (+{granted} EV)",
+                        "message": f"Trained {get_pretty_name_for_name(self.main_pokemon.name)}'s EVs with {name}! (+{granted} EV)",
                     }
                 return {
                     "ok": True,
-                    "message": f"Used {name}, but it had no effect on {self.main_pokemon.name}.",
+                    "message": f"Used {name}, but it had no effect on {get_pretty_name_for_name(self.main_pokemon.name)}.",
                 }
             if name == "shiny-charm":  # we check on bottom having shiny charm is rare.
                 return {
@@ -715,16 +735,20 @@ class ItemWindow(QWidget):
             for row in rows:
                 name, individual_id, poke_id = row[0], row[1], row[2]
                 if name and individual_id and poke_id:
-                    choices.append(
-                        (f"{name} ({individual_id[:8]})", individual_id, poke_id)
-                    )
+                    label = f"{get_pretty_name_for_name(name)} ({individual_id[:8]})"
+                    choices.append((label, individual_id, poke_id))
         except Exception as e:
             self.logger.log("error", f"Error loading Pokemon list: {e}")
         self._pokemon_choices_cache = choices
         return choices
 
-    def _select_pokemon(self, title: str):
-        choices = self._load_pokemon_choices()
+    def _select_pokemon(self, title: str, ids=None):
+        """Ask for one of the player's Pokémon, or one with these Pokédex ids."""
+        choices = [
+            choice
+            for choice in self._load_pokemon_choices()
+            if ids is None or choice[2] in ids
+        ]
         if not choices:
             self.logger.log_and_showinfo("error", "No Pokemon available.")
             return None
@@ -753,8 +777,192 @@ class ItemWindow(QWidget):
         individual_id, prevo_id = selected
         self.Check_Evo_Item(individual_id, prevo_id, item_name)
 
+    def _show_rotom_change(self):
+        """The old bag has no place for the answer, so show it in a popup."""
+        result = self._prompt_and_change_rotom()
+        if result["message"]:
+            self.logger.log_and_showinfo("info", result["message"])
+
+    def _prompt_and_change_rotom(self) -> dict:
+        selected = self._select_pokemon("Rotom Catalog", rotom.DEVICES)
+        if not selected:
+            return {"ok": False, "message": ""}
+        return self.change_rotom(selected[0])
+
+    def change_rotom(self, individual_id: str) -> dict:
+        """Ask for a device and put this Rotom in it. The catalog is not used up."""
+        from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
+
+        db = services.db
+        identity = db.identity_token()
+        before = db.get_pokemon(individual_id)
+        if not before or before.get("id") not in rotom.DEVICES:
+            return {"ok": False, "message": "The catalog only works on a Rotom."}
+        forms = [form for form in rotom.DEVICES if form != before["id"]]
+        labels = [
+            f"{rotom.DEVICES[form][0]} "
+            f"({'/'.join(search_pokedex(search_pokedex_by_id(form), 'types'))})"
+            for form in forms
+        ]
+        choice = services.ui.choose_sync(
+            "Rotom Catalog", "Which device should Rotom hop into?", labels
+        )
+        if choice is None:
+            return {"ok": False, "message": ""}
+        form, forget = forms[choice], None
+        device, move = rotom.DEVICES[form]
+        if rotom.must_forget_a_move(before, form):
+            moves = list(before["attacks"])
+            choice = services.ui.choose_sync(
+                f"Rotom can learn {format_move_name(move)}",
+                "It already knows four moves. Which one should it forget?",
+                [format_move_name(known) for known in moves]
+                + [f"Don't learn {format_move_name(move)}"],
+            )
+            if choice is None:
+                return {"ok": False, "message": ""}
+            forget = moves[choice] if choice < len(moves) else None
+
+        main = self.main_pokemon
+        is_main = main is not None and main.individual_id == individual_id
+        try:
+            with mobile_sync_guard():
+                # The save or this Rotom can change while the questions are open.
+                record = db.get_pokemon(individual_id)
+                if (
+                    services.db is not db
+                    or db.identity_token() != identity
+                    or not record
+                    or record.get("id") != before["id"]
+                    or record.get("attacks") != before.get("attacks")
+                ):
+                    return {"ok": False, "message": "Rotom changed. Try again."}
+                rotom.change_form(record, form, forget)
+                if is_main:
+                    record["current_hp"] = main.current_hp
+                if not db.save_pokemon(record):
+                    return {"ok": False, "message": "Rotom could not be saved."}
+                if is_main:
+                    main.update_stats(
+                        **{
+                            field: record[field]
+                            for field in (
+                                "id",
+                                "name",
+                                "type",
+                                "attacks",
+                                "base_stats",
+                                "base_experience",
+                            )
+                        }
+                    )
+                    main.invalidate_cp_cache()
+        except MobileSyncBusy as busy:
+            return {"ok": False, "message": str(busy)}
+        self._pokemon_choices_cache = None
+        self._refresh_after_rotom_change(individual_id, is_main)
+        return {"ok": True, "message": f"Rotom changed its form: {device}."}
+
+    def _refresh_after_rotom_change(self, individual_id, is_main):
+        try:
+            from ..events import events
+            from ..singletons import notify_stats_changed
+
+            events.emit(
+                "stats_changed",
+                source="form",
+                pokemon=individual_id,
+                item=rotom.CATALOG,
+            )
+            if is_alive(services.pokemon_pc):
+                services.pokemon_pc.refresh_gui()
+            notify_stats_changed()
+            if is_main and services.reviewer is not None:
+                services.reviewer.refresh_hud()
+        except Exception as exc:
+            self.logger.log(
+                "warning", f"Rotom changed but the display could not refresh: {exc}"
+            )
+
+    def _show_fossil_pair(self, item_name: str):
+        """The old bag has no place for the answer, so show it in a popup."""
+        result = self._combine_fossils(item_name)
+        if not result["ok"] and result["message"]:
+            self.logger.log_and_showinfo("info", result["message"])
+
+    def _fossil_partners(self, item_name: str) -> dict:
+        """What this half can become: ``{Pokémon id: the other half in the bag}``.
+
+        The other half has its exact inventory name, or None if there is none.
+        """
+        bag = {
+            row["item_name"].lower(): row["item_name"]
+            for row in services.db.get_all_items()
+            if safe_int(row.get("quantity")) > 0
+        }
+        name = item_name.lower()
+        return {
+            pokemon_id: bag.get(pair[1] if name == pair[0] else pair[0])
+            for pokemon_id, pair in FOSSIL_PAIRS.items()
+            if name in pair and name in bag
+        }
+
+    def _combine_fossils(self, item_name: str) -> dict:
+        """Let the player pick what to revive from this half and another one."""
+        if self._item_action_in_progress:
+            return {
+                "ok": False,
+                "message": "Another item action is already in progress.",
+            }
+        partners = {
+            pokemon_id: other
+            for pokemon_id, other in self._fossil_partners(item_name).items()
+            if other
+        }
+        if not partners:
+            name = item_name.lower()
+            needed = " or ".join(
+                f"a {_item_title(half)}"
+                for pair in FOSSIL_PAIRS.values()
+                if name in pair
+                for half in pair
+                if half != name
+            )
+            return {"ok": False, "message": f"It's only half. You also need {needed}."}
+        ids = list(partners)
+        names = [get_pretty_name_for_id(pokemon_id) for pokemon_id in ids]
+        labels = [
+            f"{name} (with {_item_title(partners[pokemon_id])})"
+            for name, pokemon_id in zip(names, ids)
+        ]
+        choice = services.ui.choose_sync(
+            "Which Pokémon do you want to revive?"
+            if len(ids) > 1
+            else f"Revive {names[0]}?",
+            f"This uses up {_item_title(item_name)} and the other fossil."
+            if len(ids) > 1
+            else f"This uses up {_item_title(item_name)} and "
+            f"{_item_title(partners[ids[0]])}.",
+            labels if len(ids) > 1 else ["Revive"],
+        )
+        if choice is None:
+            return {"ok": False, "message": ""}
+        pokemon_id, name = ids[choice], names[choice]
+        other = partners[pokemon_id]
+        # The bag can change while the question is open.
+        if self._fossil_partners(item_name).get(pokemon_id) != other:
+            return {"ok": False, "message": "One of the fossils is gone."}
+        if self.Evolve_Fossil(item_name, pokemon_id, name, other_half=other):
+            return {"ok": True, "message": f"Revived {name}."}
+        return {"ok": False, "message": f"Failed to revive {name}."}
+
     def Evolve_Fossil(
-        self, item_name: str, fossil_id: int, fossil_poke_name: str
+        self,
+        item_name: str,
+        fossil_id: int,
+        fossil_poke_name: str,
+        *,
+        other_half: Optional[str] = None,
     ) -> bool:
         """Revive a fossil into its corresponding Pokémon. Returns True on
         success, False if another item action is already running or revival
@@ -768,6 +976,8 @@ class ItemWindow(QWidget):
             save_fossil_pokemon(fossil_id)
             self._pokemon_choices_cache = None
             self.delete_item(item_name)
+            if other_half:
+                self.delete_item(other_half)
             # Re-fetch the starter window if its C++ side was deleted (mirrors the
             # evo_window guard in Check_Evo_Item); a cached-but-dead reference would
             # raise RuntimeError inside display_fossil_pokemon.
@@ -1026,6 +1236,7 @@ class ItemWindow(QWidget):
             self.logger.log_and_showinfo("error", "No active Pokemon to heal.")
             return False
 
+        prevo_name = get_pretty_name_for_name(prevo_name)
         db = services.db
         try:
             expected = db.get_main_pokemon() if db is not None else None
@@ -1199,7 +1410,9 @@ class ItemWindow(QWidget):
                 )
                 return False, 0
             confirmed_save = db.identity_token()
-            name = getattr(main, "nickname", None) or main.name
+            name = getattr(main, "nickname", None) or get_pretty_name_for_name(
+                main.name
+            )
             if not services.ui.confirm_ev_reset(name, confirmed_evs):
                 return False, 0
             if (
@@ -1266,7 +1479,7 @@ class ItemWindow(QWidget):
                 )
                 self.logger.log_and_showinfo(
                     "error",
-                    f"Could not train {main.name}'s EVs. Your {item_name} and Pokémon "
+                    f"Could not train {get_pretty_name_for_name(main.name)}'s EVs. Your {item_name} and Pokémon "
                     "were unchanged; please try again.",
                 )
                 return False, 0
@@ -1300,11 +1513,11 @@ class ItemWindow(QWidget):
                 )
             elif granted > 0:
                 self.logger.log_and_showinfo(
-                    "info", f"{main.name}'s stats rose! (+{granted} EV)"
+                    "info", f"{get_pretty_name_for_name(main.name)}'s stats rose! (+{granted} EV)"
                 )
             else:
                 self.logger.log_and_showinfo(
-                    "info", f"It won't have any effect on {main.name}."
+                    "info", f"It won't have any effect on {get_pretty_name_for_name(main.name)}."
                 )
         except Exception as exc:
             self.logger.log(

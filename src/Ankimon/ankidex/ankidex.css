@@ -317,7 +317,7 @@ body:not(.details-open) .detail-panel { display: none; }
 #det-evo p { padding: 4px 8px; color: var(--text-muted); }
 .evo-node[aria-current="true"], .mini-tile[aria-current="true"] { --line: var(--selection-line); background: var(--box); }
 
-#source-item { display: flex; align-items: center; gap: 12px; font-size: 0.94rem; }
+#source-item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 0.94rem; }
 #source-item:not(:empty) { margin: 8px 0 6px; }
 #source-item img { width: 36px; height: 36px; object-fit: contain; image-rendering: pixelated; }
 #source-item b { display: block; font-weight: 600; color: var(--text-bright); }
