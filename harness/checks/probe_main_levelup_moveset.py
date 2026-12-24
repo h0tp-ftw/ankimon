@@ -148,17 +148,18 @@ class MainLevelUpMoveset(unittest.TestCase):
                 self.boot("Bulbasaur", 14, moves)
                 self.driver.set_setting("battle.auto_move_replacement", True)
                 events = self.defeat()
-                expected = [
-                    "tackle",
-                    "sleeppowder",
-                    "vinewhip",
-                    "poisonpowder" if count == 3 else "leechseed",
-                ]
+                # Kept moves stay in their slots, and new ones fill the others
+                # in the order they were offered.
+                expected = (
+                    ["tackle", "poisonpowder", "vinewhip", "sleeppowder"]
+                    if count == 3
+                    else ["tackle", "sleeppowder", "vinewhip", "leechseed"]
+                )
                 self.assertEqual(self.asked, [])
                 self.assertEqual(self.saved()["level"], 15)
                 self.assertEqual(self.saved()["attacks"], expected)
                 self.assertEqual(self.main.attacks, expected)
-                names = "Sleep Powder, Poison Powder" if count == 3 else "Sleep Powder"
+                names = "Poison Powder, Sleep Powder" if count == 3 else "Sleep Powder"
                 self.assertEqual(
                     learned_messages(events),
                     [f"Your Bulbasaur forgot Growl and learned {names}!"],
@@ -191,12 +192,15 @@ class MainLevelUpMoveset(unittest.TestCase):
         self.assertNotIn("Smokescreen", message)
 
     def test_eevee_can_still_become_espeon_or_umbreon(self):
-        self.boot("Eevee", 14, ["covet", "growl", "tackle", "quickattack"])
-        self.driver.set_setting("battle.auto_move_replacement", True)
-        self.defeat()
-        self.assertEqual(self.asked, [])
-        self.assertEqual(self.saved()["level"], 15)
-        self.assertNotIn("babydolleyes", self.saved()["attacks"])
+        moves = ["covet", "growl", "tackle", "quickattack"]
+        for known in (moves, moves[:3]):
+            with self.subTest(known=known):
+                self.boot("Eevee", 14, known)
+                self.driver.set_setting("battle.auto_move_replacement", True)
+                self.defeat()
+                self.assertEqual(self.asked, [])
+                self.assertEqual(self.saved()["level"], 15)
+                self.assertEqual(self.saved()["attacks"], known)
 
     def test_auto_move_replacement_can_keep_all_four(self):
         moves = ["flamethrower", "dragonclaw", "brickbreak", "rockslide"]

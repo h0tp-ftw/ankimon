@@ -25,7 +25,11 @@ from PyQt6.QtWidgets import (
 from ..services import services
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
-from ..functions.auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled
+from ..functions.auto_move_replacement import (
+    MAX_MOVES,
+    auto_move_replacement_enabled,
+    saved_moves,
+)
 from ..functions.trainer_functions import (
     auto_learn_moves,
     learned_moves_message,
@@ -745,7 +749,7 @@ class EvoWindow(QWidget):
             base_stats = search_pokedex(evo_name.lower(), "baseStats")
             pokemon["base_stats"] = base_stats
             pokemon["stats"] = base_stats
-            moves_before = list(pokemon["attacks"])
+            moves_before = saved_moves(pokemon)
             attacks, new_attacks = _prepare_evolution_moves(
                 pokemon,
                 _moves_gained_on_evolution(evo_name.lower(), int(pokemon["level"])),
@@ -926,7 +930,11 @@ class EvoWindow(QWidget):
             # add shiny charm if evolution completed pokedex.
             maybe_grant_shiny_charm(db)
 
-            if auto_move_replacement_enabled(services.settings) and not replaced_moves:
+            if (
+                auto_move_replacement_enabled(services.settings)
+                and moves_before is not None
+                and not replaced_moves
+            ):
                 show_learned_moves(
                     learned_moves_message(pokemon["nickname"], moves_before, attacks)
                 )

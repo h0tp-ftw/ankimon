@@ -572,6 +572,42 @@ def test_evolve_pokemon_move_dialog_order_or_auto_replacement(monkeypatch, auto)
 
 
 @pytest.mark.parametrize("auto", [False, True])
+def test_a_pokemon_with_unreadable_moves_can_still_evolve(monkeypatch, auto):
+    evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(
+        evo_mod.services, "settings", {"battle.auto_move_replacement": auto}
+    )
+    mock_db = MagicMock()
+    mock_db.save_pokemon.return_value = True
+    mock_db.get_pokemon.return_value = {
+        "id": 133,
+        "name": "Eevee",
+        "level": 20,
+        "ability": "run-away",
+        "nickname": "Eevee",
+        "attacks": None,
+        "iv": {"hp": 1},
+        "ev": {"hp": 0},
+        "shiny": False,
+    }
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["moves"].return_value = []
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Water"],
+            "baseStats": {"hp": 130},
+            "abilities": {"0": "water-absorb"},
+        }[key]
+        win = _make_evo_window(evo_mod)
+        win.evolve_pokemon("some-uuid", 133, "eevee", 134, "vaporeon", None)
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert (saved["id"], saved["attacks"]) == (134, None)
+    finally:
+        patch.stopall()
+
+
+@pytest.mark.parametrize("auto", [False, True])
 def test_cancel_evolution_move_dialog_order_or_auto_replacement(monkeypatch, auto):
     evo_mod, _ = _load_evo_window()
     monkeypatch.setattr(

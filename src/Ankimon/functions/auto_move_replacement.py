@@ -113,7 +113,10 @@ def _strength(move, types, attack, special):
 
 
 def best_moves(pokemon, current, offered):
-    """Compare whole sets. Return raw move names for the shared slot layout."""
+    """Compare whole sets. Return raw move names for the shared slot layout.
+
+    A free slot takes any offer that is worth having, and otherwise stays free.
+    """
     from ..poke_engine_hooks import move_learning_data
     from .smart_move_selection import SELF_KO_MOVES
 
@@ -146,8 +149,8 @@ def best_moves(pokemon, current, offered):
             or (move.get("heal") or (0,))[0] < 0
             or (not matchups and move["category"] != "status")
         ):
-            # Preserve unfamiliar saved moves. Don't replace a known move
-            # with a sacrifice or an attack that cannot hit on a good answer.
+            # Preserve unfamiliar saved moves. Don't teach a sacrifice or an
+            # attack that cannot hit on a good answer, even to a free slot.
             if name not in current:
                 continue
             if not move:
@@ -203,5 +206,6 @@ def best_moves(pokemon, current, offered):
     chosen = current
     for i in range(0, len(candidates), 8):
         pool = chosen + candidates[i : i + 8]
-        chosen = list(max(combinations(pool, MAX_MOVES), key=rank))
+        size = min(MAX_MOVES, len(pool))
+        chosen = list(max(combinations(pool, size), key=rank))
     return chosen

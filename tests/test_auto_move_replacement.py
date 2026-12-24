@@ -86,6 +86,7 @@ def test_eevee_keeps_a_fairy_move_but_never_picks_one_up(choose):
     # Knowing one makes Eevee a Sylveon, by day and by night.
     moves = ["icebeam", "thunderbolt", "growl", "surf"]
     assert choose(moves, ["babydolleyes", "charm"], name="Eevee") == moves
+    assert choose(moves[:3], ["babydolleyes"], name="Eevee") == moves[:3]
     chosen = choose(
         ["icebeam", "babydolleyes", "growl", "surf"],
         ["earthquake", "shadowball", "flamethrower"],
@@ -139,6 +140,9 @@ def test_move_that_costs_hp_is_never_taught(choose, move):
     # A second use in one battle would knock the Pokémon out.
     moves = ["tackle", "growl", "leer", "splash"]
     assert choose(moves, [move]) == moves
+    # A free slot is better left free.
+    assert choose(moves[:3], [move]) == moves[:3]
+    assert choose(moves[:3], [move, "surf"]) == [*moves[:3], "surf"]
 
 
 @pytest.mark.parametrize("move", ["seismictoss", "lowkick", "nightshade", "superfang"])
@@ -231,3 +235,4 @@ def test_unavailable_scoring_preserves_moves_without_prompting(choose, monkeypat
     monkeypatch.setattr(bridge, "move_learning_data", unavailable)
     moves = ["tackle", "growl", "vinewhip", "leechseed"]
     assert choose(moves, ["earthquake"]) == moves
+    assert choose(moves[:3], ["earthquake"]) == [*moves[:3], "earthquake"]

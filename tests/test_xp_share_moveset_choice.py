@@ -21,7 +21,7 @@ def test_auto_move_replacement_fills_free_slots_and_upgrades_the_recipient(
 
     holder = s.db.get_pokemon("holder")
     assert holder["level"] == 15
-    assert holder["attacks"] == ["tackle", "sleeppowder", "vinewhip", "poisonpowder"]
+    assert holder["attacks"] == ["tackle", "poisonpowder", "vinewhip", "sleeppowder"]
     assert s.db.get_pokemon("active")["attacks"] == ["solarbeam"]
     s.ui.choose_moveset.assert_not_called()
 

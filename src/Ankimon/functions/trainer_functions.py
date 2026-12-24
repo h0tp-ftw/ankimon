@@ -40,17 +40,8 @@ def auto_learn_moves(pokemon, attacks, new_attacks):
 
     current = list(known.values())
     candidates = list(offered.values())
-    free = MAX_MOVES - len(current)
-    current.extend(candidates[:free])
-    if len(known) != len(attacks) and len(current) == MAX_MOVES:
-        # Legacy trades can repeat a filler move. Use the repeated slot first.
-        current = _apply_moveset_choice(attacks, candidates, current) or current
-    remaining = candidates[free:]
-    if not remaining:
-        return current
     try:
-        chosen = best_moves(pokemon, current, remaining)
-        return _apply_moveset_choice(current, remaining, chosen) or current
+        chosen = best_moves(pokemon, current, candidates)
     except Exception as error:
         # A scoring problem must not abort a reward or erase a player's moves.
         if services.logger:
@@ -58,6 +49,13 @@ def auto_learn_moves(pokemon, attacks, new_attacks):
                 "warning", f"Keeping moves after auto selection failed: {error}"
             )
         return None
+    if set(chosen) == set(current):
+        return list(attacks)
+    if len(chosen) < MAX_MOVES:
+        return chosen
+    # Kept moves stay in their slots. Legacy trades can repeat a filler move,
+    # and a new move takes the repeated slot first.
+    return _apply_moveset_choice(attacks, candidates, chosen)
 
 
 def _in_bulk_resolve() -> bool:
@@ -238,9 +236,11 @@ def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
     list of str
         The moveset to store; equal to ``attacks`` when nothing was learned.
     """
-    if auto_move_replacement_enabled(services.settings):
+    auto = auto_move_replacement_enabled(services.settings)
+    if auto:
         chosen = auto_learn_moves(pokemon or {}, attacks, new_attacks)
-        return list(attacks) if chosen is None else chosen
+        if chosen is not None:
+            return chosen
     attacks = list(attacks)
     known = {_normalize_move_id(move) for move in attacks}
     new_attacks = [m for m in new_attacks if _normalize_move_id(m) not in known]
@@ -258,7 +258,7 @@ def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
 
     while new_attacks and len(attacks) < MAX_MOVES:
         attacks.append(new_attacks.pop(0))
-    if new_attacks:
+    if new_attacks and not auto:
         if _in_bulk_resolve():
             # Never pop a dialog while replaying a bulk backlog; the moves are
             # still reachable via Remember Attacks.
