@@ -502,6 +502,34 @@ class Rules(unittest.TestCase):
                 turn = self.turn(mon(speed=200, ability=ability), self.holder("mirrorarmor"), "growl")
                 self.assertEqual((self.stage(turn, USER, ATK), self.stage(turn, FOE, ATK)), ({0}, {-1}))
 
+    def test_mementos_user_faints_only_if_the_move_reaches_its_target(self):
+        def underground():
+            target = mon(speed=200)
+            target.volatile_status.add("dig")
+            return target
+
+        shielded = self.behind_a_substitute(mon(speed=1))
+        cases = (
+            ("nothing in the way", None, mon(speed=1), "splash", 0, -2),
+            ("Clear Body", None, self.holder("clearbody"), "splash", 0, 0),
+            ("Substitute", None, shielded, "splash", H, 0),
+            ("Substitute, Infiltrator", "infiltrator", shielded, "splash", 0, -2),
+            ("Protect", None, mon(speed=200), "protect", H, 0),
+            ("Baneful Bunker", None, mon(speed=200), "banefulbunker", H, 0),
+            ("Spiky Shield", None, mon(speed=200), "spikyshield", H, 0),
+            ("underground", None, underground(), "splash", H, 0),
+            ("Good as Gold", None, self.holder("goodasgold"), "splash", H, 0),
+        )
+        for name, ability, target, answer, hp, stages in cases:
+            with self.subTest(name):
+                turn = self.turn(mon(ability=ability), target, "memento", answer)
+                self.assertEqual(self.hp(turn, USER), {hp})
+                self.assertEqual(self.stage(turn, FOE, ATK), {stages})
+                self.assertEqual(self.stage(turn, FOE, SPA), {stages})
+
+        turn = self.turn(mon(speed=1), mon(speed=200), "memento", "memento")
+        self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({H}, {0}), "no one is left to use it on")
+
     def test_mirror_armor_has_no_one_to_send_memento_back_to(self):
         turn = self.turn(mon(speed=200), self.holder("mirrorarmor"), "memento")
         self.assertEqual(self.hp(turn, USER), {0})

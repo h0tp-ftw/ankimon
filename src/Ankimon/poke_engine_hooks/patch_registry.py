@@ -16,6 +16,7 @@ from .patches.items import _install_on_hit_boost_items
 from .patches.moves import (
     _install_double_shock,
     _install_fixed_damage_moves,
+    _install_memento,
     _install_nihil_light,
     _install_ohko_reversal_flail_logic,
     _install_ramping_moves,
@@ -63,6 +64,7 @@ def install_engine_patches():
         _install_on_hit_boost_items,
         _install_ramping_moves,
         _install_fixed_damage_moves,
+        _install_memento,
         install_ability_patches,
     ):
         _apply_engine_patch(patch)
