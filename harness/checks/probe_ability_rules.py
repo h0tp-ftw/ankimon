@@ -746,6 +746,20 @@ class Rules(unittest.TestCase):
         turn = self.turn(mon(speed=200), frail(ability="sturdy", hp=900), "tackle")
         self.assertEqual(self.hp(turn, FOE), {0})
 
+    def test_sturdy_holds_through_the_first_of_several_hits_only(self):
+        for move in ("doublekick", "dragondarts", "tripleaxel", "bulletseed", "populationbomb"):
+            with self.subTest(move=move):
+                turn = self.turn(mon(speed=200), frail(ability="sturdy", types=["normal"]), move)
+                self.assertEqual(min(self.hp(turn, FOE)), 0)
+                self.assertNotIn(1, self.hp(turn, FOE))
+                enduring = frail(ability="sturdy", types=["normal"])
+                enduring.volatile_status.add("endure")
+                self.assertEqual(min(self.hp(self.turn(mon(speed=200), enduring, move), FOE)), 1, "Endure holds through all")
+        weak = mon(speed=200)
+        weak.attack = 60
+        plain, sturdy = mon(types=["normal"]), mon(ability="sturdy", types=["normal"])
+        self.assertEqual(damage(weak, sturdy, "doublekick"), damage(weak, plain, "doublekick"), "no hit loses 1 HP")
+
     # --- Damage that no attack deals -------------------------------------------------
 
     def test_magic_guard_keeps_out_everything_but_attacks(self):
