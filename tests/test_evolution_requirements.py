@@ -211,8 +211,11 @@ def test_own_tempo_rockruff_waits_for_the_evening(game):
     readiness = fe.evolution_readiness(rockruff, DAY)
     assert readiness["evo_id"] == _id("lycanrocdusk")
     assert readiness["status_text"] == "Ready — waiting for Evening (now Day)"
+    assert readiness["level_ok"]
     rockruff["level"] = 24
     assert not fe.evolution_readiness(rockruff, EVENING)["ready"]
+    # The PC shows "Ready to evolve in the evening" only when this is True.
+    assert not fe.evolution_readiness(rockruff, DAY)["level_ok"]
 
 
 def test_evening_is_the_hour_before_night(game):

@@ -1789,6 +1789,7 @@ class PokemonPC(QDialog):
                     and readiness["friendship_remaining"] == 0
                     and not readiness["time_ok"]
                     and readiness["required_time"]
+                    and readiness.get("level_ok", True)
                 ):
                     required_time = readiness["required_time"]
                     wait_icon = {"night": "🌙", "evening": "🌇"}.get(
@@ -2061,6 +2062,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
             "json_extract(data, '$.evo_condition') as evo_condition, "
+            "json_extract(data, '$.ability') as ability, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -2194,6 +2196,7 @@ class PokemonPC(QDialog):
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
                     "evo_condition": row["evo_condition"] or 0,
+                    "ability": row["ability"],
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],

@@ -1397,6 +1397,7 @@ def _level_readiness(
         "friendship_remaining": 0,
         "required_time": required_time,
         "time_ok": time_ok,
+        "level_ok": level >= min_level,
         "status_text": status_text,
         # Move-use progress (e.g. "12/20") reads green rather than pink.
         "move_use_progress": safe_int((target_data or {}).get("evoMoveUses")) > 0
