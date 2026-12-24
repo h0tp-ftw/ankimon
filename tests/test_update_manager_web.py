@@ -23,6 +23,7 @@ WEB_PAGES = (
     "ankidex/ankidex.html",
     "ankimon_profile_web/profile.html",
     "ankimon_profile_web/team.html",
+    "ankimon_pc_web/pc.html",
     "ankimon_mobile_web/mobile.html",
     "ankimon_mobile_web/history.html",
     "ankimon_manager_web/backup_manager/backup_manager.html",
@@ -1017,10 +1018,8 @@ def test_every_section_keeps_its_animation_until_anki_restarts(bridge, monkeypat
     assert web.UpdateManagerBridge(window=None)._section_animations() != first
 
 
-def test_a_broken_save_still_gets_animations_that_stay(bridge, monkeypatch):
+def test_a_broken_save_still_shows_the_flagships(bridge, monkeypatch):
     monkeypatch.setattr(web.services, "db", None)
-    chosen = dict(bridge._section_animations())
-    assert set(chosen) == set(web._ANIMATION_SECTIONS)
-    assert all(name in _places(section) for section, name in chosen.items())
+    assert bridge._section_animations() == web._OPENING_ANIMATIONS
     bridge.animationPlayed("sprites-booth")
-    assert all(bridge._section_animations() == chosen for _ in range(9))
+    assert bridge._section_animations() == web._OPENING_ANIMATIONS

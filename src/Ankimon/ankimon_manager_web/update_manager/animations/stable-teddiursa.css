@@ -14,7 +14,8 @@
    the bottom, where games have it, and comes back. */
 [data-polestar] .sidebar { border-color: transparent; }
 .polestar-curtain { display: none; z-index: 2; }
-[data-polestar="show"] .polestar-curtain { display: block; }
+/* Nothing behind it can be pressed by accident. A click ends it. */
+[data-polestar="show"] .polestar-curtain { display: block; pointer-events: auto; }
 [data-polestar="show"] .pair { z-index: auto; }
 [data-polestar="show"] :is(.sidebar, .top-bar, .side, .group):has(:focus-visible, .nav-menu:not(.hidden), .custom-select-menu:not(.hidden)),
 [data-polestar="show"] .px-tab:is([data-release-view][aria-current="true"], :focus-visible),

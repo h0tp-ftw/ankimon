@@ -1097,9 +1097,19 @@ def main():
             click("#modal-confirm")
             assert shown("#update-progress")
             look_around()
-        assert _wait_until(lambda: turns() == before_install + 1), "it is one turn"
+        # A failure is no turn: whoever saw only that has not seen the animation.
+        js("window.onUpdateFinished({ success: false, message: 'Stopped.' })")
+        updater.resume_sounds_after_update()
+        QTest.qWait(80)
+        assert turns() == before_install, "it has not been seen to the end"
+        with patch.object(window.update_bridge, "_start_query", return_value=True):
+            click("#latest-release-btn")
+            click("#modal-confirm")
+            assert shown("#update-progress")
+            look_around()
         js("window.onUpdateFinished({ success: true, message: 'Update complete' })")
         updater.resume_sounds_after_update()
+        assert _wait_until(lambda: turns() == before_install + 1), "it is one turn"
         window.update_bridge.loadData()  # As after every install
         look_around()
         assert turns() == before_install + 1

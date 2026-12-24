@@ -64,8 +64,8 @@ class Services:
       instead of importing them from ``singletons``, which is what lets that
       code import without pulling in Anki.
     * **UI ports** (``ui`` presenter, and the window objects ``test_window`` /
-      ``evo_window`` / ``pokemon_pc`` / ``reviewer``) — swapped between the real
-      Qt implementations (production) and recording fakes (the agent harness).
+      ``evo_window`` / ``reviewer``) — swapped between the real Qt
+      implementations (production) and recording fakes (the agent harness).
     """
 
     def __init__(self) -> None:
@@ -93,7 +93,6 @@ class Services:
         # through ``services`` so either works.
         self.test_window = None
         self.evo_window = None
-        self.pokemon_pc = None
         self.reviewer = None
 
         # The Anki collection (``mw.col``) when running inside Anki; None headless.
@@ -123,7 +122,6 @@ class Services:
         ui=None,
         test_window=None,
         evo_window=None,
-        pokemon_pc=None,
         reviewer=None,
         col=None,
     ) -> None:
@@ -156,8 +154,6 @@ class Services:
             self.test_window = test_window
         if evo_window is not None:
             self.evo_window = evo_window
-        if pokemon_pc is not None:
-            self.pokemon_pc = pokemon_pc
         if reviewer is not None:
             self.reviewer = reviewer
         if col is not None:
@@ -179,7 +175,6 @@ class Services:
         self.ui = HeadlessPresenter()
         self.test_window = None
         self.evo_window = None
-        self.pokemon_pc = None
         self.reviewer = None
         self.col = None
         self._startup_in_progress = False

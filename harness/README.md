@@ -47,7 +47,7 @@ machine-readable record of what the game *did*. This harness is the payoff of th
 ```bash
 # Import-safety + smoke probes
 python3 harness/checks/probe_foundations.py
-python3 harness/checks/probe_leaves.py      # 26 core modules import aqt-free
+python3 harness/checks/probe_leaves.py      # the core modules import aqt-free
 python3 harness/checks/probe_core.py        # build_core() boots the whole game state
 
 # Scripted play sessions
@@ -68,12 +68,12 @@ printf '{"action":"answer","ease":"good"}\n{"action":"get_state"}\n{"action":"qu
 Tier 1 (above) is fast and runs anywhere, but it swaps Ankimon's real Qt windows
 for recording fakes — so it can't reproduce real-Qt behaviour (widget memory,
 crashes, glitches) or run logic that lives *inside* the window classes (e.g. the
-PC box).
+bag or an evolution).
 
 **Tier 2 boots the genuine add-on** — real `import Ankimon` → real `__init__.py`
 → `singletons.py` → every real Qt window — with only the *Anki host* faked
 (`harness/fake_aqt.py`: `mw`, `gui_hooks`, `aqt.*`) and **real PyQt6 in offscreen
-mode**. Nothing is drawn, but the real widgets/memory/PC box are all live, which
+mode**. Nothing is drawn, but the real widgets, memory and windows are all live, which
 is what makes real-Qt glitches and "crash after N encounters" reproducible.
 
 Base Tier 2 needs PyQt6 and native Qt libs. Its setup scripts require a Linux
@@ -92,7 +92,7 @@ source .tier2/env.sh               # LD_LIBRARY_PATH + QT_QPA_PLATFORM=offscreen
 python -m harness.checks.probe_real_boot   # real add-on boots; objects are the REAL classes
 python -m harness.checks.probe_real_play   # plays via real hooks: real windows, real battles
 python -m harness.checks.probe_real_move_selection  # real modal input + cancellation + deletion
-python -m harness.checks.probe_real_tm_learnsets  # both TM screens: form filtering + SQLite saves
+python -m harness.checks.probe_real_tm_learnsets  # moves in the PC: form filtering + SQLite saves
 ```
 
 The move-selection probe restores the real modal event loop for that dialog
@@ -102,15 +102,14 @@ numeric and navigation key events through Qt, including the synchronous
 input, cancellation, nested dialogs, modifiers, keypad input, and deletion.
 It runs in Tier-2 CI and through an isolated subprocess in the pytest suite.
 
-The TM probe also restores its dialog's native modal loop. It learns TMs through
-both the PC move manager and Pokémon details, checks exact owned/form-specific
-move lists against bundled tables, verifies SQLite saves and cancellation, and
-fails if either screen rereads the startup-warmed TM file. Set
-`ANKIMON_TM_SCREENSHOTS=/path/to/artifacts` to capture the Aegislash and Blaze
-Tauros pickers. It runs in Tier-2 CI and in an isolated pytest subprocess.
+The TM probe asks the bridge of the Pokémon PC which moves several forms can learn
+and teaches them, as the page does. It checks the exact owned/form-specific lists
+against bundled tables, that TMs for another form are refused, and the SQLite saves,
+and it fails if the PC rereads the startup-warmed TM file. It runs in Tier-2 CI and in
+an isolated pytest subprocess.
 
-This verifies controllers that **emit mapped keyboard events**. It does not
-emulate a physical controller or Contanki's mapping/state dispatch. In upstream
+The move-selection probe verifies controllers that **emit mapped keyboard events**.
+It does not emulate a physical controller or Contanki's mapping/state dispatch. In upstream
 [Contanki 7dbc573](https://github.com/roxgib/anki-contanki/blob/7dbc573144c91a586d51c5c6667ab022dcade5e8/contanki/funcs.py),
 `get_state()` returns `NoFocus` for unrecognized dialogs, and `Contanki.poll()`
 stops before emitting keys. Neither a Qt shortcut nor an application event
@@ -131,6 +130,7 @@ python -m harness.checks.probe_real_hud_css    # reviewer styles in the real clo
 python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on every web screen
 python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, live updates and arrow keys
 python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
+python -m harness.checks.probe_real_pc         # Pokémon PC: boxes, details, moves, locks, items, release
 python -m harness.checks.probe_real_menu_selector  # title menu with real keys on every web screen
 python -m harness.checks.probe_real_help_guide  # Help Guide: slow, missing or late download, and every way to close it
 python -m harness.checks.probe_real_mobile_replay  # mobile replay Defeat clicks: commit once, stale refusal
@@ -149,10 +149,14 @@ d.get_state()
 Tier-2 scenarios (drive + see the real windows):
 
 ```bash
-python -m harness.scenarios.pc_box_moves   # open the real PC box, change a caught
-                                           # Pokemon's moves (persists to DB) + screenshot
-python -m harness.scenarios.screenshots    # PNGs of the real battle window + PC box
+python -m harness.scenarios.pc_moves       # catch a Pokemon, change and lock its moves in the
+                                           # PC (persists to DB) + screenshot with WebEngine
+python -m harness.scenarios.screenshots    # PNG of the real battle window
 ```
+
+Without `webengine=True` the web shell opens with an empty page: no HTML or JavaScript
+runs, but the window, its data and its bridges are real. So a scenario can call what a
+page would call, e.g. `get_items_window().pc_bridge.getBox("")`.
 
 `harness/screenshot.py` (`grab(widget, path)`) renders any real widget to a PNG via
 `widget.grab()` — offscreen Qt still paints to a buffer, so you get the genuine UI
@@ -383,6 +387,7 @@ for _ in range(50):
 | `battle` | a battle turn resolves | user, enemy, user_move, enemy_move, dmg_to_enemy, dmg_to_user, user_hp, enemy_hp, multiplier |
 | `faint` | a Pokémon faints | who (`enemy`/`main`), pokemon |
 | `catch` / `defeat` | resolution | pokemon, id, tier (catch also: shiny, nickname) |
+| `release` | a Pokémon is released in the PC | pokemon, id, individual_id |
 | `levelup` | the main levels up | pokemon, level |
 | `regen` | the main regenerates HP between rounds | pokemon, gained, hp |
 | `evolution_offered` | evolution eligible | pokemon, trigger (`level`/`friendship`), evo_id |
@@ -430,7 +435,7 @@ bootstrap()         install a stub `Ankimon` package + ANKIMON_USER_PATH (temp d
    │                so the aqt-free core imports without running Ankimon/__init__.py
 core.build_core()   construct logger/DB/settings/translator/Pokemon/trainer/tracker,
    │                register them in services  (SAME code production uses)
-fakes.install_fakes recording stand-ins for test_window/evo_window/pokemon_pc/reviewer
+fakes.install_fakes recording stand-ins for test_window/evo_window/reviewer
 core.bind_runtime_globals()   point the battle-loop modules' globals at the registry
 Driver              high-level actions over that session
 ```

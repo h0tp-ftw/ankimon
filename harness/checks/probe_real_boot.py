@@ -2,7 +2,8 @@
 
 Verifies that `import Ankimon` runs end to end (real __init__ -> singletons ->
 real Qt windows) with only the Anki host faked. Confirms the registered objects
-are the REAL window classes (not Tier-1 fakes) and the Qt presenter is wired.
+are the REAL window classes (not Tier-1 fakes), the Qt presenter is wired, and the
+web shell opens at the Pokémon PC.
 
 Run (after sourcing the Tier-2 env file):
     python -m harness.checks.probe_real_boot
@@ -28,7 +29,6 @@ def main() -> int:
     print(f"  enemy_pokemon= {sv.enemy_pokemon.name}")
     print(f"  test_window  = {describe(sv.test_window)}")
     print(f"  evo_window   = {describe(sv.evo_window)}")
-    print(f"  pokemon_pc   = {describe(sv.pokemon_pc)}")
     print(f"  reviewer     = {describe(sv.reviewer)}")
     print(f"  ui presenter = {describe(sv.ui)}")
 
@@ -41,6 +41,20 @@ def main() -> int:
     n = len(s.gui_hooks.reviewer_did_answer_card)
     print(f"  reviewer_did_answer_card hooks registered: {n}")
     assert n >= 1, "on_review_card not registered on the real hook"
+
+    # The web shell is built when the player first opens it, here with an empty page.
+    # Its bridge already answers from the real save.
+    from Ankimon.singletons import get_items_window
+
+    shell = get_items_window()
+    shell.load_screen("pc")
+    shell.show()
+    s.app.processEvents()
+    print(f"  web shell    = {describe(shell)}")
+    assert "pc" in shell.ready_screens, "the shell did not open the Pokémon PC"
+    box = shell.pc_bridge.getBox("")
+    assert box["ok"] and box["total"] == sv.db.get_pokemon_count(), box
+    shell.close()
 
     print("probe_real_boot: OK")
     return 0

@@ -10,6 +10,7 @@ from .pokedex_functions import (
 from .friendship_evolution import check_friendship_evolution_for_pokemon
 from .learnset_retrieval import get_levelup_move_for_pokemon
 from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled, best_moves
+from .move_locks import locked_move_ids
 from .drawing_utils import show_message
 from ..move_names import format_move_name, normalize_move_id
 from ..services import services
@@ -38,6 +39,9 @@ def auto_learn_moves(pokemon, attacks, new_attacks):
         if key not in known:
             offered.setdefault(key, move)
     if not offered:
+        return list(attacks)
+    if len(locked_move_ids({**pokemon, "attacks": list(attacks)})) >= MAX_MOVES:
+        # There is nothing to choose, so nobody is asked either.
         return list(attacks)
     if len(known) > MAX_MOVES:
         return None
@@ -142,6 +146,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     if not new_attacks:
         return
 
+    automatic = auto_move_replacement_enabled(services.settings)
     attacks = fit_new_moves(logger, display_name, attacks, new_attacks, pokemon=pokemon)
 
     if attacks == original_attacks:
@@ -158,14 +163,21 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
         expected_pokemon,
         attacks,
         expected_db_identity=db_identity,
+        automatic=automatic,
     )
     if updated is None:
         logger.log(
             "warning",
-            f"Skipping stale moveset choice for {display_name}; use Remember Attacks to teach the moves later.",
+            f"Skipping stale moveset choice for {display_name}; the Pokémon PC can teach the moves later.",
         )
         return
     pokemon.update(updated)
+    try:
+        from ..singletons import notify_stats_changed
+
+        notify_stats_changed()
+    except Exception:
+        pass  # An open Ankimon window shows the moves at its next refresh.
     msg = learned_moves_message(display_name, original_attacks, updated["attacks"])
     if msg:
         logger.log("info", msg)
@@ -265,7 +277,7 @@ def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
     if new_attacks and not auto:
         if _in_bulk_resolve():
             # Never pop a dialog while replaying a bulk backlog; the moves are
-            # still reachable via Remember Attacks.
+            # still reachable in the Pokémon PC.
             logger.log(
                 "info",
                 f"[Bulk Resolve] Discarded learning new moves {new_attacks} on {display_name}.",
@@ -436,7 +448,7 @@ def _choose_moveset_or_keep(logger, display_name, attacks, new_attacks):
     if chosen is None:
         logger.log(
             "info",
-            f"{display_name} did not learn {new_attacks}; use Remember Attacks to teach them later.",
+            f"{display_name} did not learn {new_attacks}; the Pokémon PC can teach them later.",
         )
         return attacks
     applied = _apply_moveset_choice(attacks, new_attacks, chosen)
@@ -563,6 +575,8 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
     grants it to every other team member). Returns False if the Pokémon
     no longer exists (released/traded since it was selected/added to the
     team), True otherwise."""
+    from ..business import update_saved_cp
+
     db = services.db
     db_identity = db.identity_token()
     remove_level_cap = settings_obj.get("misc.remove_level_cap")
@@ -654,6 +668,8 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
         if pokemon.get("held_item") == "soothe-bell":
             friendship_gain = int(friendship_gain * 1.5)
         pokemon["friendship"] = pokemon.get("friendship", 0) + friendship_gain
+
+        update_saved_cp(pokemon)
 
     if levels_gained > 0:
         try:

@@ -37,7 +37,6 @@ from Ankimon.business import (
     pokemon_go_raw_stats,
     type_compatibility_multiplier,
     calculate_cp_from_dict,
-    cp_breakdown_tooltip,
     pokemon_cp_is_stale,
     _load_type_chart,
 )
@@ -204,7 +203,7 @@ class TestCalculatePresentPower:
 
 
 class TestCalculateCPFromDict:
-    """Tests for the dict-based CP entry point used by collection/PC box."""
+    """Tests for the dict-based CP entry point used by the collection."""
 
     BASE = {"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90}
 
@@ -295,37 +294,6 @@ class TestDictShapeEquivalence:
         assert calculate_cp_from_dict(self._to_dict_shape()) == direct
 
 
-class TestCPBreakdownTooltip:
-    BASE = {"hp": 100, "atk": 80, "def": 90, "spa": 70, "spd": 85, "spe": 95}
-
-    def test_contains_formula(self):
-        tip = cp_breakdown_tooltip(
-            {"base_stats": self.BASE, "iv": {}, "ev": {}, "level": 50}
-        )
-        assert "CP = floor(" in tip
-        assert "CPM²" in tip or "CPM^2" in tip or "CPM" in tip
-
-    def test_contains_level_100_projection(self):
-        tip = cp_breakdown_tooltip(
-            {"base_stats": self.BASE, "iv": {}, "ev": {}, "level": 50}
-        )
-        expected_max = calculate_pokemon_go_cp(
-            *pokemon_go_raw_stats(self.BASE, {}, {}), 100
-        )
-        assert f"{expected_max:,}" in tip
-
-    def test_handles_caught_shape(self):
-        # caught dicts have "stats"=base_stats, no "base_stats"
-        tip = cp_breakdown_tooltip(
-            {"stats": self.BASE, "iv": {}, "ev": {}, "level": 25}
-        )
-        assert "CP at Level 100" in tip
-
-    def test_handles_missing_level(self):
-        tip = cp_breakdown_tooltip({"base_stats": self.BASE})
-        assert "CP at Level 100" in tip
-
-
 class TestFormatCompactNumber:
     """format_compact_number keeps battle-window CP/BP inside their boxes."""
 
@@ -392,7 +360,7 @@ class TestPokemonCpIsStale:
 
     def test_uncomputable_row_reports_stale_rather_than_raising(self):
         # Callers repair what they can; the check must never be the thing
-        # that takes down a PC-box open.
+        # that takes down the repair at startup.
         assert pokemon_cp_is_stale({"cp": 1, "stats": "not-a-dict"}) is True
 
     def test_non_dict_is_not_stale(self):

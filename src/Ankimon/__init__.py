@@ -269,7 +269,6 @@ def _start_ankimon(*, profile_open=False):
                 credits,
                 item_window,
                 version_dialog,
-                pokemon_pc,
             )
 
             create_menu_actions(
@@ -301,7 +300,6 @@ def _start_ankimon(*, profile_open=False):
                 open_leaderboard_url,
                 settings_obj,
                 addon_dir,
-                pokemon_pc,
                 backup_manager,
             )
 

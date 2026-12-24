@@ -74,7 +74,6 @@ body {
     white-space: nowrap;
     color: var(--text-muted);
 }
-.progress .px-meter { height: 8px; }  /* High enough for the steps at its ends */
 .progress b { font-size: 0.98rem; font-weight: 600; color: var(--text-bright); }
 .trainer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 

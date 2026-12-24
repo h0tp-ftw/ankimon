@@ -10,20 +10,22 @@ someone adds a menu/button/action and says "it should do Y", you write a check()
 
     def check_my_feature(d, app, db, pc, pool):
         before = <observe state>
-        <drive the feature: open a window, find the widget, click/type, or fire the
-         exact callback the menu wires>
+        <drive the feature: open a window, find the widget, click/type, call the
+         bridge of a web screen, or fire the exact callback the menu wires>
         after = <observe state>
         return ("my_feature", after == expected, "before=%s after=%s" % (before, after))
 
 The runner boots ONE real seeded session (real Qt windows offscreen), runs every
 check, drains error events after each, and prints PASS/FAIL + a final verdict. Each
-check operates on its own box Pokemon so they don't interfere. Add a check to CHECKS
+check operates on its own box Pokemon so they don't interfere. ``pc`` is the bridge
+of the Pokémon PC, which is open. Add a check to CHECKS
 and it joins the suite — so this doubles as a regression gate for existing features.
 
     source .tier2/env.sh
     python3 harness/scenarios/feature_check.py
 """
 
+import json
 import os
 import sys
 from copy import deepcopy
@@ -44,68 +46,45 @@ SEED = {
 }
 
 
-def _find(app, cls, **match):
-    """First visible widget of `cls` whose getter() text contains a substring."""
-    for w in app.allWidgets():
-        if not isinstance(w, cls) or not w.isVisible():
-            continue
-        for getter, sub in match.items():
-            try:
-                val = getattr(w, getter)() or ""
-            except Exception:
-                val = ""
-            if sub.lower() in str(val).lower():
-                return w
-    return None
-
-
 # --- feature checks (each: drive the real feature, assert the intended outcome) ---
 
 
 def check_rename(d, app, db, pc, pool):
-    """The 'Rename Pokémon' feature (full real GUI drive): open a Pokemon's details,
-    type a nickname into the real field, click the real button → DB nickname updates."""
-    from PyQt6.QtWidgets import QLineEdit, QPushButton
-    from PyQt6.QtTest import QTest
-
+    """Rename in the Pokémon PC (its real bridge): the DB nickname updates, and the
+    page gets the new name for the details, the box and the search."""
     iid = pool.pop()
-    pkmn = db.get_pokemon(iid)
-    before = pkmn.get("nickname", "")
-    pc.show_pokemon_details(pkmn)
-    app.processEvents()
-    # The PC search field also mentions "nickname".
-    edit = _find(app, QLineEdit, placeholderText="new Nickname")
-    btn = _find(app, QPushButton, text="Rename")
-    if not edit or not btn:
-        return (
-            "rename (full GUI)",
-            False,
-            "could not find the rename field/button in the details window",
-        )
-    edit.clear()
-    QTest.keyClicks(edit, "Sparky")
-    btn.click()
-    app.processEvents()
+    before = db.get_pokemon(iid).get("nickname", "")
+    answer = pc.rename(iid, "Sparky")
     after = (db.get_pokemon(iid) or {}).get("nickname", "")
+    found = pc.getBox(json.dumps({"search": "spark"}))["pokemon"]
+    shown = [mon["n"] for mon in found if mon["id"] == iid]
+    ok = after == answer["details"]["name"] == "Sparky" and shown == ["Sparky"]
     return (
-        "rename (full GUI)",
-        after == "Sparky",
-        "nickname %r -> %r (intended 'Sparky')" % (before, after),
+        "rename (PC)",
+        ok,
+        "nickname %r -> %r, found as %r (intended 'Sparky')" % (before, after, shown),
     )
 
 
 def check_make_favorite(d, app, db, pc, pool):
-    """The right-click 'Make favorite' context action (its real wired callback):
-    toggling flips is_favorite in the DB, and toggling again flips it back."""
+    """'Add to favorites' in the Pokémon PC (its real bridge): it sets is_favorite in
+    the DB and the box can filter by it, and doing it again flips it back."""
     iid = pool.pop()
-    start = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
-    pc.toggle_favorite(db.get_pokemon(iid))
-    on = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
-    pc.toggle_favorite(db.get_pokemon(iid))
-    back = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
+
+    def state():
+        saved = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
+        box = pc.getBox(json.dumps({"favorite": True}))
+        assert saved == (iid in [mon["id"] for mon in box["pokemon"]])
+        return saved
+
+    start = state()
+    pc.setFavorite(iid, not start)
+    on = state()
+    pc.setFavorite(iid, start)
+    back = state()
     ok = (on == (not start)) and (back == start)
     return (
-        "make_favorite (context action)",
+        "make_favorite (PC)",
         ok,
         "is_favorite %s -> %s -> %s (intended: flip then flip back)"
         % (start, on, back),
@@ -1354,6 +1333,7 @@ CHECKS = [
 def _boot():
     from harness.real_driver import RealDriver
     from harness.fixtures import seed_db
+    from PyQt6.QtGui import QAction
     from PyQt6.QtWidgets import QApplication
 
     d = RealDriver(first_run=True, first_encounter=True)
@@ -1363,12 +1343,13 @@ def _boot():
     u.close_anki = lambda *a, **k: None
     seed_db(SEED, d.services.db)
     app = QApplication.instance()
-    pc = S.pokemon_pc
-    # Open the PC box (exactly what the menu action does: qconnect(..., pokemon_pc.show))
-    # so its grid + details panel are live and visible, like a user opening it.
-    pc.show()
+    # Open the Pokémon PC with its real menu action, like a user.
+    menu = d.aqt.mw.pokemenu.findChildren(QAction)
+    next(action for action in menu if action.text() == "Pokémon PC").trigger()
     app.processEvents()
-    return d, app, d.services.db, pc
+    window = S.get_items_window()
+    assert window.isVisible() and window.current_screen == "pc"
+    return d, app, d.services.db, window.pc_bridge
 
 
 def run(verbose=True):

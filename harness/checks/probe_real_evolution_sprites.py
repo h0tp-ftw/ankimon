@@ -629,12 +629,12 @@ class EvolutionSpriteTests(unittest.TestCase):
         get_pokemon = self.db.get_pokemon
         with (
             patch.object(self.db, "get_pokemon", wraps=get_pokemon) as get,
-            patch.object(singletons, "pokemon_pc") as pc,
+            patch.object(singletons, "show_in_pc") as show_in_pc,
         ):
-            pc.isVisible.return_value = False
             self.buttons()["Evolve Pokémon"].click()
             self.assertFalse(self.errors, self.errors)
             get.assert_called_once_with(iid)
+            show_in_pc.assert_called_once_with(iid)
             self.finish_latest()
             get.assert_called_once_with(iid)
             self.complete_color(self.SHINY[2])
