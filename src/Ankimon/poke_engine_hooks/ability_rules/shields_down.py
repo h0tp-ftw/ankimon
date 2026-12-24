@@ -7,7 +7,8 @@ middle of one, so the HP it began the turn with decides both. Ankimon keeps the
 two forms apart as species, so the switch is shown to the engine as a change of
 stats rather than of species.
 
-Neither Neutralizing Gas nor Mold Breaker reaches this ability.
+Neither Neutralizing Gas nor Mold Breaker reaches this ability, and it does
+nothing for any other Pokémon.
 """
 
 from contextlib import ExitStack
@@ -39,8 +40,8 @@ _shields_up = ContextVar("ankimon_shields_up", default={})
 
 
 def in_meteor_form(pokemon):
-    """Whether ``pokemon`` is a Shields Down holder whose shields are up."""
-    if pokemon.ability != SHIELDS_DOWN:
+    """Whether ``pokemon`` is a Minior whose shields are up. No one else has any."""
+    if pokemon.ability != SHIELDS_DOWN or not pokemon.id.startswith(_CORE):
         return False
     began_up = _shields_up.get().get(pokemon)
     return pokemon.hp * 2 > pokemon.maxhp if began_up is None else began_up

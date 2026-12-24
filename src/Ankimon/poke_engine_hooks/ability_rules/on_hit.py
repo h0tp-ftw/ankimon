@@ -10,11 +10,17 @@ engine reads that part of a move only when it has no secondary effect. Rattled
 has no handler, and neither has what Flash Fire and Wind Rider gain from a move
 they turn away. This module adds what the holder's ability does where the engine
 resolves the move instead.
+
+The engine folds the hits of a multi-hit move into one strike. Rattled, Cotton
+Down and Tangling Hair react to each of them.
 """
+
+import math
 
 from ...poke_engine import (
     constants,
     damage_calculator,
+    find_state_instructions,
     instruction_generator,
 )
 from ...poke_engine.special_effects.abilities import modify_attack_against
@@ -98,14 +104,26 @@ def _turned_away_gains(state, defender, attacking_move):
     return [(defender, defender, boost)]
 
 
-def _hit_gains(state, holder, attacking_move):
-    """What a strike that landed on the holder makes either side gain."""
+def _hits_landed(attacking_move, striker_ability, damage, hp):
+    """How many hits a strike that dealt ``damage`` to ``hp`` stands for.
+
+    A move that hits two to five times counts as three, about its average. The
+    hits end with the one that knocks the target out.
+    """
+    hits = attacking_move.get("multihit") or 1
+    if isinstance(hits, (list, tuple)):
+        hits = hits[-1] if striker_ability == "skilllink" else 3
+    return min(hits, math.ceil(hits * hp / damage))
+
+
+def _hit_gains(state, holder, attacking_move, hits):
+    """What a strike of ``hits`` that landed on the holder makes either side gain."""
     target, ability = _active_with_ability(state, holder)
     if ability not in _HIT_REACTIONS:
         return []
     if ability == _RATTLED:
         if target.hp > 0 and attacking_move.get(constants.TYPE) in _RATTLED_BY:
-            return [(holder, holder, {constants.SPEED: 1})]
+            return [(holder, holder, {constants.SPEED: hits})]
         return []
     attacker = _OPPOSITE[holder]
     striker = _ACTIVE(state, attacker).active
@@ -115,7 +133,7 @@ def _hit_gains(state, holder, attacking_move):
     ):
         return []
     # The attacker loses Speed even when the holder has just fainted.
-    return [(attacker, holder, {constants.SPEED: -1})]
+    return [(attacker, holder, {constants.SPEED: -hits})]
 
 
 def _in_state(mutator, outcome, read):
@@ -174,6 +192,16 @@ def _damage(original):
         # adds a broken Substitute's removal to the outcome, which would hide
         # it from the reaction below.
         guard = _defender_guard(mutator, defender, attacking_move, instruction)
+        hits = _in_state(
+            mutator,
+            instruction,
+            lambda state: _hits_landed(
+                attacking_move,
+                _active_with_ability(state, _OPPOSITE[defender])[1],
+                damage,
+                _ACTIVE(state, defender).active.hp,
+            ),
+        )
         out = []
         for outcome in original(
             mutator, defender, damage, accuracy, attacking_move, instruction
@@ -183,12 +211,39 @@ def _damage(original):
                 out.append(outcome)
                 continue
             gains = _in_state(
-                mutator, outcome, lambda state: _hit_gains(state, defender, attacking_move)
+                mutator,
+                outcome,
+                lambda state: _hit_gains(state, defender, attacking_move, hits),
             )
             out.extend(_with_gains(mutator, outcome, gains))
         return out
 
     return get_instructions_from_damage
+
+
+def _move(original):
+    # Water Absorb and the like turn a move into one that heals their holder, and
+    # the engine heals even a holder that was protected from it.
+    def update_attacking_move(
+        side, attacker, defender, move, other_move, first, weather, terrain
+    ):
+        resolved = original(
+            side, attacker, defender, move, other_move, first, weather, terrain
+        )
+        if (
+            resolved.get(constants.HEAL)
+            and resolved.get(constants.HEAL_TARGET) in constants.MOVE_TARGET_OPPONENT
+            and constants.PROTECT in resolved[constants.FLAGS]
+            and not defender.volatile_status.isdisjoint(constants.PROTECT_VOLATILE_STATUSES)
+            and not (
+                attacker.ability == "unseenfist"
+                and constants.CONTACT in resolved[constants.FLAGS]
+            )
+        ):
+            resolved = {**resolved, constants.HEAL: None}
+        return resolved
+
+    return update_attacking_move
 
 
 def _running(original):
@@ -249,7 +304,10 @@ def _side_conditions(original):
 
 def _enters_with_tailwind(state, side, entrant, other_side, foe):
     """Wind Rider: its holder also gains when it enters while its side has a Tailwind."""
-    if _ACTIVE(state, side).side_conditions[constants.TAILWIND]:
+    if (
+        _ACTIVE(state, side).side_conditions[constants.TAILWIND]
+        and entrant.attack_boost < constants.MAX_BOOSTS
+    ):
         return [(constants.MUTATOR_BOOST, side, constants.ATTACK, 1)]
     return None
 
@@ -263,6 +321,7 @@ def install():
         modify_attack_against.ability_lookup.pop(ability, None)
     modify_attack_being_used.ability_lookup.pop(_WIND_RIDER, None)
     on_switch_in.ability_lookup[_WIND_RIDER] = _enters_with_tailwind
+    layer(find_state_instructions, "update_attacking_move", "on_hit.move", _move)
     layer(instruction_generator, "get_instructions_from_damage", "on_hit", _damage)
     layer(
         instruction_generator,

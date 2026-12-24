@@ -2,7 +2,9 @@
 
 The engine's handlers for Transistor, Reckless and Dry Skin stop short of what
 the abilities do, and its damage formula reads Unaware on the defender against
-the wrong stat: a special move still gets the attacker's stat stages.
+the wrong stat: a special move still gets the attacker's stat stages. Psyshock
+and its like, special moves that hit Defense, get the ratio of the target's two
+defenses as extra power, with the stages an Unaware user ignores still in it.
 """
 
 from ...poke_engine import constants
@@ -11,7 +13,8 @@ from ...poke_engine.special_effects.abilities import modify_attack_being_used
 from ...poke_engine.special_effects.abilities.modify_attack_against import (
     waterabsorb,
 )
-from .layering import layer_damage
+from ...poke_engine.special_effects.moves import modify_move
+from .layering import layer_damage, layer_lookup
 from .suppression import effective_ability, shown_as
 
 UNAWARE = "unaware"
@@ -60,6 +63,17 @@ def _dry_skin(attacking_move, attacking_pokemon, defending_pokemon):
     return attacking_move
 
 
+def _hits_defense(original):
+    def psyshock(side, move, other_move, attacker, defender, first, weather, terrain):
+        args = (side, move, other_move, attacker, defender, first, weather, terrain)
+        if effective_ability(attacker, defender) != UNAWARE:
+            return original(*args)
+        with shown_as(defender, defense_boost=0, special_defense_boost=0):
+            return original(*args)
+
+    return psyshock
+
+
 def _damage(original):
     def calculate(attacker, defender, move, conditions=None, calc_type="average"):
         # Zero stages make the engine's own Unaware branch land on the plain stat.
@@ -83,4 +97,6 @@ def install():
         transistor=_transistor, reckless=_reckless
     )
     modify_attack_against.ability_lookup["dryskin"] = _dry_skin
+    for move_id in ("psyshock", "psystrike", "secretsword"):
+        layer_lookup(modify_move.move_lookup, move_id, "power.unaware", _hits_defense)
     layer_damage("power", _damage)

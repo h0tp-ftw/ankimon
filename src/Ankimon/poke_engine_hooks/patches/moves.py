@@ -309,6 +309,37 @@ def _all_state_instructions(mutator, user_move_string, opponent_move_string, use
     return engine.remove_duplicate_instructions(all_instructions)
 
 
+def _stages_power(
+    attacking_side,
+    attacking_move,
+    defending_move,
+    attacking_pokemon,
+    defending_pokemon,
+    first_move,
+    weather,
+    terrain,
+):
+    """Stored Power, Power Trip: 20 power, and 20 more for every stage a stat is raised.
+
+    The engine leaves out the first 20, takes lowered stats off and passes over
+    accuracy and evasion. It has no rule for Power Trip.
+    """
+    stages = (
+        attacking_pokemon.attack_boost,
+        attacking_pokemon.defense_boost,
+        attacking_pokemon.special_attack_boost,
+        attacking_pokemon.special_defense_boost,
+        attacking_pokemon.speed_boost,
+        attacking_pokemon.accuracy_boost,
+        attacking_pokemon.evasion_boost,
+    )
+    raised = sum(stage for stage in stages if stage > 0)
+    return {
+        **attacking_move,
+        constants.BASE_POWER: attacking_move[constants.BASE_POWER] * (1 + raised),
+    }
+
+
 def _install_nihil_light():
     """Register the move and share its effective target between AI and battle."""
     from ...poke_engine import damage_calculator, find_state_instructions
@@ -791,6 +822,7 @@ def _install_double_shock():
 def _install_ramping_moves():
     from ...poke_engine.special_effects.moves import modify_move
     modify_move.move_lookup.update(ramping_moves.MOVE_POWERS)
+    modify_move.move_lookup.update(storedpower=_stages_power, powertrip=_stages_power)
 
 
 def _install_fixed_damage_moves():
