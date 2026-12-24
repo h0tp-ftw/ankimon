@@ -22,7 +22,12 @@ from email.utils import parsedate_to_datetime
 
 from ..resources import user_path
 from ..services import services
-from .credential_store import StoreError, credential
+from .credential_store import (
+    KEYCHAIN_REFUSED,
+    StoreError,
+    credential,
+    unlock_keychain,
+)
 
 
 ANKIMON_API = "https://api.github.com/repos/h0tp-ftw/ankimon"
@@ -234,15 +239,34 @@ class UpdateToken:
                 self._set("", "anonymous")
                 self.marker.unlink(missing_ok=True)
                 return
-            try:
-                self._store(token)
-            except Exception as error:
-                # What was saved before is untouched, and used on restart.
-                self._set(token, "session", _why("save", error))
-                return
-            self._set(token, "saved")
-            if saved:
-                self._discard(saved)
+            self._save(token, saved, self._store)
+
+    def unlock(self):
+        """Open the Mac's keychain, then save the token that it refused."""
+        with self._lock:
+            if self._status["state"] == "session":
+                self._save(self._token, self._account(), self._unlock_and_store)
+
+    def _save(self, token, saved, store):
+        try:
+            store(token)
+        except Exception as error:
+            # What was saved before is untouched, and used on restart.
+            self._set(token, "session", _why("save", error))
+            return
+        self._set(token, "saved")
+        if saved:
+            self._discard(saved)
+
+    def _unlock_and_store(self, token):
+        unlock_keychain()
+        try:
+            self._store(token)
+        except StoreError as error:
+            if error.code != KEYCHAIN_REFUSED:
+                raise
+            unlock_keychain(lock_first=True)
+            self._store(token)
 
     def _store(self, token):
         """Save under a new ID, so nothing about an older entry can get in the
@@ -360,6 +384,16 @@ def change_token(value):
         access.replace(token)
     except Exception as error:
         _why("change", error)
+        return "storage"
+    return ""
+
+
+def unlock_and_save():
+    """Like ``change_token``, for the token that is in use but not saved."""
+    try:
+        access.unlock()
+    except Exception as error:
+        _why("save", error)
         return "storage"
     return ""
 

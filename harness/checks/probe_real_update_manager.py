@@ -467,18 +467,47 @@ def main():
         assert js("document.querySelector('#github-token').type") == "password"
         assert not js("document.querySelector('#github-token-save').disabled")
         fits("token")
-        # When the Mac refuses its keychain, the page says why and what to do.
-        refused = {"state": "session", "reason": "Keychain error -25293"}
-        js(f"window.onGitHubAccess({json.dumps(refused)})")
-        feedback = text("#github-token-feedback")
-        assert "Keychain error -25293" in feedback and "Keychain Access" in feedback
-        fits("token refused")
-        capture("token-refused")
-        js("window.onGitHubAccess({ state: 'anonymous' })")
-        assert text("#github-token-feedback") == ""
         click('[data-tab="releases"]')
         assert js("document.querySelector('#github-token').value") == ""
         click('[data-tab="developer"]')
+
+        # Only when the Mac refuses its keychain does the page offer to unlock it.
+        unlock = "#github-keychain-unlock"
+        for reason, offered in (
+            ("Secret Service error 1", False),
+            ("Keychain error -25293", True),
+        ):
+            js("window.onGitHubAccess({ state: 'anonymous' })")
+            assert text("#github-token-feedback") == "" and not shown(unlock)
+            status = {"state": "session", "reason": reason}
+            js(f"window.onGitHubAccess({json.dumps(status)})")
+            assert reason.split()[-1] in text("#github-token-feedback")
+            assert shown(unlock) == offered
+        fits("token refused")
+        capture("token-refused")
+        with patch.object(
+            web.UpdateManagerBridge,
+            "_change_token",
+            lambda bridge, _change: bridge._send(
+                "onGitHubTokenChanged", {"error": "busy"}
+            ),
+        ):
+            click(unlock)
+            click("#modal-confirm")
+            wait("document.querySelector('#toast').textContent.startsWith('Wait')")
+        assert "-25293" in text("#github-token-feedback") and shown(unlock)
+        click(unlock)
+        fits_modal("unlock keychain")
+        capture("unlock-keychain")
+        with patch.object(
+            web.github_api, "unlock_and_save", return_value="storage"
+        ) as opened:
+            click("#modal-confirm")
+            assert _wait_until(lambda: opened.called)
+            wait(
+                "document.querySelector('#github-token-feedback').matches('.is-error')"
+            )
+        assert not shown(unlock)  # Another message took its place.
         choose("pr", "1111")
         click("#developer-install-btn")
         assert (

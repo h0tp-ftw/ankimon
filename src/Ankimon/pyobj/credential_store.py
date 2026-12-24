@@ -6,11 +6,16 @@ import sys
 
 
 _SERVICE = "Ankimon GitHub updates"
+KEYCHAIN_REFUSED = -25293  # errSecAuthFailed. Cancelling is another number.
 
 
 class StoreError(OSError):
     """The password store refused. The text never contains the token, so it can
     be logged and shown."""
+
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
 
 
 def credential(account, value=None):
@@ -27,14 +32,31 @@ def credential(account, value=None):
     raise StoreError("no system password store")
 
 
-def _keychain(account, value):
+def unlock_keychain(lock_first=False):
+    """Have macOS ask for the login keychain's password, which only macOS sees.
+
+    It asks for nothing if the keychain is open. ``lock_first`` is for one that
+    claims to be open and still refuses. That locks it for every app, so only
+    use it when the player asked for this.
+    """
+    security = _security()
+    if lock_first:
+        _check(security.SecKeychainLock(None))
+    _check(security.SecKeychainUnlock(None, 0, None, False))
+
+
+def _security():
     # Use the login keychain, including when Anki runs outside an app bundle.
-    security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
+    return ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
 
-    def check(status):
-        if status:
-            raise StoreError(f"Keychain error {status}")
 
+def _check(status):
+    if status:
+        raise StoreError(f"Keychain error {status}", status)
+
+
+def _keychain(account, value):
+    security = _security()
     service = _SERVICE.encode()
     account = account.encode()
     key = (None, len(service), service, len(account), account)
@@ -43,7 +65,7 @@ def _keychain(account, value):
         # the entry for the program that made it, so after a move to another
         # build of Anki the new token could not be read either.
         raw = value.encode()
-        check(security.SecKeychainAddGenericPassword(*key, len(raw), raw, None))
+        _check(security.SecKeychainAddGenericPassword(*key, len(raw), raw, None))
         return
     item = ctypes.c_void_p()
     size = ctypes.c_uint32()
@@ -57,11 +79,11 @@ def _keychain(account, value):
     )
     if status == -25300:  # errSecItemNotFound
         return ""
-    check(status)
+    _check(status)
     try:
         if value is None:
             return ctypes.string_at(data, size.value).decode()
-        check(security.SecKeychainItemDelete(item))
+        _check(security.SecKeychainItemDelete(item))
     finally:
         if data:
             security.SecKeychainItemFreeContent(None, data)

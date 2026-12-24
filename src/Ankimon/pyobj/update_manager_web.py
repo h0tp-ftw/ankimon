@@ -260,10 +260,17 @@ class UpdateManagerBridge(QObject):
 
     @pyqtSlot(str)
     def setGitHubToken(self, token):
+        self._change_token(lambda: github_api.change_token(token))
+
+    @pyqtSlot()
+    def unlockKeychain(self):
+        self._change_token(github_api.unlock_and_save)
+
+    def _change_token(self, change):
         def worker(_col):
             # A credential error must never reach the generic traceback dialog.
             try:
-                return github_api.change_token(token)
+                return change()
             except Exception:
                 return "storage"
 

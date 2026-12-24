@@ -95,13 +95,17 @@
 	// The reason names the password store and its error number, so a report says what went wrong.
 	function accessWarning({ state, reason = '' }) {
 		const why = reason && ` (${reason})`;
-		const unlock = reason.startsWith('Keychain')
-			? ' To keep it, lock and unlock the login keychain in Keychain Access, then save it again.' : '';
 		return {
-			session: `Could not save the token${why}, so it only works until Anki quits.${unlock}`,
+			session: keychainRefused({ state, reason })
+				? `Could not save the token due to macOS Keychain limitations (${reason.replace('Keychain ', '')}). It will only be saved until Anki restarts. To save it permanently, unlock your login keychain.`
+				: `Could not save the token${why}. It will only be saved until Anki restarts.`,
 			rejected: 'GitHub rejected the token. Ankimon works without it until you replace it.',
 			unavailable: `Could not read the saved token${why}. Restart Anki to try again, or replace it.`,
 		}[state];
+	}
+
+	function keychainRefused({ state, reason = '' }) {
+		return state === 'session' && reason.startsWith('Keychain error');
 	}
 
 	const byId = (id) => document.getElementById(id);
@@ -410,6 +414,7 @@
 		tokenInput.readOnly = busyOperations.has('github-token');  // Disabling it would drop the focus.
 		byId('github-token-save').disabled = busy || !tokenInput.value.trim();
 		byId('github-token-remove').disabled = busy;
+		byId('github-keychain-unlock').disabled = busy;
 		byId('git-pull-btn').disabled = busy || !gitPullAllowed;
 		all('.dialogue-actions button').forEach((button) => { button.disabled = busy && button.id !== 'token-offer-btn'; });
 	}
@@ -623,10 +628,17 @@
 	}
 
 	// ---------- GitHub token ----------
-	function tokenFeedback(message, isError = false) {
+	function tokenFeedback(message, isError = false, canUnlock = false) {
 		setText('github-token-feedback', message || '');
+		setVisible(byId('github-keychain-unlock'), canUnlock);
 		byId('github-token-feedback').classList.toggle('is-error', isError);
 		tokenInput.setAttribute('aria-invalid', String(isError));
+	}
+
+	let unlocking = false;
+
+	function showAccessWarning() {
+		tokenFeedback(accessWarning(access), false, keychainRefused(access));
 	}
 
 	function openTokenEditor() {
@@ -654,7 +666,7 @@
 			: 'Paste a personal access token';
 		setText('github-token-save', configured ? 'Replace' : 'Save');
 		if (previous !== state) {
-			tokenFeedback(accessWarning(status));
+			showAccessWarning();
 			if (accessWarning(status)) accessPanel.open = true;
 		}
 	};
@@ -668,6 +680,14 @@
 			storage: 'Could not update the token. Check your system password manager.',
 			busy: 'Wait for the current update check to finish, then try again.',
 		};
+		const retryUnlock = unlocking && error === 'busy';
+		unlocking = false;
+		if (retryUnlock) {
+			// The keychain error stays, as its button is what to try again.
+			showToast(messages.busy, true);
+			showAccessWarning();
+			return;
+		}
 		if (error) {
 			accessPanel.open = true;
 			tokenFeedback(messages[error], true);
@@ -675,7 +695,7 @@
 			return;
 		}
 		const { state } = access;
-		tokenFeedback(accessWarning(access));
+		showAccessWarning();
 		if (state !== 'session') {
 			accessPanel.open = false;
 			if (accessPanel.contains(document.activeElement)) accessPanel.querySelector('summary').focus();
@@ -732,6 +752,17 @@
 			clearTokenInput();
 			tokenInput.focus();
 			bridge.setGitHubToken('');
+		});
+	});
+
+	byId('github-keychain-unlock').addEventListener('click', () => {
+		if (!bridge) return;
+		showModal('Unlock your keychain?', 'macOS may ask for your login keychain password, which Ankimon never sees. If you don’t enter it, the keychain can stay locked for other apps too.', 'Unlock', () => {
+			clearTokenInput();
+			tokenInput.focus();
+			unlocking = true;
+			bridge.unlockKeychain();
+			tokenFeedback('Waiting for macOS to unlock the keychain');
 		});
 	});
 

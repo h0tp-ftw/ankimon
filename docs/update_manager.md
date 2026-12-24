@@ -72,6 +72,6 @@ the code. You can press **Esc** to cancel.
 
 If GitHub’s limit is used up, add a token in **Developer → GitHub token**.
 Ankimon keeps it in your system’s password store. If the store refuses, the token
-works until Anki quits, and the message gives the store’s error number if it has
-one. On a Mac, open Keychain Access, lock and unlock the **login** keychain, then
-save the token again.
+works until Anki restarts, and the message gives the store’s error number if it
+has one. On a Mac, press **Unlock keychain** below the message. macOS asks for
+your password, and Ankimon then saves the token by itself.
