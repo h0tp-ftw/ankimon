@@ -551,7 +551,7 @@ def _check_settings_search(page):
                 return Array.from(document.querySelectorAll('.setting-row:not(.hidden)'), row => row.dataset.key);
             };
             const queries = ['how do I mute the game?', 'volmue', 'earn more money', 'use on iphone',
-                'the popup covers my card', 'Battle Log Position', 'qqqq'];
+                'the popup covers my card', 'learn new moves automatically', 'Battle Log Position', 'qqqq'];
             const found = Object.fromEntries(queries.map(query => [query, find(query)]));
             find('');
             return found;
@@ -564,6 +564,7 @@ def _check_settings_search(page):
         "earn more money": "trainer.cash_reward_amount",
         "use on iphone": "mobile.enabled",
         "the popup covers my card": "gui.battle_log_position",
+        "learn new moves automatically": "battle.auto_move_replacement",
     }
     for query, key in expected.items():
         assert key in found[query] and len(found[query]) <= 6, (query, found[query])
@@ -758,6 +759,41 @@ def _check_reviewer_buttons(page, settings):
     ] == options
     combo.setCurrentIndex(combo.findData("disabled"))
     assert settings.get(key) == "legacy"
+    native.close()
+
+
+def _check_move_replacement(page, settings):
+    """Save the opt-in through the web switch and check the native setting."""
+    from Ankimon.singletons import get_settings_window
+
+    key = "battle.auto_move_replacement"
+    assert settings.get(key) is False
+    switched = _run_javascript(
+        page,
+        """
+        (() => {
+            const search = document.getElementById('settings-search');
+            search.value = 'Move Replacement';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            const row = document.querySelector('[data-key="battle.auto_move_replacement"]');
+            if (!row?.getClientRects().length) return null;
+            const toggle = row.querySelector('.setting-toggle');
+            const initial = toggle.getAttribute('aria-checked');
+            row.querySelector('.setting-label').click();
+            const switched = toggle.getAttribute('aria-checked');
+            document.getElementById('save-btn').click();
+            return [initial, switched];
+        })()
+        """,
+    )
+    assert switched == ["false", "true"], switched
+    assert _wait_for_saved(page)
+    assert settings.load_config()[key] is True
+    native = get_settings_window()
+    native.show_window()
+    native.search_bar.setText("Move Replacement")
+    assert native.input_widgets[key].button(1).isVisible()
+    assert native.input_widgets[key].checkedId() == 1
     native.close()
 
 
@@ -1190,6 +1226,7 @@ def main() -> int:
     _check_settings_arrow_keys(page, session.services)
     _check_auto_catch_scope(page, session.services.settings)
     _check_reviewer_buttons(page, session.services.settings)
+    _check_move_replacement(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     _check_menu_navigation(window)
     _check_ankidex(window, session.services.settings)

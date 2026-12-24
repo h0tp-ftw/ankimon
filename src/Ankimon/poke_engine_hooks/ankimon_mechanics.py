@@ -7,6 +7,7 @@ from typing import NamedTuple
 from ..poke_engine import constants, instruction_generator
 from ..poke_engine.damage_calculator import type_effectiveness_modifier
 from ..poke_engine.helpers import normalize_name
+from ..poke_engine.objects import Pokemon, State
 from ..poke_engine.data import pokedex as _engine_pokedex
 from ..functions import ramping_moves
 from .pokemon_conversion import is_engine_move
@@ -195,6 +196,79 @@ def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
         ):
             matches[key] = BattleItemMatch("pads", move=foe.ability)
     return matches
+
+
+def _average_combatant(name, level, types, stats=None):
+    """A healthy Pokémon without an item or ability, average unless given stats."""
+    average = 5 + (2 * 75 + 15) * level // 100
+    stats = stats or {}
+    return Pokemon(
+        name,
+        level,
+        types,
+        100,
+        100,
+        None,
+        None,
+        *(int(stats.get(k) or average) for k in ("atk", "def", "spa", "spd", "spe")),
+        moves=[],
+    )
+
+
+def move_learning_data(move_ids, name, level, types, stats):
+    """What each move does for its learner on an ordinary correct review.
+
+    The engine rewrites many moves as they are used. It adds up the hits of a
+    multi-hit move, works out power from weight or speed, and makes some moves
+    fail. So each move is resolved against an average opponent using Splash, as
+    Smart Battle would, and returned with its damage factor for every type.
+    There are no factors for a move that deals no damage, and there is no move
+    if the engine doesn't know it.
+    """
+    from ..functions.smart_move_selection import _resolved_move
+    from ..poke_engine.damage_calculator import (
+        SPECIAL_LOGIC_MOVES,
+        get_move,
+        pokemon_type_indicies,
+    )
+    from .battle_state import reset_side
+
+    # Linoone's weight is the middle of the Pokédex, for moves such as Low Kick.
+    learner = _average_combatant(normalize_name(name), level, types, stats)
+    foe = _average_combatant("linoone", level, ["typeless"])
+    state = State(reset_side(learner), reset_side(foe), None, None, False)
+    targets = [t for t in pokemon_type_indicies if t not in ("typeless", "???")]
+
+    result = {}
+    for move_id in move_ids:
+        known = get_move(move_id)
+        if not known or known[constants.TYPE] not in pokemon_type_indicies:
+            result[move_id] = None, ()
+            continue
+        move = _resolved_move(state, move_id, "splash")
+        # Resolving strips the charge flag to see the power of the second turn.
+        move = {**move, constants.FLAGS: known[constants.FLAGS]}
+        factors = ()
+        if (
+            move[constants.CATEGORY] in constants.DAMAGING_CATEGORIES
+            and move[constants.ACCURACY]
+        ):
+            element = move[constants.TYPE]
+            fixed = SPECIAL_LOGIC_MOVES.get(move_id)
+            if fixed:
+                # Fixed damage ignores resistances, but not immunities.
+                foes = (_average_combatant("linoone", level, [t]) for t in targets)
+                factors = tuple(float(any(fixed(learner, f) or ())) for f in foes)
+            elif move[constants.BASE_POWER]:
+                # As in Smart Battle, Electric hits do no damage against Ground.
+                factors = tuple(
+                    0.0
+                    if element == "electric" and target == "ground"
+                    else type_effectiveness_modifier(element, [target])
+                    for target in targets
+                )
+        result[move_id] = move, factors if any(factors) else ()
+    return result
 
 
 def review_scaled_damage(damage, multiplier):

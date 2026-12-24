@@ -13,6 +13,7 @@
   "pokemon_about_to_evolve_friendship": "{main_pokemon_name} è pronto a evolversi in {evo_pokemon_name}!",
   "mainpokemon_can_learn_new_attack": "Il tuo {main_pokemon_name} può imparare un nuovo attacco!",
   "mainpokemon_learned_new_attack": "Il tuo {main_pokemon_name} ha imparato {new_attack_name}!",
+  "pokemon_replaced_moves": "Il tuo {main_pokemon_name} ha dimenticato {old_attack_name} e imparato {new_attack_name}!",
   "mainpokemon_gained_xp": "Il tuo {main_pokemon_name} ha guadagnato {exp} XP.\n {experience_till_next_level} XP necessari per il livello successivo.\n Il tuo Pokémon ha attualmente {main_pokemon_xp}",
   "mainpokemon_has_evolved": "Il tuo {prevo_name} si è evoluto in {evo_name}! \n Ora puoi chiudere questa finestra.",
   "no_attack_selected": "Nessun attacco selezionato",

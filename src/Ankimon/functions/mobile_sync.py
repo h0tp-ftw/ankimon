@@ -1301,19 +1301,35 @@ def dismiss_mobile_reviews(db):
 
 
 def _run_after_commit(callbacks, logger=None):
-    """Publish committed mobile rewards to the live game, on the GUI thread."""
+    """Publish committed mobile rewards to the live game, on the GUI thread.
+
+    A callback can return an automatic moveset change to tell the player about:
+    the Pokémon's id and name, and its moves before and after.
+    """
     if not callbacks:
         return
     pending = list(callbacks)
     callbacks.clear()
 
     def publish():
+        from .trainer_functions import learned_moves_message, show_learned_moves
+
+        changes = {}
         for callback in pending:
             try:
-                callback()
+                change = callback()
             except Exception as error:
                 if logger:
                     logger.log("warning", f"Could not refresh a mobile reward: {error}")
+                continue
+            if isinstance(change, tuple):
+                individual_id, name, before, after = change
+                # One batch can reward a Pokémon twice. Compare its first moves
+                # with its last, or a move that is gone again would be named.
+                before = changes.get(individual_id, (name, before))[1]
+                changes[individual_id] = name, before, after
+        # One tooltip for the whole batch, or each would cover the last.
+        show_learned_moves(*(learned_moves_message(*c) for c in changes.values()))
 
     # Qt can be unavailable on a worker during startup or shutdown.
     if threading.current_thread() is threading.main_thread():
@@ -2916,6 +2932,7 @@ def _attribute_xp_and_evs_to_companion(
         return
     from ..services import services
     from .. import utils
+    from .auto_move_replacement import auto_move_replacement_enabled, saved_moves
     from .drawing_utils import tooltipWithColour
 
     if db is None:
@@ -2931,6 +2948,7 @@ def _attribute_xp_and_evs_to_companion(
             before_write()
         if pokemon is None:
             return
+        moves_before = saved_moves(pokemon)
         messages, learned, pending = _calculate_mobile_reward(
             pokemon,
             xp_gained,
@@ -2959,10 +2977,17 @@ def _attribute_xp_and_evs_to_companion(
                     main, committed, heal=heal_pending, active_logger=active_logger
                 )
 
+    def replaced_moves():
+        """Nobody was asked about an automatic choice, so say what it was."""
+        if learned and services.db is db and db.identity_token() == identity:
+            name = str(pokemon.get("nickname") or pokemon.get("name") or "")
+            return companion_id, name.capitalize(), moves_before, pokemon["attacks"]
+
     for kind, message in messages:
         if kind != "level" and active_logger:
             active_logger.log(kind, message)
 
+    auto_moves = auto_move_replacement_enabled(settings_obj)
     heal_pending = any(kind == "level" for kind, _ in messages)
     if after_commit is not None:
         if (
@@ -2983,6 +3008,8 @@ def _attribute_xp_and_evs_to_companion(
         # _publish_mobile_queue schedules a single move picker pass for the
         # entire replay or Resolve All batch, after all recipients are saved.
         after_commit.append(refresh_committed_reward)
+        if auto_moves:
+            after_commit.append(replaced_moves)
         return
 
     def notify_level_up():
@@ -2999,7 +3026,7 @@ def _attribute_xp_and_evs_to_companion(
                     and active_logger
                 ):
                     active_logger.log_and_showinfo("info", message)
-        for move in learned:
+        for move in () if auto_moves else learned:
             tooltipWithColour(
                 f"{pokemon.get('name', '').capitalize()} learned {move}!", "#6A4DAC"
             )
@@ -3009,6 +3036,8 @@ def _attribute_xp_and_evs_to_companion(
     callbacks = []
     if still_active():
         callbacks.extend([refresh_committed_reward, notify_level_up])
+    if auto_moves:
+        callbacks.append(replaced_moves)
     if pending and not in_bulk:
         from .mobile_moves import offer_mobile_moves
 
@@ -3028,6 +3057,12 @@ def _calculate_mobile_reward(
         find_experience_for_level,
         get_levelup_move_for_pokemon,
     )
+    from .auto_move_replacement import (
+        MAX_MOVES,
+        auto_move_replacement_enabled,
+        saved_moves,
+    )
+    from .trainer_functions import auto_learn_moves
     from ..pyobj.pokemon_obj import PokemonObject
 
     raw_current_hp = pkmndata.get("current_hp")
@@ -3058,6 +3093,7 @@ def _calculate_mobile_reward(
         level_cap = 100
 
     messages, learned, pending = [], [], []
+    offered = []
 
     levels_gained = 0
     # level-ups
@@ -3085,24 +3121,9 @@ def _calculate_mobile_reward(
         xp = int(max(0, xp - int(experience_req)))
         experience_req = int(find_experience_for_level(growth_rate, level, remove_cap))
 
-        # level-up moves
+        # Compare all moves earned by a multi-level reward together.
         name_lower = pkmndata.get("name", "").lower()
-        new_attacks = get_levelup_move_for_pokemon(name_lower, level)
-        if new_attacks:
-            attacks = pkmndata.get("attacks", [])
-            if isinstance(attacks, str):
-                try:
-                    attacks = json.loads(attacks)
-                except Exception:
-                    attacks = []
-
-            for new_attack in new_attacks:
-                if len(attacks) < 4 and new_attack not in attacks:
-                    attacks.append(new_attack)
-                    learned.append(new_attack)
-                elif new_attack not in attacks and new_attack not in pending:
-                    pending.append(new_attack)
-            pkmndata["attacks"] = attacks
+        offered.extend(get_levelup_move_for_pokemon(name_lower, level) or ())
 
     pkmndata["level"] = level
     pkmndata["xp"] = xp
@@ -3241,5 +3262,30 @@ def _calculate_mobile_reward(
     pkmndata["pokemon_defeated"] = (
         int(pkmndata.get("pokemon_defeated", 0)) + battles_fought
     )
+
+    if offered:
+        attacks = saved_moves(pkmndata)
+        if attacks is None:
+            messages.append(
+                ("warning", "Skipping move learning for an unreadable moveset.")
+            )
+            # Mobile offers can wait until the moves are readable again.
+            return messages, learned, list(dict.fromkeys(offered))
+        chosen = None
+        if auto_move_replacement_enabled(settings_obj):
+            chosen = auto_learn_moves(pkmndata, attacks, offered)
+        if chosen is not None:
+            learned = [move for move in chosen if move not in attacks]
+            pkmndata["attacks"] = chosen
+        else:
+            for move in offered:
+                if move in attacks or move in pending:
+                    continue
+                if len(attacks) < MAX_MOVES:
+                    attacks.append(move)
+                    learned.append(move)
+                else:
+                    pending.append(move)
+            pkmndata["attacks"] = attacks
 
     return messages, learned, pending

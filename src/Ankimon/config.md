@@ -38,6 +38,14 @@ Enable each generation you want to encounter:
 - `misc.gen8` [true/false]
 - `misc.gen9` [true/false]
 
+### Learning moves
+
+By default, Ankimon fills empty slots and asks which moves to keep once a Pokémon knows four. Turn on **Training → XP and rewards → Auto Move Replacement** (`battle.auto_move_replacement`) to let Ankimon decide on level-up and evolution, including XP Share and mobile reviews.
+
+Ankimon compares the current moves with newly offered moves. It weighs what each move does in an Ankimon battle, accuracy, Attack and Special Attack, same-type bonuses and coverage against different types. It favors moves needed for evolution and keeps the current set on a tie. Eevee never picks up a Fairy move this way, because that would rule out Espeon and Umbreon.
+
+Automatic choices can replace moves you taught manually. A message names the forgotten move. To teach an available move yourself, open the **Pokémon PC**, select the Pokémon and click the move you want to replace. Turning the setting on also settles move choices from mobile reviews that were still waiting.
+
 ### Level cap
 
 `misc.remove_level_cap` [true/false] (default: false): Allow Pokémon to level beyond 100.
