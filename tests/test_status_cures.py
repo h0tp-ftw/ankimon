@@ -80,4 +80,5 @@ def test_summaries():
         heal_item_summary("full-restore")
         == "Restores all HP and cures any status condition."
     )
+    assert heal_item_summary("Full Restore") == heal_item_summary("full-restore")
     assert heal_item_summary("max-potion") == "Restores all HP."

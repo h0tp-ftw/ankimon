@@ -417,7 +417,8 @@ def _check_battle_equipment(driver, bag, db):
 def _check_status_cures(driver, bag, db):
     from Ankimon.battle_loop import _state
     from Ankimon.poke_engine_hooks import prepare_battle_state
-    from Ankimon.pyobj.battle_items import _battle_items
+    from Ankimon.functions.battle_item_priority import BattleItemChoice
+    from Ankimon.pyobj.battle_items import _battle_items, _describe
     from Ankimon.pyobj.pokemon_obj import bench_status, benched_status
     from Ankimon.utils import USELESS_ITEMS
     from harness.fixtures import set_enemy
@@ -484,6 +485,26 @@ def _check_status_cures(driver, bag, db):
     assert main.battle_status == "fighting" and state.user.active.status is None
     state = afflict("fighting")
     assert not use("full-restore") and db.get_item("full-restore")["quantity"] == 1
+
+    # An old stack with the display name restores HP as well.
+    assert db.add_item("Full Restore", 2)
+    state = afflict("psn", hp=1)
+    assert choice("Full Restore").heal == main.max_hp - 1
+    assert use("Full Restore") and main.current_hp == main.max_hp
+    assert main.battle_status == "fighting"
+
+    # The Healing filter finds display names too.
+    shown = []
+    with patch.object(bag, "ItemLabel", side_effect=lambda n, *_: shown.append(n)):
+        bag.category.setCurrentIndex(3)
+        bag.filter_items()
+    bag.category.setCurrentIndex(0)
+    assert {"Pecha Berry", "Full Restore", "potion"} <= set(shown)
+
+    # An older save can hold a berry, which does nothing there.
+    held = BattleItemChoice("lum-berry", "Lum Berry", 0, "equipped")
+    unavailable = driver.services.translator.translate("item_effect_unavailable")
+    assert _describe(held) == unavailable
 
     # A Potion still leaves the status, and a fainted Pokémon can't use a cure.
     state = afflict("brn", hp=1)

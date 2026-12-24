@@ -38,7 +38,7 @@ from PyQt6.QtWidgets import (
 
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount, heal_item_summary
-from ..functions.item_usage import is_unavailable_in_picker
+from ..functions.item_usage import is_non_holdable, is_unavailable_in_picker
 from ..functions.status_cures import curable_statuses
 from ..functions.pokedex_functions import (
     _load_moves_cache,
@@ -154,7 +154,9 @@ def _tm_move(key):
 def _describe(choice):
     key = choice.key
     if choice.action == "unavailable" or (
-        choice.action == "equipped" and is_unavailable_in_picker(key.lower())
+        # An older save can hold an item that only works from the bag.
+        choice.action == "equipped"
+        and (is_non_holdable(key) or is_unavailable_in_picker(key))
     ):
         return services.translator.translate("item_effect_unavailable")
     if choice.action == "tm":

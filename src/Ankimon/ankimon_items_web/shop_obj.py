@@ -127,7 +127,7 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
-from ..functions.status_cures import cures_status
+from ..functions.status_cures import cures_status, item_key
 from ..functions.item_usage import (
     ONE_TIME_ITEMS,
     is_unavailable_berry_or_gem,
@@ -3114,7 +3114,9 @@ class AnkimonItemsWeb(QDialog):
         name = name.lower()
         bag = self.item_window
         if bag is not None:
-            if name in getattr(bag, "hp_heal_items", {}) or cures_status(name):
+            if item_key(name) in getattr(bag, "hp_heal_items", {}) or cures_status(
+                name
+            ):
                 return "heal"
             if name in encounter_data.FOSSIL_HALVES or name in getattr(
                 bag, "fossil_pokemon", {}
