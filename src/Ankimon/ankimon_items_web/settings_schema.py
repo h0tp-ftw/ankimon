@@ -301,7 +301,7 @@ GROUPS = [
                                 "value": "auto",
                                 "label": "Auto-resolve",
                                 "description": (
-                                    "Finish pending battles after sync.\n"
+                                    "Finish pending battles after sync, unless you paused a replay.\n"
                                     "With paired desktops, open Mobile & Web Reviews to finish battles."
                                 ),
                             },

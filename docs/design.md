@@ -269,6 +269,8 @@ Catch, Defeat and Pause & Save during a replay.
 
 - Show the review counts that Python sends. One battle can use several rounds of
   reviews, so the page can't work out how many are left.
+- Catch and Defeat appear only when a Pokémon has fainted. If the reviews run out
+  first, the battle isn't saved and its reviews stay in the queue.
 - The line under a title is a `px-bar` of its data: the grades, catches out
   of all encounters, and one part for each team member.
 - Hard and Easy are hidden when none wait and Anki's log has none in 30 days.

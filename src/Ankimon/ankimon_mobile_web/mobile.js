@@ -35,6 +35,9 @@ const MOBILE_I18N = {
         rare_near: 'Something rare is close…!',
         choice_help: 'Catch it, or defeat it for {xp} XP.',
         saved: 'Saved to your game.',
+        unfinished: 'Wild {enemy} is still standing, but you’re out of reviews!',
+        unfinished_help: 'Your reviews stay in the queue. Review more on your phone or AnkiWeb, then sync.',
+        unfinished_switch: 'You can also choose another attacker.',
     },
     jp: {
         wild_appeared: '野生の{enemy}が現れた！',
@@ -53,6 +56,9 @@ const MOBILE_I18N = {
         rare_near: '珍しいポケモンの気配がする…！',
         choice_help: '捕まえるか、たおして経験値{xp}を手に入れよう。',
         saved: 'ゲームに保存しました。',
+        unfinished: '野生の{enemy}はまだ倒れていない！でも復習カードが足りない…',
+        unfinished_help: '復習はそのまま残ります。スマホやAnkiWebで復習してから同期しよう。',
+        unfinished_switch: '別のポケモンを選ぶこともできます。',
     },
     sp: {
         wild_appeared: '¡Un {enemy} salvaje apareció!',
@@ -71,6 +77,9 @@ const MOBILE_I18N = {
         rare_near: '¡Algo muy raro se acerca…!',
         choice_help: 'Atrápalo o derrótalo para ganar {xp} XP.',
         saved: 'Guardado en tu partida.',
+        unfinished: '¡El {enemy} salvaje sigue en pie, pero no quedan repasos!',
+        unfinished_help: 'Tus repasos siguen en la cola. Repasa más en el móvil o en AnkiWeb y sincroniza.',
+        unfinished_switch: 'También puedes elegir a otro atacante.',
     },
 };
 MOBILE_I18N.es_latam = MOBILE_I18N.sp;
@@ -851,6 +860,17 @@ function renderReplayBattle(result) {
         if (idx >= turns.length) {
             const catchBtn = document.getElementById('replay-catch-btn');
             const defeatBtn = document.getElementById('replay-defeat-btn');
+            if (result.unfinished) {
+                // The reviews ran out before anyone fainted. There is nothing to
+                // save yet, so they stay in the queue for when there are more.
+                const others = document.querySelectorAll('.replay-member-card').length > 1;
+                Menu.narrate(
+                    mt('unfinished', { enemy: strong(result.enemy_name, result.enemy_shiny) }),
+                    mt('unfinished_help') + (others ? ` ${mt('unfinished_switch')}` : '')
+                );
+                Menu.follow(document.querySelector('.command.pause .px-name'));
+                return;
+            }
             if (replayCompanionFainted(result)) {
                 // Companion fainted while the enemy is still standing — the battle
                 // was lost, so there is nothing to catch. Only allow acknowledging.
