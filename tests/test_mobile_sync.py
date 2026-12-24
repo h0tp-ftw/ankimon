@@ -1093,9 +1093,9 @@ def test_mobile_counts_landed_uses_once_with_the_battle(
 @pytest.mark.parametrize(
     ("damage", "faint_on", "win_on", "counts"),
     [
-        ([30, 19], None, None, True),
-        ([30, 18], None, None, False),
-        ([30, -10, 19], None, None, True),  # Pain Split's healing gives none back
+        ([30, 19], None, 2, True),
+        ([30, 18], None, 2, False),
+        ([30, -10, 19], None, 3, True),  # Pain Split's healing gives none back
         ([30, 30], 2, None, False),
         ([30, 30], None, 1, False),  # two battles
     ],
