@@ -177,6 +177,12 @@ looking at. See the [player guide](update_manager.md) for what each part does.
 - Installing any version brings new sprites along, in the last tenth of the bar. A
   picture that the player replaced with their own stays.
 - In a small window the panels stack and the arrow points down.
+- Every update that starts inside Ankimon runs here. **Update Now** in the pop-ups that
+  open by themselves goes straight to the install, without asking again. Their own plain
+  window with a bar is only for a page that doesn't load, which the update may repair.
+- When an install ends while the page is closed, Anki says that it has to restart.
+- Windows that open by themselves, like the release notes, wait until the animation is
+  over.
 
 **Animations.** Installing plays an animation, and each section has several. A section
 keeps the same one until Anki restarts, so it is still there after a look at another
@@ -222,7 +228,9 @@ to it at any point of the install. In another section than its own, `view` still
 its own view, and `section` says where it really is. Nothing waits for an animation, it
 takes no clicks, and it is still under `prefers-reduced-motion`. Only where it covers the
 page it has to catch them, so that nobody presses what they can't see. A click then ends it.
-`probe_real_update_manager` plays every one of them.
+`probe_real_update_manager` plays every one of them, and `probe_real_update_animations`
+fails if one shows nothing: in a small window, without sprites, or before the download
+has a percentage.
 
 **Steps before a pre-release.** Three playful steps say what a pre-release is
 (`pre_release_steps.js`). Each player meets each one once, in a random order:

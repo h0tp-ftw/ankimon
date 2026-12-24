@@ -1,6 +1,7 @@
 /* Developer: who wrote this? Five of the shiftiest Pokémon line up against a height
    chart, and each fifth of the install clears one of them, until a single one is left.
-   In the end they are tired of standing, so they sit down there and the light goes low. */
+   In the end they are tired of standing, so they sit down there and the light goes low.
+   Without sprites, the suspects are the avatars of accounts that have no picture. */
 (() => {
 	'use strict';
 
@@ -16,6 +17,13 @@
 		{ number: 859, eyes: [[17, 18, 6, 11], [33, 20, 10, 10]], arm: [0, 34, 24, 8], grow: [6, 16], joint: [23, 34], sit: [45, 11], head: [34, 34, 67], lid: [[30, 20], [30, 8]] },
 		{ number: 678, eyes: [[12, 28, 5, 6], [26, 28, 7, 6]], arm: [5, 42, 12, 8], grow: [4, 14], joint: [16, 42], sit: [56, 12], head: [37, 24, 33], lid: [[20, 33], [30, 45]], leave: [1400, 24, 0, [0, -6], [0.5, -14], [1, -6]] },
 		{ number: 198, eyes: [[9, 23, 5, 4], [18, 23, 6, 6]], arm: [33, 27, 24, 24], turn: 'wing', grow: [2, 4], joint: [17, 30], sit: [57, 5], head: [37, 27, 34], lid: [[12, 16], [25, 45]], leave: [1000, 8, 6, [0, 0], [0.1, -8], [1, -60]] },
+	];
+	const SPRITES = SUSPECTS.map((suspect) => ({ ...suspect, duck: 0, src: `../../user_files/sprites/front_default_gif/${suspect.number}.gif` }));
+	// Such an avatar is blocks in one color, the same on both sides. This is the left half and the
+	// middle: o is an eye, m the mouth and a an arm. The number says where the eyes look.
+	const AVATARS = [
+		['grass', 4, '#../.#./.##/.o#/.##/a##/.#.'], ['fire', 1, '##./##./###/#o#/.##/a##/.##/.#.'], ['psychic', 4, '#.#/###/#o#/##m/.##/a##/.#.'],
+		['electric', 1, '..#/.##/.o#/.##/a##/.##/###/#.#'], ['water', 4, '.##/.##/.o#/.##/a##/.##/#.#'],
 	];
 	const LAST = SUSPECTS[2];          // Impidimp is never cleared.
 	const ORDER = [4, 0, 3, 1].map((who) => SUSPECTS[who]);
@@ -41,14 +49,75 @@
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const [popup, box, content] = ['#update-modal', '#update-dialogue', '.content-scroll'].map((selector) => document.querySelector(selector));
 	const timers = [];
-	let [state, scene, pictures, ending, rested] = [null, null, null, null, ''];
+	let [state, scene, looks, hidden, ending, rested] = [null, null, null, null, null, ''];
 	const part = (selector) => scene.querySelector(selector);
 	const later = (ms, then) => timers.push(setTimeout(then, ms));
 	const move = (element, frames, options) => still.matches || element.animate(frames, { fill: 'backwards', ...options });
 	const hop = ({ body }, times, delay = 0) => move(body, [{ translate: '0 0' }, { translate: '0 -8px' }], { duration: 80, delay, iterations: times * 2, direction: 'alternate', easing: 'steps(2)' });
 
+	// A picture made of rectangles: a color, how strong it is, and where
+	function sketch(width, height, parts) {
+		const canvas = Object.assign(document.createElement('canvas'), { width, height });
+		const [pen, theme] = [canvas.getContext('2d'), getComputedStyle(document.documentElement)];
+		parts.forEach(([color, globalAlpha, ...at]) => Object.assign(pen, { fillStyle: theme.getPropertyValue(`--type-${color}`) || color, globalAlpha }).fillRect(...at));
+		return canvas.toDataURL();
+	}
+	// It bends like the sprites, at the same kind of places. Its arms stay behind the edge, so it ducks lower.
+	function avatar([dye, glance, art]) {
+		const rows = art.split('/').map((half) => half + half[1] + half[0]);
+		const height = rows.length * 8 + 2;
+		const blocks = rows.flatMap((row, y) => [...row].map((kind, x) => ({ kind, x: x * 8 + 1, y: y * 8 + 1, above: rows[y - 1]?.[x], below: rows[y + 1]?.[x] }))).filter(({ kind }) => kind !== '.');
+		const empty = (kind = '.') => kind === '.';
+		const eyes = blocks.filter(({ kind }) => kind === 'o').map(({ x, y }) => [x, y + 2, 8, 6]);
+		const shoulder = blocks.find(({ kind }) => kind === 'a').y - 1;
+		const src = sketch(42, height, [...blocks.map(({ x, y }) => ['black', 1, x - 1, y - 1, 10, 10]), ...blocks.flatMap(({ kind, x, y, above, below }) => [
+			[dye, 1, x, y, 8, 8], ['white', empty(above) ? 0.4 : 0, x, y, 8, 2], ['black', empty(below) ? 0.3 : 0, x, y + 6, 8, 2], ['black', kind === 'm' ? 1 : 0, x, y + 2, 8, 2],
+			...(kind === 'o' ? [['white', 1, x, y + 2, 8, 6], ['black', 1, x, y + 2, 8, 1], ['black', 1, x + glance, y + 3, 3, 4]] : []),
+		])]);
+		return { src, eyes, arm: [0, shoulder, 9, 10], turn: '', grow: [4, 18], joint: [8, shoulder], sit: [height - 8, 6], head: [shoulder, shoulder, 0], lid: [[eyes[0][0], eyes[0][1] - 1], [eyes[0][0], eyes[0][1]]], duck: 8 };
+	}
+	// What they accuse when the picture in the dialogue box isn't there either
+	const ball = () => sketch(32, 32, [['black', 1, 0, 15], ['poison', 1, 0, 14], ['black', 0.3, 0, 14], ['poison', 1, 1, 12]].flatMap(([color, alpha, up, far]) =>
+		Array.from({ length: far * 2 }, (_, row, half = Math.round(Math.sqrt(far ** 2 - (row + 0.5 - far) ** 2))) => [color, alpha, 16 - up - half, 16 - up - far + row, half * 2, 1])).concat([['white', 1, 8, 6, 4, 2], ['white', 1, 7, 8, 3, 2]]));
+
+	// Everybody's looks. They are all avatars as soon as one sprite is missing.
+	function cast() {
+		const bare = document.body.classList.contains('ankimon-sprites-hidden');
+		if (bare === hidden) return looks;
+		hidden = bare;
+		const load = (all) => Promise.all(all.map((look) => {
+			look.image ||= Object.assign(new Image(), { src: look.src });
+			return look.image.decode();
+		})).then(() => all);
+		const mine = looks = (bare ? Promise.reject() : load(SPRITES)).catch(() => load(AVATARS.map(avatar))).then((all) => (looks === mine ? wear(all) : looks));
+		return mine;
+	}
+	// The player can hide the sprites at any time. Everybody goes on with what they were doing.
+	const recast = new MutationObserver(cast);
+	function wear(all) {
+		all.forEach((look, slot) => Object.assign(SUSPECTS[slot], look));
+		if (!scene) return;
+		overEdge();
+		const orb = part('.culprit img');
+		if (orb) orb.src = blamed();
+		SUSPECTS.filter(({ element }) => scene.contains(element)).forEach((suspect) => {
+			dress(suspect);
+			if (suspect.how) pose(suspect, suspect.how);
+		});
+	}
+	function dress({ element, body, image }) {
+		element.style.setProperty('--w', image.naturalWidth);
+		element.style.setProperty('--h', image.naturalHeight);
+		body.querySelector('img').src = image.src;
+	}
+	function blamed(orb = box.querySelector('img')) {
+		return hidden || !orb.naturalWidth ? ball() : orb.src;
+	}
+
 	// Draws the body row by row and the arm column by column, so that both bend without breaking a pixel.
-	function pose(suspect, { lean = 0, reach = -1, dark = false, low = 0, nod = 0, sleepy = 0 } = {}) {
+	function pose(suspect, how = {}) {
+		suspect.how = how;
+		const { lean = 0, reach = -1, dark = false, low = 0, nod = 0, sleepy = 0 } = how;
 		const { element, body, image, eyes, arm: [x, y, w, h], turn, grow: [from, most], joint, sit: [knee, legs], head: [neck, side, edge] } = suspect;
 		const { naturalWidth: width, naturalHeight: height } = image;
 		const paper = (canvas, wide, high) => Object.assign(canvas, { width: wide, height: high }).getContext('2d');
@@ -89,11 +158,17 @@
 		});
 	}
 
+	function overEdge() {
+		const [page, { image, duck }] = [part('canvas').getContext('2d'), SUSPECTS[1]];
+		page.clearRect(0, 0, 300, 50);
+		page.drawImage(image, 0, duck);
+		if (rested) shut(page, SUSPECTS[1], 0, duck, rested === 'done' ? 1 : 0.5);
+	}
 	function peek(there) {
 		if (!scene) {
 			scene = Object.assign(document.createElement('div'), { className: 'lineup', ariaHidden: 'true', innerHTML: '<i class="lineup-peek"><canvas height="50"></canvas></i>' });
 			content.before(scene);
-			part('canvas').getContext('2d').drawImage(SUSPECTS[1].image, 0, 0);
+			overEdge();
 			// Once the panels have scrolled away there is no edge to look over, only one to sleep on.
 			(content.onscroll = () => { scene.classList.toggle('scrolled', content.scrollTop > 0); })();
 		}
@@ -110,10 +185,11 @@
 		}
 		scene.insertAdjacentHTML('beforeend', `<div class="lineup-view"><div class="lineup-row">
 			${['at20', 'at40', 'at60'].map((mark) => draw(mark).repeat(2)).join('')}<i class="lineup-lamp">${beam(116, 200)}${draw('shade')}</i>
-			${SUSPECTS.map(({ image }, slot) => `<i class="suspect" style="--slot: ${slot}; --w: ${image.naturalWidth}; --h: ${image.naturalHeight}">
-				<b><img src="${image.src}" alt=""><canvas></canvas></b>${['halo', 'cleared', 'drop', 'drop', 'note'].map(draw).join('')}</i>`).join('')}</div></div>`);
+			${SUSPECTS.map((_, slot) => `<i class="suspect" style="--slot: ${slot}">
+				<b><img alt=""><canvas></canvas></b>${['halo', 'cleared', 'drop', 'drop', 'note'].map(draw).join('')}</i>`).join('')}</div></div>`);
 		scene.querySelectorAll('.suspect').forEach((element, slot) => {
-			const suspect = Object.assign(SUSPECTS[slot], { element, slot, body: element.querySelector('b') });
+			const suspect = Object.assign(SUSPECTS[slot], { element, slot, body: element.querySelector('b'), how: null });
+			dress(suspect);
 			if (still.matches) pose(suspect);
 			if (ORDER.slice(0, Math.floor(percent / 20)).includes(suspect)) element.classList.add('gone');
 			else walkIn(suspect, slot * 70);
@@ -182,8 +258,8 @@
 		const depth = Math.round((at.width ? at.bottom : bottom - 30) - top.bottom);
 		scene.dataset.act = 'blame';
 		lamp.style.left = `${middle - row.offsetLeft + row.offsetWidth / 2}px`;
-		scene.insertAdjacentHTML('beforeend', `<i class="culprit" style="left: ${middle}px; top: calc(100% + ${depth}px)">
-			${beam(80, Math.round(top.height) + depth - lamp.offsetTop - 14)}<b><img src="${orb.src}" alt="">${draw('eyes')}${draw('pupils')}</b>${draw('drop')}</i>`);
+		scene.insertAdjacentHTML('beforeend', `<i class="culprit ${at.width ? '' : 'alone'}" style="left: ${middle}px; top: calc(100% + ${depth}px)">
+			${beam(80, Math.round(top.height) + depth - lamp.offsetTop - 14)}<b><img src="${blamed(orb)}" alt="">${draw('eyes')}${draw('pupils')}</b>${draw('drop')}</i>`);
 	}
 
 	// Nobody has seen anything: they swap places in the dark, then rock and whistle.
@@ -208,7 +284,7 @@
 		const doze = () => {
 			rested = phase;
 			scene.classList.add('dozes');
-			shut(part('canvas').getContext('2d'), SUSPECTS[1], 0, 0, phase === 'done' ? 1 : 0.5);
+			overEdge();
 		};
 		ending.disconnect();
 		if (scene.matches('.over')) {
@@ -276,15 +352,11 @@
 	}
 
 	window.updateAnimations['developer-blame'] = (next) => {
-		const here = ['source', 'current'].includes(next.view) && !document.body.classList.contains('ankimon-sprites-hidden');
+		const here = ['source', 'current'].includes(next.view);
 		if (!here || state?.view !== next.view) clear();
 		state = next;
-		if (!here) return;
-		pictures ||= Promise.all(SUSPECTS.map((suspect) => {
-			suspect.image = Object.assign(new Image(), { src: `../../user_files/sprites/front_default_gif/${suspect.number}.gif` });
-			return suspect.image.decode();
-		}));
-		// Without their pictures nobody shows up.
-		pictures.then(() => { if (state === next) show(next); }, () => {});
+		if (!here) return recast.disconnect();
+		recast.observe(document.body, { attributeFilter: ['class'] });
+		cast().then(() => { if (state === next) show(next); });
 	};
 })();
