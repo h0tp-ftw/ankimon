@@ -97,6 +97,33 @@ def test_team_escapes_every_value_from_the_save():
     assert 'data-pick="${esc(' in source  # A sentence with the name in it
 
 
+@pytest.mark.skipif(NODE is None, reason="Node.js is required for the JavaScript proof")
+@pytest.mark.parametrize("shiny", [False, True])
+@pytest.mark.parametrize("name", ["<img src=x onerror=a=1>", "P"])
+def test_team_escapes_a_name_in_a_sentence(name, shiny):
+    """The tip and the line under the picker put a shiny Pokémon's name in foil, and
+    never a letter of another word."""
+    source = TEAM_JS.read_text(encoding="utf-8")
+    code = source[source.index("function esc(") : source.index("const typeColor")]
+    probe = """
+const {code, name, shiny} = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const box = {};
+const {say, nameIn} = new Function(code + '; return {say, nameIn};')();
+say(box, `Put ${nameIn({n: name, s: shiny})} in slot 2.`);
+process.stdout.write(box.innerHTML);
+"""
+    html = subprocess.run(
+        [NODE, "-e", probe],
+        input=json.dumps({"code": code, "name": name, "shiny": shiny}),
+        text=True,
+        capture_output=True,
+        check=True,
+    ).stdout
+    escaped = name.replace("<", "&lt;").replace(">", "&gt;")
+    assert "<img" not in html and html.count(f">{escaped}<") == shiny
+    assert html.startswith("Put ") and html.endswith(" in slot 2.")
+
+
 def test_history_builds_untrusted_rows_with_dom_text_nodes():
     source = HISTORY_JS.read_text(encoding="utf-8")
     render = _function_block(source, "renderHistory", "clearHistory")
@@ -198,6 +225,7 @@ context.renderHistory([
     },
     {
         outcome: 'caught', companion_name: 'Pikachu', enemy_name: 'Eevee',
+        companion_shiny: true,
         companion_level: '7', enemy_level: 8,
         xp_gained: '10', trainer_xp_gained: 20, cash_gained: '30',
         timestamp: 1,
@@ -214,6 +242,8 @@ process.stdout.write(JSON.stringify({
     nodes: walk(list),
     text: list.textContent,
     rows: list.children.length,
+    sentences: list.children.map((row) => row.sentence
+        .map((part) => (part.className ? `<${part.className}>` : '') + (part.textContent ?? part)).join('')),
     levels: walk(list).filter((node) => node.className === 'number level').map((node) => node.text),
     rewards: walk(list).filter((node) => /^number( trainer-xp)?( none)?$/.test(node.className)).map((node) => node.text),
 }));
@@ -238,6 +268,14 @@ process.stdout.write(JSON.stringify({
     assert "Caught" in rendered["text"]
     assert "<img src=x onerror=globalThis.namePwned=1>" in rendered["text"]
     assert "<svg onload=globalThis.enemyPwned=1>" in rendered["text"]
+    # The dialogue box gets the same nodes. A shiny Pokémon's name is in foil there too.
+    assert rendered["sentences"] == [
+        (
+            "<img src=x onerror=globalThis.namePwned=1> (Lv 5) met a wild "
+            "<svg onload=globalThis.enemyPwned=1> (Lv 5)."
+        ),
+        "You caught the wild Eevee (Lv 8) with <px-shiny>Shiny Pikachu (Lv 7).",
+    ]
     # Text where a level belongs falls back to 5; numbers are kept.
     assert rendered["levels"] == ["5", "5", "7", "8"]
     assert "rewardPwned" not in rendered["text"]

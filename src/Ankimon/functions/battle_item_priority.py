@@ -4,7 +4,7 @@ from typing import NamedTuple, Optional
 
 from ..services import services
 from ..poke_engine_hooks import BattleItemMatch, battle_item_matchups
-from ..poke_engine_hooks.patches.abilities import traps_player
+from ..poke_engine_hooks.patches.abilities import held_item_works, traps_player
 
 
 class BattleItemChoice(NamedTuple):
@@ -34,6 +34,7 @@ def _xp_opportunity(main, enemy, battle):
         auto_catch_uses_collection,
         get_auto_battle_override,
         get_auto_battle_setting,
+        is_on_catch_wishlist,
     )
 
     if enemy.hp * 4 > enemy.max_hp:
@@ -46,7 +47,7 @@ def _xp_opportunity(main, enemy, battle):
     if override:
         return override == "defeat" and not _enemy_protected_by_auto_catch(enemy)
     wishlist = settings.get("battle.auto_catch_wishlist", [])
-    if isinstance(wishlist, list) and enemy.id in wishlist:
+    if is_on_catch_wishlist(enemy.id, wishlist):
         return False
     if not auto:
         return True
@@ -106,8 +107,8 @@ def _equipment(choices, main, enemy, battle, poison_type):
         # be able to heal, escape, equip and search the full bag.
         matches = {}
     held = (main.held_item or "").lower()
-    recovery = {"leftovers"}
-    if poison_type:
+    recovery = {"leftovers"} if held_item_works(main, enemy) else set()
+    if recovery and poison_type:
         recovery.add("black-sludge")
     money = {"amulet-coin", "luck-incense"}
     for key in keys:

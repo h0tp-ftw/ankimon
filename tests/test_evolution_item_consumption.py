@@ -378,6 +378,53 @@ def test_failed_item_evolution_never_reports_success(failure):
         patch.stopall()
 
 
+@pytest.mark.parametrize(
+    ("offered", "offered_name", "evolved", "evolved_name"),
+    [
+        (413, "wormadam-plant", 10004, "Wormadam-sandy"),
+        (414, "mothim", 414, "Mothim"),
+    ],
+)
+def test_a_burmy_that_changed_its_cloak_can_still_take_the_offer(
+    offered, offered_name, evolved, evolved_name
+):
+    """The window can stay open while Burmy defeats more Pokémon."""
+    evo_mod, pokedex_funcs = _load_evo_window()
+    mock_db = MagicMock()
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: (
+            ["Bug"] if key == "types" else {"hp": 40} if key == "baseStats" else {}
+        )
+        names = {412: "Burmy", 20001: "Sandy Burmy", evolved: "Evolved"}
+        evo_mod.return_name_for_id = {10004: "wormadam-sandy"}.get
+        pokedex_funcs.get_pretty_name_for_id = lambda sid: names[int(sid)]
+        burmy = {
+            "id": 20001,
+            "name": "burmysandy",
+            "nickname": "Sandy Burmy",
+            "level": 20,
+            "attacks": ["tackle"],
+            "iv": {},
+            "ev": {},
+            "xp": 0,
+        }
+        mock_db.get_pokemon.return_value = burmy
+        _make_evo_window(evo_mod).evolve_pokemon(
+            individual_id="some-uuid",
+            prevo_id=412,
+            prevo_name="burmy",
+            evo_id=offered,
+            evo_name=offered_name,
+            main_pokemon=None,
+        )
+        assert (burmy["id"], burmy["name"]) == (evolved, evolved_name)
+        assert burmy["nickname"] == "Evolved"
+    finally:
+        patch.stopall()
+
+
 def test_evolve_pokemon_nickname_update():
     evo_mod, pokedex_funcs = _load_evo_window()
     mock_db = MagicMock()

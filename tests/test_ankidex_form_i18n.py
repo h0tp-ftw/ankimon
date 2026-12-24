@@ -104,7 +104,8 @@ eval(js.slice(js.indexOf('const plainName'), js.indexOf('function miniTileHtml('
 renderEvolution(dex.stantler);
 assert.equal(rendered.length, 2);
 assert.ok(rendered[1].includes('Cerbyllin'));
-assert.ok(rendered[1].includes(process.argv[4] + ' Psyshield Bash 20 times · Set Active Region to Hisui'));
+for (const line of [process.argv[4] + ' Psyshield Bash 20 times', 'Set Active Region to Hisui'])
+  assert.ok(rendered[1].includes(`<span class="evo-condition">${line}</span>`), rendered[1]);
 """
     dex = ANKIDEX_JS.parents[1] / "data_files" / "pokedex.json"
     subprocess.run(

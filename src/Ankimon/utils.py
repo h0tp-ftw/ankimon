@@ -16,7 +16,7 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
-from .functions.item_usage import KUBFU_SCROLLS, is_berry_or_gem
+from .functions.item_usage import KUBFU_SCROLLS, ONE_TIME_ITEMS, is_berry_or_gem
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -403,8 +403,8 @@ USELESS_ITEMS = {
 
 # Both review rewards and the daily shop can use bundled sprites. The scrolls
 # have a zero price in items.csv, so they only drop during reviews. The evolution
-# items are the ones the downloaded sprite pack lacks: without a picture, they
-# could be neither found nor bought.
+# items and fossils are the ones the downloaded sprite pack lacks: without a
+# picture, they could be neither found nor bought.
 _BUNDLED_EVOLUTION_ITEMS = (
     "linking-cord",
     "sachet",
@@ -425,9 +425,22 @@ _BUNDLED_EVOLUTION_ITEMS = (
     "star-sweet",
     "ribbon-sweet",
 )
+_BUNDLED_FOSSILS = (
+    "jaw-fossil",
+    "sail-fossil",
+    "fossilized-bird",
+    "fossilized-fish",
+    "fossilized-drake",
+    "fossilized-dino",
+)
 _BUNDLED_ITEM_SPRITES = {
     name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
-    for name in (*_BUNDLED_EVOLUTION_ITEMS, "shiny-charm", *KUBFU_SCROLLS)
+    for name in (
+        *_BUNDLED_EVOLUTION_ITEMS,
+        *_BUNDLED_FOSSILS,
+        *ONE_TIME_ITEMS,
+        *KUBFU_SCROLLS,
+    )
 }
 for _prefix in (
     "health",
@@ -479,8 +492,7 @@ def random_item() -> Optional[str]:
             seen_names.add(name)
 
             # The EV reset is sold through the rotating Mart.
-            # prevents shiny-charm to be dropped random.
-            if name in ("fresh-start-mochi", "shiny-charm") or name in USELESS_ITEMS:
+            if name == "fresh-start-mochi" or name in ONE_TIME_ITEMS | USELESS_ITEMS:
                 return
             if name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")

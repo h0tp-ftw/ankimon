@@ -30,10 +30,13 @@ from .pokedex_functions import (
     _csv_gender_id,
     _evolution_row_gender_id,
     _load_moves_cache,
+    add_form_to_name,
     evolution_rows_for_evolved_species,
     filter_gender_split_forms,
     filter_nature_split_forms,
+    format_lore_name,
     gender_allows_evolution,
+    get_pretty_name_for_name,
     pokemon_evolves_from_id,
     return_name_for_id,
 )
@@ -340,7 +343,9 @@ def _form_friendship_evolutions(pokemon_id) -> list[FriendshipEvolution]:
             min_happiness = safe_int(row.get("minimum_happiness"))
             if min_happiness > 0:
                 found.append(
-                    FriendshipEvolution(evo_id, target["name"], min_happiness, None)
+                    FriendshipEvolution(
+                        evo_id, format_lore_name(target["name"]), min_happiness, None
+                    )
                 )
                 break
     return found
@@ -407,7 +412,7 @@ def get_friendship_evolutions_for_species(
                 known_move_type = _move_type_name(raw_type_id)
 
             name = return_name_for_id(int(evo))
-            evo_name = name.capitalize() if name else str(evo)
+            evo_name = get_pretty_name_for_name(name) if name else str(evo)
 
             evolutions.append(
                 FriendshipEvolution(
@@ -471,7 +476,12 @@ def get_item_evolutions_for_species(
                         evolutions.append(
                             ItemEvolution(
                                 evo_id=target_id,
-                                evo_name=target_data.get("name", target_evo_name),
+                                evo_name=add_form_to_name(
+                                    format_lore_name(
+                                        target_data.get("name", target_evo_name)
+                                    ),
+                                    target_id,
+                                ),
                                 required_item=evo_item,
                                 time_of_day=evolution_required_time(target_data),
                             )
@@ -562,7 +572,12 @@ def get_level_evolutions_for_species(
                     evolutions.append(
                         LevelEvolution(
                             evo_id=target_id,
-                            evo_name=target_data.get("name", target_evo_name),
+                            evo_name=add_form_to_name(
+                                format_lore_name(
+                                    target_data.get("name", target_evo_name)
+                                ),
+                                target_id,
+                            ),
                             min_level=min_level,
                             time_of_day=evolution_required_time(target_data),
                         )
@@ -609,7 +624,7 @@ def get_level_evolutions_for_species(
             time_of_day = time_raw if time_raw in ("day", "night") else None
 
             name = return_name_for_id(int(evo))
-            evo_name = name.capitalize() if name else str(evo)
+            evo_name = get_pretty_name_for_name(name) if name else str(evo)
 
             evolutions.append(
                 LevelEvolution(

@@ -159,6 +159,10 @@ def pc_box(qapp):
             "format_lore_name": lambda s: str(s).title(),
             "get_pretty_name_for_name": lambda s: str(s).title(),
             "search_pokedex_by_id": lambda i: "pikachu",
+            "add_form_to_name": lambda name, pokemon_id: (
+                f"Wash {name}" if pokemon_id == 10009 else name
+            ),
+            "get_form_ids": lambda *a, **k: [],
         },
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
@@ -302,6 +306,15 @@ def test_party_exclusion_sql_hides_members_and_is_empty_without_team(pc_box):
     clause, params = pc_box.party_exclusion_sql(["a", "", "b", None])
     assert clause == "AND individual_id NOT IN (?,?)"
     assert params == ["a", "b"]
+
+
+def test_party_display_name_matches_the_box_tiles(pc_box):
+    """The form shows unless a real nickname replaces the species name."""
+    rotom = {"name": "rotom", "id": 10009}
+    assert pc_box.party_display_name(rotom) == "Wash Rotom"
+    assert pc_box.party_display_name({**rotom, "nickname": "Rotom"}) == "Wash Rotom"
+    assert pc_box.party_display_name({**rotom, "nickname": "Bubbles"}) == "Bubbles"
+    assert pc_box.party_display_name({}) == "???"
 
 
 def test_build_party_panel_creates_six_empty_slots(pc_box):

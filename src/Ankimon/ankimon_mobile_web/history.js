@@ -74,14 +74,11 @@ function makeElement(tag, className, text) {
 }
 
 // A shiny Pokémon's name is in foil. Only screen readers get the word.
-function nameCell(cell, name, shiny) {
-    if (!shiny) {
-        cell.textContent = name;
-        return;
-    }
-    const foil = cell.appendChild(makeElement('span', 'px-shiny'));
-    foil.appendChild(makeElement('span', 'sr-only', 'Shiny '));
-    foil.appendChild(makeElement('span', '', name));
+function nameOf(name, shiny) {
+    const label = makeElement('span', shiny ? 'px-shiny' : '');
+    if (shiny) label.appendChild(makeElement('span', 'sr-only', 'Shiny '));
+    label.appendChild(document.createTextNode(name));
+    return label;
 }
 
 function renderHistory(historyList) {
@@ -114,16 +111,17 @@ function renderHistory(historyList) {
         const enemyLevel = finiteNumber(entry.enemy_level, 5);
         const [, , story] = outcomeMeta || ['', '', '{us} met a wild {them}.'];
         // One pass, so a name that contains a placeholder is left alone.
-        const sentence = story.replace(/\{us\}|\{them\}/g, name => (name === '{us}'
-            ? `${entry.companion_shiny ? 'shiny ' : ''}${companion} (Lv.${companionLevel})`
-            : `${entry.enemy_shiny ? 'shiny ' : ''}${enemy} (Lv.${enemyLevel})`)).replace(/^shiny /, 'Shiny ');
+        const sentence = story.split(/(\{us\}|\{them\})/).flatMap(part => (part === '{us}'
+            ? [nameOf(companion, entry.companion_shiny), ` (Lv ${companionLevel})`]
+            : part === '{them}' ? [nameOf(enemy, entry.enemy_shiny), ` (Lv ${enemyLevel})`] : part));
         const rewards = [[entry.xp_gained, ' XP'], [entry.trainer_xp_gained, ' Trainer XP'], [entry.cash_gained, '¥']]
             .map(([rawValue, unit]) => [positiveNumber(rawValue), unit]);
         const earned = rewards.filter(([value]) => value).map(([value, unit]) => `+${value.toLocaleString()}${unit}`).join(', ');
         const detail = earned || 'No rewards';
 
         const item = makeElement('tr', 'history-item px-row' + (outcome ? ` outcome-${outcome}` : ''));
-        item.dataset.help = [sentence, detail].map(text => text.replaceAll('|', '/')).join('|');
+        item.sentence = sentence;
+        item.dataset.help = `|${detail}`;
         const cell = (className, text) => item.appendChild(makeElement('td', className, text));
 
         const badge = makeElement(
@@ -131,11 +129,11 @@ function renderHistory(historyList) {
         );
         badge.tabIndex = -1;
         badge.role = 'group';
-        badge.ariaLabel = `${sentence} ${detail}. ${formatTime(entry.timestamp)}`;
+        badge.ariaLabel = `${sentence.map(part => part.textContent ?? part).join('')} ${detail}. ${formatTime(entry.timestamp)}`;
         cell('').appendChild(badge);
-        nameCell(cell('name'), companion, entry.companion_shiny);
+        cell('name').appendChild(nameOf(companion, entry.companion_shiny));
         cell('number level', companionLevel);
-        nameCell(cell('name'), enemy, entry.enemy_shiny);
+        cell('name').appendChild(nameOf(enemy, entry.enemy_shiny));
         cell('number level', enemyLevel);
         rewards.forEach(([value, unit], i) => {
             const amount = `+${value.toLocaleString()}${unit === '¥' ? unit : ''}`;

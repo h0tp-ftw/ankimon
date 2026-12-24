@@ -37,7 +37,7 @@ const state = {
   abilities: {}, // ability_id -> description
   flavor: {}, // species_id -> Ankidex entry
   prerequisites: {}, // target_id -> [required_ids]
-  sources: { fossils: {}, events: new Set(), unavailable: new Set() }, // Never wild
+  sources: { fossils: {}, changes: {}, events: new Set(), unavailable: new Set() }, // Never wild
   regionalData: {
     boosts: {},
     forms: {},
@@ -165,9 +165,11 @@ window.initializeAnkidex = async function (data) {
   state.today = data.today || "";
   state.prerequisites = data.prerequisites || {};
   state.regionalData = data.regional_data || { boosts: {}, forms: {} };
-  const { fossils = {}, events = [], unavailable = [] } = data.sources || {};
+  const { fossils = {}, changes = {}, events = [], unavailable = [] } =
+    data.sources || {};
   state.sources = {
     fossils,
+    changes,
     events: new Set(events),
     unavailable: new Set(unavailable),
   };
@@ -208,8 +210,20 @@ window.initializeAnkidex = async function (data) {
   if (collectionChanged) state.mapDirty = true;
 
   renderDexNav();
+  const chosen = state.speciesMap[state.ui.selectedPokemonId];
+  const wasListed = chosen && state.visibleIds.includes(chosen.actual_id);
   applyFiltersAndRender(collectionChanged);
-  if (state.ui.selectedPokemonId) selectPokemon(state.ui.selectedPokemonId);
+  // Its tile may show another form now, one that the player has just met.
+  const newTile =
+    wasListed &&
+    !state.visibleIds.includes(chosen.actual_id) &&
+    state.visibleIds.find(
+      (id) =>
+        state.speciesMap[id].species_id === chosen.species_id &&
+        getVisibilityState(id) > getVisibilityState(chosen.actual_id),
+    );
+  if (state.ui.selectedPokemonId)
+    selectPokemon(newTile || state.ui.selectedPokemonId);
   showHelp(null);
   state.isInitializing = false;
 };
@@ -236,8 +250,30 @@ function localTypeLabel(p, t, i) {
   return (p && p.typesLocal && p.typesLocal[i]) || t;
 }
 
+// The games call every form of these by the species' name alone. pokedex_functions.py
+// has the same list.
+const ONE_NAME_SPECIES = new Set([
+  "Burmy",
+  "Wormadam",
+  "Rotom",
+  "Basculin",
+  "Pumpkaboo",
+  "Gourgeist",
+  "Oricorio",
+  "Lycanroc",
+  "Minior",
+  "Basculegion",
+  "Squawkabilly",
+  "Tatsugiri",
+]);
+
+const hasOneName = (name) =>
+  ONE_NAME_SPECIES.has(name.split("-")[0]) && !name.includes("-Mega");
+
 function formatLoreName(name) {
   if (!name || typeof name !== "string") return name;
+
+  if (hasOneName(name)) return name.split("-")[0];
 
   if (name.includes("-Mega-X"))
     return "Mega " + name.replace("-Mega-X", "") + " X";
@@ -396,6 +432,7 @@ function getDisplayId(p) {
   if (p.species_id === 718 && p.actual_id === 10119) return 718;
   const isBase =
     p.actual_id === p.species_id ||
+    hasOneName(p._enName || p.name) ||
     !p.forme ||
     p.forme.toLowerCase() === "base";
   return isBase ? p.species_id : p.actual_id;
@@ -404,12 +441,16 @@ function getDisplayId(p) {
 // Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
 const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
 
+// The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+const spriteRoot = (id) =>
+  id > 20000 ? "../addon_sprites/pokemon" : "../user_files/sprites";
+
 function getSpritePath(id, mode = state.ui.spriteMode) {
   // A player who owns the shiny sees it in place of the normal one.
   const folder = state.collection.shinies.has(Number(id)) ? "shiny/" : "";
   if (mode === "animated")
-    return `../user_files/sprites/front_default_gif/${folder}${GIF_NAMES[id] || id}.gif`;
-  return `../user_files/sprites/front_default/${folder}${id}.png`;
+    return `${spriteRoot(id)}/front_default_gif/${folder}${GIF_NAMES[id] || id}.gif`;
+  return `${spriteRoot(id)}/front_default/${folder}${id}.png`;
 }
 
 function handleSpriteError(img, id, speciesId) {
@@ -418,7 +459,7 @@ function handleSpriteError(img, id, speciesId) {
     return;
   }
   if (img.src.includes("/shiny/")) {
-    img.src = `../user_files/sprites/front_default/${id}.png`;
+    img.src = `${spriteRoot(id)}/front_default/${id}.png`;
     return;
   }
   if (id !== speciesId) {
@@ -463,11 +504,18 @@ function drawHiddenWord() {
   );
 }
 
+// In gold foil if the player owns this one as a shiny. Screen readers get the word.
+function foilHtml(id, name) {
+  return state.collection.shinies.has(id)
+    ? `<span class="px-shiny"><span class="sr-only">Shiny </span>${escapeHtml(name)}</span>`
+    : escapeHtml(name);
+}
+
+const loreNameHtml = (p) => foilHtml(p.actual_id, formatLoreName(p.name));
+
 // The name, once the player has met it
 function nameHtml(p, id = p.actual_id) {
-  return getVisibilityState(id) >= 1
-    ? escapeHtml(formatLoreName(p.name))
-    : hiddenHtml(id);
+  return getVisibilityState(id) >= 1 ? loreNameHtml(p) : hiddenHtml(id);
 }
 
 function displayNumber(p) {
@@ -578,7 +626,7 @@ function renderDexNav() {
       dex: id,
       name,
       mascot,
-      help: `You have caught ${done} of the ${all} Pokémon in ${name}.`,
+      help: `${done}/${all} caught in ${name}.`,
       detail: nextBallText(done, all),
       bar: `<span class="count">${done}/${all}</span><span class="progress" style="--level: ${(100 * done) / (all || 1)}%"><i class="px-meter"></i><img src="${ballSrc(done, all)}" alt=""></span>`,
     })),
@@ -721,30 +769,45 @@ function openDex(dex) {
   showHelp(null);
 }
 
+// The list has one tile for each species: the first form with this status, if any is
+// asked for. Forms that share one name count as a single Pokémon, which looks like one
+// that the player has caught, or else seen.
+function pickTiles(matches, status) {
+  const stateOf = (p) => getVisibilityState(p.actual_id);
+  const sharesTile = (p) => hasOneName(p._enName || p.name);
+  const best = new Map();
+  matches.filter(sharesTile).forEach((p) => {
+    const other = best.get(p.species_id);
+    if (!other || stateOf(p) > stateOf(other)) best.set(p.species_id, p);
+  });
+  const done = new Set();
+  return matches.filter((p) => {
+    if (done.has(p.species_id)) return false;
+    if (sharesTile(p) && best.get(p.species_id) !== p) return false;
+    if (status !== undefined && stateOf(p) !== status) return false;
+    done.add(p.species_id);
+    return true;
+  });
+}
+
 function applyFiltersAndRender(forceAll = false) {
-  const seenSpecies = new Set();
   const { currentScope, activeFilter, searchQuery, selectedTypes } = state.ui;
   const gen = GEN_RANGES.find((g) => g.id === currentScope);
-  const filtered = state.allPokemon.filter((p) => {
+  const matches = state.allPokemon.filter((p) => {
     if (gen && (p.species_id < gen.start || p.species_id > gen.end))
       return false;
-    if (seenSpecies.has(p.species_id)) return false;
-    const visState = getVisibilityState(p.actual_id);
-    if (activeFilter === "caught" && visState !== 2) return false;
-    if (activeFilter === "seen" && visState !== 1) return false;
-    if (activeFilter === "uncaught" && visState !== 0) return false;
     if (activeFilter === "shiny" && !state.collection.shinies.has(p.actual_id))
       return false;
     if (searchQuery) {
       const nameMatch = p.name.toLowerCase().includes(searchQuery);
       const number = searchQuery.replace(/^#?0*/, "");
-      if (!nameMatch && getDisplayId(p).toString() !== number) return false;
+      const numbers = [getDisplayId(p), p.actual_id].map(String);
+      if (!nameMatch && !numbers.includes(number)) return false;
     }
-    if (selectedTypes.size > 0 && !p.types.some((t) => selectedTypes.has(t)))
-      return false;
-    seenSpecies.add(p.species_id);
-    return true;
+    return !selectedTypes.size || p.types.some((t) => selectedTypes.has(t));
   });
+  const status = { caught: 2, seen: 1, uncaught: 0 }[activeFilter];
+  const filtered = pickTiles(matches, status);
 
   const statTotal = (p) =>
     Object.values(p.baseStats).reduce((sum, value) => sum + value, 0);
@@ -797,7 +860,6 @@ function tileHtml(p) {
   const visState = getVisibilityState(id);
   const seal = getSeal(p, id);
   const marks =
-    (state.collection.shinies.has(id) ? icon("star", "Shiny", "shiny") : "") +
     (visState === 2 ? icon("ball", "Caught", "caught-mark") : "") +
     (seal ? icon(...SEAL_MARKS[seal]) : "");
   const current =
@@ -1153,7 +1215,7 @@ function renderEvolution(p) {
     if (node.prevo) {
       let conds = [];
       if (node.evoLevel) {
-        conds.push(`Lv. ${node.evoLevel}`);
+        conds.push(`Lv ${node.evoLevel}`);
       }
 
       if (node.evoType) {
@@ -1190,14 +1252,16 @@ function renderEvolution(p) {
         conds.push(`(${node.evoCondition})`);
       }
 
+      const lines = [];
       if (node.evoRegion) {
-        conds.push(node.evoMoveUses > 0
-          ? `· Set Active Region to ${node.evoRegion}`
-          : `in ${node.evoRegion}`);
+        if (node.evoMoveUses > 0) lines.push(`Set Active Region to ${node.evoRegion}`);
+        else conds.push(`in ${node.evoRegion}`);
       }
 
-      const text = conds.join(" ") || "Special";
-      evoCondition = `<span class="evo-condition">${escapeHtml(text)}</span>`;
+      lines.unshift(conds.join(" ") || "Special");
+      evoCondition = lines
+        .map((line) => `<span class="evo-condition">${escapeHtml(line)}</span>`)
+        .join("");
     }
     el.innerHTML = `${pictureHtml(node)}<span class="evo-info"><span class="evo-name">${nameHtml(node)}</span>${evoCondition}</span>`;
     evoContainer.appendChild(el);
@@ -1227,7 +1291,7 @@ function renderForms(p) {
       const isBase = !form.forme || form.forme.toLowerCase() === "base";
       const known = isBase || getVisibilityState(form.actual_id) >= 1;
       const label = known
-        ? escapeHtml(form.forme || "Base")
+        ? foilHtml(form.actual_id, form.forme || "Base")
         : hiddenHtml(form.actual_id);
       return miniTileHtml(form, form.actual_id, label);
     })
@@ -1265,6 +1329,11 @@ function getUnlocks(id) {
     .filter((target) => state.fullSpeciesMap[target]);
 }
 
+const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
+
+// The regions of a form that is never in the wild anywhere else
+const onlyRegions = (id) => ((state.regionalData.only || {})[id] || []).map(capitalize);
+
 function boostedRegions(p, id) {
   const gen = generationOf(p);
   const regions = [];
@@ -1273,16 +1342,16 @@ function boostedRegions(p, id) {
     if (gen && gens.includes(gen.id) && !regions.includes(region))
       regions.push(region);
   });
-  return regions.map((r) => r[0].toUpperCase() + r.slice(1));
+  return regions.map(capitalize);
 }
 
-// "Uxie, Azelf and 1 you haven't met"
+// "Uxie, Azelf and 1 more you haven't met", as HTML
 function listNames(ids, lastWord = "and") {
   const names = [];
   let unknown = 0;
   ids.forEach((id) => {
     const p = state.fullSpeciesMap[id];
-    if (p && getVisibilityState(id) >= 1) names.push(formatLoreName(p.name));
+    if (p && getVisibilityState(id) >= 1) names.push(loreNameHtml(p));
     else unknown++;
   });
   if (unknown)
@@ -1298,10 +1367,13 @@ function listNames(ids, lastWord = "and") {
 }
 
 // How the player gets a Pokémon that is never in the wild, whatever the settings are:
-// from a "fossil", at an "event", by "evolving" one they have had, or not "yet".
+// from a "fossil", at an "event", by "evolving" one they have had, by a "change" of
+// form, or not "yet".
 function getSource(p) {
-  const { fossils, events, unavailable } = state.sources;
+  const { fossils, changes = {}, events, unavailable } = state.sources;
   const id = p.species_id;
+  const change = changes[p.actual_id];
+  if (change) return { kind: "change", ...change, prevo: state.speciesMap[id] };
   if (p.actual_id !== id || !(events.has(id) || unavailable.has(id))) return null;
   const prevo = p.prevo && findByName(p.prevo);
   if (prevo && isOwned(prevo.actual_id)) return { kind: "evolving", prevo };
@@ -1322,12 +1394,18 @@ function getSeal(p, id) {
 const itemName = (item) =>
   item.replace(/(^|-)(\w)/g, (_, dash, letter) => (dash && " ") + letter.toUpperCase());
 
-function getSourceInfo({ kind, item, owned, prevo }) {
+function getSourceInfo({ kind, item, owned, other, prevo }) {
   if (kind === "evolving")
     return {
       status: "By evolving",
-      text: `Evolve ${formatLoreName(prevo.name)} to get it.`,
+      text: `Evolve ${loreNameHtml(prevo)} to get it.`,
       detail: "",
+    };
+  if (kind === "change")
+    return {
+      status: "By changing form",
+      text: `Use a ${itemName(item)} on a ${formatLoreName(prevo.name)} to get it.`,
+      detail: owned ? "You have one in your Bag." : "Look for one in the Mart.",
     };
   if (kind === "event")
     return {
@@ -1342,6 +1420,17 @@ function getSourceInfo({ kind, item, owned, prevo }) {
       detail: "It can't be caught in this version of Ankimon.",
     };
   const name = itemName(item);
+  if (other)
+    return {
+      status: "Fossil",
+      text: `It died out long ago. Only a ${name} and a ${itemName(other.item)} together can bring it back.`,
+      detail:
+        owned && other.owned
+          ? "You have both. Use one in your Bag."
+          : owned || other.owned
+            ? `You have the ${owned ? name : itemName(other.item)}. Look for the other in the Mart, or earn it while you review.`
+            : "Look for them in the Mart, or earn them while you review.",
+    };
   const an = /^[AEIOU]/.test(name) ? "an" : "a";
   return {
     status: "Fossil",
@@ -1368,15 +1457,22 @@ function getRequirementProgress(p, id) {
 function getWildInfo(p, id) {
   const source = getSource(p);
   if (source) return getSourceInfo(source);
+  const only = onlyRegions(id);
+  const evening = (state.regionalData.evening || []).includes(id)
+    ? ", in the last hour before night"
+    : "";
+  const onlyThere = `It only appears while you are in ${only.join(" or ")}${evening}.`;
   if (state.collection.encounterable.has(resolveActualId(id))) {
-    const regions = boostedRegions(p, id);
+    const regions = only.length ? [] : boostedRegions(p, id);
     return {
       status: "Can appear now",
       regions,
       text: "It can appear in the wild now.",
-      detail: regions.length
-        ? `It's more common while you are in ${regions.join(" or ")}.`
-        : "",
+      detail: only.length
+        ? onlyThere
+        : regions.length
+          ? `It's more common while you are in ${regions.join(" or ")}.`
+          : "",
     };
   }
   const gen = generationOf(p);
@@ -1388,11 +1484,17 @@ function getWildInfo(p, id) {
   return {
     status: "Can't appear now",
     text: "It can't appear in the wild right now.",
-    detail: gen && !genIsOn ? `${gen.name} is turned off in Settings.` : "",
+    detail:
+      gen && !genIsOn
+        ? `${gen.name} is turned off in Settings.`
+        : only.length
+          ? onlyThere
+          : "",
   };
 }
 
-// What stands between the player and this Pokémon, in words.
+// What stands between the player and this Pokémon, in words. Those are HTML, because
+// a name can be in foil.
 function getCatchInfo(p, id) {
   const { missing, isLocked, ...info } = getRequirementProgress(p, id);
   const { ids, any, needed, done } = info;
@@ -1400,14 +1502,14 @@ function getCatchInfo(p, id) {
   if (isOwned(id)) {
     const unlocks = getUnlocks(id).filter((target) => !isOwned(target));
     info.status = "Caught";
-    info.text = `You caught ${formatLoreName(p.name)}.`;
+    info.text = `You caught ${loreNameHtml(p)}.`;
     info.detail = unlocks.length ? `You need it for ${listNames(unlocks)}.` : "";
   } else if (isLocked) {
     info.status = done > 0 ? "In progress" : "Locked";
     info.text = any
       ? `First, catch ${listNames(ids, "or")}.`
       : `First, catch ${listNames(missing)}.`;
-    info.detail = needed > 1 ? `${done} of ${needed} caught.` : "";
+    info.detail = needed > 1 ? `${done}/${needed} caught.` : "";
   } else Object.assign(info, getWildInfo(p, id));
   return info;
 }
@@ -1429,11 +1531,21 @@ function renderCatch(p, id) {
   const isExplained = !source || info.done < info.needed;
   byId("catch-source").classList.toggle("hidden", isExplained);
   if (!isExplained) {
-    const { item, owned } = source;
-    byId("source-item").innerHTML = item
-      ? `<img src="../user_files/sprites/items/${item}.png" alt=""><span><b>${itemName(item)}</b><small>${owned || "None"} in your Bag</small></span>`
-      : "";
-    byId("source-text").textContent = `${info.text} ${info.detail}`.trim();
+    const items = source.item ? [source, source.other].filter(Boolean) : [];
+    byId("source-item").innerHTML = items
+      .map(
+        ({ item, owned }) =>
+          `<img src="../user_files/sprites/items/${item}.png" alt=""><span><b>${itemName(item)}</b><small>${owned || "None"} in your Bag</small></span>`,
+      )
+      .join("");
+    // A few items are not in the downloaded sprites, but ship with Ankimon.
+    byId("source-item").querySelectorAll("img").forEach((picture, i) => {
+      picture.onerror = () => {
+        picture.onerror = null;
+        picture.src = `../addon_sprites/items/${items[i].item}.png`;
+      };
+    });
+    byId("source-text").innerHTML = `${info.text} ${info.detail}`.trim();
   }
 
   const caption = (reqId) =>
@@ -1452,7 +1564,7 @@ function renderCatch(p, id) {
   byId("catch-requirements").classList.toggle("hidden", !info.ids.length);
   byId("requirement-count").textContent = info.any
     ? "Any one"
-    : `${info.done} of ${info.needed}`;
+    : `${info.done}/${info.needed}`;
   byId("requirement-list").innerHTML = tiles(info.ids);
 
   const unlocks = getUnlocks(id);
@@ -2169,6 +2281,14 @@ function entryText(p) {
   return state.flavor[p.species_id] || "Its entry hasn't been written yet.";
 }
 
+// Its entry, with its name in foil. "Galarian Meowth" in Meowth's entry is another one.
+function entryHtml(p) {
+  const text = entryText(p);
+  const { name } = state.fullSpeciesMap[p.species_id] || p;
+  if (text.includes(`Galarian ${name}`)) return escapeHtml(text);
+  return text.split(name).map(escapeHtml).join(foilHtml(p.actual_id, name));
+}
+
 function describePokemon(id) {
   const p = state.fullSpeciesMap[id] || state.speciesMap[id];
   const visState = getVisibilityState(id);
@@ -2176,13 +2296,13 @@ function describePokemon(id) {
   const pokemon = p.actual_id;
   if (state.ui.mode === "discovery")
     return { text: info.text, detail: info.detail, pokemon };
-  if (visState === 2) return { text: entryText(p), pokemon };
+  if (visState === 2) return { text: entryHtml(p), pokemon };
   if (getSource(p) && !getRequirementProgress(p, id).isLocked)
     return { text: info.text, detail: info.detail, pokemon };
   return {
     text:
       visState === 1
-        ? `You have seen ${formatLoreName(p.name)}. Catch it to read its entry.`
+        ? `You have seen ${loreNameHtml(p)}. Catch it to read its entry.`
         : "You haven't met this Pokémon yet.",
     detail: `${info.text} ${info.detail}`.trim(),
     pokemon,
@@ -2197,18 +2317,23 @@ const TAB_HELP = {
   catch: "Where it appears, and what you need to catch first.",
 };
 
-// What to say about it, and which Pokémon to show. `status` is only for one that
-// stands for something else, so that it isn't drawn as the player's own.
+// What to say about it, as HTML, and which Pokémon to show. `status` is only for one
+// that stands for something else, so that it isn't drawn as the player's own.
 function helpFor(element) {
   if (element && element.dataset.tab)
     return {
-      text: TAB_HELP[element.dataset.tab] || state.evolutionNote,
+      text: TAB_HELP[element.dataset.tab] || escapeHtml(state.evolutionNote),
       pokemon: byId("det-sprite").dataset.sprite,
     };
   if (element && element.dataset.help) {
-    const { help, detail, pokemon = ROTOM, status = "caught" } = element.dataset;
+    const { help, detail = "", pokemon = ROTOM, status = "caught" } = element.dataset;
     const isOwn = element.matches(".detail-row");
-    return { text: help, detail, pokemon, status: isOwn ? "" : status };
+    return {
+      text: escapeHtml(help),
+      detail: escapeHtml(detail),
+      pokemon,
+      status: isOwn ? "" : status,
+    };
   }
   const id = element ? element.dataset.id : state.ui.selectedPokemonId;
   if (id) return describePokemon(parseInt(id));
@@ -2227,10 +2352,10 @@ function helpFor(element) {
   };
 }
 
-// `status` is for a Pokémon that isn't shown as the player's own.
+// The words are HTML. `status` is for a Pokémon that isn't shown as the player's own.
 function tell(text, detail = "", pokemon = ROTOM, status = "") {
-  byId("dialogue-text").textContent = text;
-  byId("dialogue-detail").textContent = detail;
+  byId("dialogue-text").innerHTML = text;
+  byId("dialogue-detail").innerHTML = detail;
   byId("dialogue-words").scrollTop = 0;
   const known = status || STATUS[getVisibilityState(parseInt(pokemon))];
   byId("dialogue-picture").className = `picture ${known}`;

@@ -109,7 +109,7 @@ def format_pokemon_name(raw):
 # ------------------------------------------------------------------
 # Trainer-sprite descriptions for the sprite-picker modal. ~1400 sprites are
 # named like "acetrainerf-gen6xy"; this turns each into a pretty label
-# ("Ace Trainer"), a generation/variant sublabel ("Gen 6 · XY"), a browsing
+# ("Ace Trainer"), a generation/variant sublabel ("Gen 6 XY"), a browsing
 # category and a gender ("m"/"f"/""). Gender is a FILTER only — it is never
 # shown in the label (both sexes read the same).
 # ------------------------------------------------------------------
@@ -276,7 +276,7 @@ def _describe_sprite(name, roles):
         if m:
             gen = int(m.group(1))
             var = m.group(2)
-            subs.append("Gen " + str(gen) + (" · " + _split_sprite_variant(var) if var else ""))
+            subs.append("Gen " + str(gen) + (" " + _split_sprite_variant(var) if var else ""))
         else:
             mm = re.match(r"^([a-z]+)(\d*)$", p)
             if mm:
@@ -284,7 +284,7 @@ def _describe_sprite(name, roles):
                 subs.append(txt + (" " + mm.group(2) if mm.group(2) else ""))
             else:
                 subs.append(p.title())
-    return label, " · ".join(subs), gen, _categorize_sprite(name), gender
+    return label, " ".join(subs), gen, _categorize_sprite(name), gender
 
 
 class ProfileData:
@@ -419,8 +419,8 @@ class ProfileData:
         }
 
     def _row_to_stub(self, row):
-        """Base {n, sprite} render stub from a captured_pokemon row whose first
-        six columns are pokedex_id, name, shiny, gender, iv, nature (or None if
+        """Base {n, sprite} render stub, with s for a shiny, from a
+        captured_pokemon row whose first six columns are pokedex_id, name, shiny, gender, iv, nature (or None if
         the row is empty). Shared by the favorite/highest/friendship stubs so the p-dict
         build and sprite resolution live in one place with fixed column
         positions (no per-query index drift)."""
@@ -434,7 +434,10 @@ class ProfileData:
             "iv": _parse_iv(row[4]),
             "nature": row[5],
         }
-        return {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
+        stub = {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
+        if p["shiny"]:
+            stub["s"] = 1
+        return stub
 
     def _favorite_stub(self):
         """The trainer's main/favorite Pokémon as {n, sprite} (or None)."""

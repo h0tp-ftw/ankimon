@@ -18,19 +18,20 @@
         {id: 'evolution', label: 'Evolution', icon: 'fire-stone', types: ['evolution']},
         {id: 'ev', label: 'EV training', icon: 'protein', types: ['ev']},
         {id: 'fossil', label: 'Fossils', icon: 'helix-fossil', types: ['fossil']},
-        {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape']},
+        {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape', 'form']},
         {id: 'tm', label: 'TMs', icon: 'Bag_TM_normal_SV_Sprite', types: ['tm']},
     ];
 
     // What kind of item this is, under its name in the panel.
     const KINDS = {
         tm: 'TM', heal: 'Healing', pokeball: 'Poké Ball', escape: 'Escape',
-        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training',
+        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training', form: 'Form change',
     };
 
     const USE_LABELS = {
         heal: 'Use on active Pokémon', fossil: 'Revive fossil', escape: 'Escape from battle',
         pokeball: 'Throw at wild Pokémon', evolution: 'Evolve a Pokémon', ev: 'Train active Pokémon',
+        form: 'Change a Rotom',
     };
 
     const ITEM_SPRITES = '../user_files/sprites/items/';
@@ -213,6 +214,10 @@
         return node;
     }
 
+    // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+    const pokemonSprite = (id, folder = '') =>
+        `${id > 20000 ? '../addon_sprites/pokemon/front_default/' : POKEMON_SPRITES}${folder}${id}.png`;
+
     // Show the first picture that loads. A faint placeholder is the last resort.
     function setSprite(image, ...urls) {
         if (image.dataset.sprite === urls[0]) return;
@@ -231,7 +236,9 @@
         const image = element('img');
         image.alt = '';
         image.decoding = 'sync';
-        tile.append(image, element('span', 'tile-name'), element('span', 'tile-figure'), element('span', 'tile-note'));
+        const facts = element('span', 'tile-facts');
+        facts.append(element('span', 'tile-figure'), element('span', 'tile-note'));
+        tile.append(image, element('span', 'tile-name'), facts);
         return tile;
     }
 
@@ -242,7 +249,8 @@
             tile.dataset.itemName = item.name;
             state.tiles.set(item.name, tile);
         }
-        const [image, name, figure, note] = tile.children;
+        const [image, name, facts] = tile.children;
+        const [figure, note] = facts.children;
         const owned = item.owned_quantity;
         const held = holders(item).length;
         const type = item.move_type_label || item.move_type;
@@ -262,9 +270,9 @@
     }
 
     // ---------- Panel ----------
-    // TMs and the Shiny Charm can only be bought once.
+    // TMs and items that are never used up can only be bought once.
     function isComplete(item) {
-        return item.owned_quantity > 0 && (item.is_tm || isCharm(item));
+        return item.owned_quantity > 0 && (item.is_tm || isCharm(item) || item.category === 'form');
     }
 
     function isShort(item) {
@@ -316,7 +324,8 @@
 
         const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
-        paintButton($('take-btn'), 'Take back', held.length === 1 ? held[0].name : '×' + held.length, true);
+        paintButton($('take-btn'), 'Take back', '×' + held.length, true);
+        if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny);
 
         $('det-note').textContent = inShop || !owned ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
             : isCharm(item) ? 'It works on its own in your bag.' : '';
@@ -371,7 +380,7 @@
     function onUse() {
         const item = itemNamed(state.selected);
         // These need a Pokémon. The rest act on the active or the wild one.
-        if (item.category === 'evolution' || item.category === 'other') openPicker(item);
+        if (isPicky(item) || item.category === 'other') openPicker(item);
         else request('useItem', item.name);
     }
 
@@ -431,7 +440,8 @@
         const evolving = item.category === 'evolution' && !taking;
         if (picker.choicesContext !== choicesContext(item)) picker.choices = null;
         Object.assign(picker, {item, taking, search: ''});
-        $('picker-title').textContent = evolving ? 'Evolve which Pokémon?'
+        $('picker-title').textContent = item.category === 'form' ? 'Change which Pokémon?'
+            : evolving ? 'Evolve which Pokémon?'
             : taking ? 'Take it back from which Pokémon?' : 'Give it to which Pokémon?';
         $('picker-subtitle').textContent = item.ui_name || item.name;
         $('picker-search').value = '';
@@ -442,8 +452,13 @@
         $('picker-search').focus();
     }
 
+    // Only some Pokémon can use it.
+    function isPicky(item) {
+        return item.category === 'evolution' || item.category === 'form';
+    }
+
     function choicesContext(item) {
-        return item.category === 'evolution' ? item.name : '__base__';
+        return isPicky(item) ? item.name : '__base__';
     }
 
     function loadPickerChoices() {
@@ -471,7 +486,7 @@
         const item = itemNamed(state.picker.item.name) || state.picker.item;  // Its holders can change.
         const held = new Set(holders(item).map((holder) => holder.individual_id));
         const eligible = (choices || []).filter((choice) => (
-            taking ? held.has(choice.id) : item.category !== 'evolution' || choice.e === 1
+            taking ? held.has(choice.id) : !isPicky(item) || choice.e === 1
         ));
         const query = state.picker.search.trim().toLowerCase();
         const found = eligible.filter((choice) => (
@@ -495,33 +510,45 @@
             : !eligible.length && taking ? 'None of your Pokémon hold this item now.'
             : !eligible.length ? 'None of your Pokémon can use this item right now. It stays in your bag.'
             : 'No Pokémon match your search.';
-        $('picker-close').textContent = choices && !eligible.length ? 'Close' : 'Cancel';
         // The search that had the focus is gone if nobody can use the item.
         if (choices && !eligible.length && $('picker-modal').open) $('picker-close').focus();
     }
 
     function buildPickerTile(choice) {
         const tile = buildTile();
-        const [image, name, figure, note] = tile.children;
+        const [image, name, facts] = tile.children;
+        const [figure, note] = facts.children;
         // Regional and Mega forms without a picture use their base species. A shiny one
         // uses the shiny base species before its own normal colors, as on Team.
         const ids = [choice.p || 0, choice.b].filter((id) => id !== undefined);
-        setSprite(image, ...(choice.s ? ['shiny/', ''] : ['']).flatMap((folder) => ids.map((id) => `${POKEMON_SPRITES}${folder}${id}.png`)));
+        setSprite(image, ...(choice.s ? ['shiny/', ''] : ['']).flatMap((folder) => ids.map((id) => pokemonSprite(id, folder))));
         tile.dataset.id = choice.id;
         tile.tabIndex = -1;
-        name.textContent = choice.nk || choice.n || 'Unknown';
-        figure.textContent = [
-            choice.l != null && 'Lv ' + choice.l,
-            choice.cp != null && 'CP ' + choice.cp.toLocaleString(),
-        ].filter(Boolean).join(' · ');
-        note.textContent = [
-            choice.nk && choice.n,
-            choice.m && 'Active',
-            choice.s && 'Shiny',
-            choice.h && 'Holds ' + titleCase(choice.h),
-        ].filter(Boolean).join(' · ');
+        setPokemonName(name, choice.nk || choice.n || 'Unknown', choice.s);
+        if (choice.l != null) addFact(figure, 'Lv', choice.l);
+        if (choice.cp != null) addFact(figure, 'CP', choice.cp.toLocaleString());
+        if (choice.nk) addFact(note, choice.n);
+        if (choice.m) addFact(note, 'Active');
+        if (choice.h) addFact(note, 'Holds', titleCase(choice.h));
         tile.addEventListener('click', () => onPick(choice));
         return tile;
+    }
+
+    // A shiny Pokémon's name is in foil. Only screen readers get the word.
+    function setPokemonName(label, name, shiny) {
+        label.textContent = shiny ? '' : name;
+        if (!shiny) return;
+        const foil = element('span', 'px-shiny');
+        foil.append(element('span', 'sr-only', 'Shiny '), name);
+        label.append(foil);
+    }
+
+    // A quiet label, and its value if it has one.
+    function addFact(line, label, value) {
+        const fact = element('span', '', label);
+        if (value !== undefined) fact.append(' ', element('b', '', value));
+        if (line.firstChild) line.append(' ');
+        line.append(fact);
     }
 
     function titleCase(text) {
@@ -617,8 +644,8 @@
 
     function onPopUpKey(popUp, key, target) {
         if (target.matches('input')) {
-            if (key !== 'ArrowDown' && key !== 'Enter') return false;
-            key = 'ArrowDown';
+            if (key === 'Enter') key = 'ArrowDown';
+            if (key !== 'ArrowDown' && key !== 'ArrowUp') return false;
         }
         if (!key.startsWith('Arrow')) return false;
         // Go through the tiles first. The rest can be closer when they scroll.

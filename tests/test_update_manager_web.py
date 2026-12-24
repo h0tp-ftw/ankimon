@@ -88,7 +88,9 @@ def test_page_and_bridge_agree():
     ids = {"nav-menu"}  # nav-switcher.js adds the title menu.
     ids |= set(re.findall(r'\bid="([\w-]+)"', html))
     used = set(
-        re.findall(r"\b(?:byId|setText|setDay|setSwitch)\('([\w-]+)'", javascript)
+        re.findall(
+            r"\b(?:byId|setText|setFacts|setDay|setSwitch)\('([\w-]+)'", javascript
+        )
     )
     assert used and used <= ids
     revisions = re.findall(r'update_manager\.(?:js|css)\?v=([\d.]+)"', html)

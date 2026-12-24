@@ -489,7 +489,7 @@ function renderTeam(team, onHold) {
     if (grid.dataset.team !== key) {
         grid.dataset.team = key;
         grid.replaceChildren(...team.map(member => {
-            const tile = memberTile('team', member, `Lv.${member.level}`);
+            const tile = memberTile('team', member, `Lv ${member.level}`);
             tile.classList.add('px-switch');
             tile.dataset.icon = 'poke-ball';
             tile.dataset.off = 'Your team can’t change while rewards are paused.';
@@ -503,10 +503,9 @@ function renderTeam(team, onHold) {
         const tile = grid.children[i];
         tile.disabled = onHold;
         tile.setAttribute('aria-pressed', !member.inactive);
-        const name = member.name.replaceAll('|', '/');
-        tile.dataset.help = member.inactive
-            ? `${name} will sit out.|${nobody ? 'With nobody picked, your main Pokémon battles alone.' : 'Press to bring it back.'}`
-            : `${name} will battle.|Press to let it sit out.`;
+        tile.sentence = [pokemonName(member.name, member.shiny), member.inactive ? ' will sit out.' : ' will battle.'];
+        tile.dataset.help = !member.inactive ? '|Press to let it sit out.'
+            : nobody ? '|With nobody picked, your main Pokémon battles alone.' : '|Press to bring it back.';
     });
 }
 
@@ -601,7 +600,7 @@ function runChunkedResolve(totalReviews) {
 
     function updateProgress(proc, total, encs) {
         const percent = Math.min(100, Math.round(proc * 100 / (total || 1)));
-        byId('resolve-progress-text').textContent = `${Number(proc).toLocaleString()} of ${Number(total).toLocaleString()} (${percent}%)`;
+        byId('resolve-progress-text').textContent = `${Number(proc).toLocaleString()}/${Number(total).toLocaleString()}`;
         byId('resolve-progress-encounters').textContent = Number(encs || 0).toLocaleString();
         setLevel(byId('resolve-progress-bar'), percent);
     }
@@ -774,17 +773,18 @@ function loadNextBattle() {
     });
 }
 
-const strong = (name, shiny) => `<strong${shiny ? ' class="px-shiny"' : ''}>${escapeHtml(name)}</strong>`;
-
 // A shiny Pokémon's name is in foil. Only screen readers get the word.
-function setPokemonName(label, name, shiny) {
-    if (!shiny) {
-        label.textContent = name;
-        return;
-    }
+const strong = (name, shiny) => (shiny ? `<strong class="px-shiny"><span class="sr-only">Shiny </span>${escapeHtml(name)}</strong>` : `<strong>${escapeHtml(name)}</strong>`);
+
+function pokemonName(name, shiny) {
+    if (!shiny) return name || '';
     const foil = make('span', 'px-shiny');
     foil.append(make('span', 'sr-only', 'Shiny '), name);
-    label.replaceChildren(foil);
+    return foil;
+}
+
+function setPokemonName(label, name, shiny) {
+    label.replaceChildren(pokemonName(name, shiny));
 }
 
 // The colors, their limits and the mirrored number are those of the reviewer's HUD.
@@ -826,12 +826,12 @@ function renderReplayBattle(result) {
     setPokemonName(
         document.getElementById('replay-enemy-name'), result.enemy_name || '???', result.enemy_shiny
     );
-    document.getElementById('replay-enemy-level').textContent = `Lv.${result.enemy_level}`;
+    document.getElementById('replay-enemy-level').textContent = `Lv ${result.enemy_level}`;
 
     setPokemonName(
         document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny
     );
-    document.getElementById('replay-player-level').textContent = `Lv.${result.companion_level}`;
+    document.getElementById('replay-player-level').textContent = `Lv ${result.companion_level}`;
 
     // Render the compact selector
     renderReplayTeamSelector(result.companion_id);
@@ -1140,7 +1140,7 @@ function renderReplayTeamSelector(activeCompanionId) {
     // Only build team selector DOM cards once
     if (container.children.length === 0) {
         team.forEach(member => {
-            const card = memberTile('replay-member', member, member.inactive ? 'Not in Team' : `Lv.${member.level}`);
+            const card = memberTile('replay-member', member, member.inactive ? 'Not in Team' : `Lv ${member.level}`);
             card.classList.toggle('inactive', Boolean(member.inactive));
             card.dataset.individualId = member.individual_id;
 

@@ -4,24 +4,22 @@ This module keeps field conditions (weather) and condition-based abilities worki
 """
 
 from ...poke_engine import constants, instruction_generator
+from ..ability_rules.residual import guards_indirect
+from ..ability_rules.suppression import effective_ability, effective_weather
 from ..ankimon_mechanics import _review_damage_fallback
 
 
 def _leaf_guard_protects(weather, holder, opponent, *, opposing_move=False):
     if holder.ability != "leafguard" or holder.item == "utilityumbrella":
         return False
-    if opponent.hp > 0 and opponent.ability in (
-        "airlock",
-        "cloudnine",
-        "neutralizinggas",
-    ):
+    if effective_ability(
+        holder, opponent, move_user=opponent if opposing_move else None
+    ) is None:
         return False
-    if (
-        opposing_move
-        and opponent.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES
-    ):
-        return False
-    return weather in (constants.SUN, constants.DESOLATE_LAND)
+    return effective_weather(holder, opponent, weather) in (
+        constants.SUN,
+        constants.DESOLATE_LAND,
+    )
 
 
 def _track_paradox_field_changes(mutator):
@@ -152,16 +150,6 @@ def _install_leaf_guard_compat():
     find_state_instructions.update_attacking_move = update_attacking_move
 
 
-def _ability_after_gas(active, foe):
-    if (
-        foe.hp > 0
-        and foe.ability == "neutralizinggas"
-        and active.item != "abilityshield"
-    ):
-        return None
-    return active.ability
-
-
 def _curse_damage(mon, side, divisor):
     return (constants.MUTATOR_DAMAGE, side, min(mon.hp, max(1, mon.maxhp // divisor)))
 
@@ -170,18 +158,8 @@ def _curse_effects(mutator, attacker, defender, move):
     user = mutator.get_side(attacker).active
     target = mutator.get_side(defender).active
     if move[constants.TARGET] == constants.SELF:
-        # The engine blocks *all* negative stages on these holders. Add back
-        # only Curse's self-drops left by Contrary and White Herb.
-        if (
-            user.ability in constants.IMMUNE_TO_STAT_LOWERING_ABILITIES
-            or user.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
-        ):
-            for stat, delta in move[constants.BOOSTS].items():
-                if delta < 0:
-                    current = user.get_boost_from_boost_string(stat)
-                    drop = max(delta, -constants.MAX_BOOSTS - current)
-                    if drop:
-                        yield (constants.MUTATOR_BOOST, attacker, stat, drop)
+        # Curse's own Speed drop is a stage change like any other; the engine
+        # applies it with ability_rules.stat_stages.
         return
 
     if (
@@ -193,8 +171,8 @@ def _curse_effects(mutator, attacker, defender, move):
     if target.volatile_status.intersection(
         ("fly", "bounce", "dig", "dive", "phantomforce", "shadowforce", "skydrop")
     ) and "noguard" not in (
-        _ability_after_gas(user, target),
-        _ability_after_gas(target, user),
+        effective_ability(user, target),
+        effective_ability(target, user),
     ):
         return
     # Curse bypasses Substitute. Apply the status and pay only on success,
@@ -314,7 +292,7 @@ def _install_curse_compat():
                     if (
                         mon.hp > 0
                         and "curse" in mon.volatile_status
-                        and _ability_after_gas(mon, other) != "magicguard"
+                        and not guards_indirect(mon, other)
                     ):
                         damage.append(_curse_damage(mon, side, 4))
             finally:

@@ -98,15 +98,15 @@ input, pre { user-select: text; -webkit-user-select: text; }
 .side-foot {
 	display: flex;
 	flex-wrap: wrap;
-	justify-content: space-between;
-	gap: 2px 16px;
+	gap: 2px 12px;
 	min-height: 20px;
 	font-size: 0.94rem;
 	line-height: 1.4;
 	overflow-wrap: anywhere;
 	color: var(--text-muted);
 }
-#sprites-counts { justify-content: flex-start; list-style: none; }
+.side-foot .px-link { margin-left: auto; }
+#sprites-counts { list-style: none; }
 #sprites-counts b { font-weight: 650; color: var(--text-bright); }
 
 .source-details {
@@ -145,7 +145,7 @@ input, pre { user-select: text; -webkit-user-select: text; }
 /* A row inside a panel has its cursor in the panel's edge. */
 .side .px-row { min-height: 38px; padding: 0; }
 .side .px-stepper { width: 178px; }
-.side .current .px-name::before { left: -15px; width: 7px; height: 11px; }
+.side .px-row.current .px-name::before { left: -15px; width: 7px; height: 11px; }
 
 /* Picker */
 .custom-select { position: relative; }
@@ -181,19 +181,21 @@ input, pre { user-select: text; -webkit-user-select: text; }
 	justify-content: space-between;
 	gap: 14px;
 	width: 100%;
-	padding: 9px 11px;
+	padding: 6px 14px 6px 24px;
 	font-size: 0.94rem;
-	line-height: 1.35;
+	line-height: 22px;
 	text-align: left;
 	overflow-wrap: anywhere;
 }
-.custom-select-option span { flex: 1; }
+/* As in a px-menu, but the focus stays in the search box. */
+.custom-select-option .px-name { flex: 1; align-items: flex-start; gap: 14px; min-height: 0; font-weight: inherit; line-height: inherit; }
+.custom-select-option:not(.current) .px-name { color: inherit; }
+.custom-select-option .px-name::before { left: -18px; top: 4px; }
 .custom-select-option b { flex: none; width: 3.1em; font-weight: 600; color: var(--text-bright); }
 .custom-select-option[aria-selected="true"] b { color: inherit; }
 .custom-select-option::after { content: attr(data-note); flex: none; color: var(--text-muted); }
 .custom-select-option[aria-selected="true"] { font-weight: 600; color: var(--value); }
-.custom-select-option.is-active { background: var(--selection); color: var(--text-bright); }
-.custom-select-empty { padding: 9px 11px; font-size: 0.94rem; color: var(--text-muted); }
+.custom-select-empty { padding: 6px 14px 6px 24px; font-size: 0.94rem; line-height: 22px; color: var(--text-muted); }
 .dropdown-pagination { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 2px; font-size: 0.88rem; color: var(--text-muted); }
 .dropdown-pagination .px-arrow { width: 32px; height: 28px; --arrow: var(--value); }
 .dropdown-pagination .px-arrow:disabled { cursor: default; opacity: 0.35; }
@@ -223,7 +225,7 @@ input, pre { user-select: text; -webkit-user-select: text; }
 .group :is(.px-stepper, .px-switch) { flex: none; width: 184px; }
 .row-action { flex: none; }
 .row-value { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--value); }
-#git-info { flex: 1; text-align: right; overflow-wrap: anywhere; color: var(--text-muted); }
+#git-info { flex: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; text-align: right; overflow-wrap: anywhere; color: var(--text-muted); }
 .row-value .px-arrow { width: 7px; height: 20px; margin-right: 2px; }
 
 .commit-list { list-style: none; padding: 0; }
@@ -251,15 +253,15 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 /* Pop-up */
 .update-modal { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 16px; }
 .update-modal::before { content: ""; position: absolute; inset: 0; background: var(--bg-dark); opacity: 0.85; }
-.update-modal-card { position: relative; display: flex; flex-direction: column; width: min(100%, 500px); max-height: 100%; }
-.update-modal-card > * { padding-inline: 12px; }
-#modal-title { margin: 6px 0 8px; font-size: 1.18rem; font-weight: 650; overflow-wrap: anywhere; color: var(--text-bright); }
+.update-modal-card { position: relative; display: flex; flex-direction: column; width: min(100%, 508px); max-height: 100%; }
+.update-modal-card > * { padding-inline: 16px; }
+#modal-title { margin: 12px 0 8px; font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; color: var(--text-bright); }
 #modal-message { min-height: 0; padding-bottom: 4px; overflow-y: auto; line-height: 1.45; overflow-wrap: anywhere; scrollbar-width: thin; }
 #modal-message > * + * { margin-top: 10px; }
 #modal-message summary { cursor: pointer; color: var(--value); }
 .check-row { display: flex; align-items: center; gap: 11px; margin-inline: -8px; padding: 8px; font-weight: 550; color: var(--text-bright); cursor: pointer; }
 .check-row input { display: flex; appearance: none; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 10px; padding-block: 14px 6px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; padding-block: 14px 16px; }
 
 /* Toast */
 .shop-toast {
@@ -299,7 +301,7 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 	.pair-arrow { --nudge: 6px 0; width: 18px; height: 18px; }
 	.side { padding-inline: 14px; }
 	.side .px-stepper { width: 150px; }
-	.side .current .px-name::before { left: -12px; }
+	.side .px-row.current .px-name::before { left: -12px; }
 	.side-foot, .source-details { font-size: 0.88rem; }
 	.source-details { column-gap: 12px; }
 	#update-dialogue { margin-top: 12px; font-size: 1rem; }
@@ -311,6 +313,7 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 	:root { --gutter: 18px; --heading-height: 55px; }
 	.app-container { flex-direction: column; }
 	.sidebar {
+		flex-direction: row;
 		width: 100%;
 		padding: 0 var(--gutter);
 		border: 0;

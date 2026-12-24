@@ -136,6 +136,7 @@ def profile_env(tmp_path, monkeypatch):
     return types.SimpleNamespace(
         db=db,
         ProfileData=profile_mod.ProfileData,
+        describe_sprite=profile_mod._describe_sprite,
         pf=pf,
         services=services_mod.services,
     )
@@ -321,6 +322,27 @@ def test_new_profile_has_no_placeholder_text(profile_env, monkeypatch):
     assert data["favorite"] is data["highest"] is data["friendship"] is None
     assert data["team"] == data["recent"] == []
     assert data["caught"] == data["dex_seen"] == data["shinies"] == 0
+
+
+def test_the_pokemon_beside_the_trainer_say_if_they_are_shiny(profile_env, monkeypatch):
+    """The page draws the name of a shiny Pokémon in gold."""
+    profile_env.services.db = profile_env.db
+    monkeypatch.setattr(profile_env.ProfileData, "_sprite_url", lambda self, p: "")
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    for shiny in (True, False):
+        profile_env.db.save_main_pokemon(
+            {"individual_id": "a", "id": 25, "name": "pikachu", "level": 9, "shiny": shiny}
+        )
+        stubs = pd._favorite_stub(), pd._highest_stub(), pd._friendship_stub()
+        assert [bool(stub.get("s")) for stub in stubs] == [shiny] * 3
+
+
+@pytest.mark.parametrize(
+    "name, sublabel",
+    [("red", ""), ("red-gen1", "Gen 1"), ("red-gen3frlg", "Gen 3 FRLG"), ("blue-gen1rbchampion", "Gen 1 RB Champion")],
+)
+def test_sprite_details_are_plain_words(profile_env, name, sublabel):
+    assert profile_env.describe_sprite(name, {"red", "blue"})[1] == sublabel
 
 
 def test_badge_names_are_tidy():

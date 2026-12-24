@@ -105,6 +105,7 @@ def _battle_item_defenses(state, attacks, threats, candidates, matches):
 
     player, foe = state.user.active, state.opponent.active
     physical = any(m[constants.CATEGORY] == constants.PHYSICAL for m, _ in attacks)
+    held = player.item
     for move, effectiveness in threats:
         if effectiveness < 0.25:
             continue
@@ -115,7 +116,13 @@ def _battle_item_defenses(state, attacks, threats, candidates, matches):
                 "evos"
             ):
                 continue
-            changed = item_modify_attack_against(item, move, foe, player)
+            # A held-item hook reads its item off the holder, as it does when the
+            # engine calls it, so each candidate is probed in the holder's hand.
+            try:
+                player.item = item
+                changed = item_modify_attack_against(item, move, foe, player)
+            finally:
+                player.item = held
             if changed is move:
                 continue
             reduction = current[constants.BASE_POWER] - changed[constants.BASE_POWER]
@@ -148,12 +155,15 @@ def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
     """Preview the current matchup on a private copy. Never roll or play a turn."""
     from ..poke_engine.find_state_instructions import user_moves_first
     from ..functions.smart_move_selection import _build_state
+    from .patches.abilities import held_item_works
 
     if not items or not enemy or min(main.current_hp, enemy.hp) <= 0:
         return {}
     attacker, defender = _preview_combatant(main), _preview_combatant(enemy)
     state = _build_state(attacker, defender, live_state, reset)
     player, foe = state.user.active, state.opponent.active
+    if not held_item_works(player, foe):
+        return {}
     candidates = {key: normalize_name(key) for key in items}
     matches = {}
     attacks = list(_item_preview_moves(state, attacker.attacks))

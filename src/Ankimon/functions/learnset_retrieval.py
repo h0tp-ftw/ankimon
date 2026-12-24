@@ -123,6 +123,16 @@ def _has_levelup_moves(learnset: dict) -> bool:
     )
 
 
+def _has_only_starting_moves(learnset: dict) -> bool:
+    """Whether it lists no move for any level after the first."""
+    return all(
+        code[2:] == "1"
+        for codes in learnset.values()
+        for code in codes
+        if len(code) > 1 and code[1] == "L"
+    )
+
+
 def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
     """
     Return all moves a Pokémon can know at *pokemon_level* in a single *generation*.
@@ -172,7 +182,8 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
             pass
 
     # Fallback 3: parent/base form for Mega/Gigantamax/Special forms if no level-up moves found
-    if not pokemon_learnset or not _has_levelup_moves(pokemon_learnset):
+    # A Rotom appliance only lists the move it gets by changing, and has Rotom's too.
+    if _has_only_starting_moves(pokemon_learnset):
         try:
             from .pokedex_functions import (
                 search_pokedex_by_id,

@@ -7,7 +7,7 @@ here; the heavy ``encounter_functions`` import is done lazily so this module
 stays cheap to import and easy to stub in tests.
 """
 
-from ..functions import encounter_data
+from ..functions import encounter_data, rotom
 from ..study_day import study_day_key
 
 
@@ -47,6 +47,13 @@ def _ankidex_i18n(settings, flavor_species_ids=None):
             set(getattr(encounter_data, "REGIONAL_FORM_REGION", {}))
             | set(getattr(encounter_data, "MEGA", ()))
             | set(getattr(encounter_data, "GMAX", ()))
+            | set(rotom.DEVICES)
+            | {
+                form
+                for forms in getattr(encounter_data, "FORM_WEIGHTS", {}).values()
+                for form in forms
+            }
+            | {10126}  # Midnight Lycanroc, never wild: Rockruff evolves into it
         )
         for fid in form_ids:
             try:
@@ -110,6 +117,7 @@ def build_encounterable_ids(settings):
     from ..functions.encounter_functions import (
         check_id_ok,
         get_all_pokemon_in_tier,
+        get_wild_forms,
     )
 
     ids = set()
@@ -130,13 +138,20 @@ def build_encounterable_ids(settings):
             if check_id_ok(pid):
                 ids.add(pid)
 
+    # The other cloaks, sizes and so on that share a species' encounters.
+    region = str(active_region or "").strip().lower()
+    for species_id in encounter_data.FORM_WEIGHTS:
+        if species_id in ids:
+            ids.update(filter(check_id_ok, get_wild_forms(species_id, region)))
+
     return ids
 
 
 def _sources(db):
     """Pokemon that never appear in the wild, whatever the settings are.
 
-    ``fossils`` has the item that brings each one back and how many the player owns,
+    ``fossils`` has the item that brings each one back and how many the player owns
+    (and the ``other`` one, for those that take two),
     ``events`` the starters, and ``unavailable`` the species that the roll leaves out.
     Evolutions are in the lists too; the page follows them back to the first form.
     """
@@ -152,6 +167,20 @@ def _sources(db):
         "fossils": {
             str(pid): {"item": item, "owned": owned.get(item, 0)}
             for item, pid in encounter_data.FOSSILS.items()
+        }
+        | {
+            str(pid): {
+                "item": item,
+                "owned": owned.get(item, 0),
+                "other": {"item": other, "owned": owned.get(other, 0)},
+            }
+            for pid, (item, other) in encounter_data.FOSSIL_PAIRS.items()
+        },
+        # Forms that an item gives to a Pokemon the player has
+        "changes": {
+            str(form): {"item": rotom.CATALOG, "owned": owned.get(rotom.CATALOG, 0)}
+            for form in rotom.DEVICES
+            if form != rotom.ROTOM
         },
         "events": list(encounter_data.STARTERS),
         "unavailable": [i for i in encounter_data.UNAVAILABLE if i < 10000],
@@ -166,7 +195,7 @@ def _empty_payload():
         "seen": [],
         "encounterable": [],
         "prerequisites": {},
-        "sources": {"fossils": {}, "events": [], "unavailable": []},
+        "sources": {"fossils": {}, "changes": {}, "events": [], "unavailable": []},
         "prefs": {
             "viewMode": "grid",
             "sortMode": "id-asc",
@@ -328,6 +357,8 @@ def get_ankidex_data(db, settings, tracker=None):
                 "hisui": [4, 8],
             },
             "forms": encounter_data.REGIONAL_FORM_REGION,
+            "only": encounter_data.FORM_REGIONS,
+            "evening": sorted(encounter_data.EVENING_FORMS),
         },
         "evolutionNote": "Evolutions in Ankimon can trigger via Level, Friendship, Evolution Stones/Items, Time of Day, or knowing specific Moves.",
     }

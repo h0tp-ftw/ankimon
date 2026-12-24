@@ -241,7 +241,7 @@ def _check_settings_menu(page, settings):
     assert _wait_until(lambda: _run_javascript(page, f"Boolean({eevee})"))
     picked = _run_javascript(page, wishlist)
     assert picked == ["Remove Pikachu (#25)", "Add"], picked
-    _run_javascript(page, "document.querySelector('.wishlist-modal-close').click()")
+    _run_javascript(page, "document.querySelector('.wishlist-modal-header button').click()")
     _run_javascript(page, "document.getElementById('discard-btn').click()")
 
 
@@ -330,6 +330,28 @@ def _check_settings_hud_picture(page):
         "grouped": 20,
         "after": True,
         "total": 19,  # Styling has no place of its own.
+    }, result
+    # A shiny Pokémon's name loses its gold there, but it doesn't disappear.
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const marks = key => Array.from(document.querySelectorAll(`.hud-picture i[data-part="gui.${key}"]`));
+            const [mark] = marks('hud_player_shiny_indicator');
+            const look = () => [mark.classList.contains('off'), getComputedStyle(mark).backdropFilter.startsWith('grayscale(1)')];
+            const over = marks('hud_pokemon_name').some(name => name.style.cssText === mark.style.cssText);
+            const before = look();
+            document.querySelector('.setting-chip[data-key="gui.hud_player_shiny_indicator"]').click();
+            const off = look();
+            document.querySelector('#discard-btn').click();
+            return {over, before, off};
+        })()
+        """,
+    )
+    assert result == {
+        "over": True,
+        "before": [False, False],
+        "off": [False, True],
     }, result
     # Battle Log stands for the moves and the effects, and both need it.
     result = _run_javascript(
@@ -930,6 +952,10 @@ def _check_ankidex(window, settings):
     )
     assert fossil["mark"] == "Fossil" and fossil["tab"] == "catch", fossil
     assert "Helix Fossil" in fossil["item"] and fossil["tile"] == "fossil", fossil
+    halves = run(
+        "selectPokemon(882); document.getElementById('source-item').textContent"
+    )
+    assert "Fossilized Fish" in halves and "Fossilized Drake" in halves, halves
     run("selectPokemon(3); document.querySelector('[data-tab=\"catch\"]').click(); 1")
 
     # For a caught one, the tab says whether another can appear.
@@ -960,6 +986,32 @@ def _check_ankidex(window, settings):
         """
     )
     assert lines == ["144", "145", "146"], lines
+
+    # The name of a shiny is in foil on the map, in the details and in the dialogue
+    # box. The dots of one that is too long are part of the foil.
+    foil = run(
+        """
+        (() => {
+            const { owned, shinies } = state.collection;
+            const isNew = !owned.has(144);
+            owned.add(144);
+            shinies.add(144);
+            renderDiscoveryMap();
+            selectPokemon(144);
+            showHelp(null);
+            const looks = ['.discovery-node[data-id="144"] .name', '#det-name', '#dialogue-text'].map(place => {
+                const name = document.querySelector(place + ' .px-shiny');
+                return [name.textContent, getComputedStyle(name).color, name.firstChild.offsetWidth];
+            });
+            if (isNew) owned.delete(144);
+            shinies.delete(144);
+            renderDiscoveryMap();
+            closeDetails();
+            return looks;
+        })()
+        """
+    )
+    assert foil == [["Shiny Articuno", "rgba(0, 0, 0, 0)", 1]] * 3, foil
 
     # A rare sighting awards its secret badges once, and nothing else can be earned.
     def record(kind):

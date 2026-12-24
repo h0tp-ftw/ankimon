@@ -282,7 +282,7 @@ def refresh_live_move_uses(db, db_identity, individual_id):
 
 def move_use_requirement_text(pokemon, target_data, active_region) -> str:
     """Describe the move uses or travel still needed for this evolution."""
-    from .pokedex_functions import safe_int
+    from .pokedex_functions import format_lore_name, safe_int
 
     hp_lost = safe_int(target_data.get("evoHpLost"))
     required = 1 if hp_lost else safe_int(target_data.get("evoMoveUses"))
@@ -296,7 +296,7 @@ def move_use_requirement_text(pokemon, target_data, active_region) -> str:
     if remaining > 0 and hp_lost:
         return (
             f"Needs to lose {hp_lost} HP in one battle, without fainting, "
-            f"to evolve into {target_data['name']}"
+            f"to evolve into {format_lore_name(target_data['name'])}"
         )
     if remaining > 0:
         unit = "time" if remaining == 1 else "times"
