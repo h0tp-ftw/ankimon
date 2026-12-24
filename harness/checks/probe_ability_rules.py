@@ -587,6 +587,130 @@ class Rules(unittest.TestCase):
         turn = self.turn(mon(ability="mirrorarmor", speed=200), holder, "crunch")
         self.assertEqual((self.stage(turn, USER, SPE), self.stage(turn, FOE, SPE)), ({0}, {-1}), "and can be sent it back")
 
+    def test_being_hit_counts_whatever_else_the_move_does(self):
+        cases = {
+            "stamina": {
+                "tackle": {DEF: 1}, "bodyslam": {DEF: 1}, "thunderbolt": {DEF: 1}, "closecombat": {DEF: 1},
+                "seismictoss": {DEF: 1}, "dualwingbeat": {DEF: 2}, "bulletseed": {DEF: 3}, "thunderwave": {},
+            },
+            "justified": {"crunch": {ATK: 1}, "darkpulse": {ATK: 1}, "knockoff": {ATK: 1}, "tackle": {}, "bodyslam": {}},
+            "weakarmor": {
+                "tackle": {DEF: -1, SPE: 2}, "firepunch": {DEF: -1, SPE: 2}, "closecombat": {DEF: -1, SPE: 2},
+                "dualwingbeat": {DEF: -2, SPE: 4}, "darkpulse": {}, "surf": {},
+            },
+            "steamengine": {"surf": {SPE: 6}, "scald": {SPE: 6}, "flamethrower": {SPE: 6}, "willowisp": {}, "tackle": {}},
+            "thermalexchange": {"ember": {ATK: 1}, "firefang": {ATK: 1}, "flamecharge": {ATK: 1}, "scald": {}, "willowisp": {}},
+            "watercompaction": {"surf": {DEF: 2}, "scald": {DEF: 2}, "surgingstrikes": {DEF: 6}, "tackle": {}},
+        }
+        for ability, moves in cases.items():
+            for move, wanted in moves.items():
+                with self.subTest(ability=ability, move=move):
+                    holder = mon(ability=ability, types=["normal"], speed=1)
+                    turn = self.turn(mon(types=["normal"], speed=200), holder, move)
+                    if wanted:
+                        turn = [(p, s) for p, s in turn if self.active(s, FOE).hp < H]
+                    self.assertTrue(turn)
+                    for stat in (ATK, DEF, SPA, SPD, SPE):
+                        found = self.stage(turn, FOE, stat)
+                        if move == "crunch" and stat == DEF:
+                            self.assertEqual(found, {0, -1}, "Crunch's own effect is still there")
+                        else:
+                            self.assertEqual(found, {wanted.get(stat, 0)}, stat)
+        turn = self.turn(mon(speed=200), mon(ability="thermalexchange", types=["normal"], speed=1), "flamecharge")
+        self.assertEqual(self.stage(turn, USER, SPE), {1}, "and so is Flame Charge's")
+        turn = self.turn(mon(speed=200), mon(ability="thermalexchange", types=["normal"], speed=1), "ember")
+        self.assertEqual(self.status(turn, FOE), {None}, "it cannot be burned")
+
+    def test_only_a_hit_that_reaches_a_standing_holder_counts(self):
+        def after(holder, move="bodyslam", foe_move="splash", **user):
+            turn = self.turn(mon(types=["normal"], **{"speed": 200, **user}), holder, move, foe_move)
+            return self.stage(turn, FOE, DEF)
+
+        def holder(ability="stamina", **kwargs):
+            return mon(ability=ability, types=["normal"], **{"speed": 1, **kwargs})
+
+        self.assertEqual(after(self.behind_a_substitute(holder())), {0}, "a Substitute took it")
+        self.assertEqual(after(holder(speed=300), "bodyslam", "protect"), {0})
+        self.assertEqual(after(holder(hp=1)), {0}, "it fainted")
+        self.assertEqual(after(holder(), ability=GAS), {0})
+        self.assertEqual(after(holder(), ability="moldbreaker"), {1}, "Mold Breaker lets it be")
+        self.assertEqual(after(holder("weakarmor", item="clearamulet")), {-1}, "it lowers its own Defense")
+        turn = self.turn(mon(ability="moldbreaker", speed=200), holder("thermalexchange"), "flamecharge")
+        self.assertEqual(self.stage(turn, FOE, ATK), {0}, "Mold Breaker ignores this one")
+
+    def test_a_user_that_faints_by_its_own_move_loses_no_speed_to_cotton_down(self):
+        turn = self.turn(mon(ability="mirrorarmor", speed=200), mon(ability="cottondown", speed=1), "explosion")
+        self.assertEqual(self.hp(turn, USER), {0})
+        self.assertEqual(self.stage(turn, USER, SPE), {0})
+        self.assertEqual(self.stage(turn, FOE, SPE), {0}, "so Mirror Armor has nothing to send back")
+
+    def test_contact_costs_the_attacker_a_part_of_its_hp_for_every_hit(self):
+        def lost(holder, move="tackle", answer="splash", **user):
+            attacker = mon(types=["normal"], **{"speed": 200, **user})
+            turn = self.turn(attacker, holder, move, answer)
+            landed = [(p, s) for p, s in turn if self.active(s, FOE).hp < holder.hp] or turn
+            (left,) = self.hp(landed, USER)
+            return round(attacker.hp - left, 2)
+
+        def holder(ability=None, **kwargs):
+            return mon(ability=ability, types=["normal"], **{"speed": 1, **kwargs})
+
+        eighth, sixth, tenth = H // 8, H // 6, H // 10
+        helmet = holder(item="rockyhelmet")
+        both = holder("roughskin", item="rockyhelmet")
+        cases = (
+            ("Rough Skin", lost(holder("roughskin")), eighth),
+            ("Iron Barbs", lost(holder("ironbarbs")), eighth),
+            ("Rocky Helmet", lost(helmet), sixth),
+            ("Rough Skin with a Rocky Helmet", lost(both), eighth + sixth),
+            ("and a Life Orb", lost(both, item="lifeorb"), eighth + sixth + tenth),
+            ("two hits", lost(helmet, "dualwingbeat"), 2 * sixth),
+            ("three hits", lost(helmet, "surgingstrikes"), 3 * sixth),
+            ("no contact", lost(helmet, "surf"), 0),
+            ("Protective Pads", lost(both, item="protectivepads"), 0),
+            ("Magic Guard", lost(both, ability="magicguard"), 0),
+            ("a Klutz's helmet", lost(holder("klutz", item="rockyhelmet")), 0),
+            ("a Substitute", lost(self.behind_a_substitute(holder("roughskin", item="rockyhelmet"))), 0),
+            ("Protect", lost(holder("roughskin", item="rockyhelmet", speed=300), answer="protect"), 0),
+            ("Mold Breaker", lost(holder("roughskin"), ability="moldbreaker"), eighth),
+            ("Neutralizing Gas", lost(holder("roughskin"), ability=GAS), 0),
+            ("a holder that faints", lost(holder("roughskin", hp=1)), eighth),
+            ("no more than there is", lost(both, hp=50), 50),
+            ("Knock Off takes the helmet too late", lost(both, "knockoff"), eighth + sixth),
+        )
+        for name, got, wanted in cases:
+            with self.subTest(name):
+                self.assertEqual(got, wanted)
+        # The helmet the attacker held is on the other head by the time it strikes.
+        swapped = self.turn(mon(types=["normal"], speed=1, item="rockyhelmet"), holder(speed=200), "tackle", "trick")
+        self.assertEqual(self.hp(swapped, USER), {H - sixth})
+        entered = state(mon(types=["normal"], speed=200), holder())
+        newcomer = holder("stamina", item="rockyhelmet")
+        newcomer.id = "snorlax"
+        entered.opponent.reserve = {"snorlax": newcomer}
+        turn = outcomes(entered, "tackle", "switch snorlax")
+        self.assertEqual((self.hp(turn, USER), self.stage(turn, FOE, DEF)), ({H - sixth}, {1}), "it has just come in")
+
+    def test_weakness_policy_counts_a_hit_that_is_endured(self):
+        def raised(move, hp):
+            target = mon(types=["rock"], speed=200, hp=hp, item="weaknesspolicy")
+            return self.stage(self.turn(mon(types=["normal"], speed=1), target, move, "endure"), FOE, ATK)
+
+        self.assertEqual(raised("surf", 1), {2})
+        self.assertEqual(raised("surf", 10), {2})
+        self.assertEqual(raised("tackle", 1), {0}, "not very effective")
+
+    def test_a_rocky_helmet_is_still_suggested_against_contact(self):
+        from harness.fixtures import build_pokemon
+
+        main = build_pokemon({"species": "Snorlax", "level": 40})
+        foe = build_pokemon({"species": "Machamp", "level": 40})
+        for attacks, wanted in ((["Close Combat"], "contact"), (["Earthquake"], None)):
+            with self.subTest(attacks):
+                foe.attacks = attacks
+                match = bridge.battle_item_matchups(main, foe, ["rocky-helmet"]).get("rocky-helmet")
+                self.assertEqual(match and match.kind, wanted)
+
     def test_cotton_down_lowers_the_attackers_speed_for_every_damaging_hit(self):
         holder = self.holder("cottondown")
         for move in ("earthquake", "crunch", "waterfall", "thunderbolt", "darkpulse", "closecombat"):
