@@ -1058,6 +1058,25 @@ class Rules(unittest.TestCase):
         self.assertRatio(1.2, ratio("supercellslam", "reckless"), 0.02)
         self.assertRatio(1.0, ratio("tackle", "reckless"), 0.01)
 
+    def test_stored_power_and_power_trip_grow_with_every_raised_stage(self):
+        for move in ("storedpower", "powertrip"):
+            def dealt(**stages):
+                user = mon(types=["normal"], speed=200)
+                for name, value in stages.items():
+                    setattr(user, f"{name}_boost", value)
+                return damage(user, mon(types=["normal"]), move)
+
+            for stages, times in (
+                ({"speed": 1}, 2),
+                ({"speed": 2}, 3),
+                ({"speed": 6, "defense": 6}, 13),
+                ({"speed": 2, "defense": -2}, 3),
+                ({"evasion": 1, "accuracy": 1}, 3),
+                ({"defense": -1}, 1),
+            ):
+                with self.subTest(move=move, stages=stages):
+                    self.assertRatio(times, dealt(**stages) / dealt(), 0.06)
+
     def test_dry_skin_hurts_a_quarter_more_from_fire_and_heals_from_water(self):
         self.assertRatio(1.25, damage(mon(speed=200), mon(ability="dryskin"), "flamethrower") / damage(mon(speed=200), mon(), "flamethrower"), 0.03)
         self.assertRatio(1.0, damage(mon(speed=200), mon(ability="dryskin"), "tackle") / damage(mon(speed=200), mon(), "tackle"), 0.01)
