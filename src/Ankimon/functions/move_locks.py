@@ -20,15 +20,17 @@ LAST_CHANGE = "last_auto_moves"
 
 
 def _move_list(value):
-    """A copy of a list of moves, or None if it can't be read."""
+    """A copy of a list of moves without broken entries, or None if it can't be read."""
     if isinstance(value, str):
         try:
             value = json.loads(value)
         except ValueError:
             return None
-    if not isinstance(value, list) or not all(isinstance(m, str) for m in value):
+    if not isinstance(value, list):
         return None
-    return list(value)
+    # One broken entry must not hide the others, or a change would overwrite them.
+    moves = [move for move in value if isinstance(move, str)]
+    return moves if moves or not value else None
 
 
 def saved_moves(pokemon):

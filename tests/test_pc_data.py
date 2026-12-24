@@ -593,6 +593,14 @@ def test_a_released_pokemon_does_not_come_back(pc):
     assert saved("charizard") is None
 
 
+def test_teaching_keeps_the_moves_beside_a_broken_one(pc):
+    pc.add("snorlax", level=60, attacks=["bodyslam", None, "rest", "crunch"])
+    shown = [move["m"] for move in pc.details("snorlax")["moves"]]
+    assert shown == ["bodyslam", "rest", "crunch"]
+    assert pc.teach_move("snorlax", -1, "tackle", json.dumps(shown))["ok"]
+    assert saved("snorlax")["attacks"] == [*shown, "tackle"]
+
+
 def test_forget_and_lock(pc):
     pc.add("charizard", attacks=["slash", "growl"], locked_moves=["growl"])
     answer = pc.lock_move("charizard", "slash", True)

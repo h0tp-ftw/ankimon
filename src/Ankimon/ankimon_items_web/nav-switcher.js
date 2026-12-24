@@ -83,7 +83,7 @@
         const row = column.indexOf(index);
         const next = {
             ArrowRight: index + 1, ArrowLeft: index - 1,
-            ArrowDown: column[(row + 1) % column.length], ArrowUp: column.at(row - 1),
+            ArrowDown: column[(row + 1) % column.length], ArrowUp: column[(row - 1 + column.length) % column.length],
             Home: 0, End: -1,
         }[event.key];
         if (next !== undefined) {

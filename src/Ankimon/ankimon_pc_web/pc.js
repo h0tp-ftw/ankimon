@@ -129,10 +129,13 @@
         class: 'px-type', style: `--type: ${typeColor(type)}`, text: label || type,
     });
 
-    // A picture that is missing leaves its place empty.
+    // A picture that is missing leaves its place empty. Setting the same address again
+    // would start its animation over.
     function setSprite(image, url) {
+        const address = url || NO_SPRITE;
+        if (image.getAttribute('src') === address) return;
         image.onerror = () => { image.onerror = null; image.src = NO_SPRITE; };
-        image.src = url || NO_SPRITE;
+        image.src = address;
     }
 
     // Pictures that are loaded can be shown without a flash of the last ones.
@@ -173,9 +176,11 @@
     // With `show`, the box that has this Pokémon. A resize or a catch can overtake that
     // request, so it goes on with the next one until the box is there.
     let showing = null;
-    // The number of the first Pokémon in the box that the player opened last. A box of
-    // another size has the same one in it, however often the window changes.
-    let first = 0;
+    // The number of the Pokémon in the middle of the box that the player opened last. A box
+    // of another size has the same one in it, so most of the others stay in view too. The
+    // first box stays the first.
+    let middle = 0;
+    const middleOf = (box, size, held = size) => box && box * size + Math.floor(held / 2);
     async function loadBox(changes = {}, show = null) {
         const {query} = state;
         const asks = Object.keys(changes).length > 0;
@@ -183,9 +188,9 @@
         const resized = room !== query.size;
         const chosen = tileFor(wanted);  // Its details can still be on the way.
         showing = asks ? null : show || showing || (resized && chosen ? chosen.dataset.id : null);
-        if (resized) Object.assign(query, {size: room, box: Math.floor(first / room)});
+        if (resized) Object.assign(query, {size: room, box: Math.floor(middle / room)});
         Object.assign(query, changes);
-        if (asks) first = query.box * query.size;
+        if (asks) middle = middleOf(query.box, query.size);
         paintFilters();
         const request = ++asked;
         const page = await call('getBox', JSON.stringify({...state.query, show: showing}));
@@ -199,7 +204,7 @@
         state.page = page;
         state.query.box = page.box;
         paintBox();
-        if (show) first = page.box * page.size;
+        if (asks || show) middle = middleOf(page.box, page.size, page.pokemon.length);
         uncover(tileFor(showing));
         showing = null;
     }
@@ -313,8 +318,8 @@
         paintClock(page.clock);
 
         grid.classList.toggle('hidden', !page.shown);
+        $('empty').classList.toggle('hidden', page.shown > 0);  // It takes half of the room.
         fitTiles();
-        $('empty').classList.toggle('hidden', page.shown > 0);
         $('empty').firstElementChild.textContent = page.total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
         $('empty').lastElementChild.classList.toggle('hidden', !page.total);
         // The focus was on a slot that is empty now.
@@ -1335,7 +1340,7 @@
         else if (wanted) select(wanted, true);
     };
 
-    // The spots of a Spinda were painted. The address of the picture stays the same.
+    // The spots of a Spinda were painted, so its picture has another address now.
     window.refreshPcSprites = () => window.liveRefreshPc();
 
     document.addEventListener('DOMContentLoaded', () => {

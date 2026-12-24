@@ -24,6 +24,7 @@ from Ankimon.functions.move_locks import (
     change_moves,
     last_change,
     locked_move_ids,
+    saved_moves,
     set_lock,
     take_back,
 )
@@ -104,6 +105,16 @@ def test_locks_compare_display_names_and_ignore_what_is_unreadable():
     for locks in (None, 3, "tackle", [None], {"tackle": 1}):
         assert locked_move_ids(_pokemon(locked_moves=locks)) == set()
     assert locked_move_ids(_pokemon(attacks=None, locked_moves=["tackle"])) == set()
+
+
+def test_a_broken_entry_does_not_hide_the_other_moves():
+    moves = [MOVES[0], None, MOVES[1], 7, MOVES[2]]
+    for attacks in (moves, json.dumps(moves)):
+        assert saved_moves(_pokemon(attacks=attacks)) == MOVES[:3]
+    assert saved_moves(_pokemon(attacks=[])) == []
+    # Nothing to go by. Whoever asks must not take these for a Pokémon without moves.
+    for attacks in (None, [None], {"a": 1}, "[unreadable"):
+        assert saved_moves(_pokemon(attacks=attacks)) is None
 
 
 def test_carry_only_fills_in_what_still_fits():

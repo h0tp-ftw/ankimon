@@ -433,6 +433,48 @@ def boxes(pc):
     assert not pc.visible("#panel"), "paging chose a Pokémon"
 
 
+def another_size(pc):
+    """A box with more or less room still has most of the Pokémon that were in it."""
+
+    def resize(size, tiles):
+        pc.window.resize(*size)
+        pc.until(pc.room, tiles, "tiles")
+        pc.until(lambda: pc.order()[(int(pc.text("#box-number")) - 1) * tiles], pc.ids()[0], "first of the box")
+        return pc.ids()
+
+    usual, large, small = (SIZES[0], 45), ((1241, 800), 50), (SIZES[1], 30)
+    first = pc.ids()
+    for other in (large, small, usual):  # The first box stays the first.
+        assert resize(*other)[0] == first[0]
+    pc.click("#next-box")
+    pc.says("#box-number", "2")
+    seen = pc.ids()
+    assert 20 < len(seen) < 45, "the seed needs a second box with room"
+    for other in (large, small):
+        kept = set(seen) & set(resize(*other))
+        assert len(kept) >= len(seen) / 2, f"{len(kept)} of {len(seen)} in a box of {other[1]}"
+    assert resize(*usual) == seen
+
+
+def pictures_stay(pc):
+    """An animation goes on when the page paints the same Pokémon again."""
+    pc.click('.mon[data-id="ember"]')
+    pc.says("#pc-name", "Ember")
+    pc.js("""window.replaced = [];
+        const watch = new MutationObserver(all => replaced.push(...all.map(change => change.oldValue)));
+        for (const image of document.querySelectorAll('#pc-sprite, .mon img')) watch.observe(image, {attributeFilter: ['src'], attributeOldValue: true});""")
+    for tab in ("Stats", "About", "Moves"):
+        pc.click("#panel-tabs .px-tab", tab)
+        pc.says('#panel-tabs [aria-current="true"]', tab)
+    pc.window.resize(1241, 800)
+    pc.until(pc.room, 50, "tiles")
+    assert not pc.read("replaced"), pc.read("replaced")
+    pc.click('.mon[data-id="snorlax"]')
+    pc.says("#pc-name", pc.name("snorlax"))
+    sprite = pc.window.pc_bridge.getDetails("snorlax")["sprite"]
+    assert pc.read("document.querySelector('#pc-sprite').getAttribute('src')") == sprite
+
+
 def sorting(pc):
     """Every order in both directions, with the number that decides it on the tiles."""
     def letters(record):
@@ -478,6 +520,9 @@ def sorting(pc):
     pc.focused("sort")
     pc.press(Key.Key_Return, Key.Key_Down, Key.Key_Return)
     pc.box(pc.order(lambda p: p["level"])[: pc.room()])
+
+
+HEIGHTS = "[...document.querySelectorAll('.mon img')].map(e => e.offsetHeight)"
 
 
 def filters(pc):
@@ -526,6 +571,7 @@ def filters(pc):
         lists_everyone()
 
     # Together they let through what fits all of them.
+    heights = pc.read(HEIGHTS)
     pc.click('[data-filter="shiny"]')
     pc.pick("#type", "Fire")
     pc.click('[data-filter="favorite"]')
@@ -538,6 +584,7 @@ def filters(pc):
     pc.click("#empty button", "Clear filters")
     lists_everyone()
     assert not pc.visible("#empty")
+    pc.until(lambda: pc.read(HEIGHTS), heights, "sprites as large as before")
 
     # The search knows the nickname, the species behind it, and the number.
     pc.press(Key.Key_Down)
@@ -859,6 +906,7 @@ def commands(pc):
     pc.click(".page-title")
     pc.shows("#menu", False)
     pc.click(f'.mon[data-id="{corner}"]', button=RIGHT)
+    pc.shows("#menu")
     pc.click("#menu button", "Make active")
     pc.until(lambda: pc.services.main_pokemon.individual_id, corner, "active Pokémon")
     assert not pc.visible("#panel")
@@ -1989,7 +2037,7 @@ def filters_pop_up(pc, look):
 
 
 PARTS = (
-    boxes, sorting, filters, long_menu, covered_columns, choosing, double_clicks, in_a_narrow_window, commands,
+    boxes, another_size, pictures_stay, sorting, filters, long_menu, covered_columns, choosing, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
     items, favorite_and_name, make_active, release, trade, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
