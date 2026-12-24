@@ -39,6 +39,7 @@
   "reviewer_cycle_team": "切换队员",
   "battle_items": "对战道具",
   "battle_item_heal": "HP +{amount}",
+  "battle_item_cure": "治愈异常状态",
   "battle_item_escape": "立即逃跑",
   "battle_item_use": "使用",
   "battle_item_again_equip": "再按一次携带",

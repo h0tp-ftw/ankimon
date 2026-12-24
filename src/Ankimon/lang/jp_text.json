@@ -39,6 +39,7 @@
   "reviewer_cycle_team": "いれかえ",
   "battle_items": "バトル用のどうぐ",
   "battle_item_heal": "HP +{amount}",
+  "battle_item_cure": "状態異常を回復",
   "battle_item_escape": "すぐに逃げる",
   "battle_item_use": "使う",
   "battle_item_again_equip": "もう一度で持たせる",

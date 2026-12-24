@@ -16,7 +16,11 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
-from .functions.item_usage import KUBFU_SCROLLS, ONE_TIME_ITEMS, is_berry_or_gem
+from .functions.item_usage import (
+    KUBFU_SCROLLS,
+    ONE_TIME_ITEMS,
+    is_unavailable_berry_or_gem,
+)
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -379,16 +383,6 @@ USELESS_ITEMS = {
     "heart-scale",
     "shoal-salt",
     "shoal-shell",
-    # Non-heal status items that only work out of battle
-    "antidote",
-    "awakening",
-    "burn-heal",
-    "full-heal",
-    "ice-heal",
-    "lava-cookie",
-    "old-gateau",
-    "heal-powder",
-    "paralyze-heal",
     # Rare candy and PP / elixirs
     "rare-candy",
     "pp-max",
@@ -595,7 +589,7 @@ def daily_item_list():
         if (
             get_item_price(item_name) == 0
             or item_name in USELESS_ITEMS
-            or is_berry_or_gem(item_name)
+            or is_unavailable_berry_or_gem(item_name)
             or any(item_name.endswith(suffix) for suffix in excluded_suffixes)
         ):
             continue

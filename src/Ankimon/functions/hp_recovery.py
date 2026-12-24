@@ -7,6 +7,8 @@ Aqt-free. The database applies ``regenerate`` to saved rows
 import math
 from datetime import datetime
 
+from .status_cures import status_cure_summary
+
 # Each healing item restores its classic flat amount or a share of max HP,
 # whichever is larger, so a Potion still matters to a Pokemon with 300 HP.
 HEAL_ITEMS = {
@@ -49,11 +51,14 @@ def heal_item_amount(item_name, max_hp, flat=None):
 
 
 def heal_item_summary(item_name):
-    """One English sentence describing what a healing item restores, or ''."""
+    """One English sentence on what an item restores and cures, or ''."""
+    cure = status_cure_summary(item_name)
     if item_name not in HEAL_ITEMS:
-        return ""
+        return cure
     flat, fraction = HEAL_ITEMS[item_name]
     if fraction >= 1:
+        if cure:
+            return f"Restores all HP and {cure[0].lower()}{cure[1:]}"
         return "Restores all HP."
     return f"Restores {round(fraction * 100)}% of max HP (at least {flat} HP)."
 

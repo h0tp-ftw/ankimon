@@ -62,6 +62,12 @@ from ..functions.item_usage import (
     is_non_holdable,
     is_unavailable_in_picker,
 )
+from ..functions.status_cures import (
+    STATUS_CURE_ITEMS,
+    STATUS_NAMES,
+    curable_statuses,
+    cures_status,
+)
 from ..move_names import format_move_name
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
@@ -262,7 +268,7 @@ class ItemWindow(QWidget):
             # for ItemLabel and the eventual case-sensitive inventory charge.
             categories = {
                 1: FOSSIL_HALVES.union(self.fossil_pokemon),
-                3: self.hp_heal_items,
+                3: self.hp_heal_items.keys() | STATUS_CURE_ITEMS.keys(),
                 4: self.evolution_items,
                 5: self.pokeball_chances,
             }
@@ -395,9 +401,9 @@ class ItemWindow(QWidget):
         # Lookup tables use lowercase identifiers. Click handlers need the
         # exact inventory key, including the case of sprite-derived drops.
         name = item_name.lower()
-        if name in self.hp_heal_items:
+        if name in self.hp_heal_items or cures_status(name):
             use_item_button = QPushButton("Heal Mainpokemon")
-            hp_heal = self.hp_heal_items[name]
+            hp_heal = self.hp_heal_items.get(name, 0)
             # Resolve the main Pokemon inside the handler, not in the lambda:
             # ``self.main_pokemon.name`` here is evaluated on click and raises
             # before the no-main guard in Check_Heal_Item can report anything.
@@ -484,6 +490,8 @@ class ItemWindow(QWidget):
             return "bag"
         if name in self.hp_heal_items:
             return "heal"
+        if cures_status(name):
+            return "cure"
         if name in self.escape_items:
             return "escape"
         if is_unavailable_in_picker(name):
@@ -526,7 +534,10 @@ class ItemWindow(QWidget):
             if not saved or saved.get("individual_id") != main.individual_id:
                 return False
             old = saved.get("held_item") or ""
-            if old != (main.held_item or "") or old.lower() == (item_name or "").lower():
+            if (
+                old != (main.held_item or "")
+                or old.lower() == (item_name or "").lower()
+            ):
                 return False
             returned = None
             if old:
@@ -564,7 +575,9 @@ class ItemWindow(QWidget):
                 item=item_name,
             )
             done = f"equipped {item_name}" if item_name else f"gave back {old}"
-            self._report_item_use(f"{get_pretty_name_for_name(main.name)} {done}.", True)
+            self._report_item_use(
+                f"{get_pretty_name_for_name(main.name)} {done}.", True
+            )
             if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
                 services.pokemon_pc.refresh_gui()
             notify_stats_changed()
@@ -611,12 +624,12 @@ class ItemWindow(QWidget):
                 action = self.battle_item_action(item_name, entry["category_id"])
                 if action == "equip":
                     return {"ok": self._equip_for_battle(item_name), "message": ""}
-                if action not in ("heal", "escape"):
+                if action not in ("heal", "cure", "escape"):
                     return {"ok": False, "message": "Cannot use this item in battle."}
-            if name in self.hp_heal_items:
+            if name in self.hp_heal_items or cures_status(name):
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to heal."}
-                hp_heal = self.hp_heal_items[name]
+                hp_heal = self.hp_heal_items.get(name, 0)
                 # Healing can be refused for HP, inventory, or save failures.
                 # Check_Heal_Item reports the specific reason to the player.
                 if not self.Check_Heal_Item(
@@ -1227,7 +1240,8 @@ class ItemWindow(QWidget):
     ) -> bool:
         """Heal the main Pokemon with ``item_name``, consuming one from the bag.
 
-        Returns True only when the item was actually spent AND the heal applied.
+        The item restores HP, cures status conditions, or both (Full Restore).
+        Returns True only when the item was actually spent AND had an effect.
 
         The database transaction charges the item and writes current_hp together,
         so a stale bag or a concurrent update cannot grant a free heal.
@@ -1298,17 +1312,25 @@ class ItemWindow(QWidget):
         current_hp = max(0, min(current_hp, max_hp))
         if current_hp == 0:
             self.logger.log_and_showinfo(
-                "info", f"{prevo_name} has fainted and cannot use a potion."
+                "info", f"{prevo_name} has fainted and cannot use this item."
             )
             return False
-        if current_hp >= max_hp:
+        cured = curable_statuses(item_name, self.main_pokemon)
+        restores_hp = item_name.lower() in self.hp_heal_items
+        if not cured and not restores_hp:
+            self.logger.log_and_showinfo(
+                "info",
+                f"{prevo_name} has no condition that {_item_title(item_name)} cures.",
+            )
+            return False
+        if not cured and current_hp >= max_hp:
             self.logger.log_and_showinfo("info", f"{prevo_name} is already at full HP.")
             return False
 
         heal_points = heal_item_amount(item_name.lower(), max_hp, flat=heal_points)
         healed_hp = min(current_hp + heal_points, max_hp)
         actual_heal = healed_hp - current_hp
-        if actual_heal <= 0:
+        if actual_heal <= 0 and not cured:
             self.logger.log_and_showinfo("info", f"{prevo_name} cannot be healed.")
             return False
 
@@ -1345,6 +1367,8 @@ class ItemWindow(QWidget):
         except Exception as exc:
             self.logger.log("warning", f"Could not refresh healed battle HP: {exc}")
 
+        self._cure_main_pokemon(cured)
+
         # Existing reviewer HUD code updates the Shadow-DOM HUD through eval;
         # this repaints it immediately without requiring a reviewer reload.
         reviewer = services.reviewer
@@ -1358,10 +1382,38 @@ class ItemWindow(QWidget):
         if check is False:
             receive_badge(20, achievements)
         play_effect_sound(self.settings_obj, "HpHeal")
+        effects = [f"healed for {actual_heal} HP"] if actual_heal > 0 else []
+        if cured:
+            names = " and ".join(STATUS_NAMES[status] for status in cured)
+            effects.append(f"cured of {names}")
         self._report_item_use(
-            f"{prevo_name} was healed for {actual_heal} HP.", from_reviewer
+            f"{prevo_name} was {' and '.join(effects)}.", from_reviewer
         )
         return True
+
+    def _cure_main_pokemon(self, cured: list[str]) -> None:
+        """End the ``cured`` conditions, in the ongoing battle too.
+
+        A save holds no status, so only the live state changes here.
+        """
+        if not cured:
+            return
+        from ..battle_loop import _state
+        from ..events import events
+        from ..poke_engine_hooks import clear_active_pokemon_confusion
+        from .pokemon_obj import cure_status
+
+        main = self.main_pokemon
+        for status in cured:
+            if status == "confusion":
+                main.volatile_status.discard(status)
+                try:
+                    clear_active_pokemon_confusion(_state.new_state, main)
+                except Exception as exc:
+                    self.logger.log("warning", f"Could not end the confusion: {exc}")
+            else:
+                cure_status(main.individual_id, main)
+            events.emit("status_cured", pokemon=main.name, status=status)
 
     def _heal_main_pokemon(self, item_name: str, heal_points: int) -> bool:
         """Bag-button entry point for a healing item.
@@ -1513,11 +1565,13 @@ class ItemWindow(QWidget):
                 )
             elif granted > 0:
                 self.logger.log_and_showinfo(
-                    "info", f"{get_pretty_name_for_name(main.name)}'s stats rose! (+{granted} EV)"
+                    "info",
+                    f"{get_pretty_name_for_name(main.name)}'s stats rose! (+{granted} EV)",
                 )
             else:
                 self.logger.log_and_showinfo(
-                    "info", f"It won't have any effect on {get_pretty_name_for_name(main.name)}."
+                    "info",
+                    f"It won't have any effect on {get_pretty_name_for_name(main.name)}.",
                 )
         except Exception as exc:
             self.logger.log(

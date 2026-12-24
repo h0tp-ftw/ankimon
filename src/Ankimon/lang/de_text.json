@@ -39,6 +39,7 @@
   "reviewer_cycle_team": "Wechseln",
   "battle_items": "Kampf-Items",
   "battle_item_heal": "+{amount} KP",
+  "battle_item_cure": "Heilt Status",
   "battle_item_escape": "Sofort fliehen",
   "battle_item_use": "Einsetzen",
   "battle_item_again_equip": "Nochmal: geben",

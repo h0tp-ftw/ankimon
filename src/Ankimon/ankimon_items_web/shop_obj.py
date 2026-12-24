@@ -127,9 +127,10 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
+from ..functions.status_cures import cures_status
 from ..functions.item_usage import (
     ONE_TIME_ITEMS,
-    is_berry_or_gem,
+    is_unavailable_berry_or_gem,
     is_unavailable_consumable,
 )
 from ..ankimon_profile_web.profile_data import ProfileData
@@ -2907,7 +2908,7 @@ class AnkimonItemsWeb(QDialog):
         shop_index = {}
         for entry in raw_items:
             # Stock cached before the restriction can still contain gems.
-            if is_berry_or_gem(entry["name"]):
+            if is_unavailable_berry_or_gem(entry["name"]):
                 continue
             shop_index[entry["name"]] = {
                 "price": int(self._lookup_price(entry["name"]) or 0),
@@ -3113,9 +3114,11 @@ class AnkimonItemsWeb(QDialog):
         name = name.lower()
         bag = self.item_window
         if bag is not None:
-            if name in getattr(bag, "hp_heal_items", {}):
+            if name in getattr(bag, "hp_heal_items", {}) or cures_status(name):
                 return "heal"
-            if name in encounter_data.FOSSIL_HALVES or name in getattr(bag, "fossil_pokemon", {}):
+            if name in encounter_data.FOSSIL_HALVES or name in getattr(
+                bag, "fossil_pokemon", {}
+            ):
                 return "fossil"
             if name == rotom.CATALOG:
                 return "form"
@@ -3437,7 +3440,9 @@ class AnkimonItemsWeb(QDialog):
                     evo_list = p_details.get("evos")
                     if evo_list:
                         for target_evo_name in evo_list:
-                            target_data = evolution_target(pokedex_data, target_evo_name)
+                            target_data = evolution_target(
+                                pokedex_data, target_evo_name
+                            )
 
                             if target_data and target_data.get("evoType") in (
                                 "useItem",

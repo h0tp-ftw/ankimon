@@ -91,9 +91,7 @@ def diff_states(state_before, state_after, path="", changes=None):
         all_keys = set(state_before.keys()) | set(state_after.keys())
         for key in all_keys:
             new_path = f"{path}.{key}" if path else str(key)
-            diff_states(
-                state_before.get(key), state_after.get(key), new_path, changes
-            )
+            diff_states(state_before.get(key), state_after.get(key), new_path, changes)
         return changes
 
     if type(state_before) != type(state_after):
@@ -375,6 +373,20 @@ def clear_active_pokemon_status(state, main_pokemon):
         return False
     state.user.active.status = None
     state.user.side_conditions[constants.TOXIC_COUNT] = 0
+    return True
+
+
+def clear_active_pokemon_confusion(state, main_pokemon):
+    """End the confusion in this individual's ongoing battle, if any."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    state.user.active.volatile_status.discard(constants.CONFUSION)
     return True
 
 

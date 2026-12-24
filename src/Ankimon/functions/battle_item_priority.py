@@ -3,6 +3,7 @@
 from typing import NamedTuple, Optional
 
 from ..services import services
+from .status_cures import STATUS_CURE_ITEMS, item_key
 from ..poke_engine_hooks import BattleItemMatch, battle_item_matchups
 from ..poke_engine_hooks.patches.abilities import held_item_works, traps_player
 
@@ -15,16 +16,31 @@ class BattleItemChoice(NamedTuple):
     heal: int = 0
     waste: int = 0
     match: Optional[BattleItemMatch] = None
+    cures: bool = False  # Whether it would cure a status condition now
 
     @property
     def usable(self):
         # An equipped item can be taken off.
-        return self.action in ("escape", "equip", "equipped") or self.heal > 0
+        return (
+            self.action in ("escape", "equip", "equipped")
+            or self.heal > 0
+            or self.cures
+        )
 
     def heal_order(self):
         # Restore as much as possible, wasting as little as possible. Break
         # equal-strength ties by spending from the larger stack first.
         return (-self.heal, self.waste, -self.quantity, self.key.casefold(), self.key)
+
+    def cure_order(self):
+        # Keep a Full Restore for its HP, and a Full Heal for other conditions.
+        return (
+            self.action == "heal",
+            len(STATUS_CURE_ITEMS[item_key(self.key)]),
+            -self.quantity,
+            self.key.casefold(),
+            self.key,
+        )
 
 
 def _xp_opportunity(main, enemy, battle):
@@ -128,6 +144,9 @@ def rank_battle_items(choices, main, enemy, page_size, battle=None):
     best_heal = min(
         (c for c in choices if c.heal), key=BattleItemChoice.heal_order, default=None
     )
+    best_cure = min(
+        (c for c in choices if c.cures), key=BattleItemChoice.cure_order, default=None
+    )
     poison_type = any(t.lower() == "poison" for t in main.type or ())
     matches = _equipment(choices, main, enemy, battle, poison_type)
     injured = main.current_hp < main.max_hp
@@ -139,7 +158,9 @@ def rank_battle_items(choices, main, enemy, page_size, battle=None):
             return (0 if trapped else 7, -choice.quantity, choice.key)
         if choice is best_heal:
             return (1,)
-        if choice.heal:
+        if choice is best_cure:
+            return (1, 1)  # Right after the best heal
+        if choice.heal or choice.cures:
             return (8, choice.heal_order())
         match = matches.get(choice.key)
         if not match:
@@ -165,12 +186,16 @@ def rank_battle_items(choices, main, enemy, page_size, battle=None):
     # each effect, a heal and an escape reachable without paging. Preserve
     # the usual order whenever all useful choices already fit.
     featured = [
-        c for c in choices if c is best_heal or c.action == "escape" or c.key in matches
+        c
+        for c in choices
+        if c is best_heal or c is best_cure or c.action == "escape" or c.key in matches
     ]
     if len(featured) > page_size:
         first = {}
         for c in featured:
             role = matches[c.key].kind if c.key in matches else c.action
+            if c is best_cure and c is not best_heal:
+                role = "cure"
             if trapped and role == "escape":
                 role = c.key
             first.setdefault(role, c)

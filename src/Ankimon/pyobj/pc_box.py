@@ -45,6 +45,7 @@ from ..pyobj.evolution_window import EvoWindow
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
 from ..functions.item_usage import BAG_ONLY_ITEMS, is_unavailable_in_picker
+from ..functions.status_cures import item_key
 from ..functions.spinda import SPINDA_ID
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
@@ -73,7 +74,11 @@ from ..functions.pokedex_functions import (
     search_pokedex_by_id,
 )
 from ..functions.tm_learnset import get_tm_learnset
-from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
+from ..functions.gui_functions import (
+    type_icon_path,
+    move_category_path,
+    set_window_icon,
+)
 from .animation import Animation
 
 MOVE_TYPE_COLORS = {
@@ -1817,9 +1822,7 @@ class PokemonPC(QDialog):
                     and readiness.get("level_ok", True)
                 ):
                     required_time = readiness["required_time"]
-                    wait_icon = {"night": "🌙", "evening": "🌇"}.get(
-                        required_time, "☀️"
-                    )
+                    wait_icon = {"night": "🌙", "evening": "🌇"}.get(required_time, "☀️")
                     wait_badge = QLabel(wait_icon, self.grid_container)
                     wait_badge.setAttribute(
                         Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -2765,7 +2768,7 @@ class PokemonPC(QDialog):
         for item in items_list:
             if (item.get("extra_data") or {}).get("type") != "TM":
                 name = item.get("item_name")
-                if name and name.lower() not in BAG_ONLY_ITEMS:
+                if name and item_key(name) not in BAG_ONLY_ITEMS:
                     items_names.append(name)
 
         items_names = [n for n in items_names if n]  # Remove empty strings
@@ -2775,7 +2778,8 @@ class PokemonPC(QDialog):
             # Callback to handle item assignment and GUI refresh
             pokemon_obj.give_held_item(item_name)
             self.logger.log_and_showinfo(
-                "info", f"{item_name} was given to {get_pretty_name_for_name(pokemon.get('name'))}."
+                "info",
+                f"{item_name} was given to {get_pretty_name_for_name(pokemon.get('name'))}.",
             )
             self.refresh_gui()
 

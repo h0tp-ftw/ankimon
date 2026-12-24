@@ -12,6 +12,7 @@ from .battle import simulate_battle_with_poke_engine
 from .battle_state import (
     COMPANION_SWITCH,
     _AnkimonEngineState,
+    clear_active_pokemon_confusion,
     clear_active_pokemon_status,
     diff_states,
     locked_in_moves,

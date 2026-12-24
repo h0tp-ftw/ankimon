@@ -39,6 +39,7 @@
   "reviewer_cycle_team": "교체",
   "battle_items": "배틀 도구",
   "battle_item_heal": "HP +{amount}",
+  "battle_item_cure": "상태 이상 회복",
   "battle_item_escape": "바로 도망가기",
   "battle_item_use": "사용",
   "battle_item_again_equip": "한 번 더 눌러 지니기",

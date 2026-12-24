@@ -1,0 +1,79 @@
+"""Which conditions each item cures, and where such items are offered."""
+
+import csv
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from Ankimon.functions.hp_recovery import heal_item_summary  # noqa: E402
+from Ankimon.functions.item_usage import (  # noqa: E402
+    is_non_holdable,
+    is_unavailable_berry_or_gem,
+    is_unavailable_in_picker,
+)
+from Ankimon.functions.status_cures import (  # noqa: E402
+    STATUS_CURE_ITEMS,
+    curable_statuses,
+)
+
+
+def _pokemon(status="fighting", *volatile):
+    return SimpleNamespace(battle_status=status, volatile_status=set(volatile))
+
+
+@pytest.mark.parametrize(
+    "status, items",
+    [
+        ("psn", ("antidote", "pecha-berry")),
+        ("tox", ("antidote", "pecha-berry")),
+        ("brn", ("burn-heal", "rawst-berry")),
+        ("frz", ("ice-heal", "aspear-berry")),
+        ("slp", ("awakening", "chesto-berry")),
+        ("par", ("paralyze-heal", "cheri-berry")),
+    ],
+)
+def test_each_item_cures_only_its_own_status(status, items):
+    general = {name for name, cured in STATUS_CURE_ITEMS.items() if len(cured) > 2}
+    cures = {n for n in STATUS_CURE_ITEMS if curable_statuses(n, _pokemon(status))}
+    assert cures == general | set(items)
+    assert {"full-restore", "full-heal", "lum-berry"} <= general
+
+
+def test_confusion_is_cured_beside_a_lasting_status():
+    both = _pokemon("brn", "confusion", "leechseed")
+    assert curable_statuses("persim-berry", both) == ["confusion"]
+    assert curable_statuses("Lum Berry", both) == ["brn", "confusion"]
+    assert curable_statuses("potion", both) == []
+    assert curable_statuses("full-heal", _pokemon("fainted")) == []
+    assert curable_statuses("full-heal", _pokemon(None)) == []
+
+
+def test_every_cure_is_in_the_catalogue_with_a_price():
+    path = ROOT / "src" / "Ankimon" / "data_files" / "items.csv"
+    with open(path, newline="", encoding="utf-8") as file:
+        cost = {row["identifier"]: int(row["cost"]) for row in csv.DictReader(file)}
+    assert all(cost[name] > 0 for name in STATUS_CURE_ITEMS)
+
+
+def test_cures_work_from_the_bag_and_other_berries_stay_unavailable():
+    for name in ("lum-berry", "Lum Berry", "antidote"):
+        assert not is_unavailable_in_picker(name)
+        assert is_non_holdable(name)
+    assert not is_non_holdable("full-restore")
+    for name in ("oran-berry", "Rowap Berry", "fire-gem"):
+        assert is_unavailable_berry_or_gem(name) and is_non_holdable(name)
+
+
+def test_summaries():
+    assert heal_item_summary("antidote") == "Cures poison."
+    assert heal_item_summary("lum-berry") == "Cures any status condition."
+    assert (
+        heal_item_summary("full-restore")
+        == "Restores all HP and cures any status condition."
+    )
+    assert heal_item_summary("max-potion") == "Restores all HP."
