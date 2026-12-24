@@ -9,6 +9,8 @@ Catch. It checks the replay-commit protocol end to end:
   shows the result and the Next button;
 * the reviews left on the page match the queue after every battle, and after
   pausing and resuming, although one battle can use several rounds of reviews;
+* a battle that runs out of reviews offers no Catch or Defeat, and its reviews
+  survive Pause & Save and Sync & Refresh until there are enough to finish it;
 * the HP bars and numbers end on the HP of the simulated battle;
 * the result may reach the page before the slot's ``{loading: true}`` reply
   (the harness runs queries synchronously) or after it (a real worker thread);
@@ -126,6 +128,12 @@ def main() -> int:
                 )
             assert db.queue_mobile_battles(reviews) == count
 
+        def queue_enough():
+            """With fewer reviews a battle can stop before anyone faints."""
+            waiting = db.get_pending_mobile_count()
+            if waiting < 12:
+                queue(12 - waiting)
+
         def saved():
             record = db.get_pokemon(STANTLER)
             return {
@@ -202,8 +210,7 @@ def main() -> int:
             return int("".join(filter(str.isdigit, label)))
 
         def next_battle():
-            if db.get_pending_mobile_count() == 0:
-                queue(4)
+            queue_enough()
             if js("_replayRunning"):
                 js("nextReplayBattle(); true")
                 wait_for_choices()
@@ -298,7 +305,7 @@ def main() -> int:
 
         # 1. Harness QueryOps run synchronously: the result reaches the page
         #    before the slot's own {loading: true} reply.
-        queue(6)
+        queue_enough()
         start_replay()
         outcome = bridge._current_pending_outcome
         before = saved()
@@ -314,10 +321,8 @@ def main() -> int:
         )
 
         # A pause saves nothing more, and the next replay starts from the queue.
+        queue_enough()
         paused = saved()
-        if not paused["pending"]:
-            queue(4)
-            paused = saved()
         js("pauseReplay(); true")
         start_replay()
         assert saved() == paused, (paused, saved())
@@ -325,6 +330,48 @@ def main() -> int:
         print(
             f"PASS: a resumed replay starts from the {paused['pending']} reviews left"
         )
+
+        # The reviews run out before anyone faints. Nothing is saved, so the player
+        # can pause and sync, and finish the same battle later (#1306).
+        js("pauseReplay(); true")
+        mobile_sync.dismiss_mobile_reviews(db)
+        queue(1)
+        waiting = saved()
+        page_text = "document.getElementById('narration-text').textContent"
+        js("startReplay(); true")
+        assert _wait_until(
+            lambda: "still standing" in (js(page_text) or ""), REPLAY_TIMEOUT
+        ), js(page_text)
+        assert js(
+            "document.getElementById('replay-choice-controls').classList.contains('hidden')"
+        ), "an unfinished battle can be caught or defeated"
+        # The team has nobody else, so the page doesn't suggest another attacker.
+        advice = js("document.getElementById('narration-detail').textContent")
+        assert "AnkiWeb" in advice and "attacker" not in advice, advice
+        unfinished = bridge._current_pending_outcome["enemy_pokemon"]
+        assert unfinished.hp > 0 and reviews_left() == 1
+        js("chooseOutcome('defeat'); true")
+        assert _wait_until(lambda: js("_replayCommit === null"))
+        assert "still waiting" in dismiss_alerts()
+        js("document.querySelector('.command.pause .px-name').click(); true")
+        shows_queue = (
+            "document.getElementById('state-pending').classList.contains('active')"
+        )
+        assert _wait_until(lambda: js(shows_queue)), js("document.body.innerText")
+        js("document.getElementById('sync-btn').click(); true")
+        assert _wait_until(lambda: js("_syncing === false"))
+        dismiss_alerts()
+        assert js(shows_queue) and saved() == waiting, (waiting, saved())
+        queue_enough()
+        start_replay()
+        outcome = bridge._current_pending_outcome
+        assert outcome["enemy_pokemon"].name == unfinished.name
+        assert outcome["enemy_pokemon"].level == unfinished.level
+        before = saved()
+        click_defeat_twice()
+        wait_for_result()
+        check_committed(before, outcome)
+        print("PASS: an unfinished battle keeps its review through a pause and a sync")
 
         # 2. A real worker thread: the reply arrives first, the result later.
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mobile-commit")
@@ -481,8 +528,7 @@ def main() -> int:
         )
 
         # A Legendary makes an entrance, once, before the battle starts by itself.
-        if db.get_pending_mobile_count() == 0:
-            queue(4)
+        queue_enough()
         rare_wild = _species_data(
             {"species": "Mewtwo", "level": 5, "moves": ["splash"]}
         )
@@ -553,8 +599,7 @@ def main() -> int:
             )
 
             # Turned off, the next Legendary simply appears.
-            if db.get_pending_mobile_count() == 0:
-                queue(4)
+            queue_enough()
             js("pauseReplay(); true")
             js("startReplay(); true")
             wait_for_choices()

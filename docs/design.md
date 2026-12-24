@@ -46,6 +46,9 @@ page only holds the title:
 <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
 ```
 
+Keep the title to one short word, such as **Updates** for the Update Manager. The
+narrowest sidebar must fit it on one line with the sparkle and the arrow.
+
 To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
 `shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
 as part of Mobile & Web Reviews.
@@ -63,8 +66,16 @@ in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
 `pixel-shell.css` holds the layout that Settings, Items and Mobile & Web Reviews
 share.
 
+In **Shortcuts**, the number row holds the battle actions. An action without a key, or
+on a key that isn't in the row, waits below it. **Flee** and **Items** turn into Defeat
+and Catch at 0 HP. **Defeat** and **Catch** also have [keys of their
+own](screenshots/settings/shortcuts.png) that work at any time.
+
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
+`hud-preview-minimal.png` is the same with **Status style** on Minimal, and
+`hud-preview-plain.png` with **Styling** off. The page
+[fits the default window](screenshots/settings/elements.png) without scrolling.
 
 In **Training → XP and rewards**, compare
 [Classic XP Share](screenshots/settings/classic.png) with
@@ -89,8 +100,6 @@ sprites](screenshots/profile/no-sprites.png).
   because names can come from an imported save.
 - Mark anything the arrow keys should reach with `data-stop`, and give it its
   dialogue text with `describe()`.
-- Gold frames only **Manage**, because it leads to another page. Everything else shows
-  the keyboard the way it shows the mouse, in blue.
 - A live update rebuilds a list only if it changed, so that it never takes the
   cursor away or interrupts a rename.
 - **Export card** copies [a picture of the trainer card](screenshots/profile/card.png)
@@ -112,11 +121,11 @@ exporting, live updates and the arrow keys in a real browser.
 Today's shop and the bag head the sidebar. Both use the same categories, search
 and tiles.
 
-- The panel on the right shows the selected item and its actions, as in the
-  Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
-  the bag. In a narrow window the panel moves under the list.
-- With nothing selected, the panel shows a random item from the open list, faint and
-  grey.
+- The panel on the right opens when the player picks an item and shows what it does and
+  its actions. The X or Escape closes it, as in the Ankidex, so the list gets the space
+  back. The picked item stays at the same height when the list is laid out again. The
+  main action comes first: **Buy** in the shop, and the item's use in the bag. In a
+  narrow window the panel opens under the list.
 - The lists scroll without a bar.
 - Put a number on the button it belongs to: the price on **Buy**, how many you
   have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
@@ -141,6 +150,68 @@ and a [narrow window without sprites](screenshots/items/narrow-no-sprites.png).
 `python -m harness.checks.probe_real_items_screen` clicks through all of it in a
 real browser and checks that each action happens once.
 
+## Update Manager
+
+Two panels side by side in every section: what the player has, and what they are
+looking at. See the [player guide](update_manager.md) for what each part does.
+`update_manager.css` holds layout only.
+
+- The arrow between the panels becomes an equals sign when both are the same.
+- The dialogue box asks one question about the pair and holds the only blue
+  button. Progress and the result take its place, so there is one spot to watch.
+  A pop-up tells the result only on another tab, so nothing covers the animation.
+  It also explains the row under the cursor on its second line.
+- Browsing a tab changes the right panel and nothing else. Only **Notify me about**
+  changes the notification channel.
+- The channel sprites go from safest to riskiest: a green, a yellow and a red gem.
+- Sprites have no version numbers, so dates stand in for them.
+- New sprites never open anything. They get a `px-alert` sparkle on the title, on the
+  Update Manager in the menu and on **Sprites**, and a number in Ankimon's menu. A new
+  version is marked the same way ([picture](screenshots/update-manager/waiting.png)).
+  `update_notice.py` keeps what is waiting.
+- Installing any version brings new sprites along, in the last tenth of the bar. A
+  picture that the player replaced with their own stays.
+- In a small window the panels stack and the arrow points down.
+
+**Animations.** Installing plays an animation, and each section has several. A section
+keeps the same one until Anki restarts, so it is still there after a look at another
+section. From one start to the next they take turns: those that have never played come
+first, the section's own before its guests, and then the one whose last turn is the
+longest ago. `_ANIMATIONS` in `update_manager_web.py` names the sections that each one
+may play in, and a turn counts in all of them. Code jokes stay in Developer, Stable
+shows only its own, and a player's first Stable install always opens with [the Darumaka
+that won't tip over](screenshots/update-manager/tumbler.png). The save keeps count in
+the `update_animations` table, which lists every animation, where it may play, how often
+it has played and when. It stays on that computer. Three of them: [Electrode on a
+fuse](screenshots/update-manager/electrode.png), [settling a merge
+conflict](screenshots/update-manager/merge-conflict.png) and [new sprites in the
+wash](screenshots/update-manager/laundry.png).
+
+The place stays at the end. After the big moment the light and the movement go down
+together, and what is left is a calm, still picture behind the page, like [the barn
+asleep](screenshots/update-manager/barn-asleep.png). It never drops to an empty page, no
+timer runs any more, and in light mode it is a light picture. While it installs, one
+thing at a time is what you look at.
+
+To add one, put `<section>-<name>.js` and `.css` in
+`ankimon_manager_web/update_manager/animations/` and its name and sections in
+`_ANIMATIONS`, with the one that it is made for first. The script sets
+`window.updateAnimations['<name>']`, a function that gets the state of the page for
+every change: the view, the phase, the percentage and what is on offer. When its view is
+gone, it puts the page back and forgets what it was doing, as the player can come back
+to it at any point of the install. In another section than its own, `view` still names
+its own view, and `section` says where it really is. Nothing waits for an animation, it
+takes no clicks, and it is still under `prefers-reduced-motion`.
+`probe_real_update_manager` plays every one of them.
+
+**Steps before a pre-release.** Three playful steps say what a pre-release is
+(`pre_release_steps.js`). Each player meets each one once, in a random order:
+before the first pre-release install, after four and after eight of them.
+
+Compare [light mode](screenshots/update-manager/light.png) and
+[a small window without sprites](screenshots/update-manager/small.png). The picker
+is in [this picture](screenshots/update-manager/picker.png).
+
 ## Backup Manager
 
 Each row shows when a backup was made, its lead Pokémon, trainer, cash and
@@ -162,6 +233,10 @@ of commands on its tile, and an empty slot opens the picker.
 - Everything in a tile sits on its middle line, and each label under the tiles is
   centered over its control. Tags say who is in battle, who is in the rotation
   and who gets XP Share. The name of a shiny Pokémon is gold.
+- The title is where the screens with a sidebar have it, so it stays in place when
+  you switch. The tiles run from the title picture to **Save Team**, and from
+  1050px the names start under the tabs. `team.css` repeats the sidebar widths and
+  title heights of `pixel-shell.css`, so change them together.
 - Matchups is an arena in the color of the type you choose. A Pokémon stands one
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the
@@ -194,6 +269,8 @@ Catch, Defeat and Pause & Save during a replay.
 
 - Show the review counts that Python sends. One battle can use several rounds of
   reviews, so the page can't work out how many are left.
+- Catch and Defeat appear only when a Pokémon has fainted. If the reviews run out
+  first, the battle isn't saved and its reviews stay in the queue.
 - The line under a title is a `px-bar` of its data: the grades, catches out
   of all encounters, and one part for each team member.
 - Hard and Easy are hidden when none wait and Anki's log has none in 30 days.
@@ -321,7 +398,7 @@ saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
 The card stays the easiest thing to read, and everything around it looks like part of
 Anki. Put plain text on Anki's own background and line it up. Don't add dark boxes,
 frames or stepped outlines here: over the card they look heavy and restless. The pixel
-UI shows in the font, the bars, the arrows and the cursor.
+UI shows in the font, the bars, the arrows and the cursor. The one box is a condition's.
 
 **HUD.** [`create_gui_functions.py`](../src/Ankimon/functions/create_gui_functions.py)
 builds the markup and
@@ -330,8 +407,12 @@ the styles.
 
 - The text stands on the card itself, over an HP bar for each half of the window. XP
   is one more line along the bottom or top edge.
-- Conditions such as Burned are text too, beside the sprite and before the stat boosts
-  with their arrows. Nothing says that a Pokémon is battling.
+- A condition such as Burned stands above the name, beside the sprite and before the
+  stat boosts with their arrows. Both Pokémon can have one, each with its own switch.
+  Nothing says that a Pokémon is battling.
+- By default, a condition is in a small box of its own color, the `--status-` colors in
+  `pixel-ui.css`. **Status style** can turn it into plain text like the boosts. Nothing
+  else moves between the two.
 - The part of a bar that is gone is the same color, only faint. Bars are bright in
   both themes.
 - The layout is a grid, not fixed positions, so parts can't cover each other. A
@@ -350,16 +431,23 @@ the styles.
 [`reviewer_messages.py`](../src/Ankimon/pyobj/reviewer_messages.py) shows the turn on
 two sides: what your Pokémon did over its HP, and what the wild one did over its own.
 
+- Both parts are centered over the HP number of their Pokémon, and close to it. Long
+  details wrap to stay there. Only a move whose name is too wide shifts outward, so that
+  the two sides never touch. In a narrow battle view, where the numbers are at opposite
+  ends, both parts stand beside the middle.
 - The move is the main line. What else happened to that Pokémon is small and gray below
   it. Weather stands with the wild one. The damage multiplier is only in the Ankimon
   Window.
+- In Settings, **Moves** and **Effects** each hide their part. An effect is everything but
+  the name of a move, including the HP change. Other news stays until **Battle Log** is off.
 - The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
-  text moves. Without room there, it is the first line of the message.
+  text moves. Without room there, it is the first line of the message. The text is
+  "-5 HP" in every language: the HUD of the Onigiri add-on looks for exactly that.
 - The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
-  or without that Pokémon, they are full sentences.
+  or without that Pokémon, they are full sentences, apart from the HP change.
 - A `BattleLine` in
-  [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side
-  and its short text.
+  [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side,
+  its short text and whether it names a move.
 - A new wild Pokémon clears the wild side. Other news, such as a catch or a level-up, is
   centered above.
 - The text has the card's own background behind it, so that it reads over a long card.

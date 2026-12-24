@@ -7,6 +7,9 @@ from urllib.parse import quote
 from ..const import status_names
 from ..pixel_theme import colors
 
+# Their boxes are dark, so the text on them is white.
+_DARK_BOXES = ("psn", "tox", "fainted")
+
 _CAPTURED = '<span id="captured-state">{}[CAPTURED]</span>'
 
 # The Ankidex's star.
@@ -103,13 +106,17 @@ def _boosts(pokemon):
 
 
 def _status(battler):
-    """The name of its condition, or "" while it is only battling."""
+    """Its condition, as a key of ``status_names``, or "" while it is only battling."""
     if battler.hp <= 0:
-        return status_names["fainted"]
+        return "fainted"
     status = str(getattr(battler.pokemon, "battle_status", "") or "").lower()
     # A faint heals the player's Pokémon at once but leaves "fainted" set until
     # the next round.
-    return "" if status == "fainted" else status_names.get(status, "")
+    return "" if status == "fainted" or status not in status_names else status
+
+
+def _status_shown(battler, settings):
+    return _shown(settings, f"{'enemy' if battler.wild else 'player'}_status_badge")
 
 
 # --- Styling on ---
@@ -172,6 +179,19 @@ def _stats(battler, settings):
     return f'<div class="stats">{html}</div>' if html else ""
 
 
+def _condition(battler, settings):
+    """Its condition, in a box or as text like the boosts beside it."""
+    status = _status(battler)
+    if not status or not _status_shown(battler, settings):
+        return ""
+    look = 'class="status"'
+    if settings.get("gui.hud_status_style") != "minimal":
+        light = " light" if status in _DARK_BOXES else ""
+        look = f'class="status box{light}" style="--fill: var(--status-{status})"'
+    my = "" if battler.wild else "my"
+    return f'<span id="{my}pokestatus" {look}>{status_names[status]}</span> '
+
+
 def _side(battler, settings):
     """One Pokémon's corner: its sprite, its status and boosts, its name and HP."""
     sprite_id, side_id, side = (
@@ -182,10 +202,7 @@ def _side(battler, settings):
     field = ""
     if battler.sprite:
         field += f'<div id="{sprite_id}" class="sprite">{battler.sprite}</div>'
-    my = "" if battler.wild else "my"
-    state = ""
-    if _shown(settings, "status_badge") and _status(battler):
-        state += f'<span id="{my}pokestatus" class="status">{_status(battler)}</span> '
+    state = _condition(battler, settings)
     # The boosts belong to the name line: without it there are none.
     boosts = _boosts(battler.pokemon) if _facts(battler, settings) else ()
     for name, _, stage in boosts:
@@ -234,8 +251,8 @@ def styled_hud_html(enemy, main, settings, xp, needed):
 def _plain_state(battler, settings):
     """The line under the wild Pokémon: that it fainted, and that you caught it before."""
     text = ""
-    if battler.hp <= 0 and _shown(settings, "status_badge"):
-        name = _status(battler).upper()
+    if battler.hp <= 0 and _status_shown(battler, settings):
+        name = status_names["fainted"].upper()
         text = f'<span id="pokestatus" style="color: #000000;">— {name}</span>'
     if battler.owned and _shown(settings, "owned_indicator"):
         text += _CAPTURED.format("&nbsp;" if text else "")
@@ -251,9 +268,9 @@ def _plain_side(battler, settings):
     line = " ".join(formats.get(key, "{}").format(text) for key, text in facts.items())
 
     condition = captured = ""
-    show_status = _shown(settings, "status_badge")
+    show_status = _status_shown(battler, settings)
     if show_status and hp > 0 and _status(battler):
-        condition = f" | *{_status(battler).upper()}"
+        condition = f" | *{status_names[_status(battler)].upper()}"
     automatic = int(settings.get("battle.automatic_battle", 0) or 0) in (1, 2, 3)
     if (
         (condition or automatic)

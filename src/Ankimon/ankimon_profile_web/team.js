@@ -329,9 +329,11 @@
             : `${holder?.l ? `${holder.n} is level ${holder.l}. ` : ''}The holder can be any Pokémon you own.`);
         $('xp-share').innerHTML = `${holder ? sprite(holder) : itemIcon('max-revive')}<span>${holder ? nameOf(holder) : state.wholeTeamXp ? 'Whole team' : 'Nobody'}</span>`;
         $('rotation').value = String(state.rotation);
-        tip('rotation', state.rotation > 1
-            ? `Press ${state.rotationKey} while reviewing to send out the next of your first ${state.rotation} Pokémon.`
-            : `The ${state.rotationKey} key does not switch Pokémon.`);
+        const key = state.rotationKey;
+        if (!key) tip('rotation', 'To switch Pokémon while reviewing, give Next a key in Settings → Shortcuts.');
+        else tip('rotation', state.rotation > 1
+            ? `Press ${key} while reviewing to send out the next of your first ${state.rotation} Pokémon.`
+            : `The ${key} key does not switch Pokémon.`);
     }
 
     // The arena: the wild type on the left and the team on the rocks beside it. Each
@@ -821,7 +823,7 @@
         state.foe = null;
         state.wholeTeamXp = data?.xp_share_mode === 'oras';
         state.rotation = data?.team_cycle_count || 3;
-        state.rotationKey = data?.team_cycle_key || '9';
+        state.rotationKey = data?.team_cycle_key ?? '9';
         state.spriteMode = data?.sprite_mode || 'static';
         state.roster = null;  // Pokémon may have been caught or released since.
         render();

@@ -569,11 +569,24 @@ def _install_ohko_reversal_flail_logic():
     def future_sight_with_endure(
         state, attacking_side_string, future_sight_user, calc_type="average"
     ):
-        rolls = future_damage(
-            state, attacking_side_string, future_sight_user, calc_type
-        )
-        mutator = delayed_strike_turn.get()
         from_player = attacking_side_string == constants.USER
+        side = state.user if from_player else state.opponent
+        # The engine looks for a user that left in the reserve, which is empty here.
+        # Lend it that Pokémon for the damage only: Roar could bring it back in.
+        absent = future_sight_user not in (side.active.id, *side.reserve)
+        if absent:
+            user = getattr(state, "_ankimon_future_sight_user", None)
+            if not from_player or user is None or user.id != future_sight_user:
+                user = side.active
+            side.reserve[future_sight_user] = user
+        try:
+            rolls = future_damage(
+                state, attacking_side_string, future_sight_user, calc_type
+            )
+        finally:
+            if absent:
+                del side.reserve[future_sight_user]
+        mutator = delayed_strike_turn.get()
         # A paralyzed Endure user has protected and unprotected branches.
         # Resolve review scaling in both before deciding which one survives.
         if (

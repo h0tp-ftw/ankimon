@@ -1,5 +1,7 @@
 from copy import deepcopy
+from datetime import datetime
 import random
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -23,6 +25,12 @@ from PyQt6.QtWidgets import (
 )
 
 from ..services import services
+from ..functions.evolution_requirements import (
+    NINCADA,
+    NINJASK,
+    SHEDINJA,
+    TEAM_SIZE,
+)
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..utils import load_custom_font, is_alive
@@ -33,6 +41,7 @@ from ..functions.pokedex_functions import (
     get_growth_rate,
     return_name_for_id,
     search_pokedex,
+    search_pokedex_by_id,
     maybe_grant_shiny_charm
 )
 from ..functions.pokemon_functions import (
@@ -675,6 +684,76 @@ class EvoWindow(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
 
+    def _leave_shedinja(self, db, ninjask, attacks):
+        """Add the Shedinja that appears when a Nincada evolves, as in the games.
+
+        ``attacks`` are the moves Nincada knew, without those Ninjask gained.
+
+        It shares Nincada's level, IVs, EVs, nature, moves and shininess, but is
+        a Pokémon of its own: no nickname, held item, friendship or record. It
+        joins the team, and does not appear when there is no free place on it.
+        The spare Poké Ball the games also ask for is not needed.
+        """
+        # A released or traded Pokémon stays in the saved team, but its place
+        # is free.
+        team = [
+            member
+            for member in db.get_team()
+            if db.get_pokemon(member["individual_id"])
+        ]
+        if len(team) >= TEAM_SIZE:
+            self.logger.log_and_showinfo(
+                "info",
+                "A Shedinja would have appeared too, but your team has no free place.",
+            )
+            return
+        if not team:
+            # Without a team, the active Pokémon fights the mobile battles.
+            # Shedinja must not take its place.
+            active = db.get_main_pokemon()
+            if active:
+                team = [{"individual_id": active["individual_id"]}]
+        shedinja = deepcopy(ninjask)
+        name = search_pokedex_by_id(SHEDINJA)
+        base_stats = search_pokedex(name, "baseStats")
+        shedinja.update(
+            individual_id=str(uuid.uuid4()),
+            id=SHEDINJA,
+            name=name.capitalize(),
+            nickname="",
+            gender="N",
+            type=search_pokedex(name, "types"),
+            ability=search_pokedex(name, "abilities")["0"],
+            base_stats=base_stats,
+            stats=base_stats,
+            attacks=list(attacks),
+            current_hp=1,
+            growth_rate=get_growth_rate(SHEDINJA),
+            base_experience=get_base_experience(SHEDINJA),
+            friendship=0,
+            pokemon_defeated=0,
+            held_item=None,
+            everstone=False,
+            is_favorite=False,
+            captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        shedinja["cp"] = calculate_cp_from_dict(shedinja)
+        if not db.save_pokemon(shedinja):
+            raise RuntimeError("the save refused it")
+        try:
+            db.save_team([*team, {"individual_id": shedinja["individual_id"]}])
+        except Exception as e:
+            self.logger.log("error", f"Could not put Shedinja on the team: {e}")
+            self.logger.log_and_showinfo(
+                "warning",
+                "A Shedinja appeared too, but it could not join your team. "
+                "You can add it from your PC.",
+            )
+            return
+        if services.trainer_card is not None:
+            services.trainer_card.reload_team()
+        self.logger.log_and_showinfo("info", "A Shedinja appeared on your team too!")
+
     def evolve_pokemon(
         self,
         individual_id,
@@ -727,6 +806,7 @@ class EvoWindow(QWidget):
             pokemon["id"] = evo_id
             pokemon["type"] = search_pokedex(evo_name.lower(), "types")
             attacks = pokemon["attacks"]
+            attacks_before = list(attacks)
             new_attacks = _moves_gained_on_evolution(
                 evo_name.lower(), int(pokemon["level"])
             )
@@ -898,6 +978,17 @@ class EvoWindow(QWidget):
                     "error", f"Failed to save evolved pokemon {individual_id}"
                 )
                 return
+
+            if int(prevo_id) == NINCADA and int(evo_id) == NINJASK:
+                try:
+                    self._leave_shedinja(db, pokemon, attacks_before)
+                except Exception as e:
+                    # Ninjask is saved already, so finish its evolution.
+                    self.logger.log("error", f"Could not add Shedinja: {e}")
+                    self.logger.log_and_showinfo(
+                        "warning",
+                        "A Shedinja should have appeared too, but it could not be saved.",
+                    )
 
             # Evolving cures its status (saved as "fighting" above): the
             # lasting status a benched Pokémon would bring back in, and the

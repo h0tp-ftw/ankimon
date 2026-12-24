@@ -327,14 +327,102 @@ def _check_settings_hud_picture(page):
         "help": "Current and full HP as numbers.",
         "dimmed": ["gui.hud_hp_text"] * 2,
         "plain": True,
-        "grouped": 17,
+        "grouped": 20,
         "after": True,
-        "total": 16,  # Styling has no place of its own.
+        "total": 19,  # Styling has no place of its own.
+    }, result
+    # Battle Log stands for the moves and the effects, and both need it.
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const chip = name => document.querySelector(`.setting-chip[data-key="gui.${name}"]`);
+            const marks = state => Array.from(document.querySelectorAll('.hud-picture i.' + state));
+            const places = list => [...new Set(list.map(mark => mark.style.cssText))].sort();
+            const outlined = name => {
+                chip(name).focus();
+                const found = places(marks('hot'));
+                chip(name).blur();
+                return found;
+            };
+            const [log, moves, effects] = ['reviewer_text_message_box', 'battle_log_moves', 'battle_log_effects'];
+            const whole = outlined(log);
+            const parts = [outlined(moves), outlined(effects)];
+            const split = JSON.stringify(parts.flat().sort()) === JSON.stringify(whole);
+            const on = name => chip(name).classList.contains('active');
+            const blocked = name => chip(name).getAttribute('aria-disabled');
+            chip(moves).click();
+            const movesOff = [on(moves), on(effects), places(marks('off').filter(m => m.dataset.part === 'gui.battle_log_moves')).length];
+            chip(log).click();
+            const needs = [blocked(moves), blocked(effects)];
+            chip(effects).click();
+            const kept = on(effects);
+            const toast = document.getElementById('toast').textContent;
+            chip(log).click();
+            const again = [blocked(moves), blocked(effects)];
+            document.querySelector('#discard-btn').click();
+            return {counts: [whole.length, ...parts.map(part => part.length)], split, movesOff, needs, kept, toast, again,
+                back: on(moves)};
+        })()
+        """,
+    )
+    assert result == {
+        "counts": [4, 2, 2],  # Both Pokémon have a move and an HP change.
+        "split": True,
+        "movesOff": [False, True, 2],
+        "needs": ["true", "true"],
+        "kept": True,
+        "toast": "Please enable Battle Log to show effects",
+        "again": ["false", "false"],
+        "back": True,
+    }, result
+    # Status style changes the picture, and each side's switch marks its own box or text.
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const chip = key => document.querySelector(`.setting-chip[data-key="gui.${key}"]`);
+            const row = document.querySelector('.setting-row[data-key="gui.hud_status_style"]');
+            const picture = document.querySelector('.hud-picture');
+            const image = () => getComputedStyle(picture).backgroundImage.match(/hud-preview[a-z-]*/)[0];
+            const shown = side => {
+                chip(`hud_${side}_status_badge`).focus();
+                const found = Array.from(picture.querySelectorAll('i.hot'))
+                    .filter(mark => mark.getClientRects().length)
+                    .map(mark => [mark.classList[0], mark.offsetLeft < picture.clientWidth / 2 ? 'left' : 'right'].join(' '));
+                chip(`hud_${side}_status_badge`).blur();
+                return found.join();
+            };
+            const look = () => [row.querySelector('select').value, image(), shown('player'), shown('enemy')];
+            const next = () => row.querySelector('.step-next').click();
+            const box = look();
+            next();
+            const minimal = look();
+            chip('hud_enemy_status_badge').click();
+            const off = Array.from(picture.querySelectorAll('i.off.minimal'), mark => mark.dataset.part);
+            chip('hud_styling').click();
+            next();
+            row.querySelector('.setting-label').click();
+            const plain = [row.querySelector('select').value, image(), row.classList.contains('unavailable'), row.querySelector('.step-next').disabled];
+            chip('hud_styling').click();
+            next();
+            const back = [row.querySelector('select').value, row.classList.contains('unavailable')];
+            document.querySelector('#discard-btn').click();
+            return {box, minimal, off, plain, back};
+        })()
+        """,
+    )
+    assert result == {
+        "box": ["box", "hud-preview", "box left", "box right"],
+        "minimal": ["minimal", "hud-preview-minimal", "minimal left", "minimal right"],
+        "off": ["gui.hud_enemy_status_badge"],
+        "plain": ["minimal", "hud-preview-plain", True, True],
+        "back": ["box", False],
     }, result
     _run_javascript(
         page,
         """
-        window.hudImages = ['hud-preview.png', 'hud-preview-plain.png'].map(name => {
+        window.hudImages = ['hud-preview.png', 'hud-preview-minimal.png', 'hud-preview-plain.png'].map(name => {
             const image = new Image();
             image.src = name;
             return image;
@@ -343,13 +431,16 @@ def _check_settings_hud_picture(page):
     )
     assert _wait_until(
         lambda: _run_javascript(
-            page, "window.hudImages.every(image => image.naturalWidth === 1800)"
+            page,
+            "window.hudImages.every(image => image.naturalWidth === 1800 && image.naturalHeight === 300)",
         )
     )
 
 
 def _check_settings_key_row(page, settings):
-    """Click an action and press a key. Taken keys refuse, and used keys swap."""
+    """Click an action and press a key. Taken keys refuse, and used keys swap.
+    Catch and Defeat start without a key, and any action can lose its key, also when
+    it is dragged off the keyboard."""
     script = """
         (() => {
             const find = selector => document.querySelector(selector);
@@ -360,12 +451,30 @@ def _check_settings_key_row(page, settings):
             const token = action => find(`.key-token[data-key="controls.${action}_key"]`);
             const keys = () => ['defeat', 'catch', 'team_cycle'].map(action =>
                 token(action).parentElement.dataset.cap || token(action).parentElement.querySelector('b').textContent);
+            const own = () => ['defeat_only', 'catch_only'].map(action =>
+                token(action).parentElement.dataset.cap || token(action).parentElement.querySelector('b').textContent);
             const put = (action, ...key) => {
                 token(action).focus();
                 press('Enter');
                 press(...key);
                 return [...keys(), find('#help-text').textContent];
             };
+            // From the middle of an action to the middle of each target, then let go.
+            const drag = (action, ...targets) => {
+                const point = (type, target) => {
+                    const box = target.getBoundingClientRect();
+                    const [clientX, clientY] = [box.x + box.width / 2, box.y + box.height / 2];
+                    (type === 'pointerdown' ? target : window).dispatchEvent(
+                        new PointerEvent(type, {clientX, clientY, button: 0, bubbles: true}));
+                };
+                point('pointerdown', token(action));
+                targets.forEach(target => point('pointermove', target));
+                const told = find('#help-text').textContent;
+                point('pointerup', targets.at(-1));
+                return [told, find('#help-text').textContent, ...own()];
+            };
+            const cap = name => find(`.keycap[data-cap="${name}"]`);
+            const away = find('#page-title, .page-title');
             return {
                 start: keys(),
                 taken: put('defeat', '4'),
@@ -373,6 +482,18 @@ def _check_settings_key_row(page, settings):
                 unusable: put('catch', 'ArrowDown'),
                 custom: (press('Escape'), put('catch', 'K', 'KeyK', {shiftKey: true})),
                 free: put('catch', '0'),
+                own: own(),
+                bound: [put('catch_only', '7').at(-1), ...own()],
+                noKeyToSwap: [put('defeat_only', '0').at(-1), ...own(), keys()[1]],
+                removed: [put('defeat_only', 'Backspace').at(-1), ...own()],
+                refused: [put('defeat_only', '4').at(-1), find('#help-detail').textContent],
+                dragged: drag('defeat_only', cap('0')).slice(1),
+                draggedBack: drag('defeat_only', away, cap('0')).slice(2),
+                draggedOff: drag('defeat_only', away),
+                noKeyToDragOff: drag('defeat_only', away).slice(2),
+                deleted: (token('team_cycle').focus(), press('Delete'), keys()[2]),
+                restored: put('team_cycle', '5')[2],
+                items: put('catch', '0')[1],
             };
         })()
     """
@@ -387,11 +508,34 @@ def _check_settings_key_row(page, settings):
     assert result["swap"][:3] == ["9", "6", "5"], result
     assert result["unusable"][1] == "6" and "can't use" in result["unusable"][3], result
     assert result["custom"][1] == "Shift+K" and result["free"][1] == "0", result
+    assert result["own"] == ["No key", "No key"], result
+    assert result["bound"] == ["Manual Catch is on 7.", "No key", "7"], result
+    # Defeat had no key to give back, so Items waits for a new one.
+    assert result["noKeyToSwap"] == ["Manual Defeat is on 0.", "0", "7", "No key"], result
+    assert result["removed"] == ["Manual Defeat has no key now.", "No key", "7"], result
+    assert result["refused"] == [
+        "4 grades cards Easy, so it can't be used.",
+        "Manual Defeat still has no key.",
+    ], result
+    assert result["dragged"] == ["Manual Defeat is on 0.", "0", "7"], result
+    assert result["draggedBack"] == ["0", "7"], result
+    assert result["draggedOff"] == [
+        "Let go to take Manual Defeat off 0.",
+        "Manual Defeat has no key now.",
+        "No key",
+        "7",
+    ], result
+    assert result["noKeyToDragOff"] == ["No key", "7"], result
+    assert result["deleted"] == "No key" and result["restored"] == "5", result
+    assert result["items"] == "0", result
     _run_javascript(page, "document.getElementById('save-btn').click()")
     assert _wait_for_saved(page)
     config = settings.load_config()
     saved = [config[f"controls.{key}_key"] for key in ("defeat", "catch", "team_cycle")]
     assert saved == ["9", "0", "5"], saved
+    # Numbers come back from the save as text, and no key stays empty.
+    own = [config[f"controls.{key}_key"] for key in ("defeat_only", "catch_only")]
+    assert own == ["", "7"], own
 
 
 def _check_settings_search(page):
@@ -552,6 +696,13 @@ def _check_auto_catch_scope(page, settings):
     assert settings.get("battle.automatic_battle") == 3
     mode.setCurrentIndex(mode.findData(3))
     assert scope.isVisible() and scope.currentData() == "history"
+    # Plain text has no boxes, so Styling off leaves no style to choose.
+    style = native.input_widgets["gui.hud_status_style"]
+    styling = native.input_widgets["gui.hud_styling"]
+    assert style.isEnabled() and style.currentData() == "box"
+    for on in (0, 1):
+        styling.button(on).click()
+        assert style.isEnabled() == bool(on), on
     native.close()
 
 

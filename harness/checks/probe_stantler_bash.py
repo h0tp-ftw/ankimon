@@ -279,14 +279,19 @@ class StantlerBashOnMobile(_StantlerProbe):
         from harness.fixtures import _species_data
 
         self.mobile = mobile_sync
-        wild = _species_data({"species": "Snorlax", "level": 60, "moves": ["splash"]})
+        self.wild = _species_data({"species": "Snorlax", "level": 60, "moves": ["splash"]})
         patcher = patch.object(
-            mobile_sync, "_generate_encounter", lambda *args, **kwargs: dict(wild)
+            mobile_sync, "_generate_encounter", lambda *args, **kwargs: dict(self.wild)
         )
         patcher.start()
         self.addCleanup(patcher.stop)
         self.reviews = 0
         self.db.save_team([{"individual_id": self.player.individual_id}])
+
+    def queue_a_won_battle(self):
+        """Only a battle that ends can be saved: a weaker Snorlax, reviews to spare."""
+        self.wild["level"] = 12
+        self.queue(40)
 
     def queue(self, count):
         reviews = []
@@ -315,7 +320,7 @@ class StantlerBashOnMobile(_StantlerProbe):
 
     def test_a_mobile_replay_completes_the_count_and_the_next_battle_offers_it(self):
         self.driver.set_setting("misc.active_region", "Hisui")
-        self.queue(4)
+        self.queue_a_won_battle()
         outcome, uses = self.preview()
         self.assertGreater(uses, 0)
         self.set_counter(20 - uses)
@@ -363,7 +368,7 @@ class StantlerBashOnMobile(_StantlerProbe):
             self.play()
         self.assertEqual((self.saved(), self.player.evo_condition), (5, 5))
 
-        self.queue(4)
+        self.queue_a_won_battle()
         outcome, uses = self.preview()
         self.assertTrue(self.commit(outcome)["success"])
         self.assertEqual(self.saved(), 5 + uses)

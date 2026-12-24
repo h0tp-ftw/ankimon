@@ -72,7 +72,6 @@ except ImportError:  # dev helper not landed yet (thread-reload-and-misc-utils u
 
 
 from ..resources import (
-    csv_file_items_cost,
     csv_file_descriptions,
     icon_path,
 )
@@ -119,13 +118,18 @@ from ..functions.pokedex_functions import (
     _load_pokedex_cache,
     check_evolution_by_item,
     evolution_gender_allows,
+    evolution_item_matches,
+    evolution_target,
     evolution_time_allows,
+    load_items_cost_index,
+    normalize_item_identifier,
     return_id_for_item_name,
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
 from ..functions.item_usage import is_berry_or_gem, is_unavailable_consumable
 from ..ankimon_profile_web.profile_data import ProfileData
+from .. import update_notice
 from ..services import services
 from ..study_day import study_day_key
 from ..events import events
@@ -208,6 +212,10 @@ class NavBridge(QObject):
             return db.get_pending_mobile_count() if db is not None else 0
         except Exception:
             return 0
+
+    @pyqtSlot(result=str)
+    def getWaitingUpdates(self) -> str:
+        return update_notice.sentence()
 
     @pyqtSlot()
     def openItems(self):
@@ -2519,7 +2527,6 @@ class AnkimonItemsWeb(QDialog):
                     [style*=".png"], [style*=".gif"] {{ background-image: none !important; }}
                     .ankimon-raster-background {{ background-image: none !important; }}
                     .update-manager-logo {{ display: none !important; }}
-                    .update-manager-heading {{ display: none !important; }}
                     .pokeball-icon {{ visibility: hidden !important; }}
                 `;
             }})()
@@ -2634,6 +2641,16 @@ class AnkimonItemsWeb(QDialog):
         # Defer to the next event-loop turn: coalesces bursts and lets the
         # triggering gameplay logic finish (DB writes are already committed).
         QTimer.singleShot(0, self._run_live_refresh)
+
+    def show_waiting_updates(self):
+        """Mark the updates in update_notice on every page, as each stays loaded."""
+        script = (
+            "if (window.updateNavSwitcherUpdates) "
+            f"window.updateNavSwitcherUpdates({json.dumps(update_notice.sentence())});"
+        )
+        for index in range(self.stack.count()):
+            self.stack.widget(index).page().runJavaScript(script)
+        self.update_bridge.show_waiting_updates()
 
     def _run_live_refresh(self):
         self._live_refresh_pending = False
@@ -3103,13 +3120,24 @@ class AnkimonItemsWeb(QDialog):
                 return "ev"
         return "other"
 
+    @staticmethod
+    def _items_csv_row(name):
+        """The items.csv row for an item, or None.
+
+        Item names come from sprite filenames, two of which are capitalized
+        (Black-Augurite, Peat-Block), so the lookup folds the name exactly as
+        utils.get_item_price does. A raw match here would sell them for 0.
+        """
+        folded = normalize_item_identifier(name)
+        return load_items_cost_index().get(folded) if folded else None
+
     def _lookup_price(self, name):
-        entry = self._items_csv.get(name)
-        return entry["cost"] if entry else 0
+        row = self._items_csv_row(name)
+        return (self._coerce_int(row.get("cost")) or 0) if row else 0
 
     def _lookup_description(self, name):
-        entry = self._items_csv.get(name)
-        if not entry:
+        row = self._items_csv_row(name)
+        if not row:
             return None
         try:
             settings = self.shop_manager.settings_obj
@@ -3120,29 +3148,7 @@ class AnkimonItemsWeb(QDialog):
             lang = 9
         if lang == 14:  # es_latam → fall back to es per legacy behaviour
             lang = 7
-        return self._descriptions.get((entry["id"], lang))
-
-    @property
-    def _items_csv(self):
-        """{identifier: {"id": int, "cost": int}} — items.csv loaded once."""
-        cached = getattr(self, "_items_csv_cache", None)
-        if cached is not None:
-            return cached
-        index = {}
-        try:
-            with open(csv_file_items_cost, mode="r", newline="", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    try:
-                        index[row["identifier"]] = {
-                            "id": int(row["id"]),
-                            "cost": int(row["cost"]),
-                        }
-                    except (KeyError, ValueError):
-                        continue
-        except OSError:
-            pass
-        self._items_csv_cache = index
-        return index
+        return self._descriptions.get((self._coerce_int(row.get("id")), lang))
 
     @property
     def _descriptions(self):
@@ -3413,17 +3419,7 @@ class AnkimonItemsWeb(QDialog):
                     evo_list = p_details.get("evos")
                     if evo_list:
                         for target_evo_name in evo_list:
-                            normalized_target = (
-                                target_evo_name.lower()
-                                .replace(" ", "")
-                                .replace("-", "")
-                                .replace("'", "")
-                                .replace(".", "")
-                                .replace(":", "")
-                            )
-                            target_data = pokedex_data.get(
-                                normalized_target
-                            ) or pokedex_data.get(target_evo_name.lower())
+                            target_data = evolution_target(pokedex_data, target_evo_name)
 
                             if target_data and target_data.get("evoType") in (
                                 "useItem",
@@ -3444,30 +3440,7 @@ class AnkimonItemsWeb(QDialog):
                                 # applying the item directly. Omitting it hid every one of
                                 # them from this picker, which shop.js filters to e === 1.
                                 #
-                                # Normalize both sides by stripping spaces, hyphens and
-                                # apostrophes so pokedex.json display names (e.g.
-                                # "King's Rock") match items.csv identifiers (e.g.
-                                # "kings-rock"), which drop the apostrophe. This is a
-                                # LOOSER fold than pokedex_functions.normalize_item_identifier:
-                                # it also strips hyphens (so "up-grade" and "upgrade" meet)
-                                # but does no NFKD or U+2019 folding. Deliberately separate —
-                                # it matches pokedex.json evoItem names, not items.csv keys —
-                                # so do not "unify" the two without checking both call sites.
-                                required_item = (
-                                    (target_data.get("evoItem") or "")
-                                    .lower()
-                                    .replace(" ", "")
-                                    .replace("-", "")
-                                    .replace("'", "")
-                                )
-                                normalized_item_name = (
-                                    (item_name or "")
-                                    .lower()
-                                    .replace(" ", "")
-                                    .replace("-", "")
-                                    .replace("'", "")
-                                )
-                                if required_item == normalized_item_name:
+                                if evolution_item_matches(target_data, item_name):
                                     # Region ranks targets in check_evolution_by_item.
                                     # It never disqualifies the source Pokémon, even
                                     # for a target tagged Hisui like Kleavor (#1005).

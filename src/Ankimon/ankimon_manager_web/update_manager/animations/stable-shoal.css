@@ -1,0 +1,25 @@
+/* Stable: safety in numbers. The sea is one canvas behind the page, drawn in stable-shoal.js, and
+   a pixel of it is two of the page. Nothing is ever drawn in front of a word. */
+.shoal { position: fixed; z-index: -1; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+.shoal.nose { z-index: 1; }
+
+/* The sea is behind the page, so the page lets it through. */
+.at-sea :is(.app-container, .sidebar, .main-content) { background: none; }
+.at-sea .sidebar { border-color: transparent; }
+.at-sea .pair-arrow.moving { background: var(--value); animation: none; }
+
+/* For the last picture the words step aside. What has the focus or an open menu stays, on a plate of its own. */
+.at-sea :is(.nav-trigger, .px-nav, .top-bar > *, .px-tab, .side, .pair-arrow, .group) { transition: opacity 0.3s steps(6); }
+.sea-only :is(.nav-trigger, .px-nav, .top-bar > *, .px-tab, .side, .pair-arrow, .group):not(:focus-visible, [aria-expanded="true"], :has(:focus-visible, [aria-expanded="true"])) { opacity: 0; }
+.sea-only :is(.nav-trigger, .px-nav, .px-tab, .group):is(:focus-visible, [aria-expanded="true"], :has(:focus-visible, [aria-expanded="true"])) { --plate: var(--bg-card); background: var(--plate); box-shadow: inset 0 -3px 0 var(--under, var(--plate)), 4px 0 0 4px var(--plate), -4px 0 0 4px var(--plate), 0 4px 0 4px var(--plate), 0 -4px 0 4px var(--plate); }
+.sea-only .px-tab:focus-visible { --under: var(--cursor); translate: var(--aside, 0); }
+/* As a guest it steps aside for an eye, over the edge of the main part if it has to. */
+.sea-only .main-content[style*="--aside"] { min-width: 0; min-height: 0; overflow: visible; }
+
+/* A folded window has its sea where the rows are. They return for a pointer or Tab. */
+@media (max-width: 760px) {
+	.under-way .group:not(:hover, :focus-within) { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.at-sea :is(.nav-trigger, .px-nav, .top-bar > *, .px-tab, .side, .pair-arrow, .group) { transition: none; }
+}

@@ -8,6 +8,7 @@ worker starts and lets sounds play again however the install ends.
 
 import pytest
 
+from Ankimon.pyobj import sprite_updater
 from test_update_manager_web import _HeldQueryOp, bridge, updater, web  # noqa: F401
 
 
@@ -29,6 +30,11 @@ def sound_calls(bridge, monkeypatch):  # noqa: F811
             "label": "main",
             "entry": {},
         },
+    )
+    monkeypatch.setattr(
+        sprite_updater,
+        "update_sprites_with_version",
+        lambda *_args: calls.append("sprites"),
     )
     return calls
 
@@ -65,7 +71,9 @@ def test_install_closes_sounds_for_the_whole_update(
 
     _HeldQueryOp.started[0].finish()
 
-    assert sound_calls == ["pause", "install", "resume"]
+    # New sprites replace no sound, and can take long.
+    after = ["sprites"] if outcome == "installed" else []
+    assert sound_calls == ["pause", "install", "resume", *after]
     finished = [
         payload for callback, payload in bridge.sent if callback == "onUpdateFinished"
     ]

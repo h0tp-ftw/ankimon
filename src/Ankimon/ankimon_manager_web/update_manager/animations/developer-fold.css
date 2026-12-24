@@ -1,0 +1,6 @@
+/* Developer: Kartana folds the panel. It is all drawn on one canvas over the panels. */
+.main-content { position: relative; }  /* The canvas is placed in it. */
+.origami { position: absolute; z-index: 2; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }
+/* As a guest it folds paper in the color of the gem there. */
+.origami[data-section="experimental"] { --type-poison: var(--type-electric); }
+.origami[data-section="pre-release"] { --type-poison: var(--type-fire); }

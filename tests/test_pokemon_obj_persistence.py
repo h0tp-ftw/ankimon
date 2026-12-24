@@ -756,6 +756,30 @@ def test_update_main_pokemon_repairs_none_hp_values():
         services.reset()
 
 
+@pytest.mark.parametrize("saved_hp, saves", [(43, 1), (48, 0)])
+def test_update_main_pokemon_saves_corrected_base_stats(saved_hp, saves):
+    """Otherwise the HUD takes its max HP from the old stats in the save."""
+    zero = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+    record = {
+        "id": 10254,
+        "name": "oinkologne-female",
+        "level": 5,
+        "ev": zero,
+        "iv": zero,
+        "base_stats": {**dict.fromkeys(zero, 48), "hp": saved_hp},
+        "current_hp": 10,
+    }
+    ump, services, calls = _load_update_main_pokemon(record, name_lookup="unused")
+    try:
+        ump.update_main_pokemon()
+        assert calls["db"].save_main_pokemon.call_count == saves
+        if saves:
+            saved = calls["db"].save_main_pokemon.call_args.args[0]
+            assert saved["base_stats"]["hp"] == 48
+    finally:
+        services.reset()
+
+
 def test_update_main_pokemon_preserves_zero_hp():
     record = {
         "id": 25,

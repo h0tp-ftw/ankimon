@@ -99,7 +99,8 @@ class FakeSettings:
             "gui.hud_pokemon_gen": True,
             "gui.hud_pokemon_lvl": True,
             "gui.hud_pokemon_name": True,
-            "gui.hud_status_badge": True,
+            "gui.hud_player_status_badge": True,
+            "gui.hud_enemy_status_badge": True,
             "gui.hud_owned_indicator": True,
             "gui.hud_enemy_shiny_indicator": True,
             "gui.hud_player_shiny_indicator": True,
@@ -332,6 +333,29 @@ def test_hidden_hud_refresh_persists_live_hp_without_rendering(live_hp):
     assert db.query_count == 0
 
 
+def test_battle_buttons_follow_the_battle_without_ankimons_hud(monkeypatch):
+    """Onigiri puts its own function in place of ``update_life_bar``. Flee and Items
+    stayed after the wild Pokémon fainted, because only that one updated the bar."""
+    fake_services = types.SimpleNamespace(db=FakeDB(), settings=None, reviewer=None)
+    mod, mgr = _new_manager(fake_services)
+    reviewer_ui = types.SimpleNamespace(refresh_battle_buttons=MagicMock())
+    monkeypatch.setitem(sys.modules, "Ankimon.reviewer_ui", reviewer_ui)
+    replacement = MagicMock(side_effect=[None, RuntimeError("its own problem")])
+    monkeypatch.setattr(mgr, "update_life_bar", replacement)
+    # refresh_hud imports it, and the module has it from when it was loaded.
+    assert sys.modules["aqt"].mw is mod.mw
+    mod.mw.state = "review"
+
+    mgr.refresh_hud()
+    assert reviewer_ui.refresh_battle_buttons.call_count == 1
+    mgr.refresh_hud()
+    assert replacement.call_count == reviewer_ui.refresh_battle_buttons.call_count == 2
+
+    mod.mw.state = "overview"
+    mgr.refresh_hud()
+    assert reviewer_ui.refresh_battle_buttons.call_count == 2
+
+
 def _hp_sync_manager(saved_hp, live_hp):
     """A hidden-HUD manager over a FakeDB that counts its own writes."""
     db = FakeDB(pokemon={"individual_id": "main", "current_hp": saved_hp})
@@ -509,6 +533,46 @@ def test_setup_reviewer_ui_three_and_four_args_idempotent():
     assert ui._current_keys["catch"] == "7"
     # 4th arg defaulted from services.settings.
     assert ui._current_keys["team_cycle"] == "9"
+
+
+def test_catch_and_defeat_have_no_key_of_their_own_by_default():
+    fake_services = types.SimpleNamespace(db=None, settings=FakeSettings())
+    dummy = _DummyReviewerFactory.make()
+    ui = _load_reviewer_ui(fake_services, dummy_reviewer=dummy, wrap_counter=[])
+    ui.is_dev_mode = lambda: False
+    ui.setup_reviewer_ui("6", "5", True, "9")
+
+    assert [key for key, _ in dummy._shortcutKeys(dummy())] == ["x", "6", "5", "9"]
+    assert ui._button_keys() == {
+        "flee": "5",
+        "items": "6",
+        "defeat": "5",
+        "catch": "6",
+        "team_cycle": "9",
+    }
+
+
+def test_own_catch_key_wins_over_a_shared_one():
+    settings = FakeSettings(
+        {"controls.catch_only_key": "6", "controls.defeat_only_key": "Ctrl+D"}
+    )
+    fake_services = types.SimpleNamespace(db=None, settings=settings)
+    dummy = _DummyReviewerFactory.make()
+    ui = _load_reviewer_ui(fake_services, dummy_reviewer=dummy, wrap_counter=[])
+    ui.is_dev_mode = lambda: False
+    ui.catch_shortcut_function = MagicMock()
+    ui.defeat_shortcut_function = MagicMock()
+    ui._items_or_catch = MagicMock()
+    ui.setup_reviewer_ui("6", "5", True, "9")
+
+    # Anki keeps the last action on a key, as a dict does.
+    keys = dict(dummy._shortcutKeys(dummy()))
+    keys["6"]()
+    keys["ctrl+d"]()
+    ui.catch_shortcut_function.assert_called_once_with()
+    ui.defeat_shortcut_function.assert_called_once_with()
+    ui._items_or_catch.assert_not_called()
+    assert ui._button_keys()["defeat"] == "ctrl+d"
 
 
 def test_setup_reviewer_ui_reload_does_not_double_wrap():

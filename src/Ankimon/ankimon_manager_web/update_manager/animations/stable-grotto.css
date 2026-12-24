@@ -1,0 +1,66 @@
+/* Stable: the pearl in the point. The canvases are drawn in stable-grotto.js and never change their
+   place: the cave is behind the page, and in front of it there is only the pearl. */
+.grotto-home > * { position: fixed; z-index: -1; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+.grotto-home > .grotto-before { z-index: 2; }
+.grotto-home > i { z-index: -2; display: none; }
+.grotto .grotto-home > i { display: block; }
+.grotto-base { inset: 0; background: var(--bg-dark); }
+.grotto-bar { box-sizing: border-box; background: var(--bg-side); border: 0 solid var(--line-soft, var(--border-main)); border-right-width: 1px; }
+
+/* The page lets the cave through. A copy of the number lies exactly over the real one, and while
+   its point is away a paler one keeps the place. */
+.grotto :is(.app-container, .sidebar, .main-content) { background: none; border-color: transparent; }
+.grotto .pair-arrow.moving { background: var(--value); animation: none; }
+.grotto-number #installed-version { color: transparent; }
+.side:not(.offer) > p.grotto-word { position: absolute; grid-area: auto; }
+.grotto-word { pointer-events: none; user-select: none; }
+.grotto-word > * { font: inherit; text-decoration: none; }
+.grotto-word.open > i { color: var(--text-muted); }
+
+/* For the great picture the words step back and the dialogue box goes to the top of the window. What
+   the player uses stays: the block with the keyboard's focus, and after a move of the mouse what is under it. */
+.grotto #update-dialogue { transition: translate 0.45s cubic-bezier(0.4, 0, 0.2, 1); }
+.grotto-show #update-dialogue { position: relative; z-index: 3; }
+.grotto-show :is(.main-content, .content-scroll) { overflow: visible; }  /* Or it would cut off the box. */
+.grotto-show .content-scroll { padding-right: var(--grotto-scrollbar); }
+.grotto-show .update-content { position: relative; top: var(--grotto-scrolled, 0); }
+.grotto :is(.sidebar, .top-bar, .section-tabs, .pair, .group) { transition: opacity 0.35s steps(6); }
+.grotto-bare :is(.sidebar, .top-bar, .section-tabs, .pair, .group) { opacity: 0; pointer-events: none; }
+.grotto-hand :is(.sidebar, .top-bar, .section-tabs, .pair, .group) { pointer-events: auto; }
+.grotto.grotto-bare .grotto-held.grotto-held, .grotto-keys.grotto-bare :is(.sidebar, .top-bar, .section-tabs, .pair, .group):has(:focus-visible) { position: relative; z-index: 3; opacity: 1; background: var(--bg-dark); }
+.grotto-keys.grotto-bare :is(.top-bar, .section-tabs):has(:focus-visible) { translate: 0 var(--grotto-head); }  /* Out from under the box */
+
+/* A glint on the point */
+.grotto-glint { --arm: linear-gradient(currentcolor 0 0) no-repeat; position: absolute; width: 9px; height: 9px; margin: -4px 0 0 -4px; background: var(--arm) 50%/100% 3px, var(--arm) 50%/3px 100%; color: white; opacity: 0; pointer-events: none; animation: grotto-glint 5s steps(1) 1s infinite; }
+:root[data-theme="light"] .grotto-glint { color: var(--type-flying); }
+@keyframes grotto-glint { 0%, 8%, 100% { opacity: 0; } 1%, 5% { opacity: 1; scale: 0.34; } 2% { opacity: 1; scale: 1; } }
+
+/* The pearl that stays. On the digits lie a band of mother-of-pearl, which runs through them once, a
+   cover in the plain color, which goes away with it, and the colors that stay. */
+.grotto-pearl { position: absolute; image-rendering: pixelated; }
+.grotto-home > .grotto-pearl { z-index: 4; }  /* Never behind the dialogue box */
+.grotto-word.pearly { --deep: 0%; --top: var(--text-bright); --one: color-mix(in srgb, var(--type-ice) 40%, white); --two: color-mix(in srgb, var(--type-fairy) 45%, white); --three: color-mix(in srgb, var(--type-flying) 55%, white); }
+:root[data-theme="light"] .grotto-word.pearly { --deep: 35%; --top: color-mix(in srgb, var(--type-ghost) 62%, black); --one: color-mix(in srgb, var(--type-ghost) 76%, black); --two: color-mix(in srgb, var(--type-ghost) 90%, black); --three: color-mix(in srgb, var(--type-psychic) 26%, var(--type-ghost)); }
+.grotto-word.pearly:not(.open) { color: var(--three); }  /* The dots of a name that is cut off */
+.grotto-word.pearly > i { display: inline-block; position: relative; width: 0.72em; height: 0.18em; }
+.grotto-word.pearly > b:empty + i { margin-right: 0.25em; }
+.grotto-word.pearly.open > i { background: linear-gradient(var(--text-muted) 0 0) 50% 100%/4px 4px no-repeat; }
+.grotto-word.pearly > :is(b, u) {
+	background: linear-gradient(90deg, color-mix(in srgb, var(--type-fairy), black var(--deep)) 0 4px, color-mix(in srgb, var(--type-ice), black var(--deep)) 4px 8px, color-mix(in srgb, var(--type-flying), black var(--deep)) 8px) -12px 0/12px 100% no-repeat,
+		linear-gradient(var(--text-bright) 0 0) 0 0/0 100% no-repeat,
+		linear-gradient(to top, var(--three) 0 0.4em, var(--two) 0.4em 0.53em, var(--one) 0.53em 0.66em, var(--top) 0.66em);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+}
+.grotto-word.pearly.open > :is(b, u) { background-size: 12px 100%, 100% 100%, auto; }
+
+/* A folded window has its lake where the rows are. They return for a pointer or Tab. */
+@media (max-width: 760px) {
+	.grotto .group > * { transition: opacity 0.3s steps(4); }
+	.grotto:not(.grotto-rest) .group:not(:hover, :focus-within) > * { opacity: 0; }
+	.grotto:not(.grotto-rest) .group:is(:hover, :focus-within) { background: var(--bg-dark); box-shadow: 0 0 0 20px var(--bg-dark); }
+	.grotto:not(.grotto-rest):has(.group:is(:hover, :focus-within)) .grotto-before { visibility: hidden; }
+	.grotto-bar { border-width: 0 0 1px; }
+}
+@media (prefers-reduced-motion: reduce) { .grotto *, .grotto-glint { transition: none !important; animation: none; } }

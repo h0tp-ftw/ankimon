@@ -39,9 +39,8 @@ PIXEL_FILES = (
     "menu.",
     "wreck.",
 )
-# Fills behind white text (type badges and the Update Manager's danger button), and the
-# health bar, which is as bright in the reviewer.
-SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill", "--hp-bar")
+# Fills behind their own text, and the health bar, which is as bright in the reviewer.
+SAME_IN_BOTH_THEMES = ("--type-", "--status-", "--hp-bar")
 
 COLOR = r"#[0-9a-fA-F]{3,8}\b|rgba?\(|\bwhite\b|\bblack\b"
 
@@ -134,7 +133,7 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if path.name.startswith(PIXEL_FILES):
+        if path.name.startswith(PIXEL_FILES) or "update_manager" in path.parts:
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -171,18 +170,15 @@ def test_fallback_variables_exist():
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
         (SRC / "ankimon_mobile_web" / "mobile.css", set()),
+        # Eyes, highlights and shading of the little figures in the animations.
+        *(
+            (path, {"black", "white"} if "animations" in path.parts else set())
+            for path in sorted(
+                (SRC / "ankimon_manager_web/update_manager").rglob("*.css")
+            )
+        ),
     ],
-    ids=[
-        "pixel-ui.css",
-        "ankidex.css",
-        "settings.css",
-        "items.css",
-        "pixel-shell.css",
-        "profile.css",
-        "backup_manager.css",
-        "team.css",
-        "mobile.css",
-    ],
+    ids=lambda value: value.name if isinstance(value, Path) else "",
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
     """A bare color in the pixel UI looks the same in both themes."""

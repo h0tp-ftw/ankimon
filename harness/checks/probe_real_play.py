@@ -16,6 +16,23 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from harness.real_driver import RealDriver
 
 
+def check_new_page_gets_the_hud(d):
+    """A repaint outside a review, such as for a new theme, reaches no card. The first
+    question after it still has to draw the HUD, although nothing in it changed."""
+    from unittest.mock import Mock, patch
+
+    mw, page = d.aqt.mw, Mock()
+    d.services.reviewer.refresh_hud()
+    with (
+        patch.object(mw, "state", "review", create=True),
+        patch.object(mw.reviewer, "web", page),
+    ):
+        d.gui_hooks.reviewer_did_show_question(None)
+    scripts = [call.args[0] for call in page.eval.call_args_list]
+    drawn = any("__ankimonHudData = " in script for script in scripts)
+    assert drawn, "a new page got no HUD with its first question"
+
+
 def main(seed=7) -> int:
     # Deterministic by default: real play is otherwise unseeded, so an unlucky
     # encounter RNG path can hit a real (rare) game bug — e.g. "Cannot choose from
@@ -68,6 +85,7 @@ def main(seed=7) -> int:
     assert not errors, f"{len(errors)} error event(s) during REAL play"
     assert kinds.get("battle", 0) > 0, "no battle turns"
     assert kinds.get("encounter", 0) > 0, "no encounters"
+    check_new_page_gets_the_hud(d)
     print("probe_real_play: OK")
     return 0
 

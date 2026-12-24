@@ -524,7 +524,102 @@ def check_reviewer_shortcuts(d, app, db, pc, pool):
             keys["6"]()
             defeat.assert_called_once_with()
             catch.assert_called_once_with()
-    return "reviewer_shortcuts", True, "5/6 in all three modes and More overrides"
+
+        # A key of its own catches or defeats at any time, in all three modes. The
+        # shared keys keep opening Items and queueing Flee during a fight.
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 10
+        s.settings.config.update(
+            {
+                "battle.automatic_battle": 3,
+                "controls.catch_only_key": "7",
+                "controls.defeat_only_key": "Ctrl+D",
+            }
+        )
+        items.reset_mock()
+        for mode in ("on", "disabled", "legacy"):
+            ui.setup_reviewer_ui("6", "5", mode)
+            # Saved during a review, the keys work at once.
+            own = d.aqt.mw.stateShortcuts
+            assert "" not in own
+            own["7"]()
+            assert get_auto_battle_override() == "catch", mode
+            own["ctrl+d"]()
+            assert get_auto_battle_override() == "defeat", mode
+            own["ctrl+d"]()
+            assert get_auto_battle_override() is None, mode
+        assert items.call_count == 0
+        ui.setup_reviewer_ui("6", "5", "on")
+        own["6"]()
+        assert items.call_count == 1 and get_auto_battle_override() is None
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+        with (
+            patch.object(ui, "defeat_shortcut_function") as defeat,
+            patch.object(ui, "catch_shortcut_function") as catch,
+        ):
+            own["7"]()
+            own["6"]()
+            assert catch.call_count == 2 and not defeat.called
+        # Back on 6, as before Items had a key. Items has none until it gets one.
+        s.settings.config["controls.catch_only_key"] = "6"
+        s.settings.config["controls.defeat_only_key"] = ""
+        ui.setup_reviewer_ui("", "5", "on")
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 10
+        own = d.aqt.mw.stateShortcuts
+        assert "" not in own and "7" not in own
+        own["6"]()
+        assert get_auto_battle_override() == "catch" and items.call_count == 1
+        own["6"]()
+    ui.setup_reviewer_ui("6", "5", "on")
+    return (
+        "reviewer_shortcuts",
+        True,
+        "5/6 in all three modes, own Catch/Defeat keys and More overrides",
+    )
+
+
+def check_catch_key_saves_a_duplicate(d, app, db, pc, pool):
+    """With "Catch if uncollected", one key press catches a Pokemon you already own."""
+    from unittest.mock import patch
+
+    from aqt.reviewer import Reviewer
+    from Ankimon import reviewer_ui as ui
+    from harness.fixtures import set_enemy
+
+    s = d.services
+    config = {
+        "battle.automatic_battle": 3,
+        "battle.cards_per_round": 1,
+        "controls.catch_only_key": "7",
+        # FakeMW has no mainLayout for the catch notification.
+        "gui.reviewer_text_message_box": False,
+    }
+    rattata = {"species": "Rattata", "level": 3, "shiny": False, "hp": 1}
+
+    def fight(press):
+        """Answer cards until this one is gone. Returns how many more Rattata you own."""
+        set_enemy(s, d.events, rattata)
+        encounter = s.enemy_pokemon._ankimon_encounter_token
+        before = db.get_pokemon_count()
+        if press:
+            dict(Reviewer()._shortcutKeys())["7"]()
+        for _ in range(30):
+            # Its own HP can recover, and a miss leaves it standing.
+            s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 1
+            d.answer("good")
+            if s.enemy_pokemon._ankimon_encounter_token is not encounter:
+                return db.get_pokemon_count() - before
+        raise AssertionError("the wild Rattata never fainted")
+
+    with patch.dict(s.settings.config, config):
+        ui.setup_reviewer_ui("6", "5", "on")
+        # The first one is new. After that, only the key catches another, once.
+        caught = [fight(press) for press in (False, False, True, False)]
+    ui.setup_reviewer_ui("6", "5", "on")
+    return (
+        "catch_key_saves_a_duplicate",
+        caught == [1, 0, 1, 0],
+        "new, duplicate, duplicate with the key, duplicate: caught %s" % caught,
+    )
 
 
 def check_reviewer_battle_actions(d, app, db, pc, pool):
@@ -628,6 +723,11 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         reviewer._linkHandler("catch")
         assert db.get_pokemon_count() == count + 1
         assert s.enemy_pokemon.hp > 0 and "[true, true, false]" in updates[-1]
+        # Onigiri's HUD puts its own function here. The bar still follows the battle.
+        with patch.object(type(s.reviewer), "update_life_bar", lambda *args: None):
+            s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+            s.reviewer.refresh_hud()
+        assert "[true, false, false]" in updates[-1]
     return (
         "reviewer_battle_actions",
         True,
@@ -1244,6 +1344,7 @@ CHECKS = [
     check_update_dialog_git_mode,
     check_flee_from_game_menu,
     check_reviewer_shortcuts,
+    check_catch_key_saves_a_duplicate,
     check_reviewer_battle_actions,
     check_reviewer_item_pages,
     check_reviewer_item_priority,

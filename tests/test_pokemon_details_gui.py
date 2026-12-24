@@ -733,6 +733,7 @@ def test_split_forwards_nature_to_evolution_readiness(details, monkeypatch, natu
     assert len(seen) == 1
     assert seen[0]["nature"] == nature
     assert seen[0]["iv"] == _details_kwargs()["iv"]
+    assert seen[0]["ev"] == _details_kwargs()["ev"]
     if nature is None:
         assert any("Nature: Serious" in t for t in _labels(header))
 
