@@ -53,8 +53,10 @@ from .functions.hp_recovery import (
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
 from .functions.condition_evolutions import (
+    add_hp_lost,
     flush_unsaved_move_uses,
     move_use_evolution_due,
+    record_hp_lost,
     record_move_use,
     tracked_move,
 )
@@ -348,6 +350,9 @@ class BattleState:
     # Set when the active Pokemon is swapped mid-battle: the incoming Pokemon
     # spends the next battle round switching in and does not attack.
     swap_turn_pending: bool = False
+    # HP the active Pokemon (by individual_id) has lost in this battle.
+    hp_lost: int = 0
+    hp_lost_by: Any = None
 
 
 _state = BattleState()
@@ -588,6 +593,8 @@ def on_review_card(*args):
                     enemy_pokemon, user_attack
                 )
 
+            # A new battle, or a switch: also one back to the same Pokemon.
+            fresh_start = s.mutator_full_reset != 0
             results = simulate_battle_with_poke_engine(
                 main_pokemon,
                 enemy_pokemon,
@@ -633,9 +640,21 @@ def on_review_card(*args):
             # Wyrdeer). Offer it on the use that completes it, and again at the
             # start of each battle while it stays due (say, until the player
             # travels to the required region).
-            if record_move_use(main_pokemon, battle_info) or (
-                ankimon_tracker_obj.pokemon_encounter == 1
-                and move_use_evolution_due(main_pokemon)
+            #
+            # Galarian Yamask counts the HP it lost in this battle instead. A
+            # switch or a faint starts over.
+            if fresh_start or s.hp_lost_by != main_pokemon.individual_id:
+                s.hp_lost, s.hp_lost_by = 0, main_pokemon.individual_id
+            s.hp_lost = add_hp_lost(
+                s.hp_lost, s.new_state.user.active.hp, battle_info
+            )
+            if (
+                record_move_use(main_pokemon, battle_info)
+                or record_hp_lost(main_pokemon, s.hp_lost)
+                or (
+                    ankimon_tracker_obj.pokemon_encounter == 1
+                    and move_use_evolution_due(main_pokemon)
+                )
             ):
                 move_use_offer = _MoveUseOffer(
                     main_pokemon.individual_id,
