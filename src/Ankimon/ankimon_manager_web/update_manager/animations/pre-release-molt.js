@@ -32,6 +32,7 @@
 	const WING = rows(`..........###.. .......###hht#. .....##htttt#.. ...##htttt##... .##htttt##..... #httttt#..####. #tttttd###hhtt#
 		#ttttthhhtttt#. #dttttttttt##.. #ddttttt###.... .#ddttttdd##... ..##ddttthht#.. ....###dttt#... .......####....`);
 	const JAG = [0, 0, 1, 1, 0, -1, -1, 0, 1, 0, 0, -1, 0, 1, 1, 0];
+	const GAP = '    ';  // Between two facts on a line: as wide as the gap on the page
 	const TEXTS = ['installed-title', 'installed-version', 'installed-from'].map((id) => document.getElementById(id));
 	const [side, box] = [TEXTS[1].closest('.side'), document.getElementById('update-dialogue')];
 	const css = getComputedStyle(document.documentElement);
@@ -79,18 +80,21 @@
 	const guest = () => ['experimental', 'developer'].includes(state.section);
 	const more = () => [...side.querySelectorAll('.source-details :is(dt, dd > *, dd:not(:has(*)))')].filter((element) => element.getClientRects().length);
 	const read = () => [...TEXTS, ...more()].map((element) => {
-		const range = document.createRange();
-		range.selectNodeContents(element);
-		const [box, home, { font, color, textAlign }] = [range.getBoundingClientRect(), side.getBoundingClientRect(), getComputedStyle(element.querySelector('a') || element)];
+		const { font, color, textAlign } = getComputedStyle(element.querySelector('a') || element);
 		const align = textAlign === 'right' ? 'right' : 'left';
+		const facts = element === TEXTS[2] ? [...element.children] : [];
+		const range = document.createRange();
+		range.selectNodeContents(facts.at(align === 'right' ? -1 : 0) || element);
+		const [box, home] = [range.getBoundingClientRect(), side.getBoundingClientRect()];
 		const limit = guest() && element === TEXTS[1] && element.clientWidth;
-		return { text: element.textContent, font, color, align, limit, x: box[align] - home.left, y: box.top - home.top, height: box.height };
+		const text = facts.map((fact) => fact.textContent).join(GAP) || element.textContent;
+		return { text, font, color, align, limit, x: box[align] - home.left, y: box.top - home.top, height: box.height };
 	});
 	// What the panel will say about the new version
 	function news() {
 		const { section, offer: { type, name } = {} } = state;
 		const text = (id) => document.getElementById(id).textContent;
-		if (section === 'experimental') return [name, `Experimental · ${text('release-date')}`];
+		if (section === 'experimental') return [name, `Experimental${GAP}${text('release-date')}`];
 		if (section !== 'developer') return ['Pre-release', text('branch-commit')];
 		return [{ pr: `PR #${name}`, tag: `Tag ${name}`, branch: name === 'main' ? 'Pre-release' : `Branch ${name}` }[type] || name];
 	}
@@ -230,7 +234,7 @@
 		if (front) return shedinja(pen, x, y - 2, turn);
 		const w = Math.round((wide + (38 - wide) * narrow) * turn);
 		// Two pre-releases have the same name, so there it is the commit.
-		const text = old[1].text === 'Pre-release' ? old[2].text.split(' · ')[1] || '' : guest() && old[1].text.length > 14 ? old[1].text.split(' ')[0] : old[1].text;
+		const text = old[1].text === 'Pre-release' ? old[2].text.split(GAP)[1] || '' : guest() && old[1].text.length > 14 ? old[1].text.split(' ')[0] : old[1].text;
 		const number = { ...old[1], text, align: 'center', x: w * CELL / 2, y: 40, room: 90 };
 		if (narrow) [-1, 1].forEach((flip) => stamp(pen, WING, x + flip * Math.round(24 * turn), y + 1, turn, flip));
 		husk(pen, x, y, w, Math.round(high + (24 - high) * narrow), { dry: 1, open: (1 - narrow * 0.45) * turn, deep: 0.9 - narrow * 0.35,

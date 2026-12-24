@@ -70,8 +70,8 @@
     "gui.hud_enemy_status_badge": "Conditions of the wild Pokémon, such as Burned.",
     "gui.hud_status_style": "How conditions such as Burned look during reviews. Needs Styling.",
     "gui.hud_owned_indicator": "Shows when you have caught this Pokémon before.",
-    "gui.hud_enemy_shiny_indicator": "Shows when the wild Pokémon is shiny.",
-    "gui.hud_player_shiny_indicator": "Shows when your Pokémon is shiny.",
+    "gui.hud_enemy_shiny_indicator": "Shows the name of a shiny wild Pokémon in gold.\nShows a star if names or Styling are off.",
+    "gui.hud_player_shiny_indicator": "Shows the name of your shiny Pokémon in gold.\nShows a star if names or Styling are off.",
     "audio.sound_effects": "Play sounds for Pokémon actions.",
     "audio.sounds": "Play Pokémon cries during interactions.",
     "audio.battle_sounds": "Play the wild Pokémon’s cry during battle.",
@@ -96,8 +96,8 @@
     "misc.show_tip_on_startup": "Show an Ankimon tip when Anki opens.",
     "misc.developer_mode": "Create a backup each time Anki opens.",
     "trainer.name": "The name on your trainer card.",
-    "trainer.cash_reward_amount": "Cash per payout, up to ¥400 a day.\nEach payout is limited to ¥100 per card.",
-    "trainer.cash_reward_interval": "Review 5 to 250 cards between payouts. You can earn up to ¥400 a day.",
+    "trainer.cash_reward_amount": "Cash per payout, up to 400¥ a day.\nEach payout is limited to 100¥ per card.",
+    "trainer.cash_reward_interval": "Review 5 to 250 cards between payouts. You can earn up to 400¥ a day.",
     "leaderboard.username": "Other players can see this name on the leaderboard.",
     "leaderboard.api_key": "Get your API key at https://leaderboard.ankimon.com/"
 }

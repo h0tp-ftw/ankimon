@@ -556,7 +556,7 @@
   "bp_label": "BP",
   "combat_power": "Combat Power",
   "battle_power": "Battle Power",
-  "level_label": "Lvl {level}",
+  "level_label": "Lv {level}",
   "shiny_tooltip": "Shiny Pokémon",
   "friendship_label": "Friendship",
   "friendship_tooltip": "Measures the bond between you and your Pokémon.",
@@ -566,6 +566,6 @@
   "badge_wait_day": "☀️ Ready to evolve during the day",
   "badge_wait_evening": "🌇 Ready to evolve in the evening",
   "badge_wait_night": "🌙 Ready to evolve at night",
-  "switched_pokemon": "Switched to {pokemon_name}! Lv. {level}",
+  "switched_pokemon": "Switched to {pokemon_name}! Lv {level}",
   "weather_rain_still": "It is still raining!"
 }

@@ -326,8 +326,45 @@ def test_gender_symbol_follows_each_pokemon_name():
     mgr.update_life_bar(reviewer, 0, 0)
     html = _last_hud_html(reviewer)
 
-    assert _name_line(html, "name-display") == "#25 Snorunt ♀ Gen 1 Lv. 5"
-    assert _name_line(html, "myname-display") == "#1 Bulbasaur ♂ Gen 1 Lv. 5"
+    assert _name_line(html, "name-display") == "#25 Snorunt ♀ Gen 1 Lv 5"
+    assert _name_line(html, "myname-display") == "#1 Bulbasaur ♂ Gen 1 Lv 5"
+
+
+def _shiny_html(**settings):
+    mgr = _gender_manager("F")
+    mgr.enemy_pokemon.display_name = "<b>Snorunt</b>"
+    mgr.main_pokemon.shiny = mgr.enemy_pokemon.shiny = True
+    mgr.settings.values.update({f"gui.hud_{k}": v for k, v in settings.items()})
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    return _last_hud_html(reviewer)
+
+
+def test_a_shiny_name_is_gold_without_a_star():
+    html = _shiny_html()
+    assert html.count('<b class="shiny">') == 2
+    assert '<span class="foil">&lt;b&gt;Snorunt&lt;/b&gt;</span>' in html
+    assert "<svg" not in html and "⭐" not in html
+    # The word is only there for screen readers.
+    assert html.count('<span class="sr-only">Shiny </span>') == 2
+
+
+def test_each_shiny_switch_turns_off_the_gold_of_its_side():
+    html = _shiny_html(enemy_shiny_indicator=False)
+    assert "<b>&lt;b&gt;Snorunt&lt;/b&gt;</b>" in html
+    assert '<span class="foil">Bulbasaur</span>' in html
+    html = _shiny_html(player_shiny_indicator=False)
+    assert "<b>Bulbasaur</b>" in html
+    assert html.count('class="foil"') == 1
+
+
+def test_a_star_says_shiny_when_no_gold_name_can():
+    html = _shiny_html(pokemon_name=False)
+    assert html.count('aria-label="Shiny"') == 2
+    assert "foil" not in html
+    plain = _shiny_html(styling=False)
+    assert plain.count("⭐") == 2
+    assert "foil" not in plain and "Lv 5" in plain
 
 
 def test_gender_symbol_defaults_on_for_saves_without_the_key():

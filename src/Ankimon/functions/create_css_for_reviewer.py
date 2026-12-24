@@ -21,6 +21,8 @@ _COLORS = (
     "hp-half",
     "type-ink",
     "type-paper",
+    "shiny",
+    "shiny-glint",
     *(f"status-{status}" for status in status_names),
 )
 
@@ -103,6 +105,28 @@ _STYLED = f"""
 #ankimon-hud .name-line {{ display: flex; align-items: baseline; gap: 6px; max-width: 100%; }}
 #ankimon-hud .name-line b {{ overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 700; color: var(--text-bright); }}
 #ankimon-hud .name-line :is(svg, img) {{ flex: none; align-self: center; color: var(--text-bright); }}
+/* The name of a shiny Pokémon, in the gold foil of px-shiny. The foil is on the text
+   inside, because the name itself has the card's color behind it. */
+#ankimon-hud .name-line .shiny {{ color: var(--shiny); }}
+#ankimon-hud .foil {{
+    background: linear-gradient(105deg, var(--shiny) 0 44%, var(--shiny-glint) 0 50%, var(--shiny) 0 53%,
+                                var(--shiny-glint) 0 55%, var(--shiny) 0) 48% 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    /* A text-shadow would lie over the foil. */
+    text-shadow: none;
+    filter: drop-shadow(0 0 1px var(--edge)) drop-shadow(0 0 2px var(--edge)) !important;
+}}
+@media (prefers-reduced-motion: no-preference) {{
+    /* The page's script turns off every other animation. */
+    #ankimon-hud .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite !important; }}
+}}
+@keyframes ankimon-shiny-glint {{
+    0%, 55% {{ background-position: 100% 0; }}
+    100% {{ background-position: 0 0; }}
+}}
+#ankimon-hud .sr-only {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }}
 #ankimon-hud .gender {{ font-size: 15px; line-height: 14px; -webkit-text-stroke: 0.5px; color: var(--text-bright); }}
 #ankimon-hud .value {{ font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-bright); }}
 #ankimon-hud .player .value {{ margin-right: 4vw; }}

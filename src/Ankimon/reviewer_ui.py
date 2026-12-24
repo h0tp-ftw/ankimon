@@ -211,7 +211,7 @@ def cycle_team_pokemon():
                 "switched_pokemon", pokemon_name=display_name, level=pkmn_level
             )
         except Exception:
-            switch_msg = f"Switched to {display_name}! Lv. {pkmn_level}"
+            switch_msg = f"Switched to {display_name}! Lv {pkmn_level}"
 
         # The HUD refresh above only repaints the bottom-of-reviewer bars —
         # the separate Ankimon Window popup has its own sprite/name label and

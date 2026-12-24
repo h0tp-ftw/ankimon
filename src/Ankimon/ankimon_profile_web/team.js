@@ -87,6 +87,14 @@
     const sprite = (m) => `<img class="sprite" src="${esc(spriteUrl(m))}" alt="" loading="lazy" ${spriteFallback(m)}>`;
     const itemIcon = (name) => `<img class="item" src="../user_files/sprites/items/${name}.png" alt="">`;
     const nameOf = (m) => (m.s ? `<span class="px-shiny" data-tip="Shiny"><span class="sr-only">Shiny </span>${esc(m.n)}</span>` : esc(m.n));
+    // A sentence can have a name in it. The mark on both sides of a shiny one says what goes in foil.
+    const MARK = '\uE000';
+    const nameIn = (m) => (m.s ? MARK + m.n + MARK : m.n);
+    function say(box, text) {
+        const [before, name, after] = text.split(MARK);
+        const html = name ? esc(before) + nameOf({ n: name, s: 1 }) + esc(after) : esc(text);
+        if (box.said !== html) box.innerHTML = box.said = html;  // The same text again would start its glint over.
+    }
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
     const typeLabel = (type, label) => `<span class="px-type${DARK_TYPES.includes(type) ? ' light' : ''}" style="--type: ${typeColor(type)}">${esc(label || type)}</span>`;
     const typeLabels = (m) => (m.types || []).map((type, i) => typeLabel(type, m.ti?.[i])).join('');
@@ -262,12 +270,22 @@
         if (part) tipTimer = setTimeout(openTip, TIP_DELAY);
     }
 
+    // As wide as its longest line, so that both sides have the same space.
+    function fitTip(box) {
+        box.style.width = '';
+        const words = document.createRange();
+        words.selectNodeContents(box);
+        const { left, width } = words.getBoundingClientRect();
+        box.style.width = `${Math.ceil(width + 2 * (left - box.getBoundingClientRect().left))}px`;
+    }
+
     // Above the part, or below it when there is no room.
     function openTip() {
         if (!tipped?.isConnected) return tipFor(null);
         const box = $('tip');
-        box.textContent = tipped.dataset.tip;
+        say(box, tipped.dataset.tip);
         box.classList.remove('hidden');
+        fitTip(box);
         const part = tipped.getBoundingClientRect();
         const { width, height } = box.getBoundingClientRect();
         const left = (part.left + part.right - width) / 2;
@@ -310,7 +328,7 @@
     function renderSummary() {
         const members = state.team.filter(Boolean);
         const sum = (key) => members.reduce((total, m) => total + (Number(m[key]) || 0), 0);
-        $('team-count').textContent = `${members.length} / ${state.team.length}`;
+        $('team-count').textContent = `${members.length}/${state.team.length}`;
         $('team-level').textContent = members.length ? Math.round(sum('l') / members.length) : '—';
         $('team-cp').textContent = members.length ? num(sum('cp')) : '—';
 
@@ -326,7 +344,7 @@
         $('xp-share').setAttribute('aria-disabled', state.wholeTeamXp);
         tip('xp-share', state.wholeTeamXp
             ? 'Set XP Share to Classic to choose one holder.'
-            : `${holder?.l ? `${holder.n} is level ${holder.l}. ` : ''}The holder can be any Pokémon you own.`);
+            : `${holder?.l ? `${nameIn(holder)} is Lv ${holder.l}. ` : ''}The holder can be any Pokémon you own.`);
         $('xp-share').innerHTML = `${holder ? sprite(holder) : itemIcon('max-revive')}<span>${holder ? nameOf(holder) : state.wholeTeamXp ? 'Whole team' : 'Nobody'}</span>`;
         $('rotation').value = String(state.rotation);
         const key = state.rotationKey;
@@ -511,7 +529,7 @@
         state.sort = 'cp';
         clearFilters();
         $('picker-title').textContent = target.xpShare ? 'Choose who gets XP Share' : `Choose a Pokémon for slot ${target.slot + 1}`;
-        $('picker-help').textContent = '';
+        say($('picker-help'), '');
         $('picker').classList.remove('hidden');
         $('page').inert = true;
         $('picker-search').focus();
@@ -574,7 +592,7 @@
             const tag = chosen ? 'Now' : slot >= 0 ? `Slot ${slot + 1}` : '';
             return `
                 <button class="pick px-tile${chosen ? ' chosen' : ''}" data-act="choose" data-id="${esc(m.id)}" aria-disabled="${!!refused}"
-                    data-pick="${esc(refused || (state.picker.xpShare ? `Give ${m.n} half of the XP from each battle.` : `Put ${m.n} in slot ${state.picker.slot + 1}.`))}">
+                    data-pick="${esc(refused || (state.picker.xpShare ? `Give ${nameIn(m)} half of the XP from each battle.` : `Put ${nameIn(m)} in slot ${state.picker.slot + 1}.`))}">
                     ${sprite(m)}<b>${nameOf(m)}</b>
                     ${numbers(m)}
                     <span class="types">${typeLabels(m)}</span>
@@ -776,7 +794,7 @@
 
         const point = (event) => {
             const pick = event.target.closest('[data-pick]');
-            if (pick) $('picker-help').textContent = pick.dataset.pick;
+            if (pick) say($('picker-help'), pick.dataset.pick);
             const part = event.target.closest('[data-part]')?.dataset.part;
             if (part && part !== state.cursor) setCursor(part);
             tipFor(menu ? null : event.target.closest('[data-tip]'));

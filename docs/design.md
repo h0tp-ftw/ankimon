@@ -292,7 +292,9 @@ Catch, Defeat and Pause & Save during a replay.
   Settings (`mobile.automatic_battle`, `mobile.auto_catch_rare`). They follow
   Settings until the player changes them here, and never change it.
 - `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
-  pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
+  pages. Give an element `data-help="Sentence.|Detail."` to have it explained. A
+  sentence with a Pokémon's name goes in its `sentence` property instead, as a list of
+  text and elements, so that the name of a shiny one is in foil there too.
 - A rare wild Pokémon gets an entrance in a replay (`rare.js`). `entrance_for`
   decides who gets one. It plays once for each
   encounter. A click on the scene or Escape skips it, and reduced motion shows
@@ -362,7 +364,7 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
 - Lists have no scroll bar. A cut-off row shows that there are more.
 - A caught Pokémon is in full color and the others are silhouettes, so nothing
   else marks it. When sprites are hidden, a blue Poké Ball does. A shiny shows
-  its shiny sprite and a white star.
+  its shiny sprite, and its name is in gold foil, in the dialogue box too.
 - In the list, chains hold every Pokémon that the player can't catch: they have to
   catch others first, it only comes from events, or it isn't in the game yet. Without
   sprites, a gray lock says so. The map also locks a Pokémon from a generation that is
@@ -427,6 +429,8 @@ the styles.
   short card, and keeps a long one's text from running through the HUD.
 - The card decides between light and dark text, not Anki's theme: a note type or
   another add-on can have white cards in dark mode.
+- The name of a shiny Pokémon is in the gold foil of `px-shiny`, which the HUD's styles
+  repeat. A star only stands in for it while names are hidden or **Styling** is off.
 - Clicks go through the HUD to the card.
 - **Styling** off is plain text without a style sheet, apart from the text color in
   dark mode.
