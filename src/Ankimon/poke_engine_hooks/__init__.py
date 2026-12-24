@@ -28,6 +28,7 @@ from .battle_state import (
 from .ankimon_mechanics import (
     BattleItemMatch,
     battle_item_matchups,
+    move_learning_data,
 )
 from .patches.abilities import _apply_entry_ability
 from .patches.conditions import _track_paradox_field_changes

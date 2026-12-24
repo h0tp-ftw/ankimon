@@ -139,6 +139,8 @@ GROUPS = [
                         ],
                     },
                     "Remove Level Cap",
+                    {"heading": "Moves"},
+                    "Auto Move Replacement",
                     {"heading": "Cash"},
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
