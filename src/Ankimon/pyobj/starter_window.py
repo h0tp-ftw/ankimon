@@ -35,7 +35,7 @@ from ..functions.battle_functions import calculate_hp
 from ..functions.pokedex_functions import get_base_experience, get_growth_rate, search_pokedex
 from ..functions.pokemon_functions import get_random_moves_for_pokemon, pick_random_gender
 from ..services import services
-from ..utils import load_custom_font, close_anki, is_alive
+from ..utils import load_custom_font, close_anki
 from ..resources import addon_dir, frontdefault
 from ..const import total_generations
 from .error_handler import show_warning_with_traceback
@@ -162,11 +162,6 @@ class StarterWindow(QWidget):
         self.logger.log_and_showinfo("info",f"{name.capitalize()} has been chosen as Starter Pokemon !")
 
         self.display_chosen_starter_pokemon(starter_name)
-
-        # Read services.pokemon_pc directly rather than importing pokemon_pc from
-        # singletons, which would force-construct a PC window the user never opened.
-        if is_alive(services.pokemon_pc):
-            services.pokemon_pc.refresh_pokemon_grid()
 
         close_anki()
 

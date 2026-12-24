@@ -15,6 +15,7 @@ SHELL_DIRS = (
     "ankimon_items_web",
     "ankidex",
     "ankimon_mobile_web",
+    "ankimon_pc_web",
     "ankimon_profile_web",
     "ankimon_manager_web",
 )
@@ -34,6 +35,7 @@ PIXEL_FILES = (
     "profile.",
     "backup_manager.",
     "team.",
+    "pc.",
     "mobile.",
     "history.",
     "menu.",
@@ -169,6 +171,7 @@ def test_fallback_variables_exist():
             set(),
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
+        (SRC / "ankimon_pc_web" / "pc.css", set()),
         (SRC / "ankimon_mobile_web" / "mobile.css", set()),
         # Eyes, highlights and shading of the little figures in the animations.
         *(
@@ -219,6 +222,21 @@ def test_light_text_is_readable_on_every_surface(text, surface):
 def test_button_text_is_readable_on_accent_fills(color):
     for fill in (f"--accent-{color}", f"--accent-{color}-hover"):
         assert _contrast(LIGHT["--on-accent"], LIGHT[fill]) >= 4.5
+
+
+@pytest.mark.parametrize(
+    "theme, text",
+    [(':root:not([data-theme="light"])', "#ffffff"), (':root[data-theme="light"]', "")],
+    ids=["dark", "light"],
+)
+def test_every_type_is_readable_on_its_own_color(theme, text):
+    """White on dark and black on light, on the shades that a px-type has there."""
+    shared = _variables(PIXEL, ":root")
+    own = _variables(PIXEL, f"{theme} .px-type")
+    types = {n: c for n, c in shared.items() if re.match("--type-(?!ink|paper)", n)}
+    assert len(types) == 18 and own and set(own) < set(types)
+    for name, color in {**types, **own}.items():
+        assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
 
 
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])

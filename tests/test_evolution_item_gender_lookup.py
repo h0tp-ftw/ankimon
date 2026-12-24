@@ -48,7 +48,7 @@ def _synthetic_aqt_finder():
 
     Anki is absent from the documented dev env (AGENTS.md installs only
     pytest/pytest-qt/PyQt6/markdown), but ``item_window`` reaches it through a
-    chain — ``evolution_window``, ``pc_box``, ``starter_window`` — that imports
+    chain — ``evolution_window``, ``starter_window`` — that imports
     a moving set of ``aqt`` submodules (``aqt.qt``, ``aqt.theme``, ...) and
     pulls a moving set of Qt names out of them.
 

@@ -26,8 +26,7 @@ Pins the OBSERVABLE contract of the ported encounter display:
   ``hook_registry`` seam (not ``mw.catchpokemon``/``mw.defeatpokemon``).
 
 These need real PyQt6 (a QApplication), so they run in the Qt / Tier-2 env;
-the whole module skips cleanly where PyQt6 is absent — mirroring
-``test_pokemon_details_gui.py``. Run standalone with::
+the whole module skips cleanly where PyQt6 is absent. Run standalone with::
 
     pytest tests/test_test_window_gui.py
 """

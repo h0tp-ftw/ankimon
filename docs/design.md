@@ -8,7 +8,7 @@ screens.
 
 The main window and the battle window are always titled **Ankimon**, because
 they already show which screen is open. Other windows can say what they are for,
-such as **Pokémon PC** or **Ankimon Update Available**.
+such as **Ankimon Update Available**.
 
 ## Window icon
 
@@ -52,8 +52,9 @@ page holds the title and hands over its bridge with `wireNavSwitcher(nav)`:
 </div>
 ```
 
-Keep the title to one short word, such as **Updates** for the Update Manager. The
-narrowest sidebar must fit it on one line with the sparkle and the arrow.
+Keep the title to one short word, such as **Updates** for the Update Manager or **PC**
+for the Pokémon PC. The narrowest sidebar must fit it on one line with the sparkle and
+the arrow.
 
 To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
 `shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
@@ -290,6 +291,72 @@ and [small windows](screenshots/team/small.png).
 `python -m harness.checks.probe_real_team_page` edits and saves a team in a real
 browser.
 
+## Pokémon PC
+
+![A box with a Pokémon open](screenshots/pc/moves.png)
+
+Every Pokémon that the player owns, in boxes as in the games. `pc_data.py` sorts,
+filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows.
+
+- A box fills the window with whole columns and rows and never scrolls: 45 Pokémon in the
+  usual window, more in a larger one. `pc.css` sets how many, and `pc.js` asks for them.
+  The arrows around its number, Page Up, Page Down and the mouse wheel open the next box.
+- A tile has the same size and shows the same with the details open or closed. They open
+  with a click and cover the last three columns, so the other tiles stay where they are.
+  For a tile that is covered, the box slides just far enough. In a narrow window they
+  cover the whole box.
+- The name of the Pokémon is the title of the details. It has the size of the box's title
+  and is on the same line. Everything under it is smaller.
+- A tile shows one number, the one that the boxes are sorted by. Without its sprite there
+  is room for the level, too. It has a mark in a corner for a
+  favorite, the best friend and an evolution that is ready or waits for a time of day.
+  They are drawn, so they stay without sprites, and the **Favorites** switch has the same
+  one. A mark has an outline in the color of the page, because a large sprite reaches it.
+- The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
+  details it stands on ground in the color of its first type, as on Team.
+- While the details are open, they follow the arrow keys. A right click has the quick
+  commands and works without them.
+- A pop-up belongs to the Pokémon that it opened for, never to the one that is open by
+  now. An evolution or a trade can open another one behind it.
+- A click on a move opens every move that can take its place, from level-ups and TMs. One
+  click teaches it. The PC only asks first if the Pokémon can't learn the old move again.
+- A lock is a button beside its move: solid and blue when locked, hollow when not. It is
+  only there while **Auto move replacement** is on, because it does nothing without it. A
+  move that the player teaches here is locked from the start.
+- After an automatic change, the line under the moves says what replaced what, with
+  **Take back**. It is gone once the moves have changed again.
+- The **Stats** tab has the same chart as the Ankidex. Its arrows change it to the IVs and
+  the EVs. IVs of 31 and EVs of 252 are green, as they can't get better, and an arrow
+  shows what the nature raises and lowers.
+- The **Evolution** tab is a tree: the stages before this Pokémon, itself, and all that it
+  can become (`evolution.js`). It has the tiles, the links, the silhouettes and the
+  scrambled names of the Discovery Map. A link is dashed until that step can happen, and
+  then solid with sparks. **Map links by type** in Settings colors these links, too.
+- The tree fills its place. Tiles grow up to the size of their sprites, then the links get
+  longer. In a low window, the earlier stages make room. Eevee has more evolutions than fit
+  side by side, so it gets a list with the same links.
+- Each thing that an evolution needs has its own line, and what is done gets a tick. For a
+  regional form, the line names the **Active region** setting: "in Hisui" sounded like a
+  place to travel to. A Stantler that only waits for that gets **Switch region**, which
+  opens the setting. The others can still become something else.
+- The clock at the foot of the sidebar is a disc, one part day and the other night, that
+  turns behind the hills once a day (`sky.js`). What is under the arrow is now, and what
+  comes next is on the left. It has the hours from Settings that decide evolutions. The
+  time and the number of Pokémon stand on the ground under it. As two rows with a value at
+  the other edge they looked like settings. In a very low, narrow window only the number
+  is there.
+- The **About** tab ends with the entry from the Ankidex, set like a line from a book.
+- What can't be done to the Pokémon in battle is turned off, and a tip says why.
+
+The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
+moves goes through `change_moves` there. See also the
+[whole box](screenshots/pc/box.png), the [stats](screenshots/pc/stats.png), an
+[evolution](screenshots/pc/evolution.png), an [entry](screenshots/pc/about.png), the
+[move picker](screenshots/pc/move-picker.png), [light mode](screenshots/pc/light.png), a
+[small](screenshots/pc/small.png) and a [narrow window](screenshots/pc/narrow.png), and the
+PC [without sprites](screenshots/pc/no-sprites.png). `python -m harness.checks.probe_real_pc`
+plays through it in a real browser.
+
 ## Mobile & Web Reviews
 
 **Waiting** is the queue. **If you auto-resolve now** is an estimate, under the
@@ -401,8 +468,7 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
   the reasons, and `seals.js` the pictures.
 - Slowly shifting pixels stand in for a name or number that the player hasn't earned.
   Their length doesn't hint at the real word.
-- The **Stats** tab has the same chart as the Pokémon PC, with the stats in the
-  same order.
+- The **Stats** tab has the chart from the games, with the stats in the same places.
 - The **Catch** tab replaces the Chain Briefing. For a caught Pokémon it says whether
   another one can appear now. It opens first on the Discovery
   Map. Its rules follow `_meets_prerequisites` in `encounter_functions.py`.

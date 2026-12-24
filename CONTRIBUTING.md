@@ -58,8 +58,8 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   resources.py            # File paths, constants, version detection
   business.py             # CP calculation, experience formulas
   functions/              # Game logic functions (encounters, battles, badges, etc.)
-  pyobj/                  # Qt dialog classes (settings, shop, PC box, evolution, etc.)
-  gui_classes/            # More UI classes (pokemon details, team view, etc.)
+  pyobj/                  # Qt dialog classes (settings, evolution, trade, etc.)
+  gui_classes/            # More UI classes
   poke_engine/            # Battle simulation engine (from ArdentRoe/poke-engine)
   user_files/             # User data directory (gitignored — DB, sprites, saves)
     sprites/              # Pokemon sprites (gitignored, downloaded on first run)

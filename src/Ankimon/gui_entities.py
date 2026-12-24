@@ -38,32 +38,6 @@ from .utils import (
 from .pyobj.error_handler import show_warning_with_traceback
 from .services import services
 from .functions.gui_functions import set_window_icon
-from .pyobj.animation import Animation
-
-
-class MovieSplashLabel(QLabel):
-    def __init__(self, gif_path, parent=None):
-        super().__init__(parent)
-        self.movie = Animation(gif_path, self)
-        self.movie.jumpToFrame(0)
-        self.setMovie(self.movie)
-        self.movie.frameChanged.connect(self.repaint)
-
-    def showEvent(self, event):
-        # During widget/interpreter teardown the QMovie's underlying C++ object can
-        # already be deleted when a show/hide event fires, which raises
-        # "wrapped C/C++ object of type QMovie has been deleted" and aborts on
-        # Anki shutdown. Guard both so a normal close is clean.
-        try:
-            self.movie.start()
-        except RuntimeError:
-            pass
-
-    def hideEvent(self, event):
-        try:
-            self.movie.stop()
-        except RuntimeError:
-            pass
 
 
 class UpdateNotificationWindow(QDialog):

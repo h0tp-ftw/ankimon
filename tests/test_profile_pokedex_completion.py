@@ -104,6 +104,12 @@ def profile_env(tmp_path, monkeypatch):
     monkeypatch.setitem(
         sys.modules, "Ankimon.functions.learnset_retrieval", MagicMock()
     )
+    # No Pokémon here has locked moves to carry over when it is saved again.
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.move_locks",
+        types.SimpleNamespace(carry=lambda stored, pokemon: pokemon),
+    )
 
     # --- load the real modules under test against the stand-ins ---
     db_mod = _load_module(

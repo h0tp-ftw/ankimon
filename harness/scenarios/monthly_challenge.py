@@ -2,6 +2,8 @@
 
 Run ``python -m harness.scenarios.monthly_challenge`` in the Tier-2 environment.
 Audio is substituted: these tests exercise dialogs, not native audio devices.
+The Pokémon PC is the real web shell with an empty page. Its bridge is called as the
+page does, with what the player still sees.
 Set ANKIMON_MONTHLY_SCREENSHOTS to an output directory for sprite screenshots.
 """
 
@@ -22,8 +24,8 @@ from unittest.mock import MagicMock, patch
 SCENARIOS = (
     "overlap",
     "profile",
-    "warning_switch",
     "refresh",
+    "refresh_switch",
     "reclaim",
     "atomic_failure",
     "stale_decision",
@@ -34,8 +36,8 @@ SCENARIOS = (
     "pending_tm_close",
     "pending_tm_replacement_reject",
     "missing_move_row",
-    "tm_progress_accept",
-    "tm_progress_cancel",
+    "tm_progress",
+    "tm_without_a_slot",
     "tm_moves_changed",
 )
 
@@ -299,48 +301,35 @@ def run(scenario):
                 finish()
             assert seen == ["decision"]
 
-        elif scenario in ("warning_switch", "refresh"):
-            from Ankimon.singletons import get_pokemon_pc
+        elif scenario in ("refresh", "refresh_switch"):
+            from Ankimon import singletons
 
-            pc = get_pokemon_pc()
             original = db.db_path.name
             db.switch_database("monthly-B.db")
             db.set_monthly_challenge_state("keep-B", 2)
             db.switch_database(original)
-            native_warning = trade.show_warning_with_traceback
-            warnings = []
+            refreshed = []
 
-            def warning(*args, **kwargs):
-                def close_error():
-                    warnings.append("error")
-                    assert db.get_pokemon(iid) is not None
-                    assert db.get_user_data("monthly_challenge") == 1
-                    if scenario == "warning_switch":
-                        db.switch_database("monthly-B.db")
-                    press("ok")
-
-                later(close_error)
-                return native_warning(*args, **kwargs)
-
-            import Ankimon.pyobj.error_handler as errors
+            def refresh():
+                """An open screen fails to refresh, or the account changes meanwhile."""
+                refreshed.append(True)
+                assert db.get_pokemon(iid) is not None
+                assert db.get_user_data("monthly_challenge") == 1
+                if scenario == "refresh":
+                    raise RuntimeError("injected refresh error")
+                db.switch_database("monthly-B.db")
 
             with (
-                patch.object(
-                    pc,
-                    "refresh_pokemon_grid",
-                    side_effect=RuntimeError("injected refresh error"),
-                ),
-                patch.object(trade, "show_warning_with_traceback", side_effect=warning),
-                patch.object(
-                    errors,
-                    "load_error_images",
-                    return_value={"path": "", "credit": "", "url": ""},
-                ),
+                patch.object(singletons, "notify_stats_changed", side_effect=refresh),
+                patch.object(trade, "show_warning_with_traceback") as warning,
             ):
                 trade.check_and_award_monthly_pokemon(logger)
                 finish()
-            assert warnings == ["error"]
-            if scenario == "warning_switch":
+            assert refreshed == [True]
+            warning.assert_not_called()
+            if scenario == "refresh":
+                trade.show_monthly_acceptance_dialog.assert_called_once()
+            else:
                 assert db.get_user_data("monthly_challenge_id") == "keep-B"
                 assert db.get_user_data("monthly_challenge") == 2
                 assert db.get_pokemon(iid) is None
@@ -467,13 +456,13 @@ def run(scenario):
         elif scenario.startswith(("pending_", "tm_")) or scenario == "missing_move_row":
             from harness.fixtures import build_pokemon, seed_db
             from Ankimon.functions.update_main_pokemon import update_main_pokemon
-            from Ankimon.pyobj.move_picker import MovePickerDialog
-            from Ankimon.utils import is_alive
+            from Ankimon.singletons import get_items_window
 
-            pc = d.services.pokemon_pc
-            captured = {}
+            window = get_items_window()
+            pc = window.pc_bridge
 
-            def open_editor(four_moves=False):
+            def open_pc(four_moves=False):
+                """Open the monthly Pokémon in the PC. Return the moves on the page."""
                 moves = ["thundershock", "quickattack"]
                 if four_moves:
                     moves += ["tailwhip", "growl"]
@@ -497,194 +486,130 @@ def run(scenario):
                 )
                 update_main_pokemon(d.services.main_pokemon)
                 db.set_monthly_challenge_state(iid, 1)
-                pc.show()
-                pc.refresh_gui()
-                pc.show_pokemon_details({"individual_id": iid})
+                window.load_screen("pc")
+                window.show()
                 QApplication.processEvents()
-                manager = pc.move_manager
-                assert manager.isVisible()
-                assert manager.slots[0]["learn_btn"].isVisible()
-                return manager, moves
+                assert "pc" in window.ready_screens
+                details = pc.getDetails(iid)
+                assert details["ok"], details
+                assert [move["m"] for move in details["moves"]] == moves
+                return moves
 
-            def choose_move(picker):
-                for row in range(picker.table.rowCount()):
-                    picker.table.setCurrentCell(row, 0)
-                    if picker.learn_btn.isEnabled():
-                        break
-                assert picker.learn_btn.isEnabled(), "Fixture needs an unknown move"
-                captured["move"] = picker.get_selected_move()
-                picker.learn_btn.click()
+            def new_move(source):
+                """A move that the open picker offers and the Pokémon doesn't know."""
+                known = {move["id"] for move in pc.getDetails(iid)["moves"]}
+                offered = pc.getMoveChoices(iid)[source]
+                return next(move["m"] for move in offered if move["id"] not in known)
 
-            # PyQt routes signal exceptions through sys.excepthook, separately
-            # from exceptions in our timers. Both must fail the scenario.
-            with patch.object(
-                sys,
-                "excepthook",
-                side_effect=lambda kind, error, tb: timer_errors.append(error),
-            ):
-                if scenario == "missing_move_row":
-                    for edit in ("learn", "forget", "cached_save"):
-                        manager, _ = open_editor()
-                        if edit == "learn":
+            def refused(answer):
+                assert not answer["ok"] and answer["message"], answer
+                return answer
 
-                            def remove_and_learn():
-                                picker = QApplication.activeModalWidget()
-                                assert isinstance(picker, MovePickerDialog)
-                                assert db.reject_monthly_challenge(iid)
-                                # No PC refresh: the save itself must revalidate
-                                # the row even when the editor remains cached.
-                                choose_move(picker)
-
-                            later(remove_and_learn)
-                            manager.slots[0]["learn_btn"].click()
-                        elif edit == "forget":
-                            manager.slots[0]["forget_btn"].click()
-                            QApplication.processEvents()
-                            yes = next(
-                                button
-                                for button in manager.findChildren(QPushButton)
-                                if button.text() == "Yes" and button.isVisible()
-                            )
-                            assert db.reject_monthly_challenge(iid)
-                            yes.click()
-                        else:
-                            save = manager.save_fn
-                            stale_data = copy.deepcopy(manager.full_data)
-                            assert db.reject_monthly_challenge(iid)
-                            save(stale_data)
-                        assert not timer_errors, timer_errors
-                        assert db.get_pokemon(iid) is None, (
-                            f"Stale {edit} recreated the deleted row"
-                        )
-                        assert db.get_user_data("monthly_challenge") == 2
-                elif scenario.startswith("tm_"):
-                    from Ankimon.pyobj.attack_dialog import AttackDialog
-
-                    manager, before = open_editor(four_moves=True)
-                    assert db.add_item("protect", 1, {"type": "TM"})
-                    changed_moves = ["thunderbolt", *before[1:]]
-
-                    def update_during_replacement():
-                        dialog = QApplication.activeModalWidget()
-                        assert isinstance(dialog, AttackDialog) and dialog.isVisible()
-                        fresh = db.get_pokemon(iid)
-                        fresh.update(level=51, xp=123, nickname="Fresh progress")
-                        if scenario == "tm_moves_changed":
-                            fresh["attacks"] = changed_moves
-                        assert db.save_pokemon(fresh)
-                        if scenario == "tm_progress_cancel":
-                            press_text("Reject Attack")
-                        else:
-                            button = next(
-                                button
-                                for button in dialog.findChildren(QPushButton)
-                                if button.property("raw_move") == before[0]
-                            )
-                            button.click()
-
-                    def choose_tm():
-                        picker = QApplication.activeModalWidget()
-                        assert isinstance(picker, MovePickerDialog)
-                        later(update_during_replacement)
-                        choose_move(picker)
-
-                    later(choose_tm)
-                    manager.tm_btn.click()
-                    assert not timer_errors, timer_errors
-                    assert captured["move"] == "protect"
-                    saved = db.get_pokemon(iid)
-                    assert saved["level"] == 51, (
-                        "TM replacement overwrote newer progress"
+            if scenario == "missing_move_row":
+                edits = {
+                    "teach": lambda shown, move: pc.teachMove(iid, 0, move, shown),
+                    "forget": lambda shown, move: pc.forgetMove(iid, 0, shown),
+                    "lock": lambda shown, move: pc.lockMove(iid, "quickattack", True),
+                    "favorite": lambda shown, move: pc.setFavorite(iid, True),
+                    "rename": lambda shown, move: pc.rename(iid, "Sparky"),
+                    "item": lambda shown, move: pc.giveItem(iid, "leftovers"),
+                }
+                assert db.add_item("leftovers", 1)
+                for name, edit in edits.items():
+                    shown = json.dumps(open_pc())
+                    move = new_move("level")
+                    assert db.reject_monthly_challenge(iid)
+                    # No refresh: the save itself must notice that the row is gone,
+                    # even while the page still shows the Pokémon.
+                    assert refused(edit(shown, move))["details"] is None
+                    assert db.get_pokemon(iid) is None, (
+                        f"Stale {name} recreated the deleted row"
                     )
-                    assert saved["xp"] == 123 and saved["nickname"] == "Fresh progress"
-                    if scenario == "tm_progress_accept":
-                        expected = ["protect", *before[1:]]
-                    elif scenario == "tm_moves_changed":
-                        expected = changed_moves
-                    else:
-                        expected = before
-                    assert saved["attacks"] == expected
+                    assert db.get_user_data("monthly_challenge") == 2
+                assert db.get_item("leftovers")["quantity"] == 1
+            elif scenario.startswith("tm_"):
+                assert db.add_item("protect", 1, {"type": "TM"})
+                before = open_pc(four_moves=True)
+                move = new_move("tms")
+                assert move == "protect"
+                changed_moves = ["thunderbolt", *before[1:]]
+                # Saved elsewhere while the player looks at the list.
+                fresh = db.get_pokemon(iid)
+                fresh.update(level=51, xp=123, nickname="Fresh progress")
+                if scenario == "tm_moves_changed":
+                    fresh["attacks"] = changed_moves
+                assert db.save_pokemon(fresh)
+                slot = -1 if scenario == "tm_without_a_slot" else 0
+                answer = pc.teachMove(iid, slot, move, json.dumps(before))
+                if scenario == "tm_progress":
+                    assert answer["ok"], answer
+                    expected = ["protect", *before[1:]]
                 else:
-                    is_tm = scenario.startswith("pending_tm_")
-                    replacement = scenario == "pending_tm_replacement_reject"
-                    rejecting = scenario.endswith("reject")
-                    manager, before = open_editor(four_moves=replacement)
-                    payload["pokemon"] = build_pokemon(
-                        {
-                            "species": "Pikachu",
-                            "level": 1,
-                            "individual_id": iid,
-                        }
-                    ).to_dict()
-                    if is_tm:
-                        assert db.add_item("protect", 1, {"type": "TM"})
+                    refused(answer)
+                    expected = (
+                        changed_moves if scenario == "tm_moves_changed" else before
+                    )
+                saved = db.get_pokemon(iid)
+                assert saved["level"] == 51, "The new move overwrote newer progress"
+                assert saved["xp"] == 123 and saved["nickname"] == "Fresh progress"
+                assert saved["attacks"] == expected
+                # The page gets what is saved now, so it can go on from there.
+                shown = [move["m"] for move in answer["details"]["moves"]]
+                assert shown == expected
+            else:
+                is_tm = scenario.startswith("pending_tm_")
+                replacement = scenario == "pending_tm_replacement_reject"
+                rejecting = scenario.endswith("reject")
+                before = open_pc(four_moves=replacement)
+                payload["pokemon"] = build_pokemon(
+                    {
+                        "species": "Pikachu",
+                        "level": 1,
+                        "individual_id": iid,
+                    }
+                ).to_dict()
+                if is_tm:
+                    assert db.add_item("protect", 1, {"type": "TM"})
+                move = new_move("tms" if is_tm else "level")
+                slot = -1 if is_tm and not replacement else 0
 
-                    def reject_monthly():
-                        later(lambda: press_text("Yes"))
-                        press("rejectBtn")
+                def reject_monthly():
+                    later(lambda: press_text("Yes"))
+                    press("rejectBtn")
 
-                    def complete_fetch():
-                        modal = QApplication.activeModalWidget()
-                        if replacement:
-                            from Ankimon.gui_classes.pokemon_details import AttackDialog
-
-                            assert isinstance(modal, AttackDialog)
-                        else:
-                            assert isinstance(modal, MovePickerDialog)
-                        captured["modal"] = modal
-                        assert modal.isVisible(), (
-                            "Fetch must complete during the move dialog"
-                        )
-                        later(
-                            reject_monthly if rejecting else lambda: press_text("Close")
-                        )
-                        finish()
-                        if rejecting:
-                            assert db.get_pokemon(iid) is None
-                            assert db.get_user_data("monthly_challenge") == 2
-                            assert pc._selected_individual_id is None
-                            assert not is_alive(manager) or not manager.isVisible()
-                            assert not is_alive(modal) or not modal.isVisible(), (
-                                "Rejection left a move dialog open"
-                            )
-                            if is_alive(modal):
-                                assert modal.result() == QDialog.DialogCode.Rejected
-                        else:
-                            assert db.get_pokemon(iid)["attacks"] == before
-                            assert db.get_user_data("monthly_challenge") == 1
-                            assert QApplication.activeModalWidget() is modal
-                            assert modal.isVisible() and manager.isVisible()
-                            choose_move(modal)
-
-                    def enter_replacement():
-                        picker = QApplication.activeModalWidget()
-                        assert isinstance(picker, MovePickerDialog)
-                        # The next timer runs in the real four-move replacement
-                        # dialog, after accepting the first TM picker.
-                        later(complete_fetch)
-                        choose_move(picker)
-
-                    monthly_action().trigger()
-                    assert len(queued) == 1
-                    later(enter_replacement if replacement else complete_fetch)
-                    if is_tm:
-                        manager.tm_btn.click()
-                    else:
-                        manager.slots[0]["learn_btn"].click()
-                    assert not timer_errors, timer_errors
-                    if rejecting:
-                        assert db.get_pokemon(iid) is None, (
-                            "A move dialog resurrected the rejected reward"
-                        )
-                        assert db.get_user_data("monthly_challenge") == 2
-                    else:
-                        expected = (
-                            before + [captured["move"]]
-                            if is_tm
-                            else [captured["move"], *before[1:]]
-                        )
-                        assert db.get_pokemon(iid)["attacks"] == expected
-                        assert db.get_user_data("monthly_challenge") == 1
+                # The challenge arrives while the player chooses a move.
+                monthly_action().trigger()
+                assert len(queued) == 1
+                later(reject_monthly if rejecting else lambda: press_text("Close"))
+                refresh = MagicMock()
+                with patch.dict(window._live_refreshers, {"pc": refresh}):
+                    finish()
+                    QApplication.processEvents()
+                assert not timer_errors, timer_errors
+                if rejecting:
+                    assert db.get_pokemon(iid) is None
+                    assert db.get_user_data("monthly_challenge") == 2
+                    refresh.assert_called_once_with()
+                    refused(pc.getDetails(iid))
+                    box = pc.getBox(json.dumps({"show": iid}))
+                    assert [mon["id"] for mon in box["pokemon"]] == [
+                        "monthly-picker-backup"
+                    ]
+                else:
+                    assert db.get_pokemon(iid)["attacks"] == before
+                    assert db.get_user_data("monthly_challenge") == 1
+                answer = pc.teachMove(iid, slot, move, json.dumps(before))
+                if rejecting:
+                    assert refused(answer)["details"] is None
+                    assert db.get_pokemon(iid) is None, (
+                        "A new move resurrected the rejected reward"
+                    )
+                    assert db.get_user_data("monthly_challenge") == 2
+                else:
+                    assert answer["ok"], answer
+                    expected = before + [move] if is_tm else [move, *before[1:]]
+                    assert db.get_pokemon(iid)["attacks"] == expected
+                    assert db.get_user_data("monthly_challenge") == 1
 
         elif scenario == "sprites":
             import Ankimon.functions.sprite_functions as sprites

@@ -296,6 +296,14 @@ def startup_env(monkeypatch, tmp_path):
     env.badges = []
     monkeypatch.setitem(
         sys.modules,
+        "Ankimon.functions.collection_repair",
+        _stub_module(
+            "Ankimon.functions.collection_repair",
+            repair_collection=rec("repair_collection"),
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
         "Ankimon.functions.rate_addon_functions",
         _stub_module(
             "Ankimon.functions.rate_addon_functions",
@@ -674,6 +682,44 @@ def test_successful_migration_refreshes_the_shared_main(
     assert env.main_pokemon.level == (5 if released else 32)
 
 
+@pytest.mark.parametrize("problem", [None, OSError("disk full")])
+def test_saved_pokemon_are_repaired_after_the_migration(
+    startup_env, monkeypatch, problem
+):
+    """Building the old PC window did this. Without it Team shows CP from old formulas."""
+    env = startup_env
+    env.db.migrated = False
+    done = []
+
+    def repair():
+        done.append("repair")
+        if problem:
+            raise problem
+
+    monkeypatch.setattr(env.mod, "repair_collection", repair)
+    dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
+    monkeypatch.setattr(
+        dialog,
+        "show_migration_dialog_if_needed",
+        lambda *args: done.append("migration") or True,
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.update_main_pokemon",
+        _stub_module(
+            "Ankimon.functions.update_main_pokemon",
+            update_main_pokemon=lambda main: (main, False),
+        ),
+    )
+    results = env.mod.run_startup_background_checks()
+    assert done == [], "it belongs on the GUI thread"
+    # A failure must not cost the player the rest of the boot.
+    assert env.mod.run_startup_ui_callbacks(results) is True
+    assert done == ["migration", "repair"]
+    logged = [call for call in env.calls if "disk full" in str(call)]
+    assert bool(logged) == bool(problem)
+
+
 def test_cancelled_migration_does_not_start_a_new_save(startup_env, monkeypatch):
     env = startup_env
     env.db.migrated = False
@@ -988,7 +1034,6 @@ def boot_env(monkeypatch):
         credits=object(),
         item_window=object(),
         version_dialog=object(),
-        pokemon_pc=object(),
         nature_chart=object(),
     )
 
@@ -1338,7 +1383,7 @@ def test_menu_gets_base_call_shape_no_none_placeholders(boot_env):
 
     menu = _first(boot_env, "create_menu_actions")
     args = menu[1]
-    assert len(args) == 31
+    assert len(args) == 30
     # exp passed 11 None placeholders; the port passes base's real objects.
     assert not any(arg is None for arg in args)
     assert args[0] is True  # database_complete

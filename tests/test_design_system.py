@@ -53,6 +53,7 @@ SCREENS = {
             "update_manager.css",
         ),
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
+        ("pc", "ankimon_pc_web", "pc.html", "pc.js evolution.js", "pc.css"),
         (
             "mobile",
             "ankimon_mobile_web",
@@ -93,9 +94,9 @@ def test_every_modifier_is_documented_and_shown():
     assert {"primary", "chosen", "framed", "used"} <= modifiers
     for name in modifiers - {"over"}:  # pixel-menu.js adds that one by itself.
         assert f"`{name}`" in GUIDE, f"describe {name} in docs/design-system.md"
-        assert re.search(rf'class="px-[^"]*\b{name}\b', EXAMPLES) or (
-            name == "light" and "' light'" in EXAMPLES
-        ), f"show {name} in docs/design-system/index.html"
+        assert re.search(rf'class="px-[^"]*\b{name}\b', EXAMPLES), (
+            f"show {name} in docs/design-system/index.html"
+        )
 
 
 @pytest.mark.parametrize("name", [*SCREENS, "pixel-shell"])
@@ -116,7 +117,7 @@ def test_screens_use_the_shared_stylesheet(name):
     assert not re.search(r'(?:href|src)="(?:https?:)?//', page), "Qt can block it"
 
 
-@pytest.mark.parametrize("name", ["settings", "items", "mobile", "history"])
+@pytest.mark.parametrize("name", ["settings", "items", "pc", "mobile", "history"])
 def test_shared_layout_loads_between_the_parts_and_the_page(name):
     page = SCREENS[name][0]
     sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', page)
@@ -124,8 +125,8 @@ def test_shared_layout_loads_between_the_parts_and_the_page(name):
     shell, layout = sheets[pixel + 1 : pixel + 3]
     assert shell.split("/")[-1] == "pixel-shell.css" and layout == LAYOUTS[name]
     assert "page-title" in page
-    # Items explains things in a panel instead of the dialogue box.
-    assert ("page-panel" if name == "items" else "page-help") in page
+    # Items and the PC explain things in a panel instead of the dialogue box.
+    assert ("page-panel" if name in ("items", "pc") else "page-help") in page
 
 
 @pytest.mark.parametrize("name", SCREENS)
@@ -139,6 +140,15 @@ def test_dropdowns_open_the_pixel_menu(name):
         assert "../web/pixel-menu.js" in page or "function openMenu(" in script
     menu = (WEB / "web" / "pixel-menu.js").read_text(encoding="utf-8")
     assert "innerHTML" not in menu, "a choice can be a name from a save"
+
+
+@pytest.mark.parametrize("name", SCREENS)
+def test_charts_load_their_script(name):
+    page, script, _layout = SCREENS[name]
+    if "px-chart" in page + script:
+        scripts = re.findall(r'<script src="([^"?]+)', page)
+        assert scripts.index("../web/pixel-chart.js") < len(scripts) - 1
+        assert "pixelChart(" in script
 
 
 def test_shell_menu_needs_no_other_stylesheet():
@@ -171,10 +181,20 @@ def test_corners_are_stepped_and_nothing_loads_from_the_internet():
         assert not remote, f"{name} loads {remote}"
 
 
+def test_fonts_ship_with_their_license():
+    files = re.findall(r'url\("((?:fonts|assetts)/[^"]+)"\)', CSS)
+    assert {"fonts/outfit-latin.woff2", "fonts/alegreya-italic.woff2"} < set(files)
+    for file in files:
+        assert (WEB / "web" / file).stat().st_size > 1_000, file
+    licenses = [path.read_text("utf-8") for path in (WEB / "web/fonts").glob("OFL*")]
+    for font in ("Outfit", "Alegreya"):
+        assert any(f"The {font} Project Authors" in text for text in licenses), font
+
+
 def test_exported_card_uses_the_font_that_ships():
     """A canvas falls back to a system font without a word if the name is wrong."""
     card = (WEB / "ankimon_profile_web" / "trainer-card.js").read_text(encoding="utf-8")
-    family, _easter_egg = re.findall(r'@font-face \{\s*font-family: "([^"]+)"', CSS)
+    family = re.findall(r'@font-face \{\s*font-family: "([^"]+)"', CSS)[0]
     fonts = re.findall(r"px (?:\"([^\"]+)\"|(\w+))[^`]*`", card)
     assert len(fonts) == 2 and {quoted for quoted, _bare in fonts} == {family}, fonts
 

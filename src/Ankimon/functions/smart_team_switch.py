@@ -124,7 +124,7 @@ def pick_best(candidates, enemy, current_id=None, margin=_SWITCH_MARGIN, scores=
 
 
 def _with_row_defaults(data):
-    """The record with the defaults the PC box applies for keys it may lack.
+    """The record with defaults for keys it may lack.
 
     Candidates and the incoming Pokémon are built on a copy of the live main,
     and update_stats() skips keys the record lacks, so a missing key would

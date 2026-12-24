@@ -98,8 +98,12 @@ def _check_evolution(driver, bag, db, singletons):
         if b.text() == "Evolve Pokémon"
     )
     # Don't open a second window for the post-commit web bag refresh.
-    with patch.object(singletons, "get_items_window", return_value=None):
+    with (
+        patch.object(singletons, "get_items_window", return_value=None),
+        patch.object(singletons, "show_in_pc") as shown,
+    ):
         confirm.click()
+    shown.assert_called_once_with(scyther.individual_id)
     assert db.get_pokemon(scyther.individual_id)["id"] == 900
     assert db.get_item("Black-Augurite")["quantity"] == 1
     assert db.get_item("black-augurite")["quantity"] == 3
@@ -277,8 +281,14 @@ def _check_consumables(driver, bag, db):
     assert db.get_item("Net-Ball") is None
     assert db.get_item("net-ball")["quantity"] == 3
 
-    with patch.object(bag.starter_window, "display_fossil_pokemon"):
+    from Ankimon import singletons
+
+    with (
+        patch.object(bag.starter_window, "display_fossil_pokemon"),
+        patch.object(singletons, "notify_stats_changed") as told,
+    ):
         assert bag.dispatch_use("Helix-Fossil")["ok"]
+    told.assert_called_once_with()
     assert db.get_item("Helix-Fossil") is None
     assert any(row["id"] == 138 for row in db.get_all_pokemon())
 
@@ -304,7 +314,11 @@ def _check_consumables(driver, bag, db):
 
 def _check_held_item(main, bag, db):
     assert db.add_item("Everstone", 1)
-    bag._give_held_item_by_id(main.individual_id, "Everstone")
+    from Ankimon import singletons
+
+    with patch.object(singletons, "notify_stats_changed") as told:
+        bag._give_held_item_by_id(main.individual_id, "Everstone")
+    told.assert_called_once_with()
     assert main.everstone and db.get_main_pokemon()["everstone"]
     assert db.get_item("Everstone") is None
     for item in ("Rowap Berry", "Psychic-Gem"):
