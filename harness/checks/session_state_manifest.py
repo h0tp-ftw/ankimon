@@ -101,6 +101,7 @@ STATE = {
     "Ankimon.hook_registry:catch_pokemon_hooks": (PROCESS, "integrations register once per process"),
     "Ankimon.hook_registry:defeat_pokemon_hooks": (PROCESS, "integrations register once per process"),
     "Ankimon.menu_buttons:_mobile_battles_action": (PROCESS, _QT),
+    "Ankimon.menu_buttons:_open_shell": (PROCESS, "rebuilt with the menu"),
     "Ankimon.menu_buttons:_update_actions": (PROCESS, _QT),
     "Ankimon.singletons:_WINDOW_CACHE": (PROCESS, _QT),
     "Ankimon.singletons:_items_web_window": (PROCESS, _QT),

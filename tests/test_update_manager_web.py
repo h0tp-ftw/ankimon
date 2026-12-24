@@ -143,15 +143,27 @@ def test_token_never_leaves_its_field():
 
 
 def test_every_install_is_confirmed():
-    """The one call that installs runs from the pop-up's confirm button."""
+    """The one call that installs runs from the pop-up's confirm button, or for
+    "Update Now" in the pop-up that Ankimon opens by itself."""
     javascript = _page()[2]
     assert javascript.count("bridge.installUpdate(") == 1
-    assert javascript.count("startInstall(") == 2
+    assert javascript.count("startInstall(") == 3
     install = javascript[javascript.index("\tfunction install(") :]
     install = install[: install.index("\n\t}\n")]
     assert "() => startInstall(sourceType, sourceName, `${" in install
     assert "{ requireTrust }," in install
     assert "confirm.disabled = !armed || !checkbox.checked;" in javascript
+    outside = javascript[javascript.index("\tfunction installPrompted(") :]
+    outside = outside[: outside.index("\n\t}\n")]
+    # A Git checkout is never changed without the page's own question.
+    assert outside.index("updateData.git_clone) return;") < outside.index(
+        "startInstall("
+    )
+    assert re.findall(r"[^\n]*\binstallPrompted\b[^\n]*", javascript) == [
+        "\t\tif (bridge && updateData && !busyOperations.size)"
+        " bridge.takePrompted(installPrompted);",
+        "\tfunction installPrompted(prompted) {",
+    ], "only Python can ask for an install"
 
 
 def test_progress_text_is_plain():
@@ -211,6 +223,7 @@ def _load_update_manager_bridge():
         qt_core = types.ModuleType("PyQt6.QtCore")
         qt_core.QObject = object
         qt_core.QUrl = object
+        qt_core.QTimer = object
         qt_core.Qt = types.SimpleNamespace()
         qt_core.pyqtSlot = lambda *_args, **_kwargs: lambda function: function
         qt_gui = types.ModuleType("PyQt6.QtGui")
@@ -323,7 +336,12 @@ def _github(monkeypatch, responses):
 @pytest.fixture
 def bridge(monkeypatch):
     monkeypatch.setattr(web, "QueryOp", _QueryOp)
-    instance = web.UpdateManagerBridge(window=None)
+    page = types.SimpleNamespace(runJavaScript=lambda script: None)
+    view = types.SimpleNamespace(page=lambda: page, isVisible=lambda: True)
+    window = types.SimpleNamespace(
+        webview_update=view, close=lambda: None, isMinimized=lambda: False
+    )
+    instance = web.UpdateManagerBridge(window)
     instance.sent = []
     instance._send = lambda callback, payload: instance.sent.append((callback, payload))
     return instance
@@ -1022,3 +1040,201 @@ def test_a_broken_save_still_shows_the_flagships(bridge, monkeypatch):
     assert bridge._section_animations() == web._OPENING_ANIMATIONS
     bridge.animationPlayed("sprites-booth")
     assert bridge._section_animations() == web._OPENING_ANIMATIONS
+
+
+# --- "Update Now" in a pop-up outside the page ----------------------------------
+
+
+@pytest.fixture
+def prompt(bridge, monkeypatch):
+    """A pop-up that offered 2.9-E. ``wait_over()`` is the end of the page's time."""
+    waits, plain = [], []
+    timer = types.SimpleNamespace(singleShot=lambda _ms, late: waits.append(late))
+    monkeypatch.setattr(web, "QTimer", timer)
+    monkeypatch.setattr(updater, "is_git_clone", lambda: False)
+    monkeypatch.setattr(updater, "read_update_state", lambda: {})
+    monkeypatch.setattr(web, "_ANIMATIONS", {})
+    monkeypatch.setattr(web, "_ANIMATION_SECTIONS", ())
+    release = {"name": "2.9-E", "zipball_url": "zip", "published_at": None}
+
+    def ask(source_type="release", source_name="2.9-E", release=release):
+        bridge.install_from_prompt(
+            source_type, source_name, release, lambda: plain.append(source_name)
+        )
+
+    def wait_over():
+        late, waits[:] = waits[:], []
+        for check in late:
+            check()
+
+    return types.SimpleNamespace(ask=ask, plain=plain, wait_over=wait_over)
+
+
+@pytest.mark.parametrize("online", [True, False])
+def test_the_page_installs_what_a_pop_up_offered_once(
+    bridge, prompt, monkeypatch, online
+):
+    tag = {"tag_name": "2.9-E", "zipball_url": "zip", "published_at": None}
+    _github(monkeypatch, {"releases?per_page=100": [tag]} if online else {})
+    bridge.loadData()
+    assert not bridge.takePrompted()
+    prompt.ask()
+    assert not bridge.takePrompted(), "the page has to know the release first"
+    bridge.loadData()
+    asked = {"source_type": "release", "source_name": "2.9-E"}
+    assert bridge.takePrompted() == asked
+    assert not bridge.takePrompted()
+    # Offline too, after every reload, the page knows it and may install it.
+    bridge.loadData()
+    for data in [data for name, data in bridge.sent if name == "onUpdateData"][1:]:
+        assert [release["name"] for release in data["releases"]] == ["2.9-E"]
+    assert bridge._resolve_source("release", "2.9-E")["entry"]["zipball_url"] == "zip"
+    prompt.wait_over()
+    assert not prompt.plain
+
+
+def test_a_branch_needs_no_release(bridge, prompt, monkeypatch):
+    _github(monkeypatch, {})
+    prompt.ask("branch", "main", None)
+    bridge.loadData()
+    assert bridge.takePrompted() == {"source_type": "branch", "source_name": "main"}
+    assert bridge._releases == []
+
+
+@pytest.mark.parametrize("loaded", [False, True])
+def test_a_page_that_never_takes_it_can_still_be_updated(
+    bridge, prompt, monkeypatch, loaded
+):
+    """The page didn't load, or its script broke on the data."""
+    _github(monkeypatch, {})
+    during = []
+    bridge.install_from_prompt(
+        "branch", "main", None, lambda: during.append(set(bridge._active_operations))
+    )
+    if loaded:
+        bridge.loadData()
+    prompt.wait_over()
+    prompt.wait_over()
+    # The page can't start a second install while the plain window is at work.
+    assert during == [{"install"}]
+    assert not bridge.takePrompted() and not bridge._active_operations
+
+
+def test_a_busy_page_keeps_its_time(bridge, prompt, monkeypatch):
+    _github(monkeypatch, {})
+    prompt.ask()
+    bridge._active_operations.add("sprites-check")
+    prompt.wait_over()
+    prompt.wait_over()
+    assert not prompt.plain
+    bridge._active_operations.clear()
+    running = [True]
+    bridge._sprite_thread = types.SimpleNamespace(isRunning=lambda: running[0])
+    prompt.wait_over()
+    assert not prompt.plain
+    running[0] = False
+    prompt.wait_over()
+    assert prompt.plain == ["2.9-E"]
+
+
+def test_data_that_cannot_load_never_stops_an_update(bridge, prompt, monkeypatch):
+    def broken():
+        raise RuntimeError("damaged state")
+
+    monkeypatch.setattr(updater, "is_git_clone", broken)
+    _github(monkeypatch, {})
+    prompt.ask()
+    bridge.loadData()
+    assert prompt.plain == ["2.9-E"]
+    prompt.wait_over()
+    assert prompt.plain == ["2.9-E"], "it is installed once"
+
+
+def test_closing_the_window_calls_off_what_has_not_begun(bridge, prompt, monkeypatch):
+    """Also when the data is there and the page only waits for something else."""
+    _github(monkeypatch, {})
+    prompt.ask()
+    bridge.loadData()
+    bridge.forget_prompt()
+    prompt.wait_over()
+    assert not prompt.plain and not bridge.takePrompted()
+
+
+def test_a_pop_up_never_starts_a_second_install(bridge, prompt, monkeypatch):
+    _github(monkeypatch, {})
+    bridge._active_operations.add("install")
+    prompt.ask()
+    bridge.loadData()
+    prompt.wait_over()
+    assert not prompt.plain and not bridge.takePrompted()
+
+
+@pytest.mark.parametrize("error", ["", "rejected"])
+def test_a_token_check_never_leaves_a_pop_up_waiting(
+    bridge, prompt, monkeypatch, error
+):
+    """The page doesn't load while a token is checked, so it has to afterwards."""
+    _github(monkeypatch, {})
+    monkeypatch.setattr(web.github_api, "change_token", lambda token: error)
+    _HeldQueryOp.started = []
+    monkeypatch.setattr(web, "QueryOp", _HeldQueryOp)
+    bridge.setGitHubToken("token")
+    prompt.ask()
+    bridge.loadData()
+    assert len(_HeldQueryOp.started) == 1
+    monkeypatch.setattr(web, "QueryOp", _QueryOp)
+    _HeldQueryOp.started[0].finish()
+    assert bridge.takePrompted()
+
+
+@pytest.mark.parametrize("on_screen", [True, False, "minimized"])
+@pytest.mark.parametrize("works", [True, False])
+def test_an_install_that_ends_out_of_sight_is_reported(
+    bridge, save, installer, monkeypatch, on_screen, works
+):
+    """#1342: the files were new, and nothing said that Anki has to restart."""
+    told = []
+    ui = types.SimpleNamespace(notify=lambda level, text: told.append((level, text)))
+    monkeypatch.setattr(web.services, "ui", ui, raising=False)
+    bridge._window.webview_update.isVisible = lambda: bool(on_screen)
+    bridge._window.isMinimized = lambda: on_screen == "minimized"
+    installer.works = works
+    bridge.installUpdate("release", "2.6.0")
+    if on_screen is True:
+        assert not told
+    else:
+        [(level, text)] = told
+        assert level == ("info" if works else "warning")
+        assert ("Restart Anki" in text) is works
+
+
+def test_other_windows_wait_while_an_install_is_on_screen(bridge, monkeypatch):
+    clock, seen = [100.0], [True]
+    now = types.SimpleNamespace(monotonic=lambda: clock[0])
+    monkeypatch.setattr(web, "time", now)
+    monkeypatch.setattr(web, "QTimer", types.SimpleNamespace(singleShot=lambda *_: 0))
+    bridge._window.webview_update.isVisible = lambda: seen[0]
+    watching = web.services._update_on_screen
+    assert not watching()
+    bridge.install_from_prompt("branch", "main", None, None)
+    assert watching(), "it also waits for the page to load"
+    bridge._prompted = None
+    bridge._active_operations.add("install")
+    clock[0] += 500
+    assert watching()
+    seen[0] = False
+    assert not watching(), "closed, there is nothing to cover"
+    seen[0] = True
+    assert watching()
+    bridge._active_operations.clear()
+    clock[0] += web._ENDING_SECONDS - 1
+    assert watching(), "the animation still ends"
+    clock[0] += 1
+    assert not watching()
+
+    def deleted():
+        raise RuntimeError("wrapped C/C++ object has been deleted")
+
+    bridge._active_operations.add("install")
+    bridge._window.webview_update.isVisible = deleted
+    assert not watching()
