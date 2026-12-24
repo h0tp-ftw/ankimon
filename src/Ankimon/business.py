@@ -351,6 +351,22 @@ def pokemon_cp_is_stale(pokemon_dict: dict) -> bool:
     except Exception:
         return True
 
+
+def update_saved_cp(pokemon_dict: dict) -> None:
+    """Make a saved Pokemon's ``cp`` match its level, EVs, IVs and base stats.
+
+    ``cp`` is saved beside the values it comes from, so whatever changes one of
+    them on a saved record has to call this before that record is written. A
+    record with unusable numbers keeps the ``cp`` it has: a number that is only
+    shown must not cost a Pokemon its reward.
+    """
+    try:
+        cp = calculate_cp_from_dict(pokemon_dict)
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return
+    pokemon_dict["cp"] = cp
+
+
 def bP_none_moves(move):
     target =  move.get("target", None)
     if target == "normal":
