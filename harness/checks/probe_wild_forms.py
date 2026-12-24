@@ -263,6 +263,43 @@ def check_mobile():
     assert SANDY in db.get_caught_ids()
 
 
+def check_names():
+    """Messages use the name that the player knows, never one like "burmysandy"."""
+    from Ankimon.functions.mobile_sync import _attribute_xp_and_evs_to_companion
+
+    raw = ("burmysandy", "burmy-sandy", "burmytrash", "rotomwash", "rotom-wash")
+    for nickname, shown in ((None, "Burmy"), ("Twiggy", "Twiggy")):
+        d = Driver(
+            seed={
+                "main": {"id": SANDY, "level": 9, "gender": "M"},
+                "team": [{"id": 10009, "level": 9, "moves": ["tackle"]}],
+            }
+        )
+        main, db = d.services.main_pokemon, d.services.db
+        record = db.get_main_pokemon()
+        record["nickname"] = main.nickname = nickname
+        db.save_pokemon(record)
+        rotom = next(p for p in db.get_all_pokemon() if p["id"] == 10009)
+        d.set_setting("trainer.xp_share", rotom["individual_id"])
+        d.set_enemy(species="Geodude", level=60)
+        d.services.enemy_pokemon.hp = 0
+        d.services.enemy_pokemon.base_experience = 900
+        d.drain_events()
+        events = d.defeat()
+        # The mobile page pays its rewards in another way.
+        pay = {"individual_id": main.individual_id, "xp_gained": 4000}
+        _attribute_xp_and_evs_to_companion(
+            pay["individual_id"], pay["xp_gained"], {}, d.services.settings, db=db
+        )
+        events += d.drain_events()
+        said = [str(e["message"]) for e in events if e["type"] == "tooltip"]
+        assert not any(name in text.lower() for text in said for name in raw), said
+        levels = [text for text in said if "is now level" in text]
+        assert len(levels) > 2, said
+        assert all(f"Your {shown} is now level" in text for text in levels), levels
+        assert any("Rotom learned" in text for text in said), said
+
+
 def main():
     random.seed(1)
     check_frequencies(Driver(settings_overrides={"misc.gen9": True}))
@@ -275,6 +312,7 @@ def main():
     check_moves_and_genders()
     check_forms_fight()
     check_mobile()
+    check_names()
     print("probe_wild_forms: OK")
 
 

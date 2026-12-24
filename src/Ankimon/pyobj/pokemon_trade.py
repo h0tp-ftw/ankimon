@@ -2597,7 +2597,9 @@ class PokemonTrade:
                 )
 
             self.logger.log_and_showinfo(
-                "warning", f"Successfully traded for {new_pokemon['name']}!"
+                "warning",
+                "Successfully traded for "
+                f"{_local_species_name(new_pokemon['name'], new_pokemon.get('id'))}!",
             )
             self.refresh_callback()
 

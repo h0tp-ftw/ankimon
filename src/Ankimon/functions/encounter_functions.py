@@ -1675,7 +1675,7 @@ def save_main_pokemon_progress(
         events.emit("levelup", pokemon=main_pokemon.name, level=level)
         if check_for_badge(achievements, 5) is False:
             achievements = receive_badge(5, achievements)
-        msg = f"Your {main_pokemon.name} is now level {level} !"
+        msg = f"Your {_disp_name(main_pokemon)} is now level {level} !"
         try:
             services.logger.game_log(f"Level Up: {msg}")
             notify(msg)
@@ -1687,6 +1687,7 @@ def save_main_pokemon_progress(
     _refresh_live_progress(main_pokemon, record, levels_gained)
     if main_pokemon.id != old_id:
         burmy.mark_cloak_as_caught(db, main_pokemon.id)
+        burmy.show_cloak_in_pc()
         notify(burmy.cloak_message(main_pokemon.id, old_name))
 
     # Moves with no free slot are asked after the commit, in ONE checklist
@@ -1764,7 +1765,9 @@ def save_main_pokemon_progress(
             # None-safe: return_name_for_id can return None for an unknown id.
             evo_display_name = return_name_for_id(evo_id)
             evo_display_name = (
-                evo_display_name.capitalize() if evo_display_name else str(evo_id)
+                get_pretty_name_for_name(evo_display_name)
+                if evo_display_name
+                else str(evo_id)
             )
             if not in_bulk:
                 show_battle_info(
@@ -1822,7 +1825,7 @@ def save_main_pokemon_progress(
             # return_name_for_id can return None for an id missing from the CSV.
             friendship_evo_name = return_name_for_id(friendship_evo_id)
             friendship_evo_name = (
-                friendship_evo_name.capitalize()
+                get_pretty_name_for_name(friendship_evo_name)
                 if friendship_evo_name
                 else str(friendship_evo_id)
             )
@@ -1964,7 +1967,7 @@ def kill_pokemon(
 
     if main_pokemon.held_item == "lucky-egg":
         exp = int(exp * 1.5)
-        msg += f"{main_pokemon.name}'s Lucky Egg boosts its XP gained!\n"
+        msg += f"{_disp_name(main_pokemon)}'s Lucky Egg boosts its XP gained!\n"
 
     logger.log("info", msg)
 

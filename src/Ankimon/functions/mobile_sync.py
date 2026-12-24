@@ -2946,8 +2946,9 @@ def _attribute_xp_and_evs_to_companion(
     from ..services import services
     from .. import utils
     from .auto_move_replacement import auto_move_replacement_enabled, saved_moves
-    from .burmy import mark_cloak_as_caught
+    from .burmy import mark_cloak_as_caught, show_cloak_in_pc
     from .drawing_utils import tooltipWithColour
+    from .pokedex_functions import saved_pokemon_name
 
     if db is None:
         db = services.db
@@ -2994,12 +2995,14 @@ def _attribute_xp_and_evs_to_companion(
                 refresh_companion(
                     main, committed, heal=heal_pending, active_logger=active_logger
                 )
+        if pokemon.get("id") != old_id:
+            show_cloak_in_pc()
 
     def replaced_moves():
         """Nobody was asked about an automatic choice, so say what it was."""
         if learned and services.db is db and db.identity_token() == identity:
-            name = str(pokemon.get("nickname") or pokemon.get("name") or "")
-            return companion_id, name.capitalize(), moves_before, pokemon["attacks"]
+            name = saved_pokemon_name(pokemon)
+            return companion_id, name, moves_before, pokemon["attacks"]
 
     for kind, message in messages:
         if kind != "level" and active_logger:
@@ -3046,7 +3049,7 @@ def _attribute_xp_and_evs_to_companion(
                     active_logger.log_and_showinfo("info", message)
         for move in () if auto_moves else learned:
             tooltipWithColour(
-                f"{pokemon.get('name', '').capitalize()} learned {move}!", "#6A4DAC"
+                f"{saved_pokemon_name(pokemon)} learned {move}!", "#6A4DAC"
             )
 
     # Standalone rewards have no batch callback. Publish their UI and live
@@ -3081,6 +3084,7 @@ def _calculate_mobile_reward(
     """
     from .. import utils
     from .burmy import change_cloak
+    from .pokedex_functions import saved_pokemon_name
     from .pokemon_functions import (
         find_experience_for_level,
         get_levelup_move_for_pokemon,
@@ -3142,7 +3146,7 @@ def _calculate_mobile_reward(
             break
         levels_gained += 1
         level += 1
-        msg = f"Your {pkmndata.get('name', 'Pokemon')} is now level {level} !"
+        msg = f"Your {saved_pokemon_name(pkmndata)} is now level {level} !"
 
         messages.append(("level", msg))
 

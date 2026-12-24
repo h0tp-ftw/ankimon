@@ -32,6 +32,7 @@ from ..pyobj.starter_window import StarterWindow
 from ..business import get_id_and_description_by_item_name
 from ..functions.pokedex_functions import (
     get_pretty_name_for_id,
+    get_pretty_name_for_name,
     safe_int,
     search_pokedex,
     search_pokedex_by_id,
@@ -333,7 +334,7 @@ class ItemWindow(QWidget):
 
                 self.logger.log_and_showinfo(
                     "info",
-                    f"{item_name} was given to {target_pokemon_data.get('name')}.",
+                    f"{item_name} was given to {get_pretty_name_for_name(target_pokemon_data.get('name'))}.",
                 )
                 self.renewWidgets()
 
@@ -563,7 +564,7 @@ class ItemWindow(QWidget):
                 item=item_name,
             )
             done = f"equipped {item_name}" if item_name else f"gave back {old}"
-            self._report_item_use(f"{main.name} {done}.", True)
+            self._report_item_use(f"{get_pretty_name_for_name(main.name)} {done}.", True)
             if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
                 services.pokemon_pc.refresh_gui()
             notify_stats_changed()
@@ -631,7 +632,7 @@ class ItemWindow(QWidget):
                     }
                 return {
                     "ok": True,
-                    "message": f"Healed {self.main_pokemon.name} with {name}.",
+                    "message": f"Healed {get_pretty_name_for_name(self.main_pokemon.name)} with {name}.",
                 }
             if name in self.fossil_pokemon:
                 fossil_id = self.fossil_pokemon[name]
@@ -680,11 +681,11 @@ class ItemWindow(QWidget):
                 if granted > 0:
                     return {
                         "ok": True,
-                        "message": f"Trained {self.main_pokemon.name}'s EVs with {name}! (+{granted} EV)",
+                        "message": f"Trained {get_pretty_name_for_name(self.main_pokemon.name)}'s EVs with {name}! (+{granted} EV)",
                     }
                 return {
                     "ok": True,
-                    "message": f"Used {name}, but it had no effect on {self.main_pokemon.name}.",
+                    "message": f"Used {name}, but it had no effect on {get_pretty_name_for_name(self.main_pokemon.name)}.",
                 }
             if name == "shiny-charm":  # we check on bottom having shiny charm is rare.
                 return {
@@ -734,9 +735,8 @@ class ItemWindow(QWidget):
             for row in rows:
                 name, individual_id, poke_id = row[0], row[1], row[2]
                 if name and individual_id and poke_id:
-                    choices.append(
-                        (f"{name} ({individual_id[:8]})", individual_id, poke_id)
-                    )
+                    label = f"{get_pretty_name_for_name(name)} ({individual_id[:8]})"
+                    choices.append((label, individual_id, poke_id))
         except Exception as e:
             self.logger.log("error", f"Error loading Pokemon list: {e}")
         self._pokemon_choices_cache = choices
@@ -1235,6 +1235,7 @@ class ItemWindow(QWidget):
             self.logger.log_and_showinfo("error", "No active Pokemon to heal.")
             return False
 
+        prevo_name = get_pretty_name_for_name(prevo_name)
         db = services.db
         try:
             expected = db.get_main_pokemon() if db is not None else None
@@ -1408,7 +1409,9 @@ class ItemWindow(QWidget):
                 )
                 return False, 0
             confirmed_save = db.identity_token()
-            name = getattr(main, "nickname", None) or main.name
+            name = getattr(main, "nickname", None) or get_pretty_name_for_name(
+                main.name
+            )
             if not services.ui.confirm_ev_reset(name, confirmed_evs):
                 return False, 0
             if (
@@ -1475,7 +1478,7 @@ class ItemWindow(QWidget):
                 )
                 self.logger.log_and_showinfo(
                     "error",
-                    f"Could not train {main.name}'s EVs. Your {item_name} and Pokémon "
+                    f"Could not train {get_pretty_name_for_name(main.name)}'s EVs. Your {item_name} and Pokémon "
                     "were unchanged; please try again.",
                 )
                 return False, 0
@@ -1509,11 +1512,11 @@ class ItemWindow(QWidget):
                 )
             elif granted > 0:
                 self.logger.log_and_showinfo(
-                    "info", f"{main.name}'s stats rose! (+{granted} EV)"
+                    "info", f"{get_pretty_name_for_name(main.name)}'s stats rose! (+{granted} EV)"
                 )
             else:
                 self.logger.log_and_showinfo(
-                    "info", f"It won't have any effect on {main.name}."
+                    "info", f"It won't have any effect on {get_pretty_name_for_name(main.name)}."
                 )
         except Exception as exc:
             self.logger.log(

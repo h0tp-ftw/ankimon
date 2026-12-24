@@ -1521,10 +1521,10 @@ def remember_attack(
     offered_attacks = list(pokemon_data["attacks"])
     attacks = list(offered_attacks)
     if new_attack:
-        msg = f"Your {pokemon_data['name'].capitalize()} can learn a new attack !"
+        msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} can learn a new attack !"
         if len(attacks) < 4:
             attacks.append(new_attack)
-            msg += f"\n Your {pokemon_data['name'].capitalize()} has learned {new_attack} !"
+            msg += f"\n Your {get_pretty_name_for_name(pokemon_data['name'])} has learned {new_attack} !"
             logger.log_and_showinfo("info", f"{msg}")
         else:
             parent = parent_window if parent_window is not None else mw
@@ -1597,13 +1597,13 @@ def forget_attack(
     if attack_to_forget in attacks:
         if len(attacks) > 1:
             attacks.remove(attack_to_forget)
-            msg = f"Your {pokemon_data['name'].capitalize()} forgot {attack_to_forget}."
+            msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} forgot {attack_to_forget}."
             logger.log_and_showinfo("info", f"{msg}")
         else:
-            msg = f"Your {pokemon_data['name'].capitalize()} only knows this move, you can't forget it!"
+            msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} only knows this move, you can't forget it!"
             logger.log_and_showinfo("info", f"{msg}")
     else:
-        msg = f"Your {pokemon_data['name'].capitalize()} does not know {attack_to_forget}."
+        msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} does not know {attack_to_forget}."
         logger.log_and_showinfo("info", f"{msg}")
 
     pokemon_data["attacks"] = attacks
@@ -1723,7 +1723,7 @@ def PokemonFree(
     reply = QMessageBox.question(
         None,
         "Confirm Release",
-        f"Are you sure you want to release {name}?",
+        f"Are you sure you want to release {get_pretty_name_for_name(name)}?",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No,
     )

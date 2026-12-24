@@ -2,7 +2,11 @@ import json
 import random
 from .badges_functions import get_achieved_badges
 from .pokemon_functions import find_experience_for_level
-from .pokedex_functions import check_evolution_for_pokemon, return_name_for_id
+from .pokedex_functions import (
+    check_evolution_for_pokemon,
+    get_pretty_name_for_name,
+    return_name_for_id,
+)
 from .friendship_evolution import check_friendship_evolution_for_pokemon
 from .learnset_retrieval import get_levelup_move_for_pokemon
 from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled, best_moves
@@ -104,7 +108,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     -------
     None
     """
-    display_name = str(pokemon.get("name", "")).capitalize()
+    display_name = get_pretty_name_for_name(pokemon.get("name", ""))
     db = services.db
     db_identity = db.identity_token()
     expected_pokemon = dict(pokemon)
@@ -668,8 +672,10 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
 
     if evo_id is not None:
         evo_disp_name = return_name_for_id(evo_id)
-        evo_disp_name = evo_disp_name.capitalize() if evo_disp_name else str(evo_id)
-        msg += f"{pokemon['name']} is about to evolve to {evo_disp_name} at level {pokemon['level']}"
+        evo_disp_name = (
+            get_pretty_name_for_name(evo_disp_name) if evo_disp_name else str(evo_id)
+        )
+        msg += f"{get_pretty_name_for_name(pokemon['name'])} is about to evolve to {evo_disp_name} at level {pokemon['level']}"
         evolution_triggered = True
 
     # Secondary friendship/time-of-day evolution check. Only fires if the level
@@ -701,13 +707,13 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
         if friendship_evo_id is not None:
             friendship_evo_name = return_name_for_id(friendship_evo_id)
             friendship_evo_name = (
-                friendship_evo_name.capitalize()
+                get_pretty_name_for_name(friendship_evo_name)
                 if friendship_evo_name
                 else str(friendship_evo_id)
             )
             msg += evo_window.translator.translate(
                 "pokemon_about_to_evolve_friendship",
-                main_pokemon_name=pokemon["name"],
+                main_pokemon_name=get_pretty_name_for_name(pokemon["name"]),
                 evo_pokemon_name=friendship_evo_name,
             )
             evolution_triggered = True

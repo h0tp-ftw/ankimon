@@ -63,8 +63,10 @@ def _choose_moves(pokemon, moves):
     attacks.extend(new[:free])
     remaining = new[free:]
     if remaining:
-        name = str(pokemon.get("nickname") or pokemon.get("name") or "Pokémon")
-        chosen = services.ui.choose_moveset(name.capitalize(), attacks, remaining)
+        from .pokedex_functions import saved_pokemon_name
+
+        name = saved_pokemon_name(pokemon)
+        chosen = services.ui.choose_moveset(name, attacks, remaining)
         if chosen is not None:
             attacks = _apply_moveset_choice(attacks, remaining, chosen)
             if attacks is None:
@@ -104,10 +106,11 @@ def _offer_recipient(db, identity, rows, same_save):
                 main.attacks = list(attacks)
             events.emit("moves_changed", individual_id=individual_id, attacks=attacks)
             if auto_move_replacement_enabled(services.settings):
-                name = str(pokemon.get("nickname") or pokemon.get("name") or "Pokémon")
+                from .pokedex_functions import saved_pokemon_name
+
                 show_learned_moves(
                     learned_moves_message(
-                        name.capitalize(), saved_moves(pokemon), attacks
+                        saved_pokemon_name(pokemon), saved_moves(pokemon), attacks
                     )
                 )
         return

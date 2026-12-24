@@ -76,6 +76,14 @@ def mark_cloak_as_caught(db, pokemon_id) -> None:
             services.logger.log("warning", f"Could not record the cloak: {error}")
 
 
+def show_cloak_in_pc() -> None:
+    """The PC redraws by itself only when the number of Pokémon changes."""
+    from ..utils import is_alive
+
+    if is_alive(services.pokemon_pc):
+        services.pokemon_pc.redraw_when_shown()
+
+
 def cloak_message(cloak, name) -> str:
     key = {PLANT: "plant", SANDY: "sandy", TRASH: "trash"}[cloak]
     return services.translator.translate(f"burmy_{key}_cloak", name=name)

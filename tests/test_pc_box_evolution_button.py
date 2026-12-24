@@ -159,6 +159,7 @@ def pc_box(qapp):
         "Ankimon.functions.pokedex_functions": {
             "find_details_move": lambda m: {"type": "Normal"},
             "get_all_pokemon_moves": lambda *a, **k: [],
+            "get_form_ids": lambda *a, **k: [],
             "format_lore_name": lambda s: s,
             "get_pretty_name_for_name": lambda s: str(s).title(),
             "search_pokedex_by_id": lambda i: "pikachu",
