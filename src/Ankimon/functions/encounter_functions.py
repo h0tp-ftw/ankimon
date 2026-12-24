@@ -1286,6 +1286,13 @@ def generate_random_pokemon(
 
     ankimon_tracker_obj.pokemon_encounter = 0  # 0: Start of Battle: 1: Current Battle
     ankimon_tracker_obj.cards_battle_round = 0  # Amount of cards in this current battle
+    # Their answers belong to the last battle, not to the first round of this one.
+    ankimon_tracker_obj.multiplier_card_ratings_count = {
+        "again": 0,
+        "hard": 0,
+        "good": 0,
+        "easy": 0,
+    }
 
     return (
         name,

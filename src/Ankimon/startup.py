@@ -292,8 +292,12 @@ def run_startup_ui_callbacks(results):
     if results["database_complete"]:
         schedule_cleanup()
 
-    # Reset the encounter counter for the new session.
+    # Reset the encounter counter for the new session, and the answers given
+    # while it was starting: the battle loop skipped those cards.
     ankimon_tracker_obj.pokemon_encounter = 0
+    ankimon_tracker_obj.multiplier_card_ratings_count = dict.fromkeys(
+        ("again", "hard", "good", "easy"), 0
+    )
 
     return results["database_complete"]
 

@@ -365,8 +365,6 @@ def init_battle_state(collected_pokemon_ids: set):
 
 
 def _get_cards_per_round() -> int:
-    # The tracker calls this while build_core is still running. Its registry
-    # settings are ready then, but this module's globals are bound only later.
     current_settings = services.settings or settings_obj
     if current_settings is None:
         return 2
@@ -510,6 +508,7 @@ def on_review_card(*args):
                 _flee_from_battle()
                 return
             ankimon_tracker_obj.pokemon_encounter += 1
+            ankimon_tracker_obj.calc_multiply_card_rating()
             multiplier = ankimon_tracker_obj.multiplier
             review_grade = ankimon_tracker_obj.last_review_grade
             is_review_based_damage_enabled = settings_obj.get(

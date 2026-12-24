@@ -113,6 +113,50 @@ def test_auto_battle_mode_cycles():
     assert "error" not in result
 
 
+def test_each_round_uses_the_answers_given_in_it():
+    """The damage multiplier of a round comes from that round's cards only (#1315).
+
+    It had a countdown of its own. One more card before Defeat, or a new Cards
+    per Round, put the two out of step until Anki was restarted.
+    """
+    result = _subrun(
+        "import random\n"
+        "from harness.driver import Driver\n"
+        "random.seed(1315)\n"
+        "d = Driver(seed={'main': {'species': 'Snorlax', 'moves': ['splash']}},\n"
+        "           settings_overrides={'battle.cards_per_round': 2})\n"
+        "wild = {'species': 'Blissey', 'level': 100, 'moves': ['splash']}\n"
+        "answers = []\n"
+        "def rounds(*grades):\n"
+        "    found = []\n"
+        "    for grade in grades:\n"
+        "        answers.append(grade)\n"
+        "        for event in d.answer(grade):\n"
+        "            if event['type'] == 'battle':\n"
+        "                found.append([event['multiplier'], answers[:]])\n"
+        "                answers.clear()\n"
+        "    return found\n"
+        "d.set_enemy({**wild, 'hp': 0})\n"
+        "d.answer('easy')\n"
+        "d.defeat()\n"
+        "d.set_enemy(wild)\n"
+        "defeat = rounds(*['again', 'again', 'good', 'good'] * 2)\n"
+        "setting = rounds('again')\n"
+        "d.set_setting('battle.cards_per_round', 3)\n"
+        "setting += rounds('again', 'again', 'good', 'good', 'good')\n"
+        "d.set_setting('battle.cards_per_round', '2-4')\n"
+        "ranged = rounds(*random.choices(['again', 'hard', 'good', 'easy'], k=200))\n"
+        "print(%r + json.dumps([defeat, setting, ranged]))" % _MARKER
+    )
+    defeat, setting, ranged = result
+    assert defeat == [[0, ["again"] * 2], [1, ["good"] * 2]] * 2
+    assert setting == [[0, ["again"] * 3], [1, ["good"] * 3]]
+    assert {len(answers) for _, answers in ranged} == {2, 3, 4}
+    worth = {"again": 0, "hard": 0.5, "good": 1, "easy": 2}
+    for multiplier, answers in ranged:
+        assert multiplier == sum(worth[grade] for grade in answers) / len(answers)
+
+
 def test_battle_loop_survives_dead_windows():
     """F24: on_review_card's is_alive guards must skip a deleted (dead) window
     instead of raising 'wrapped C/C++ object of type X has been deleted'.
