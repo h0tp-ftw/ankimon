@@ -78,6 +78,7 @@ from ..resources import (
     evolve_image_path,
 )
 from ..functions.gui_functions import set_window_icon
+from ..functions.team_functions import notify_team_screen
 
 
 def _load_evolution_sprite(
@@ -772,6 +773,7 @@ class EvoWindow(QWidget):
             return
         if services.trainer_card is not None:
             services.trainer_card.reload_team()
+        notify_team_screen(self.logger)
         self.logger.log_and_showinfo("info", "A Shedinja appeared on your team too!")
 
     def evolve_pokemon(

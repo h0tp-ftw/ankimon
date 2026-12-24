@@ -21,6 +21,9 @@ from ..services import services
 #: ``ankimon_profile_web.profile_data.MAX_TEAM_SIZE``.
 MAX_TEAM_SIZE = 6
 
+#: Default ``expected_occupant``: the caller does not check who is in the slot.
+ANY_OCCUPANT = object()
+
 
 @dataclass(frozen=True)
 class TeamChange:
@@ -33,7 +36,7 @@ class TeamChange:
     outcome : str
         One of ``"added"``, ``"removed"``, ``"moved"``, ``"swapped"``,
         ``"team_full"``, ``"already_on_team"``, ``"not_on_team"``,
-        ``"missing_pokemon"`` or ``"db_error"``.
+        ``"missing_pokemon"``, ``"party_changed"`` or ``"db_error"``.
     slot : int, optional
         1-based slot the Pokémon occupies after the change (``"added"``,
         ``"moved"``, ``"swapped"`` and ``"already_on_team"`` outcomes),
@@ -277,12 +280,7 @@ def _write_team(db, ids: list[str], logger=None) -> bool:
         db.save_team(team_data)
     except Exception as e:
         _log("error", f"Failed to save the party: {e}", logger)
-        # save_team deletes every row before re-inserting, so a failure
-        # part-way through leaves the wipe pending on the shared connection.
-        try:
-            db._get_connection().rollback()
-        except Exception as rollback_error:
-            _log("error", f"Could not roll back the party save: {rollback_error}", logger)
+        # save_team has already rolled its half-done rewrite back.
         return False
     trainer_card = services.trainer_card
     if trainer_card is not None:
@@ -394,7 +392,9 @@ def remove_from_party(db, individual_id, logger=None) -> TeamChange:
     return TeamChange(True, "removed", pruned=pruned)
 
 
-def move_in_party(db, individual_id, target_index: int, logger=None) -> TeamChange:
+def move_in_party(
+    db, individual_id, target_index: int, logger=None, *, expected_occupant=ANY_OCCUPANT
+) -> TeamChange:
     """Move a party member to another slot, shifting the others along.
 
     Parameters
@@ -407,14 +407,18 @@ def move_in_party(db, individual_id, target_index: int, logger=None) -> TeamChan
         0-based destination slot. Values past the last member clamp to the end.
     logger : object, optional
         Logger for diagnostics.
+    expected_occupant : str or None, optional
+        Id the player saw in the target slot (None for an empty one). When the
+        slot holds something else by now, nothing is written.
 
     Returns
     -------
     TeamChange
         ``"moved"`` with the new 1-based ``slot``; ``"not_on_team"`` when the
         id is not in a slot; ``"team_full"`` when more than
-        :data:`MAX_TEAM_SIZE` are stored; ``"db_error"`` when the table could not be read
-        or written. A move onto its own slot rewrites the unchanged order and
+        :data:`MAX_TEAM_SIZE` are stored; ``"party_changed"`` when the slot no
+        longer holds ``expected_occupant``; ``"db_error"`` when the table could
+        not be read or written. A move onto its own slot rewrites the unchanged order and
         still reports ``"moved"``.
     """
     ind_id = str(individual_id or "")
@@ -431,6 +435,10 @@ def move_in_party(db, individual_id, target_index: int, logger=None) -> TeamChan
         # An imported team can be larger than the column shows. Only a removal
         # is allowed, so a member the player cannot see is never moved around.
         return TeamChange(False, "team_full")
+    if expected_occupant is not ANY_OCCUPANT and expected_occupant != (
+        ids[int(target_index)] if 0 <= int(target_index) < len(ids) else None
+    ):
+        return TeamChange(False, "party_changed")
     ids.remove(ind_id)
     target = max(0, min(int(target_index), len(ids)))
     ids.insert(target, ind_id)
@@ -439,7 +447,9 @@ def move_in_party(db, individual_id, target_index: int, logger=None) -> TeamChan
     return TeamChange(True, "moved", slot=target + 1, pruned=pruned)
 
 
-def place_in_party(db, individual_id, target_index: int, logger=None) -> TeamChange:
+def place_in_party(
+    db, individual_id, target_index: int, logger=None, *, expected_occupant=ANY_OCCUPANT
+) -> TeamChange:
     """Put a boxed Pokémon into a specific party slot (drag-and-drop semantics).
 
     Dropping onto an occupied slot swaps the occupant out to the PC, as in the
@@ -456,13 +466,17 @@ def place_in_party(db, individual_id, target_index: int, logger=None) -> TeamCha
         0-based destination slot.
     logger : object, optional
         Logger for diagnostics.
+    expected_occupant : str or None, optional
+        Id the player saw in the target slot (None for an empty one). When the
+        slot holds something else by now, nothing is written.
 
     Returns
     -------
     TeamChange
         ``"added"`` (appended), ``"swapped"`` (with ``replaced`` set to the
         former occupant) or ``"moved"``; otherwise ``"missing_pokemon"``,
-        ``"team_full"`` or ``"db_error"`` and nothing is written.
+        ``"team_full"``, ``"party_changed"`` or ``"db_error"`` and nothing is
+        written.
     """
     ind_id = str(individual_id or "")
     if not ind_id:
@@ -479,7 +493,13 @@ def place_in_party(db, individual_id, target_index: int, logger=None) -> TeamCha
         # is allowed, so a member the player cannot see is never moved around.
         return TeamChange(False, "team_full")
     if ind_id in ids:
-        return move_in_party(db, ind_id, target_index, logger)
+        return move_in_party(
+            db, ind_id, target_index, logger, expected_occupant=expected_occupant
+        )
+    if expected_occupant is not ANY_OCCUPANT and expected_occupant != (
+        ids[int(target_index)] if 0 <= int(target_index) < len(ids) else None
+    ):
+        return TeamChange(False, "party_changed")
     target = max(0, int(target_index))
     if target < len(ids):
         replaced = ids[target]

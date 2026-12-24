@@ -1424,6 +1424,10 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
                     decision="rejected",
                     individual_id=challenge_individual_id,
                 )
+                # It may have had a party slot; keep an open Team screen in step.
+                from ..functions.team_functions import notify_team_screen
+
+                notify_team_screen(logger)
                 from ..utils import is_alive
 
                 pc = services.pokemon_pc

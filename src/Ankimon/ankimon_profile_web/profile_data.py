@@ -838,7 +838,10 @@ class ProfileData:
         """Whether a Pokémon was released or traded away. A save that can't be
         read right now says nothing about it, so that is False."""
         try:
-            return services.db.get_pokemon(str(individual_id)) is None
+            # A record that is damaged reads as None too, but its row is still there.
+            return services.db.get_pokemon(str(individual_id)) is None and not existing_ids(
+                services.db, [str(individual_id)]
+            )
         except Exception:
             return False
 
@@ -1104,6 +1107,14 @@ class ProfileData:
             expected = [str(x) for x in loaded_team_ids if x]
             if current != expected:
                 return {"ok": False, "stale": True, "message": self.STALE_TEAM_MESSAGE}
+            if len(current) > MAX_TEAM_SIZE:
+                # An imported team can be larger than the page shows. Saving
+                # would drop members that the player never saw here.
+                return {
+                    "ok": False,
+                    "message": f"Your Team has more than {MAX_TEAM_SIZE} Pok\u00e9mon. "
+                    "Remove one from the team in the Pok\u00e9mon PC first.",
+                }
 
         seen = set()
         clean_ids = []

@@ -123,10 +123,11 @@ class _FakeDB:
         self.history.append(data)
         return True
 
-    def release_pokemon(self, individual_id, history_data):
+    def release_pokemon(self, individual_id, history_data, *, clear_xp_share=False):
         """Atomic release: history + delete together, like the real method."""
         if getattr(self, "release_fails", False):
             return False
+        self.xp_share_cleared = clear_xp_share
         self.history.append(history_data)
         return self.delete_pokemon(individual_id)
 
@@ -993,7 +994,8 @@ def _accept_release(details):
     details.QMessageBox = _YesBox
 
 
-def test_pokemon_free_clears_xp_share_before_delete(details, monkeypatch):
+def test_pokemon_free_clears_xp_share_with_the_release(details, monkeypatch):
+    """The stored holder goes in the release itself, the in-memory one after it."""
     _accept_release(details)
     db = _FakeDB(
         pokemon={
@@ -1019,21 +1021,19 @@ def test_pokemon_free_clears_xp_share_before_delete(details, monkeypatch):
 
     details.PokemonFree("uuid-1", "pikachu", _RecorderLogger(), lambda: None)
 
-    # Base guard (dropped by exp, reinstated here): the stale XP-share target is
-    # cleared BEFORE the Pokémon vanishes from the DB.
-    assert ("trainer.xp_share", None) in settings.sets
+    assert db.xp_share_cleared is True
+    assert settings.sets == [("trainer.xp_share", None)]
     assert db.deleted == ["uuid-1"]
     assert db.history and db.history[0]["individual_id"] == "uuid-1"
     # The release freed any party slot, so an open Team screen is told.
     notify.assert_called_once()
 
 
-def test_pokemon_free_restores_xp_share_and_reports_when_release_fails(details):
+def test_pokemon_free_keeps_xp_share_and_reports_when_release_fails(details):
     """A release the DB could not commit changes nothing and is reported as failed.
 
-    The XP Share target was cleared ahead of the delete; when the delete does
-    not happen it is put back, no history is written, no success is shown and
-    the window is not refreshed.
+    The XP Share holder is not touched, no history is written, no success is
+    shown and the window is not refreshed.
     """
     _accept_release(details)
     db = _FakeDB(
@@ -1042,15 +1042,7 @@ def test_pokemon_free_restores_xp_share_and_reports_when_release_fails(details):
     )
     db.release_fails = True
 
-    class _StoredId:
-        """Stored value that matches the id under str() but is a distinct object."""
-
-        def __str__(self):
-            """Compare equal to the released id under str()."""
-            return "uuid-1"
-
-    stored = _StoredId()
-    settings = _FakeSettings({"trainer.xp_share": stored})
+    settings = _FakeSettings({"trainer.xp_share": "uuid-1"})
     details._test_services.db = db
     details._test_services.settings = settings
     logger = _RecorderLogger()
@@ -1058,11 +1050,7 @@ def test_pokemon_free_restores_xp_share_and_reports_when_release_fails(details):
 
     details.PokemonFree("uuid-1", "pikachu", logger, lambda: refreshed.append(True))
 
-    # Cleared ahead of the delete, then the exact stored object is put back
-    # (not a str rebuilt from individual_id).
-    assert [k for k, _ in settings.sets] == ["trainer.xp_share", "trainer.xp_share"]
-    assert settings.sets[0][1] is None
-    assert settings.sets[1][1] is stored
+    assert settings.sets == []
     assert db.deleted == [] and db.history == []
     assert refreshed == []
     assert logger.records[-1] == ("error", "pokemon_release_failed")  # stub returns the key
@@ -1070,6 +1058,7 @@ def test_pokemon_free_restores_xp_share_and_reports_when_release_fails(details):
 
 
 def test_pokemon_free_keeps_unrelated_xp_share(details):
+    """Releasing another Pokémon leaves the holder alone."""
     _accept_release(details)
     db = _FakeDB(
         pokemon={

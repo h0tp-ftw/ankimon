@@ -550,6 +550,8 @@
   "pc_not_on_team": "{pokemon_name}は手持ちにいません。",
   "pc_team_missing_pokemon": "そのポケモンはもうコレクションにいません。",
   "pc_team_change_failed": "手持ちを変更できませんでした。詳しくはAnkimonのログを確認してください。",
+  "pc_party_changed": "その間に手持ちが変わったため、何も移動していません。もう一度お試しください。",
+  "pc_party_load_failed": "手持ちを読み込めませんでした。データは失われていません。ボックスの更新時に再試行します。",
   "pokemon_release_failed": "{pokemon_name}を逃がせませんでした。何も変更されていません。詳しくはAnkimonのログを確認してください。",
   "cp_label": "CP",
   "bp_label": "BP",

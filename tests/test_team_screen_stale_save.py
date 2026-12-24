@@ -375,3 +375,30 @@ def test_the_load_failed_stand_in_is_refused_in_the_draft_too(env):
     res = env.profile.handle_save_team([sentinel, "b"], None, None, loaded_team_ids=["a"])
     assert res["ok"] is False and res.get("load_failed") is True
     assert _team(env.db) == ["a"]
+
+
+def test_a_team_of_seven_is_not_cut_by_a_save(env):
+    """The page shows six, so a save would drop a member the player never saw."""
+    team = [f"m{i}" for i in range(7)]
+    for ind_id in team:
+        env.db.save_pokemon({"individual_id": ind_id, "name": "pikachu", "id": 25, "level": 5})
+    env.db.save_team([{"individual_id": i} for i in team])
+    res = env.profile.handle_save_team(team[:6], "m0", None, loaded_team_ids=team)
+    assert res["ok"] is False and "more than 6" in res["message"]
+    assert _team(env.db) == team
+
+
+def test_an_unreadable_xp_share_holder_is_kept(env):
+    """A row that cannot be read is still there, so the holder is not gone."""
+    conn = env.db._get_connection()
+    conn.execute(
+        "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+        (env.db._obfuscate([]), "c"),
+    )
+    conn.commit()
+    env.settings.get.side_effect = lambda key, default=None: (
+        "c" if key == "trainer.xp_share" else default
+    )
+    assert env.profile.get_team_data()["xp_share"] == "c"
+    assert env.db.delete_pokemon("c")
+    assert env.profile.get_team_data()["xp_share"] is None

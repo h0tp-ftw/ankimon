@@ -1,3 +1,4 @@
+import html
 import json
 import uuid
 from typing import Any, Callable, Optional
@@ -84,6 +85,7 @@ from ..functions.pokedex_functions import (
 from ..functions.tm_learnset import get_tm_learnset
 from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
 from ..functions.team_functions import (
+    ANY_OCCUPANT,
     MAX_TEAM_SIZE,
     add_to_party,
     get_team_ids,
@@ -1044,6 +1046,17 @@ class PartySlotButton(PokemonSlotButton):
         self._slot_index = slot_index
         self._individual_id = None
         self._member = None
+
+    def _occupant_id(self):
+        """Id of the Pokémon shown here, also when its record is unreadable.
+
+        Returns
+        -------
+        str or None
+            None for an empty slot.
+        """
+        ind_id = (self._member or {}).get("individual_id")
+        return str(ind_id) if ind_id else None
 
     def accepts_drop_from(self, source: str) -> bool:
         """Party slots take both boxed Pokémon and other party members.
@@ -2466,6 +2479,7 @@ class PokemonPC(QDialog):
             text_column.setContentsMargins(0, 0, 0, 0)
             text_column.setSpacing(1)
             name_label = QLabel(slot)
+            name_label.setTextFormat(Qt.TextFormat.PlainText)
             name_font = QFont(name_label.font())
             name_font.setPixelSize(11)
             name_font.setBold(True)
@@ -2496,8 +2510,14 @@ class PokemonPC(QDialog):
                 else None
             )
             slot.pokemonDropped.connect(
+                # The occupant is read now: this is what the player dropped on,
+                # and the party may be another one when the drop is handled.
                 lambda ind_id, source, s=slot: self._queue_drop(
-                    self.on_party_slot_drop, s._slot_index, ind_id, source
+                    self.on_party_slot_drop,
+                    s._slot_index,
+                    ind_id,
+                    source,
+                    s._occupant_id(),
                 )
             )
             layout.addWidget(slot, alignment=Qt.AlignmentFlag.AlignHCenter)
@@ -2530,6 +2550,11 @@ class PokemonPC(QDialog):
             # A party that could not be read is shown empty but locked, so the
             # slots take no clicks, drags or drops until a reload succeeds.
             slot.setEnabled(not load_failed)
+            if load_failed:
+                # Not "Empty": the party is still there, it just was not read.
+                slot._base_tooltip = self.translator.translate("pc_party_load_failed")
+                slot.setAccessibleName(slot._base_tooltip)
+                self._apply_party_mode_to_slot(slot)
 
     def _populate_party_slot(self, slot, member):
         """Fill one party slot with a Pokémon record, or render it empty.
@@ -2552,6 +2577,9 @@ class PokemonPC(QDialog):
         if member is None:
             slot._name_label.setText(self.translator.translate("pc_party_empty_slot"))
             slot._sub_label.setText(f"#{slot._slot_index + 1}")
+            slot.setAccessibleName(
+                f"#{slot._slot_index + 1} {self.translator.translate('pc_party_empty_slot')}"
+            )
             slot._base_tooltip = ""
             slot._display_name = ""
             slot._full_sub_text = f"#{slot._slot_index + 1}"
@@ -2598,6 +2626,8 @@ class PokemonPC(QDialog):
             if part
         )
         slot._compact_sub_text = level_text  # all that fits a sprite-sized tile
+        # A compact tile can be a picture only, which says nothing to a screen reader.
+        slot.setAccessibleName(f"#{slot._slot_index + 1} {display_name}, {level_text}")
         slot._sub_label.setText(slot._full_sub_text)
 
         if self.show_sprites_across_ankimon:
@@ -2611,6 +2641,7 @@ class PokemonPC(QDialog):
                     is_shiny,
                     gender,
                     member.get("name"),
+                    member,  # Spinda's spots are its own, as in the box grid
                 )
             except Exception:
                 sprite_path = ""
@@ -2620,7 +2651,7 @@ class PokemonPC(QDialog):
                 )
                 movie_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                 slot._sprite_layout.addWidget(movie_label)
-                slot._has_sprite = True
+                slot._has_sprite = movie_label.movie.isValid()
             elif sprite_path:
                 sprite_label = QLabel(slot._sprite_holder)
                 pixmap = QPixmap(sprite_path)
@@ -2813,7 +2844,6 @@ class PokemonPC(QDialog):
         else:
             slot.setFixedSize(self.party_slot_width, self.party_slot_height)
             slot._row_layout.setContentsMargins(6, 4, 6, 4)
-        sprites_shown = self.show_sprites_across_ankimon and member is not None
         # Compact tiles without a picture (sprites off, or none for this member,
         # as with an unreadable record) keep an elided name, so that an occupied
         # slot is never blank.
@@ -2837,6 +2867,8 @@ class PokemonPC(QDialog):
                     max_lines=1,
                 )
                 if member is not None
+                else "—"
+                if getattr(self, "_party_load_failed", False)
                 else self.translator.translate("pc_party_empty_slot")
             )
         slot._name_label.setVisible(not compact or text_only_member)
@@ -3498,6 +3530,7 @@ class PokemonPC(QDialog):
         "already_on_team": "pc_already_on_team",
         "not_on_team": "pc_not_on_team",
         "missing_pokemon": "pc_team_missing_pokemon",
+        "party_changed": "pc_party_changed",
         "db_error": "pc_team_change_failed",
     }
 
@@ -3587,7 +3620,9 @@ class PokemonPC(QDialog):
 
         PokemonSlotButton.run_after_drag(run_if_alive)
 
-    def on_party_slot_drop(self, slot_index: int, individual_id: str, source: str):
+    def on_party_slot_drop(
+        self, slot_index: int, individual_id: str, source: str, occupant=ANY_OCCUPANT
+    ):
         """Handle a Pokémon dropped onto a party slot.
 
         A boxed Pokémon joins the party in that slot (swapping out any
@@ -3601,14 +3636,21 @@ class PokemonPC(QDialog):
             Dragged Pokémon.
         source : str
             ``"box"`` or ``"party"``.
+        occupant : str or None, optional
+            Id shown in the slot when the drop was made, None for an empty
+            slot. The drop is refused when the slot has changed since.
         """
         if not self._party_editable():
             return
         record = self._record_for_message(individual_id)
         if source == "party":
-            result = move_in_party(services.db, individual_id, slot_index, self.logger)
+            result = move_in_party(
+                services.db, individual_id, slot_index, self.logger, expected_occupant=occupant
+            )
         else:
-            result = place_in_party(services.db, individual_id, slot_index, self.logger)
+            result = place_in_party(
+                services.db, individual_id, slot_index, self.logger, expected_occupant=occupant
+            )
         self._report_team_change(result, record)
 
     def on_box_drop(self, individual_id: str, source: str):
@@ -3689,6 +3731,7 @@ class PokemonPC(QDialog):
             "missing_pokemon",
             "already_on_team",
             "not_on_team",
+            "party_changed",
         ):
             self.refresh_pokemon_grid()
         if result.ok:
@@ -3706,7 +3749,8 @@ class PokemonPC(QDialog):
         message : str
             Already translated text.
         """
-        tooltip(message, parent=self)
+        # tooltip() shows HTML, and a nickname can contain anything.
+        tooltip(html.escape(message), parent=self)
 
     def pick_as_main_pokemon(self, pokemon_stub):
         """Select a live database record as main, ignoring stale grid entries."""

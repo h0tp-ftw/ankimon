@@ -2239,7 +2239,13 @@ class AnkimonDB:
         self._clear_reviewer_ownership_cache()
         return deleted
 
-    def release_pokemon(self, individual_id: str, history_data: Dict[str, Any]) -> bool:
+    def release_pokemon(
+        self,
+        individual_id: str,
+        history_data: Dict[str, Any],
+        *,
+        clear_xp_share: bool = False,
+    ) -> bool:
         """Release a Pokémon: record it in history, delete it, free its party slot.
 
         All three statements run on one raw cursor of one connection and
@@ -2252,6 +2258,9 @@ class AnkimonDB:
             Id of the Pokémon to release.
         history_data : dict
             Record to store in ``pokemon_history`` (name, id, shiny, ...).
+        clear_xp_share : bool, optional
+            Also store "nobody" as the XP Share holder. The caller updates the
+            in-memory setting after the release was committed.
 
         Returns
         -------
@@ -2283,6 +2292,8 @@ class AnkimonDB:
                         # A duplicate history row is logged and the release still
                         # commits: SQLite aborts only the failed statement.
                         self._log("warning", f"Pokemon {history_id} already in history.")
+                if clear_xp_share:
+                    self.set_config_value("trainer.xp_share", None, commit=False)
                 conn.commit()
             except Exception as e:
                 try:

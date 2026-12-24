@@ -550,6 +550,8 @@
   "pc_not_on_team": "{pokemon_name} 不在队伍中。",
   "pc_team_missing_pokemon": "这只宝可梦已不在你的收藏中。",
   "pc_team_change_failed": "无法更改队伍。详情请查看 Ankimon 日志。",
+  "pc_party_changed": "队伍在此期间发生了变化，因此没有移动任何宝可梦。请重试。",
+  "pc_party_load_failed": "无法加载队伍。没有丢失任何内容；电脑刷新时会重试。",
   "pokemon_release_failed": "无法放生 {pokemon_name}；没有任何更改。详情请查看 Ankimon 日志。",
   "cp_label": "CP",
   "bp_label": "BP",

@@ -550,6 +550,8 @@
   "pc_not_on_team": "{pokemon_name} n'est pas dans ton équipe.",
   "pc_team_missing_pokemon": "Ce Pokémon n'est plus dans ta collection.",
   "pc_team_change_failed": "Impossible de modifier ton équipe. Consulte le journal d'Ankimon pour plus de détails.",
+  "pc_party_changed": "Ton équipe a changé entre-temps, rien n'a donc été déplacé. Réessaie.",
+  "pc_party_load_failed": "Impossible de charger ton équipe. Rien n'est perdu ; un nouvel essai aura lieu à l'actualisation du PC.",
   "pokemon_release_failed": "{pokemon_name} n'a pas pu être relâché ; rien n'a été modifié. Consulte le journal d'Ankimon pour plus de détails.",
   "cp_label": "PC",
   "bp_label": "PB",

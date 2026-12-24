@@ -8,7 +8,8 @@ page and the real team seam (the same calls the PC's menu/drag actions make):
 2. unsaved draft: the draft is kept and the page says the party moved on;
 3. stale save: Save on that draft is refused and the stored party keeps the
    PC's edit;
-4. reload: re-pushing the screen data clears the stale state.
+4. reload: the Reload button takes the stored party and clears the notice;
+5. a double save, a release with the picker open, and a party that cannot be read.
 
 Run with a display wrapper on Linux:
     xvfb-run -a python3 -m harness.checks.probe_real_team_sync

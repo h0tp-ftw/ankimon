@@ -393,12 +393,7 @@ def test_partial_save_is_rolled_back(team_env):
     for ind_id in (a, b):
         assert team_functions.add_to_party(db, ind_id).ok
 
-    def half_applied(team_list, *, commit=True):
-        """Mimic save_team dying between its DELETE and its INSERTs."""
-        db._get_connection().cursor().execute("DELETE FROM team")
-        raise RuntimeError("disk full")
-
-    with patch.object(db, "save_team", side_effect=half_applied):
+    with _fail_statement(db._get_connection(), "INSERT INTO team"):
         result = team_functions.add_to_party(db, c)
     assert (result.ok, result.outcome) == (False, "db_error")
     assert _team_ids(db) == [a, b]
@@ -728,3 +723,37 @@ def test_a_team_of_seven_only_accepts_removals(team_env):
     assert team_functions.remove_from_party(db, "a").ok
     assert _team_ids(db) == team[1:]  # g is in the sixth slot now
     assert team_functions.move_in_party(db, "g", 0).ok
+
+
+def test_a_drop_on_a_slot_that_changed_writes_nothing(team_env):
+    """The player dropped on b, but c is in that slot by now."""
+    db, team_functions = team_env.db, team_env.team
+    _seed(db, "a", "b", "c", "d")
+    db.save_team([{"individual_id": "b"}, {"individual_id": "c"}])
+    for change in (
+        team_functions.place_in_party(db, "d", 1, expected_occupant="b"),
+        team_functions.place_in_party(db, "d", 1, expected_occupant=None),
+        team_functions.move_in_party(db, "b", 1, expected_occupant="a"),
+        team_functions.place_in_party(db, "b", 2, expected_occupant="x"),
+    ):
+        assert (change.ok, change.outcome) == (False, "party_changed")
+    assert _team_ids(db) == ["b", "c"]
+    assert team_functions.place_in_party(db, "d", 2, expected_occupant=None).outcome == "added"
+    assert team_functions.place_in_party(db, "a", 1, expected_occupant="c").replaced == "c"
+    assert _team_ids(db) == ["b", "a", "d"]
+
+
+def test_release_clears_the_xp_share_holder_in_the_same_transaction(team_env):
+    """The stored holder goes with the Pokémon, or stays when the release fails."""
+    db = team_env.db
+    _seed(db, "a")
+    record = {"individual_id": "a", "name": "pikachu", "id": 25}
+    db.set_config_value("trainer.xp_share", "a")
+    conn = db._get_connection()
+    with _fail_statement(conn, "INTO config"):
+        assert db.release_pokemon("a", record, clear_xp_share=True) is False
+    assert db.get_pokemon("a") is not None
+    assert db.get_config_value("trainer.xp_share") == "a"
+    assert db.release_pokemon("a", record, clear_xp_share=True) is True
+    assert db.get_config_value("trainer.xp_share") in (None, "", "None")
+    assert conn._lease_count == 0

@@ -594,7 +594,7 @@ def test_party_slot_accepts_box_and_party_drags_and_reports_drop(pc_box, qapp):
     assert received == [("boxed", "box")]
     host.on_party_slot_drop.assert_not_called()  # queued, not run inside dropEvent
     qapp.processEvents()
-    host.on_party_slot_drop.assert_called_with(0, "boxed", "box")
+    host.on_party_slot_drop.assert_called_with(0, "boxed", "box", "m1")
     assert pc_box.DROP_HIGHLIGHT_BORDER not in slot.styleSheet()  # highlight cleared
 
     assert _Drop(pc_box, "other", "party").send(slot)
@@ -645,9 +645,13 @@ def test_drop_handlers_route_to_place_move_and_remove(pc_box, monkeypatch):
     host._record_for_message = types.MethodType(pc_box.PokemonPC._record_for_message, host)
 
     pc_box.PokemonPC.on_party_slot_drop(host, 1, "p", "box")
-    place.assert_called_once_with(fake_db, "p", 1, host.logger)
+    place.assert_called_once_with(
+        fake_db, "p", 1, host.logger, expected_occupant=team_mod.ANY_OCCUPANT
+    )
     pc_box.PokemonPC.on_party_slot_drop(host, 0, "p", "party")
-    move.assert_called_once_with(fake_db, "p", 0, host.logger)
+    move.assert_called_once_with(
+        fake_db, "p", 0, host.logger, expected_occupant=team_mod.ANY_OCCUPANT
+    )
     pc_box.PokemonPC.on_box_drop(host, "p", "box")
     remove.assert_not_called()
     pc_box.PokemonPC.on_box_drop(host, "p", "party")
@@ -1211,3 +1215,60 @@ def test_a_member_with_a_numeric_id_ignores_a_drop_on_itself(pc_box, qapp):
     host.refresh_party_panel()
     assert not _Drop(pc_box, "42", "party", "enter").send(host.party_slots[0])
     assert _Drop(pc_box, "42", "party", "enter").send(host.party_slots[1])
+
+
+def test_a_drop_names_the_pokemon_the_player_saw(pc_box, qapp):
+    """The occupant is taken when the drop is made, not when it is handled."""
+    host = _host(pc_box, [_member("a"), _member("b")])
+    host._build_party_panel()
+    host.refresh_party_panel()
+    assert _Drop(pc_box, "boxed", "box").send(host.party_slots[1])
+    host._party_members = [_member("b"), _member("c")]  # changed before the handler runs
+    host.refresh_party_panel()
+    qapp.processEvents()
+    host.on_party_slot_drop.assert_called_once_with(1, "boxed", "box", "b")
+
+
+def test_party_sprites_get_the_pokemons_own_record(pc_box, monkeypatch):
+    """As in the box grid, so that a Spinda keeps its own spots."""
+    seen = []
+    monkeypatch.setattr(pc_box, "get_sprite_path", lambda *a, **k: seen.append(a) or "")
+    member = _member("a", name="spinda")
+    host = _host(pc_box, [member])
+    host.show_sprites_across_ankimon = True
+    host._build_party_panel()
+    host.refresh_party_panel()
+    assert seen[-1][-1] is member
+
+
+def test_a_missing_animation_leaves_the_name_on_a_compact_tile(pc_box, qapp, monkeypatch):
+    """An animated sprite that cannot be opened counts as no picture."""
+    monkeypatch.setattr(pc_box, "get_sprite_path", lambda *a, **k: "/nonexistent/x.gif")
+    host = _host(pc_box, [_member("a", name="eevee")])
+    host.show_sprites_across_ankimon = host.gif_in_collection = True
+    host._build_party_panel()
+    host.refresh_party_panel()
+    host._set_party_compact(True)
+    slot = host.party_slots[0]
+    assert slot._has_sprite is False and not slot._name_label.isHidden()
+
+
+def test_an_unloaded_party_does_not_read_as_empty(pc_box, qapp):
+    """The slots say that the party could not be loaded, in both layouts."""
+    host = _host(pc_box, [])
+    host._build_party_panel()
+    host._party_load_failed = True
+    host.refresh_party_panel()
+    empty = host.translator.translate("pc_party_empty_slot")
+    failed = host.translator.translate("pc_party_load_failed")
+    for compact in (False, True, False):
+        host._set_party_compact(compact)
+        for slot in host.party_slots:
+            assert slot._name_label.text() != empty
+            assert failed in slot.toolTip()
+
+
+def test_a_nickname_is_never_read_as_html(pc_box):
+    """Neither in the message after an edit nor in the slot itself."""
+    pc_box.PokemonPC._toast(mock.MagicMock(), "<b>x</b> joined")
+    assert pc_box.tooltip.call_args.args[0] == "&lt;b&gt;x&lt;/b&gt; joined"

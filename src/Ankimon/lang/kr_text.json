@@ -550,6 +550,8 @@
   "pc_not_on_team": "{pokemon_name}은(는) 팀에 없습니다.",
   "pc_team_missing_pokemon": "그 포켓몬은 더 이상 컬렉션에 없습니다.",
   "pc_team_change_failed": "팀을 변경하지 못했습니다. 자세한 내용은 Ankimon 로그를 확인하세요.",
+  "pc_party_changed": "그사이 팀이 변경되어 아무것도 이동하지 않았습니다. 다시 시도해 주세요.",
+  "pc_party_load_failed": "팀을 불러오지 못했습니다. 잃어버린 것은 없으며, PC를 새로 고칠 때 다시 시도합니다.",
   "pokemon_release_failed": "{pokemon_name}을(를) 놓아주지 못했습니다. 변경된 내용은 없습니다. 자세한 내용은 Ankimon 로그를 확인하세요.",
   "cp_label": "CP",
   "bp_label": "BP",

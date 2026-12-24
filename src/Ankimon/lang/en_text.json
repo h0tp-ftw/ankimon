@@ -565,6 +565,8 @@
   "pc_not_on_team": "{pokemon_name} is not in your party.",
   "pc_team_missing_pokemon": "That Pokémon is no longer in your collection.",
   "pc_team_change_failed": "Could not update your party. Check the Ankimon log for details.",
+  "pc_party_changed": "Your party changed in the meantime, so nothing was moved. Please try again.",
+  "pc_party_load_failed": "Your party could not be loaded. Nothing was lost; it is tried again when the PC refreshes.",
   "pokemon_release_failed": "{pokemon_name} could not be released; nothing was changed. Check the Ankimon log for details.",
   "cp_label": "CP",
   "bp_label": "BP",

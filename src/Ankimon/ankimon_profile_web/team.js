@@ -205,6 +205,7 @@
 
     // The last team that the Pokémon PC sent, to compare with after a save.
     let pushed = null;
+    let unread = false;  // That team could not be read
 
     async function store() {
         if (state.loadFailed) {
@@ -223,6 +224,7 @@
         if (!result?.ok) {
             if (result?.stale && state.saved === saved) {
                 state.outdated = true;
+                unread = false;
                 render();
             }
             toast(result?.message || 'Your team was not saved.', true);
@@ -241,7 +243,10 @@
         // A change that arrived while this save was running still counts.
         state.outdated = pushed !== before && !sameIds(pushed, ids);
         render();
+        if (kept.length < members.length) toast('A Pokémon that is no longer in your collection was left out.', true);
         if (!changeCount()) $('save-btn').textContent = 'Saved';
+        // Nothing to keep here, so follow the change that came in.
+        if (state.outdated && !changeCount()) bridge?.getTeam?.().then(load);
         return true;
     }
 
@@ -409,8 +414,12 @@
         }
     }
 
+    let notice = '';
     function renderNotice() {
-        const text = state.loadFailed ? state.messages.loadFailed : state.outdated ? state.messages.stale : '';
+        const text = state.loadFailed || (state.outdated && unread) ? state.messages.loadFailed
+            : state.outdated ? state.messages.stale : '';
+        if (text === notice) return;  // Or a screen reader would read it out after every edit.
+        notice = text;
         $('team-notice').classList.toggle('hidden', !text);
         $('team-notice').innerHTML = esc(text).replace('TEAM page', `${itemIcon('great-ball')}TEAM page`);
     }
@@ -884,6 +893,9 @@
     // a different team.
     window.teamChangedElsewhere = (data) => {
         pushed = storedIds(data);
+        unread = Boolean(data.team_load_failed);
+        const slot = state.picker?.slot;
+        const chosenFor = state.team[slot];
         if (!data.team_load_failed && (state.loadFailed || !changeCount())) {
             load(data);
         } else {
@@ -891,8 +903,10 @@
             state.outdated = !sameIds(pushed, state.saved.ids);
             state.roster = null;
             render();
-            if (state.outdated) toast(state.messages.stale, true);
+            if (state.outdated) toast(unread ? state.messages.loadFailed : state.messages.stale, true);
         }
+        // The picker was opened for a Pokémon that is not in that slot any more.
+        if (slot != null && !sameId(chosenFor, state.team[slot])) closePicker();
         if (state.picker) {
             renderRoster();
             loadRoster(state.picker);

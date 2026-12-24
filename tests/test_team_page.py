@@ -54,12 +54,15 @@ def test_released_holder_is_nobody_but_an_unreadable_one_is_kept(monkeypatch):
     """The next Save Team stores what the page was told, so it must not lose a
     holder only because the save could not be read for a moment."""
 
-    def locked(_id):
+    def locked(*_args):
         raise RuntimeError("locked")
 
-    def holder(get_pokemon):
+    def holder(get_pokemon, rows=()):
         db = SimpleNamespace(
-            get_team=list, get_main_pokemon=lambda: None, get_pokemon=get_pokemon
+            get_team=list,
+            get_main_pokemon=lambda: None,
+            get_pokemon=get_pokemon,
+            execute=lambda *_args: SimpleNamespace(fetchall=lambda: rows),
         )
         monkeypatch.setattr(profile_data, "services", SimpleNamespace(db=db))
         settings = {"trainer.xp_share": "abc"}
@@ -67,6 +70,8 @@ def test_released_holder_is_nobody_but_an_unreadable_one_is_kept(monkeypatch):
         return data["xp_share"], data["xp_share_info"]
 
     assert holder(lambda _id: None) == (None, None)
+    assert holder(lambda _id: None, rows=[("abc",)]) == ("abc", None)  # damaged record
+    monkeypatch.setattr(profile_data, "existing_ids", locked, raising=False)
     assert holder(locked) == ("abc", None)
 
 

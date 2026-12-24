@@ -550,6 +550,8 @@
   "pc_not_on_team": "{pokemon_name} není v tvém týmu.",
   "pc_team_missing_pokemon": "Tento Pokémon už není ve tvé sbírce.",
   "pc_team_change_failed": "Tým se nepodařilo změnit. Podrobnosti najdeš v protokolu Ankimonu.",
+  "pc_party_changed": "Tvůj tým se mezitím změnil, proto se nic nepřesunulo. Zkus to znovu.",
+  "pc_party_load_failed": "Tým se nepodařilo načíst. Nic se neztratilo; při obnovení PC se to zkusí znovu.",
   "pokemon_release_failed": "{pokemon_name}: vypuštění se nezdařilo, nic se nezměnilo. Podrobnosti najdeš v protokolu Ankimonu.",
   "cp_label": "CP",
   "bp_label": "BP",

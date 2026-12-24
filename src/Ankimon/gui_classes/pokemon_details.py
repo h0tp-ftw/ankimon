@@ -1767,27 +1767,24 @@ def PokemonFree(
         "released_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
-    # If this Pokémon is the current XP-Share target, clear the setting before
-    # it disappears from the DB. Otherwise the dangling individual_id would make
-    # xp_share_gain_exp look up a now-missing Pokémon and crash on the next
-    # review. str() guards against any id type mismatch in the compare.
+    # A released XP Share holder must not stay behind as a dangling id, which
+    # xp_share_gain_exp would look up on the next review. str() guards against
+    # any id type mismatch in the compare.
     settings_obj = services.settings
-    xp_share_before = settings_obj.get("trainer.xp_share") if settings_obj is not None else None
-    was_xp_share_target = settings_obj is not None and str(xp_share_before) == str(individual_id)
-    if was_xp_share_target:
-        settings_obj.set("trainer.xp_share", None)
+    was_xp_share_target = settings_obj is not None and str(
+        settings_obj.get("trainer.xp_share")
+    ) == str(individual_id)
 
-    # History row, collection row and party slot change in one transaction,
-    # so a failure leaves all three untouched.
+    # The history row, collection row, party slot and stored XP Share holder
+    # change in one transaction, so a failure leaves all of them untouched.
     try:
-        released = db.release_pokemon(individual_id, history_data)
+        released = db.release_pokemon(
+            individual_id, history_data, clear_xp_share=was_xp_share_target
+        )
     except Exception as e:
         logger.log("error", f"Release of {individual_id} raised: {e}")
         released = False
     if not released:
-        if was_xp_share_target:
-            # Nothing was released, so put the stored value back exactly as it was.
-            settings_obj.set("trainer.xp_share", xp_share_before)
         translator = services.translator or Translator(
             int(services.settings.get("misc.language", 9)) if services.settings else 9
         )
@@ -1796,6 +1793,9 @@ def PokemonFree(
             translator.translate("pokemon_release_failed", pokemon_name=name.capitalize()),
         )
         return
+
+    if was_xp_share_target:
+        settings_obj.set("trainer.xp_share", None)  # in memory; stored above
 
     logger.log_and_showinfo("info", f"{name.capitalize()} has been let free.")
 
