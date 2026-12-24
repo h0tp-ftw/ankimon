@@ -249,7 +249,10 @@ def _side_conditions(original):
 
 def _enters_with_tailwind(state, side, entrant, other_side, foe):
     """Wind Rider: its holder also gains when it enters while its side has a Tailwind."""
-    if _ACTIVE(state, side).side_conditions[constants.TAILWIND]:
+    if (
+        _ACTIVE(state, side).side_conditions[constants.TAILWIND]
+        and entrant.attack_boost < constants.MAX_BOOSTS
+    ):
         return [(constants.MUTATOR_BOOST, side, constants.ATTACK, 1)]
     return None
 

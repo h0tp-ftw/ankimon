@@ -629,6 +629,11 @@ class Rules(unittest.TestCase):
                     getattr(st, side).side_conditions["tailwind"] = 1
                 bridge._apply_switch_in_effects(bridge.StateMutator(st), both_enter=False)
                 self.assertEqual(stage(st.user.active, ATK), wanted)
+        st = state(mon(ability="windrider"), mon())
+        st.user.active.attack_boost = 6
+        st.user.side_conditions["tailwind"] = 1
+        bridge._apply_switch_in_effects(bridge.StateMutator(st), both_enter=False)
+        self.assertEqual(stage(st.user.active, ATK), 6, "never past the highest stage")
 
     def test_a_move_turned_away_sets_off_nothing_else(self):
         for move in ("firepunch", "flareblitz", "flamewheel"):
