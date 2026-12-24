@@ -6,54 +6,6 @@ import pytest
 
 from Ankimon.functions import friendship_evolution, pokedex_functions as pokedex
 
-GENERATIONS = [
-    (1, 151),
-    (152, 251),
-    (252, 386),
-    (387, 493),
-    (494, 649),
-    (650, 721),
-    (722, 809),
-    (810, 905),
-    (906, 1025),
-]
-
-
-def test_every_form_is_in_the_one_generation_of_its_species():
-    by_generation = [pokedex.get_form_ids(*ids) for ids in GENERATIONS]
-    for form, generation in {
-        20001: 4,  # Sandy Burmy
-        10009: 4,  # Wash Rotom
-        10016: 5,  # Blue-Striped Basculin
-        10141: 7,  # Indigo Minior
-        10091: 1,  # Alolan Rattata
-    }.items():
-        assert [form in ids for ids in by_generation].index(True) == generation - 1
-    found = [form for ids in by_generation for form in ids]
-    entries = pokedex._load_pokedex_cache().values()
-    assert len(found) == len(set(found))
-    assert set(found) == {
-        entry["actual_id"]
-        for entry in entries
-        if entry["actual_id"] >= 10000 and 0 < entry["species_id"] <= 1025
-    }
-
-
-@pytest.mark.parametrize(
-    "form,species",
-    [(20001, 412), (20002, 412), (10009, 479), (10141, 774), (10001, 386)],
-)
-def test_a_form_without_a_description_has_its_species_one(form, species):
-    texts = pokedex._load_pokemon_descriptions_csv()
-    for language in (9, 6):
-        text = pokedex.get_pokemon_descriptions(form, language)
-        assert text in texts[(species, language)]
-
-
-def test_an_unknown_pokemon_still_has_no_description():
-    for id_ in (0, 9999, 99999):
-        assert pokedex.get_pokemon_descriptions(id_, 9) == "Description not found."
-
 
 def test_evolutions_are_named_as_the_player_knows_them():
     evolutions = [

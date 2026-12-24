@@ -20,6 +20,13 @@
     font-weight: 100 900;
     font-display: swap;
 }
+/* Alegreya, for px-book */
+@font-face {
+    font-family: "Pixel UI Book";
+    src: url("fonts/alegreya-italic.woff2") format("woff2");
+    font-style: italic;
+    font-display: swap;
+}
 
 /* For the easter egg in Updates only. It loads where it is used. */
 @font-face {
@@ -186,7 +193,7 @@
    the `background`. It needs no second element, so a text field can have it too. A
    box-shadow would leave a gap in every corner that is deeper than its line. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
+.px-progress, .px-meter, .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -313,7 +320,13 @@ kbd.px-field { --step: 2px; }  /* A key hint inside a search box */
 .px-menu button[aria-selected="true"] { font-weight: 600; color: var(--value); }
 .px-menu button:focus { outline: none; color: var(--text-active, white); }
 .px-menu button[aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
-.px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.px-menu.over::-webkit-scrollbar { display: none; }  /* For older Qt versions */
+/* Its scroll bar, which pixel-menu.js moves. The browser's own is rounded and gray. */
+.px-menu .bar { position: sticky; z-index: 1; top: 0; float: right; width: 14px; height: 0; }
+.px-menu .bar i { position: absolute; top: var(--from); right: 0; width: 6px; height: var(--length); background: var(--line); }
+.px-menu .bar:is(:hover, .held) i { background: var(--line-hover); }
+.px-menu .bar ~ button { width: calc(100% - 14px); }
 /* The same arrow for a `select`, which can't have a second element. It counts as one
    class, so that a page can still change it. */
 .pixel-ui select:not(:where(.px-stepper select)) {
@@ -417,7 +430,7 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
    nothing by itself, so always put the number beside it. */
 .px-meter {
     display: block;
-    height: 6px;
+    height: 8px;
     background: linear-gradient(to right, var(--accent-blue) var(--level, 0%), var(--line-soft, #26303b) 0);
 }
 /* `framed` is a larger one with a line around it, for a value that moves while the
@@ -431,7 +444,7 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 }
 /* `hp` is health, and looks as it does in the reviewer: no frame, and what is gone is
    the same color, only faint. Add `half` from 50% and `low` from 25%. */
-.px-meter.hp { height: 8px; background: color-mix(in srgb, currentColor 25%, transparent); color: var(--hp-bar); }
+.px-meter.hp { background: color-mix(in srgb, currentColor 25%, transparent); color: var(--hp-bar); }
 .px-meter.half { color: var(--hp-bar-half); }
 .px-meter.low { color: var(--danger); }
 .px-meter:is(.framed, .hp)::before { content: ""; display: block; width: var(--level, 0%); height: 100%; background: currentColor; }
@@ -500,6 +513,17 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     transform: rotate(-45deg);
 }
 .px-arrow.previous::before { transform: rotate(135deg); }
+/* `solid` is a filled arrow, in the shape of the cursor. */
+.px-arrow.solid::before {
+    width: 9px;
+    height: 14px;
+    border: 0;
+    background: currentColor;
+    clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
+                       100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
+    transform: none;
+}
+.px-arrow.solid.previous::before { transform: scaleX(-1); }
 
 /* Slider. Set --level to the current percentage. */
 .px-slider {
@@ -590,6 +614,20 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-table .number { text-align: right; }
 .px-table .px-row { display: table-row; }
 
+/* Chart: the six stats as in the games. pixel-chart.js draws it. */
+.px-chart { position: relative; font-size: 0.84rem; color: var(--text-main); }
+.px-chart svg { display: block; }
+.px-chart :is(polygon, line, rect, path) { shape-rendering: crispEdges; }
+.px-chart .ring { fill: none; stroke: var(--line); stroke-width: 1; }
+.px-chart .shape { fill: var(--accent-blue); fill-opacity: 0.35; stroke: var(--accent-blue); stroke-width: 2; }
+.px-chart rect { fill: var(--text-bright); }
+.px-chart text { fill: currentColor; }
+.px-chart .value { font-weight: 650; font-variant-numeric: tabular-nums; fill: var(--text-bright); }
+.px-chart :is(.best, .up) { fill: var(--hp); }
+.px-chart .down { fill: var(--danger); }
+.px-chart .total { position: absolute; left: 0; line-height: 20px; }
+.px-chart .total b { margin-left: 7px; font-weight: 650; color: var(--text-bright); }
+
 /* Shiny: the name of a shiny Pokémon, in gold foil with a glint that crosses it
    now and then. Say "Shiny" for screen readers too. */
 .px-shiny {
@@ -603,6 +641,11 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     .px-shiny { animation: shiny-glint 5s steps(60) infinite; }
 }
 @keyframes shiny-glint { 0%, 55% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+
+/* Book: a passage that is quoted, such as a Pokédex entry. Add `upright` to Japanese,
+   Korean and Chinese, which are hard to read when they slant. */
+.px-book { font: italic 1.06rem/1.3 "Pixel UI Book", Georgia, serif; text-align: center; color: var(--text-bright); }
+.px-book.upright { font-family: Georgia, serif; font-style: normal; }
 
 /* Words for screen readers only */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

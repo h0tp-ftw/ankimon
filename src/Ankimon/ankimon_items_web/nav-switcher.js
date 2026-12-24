@@ -21,6 +21,7 @@
         {id: 'items', name: 'Items', icon: 'max-potion'},
         {id: 'ankidex', name: 'Ankidex', icon: 'poke-ball'},
         {id: 'team', name: 'Team', icon: 'great-ball'},
+        {id: 'pc', name: 'Pokémon PC', icon: 'ultra-ball'},
         {id: 'profile', name: 'Profile', icon: 'water-gem'},
         {id: 'settings', name: 'Settings', icon: 'x-speed'},
         {id: 'mobile', name: 'Mobile & Web Reviews', icon: 'elixir'},
@@ -78,8 +79,11 @@
         const index = items.indexOf(document.activeElement);
         // Left and right visit every place, up and down stay in the column.
         const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
+        const column = items.map((_, i) => i).filter(i => i % columns === index % columns);
+        const row = column.indexOf(index);
         const next = {
-            ArrowRight: index + 1, ArrowLeft: index - 1, ArrowDown: index + columns, ArrowUp: index - columns,
+            ArrowRight: index + 1, ArrowLeft: index - 1,
+            ArrowDown: column[(row + 1) % column.length], ArrowUp: column.at(row - 1),
             Home: 0, End: -1,
         }[event.key];
         if (next !== undefined) {

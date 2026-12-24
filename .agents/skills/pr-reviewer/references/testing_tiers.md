@@ -41,12 +41,12 @@ The existing interfaces are:
 | --- | --- |
 | QApplication | `d.env.app` |
 | Database | `d.services.db` |
-| PC window | `d.services.pokemon_pc` |
+| Pokémon PC | `get_items_window().pc_bridge` from `Ankimon.singletons`; its page is `webview_pc` |
 | Pokemon fixture | `harness.fixtures.build_pokemon(spec)` |
 
 `RealDriver(seed=...)` is unsupported. Insert collection fixtures after boot using the APIs above. For a test of live battle state, configure that state too; writing only a main-Pokemon DB row does not update the existing live object.
 
-Find widgets within the relevant window and use their actual labels. The PC search field also mentions "nickname", so the rename sample matches "Enter a new Nickname for your Pokémon". Assert that the input and action exist before interacting. The widget helper requires every supplied getter match.
+Find widgets within the relevant window and use their actual labels. Assert that the input and action exist before interacting. The widget helper requires every supplied getter match.
 
 After direct widget calls, process Qt events and read `d.drain_events()`. After driver actions such as `d.catch()` or `d.answer()`, inspect their returned events instead. An empty error list supplements a feature-specific assertion; it cannot prove that a UI action or save happened.
 

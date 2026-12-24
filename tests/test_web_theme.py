@@ -15,6 +15,7 @@ SHELL_DIRS = (
     "ankimon_items_web",
     "ankidex",
     "ankimon_mobile_web",
+    "ankimon_pc_web",
     "ankimon_profile_web",
     "ankimon_manager_web",
 )
@@ -34,6 +35,7 @@ PIXEL_FILES = (
     "profile.",
     "backup_manager.",
     "team.",
+    "pc.",
     "mobile.",
     "history.",
     "menu.",
@@ -169,6 +171,7 @@ def test_fallback_variables_exist():
             set(),
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
+        (SRC / "ankimon_pc_web" / "pc.css", set()),
         (SRC / "ankimon_mobile_web" / "mobile.css", set()),
         # Eyes, highlights and shading of the little figures in the animations.
         *(

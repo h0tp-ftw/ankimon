@@ -29,13 +29,14 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   resources.py            # File paths (honors ANKIMON_USER_PATH override), constants, version detection
   business.py             # CP calculation, experience formulas
   functions/              # Game logic functions (encounters, battles, badges, etc.)
-  pyobj/                  # Qt dialog classes (settings, shop, PC box, evolution, etc.)
-  gui_classes/            # More UI classes (pokemon details, team view, etc.)
+  pyobj/                  # Qt dialog classes (battle window, bag, evolution, trade, etc.)
+  gui_classes/            # More UI classes (team overview, file check, etc.)
   classes/                # Additional domain classes
   web/                    # Shared web assets; pixel-ui.css is the UI design system
   webshell/               # Reusable web-shell host (WebShellHost) + live-update bridge
   ankimon_items_web/      # Items/Shop/Bag web-shell screen + backends
-  ankimon_profile_web/    # Profile web-shell screen
+  ankimon_profile_web/    # Profile and Team web-shell screens
+  ankimon_pc_web/         # Pokémon PC web-shell screen: pc_data.py (aqt-free) + pc_bridge.py
   ankimon_mobile_web/     # Mobile companion web view (battle replay / history)
   ankidex/                # Ankidex (Pokedex) web UI
   achievements/           # Achievement system
@@ -133,8 +134,8 @@ reviewer controls and screenshots from Anki.
 Several screens render as QWebEngine web views inside one shared window:
 
 - **Web shell** — `ankimon_items_web/shop_obj.py` `AnkimonItemsWeb` (a `QDialog`) holds
-  every web screen (Items/Shop/Bag, Ankidex, Settings, Profile, Team, Mobile, History,
-  Backup, Update) in a `QStackedWidget` behind one nav dropdown; the screen ids are its
+  every web screen (Items/Shop/Bag, Ankidex, Settings, Profile, Team, Pokémon PC, Mobile,
+  History, Backup, Update) in a `QStackedWidget` behind one nav dropdown; the screen ids are its
   `SCREEN_*` constants. The menu opens it at a screen through `_open_shell_at(screen)`,
   a callback inside `menu_buttons.create_menu_actions`. Screens that react to gameplay are listed in its `_live_refreshers` (see
   `ankimon_items_web/LIVE_UPDATES.md`). `singletons.get_items_window()` imports it lazily,
@@ -144,6 +145,11 @@ Several screens render as QWebEngine web views inside one shared window:
 - **Ankidex** (`ankidex/`) — the web Pokedex (successor to the older "Pokedex V2"). Keep
   terminology consistent with the UI: **Capture Requirements** (not "Prerequisites") and
   **Total Progress** (not "Registry Progress" or "Completion Status").
+- **Pokémon PC** (`ankimon_pc_web/`) — the boxes and the details of one Pokémon.
+  `pc_data.py` holds the rules and needs no Qt, `pc_bridge.py` passes the calls of the page
+  on to it. Everything that changes a Pokémon's moves goes through
+  `functions/move_locks.py` `change_moves()`, so that locked moves and **Take back** stay
+  right.
 - **Mobile sync** (`ankimon_mobile_web/` + `pyobj/ankimon_sync.py`) — syncs Pokemon data
   across devices via Anki's media sync and replays mobile-recorded battles on desktop.
 - **Encounter overhaul** (`functions/encounter_functions.py`) — the EP / Mastery-Index
@@ -229,16 +235,16 @@ python3 tests/test_headless_harness.py        # pytest-compatible regression tes
 `import Ankimon` (real `__init__` → `singletons` → every real Qt window) with only the
 Anki host faked (`harness/fake_aqt.py`) and real PyQt6 in offscreen mode. Reproduces
 real-Qt behaviour — widget memory, glitches, crashes — and runs window-internal logic
-(PC box, etc.). Sudo-free setup (venv + locally-extracted Qt libs under `.tier2/`):
+(bag, evolution, etc.). Sudo-free setup (venv + locally-extracted Qt libs under `.tier2/`):
 
 ```bash
 bash harness/setup_tier2.sh                 # one-time: venv + native Qt libs (no sudo)
 python3 harness/fetch_sprites.py            # optional: real sprite set (~600MB), pixel-accurate
 source .tier2/env.sh                        # LD_LIBRARY_PATH + QT_QPA_PLATFORM=offscreen + venv
 python -m harness.checks.probe_real_play    # boot + play the real add-on
-python -m harness.scenarios.pc_box_moves    # open the real PC box, change a Pokemon's moves
+python -m harness.scenarios.pc_moves        # catch a Pokemon, change its moves in the PC
 python -m harness.scenarios.soak 5000       # memory soak — watch RSS for leaks
-python -m harness.scenarios.screenshots     # PNGs of the real battle window + PC box
+python -m harness.scenarios.screenshots     # PNG of the real battle window
 ```
 
 **Using it to validate changes:**

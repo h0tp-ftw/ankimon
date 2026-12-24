@@ -19,7 +19,7 @@ the bars and the cursor. See [Over a card](#over-a-card).
 | You need | Look at |
 | --- | --- |
 | Rows of settings, tabs, a dialogue box | Settings |
-| A grid of things with a side panel | Items, Ankidex |
+| A grid of things with a side panel | Items, Ankidex, Pokémon PC |
 | Results and tables | Mobile & Web Reviews, Battle History |
 | Several different blocks on one page | Profile |
 | Two things to compare, a prompt, a step that can't be skipped | Update Manager, Backup Manager |
@@ -106,13 +106,15 @@ at all three window sizes.
 
 ## Type
 
-The font is Outfit, which ships with the add-on. Nothing is smaller than 0.75rem, except
-the type on a small tile and the words on a keycap. As an easter egg, the line under a long
-list of changes in Updates has the Game Boy's letters.
+The font is Outfit, and Alegreya for a quoted passage (`px-book`). Both ship with the
+add-on. Nothing is smaller than 0.75rem, except the type on a small tile and the words on
+a keycap. As an easter egg, the line under a long list of changes in Updates has the
+Game Boy's letters.
 
 | What | Size and weight |
 | --- | --- |
 | Page title | 1.7rem, 700 |
+| Page title on a line with the title of an open panel, as in the Pokémon PC | 1.15rem, 650, both the same |
 | Pop-up title | 1.2rem, 700 |
 | Title of a block of values (`px-section`, or a panel's title) | 1.1rem, 700, white |
 | Heading over tiles | 1.12rem, 600, blue. The Ankidex's generations are 1.25rem, 650, white |
@@ -220,7 +222,8 @@ A `px-box` over the dimmed page, with its title at the top and no line under it.
 A page without a dialogue box can explain a control with a tip. The page draws it in a
 `px-box`, because the system would draw a `title` its own way. Its text is 22px from
 the sides, and the box is as wide as its longest line. It opens after one second and
-never takes the mouse. Team has the only ones.
+never takes the mouse. Only Team and the Pokémon PC
+have them.
 
 ### Battle menu
 
@@ -289,20 +292,22 @@ the example page to compare them.
 | `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. In a row, show the word On or Off too. On a tile the label takes its place |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
-| `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
+| `px-arrow` | An arrow in a stepper | Add `previous` to point left, and `solid` for a filled one. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
 | `px-field` | Text field or search box | `aria-invalid="true"` turns it red. The whole field gets the gold frame while it is in use |
 | `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded`. A plain `select` gets the same look by itself |
-| `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list |
+| `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list. A list that is too long gets a scroll bar in pixels from it, too |
 | `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. It looks the same everywhere, also beside a page title |
 | `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-shiny` | Name of a shiny Pokémon | Gold foil with a glint, wherever that name is. No star and no ✨. Add the word Shiny for screen readers, as in the example |
+| `px-book` | A quoted passage, such as a Pokédex entry | In Alegreya, slanted like a line from a book. Add `upright` to Japanese, Korean and Chinese |
 | `sr-only` | Words for screen readers only | The word Shiny before a gold name, or a status that is not on the page |
 | `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
 | `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it. `framed` is larger, for a value that moves while the player watches. `hp` is health and looks as in the reviewer: no frame, and what is gone is faint. Add `half` from 50% and `low` from 25% |
+| `px-chart` | The six stats of a Pokémon, in their places from the games | Load [`pixel-chart.js`](../src/Ankimon/web/pixel-chart.js) and call `pixelChart`. Draw it again when its place gets another size. The words keep theirs, so it needs 238px by 150px |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the one that is open with `aria-current="true"`, and what the player picked from several with `chosen` |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |

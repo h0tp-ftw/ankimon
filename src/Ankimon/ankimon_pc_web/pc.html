@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pokémon PC</title>
+    <!-- The first paint already has the page color. -->
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222.1">
+    <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261224.3">
+    <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261224.1">
+    <link rel="stylesheet" href="pc.css?v=20261224">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="dark-mode pixel-ui">
+    <!-- Drawn here, not loaded as pictures, so they stay when sprites are hidden. -->
+    <svg class="hidden" aria-hidden="true">
+        <symbol id="icon-close" viewBox="0 0 7 7"><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h3v1h-3zM4 1h3v1h-3zM1 2h5v1h-5zM2 3h3v1h-3zM1 4h5v1h-5zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h2v1h-2zM5 6h2v1h-2z"/></symbol>
+        <symbol id="icon-lock" viewBox="0 0 13 13"><path d="M4 0h5v1h-5zM3 1h7v1h-7zM3 2h2v1h-2zM8 2h2v1h-2zM3 3h2v1h-2zM8 3h2v1h-2zM3 4h2v1h-2zM8 4h2v1h-2zM1 5h11v1h-11zM1 6h11v1h-11zM1 7h4v1h-4zM8 7h4v1h-4zM1 8h5v1h-5zM7 8h5v1h-5zM1 9h5v1h-5zM7 9h5v1h-5zM1 10h5v1h-5zM7 10h5v1h-5zM1 11h11v1h-11zM1 12h11v1h-11z"/></symbol>
+        <symbol id="icon-unlock" viewBox="0 0 13 13"><path d="M4 0h5v1h-5zM3 1h7v1h-7zM3 2h2v1h-2zM8 2h2v1h-2zM3 3h2v1h-2zM3 4h2v1h-2zM1 5h11v1h-11zM1 6h2v1h-2zM10 6h2v1h-2zM1 7h2v1h-2zM10 7h2v1h-2zM1 8h2v1h-2zM6 8h1v1h-1zM10 8h2v1h-2zM1 9h2v1h-2zM6 9h1v1h-1zM10 9h2v1h-2zM1 10h2v1h-2zM10 10h2v1h-2zM1 11h11v1h-11zM1 12h11v1h-11z"/></symbol>
+        <symbol id="icon-favorite" viewBox="0 0 13 13"><path d="M2 0h9v1h-9zM2 1h9v1h-9zM2 2h9v1h-9zM2 3h9v1h-9zM2 4h9v1h-9zM2 5h9v1h-9zM2 6h9v1h-9zM2 7h9v1h-9zM2 8h9v1h-9zM2 9h9v1h-9zM2 10h4v1h-4zM7 10h4v1h-4zM2 11h3v1h-3zM8 11h3v1h-3zM2 12h2v1h-2zM9 12h2v1h-2z"/></symbol>
+        <symbol id="icon-favorite-off" viewBox="0 0 13 13"><path d="M2 0h9v1h-9zM2 1h9v1h-9zM2 2h2v1h-2zM9 2h2v1h-2zM2 3h2v1h-2zM9 3h2v1h-2zM2 4h2v1h-2zM9 4h2v1h-2zM2 5h2v1h-2zM9 5h2v1h-2zM2 6h2v1h-2zM9 6h2v1h-2zM2 7h2v1h-2zM9 7h2v1h-2zM2 8h2v1h-2zM6 8h1v1h-1zM9 8h2v1h-2zM2 9h2v1h-2zM5 9h3v1h-3zM9 9h2v1h-2zM2 10h4v1h-4zM7 10h4v1h-4zM2 11h3v1h-3zM8 11h3v1h-3zM2 12h2v1h-2zM9 12h2v1h-2z"/></symbol>
+        <symbol id="icon-heart" viewBox="0 0 13 13"><path d="M2 1h3v1h-3zM8 1h3v1h-3zM1 2h5v1h-5zM7 2h5v1h-5zM0 3h13v1h-13zM0 4h13v1h-13zM0 5h13v1h-13zM0 6h13v1h-13zM1 7h11v1h-11zM2 8h9v1h-9zM3 9h7v1h-7zM4 10h5v1h-5zM5 11h3v1h-3zM6 12h1v1h-1z"/></symbol>
+        <symbol id="icon-ready" viewBox="0 0 13 13"><path d="M6 0h1v1h-1zM5 1h3v1h-3zM4 2h5v1h-5zM3 3h3v1h-3zM7 3h3v1h-3zM2 4h3v1h-3zM8 4h3v1h-3zM1 5h3v1h-3zM9 5h3v1h-3zM6 6h1v1h-1zM5 7h3v1h-3zM4 8h5v1h-5zM3 9h3v1h-3zM7 9h3v1h-3zM2 10h3v1h-3zM8 10h3v1h-3zM1 11h3v1h-3zM9 11h3v1h-3z"/></symbol>
+        <symbol id="icon-night" viewBox="0 0 13 13"><path d="M5 0h4v1h-4zM3 1h4v1h-4zM2 2h4v1h-4zM1 3h4v1h-4zM1 4h3v1h-3zM1 5h3v1h-3zM1 6h3v1h-3zM1 7h4v1h-4zM11 7h1v1h-1zM1 8h5v1h-5zM9 8h3v1h-3zM2 9h9v1h-9zM3 10h7v1h-7zM5 11h3v1h-3z"/></symbol>
+        <symbol id="icon-day" viewBox="0 0 13 13"><path d="M6 0h1v1h-1zM1 1h1v1h-1zM6 1h1v1h-1zM11 1h1v1h-1zM2 2h1v1h-1zM10 2h1v1h-1zM4 3h5v1h-5zM3 4h7v1h-7zM3 5h7v1h-7zM0 6h2v1h-2zM3 6h7v1h-7zM11 6h2v1h-2zM3 7h7v1h-7zM3 8h7v1h-7zM4 9h5v1h-5zM2 10h1v1h-1zM10 10h1v1h-1zM1 11h1v1h-1zM6 11h1v1h-1zM11 11h1v1h-1zM6 12h1v1h-1z"/></symbol>
+        <symbol id="icon-evening" viewBox="0 0 13 13"><path d="M6 1h1v1h-1zM1 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM2 3h1v1h-1zM10 3h1v1h-1zM4 4h5v1h-5zM3 5h7v1h-7zM2 6h9v1h-9zM2 7h9v1h-9zM0 9h13v1h-13zM2 11h9v1h-9z"/></symbol>
+        <symbol id="icon-male" viewBox="0 0 11 11"><path d="M6 0h5v1h-5zM9 1h2v1h-2zM8 2h1v1h-1zM10 2h1v1h-1zM7 3h1v1h-1zM10 3h1v1h-1zM2 4h4v1h-4zM7 4h1v1h-1zM1 5h2v1h-2zM5 5h3v1h-3zM0 6h2v1h-2zM6 6h2v1h-2zM0 7h1v1h-1zM7 7h1v1h-1zM0 8h2v1h-2zM6 8h2v1h-2zM1 9h2v1h-2zM5 9h2v1h-2zM2 10h4v1h-4z"/></symbol>
+        <symbol id="icon-female" viewBox="0 0 11 11"><path d="M3 0h5v1h-5zM2 1h2v1h-2zM7 1h2v1h-2zM2 2h1v1h-1zM8 2h1v1h-1zM2 3h1v1h-1zM8 3h1v1h-1zM2 4h2v1h-2zM7 4h2v1h-2zM3 5h5v1h-5zM5 6h1v1h-1zM5 7h1v1h-1zM3 8h5v1h-5zM5 9h1v1h-1zM5 10h1v1h-1z"/></symbol>
+    </svg>
+
+    <div id="page" class="app-container">
+        <!-- What the boxes show, and in which order -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="pc">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
+                        <img src="../user_files/sprites/items/ultra-ball.png" class="app-logo icon-item-sprite" alt="">
+                        <h1>PC</h1>
+                    </button>
+                </div>
+            </div>
+            <button id="open-filters" class="px-button">Filters</button>
+            <div id="filters" class="sidebar-nav" role="group" aria-label="Order and filters">
+                <h2 class="px-heading" id="sort-label">Sort by</h2>
+                <select id="sort" class="px-field" data-dpad aria-labelledby="sort-label"></select>
+                <button id="order" class="px-stepper"><span class="px-arrow solid previous"></span><span class="choice"></span><span class="px-arrow solid next"></span></button>
+                <h2 class="px-heading">Show only</h2>
+                <select id="type" class="px-field" data-dpad aria-label="Type"></select>
+                <select id="gen" class="px-field" data-dpad aria-label="Generation"></select>
+                <select id="tier" class="px-field" data-dpad aria-label="Tier"></select>
+                <div class="switches">
+                    <button class="px-tile px-switch" data-filter="favorite" aria-pressed="false">Favorites<svg><use href="#icon-favorite"/></svg></button>
+                    <button class="px-tile px-switch" data-filter="shiny" aria-pressed="false">Shiny</button>
+                    <button class="px-tile px-switch" data-filter="holding" aria-pressed="false">Holding an item</button>
+                </div>
+            </div>
+            <div class="sidebar-actions">
+                <button id="clear-filters" class="px-button">Clear filters</button>
+                <!-- The time and the number of Pokémon stand on the ground under the sky. -->
+                <div id="sky" data-tip="Some Pokémon only evolve at a certain time.">
+                    <canvas aria-hidden="true"></canvas>
+                    <p id="clock"><span class="sr-only"></span><b></b></p>
+                    <output id="count"></output>
+                </div>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <header class="top-bar">
+                <div id="box-title">
+                    <button id="previous-box" class="px-arrow solid previous px-notch hidden" aria-label="Previous box"></button>
+                    <h2 class="page-title"><span>Box <span id="box-number">1</span> <span id="box-count"></span></span></h2>
+                    <button id="next-box" class="px-arrow solid px-notch hidden" aria-label="Next box"></button>
+                </div>
+                <div class="search-container px-field">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                    </svg>
+                    <input id="search" type="text" placeholder="Name or number" aria-label="Search by name or number" aria-keyshortcuts="/" autocomplete="off">
+                    <kbd class="px-field" aria-hidden="true">/</kbd>
+                    <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
+                </div>
+            </header>
+            <div class="content-scroll">
+                <div id="box" class="page-content" role="group" aria-label="Pokémon in this box"></div>
+                <div id="empty" class="hidden" role="status">
+                    <p></p>
+                    <button class="px-button">Clear filters</button>
+                </div>
+            </div>
+        </main>
+
+        <!-- The chosen Pokémon. It covers the last three columns of the box. -->
+        <aside id="panel" class="page-panel blank" aria-label="Chosen Pokémon">
+            <header id="panel-head">
+                <h3 id="pc-name"></h3>
+                <button id="favorite" class="icon-button px-notch" aria-label="Favorite" aria-pressed="false"><svg><use/></svg></button>
+                <button id="close-panel" class="icon-button px-notch" aria-label="Close"><svg><use href="#icon-close"/></svg></button>
+            </header>
+            <div id="pc-kind">
+                <div id="pc-types"></div>
+                <p id="pc-number"></p>
+            </div>
+            <div id="pc-picture"><img id="pc-sprite" alt=""></div>
+            <div id="figures">
+                <p>Lv <b id="pc-level"></b></p>
+                <p id="pc-cp-part">CP <b id="pc-cp"></b></p>
+            </div>
+            <div id="pc-xp"><i class="px-meter"></i><p></p></div>
+            <nav id="panel-tabs" aria-label="Details">
+                <button class="px-tab" data-tab="moves">Moves</button>
+                <button class="px-tab" data-tab="stats">Stats</button>
+                <button class="px-tab" data-tab="evolution">Evolution<span class="px-alert" role="img" aria-label="Ready to evolve" hidden></span></button>
+                <button class="px-tab" data-tab="about">About</button>
+            </nav>
+            <div id="panel-body"></div>
+            <div id="panel-actions">
+                <button id="make-active" class="px-button primary">Make active</button>
+                <button id="held-item" class="px-button"></button>
+                <button id="rename" class="px-button">Rename</button>
+                <button id="trade" class="px-button">Trade</button>
+                <button id="release" class="px-button danger">Release</button>
+            </div>
+        </aside>
+    </div>
+
+    <div id="toast" class="shop-toast px-notch" role="status"></div>
+    <div id="menu" class="px-box hidden" role="menu"></div>
+    <div id="tip" class="px-box hidden" role="tooltip"></div>
+
+    <!-- Every move that can take the place of the chosen one -->
+    <dialog id="move-picker" class="pop-up" aria-labelledby="move-title">
+        <div class="px-box">
+            <header>
+                <h3 id="move-title"></h3>
+                <button class="px-button" data-close>Close</button>
+            </header>
+            <div class="picker-tools">
+                <nav aria-label="Where the move comes from">
+                    <button class="px-tab" data-source="level">Level-up</button>
+                    <button class="px-tab" data-source="tms">TMs</button>
+                </nav>
+                <input id="move-search" class="px-field" type="text" placeholder="Search by name or type" aria-label="Search moves by name or type" autocomplete="off">
+            </div>
+            <div class="picker-list">
+                <table class="px-table">
+                    <thead><tr></tr></thead>
+                    <tbody id="move-list"></tbody>
+                </table>
+                <p class="picker-empty hidden" role="status"></p>
+            </div>
+            <footer>
+                <p class="picker-help" role="status"></p>
+                <button id="forget-move" class="px-button">Forget move</button>
+            </footer>
+        </div>
+    </dialog>
+
+    <dialog id="item-picker" class="pop-up" aria-labelledby="item-title">
+        <div class="px-box">
+            <header>
+                <h3 id="item-title"></h3>
+                <button class="px-button" data-close>Close</button>
+            </header>
+            <div class="picker-tools">
+                <input id="item-search" class="px-field" type="text" placeholder="Search items" aria-label="Search items" autocomplete="off">
+            </div>
+            <div class="picker-list">
+                <div id="item-list"></div>
+                <p class="picker-empty hidden" role="status"></p>
+            </div>
+            <footer>
+                <p class="picker-help" role="status"></p>
+                <button id="take-item" class="px-button">Take back</button>
+            </footer>
+        </div>
+    </dialog>
+
+    <dialog id="rename-dialog" class="pop-up" aria-labelledby="rename-title">
+        <form class="px-box" method="dialog">
+            <h3 id="rename-title"></h3>
+            <input id="nickname" class="px-field" type="text" maxlength="30" aria-labelledby="rename-title" autocomplete="off">
+            <div class="button-row">
+                <button type="button" class="px-button" data-close>Cancel</button>
+                <button class="px-button primary">Save</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Before something that can't be taken back -->
+    <dialog id="confirm" class="pop-up" aria-labelledby="confirm-title">
+        <div class="px-box">
+            <h3 id="confirm-title"></h3>
+            <p id="confirm-text"></p>
+            <div class="button-row">
+                <button class="px-button" data-close>Cancel</button>
+                <button id="confirm-ok" class="px-button danger"></button>
+            </div>
+        </div>
+    </dialog>
+
+    <script src="../web/pixel-menu.js?v=20261224"></script>
+    <script src="../web/pixel-chart.js?v=20261224"></script>
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261224"></script>
+    <script src="sky.js?v=20261224"></script>
+    <script src="pc.js?v=20261224"></script>
+</body>
+</html>

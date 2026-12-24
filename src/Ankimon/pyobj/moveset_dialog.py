@@ -80,7 +80,7 @@ class MovesetDialog(QDialog):
     into more moves than it has free slots. A single checklist replaces one
     AttackDialog per new move, which gets tedious when a low-level recipient
     jumps several levels off one win. Moves left unchecked are not lost: the
-    Remember Attacks window in Pokemon details can teach them later.
+    Pokémon PC can teach them later.
 
     Parameters
     ----------
@@ -133,7 +133,7 @@ class MovesetDialog(QDialog):
                 f"{display_name} can learn "
                 f"{', '.join(format_move_name(a) for a in self.new_attacks)}.\n"
                 f"Choose exactly {MAX_MOVES} moves to keep. Unchecked moves can be "
-                "re-learned later via Remember Attacks."
+                "learned later in the Pokémon PC."
             )
         )
         layout.addWidget(QLabel("Current moves:"))

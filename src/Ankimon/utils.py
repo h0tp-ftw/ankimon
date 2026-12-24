@@ -1218,16 +1218,6 @@ def has_tier(value, tier: str) -> bool:
     return any(name.lower() == wanted for name in split_tiers(value))
 
 
-def sql_tier_membership_clause(column: str = "json_extract(data, '$.tier')") -> str:
-    """SQL predicate (one ``?`` bind) matching a tier inside a stored field.
-
-    The stored ``tier`` may hold several memberships (``"Paradox, Legendary"``),
-    so an equality test hides every Paradox Legendary from both filters. This
-    compares against each comma-separated name instead.
-    """
-    return f"instr(',' || replace({column}, ' ', '') || ',', ',' || ? || ',') > 0"
-
-
 def missing_tiers(stored, canonical) -> list[str]:
     """Tier names in ``canonical`` that ``stored`` does not already carry."""
     held = {name.lower() for name in split_tiers(stored)}

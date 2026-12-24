@@ -1,11 +1,11 @@
 """Choose a moveset for future battles from the moves offered at level-up."""
 
-import json
 from itertools import combinations
 from math import fsum
 
 from ..localized_text import normalize_key
 from ..move_names import normalize_move_id
+from .move_locks import locked_move_ids, saved_moves  # noqa: F401  (re-exported)
 
 MAX_MOVES = 4
 # HP these moves always take, whatever the level.
@@ -15,19 +15,6 @@ FLAT_DAMAGE = {"dragonrage": 40, "sonicboom": 20}
 def auto_move_replacement_enabled(settings):
     """Only a saved opt-in may replace a player's moves without asking."""
     return settings is not None and settings.get("battle.auto_move_replacement") is True
-
-
-def saved_moves(pokemon):
-    """A copy of the saved moves, or None if they can't be read."""
-    moves = pokemon.get("attacks", [])
-    if isinstance(moves, str):
-        try:
-            moves = json.loads(moves)
-        except ValueError:
-            return None
-    if not isinstance(moves, list) or not all(isinstance(m, str) for m in moves):
-        return None
-    return list(moves)
 
 
 def _species_and_requirements(pokemon):
@@ -119,6 +106,7 @@ def best_moves(pokemon, current, offered):
     """Compare whole sets. Return raw move names for the shared slot layout.
 
     A free slot takes any offer that is worth having, and otherwise stays free.
+    Locked moves always stay.
     """
     from ..poke_engine_hooks import move_learning_data
     from .smart_move_selection import SELF_KO_MOVES
@@ -179,6 +167,8 @@ def best_moves(pokemon, current, offered):
             candidates.append(name)
 
     original = set(current)
+    locked_ids = locked_move_ids({**pokemon, "attacks": current})
+    locked = {name for name in current if normalize_key(name) in locked_ids}
 
     def rank(group):
         # Value the best hit against each type and the average strength of
@@ -196,6 +186,7 @@ def best_moves(pokemon, current, offered):
             fsum(power[m] for m in group) + fsum(strongest.values()) + support
         ) / (2 * MAX_MOVES)
         return (
+            len(locked.intersection(group)),
             len(unknown.intersection(group)),
             bool(attacks),
             len(evolution_moves.intersection(group)),

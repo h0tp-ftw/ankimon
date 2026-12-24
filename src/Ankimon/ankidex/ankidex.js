@@ -122,7 +122,7 @@ const STATS = {
   spe: "Speed",
 };
 
-// Clockwise from the top, as in the Pokémon PC
+// Clockwise from the top, as in the games
 const CHART_ORDER = ["hp", "atk", "def", "spe", "spd", "spa"];
 
 const SORTS = {
@@ -1106,61 +1106,23 @@ function renderAbilities(p, visState) {
     .join("");
 }
 
-// The chart from the Pokémon PC (RadarChart in pokemon_details.py), with the
-// stats in the same places. It is as large as the panel allows.
+// It is as large as the panel allows.
 function renderStats(p, visState) {
   const stats = p.baseStats || {};
   const known = visState === 2;
-  const total = Object.values(stats).reduce((sum, value) => sum + value, 0);
   const body = document.querySelector(".detail-body");
   const width = body.clientWidth - 16;
-  const height = Math.max(184, Math.min(width * 0.92, body.clientHeight - 32));
-  const totalHtml = `Total<b>${known ? total : hiddenHtml(p.actual_id, 3)}</b>`;
-  byId("det-stats").innerHTML = statChartHtml(
-    stats,
-    known,
+  const place = byId("det-stats");
+  pixelChart(place, {
     width,
-    Math.floor(height),
-    totalHtml,
-  );
-}
-
-function statChartHtml(stats, known, width, height, totalHtml) {
-  const [cx, cy] = [Math.round(width / 2), Math.round(height / 2)];
-  const radius = Math.floor(Math.min(cy - 22, (cx - 58) / 0.866));
-  // Few stats pass 150. A higher one makes the whole chart fit it.
-  const max = Math.max(150, ...Object.values(stats));
-  const corner = (i, r) => {
-    const angle = ((i * 60 - 90) * Math.PI) / 180;
-    return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)].map(Math.round);
-  };
-  const hexagon = (size) =>
-    CHART_ORDER.map((key, i) => corner(i, radius * size(key)).join()).join(" ");
-
-  const rings = [0.25, 0.5, 0.75, 1]
-    .map((size) => `<polygon class="ring" points="${hexagon(() => size)}"/>`)
-    .join("");
-  const spokes = CHART_ORDER.map((key, i) => {
-    const [x, y] = corner(i, radius);
-    return `<line class="ring" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`;
-  }).join("");
-  const share = (key) => (stats[key] || 0) / max;
-  const points = CHART_ORDER.map((key, i) => {
-    const [x, y] = corner(i, radius * share(key));
-    return `<rect x="${x - 3}" y="${y - 3}" width="6" height="6"/>`;
-  }).join("");
-  const labels = CHART_ORDER.map((key, i) => {
-    const [x, y] = corner(i, radius);
-    const value = known ? `<tspan class="value">${stats[key]}</tspan>` : "";
-    if (i % 3 === 0)
-      return `<text x="${cx}" y="${i ? y + 17 : y - 8}" text-anchor="middle">${STATS[key]} ${value}</text>`;
-    const [side, anchor] = i < 3 ? [x + 9, "start"] : [x - 9, "end"];
-    const below = value.replace("<tspan", `<tspan x="${side}" dy="17"`);
-    return `<text x="${side}" y="${y + (known ? -3 : 4)}" text-anchor="${anchor}">${STATS[key]}${below}</text>`;
-  }).join("");
-  const shape = known ? `<polygon class="shape" points="${hexagon(share)}"/>${points}` : "";
-  // The total is on the same line as the label at the top.
-  return `<div class="chart-total" style="--line-y: ${cy - radius - 8}px">${totalHtml}</div><svg class="stat-chart" width="${width}" height="${height}" role="img" aria-label="Chart of the base stats">${rings}${spokes}${shape}${labels}</svg>`;
+    height: Math.floor(Math.max(184, Math.min(width * 0.92, body.clientHeight - 32))),
+    // Few stats pass 150. A higher one makes the whole chart fit it.
+    max: Math.max(150, ...Object.values(stats)),
+    label: "Chart of the base stats",
+    stats: CHART_ORDER.map((key) => ({ name: STATS[key], value: known ? (stats[key] ?? 0) : null })),
+    total: known ? Object.values(stats).reduce((sum, value) => sum + value, 0) : "",
+  });
+  if (!known) place.querySelector(".total b").innerHTML = hiddenHtml(p.actual_id, 3);
 }
 
 const plainName = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");

@@ -62,7 +62,7 @@ input { user-select: text; -webkit-user-select: text; }
 
 /* A ball marks how far the bar has come. It stays inside the ends of the bar. */
 .progress { position: relative; display: block; grid-column: 1 / -1; }
-.progress .px-meter { height: 4px; }
+.progress .px-meter { height: 4px; clip-path: none; }  /* Too low for steps, and the ball is over it */
 .progress img {
     position: absolute;
     top: 50%;
@@ -296,16 +296,7 @@ body:not(.details-open) .detail-panel { display: none; }
 .detail-panel .current .px-name::before { left: -16px; width: 7px; height: 11px; }
 .detail-panel:has(.current .px-name) .detail-body { margin-left: -18px; padding-left: 18px; }
 
-.stat-chart { display: block; }
-.stat-chart :is(polygon, line, rect) { shape-rendering: crispEdges; }
-.stat-chart .ring { fill: none; stroke: var(--line); stroke-width: 1; }
-.stat-chart .shape { fill: var(--accent-blue); fill-opacity: 0.35; stroke: var(--accent-blue); stroke-width: 2; }
-.stat-chart rect { fill: var(--text-bright); }
-.stat-chart text { font-size: 0.84rem; fill: var(--text-main); }
-.stat-chart .value { font-weight: 650; font-variant-numeric: tabular-nums; fill: var(--text-bright); }
-#det-stats { padding-top: 8px; }
-.chart-total { position: absolute; margin-top: calc(var(--line-y) - 15px); font-size: 0.84rem; line-height: 20px; color: var(--text-main); }
-.chart-total b { margin-left: 7px; font-weight: 650; color: var(--text-bright); }
+#det-stats { margin-top: 8px; }
 
 .evo-node { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 4px 8px; text-align: left; }
 .evo-node .picture { flex: none; width: 56px; height: 56px; }

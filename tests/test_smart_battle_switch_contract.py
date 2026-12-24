@@ -174,6 +174,39 @@ def test_switch_does_not_copy_the_outgoing_nature_onto_a_sparse_row():
     """)
 
 
+def test_a_battle_a_reload_and_an_automatic_switch_keep_the_move_locks():
+    _run("""
+        from Ankimon.functions.update_main_pokemon import update_main_pokemon
+
+        fields = {PIKA: {"locked_moves": ["thunderbolt"]}, GOLEM: {"locked_moves": []}}
+        for iid, extra in fields.items():
+            s.db.save_pokemon({**row(iid), **extra})
+
+        def check():
+            for iid, extra in fields.items():
+                saved = row(iid)
+                assert saved["locked_moves"] == extra["locked_moves"], saved
+                assert "last_auto_moves" not in saved
+
+        # A load that corrects the saved HP writes the live object back.
+        s.db.save_pokemon({**row(PIKA), "current_hp": 9999})
+        s.db.save_pokemon({**row(PIKA), "base_stats": {**row(PIKA)["base_stats"], "atk": 1}})
+        update_main_pokemon(main)
+        assert row(PIKA)["base_stats"]["atk"] != 1
+        check()
+
+        force_switch_to(None)
+        driver.set_enemy(species="Blissey", level=100, moves=["tackle"])
+        driver.answer("good")
+        check()
+        for target in (GOLEM, PIKA):
+            force_switch_to(target)
+            driver.encounter()
+            assert s.db.get_main_pokemon()["individual_id"] == target
+            check()
+    """)
+
+
 def test_a_lost_swap_turn_skips_the_smart_move_choice():
     # A swap mid-battle costs the next attack; Smart must not pick a move for
     # that round, and must pick again on the round after.

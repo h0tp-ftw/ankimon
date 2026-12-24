@@ -39,6 +39,7 @@ from ..functions.auto_move_replacement import (
     auto_move_replacement_enabled,
     saved_moves,
 )
+from ..functions.move_locks import LAST_CHANGE, change_moves
 from ..functions.trainer_functions import (
     auto_learn_moves,
     learned_moves_message,
@@ -120,8 +121,14 @@ def _shown_name(pokemon_id, fallback) -> str:
 
 
 def _prepare_evolution_moves(pokemon, offered):
-    """Return the moves to keep and any offers left for the manual dialogs."""
-    attacks = pokemon.get("attacks", [])
+    """Return the moves to keep and any offers left for the manual dialogs.
+
+    The moves are a copy, or None if the saved ones can't be read. Those stay as
+    they are, because a guess here would overwrite them.
+    """
+    attacks = saved_moves(pokemon)
+    if attacks is None:
+        return None, ()
     if auto_move_replacement_enabled(services.settings):
         chosen = auto_learn_moves(pokemon, attacks, offered)
         if chosen is not None:
@@ -751,6 +758,9 @@ class EvoWindow(QWidget):
             if active:
                 team = [{"individual_id": active["individual_id"]}]
         shedinja = deepcopy(ninjask)
+        # It has Nincada's moves. The change to take back is Ninjask's.
+        change_moves(shedinja, attacks)
+        shedinja.pop(LAST_CHANGE, None)
         name = search_pokedex_by_id(SHEDINJA)
         base_stats = search_pokedex(name, "baseStats")
         shedinja.update(
@@ -763,7 +773,6 @@ class EvoWindow(QWidget):
             ability=search_pokedex(name, "abilities")["0"],
             base_stats=base_stats,
             stats=base_stats,
-            attacks=list(attacks),
             current_hp=1,
             growth_rate=get_growth_rate(SHEDINJA),
             base_experience=get_base_experience(SHEDINJA),
@@ -902,7 +911,15 @@ class EvoWindow(QWidget):
                             self.logger.log_and_showinfo(
                                 "info", self.translator.translate("no_attack_selected")
                             )
-            pokemon["attacks"] = attacks
+            if attacks is not None:
+                change_moves(
+                    pokemon,
+                    attacks,
+                    automatic=(
+                        auto_move_replacement_enabled(services.settings)
+                        and not replaced_moves
+                    ),
+                )
             pokemon["xp"] = 0
             hp_stat = int(base_stats["hp"])
             iv = pokemon["iv"]
@@ -1132,17 +1149,12 @@ class EvoWindow(QWidget):
         if check is False:
             receive_badge(16, self.achievements)
 
-        from ..singletons import pokemon_pc
-
-        pokemon_pc.refresh_pokemon_grid()
-        # Refresh the open details panel so the just-evolved Pokémon no longer
-        # shows stale pre-evolution info / an "Evolve now" button that would
-        # otherwise let it be evolved a second time.
         try:
-            if pokemon_pc.isVisible():
-                pokemon_pc.show_pokemon_details({"individual_id": individual_id})
-        except Exception:
-            pass
+            from ..singletons import show_in_pc
+
+            show_in_pc(individual_id)
+        except Exception as e:
+            self.logger.log("warning", f"Could not show the evolution in the PC: {e}")
 
     def cancel_evolution(self, individual_id, prevo_name):
         """Cancel evolution and save changes to database."""
@@ -1158,14 +1170,15 @@ class EvoWindow(QWidget):
                 return
 
             # Add logic to learn new moves
-            attacks = pokemon_to_update.get("attacks", [])
+            attacks = saved_moves(pokemon_to_update)
             level = pokemon_to_update.get("level", 1)
             # Level-up moves only: the Pokemon stays as prevo_name, so the
             # evolution-only ("9L0") moves must not be granted here.
             new_attacks = get_levelup_move_for_pokemon(prevo_name.lower(), int(level))
-            if auto_move_replacement_enabled(services.settings):
+            if attacks is None or auto_move_replacement_enabled(services.settings):
                 # The level-up already chose from these. Choosing again could
-                # only undo what the player changed in the PC since then.
+                # only undo what the player changed in the PC since then. Moves
+                # that can't be read stay as they are.
                 new_attacks = ()
 
             for new_attack in new_attacks:
@@ -1221,7 +1234,8 @@ class EvoWindow(QWidget):
                                 "info", self.translator.translate("no_attack_selected")
                             )
 
-            pokemon_to_update["attacks"] = attacks
+            if attacks is not None:
+                change_moves(pokemon_to_update, attacks)
             pokemon_to_update["evolution_rejected"] = True
 
             # Save to database
@@ -1230,6 +1244,13 @@ class EvoWindow(QWidget):
             # If the main pokemon was the one, update its object in memory
             if self.main_pokemon and self.main_pokemon.individual_id == individual_id:
                 self.main_pokemon, _ = update_main_pokemon(self.main_pokemon)
+
+            try:
+                from ..singletons import notify_stats_changed
+
+                notify_stats_changed()
+            except Exception as e:
+                self.logger.log("warning", f"Could not refresh the open screen: {e}")
 
             self.logger.log_and_showinfo(
                 "info",
