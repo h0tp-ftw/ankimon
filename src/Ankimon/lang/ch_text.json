@@ -541,6 +541,7 @@
   "wish_started": "{pokemon_name} 许下了愿望！它很快会恢复 {heal_amount} HP。",
   "pc_box_label": "Box {current}/{total}",
   "cp_label": "CP",
+  "cp_lv100_label": "CP (Lv. 100)",
   "bp_label": "BP",
   "combat_power": "战斗力",
   "battle_power": "对战能力",

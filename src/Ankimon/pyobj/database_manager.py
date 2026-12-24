@@ -143,6 +143,7 @@ class ConnectionWrapper:
         self._close_pending = False
         self._closed = False
         self._pending_repair = None
+        self._dirty_collection_version = False
 
     def acquire_lease(self):
         with self._lease_lock:
@@ -201,7 +202,11 @@ class ConnectionWrapper:
         # A caught corruption error still invalidates the outer transaction.
         if self._pending_repair is not None:
             raise sqlite3.DatabaseError(self._pending_repair)
+        dirty_version = self._dirty_collection_version
         self._conn.commit()
+        self._dirty_collection_version = False
+        if dirty_version and self._db_mgr is not None:
+            self._db_mgr._bump_collection_version()
 
     def _remember_corruption(self, error):
         if self._db_mgr is not None and _is_corruption(error):
@@ -209,6 +214,7 @@ class ConnectionWrapper:
             self._pending_repair = str(error)
 
     def _rollback_after_failure(self):
+        self._dirty_collection_version = False
         try:
             self._conn.rollback()
         except Exception as error:
@@ -233,6 +239,7 @@ class ConnectionWrapper:
     def rollback(self):
         self.acquire_lease()
         try:
+            self._dirty_collection_version = False
             self._conn.rollback()
         except sqlite3.DatabaseError as error:
             self._remember_corruption(error)
@@ -706,6 +713,7 @@ class AnkimonDB:
         self._deferred_mirror_revlog_ids: Optional[list] = None
         self._connection_epoch = 0
         self._connection_epoch_gui = -1
+        self._collection_version = 0
         self._setup_database()
         self._normalize_captured_pokemon_hp_safely()
         self._reconcile_pokedex_history_safely()
@@ -828,6 +836,16 @@ class AnkimonDB:
                 result.pop("hp_regen_at", None)
         return result
 
+    @property
+    def collection_version(self) -> int:
+        """Monotonic counter incremented whenever captured_pokemon or DB lifecycle changes."""
+        with self._conn_lock:
+            return self._collection_version
+
+    def _bump_collection_version(self) -> None:
+        with self._conn_lock:
+            self._collection_version += 1
+
     def _normalize_captured_pokemon_hp_safely(self):
         """``_normalize_captured_pokemon_hp`` that can never stop the DB from opening.
 
@@ -870,6 +888,7 @@ class AnkimonDB:
                     updates,
                 )
                 conn.commit()
+                self._bump_collection_version()
                 self._log(
                     "info",
                     f"Normalized current HP for {len(updates)} captured Pokémon.",
@@ -1040,6 +1059,7 @@ class AnkimonDB:
             return False
 
         self._connection_epoch += 1
+        self._collection_version += 1
         self._connection = None
         self._all_connections.clear()
         if hasattr(self, "_local_conn"):
@@ -1938,7 +1958,7 @@ class AnkimonDB:
             raise
         finally:
             cursor.close()
-        self._clear_reviewer_ownership_cache()
+        self._clear_reviewer_ownership_cache(defer_on_conn=conn)
 
         # Automatically mark the pokemon as caught. The row is already committed,
         # so a failure here must not fail the save -- but it is logged as an error
@@ -2026,7 +2046,11 @@ class AnkimonDB:
                     pass
                 raise
         if updated:
-            self._clear_reviewer_ownership_cache()
+            self._clear_reviewer_ownership_cache(
+                defer_on_conn=conn
+                if (not owns_transaction or conn._disable_commit)
+                else None
+            )
 
     def update_pokemon_attacks(
         self,
@@ -2126,7 +2150,11 @@ class AnkimonDB:
                     pass
                 raise
         if updated is not None:
-            self._clear_reviewer_ownership_cache()
+            self._clear_reviewer_ownership_cache(
+                defer_on_conn=conn
+                if (not owns_transaction or conn._disable_commit)
+                else None
+            )
         return updated
 
     def get_pokemon(self, individual_id: str) -> Optional[Dict[str, Any]]:
@@ -2165,7 +2193,7 @@ class AnkimonDB:
         )
         return cursor.fetchone() is not None
 
-    def _clear_reviewer_ownership_cache(self):
+    def _clear_reviewer_ownership_cache(self, *, defer_on_conn=None):
         """Clears the Reviewer_Manager's ownership cache and the internal Pokémon ID cache when database changes.
 
         Uses ``services.reviewer`` (the seam-correct reference on this branch) rather
@@ -2175,6 +2203,18 @@ class AnkimonDB:
         ``services`` import is always available; ``services.reviewer`` is ``None``
         outside of a live Anki session.
         """
+        defer = False
+        if defer_on_conn is not None:
+            if getattr(defer_on_conn, "_disable_commit", False):
+                defer = True
+            elif hasattr(defer_on_conn, "_in_transaction"):
+                defer = bool(defer_on_conn._in_transaction())
+            else:
+                defer = bool(getattr(defer_on_conn, "in_transaction", False))
+        if defer and hasattr(defer_on_conn, "_dirty_collection_version"):
+            defer_on_conn._dirty_collection_version = True
+        else:
+            self._bump_collection_version()
         self._all_pokemon_ids_cache = None
         try:
             from ..services import services
@@ -2252,13 +2292,13 @@ class AnkimonDB:
                 """,
                 (new_individual_id, is_main, obfuscated_data, old_individual_id),
             )
+            replaced = cursor.rowcount > 0
             conn.commit()
         except Exception:
             # A swap left pending would be saved by the next unrelated commit.
             conn.rollback()
             raise
-        self._clear_reviewer_ownership_cache()
-        replaced = cursor.rowcount > 0
+        self._clear_reviewer_ownership_cache(defer_on_conn=conn)
         # Trades acquire the incoming species just like a catch. Record it now
         # so encounter unlocks and the HUD do not lag until the next startup's
         # reconciliation sweep (or lose it if this Pokemon is traded again).
@@ -2379,7 +2419,7 @@ class AnkimonDB:
             raise
         finally:
             cursor.close()
-        self._clear_reviewer_ownership_cache()
+        self._clear_reviewer_ownership_cache(defer_on_conn=conn)
 
         # Automatically mark the pokemon as caught (see save_pokemon: logged as an
         # error because the Pokedex is left behind the collection until the next
@@ -2508,6 +2548,7 @@ class AnkimonDB:
         if not isinstance(individual_id, str) or not individual_id:
             return None
 
+        committed_data = None
         with self.lease_connection() as conn:
             raw = conn._conn
             if raw.in_transaction or conn._disable_commit:
@@ -2539,7 +2580,7 @@ class AnkimonDB:
                     )
                 raw.commit()
                 started = False
-                return data
+                committed_data = data
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                     return False
@@ -2548,6 +2589,8 @@ class AnkimonDB:
                 if started:
                     raw.rollback()
                 raw.execute(f"PRAGMA busy_timeout={int(timeout)}")
+        self._bump_collection_version()
+        return committed_data
 
     def regenerate_pokemon_hp(
         self, individual_id=None, *, now=None, heal=True
@@ -2570,6 +2613,7 @@ class AnkimonDB:
         if now is None:
             now = current_timestamp()
         gained: Dict[str, int] = {}
+        committed_updates = False
         with self.lease_connection() as conn:
             raw = conn._conn
             if raw.in_transaction or conn._disable_commit:
@@ -2625,7 +2669,7 @@ class AnkimonDB:
                         )
                 raw.commit()
                 started = False
-                return gained
+                committed_updates = bool(updates)
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                     return {}
@@ -2634,6 +2678,9 @@ class AnkimonDB:
                 if started:
                     raw.rollback()
                 raw.execute(f"PRAGMA busy_timeout={int(timeout)}")
+        if committed_updates:
+            self._bump_collection_version()
+        return gained
 
     def set_main_pokemon(self, individual_id: str) -> bool:
         """Sets a pokemon as the main pokemon by individual_id. Returns False if pokemon not found."""
@@ -2656,6 +2703,7 @@ class AnkimonDB:
             (individual_id,),
         )
         conn.commit()
+        self._bump_collection_version()
         return True
 
     # --- Item Operations ---
@@ -3085,6 +3133,7 @@ class AnkimonDB:
                         # Our lease defers the close until this operation exits.
                         conn.close()
                 raise
+        self._bump_collection_version()
         return True
 
     def _restore_item_units(self, cursor, item, count):

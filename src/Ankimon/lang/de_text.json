@@ -541,6 +541,7 @@
   "wish_started": "{pokemon_name} hat sich etwas gewünscht! Es wird bald {heal_amount} KP heilen.",
   "pc_box_label": "Box {current}/{total}",
   "cp_label": "WP",
+  "cp_lv100_label": "WP (Lv. 100)",
   "bp_label": "KP",
   "combat_power": "Wettkampfpunkte",
   "battle_power": "Kampfstärke",

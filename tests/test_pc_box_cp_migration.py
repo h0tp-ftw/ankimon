@@ -166,6 +166,15 @@ def pc_box():
             "items_cost_index_for": lambda *a, **k: None,
             "normalize_item_identifier": lambda s: s,
             "search_pokedex": lambda *a, **k: [],
+            "is_valid_base_stats": lambda stats: isinstance(stats, dict)
+            and all(
+                isinstance(stats.get(k), (int, float))
+                and not isinstance(stats.get(k), bool)
+                and stats.get(k) == stats.get(k)
+                and stats.get(k) != float("inf")
+                and stats.get(k) >= 0
+                for k in ("hp", "atk", "def", "spa", "spd", "spe")
+            ),
         },
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),

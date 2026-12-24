@@ -63,13 +63,15 @@ from ..resources import (
     poke_evo_path,
     addon_dir,
 )
-from ..business import calculate_cp_from_dict
+from ..business import calculate_cp_from_dict, normalize_stat_keys
 from ..functions.pokedex_functions import (
     add_form_to_name,
     find_details_move,
     get_all_pokemon_moves,
     get_form_ids,
     get_pretty_name_for_name,
+    is_valid_base_stats,
+    search_pokedex,
     search_pokedex_by_id,
 )
 from ..functions.tm_learnset import get_tm_learnset
@@ -795,6 +797,8 @@ class PokemonPC(QDialog):
 
         self._selected_individual_id = None
         self._total_pokemon_count = 0
+        self._last_collection_version = None
+        self._last_db_id = None
 
         self._bff_id = None
         self._bff_dirty = True
@@ -1144,11 +1148,15 @@ class PokemonPC(QDialog):
             current_count = cursor.fetchone()[0]
         except Exception:
             current_count = 0
+        current_version = getattr(services.db, "collection_version", None)
+        current_db_id = id(services.db) if services.db is not None else None
 
         grid_populated = self.pokemon_grid is not None and self.pokemon_grid.count() > 0
         if (
             grid_populated
             and current_count == self._total_pokemon_count
+            and current_version == getattr(self, "_last_collection_version", None)
+            and current_db_id == getattr(self, "_last_db_id", None)
             and not self._is_grid_outdated
         ):
             return
@@ -1296,6 +1304,7 @@ class PokemonPC(QDialog):
             (self.translator.translate("Name"), "name"),
             (self.translator.translate("Level"), "level"),
             (self.translator.translate("cp_label"), "cp"),
+            (self.translator.translate("cp_lv100_label"), "cp_lv100"),
             (self.translator.translate("friendship_label"), "friendship"),
             ("IV (Total)", "iv (total)"),
             ("EV (Total)", "ev (total)"),
@@ -2043,18 +2052,22 @@ class PokemonPC(QDialog):
         Dynamically builds a SQL query to filter and sort Pokemon, fetching only the lightweight stub data needed for the grid.
         Results are cached to improve performance when navigating boxes or selecting Pokémon.
         """
-        # Always fetch latest count to detect DB changes
+        # Always fetch latest count and collection version to detect DB changes
         try:
             cursor = services.db.execute("SELECT COUNT(*) FROM captured_pokemon")
             self._total_pokemon_count = cursor.fetchone()[0]
         except Exception:
             pass
+        current_version = getattr(services.db, "collection_version", None)
+        current_db_id = id(services.db) if services.db is not None else None
 
         # Build current filter state for cache check
         current_state = {
             "db": services.db.db_path.name
             if services.db and getattr(services.db, "db_path", None)
             else "",
+            "db_id": current_db_id,
+            "db_version": current_version,
             "search": self.search_edit.text() if self.search_edit else "",
             "type": self.type_combo.currentText() if self.type_combo else "All types",
             "gen": self.generation_combo.currentText()
@@ -2068,7 +2081,11 @@ class PokemonPC(QDialog):
             "holding": self.filter_is_holding_item.isChecked()
             if self.filter_is_holding_item
             else False,
-            "sort": self.sort_combo.currentText() if self.sort_combo else "Date",
+            "sort": (
+                (self.sort_combo.currentData() or self.sort_combo.currentText())
+                if self.sort_combo
+                else getattr(self, "selected_sort_key", "Date")
+            ),
             "desc": self.desc_sort.isChecked() if self.desc_sort else False,
             "count": self._total_pokemon_count,  # Force refresh if count changes
         }
@@ -2188,7 +2205,7 @@ class PokemonPC(QDialog):
             order_clause = f"ORDER BY level {direction}"
         elif sort_key_str == "id":
             order_clause = f"ORDER BY pokedex_id {direction}"
-        elif sort_key_str == "cp":
+        elif sort_key_str in ("cp", "cp_lv100"):
             use_python_sort = True
             order_clause = f"ORDER BY original_index {direction}"
         elif sort_key_str in ["iv (total)", "ev (total)", "iv", "ev"]:
@@ -2283,7 +2300,7 @@ class PokemonPC(QDialog):
                             pokemon_id=row["id"],
                             pokemon_name=row["name"],
                         )
-                    elif sort_key_str == "cp":
+                    elif sort_key_str in ("cp", "cp_lv100"):
                         # Re-calculate CP for sorting to ensure it uses the new formula
                         iv_dict = json.loads(row["iv_json"]) if row["iv_json"] else {}
                         ev_dict = json.loads(row["ev_json"]) if row["ev_json"] else {}
@@ -2296,12 +2313,49 @@ class PokemonPC(QDialog):
                             json.loads(row["stats_json"]) if row["stats_json"] else {}
                         )
 
-                        # Mirror calculate_cp_from_dict's contract: prefer base_stats, else stats fallback
-                        cp_dict = {"level": row["level"], "iv": iv_dict, "ev": ev_dict}
-                        if base_stats_dict:
-                            cp_dict["base_stats"] = base_stats_dict
+                        norm_base_stats = normalize_stat_keys(base_stats_dict)
+                        norm_stats = normalize_stat_keys(stats_dict)
+
+                        resolved_base_stats = None
+                        if is_valid_base_stats(norm_base_stats):
+                            resolved_base_stats = norm_base_stats
+                        elif is_valid_base_stats(norm_stats):
+                            resolved_base_stats = norm_stats
                         else:
-                            cp_dict["stats"] = stats_dict
+                            if row["id"] is not None:
+                                species_name = search_pokedex_by_id(row["id"])
+                                if (
+                                    isinstance(species_name, str)
+                                    and species_name
+                                    and species_name != "Pokémon not found"
+                                ):
+                                    candidate = search_pokedex(
+                                        species_name.lower(), "baseStats"
+                                    )
+                                    norm_candidate = normalize_stat_keys(candidate)
+                                    if is_valid_base_stats(norm_candidate):
+                                        resolved_base_stats = norm_candidate
+                            if resolved_base_stats is None:
+                                lookup_name = row["name"]
+                                if isinstance(lookup_name, str) and lookup_name.strip():
+                                    candidate = search_pokedex(
+                                        lookup_name.strip().lower(), "baseStats"
+                                    )
+                                    norm_candidate = normalize_stat_keys(candidate)
+                                    if is_valid_base_stats(norm_candidate):
+                                        resolved_base_stats = norm_candidate
+
+                        cp_dict = {
+                            "level": 100
+                            if sort_key_str == "cp_lv100"
+                            else row["level"],
+                            "iv": iv_dict,
+                            "ev": ev_dict,
+                        }
+                        if resolved_base_stats is not None:
+                            cp_dict["base_stats"] = resolved_base_stats
+                        else:
+                            cp_dict["base_stats"] = base_stats_dict or stats_dict
                         p["_sort_value"] = calculate_cp_from_dict(cp_dict)
 
                 results.append(p)
@@ -2313,6 +2367,8 @@ class PokemonPC(QDialog):
             # Cache the result
             self._pokemon_cache = results
             self._last_filter_state = current_state
+            self._last_collection_version = current_version
+            self._last_db_id = current_db_id
 
             return results
         except Exception as e:
