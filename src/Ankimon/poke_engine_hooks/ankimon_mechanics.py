@@ -123,12 +123,14 @@ def _battle_item_defenses(state, attacks, threats, candidates, matches):
                 changed = item_modify_attack_against(item, move, foe, player)
             finally:
                 player.item = held
-            if changed is move:
+            # A Rocky Helmet acts on the hit and leaves the move as it is.
+            touched = item == "rockyhelmet" and constants.CONTACT in move[constants.FLAGS]
+            if changed is move and not touched:
                 continue
             reduction = current[constants.BASE_POWER] - changed[constants.BASE_POWER]
             if reduction > 0:
                 kind = "guard"
-            elif item == "rockyhelmet" and foe.item != "protectivepads":
+            elif touched and foe.item != "protectivepads":
                 kind = "contact"
             elif item == "covertcloak":
                 status = move[constants.SECONDARY].get(constants.STATUS)
@@ -446,9 +448,7 @@ def _install_damage_mechanics():
                     first_added,
                     second_strike,
                 )
-            results = after_hit(
-                mutator, defender, attacking_move, results, first_added
-            )
+            results = after_hit(mutator, defender, results, first_added)
 
         if on_hit_boosts:
             spent_item = attacking_move.get(_ON_HIT_ITEM_KEY)

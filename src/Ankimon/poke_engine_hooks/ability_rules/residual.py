@@ -161,8 +161,8 @@ def _life_orb_without_cost(original):
 
 
 def _move(original):
-    # Rough Skin, Rocky Helmet, Spiky Shield, Steel Beam: the engine writes each
-    # as healing the attacker by less than nothing.
+    # Spiky Shield, Steel Beam: the engine writes each as healing the attacker by
+    # less than nothing.
     def update_attacking_move(
         side, attacker, defender, move, other_move, first, weather, terrain
     ):

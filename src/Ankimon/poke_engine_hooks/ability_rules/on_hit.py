@@ -1,20 +1,22 @@
 """What a Pokémon's ability does when an opposing move reaches it.
 
-Rattled, Cotton Down and Tangling Hair act when their holder is hit. Volt Absorb,
-Flash Fire, Wind Rider and their like turn the move away instead and gain from it,
-and Wind Rider also gains from a Tailwind on its own side, as it starts or as its
-holder enters.
+Stamina, Justified, Rattled, Cotton Down and their like act when their holder is
+hit. Volt Absorb, Flash Fire, Wind Rider and theirs turn the move away instead and
+gain from it, and Wind Rider also gains from a Tailwind on its own side, as it
+starts or as its holder enters.
 
-The engine's Cotton Down and Tangling Hair handlers write a Speed drop into the
-attacker's own move, where it passes for one the attacker causes itself, and the
-engine reads that part of a move only when it has no secondary effect. Rattled
-has no handler. Those of the abilities that turn a move away write what the holder
+The engine's handlers for the first kind write what they do into the attacker's
+move. The engine carries out one change of stats per move, and one with a secondary
+effect, as Crunch has, keeps that instead. In there, what Cotton Down does also
+passes for something the attacker causes itself. A move has room for one loss of its
+user's HP too, which Rough Skin, a Rocky Helmet and a Life Orb took from each other,
+and which a Substitute did not stop. Those of the abilities that turn a move away write what the holder
 gains into the move, and leave most of what else it does in there: Thunder Wave
 healed a Volt Absorb holder and paralysed it. This module adds what the holder's
 ability does where the engine resolves the move instead.
 
-The engine folds the hits of a multi-hit move into one strike. Rattled, Cotton
-Down and Tangling Hair react to each of them.
+The engine folds the hits of a multi-hit move into one strike. The abilities react
+to each of them.
 """
 
 import math
@@ -27,8 +29,10 @@ from ...poke_engine import (
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
 from ...poke_engine.special_effects.abilities import on_switch_in
+from ...poke_engine.special_effects.items import modify_attack_against as items_against
 from ..move_tracking import MOVE_PROTECTED, _defender_guard
 from .layering import layer, strike_start
+from .residual import guards_indirect
 from .stat_stages import caused_by, through_contrary
 from .suppression import aims_at_holder, charges_first, effective_ability, effective_item
 
@@ -38,12 +42,35 @@ _WIND = "wind"
 _FLASH_FIRE = "flashfire"
 _WIND_RIDER = "windrider"
 _COTTON_DOWN = "cottondown"
-_RATTLED = "rattled"
 _TANGLING_HAIR = "tanglinghair"
 #: The engine evens out the HP by making the move an attack, but it hits nothing.
 _PAIN_SPLIT = "painsplit"
-_HIT_REACTIONS = frozenset({_COTTON_DOWN, _RATTLED, _TANGLING_HAIR})
-_RATTLED_BY = frozenset({"dark", "bug", "ghost"})
+#: The stages a hit changes for the holder of each of these.
+_CHANGED_BY_HIT = {
+    "justified": {constants.ATTACK: 1},
+    "rattled": {constants.SPEED: 1},
+    "stamina": {constants.DEFENSE: 1},
+    "steamengine": {constants.SPEED: 6},
+    "thermalexchange": {constants.ATTACK: 1},
+    "watercompaction": {constants.DEFENSE: 2},
+    "weakarmor": {constants.DEFENSE: -1, constants.SPEED: 2},
+}
+#: The types of move some of them react to. Weak Armor goes by the category, and
+#: Stamina reacts to every hit.
+_REACTS_TO = {
+    "justified": frozenset({"dark"}),
+    "rattled": frozenset({"dark", "bug", "ghost"}),
+    "steamengine": frozenset({"fire", "water"}),
+    "thermalexchange": frozenset({"fire"}),
+    "watercompaction": frozenset({"water"}),
+}
+#: What part of its HP contact costs the attacker, by the holder's ability or item.
+_HURTS_ON_CONTACT = {"ironbarbs": 8, "roughskin": 8}
+_ROCKY_HELMET = "rockyhelmet"
+_ROCKY_HELMET_HURTS = 6
+_HIT_REACTIONS = frozenset(
+    {_COTTON_DOWN, _TANGLING_HAIR, *_CHANGED_BY_HIT, *_HURTS_ON_CONTACT}
+)
 #: The type of move each of these turns away. Wind Rider goes by the move's flag.
 _TURNS_AWAY = {
     "dryskin": "water",
@@ -162,20 +189,67 @@ def _hits_landed(attacking_move, striker_ability, damage, hp):
     return min(hits, math.ceil(hits * hp / damage))
 
 
+def _faints_its_user(move):
+    """Whether the user of ``move``, such as Explosion, is gone once it has hit."""
+    lost, of = move.get(constants.HEAL) or (0, 1)
+    return move.get(constants.HEAL_TARGET) == constants.SELF and lost / of <= -1
+
+
+def _touches(attacking_move, striker, target):
+    """Whether the strike counts as contact for what the holder does about it."""
+    return (
+        constants.CONTACT in attacking_move.get(constants.FLAGS, {})
+        and effective_item(striker, target) != "protectivepads"
+    )
+
+
+def _wears_a_helmet(state, holder):
+    """Whether the holder has a Rocky Helmet that works."""
+    target = _ACTIVE(state, holder).active
+    return effective_item(target, _ACTIVE(state, _OPPOSITE[holder]).active) == _ROCKY_HELMET
+
+
+def _contact_costs(state, holder, attacking_move, hits, helmet):
+    """What touching the holder with ``hits`` costs the attacker. ``helmet``: whether
+    it wore one when it was hit, as Knock Off takes that away afterwards."""
+    target, ability = _active_with_ability(state, holder)
+    attacker = _OPPOSITE[holder]
+    striker = _ACTIVE(state, attacker).active
+    parts = [_HURTS_ON_CONTACT.get(ability), helmet and _ROCKY_HELMET_HURTS]
+    lost = sum(max(1, int(striker.maxhp / part)) * hits for part in parts if part)
+    if (
+        not lost
+        or striker.hp <= 0
+        or not _touches(attacking_move, striker, target)
+        or guards_indirect(striker, target)
+    ):
+        return []
+    lost = min(lost, striker.hp)
+    return [(attacker, holder, (constants.MUTATOR_HEAL, attacker, -lost))]
+
+
 def _hit_gains(state, holder, attacking_move, hits):
     """What a strike of ``hits`` that landed on the holder makes either side gain."""
     target, ability = _active_with_ability(state, holder)
-    if ability not in _HIT_REACTIONS:
-        return []
-    if ability == _RATTLED:
-        if target.hp > 0 and attacking_move.get(constants.TYPE) in _RATTLED_BY:
-            return [(holder, holder, {constants.SPEED: hits})]
-        return []
+    if ability in _CHANGED_BY_HIT:
+        types = _REACTS_TO.get(ability)
+        if (
+            target.hp <= 0
+            or (types and attacking_move.get(constants.TYPE) not in types)
+            or (
+                ability == "weakarmor"
+                and attacking_move.get(constants.CATEGORY) != constants.PHYSICAL
+            )
+        ):
+            return []
+        stages = _CHANGED_BY_HIT[ability]
+        return [(holder, holder, {stat: change * hits for stat, change in stages.items()})]
     attacker = _OPPOSITE[holder]
     striker = _ACTIVE(state, attacker).active
-    if ability == _TANGLING_HAIR and (
-        constants.CONTACT not in attacking_move.get(constants.FLAGS, {})
-        or effective_item(striker, target) == "protectivepads"
+    if (
+        ability not in (_COTTON_DOWN, _TANGLING_HAIR)
+        or _faints_its_user(attacking_move)
+        or (ability == _TANGLING_HAIR and not _touches(attacking_move, striker, target))
     ):
         return []
     # The attacker loses Speed even when the holder has just fainted.
@@ -233,8 +307,18 @@ def _damage(original):
             not damage
             or attacking_move.get(constants.ID) == _PAIN_SPLIT
             or strike_start(instruction) is None
-            or _ACTIVE(mutator.state, defender).active.ability not in _HIT_REACTIONS
         ):
+            return original(mutator, defender, damage, accuracy, attacking_move, instruction)
+        # The turn so far may have brought in another Pokémon, or another item by Trick.
+        ability, helmet = _in_state(
+            mutator,
+            instruction,
+            lambda state: (
+                _active_with_ability(state, defender)[1],
+                _wears_a_helmet(state, defender),
+            ),
+        )
+        if ability not in _HIT_REACTIONS and not helmet:
             return original(mutator, defender, damage, accuracy, attacking_move, instruction)
         # What stands in front of the defender before the strike: the engine
         # adds a broken Substitute's removal to the outcome, which would hide
@@ -261,7 +345,8 @@ def _damage(original):
             gains = _in_state(
                 mutator,
                 outcome,
-                lambda state: _hit_gains(state, defender, attacking_move, hits),
+                lambda state: _hit_gains(state, defender, attacking_move, hits)
+                + _contact_costs(state, defender, attacking_move, hits, helmet),
             )
             out.extend(_with_gains(mutator, outcome, gains))
         return out
@@ -346,8 +431,9 @@ def install():
     modify_attack_against.ability_lookup.update(
         dict.fromkeys((*_TURNS_AWAY, _WIND_RIDER), turns_away)
     )
-    for ability in (_COTTON_DOWN, _TANGLING_HAIR):
+    for ability in _HIT_REACTIONS:
         modify_attack_against.ability_lookup.pop(ability, None)
+    items_against.item_lookup.pop(_ROCKY_HELMET, None)
     modify_attack_being_used.ability_lookup.pop(_WIND_RIDER, None)
     on_switch_in.ability_lookup[_WIND_RIDER] = _enters_with_tailwind
     layer(instruction_generator, "get_instructions_from_damage", "on_hit", _damage)
