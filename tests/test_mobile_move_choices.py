@@ -197,6 +197,51 @@ def test_auto_move_replacement_fills_a_vacant_slot_without_queuing_a_weaker_move
     s.choose.assert_not_called()
 
 
+def test_a_pokemon_rewarded_twice_in_a_batch_is_announced_once(mobile, monkeypatch):
+    s = mobile
+    s.services.settings.set("battle.auto_move_replacement", True)
+    functions = importlib.import_module("Ankimon.functions.pokemon_functions")
+    offers = {51: ["spark"], 52: ["thunderbolt", "irontail", "surf", "playrough"]}
+    monkeypatch.setattr(
+        functions, "get_levelup_move_for_pokemon", lambda _, level: offers.get(level)
+    )
+    need = int(functions.find_experience_for_level("medium-fast", 51, False))
+    after_commit = []
+    with s.sync.mobile_sync_guard(), s.sync._mobile_transaction(s.db):
+        for xp in (5, need):  # Its own battle, then XP Share.
+            s.sync._attribute_xp_and_evs_to_companion(
+                s.main.individual_id,
+                xp,
+                {},
+                s.services.settings,
+                db=s.db,
+                after_commit=after_commit,
+            )
+    s.sync._run_after_commit(after_commit)
+    saved = s.db.get_main_pokemon()
+    assert saved["level"] == 52 and "spark" not in saved["attacks"]
+    (message,) = s.told
+    assert "Spark" not in message and "Thunderbolt" in message
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_offers_wait_for_an_unreadable_moveset(mobile, auto):
+    s = mobile
+    s.services.settings.set("battle.auto_move_replacement", auto)
+    with s.db.pokemon_reward_transaction(s.main.individual_id) as saved:
+        saved["attacks"] = "[unreadable"
+    _reward(s)
+    saved = s.db.get_main_pokemon()
+    assert (saved["level"], saved["attacks"]) == (51, "[unreadable")
+    assert [row["move"] for row in s.db.get_pending_mobile_moves()] == [
+        "thunder",
+        "agility",
+    ]
+    _offer(s)
+    assert len(s.db.get_pending_mobile_moves()) == 2
+    s.choose.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "moves", [MOVES, [*MOVES, "tackle"]], ids=["scoring-fails", "five-moves"]
 )
@@ -235,6 +280,24 @@ def test_auto_move_replacement_settles_already_queued_choices(mobile):
         == s.main.attacks
         == ["thundershock", "growl", "thunder", "quickattack"]
     )
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_turning_the_setting_on_settles_waiting_offers(mobile, monkeypatch, auto):
+    s = mobile
+    _reward(s)
+    settings_type = importlib.import_module("Ankimon.pyobj.settings").Settings
+    settings = settings_type()
+    monkeypatch.setattr(s.services, "settings", settings)
+    s.idle.clear()
+    settings.save_config({**settings.config, "battle.auto_move_replacement": auto})
+    # Saving with the setting off must not open a dialog.
+    assert len(s.idle) == auto
+    for show in s.idle:
+        show()
+    s.choose.assert_not_called()
+    assert len(s.db.get_pending_mobile_moves()) == (0 if auto else 2)
+    assert ("thunder" in s.db.get_main_pokemon()["attacks"]) == auto
 
 
 def test_recovery_preserves_unreadable_moves_and_recognizes_legacy_names(mobile):

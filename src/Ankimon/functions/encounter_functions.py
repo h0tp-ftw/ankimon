@@ -1641,7 +1641,7 @@ def save_main_pokemon_progress(
         fit_new_moves(
             logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
         )
-        if pending
+        if pending and moves_before is not None
         else attacks
     )
     if chosen != attacks:

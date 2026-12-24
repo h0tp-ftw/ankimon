@@ -191,6 +191,21 @@ class MainLevelUpMoveset(unittest.TestCase):
         (message,) = learned_messages(events)
         self.assertNotIn("Smokescreen", message)
 
+    def test_an_unreadable_moveset_is_kept_without_a_prompt(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                self.boot("Bulbasaur", 14, ["tackle"])
+                self.driver.set_setting("battle.auto_move_replacement", auto)
+                with self.db.pokemon_reward_transaction(
+                    self.main.individual_id
+                ) as record:
+                    record["attacks"] = "[unreadable"
+                events = self.defeat()
+                self.assertEqual(self.asked, [])
+                self.assertEqual(self.saved()["level"], 15)
+                self.assertEqual(self.saved()["attacks"], "[unreadable")
+                self.assertEqual(learned_messages(events), [])
+
     def test_eevee_can_still_become_espeon_or_umbreon(self):
         moves = ["covet", "growl", "tackle", "quickattack"]
         for known in (moves, moves[:3]):

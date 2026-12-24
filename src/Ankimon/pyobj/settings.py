@@ -529,6 +529,19 @@ class Settings:
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
+            self._settle_waiting_moves()
+
+    def _settle_waiting_moves(self):
+        """Let Auto Move Replacement decide about mobile offers that still wait.
+
+        Left until after the next replay, the change would block that replay's
+        Undo. This does nothing if no offers are waiting.
+        """
+        if services.db is None or not self.config.get("battle.auto_move_replacement"):
+            return
+        from ..functions.mobile_moves import schedule_mobile_moves
+
+        schedule_mobile_moves(services.db)
 
     def _save_legacy_obf_if_present(self):
         """Mirror self.config into a legacy config.obf, only if one still exists

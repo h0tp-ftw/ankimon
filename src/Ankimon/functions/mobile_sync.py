@@ -1303,7 +1303,8 @@ def dismiss_mobile_reviews(db):
 def _run_after_commit(callbacks, logger=None):
     """Publish committed mobile rewards to the live game, on the GUI thread.
 
-    A callback can return a sentence about learned moves to show the player.
+    A callback can return an automatic moveset change to tell the player about:
+    the Pokémon's id and name, and its moves before and after.
     """
     if not callbacks:
         return
@@ -1311,17 +1312,24 @@ def _run_after_commit(callbacks, logger=None):
     callbacks.clear()
 
     def publish():
-        from .trainer_functions import show_learned_moves
+        from .trainer_functions import learned_moves_message, show_learned_moves
 
-        moves = []
+        changes = {}
         for callback in pending:
             try:
-                moves.append(callback())
+                change = callback()
             except Exception as error:
                 if logger:
                     logger.log("warning", f"Could not refresh a mobile reward: {error}")
+                continue
+            if isinstance(change, tuple):
+                individual_id, name, before, after = change
+                # One batch can reward a Pokémon twice. Compare its first moves
+                # with its last, or a move that is gone again would be named.
+                before = changes.get(individual_id, (name, before))[1]
+                changes[individual_id] = name, before, after
         # One tooltip for the whole batch, or each would cover the last.
-        show_learned_moves(*(text for text in moves if isinstance(text, str)))
+        show_learned_moves(*(learned_moves_message(*c) for c in changes.values()))
 
     # Qt can be unavailable on a worker during startup or shutdown.
     if threading.current_thread() is threading.main_thread():
@@ -2926,7 +2934,6 @@ def _attribute_xp_and_evs_to_companion(
     from .. import utils
     from .auto_move_replacement import auto_move_replacement_enabled, saved_moves
     from .drawing_utils import tooltipWithColour
-    from .trainer_functions import learned_moves_message
 
     if db is None:
         db = services.db
@@ -2974,9 +2981,7 @@ def _attribute_xp_and_evs_to_companion(
         """Nobody was asked about an automatic choice, so say what it was."""
         if learned and services.db is db and db.identity_token() == identity:
             name = str(pokemon.get("nickname") or pokemon.get("name") or "")
-            return learned_moves_message(
-                name.capitalize(), moves_before, pokemon["attacks"]
-            )
+            return companion_id, name.capitalize(), moves_before, pokemon["attacks"]
 
     for kind, message in messages:
         if kind != "level" and active_logger:
@@ -3264,7 +3269,8 @@ def _calculate_mobile_reward(
             messages.append(
                 ("warning", "Skipping move learning for an unreadable moveset.")
             )
-            return messages, learned, pending
+            # Mobile offers can wait until the moves are readable again.
+            return messages, learned, list(dict.fromkeys(offered))
         chosen = None
         if auto_move_replacement_enabled(settings_obj):
             chosen = auto_learn_moves(pkmndata, attacks, offered)
