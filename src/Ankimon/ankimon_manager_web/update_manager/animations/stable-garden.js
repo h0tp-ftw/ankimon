@@ -64,7 +64,7 @@
 		const { way } = scene; start(phase === 'installing');
 		if (phase !== 'installing') { scene.way = way; rest(); } else if (still.matches) picture();
 	});
-	let scene = null, timer = 0, phase = '', percent = 0, inks = null;
+	let scene = null, timer = 0, phase = '', percent = 0, unknown = false, inks = null;
 
 	// The page's colors as numbers, whatever the theme writes them as.
 	function color(name) {
@@ -327,7 +327,8 @@
 	}
 	// The raking keeps up with the install. When there is nothing to do, it checks its work.
 	function work() {
-		const { beat } = scene, more = percent - scene.shown;
+		// A download may not say how far it is. Then the raking begins by itself, up to about where the next news comes.
+		const { beat } = scene, more = Math.max(percent, unknown ? Math.min(34, scene.shown + 0.3) : 0, scene.shown) - scene.shown;
 		scene.shown += Math.min(more, Math.max(0.4, more * 0.3));
 		const fall = scene.fall = Math.max(scene.fall, Math.min(1, scene.fall + 0.045, scene.shown / 15)), left = due((scene.shown - 15) / 85) - scene.way;
 		if (!scene.act && scene.shown > 3) act('arrive');
@@ -503,10 +504,12 @@
 		phase = state.view === 'stable' ? state.phase : '';
 		if (phase === 'installing') {
 			percent = state.percent || 0;
+			unknown = !percent;
 			if (last !== phase) start(!last);
 			if (still.matches) picture();
 		} else if (['done', 'failed'].includes(phase)) {
 			if (phase === 'done') percent = 100;
+			unknown = false;
 			if (last !== phase && !(last === 'installing' && timer)) rest();  // Otherwise the ending follows by itself.
 		} else if (last !== phase) settle();
 	};
