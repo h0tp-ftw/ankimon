@@ -241,6 +241,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(self.status(turn, FOE), {None})
                 self.assertEqual(self.volatiles(turn, FOE), {frozenset()})
                 self.assertEqual(self.seen(turn, FOE, lambda p: p.item), {"leftovers"})
+        self.assertGreater(damage(mon(speed=200), self.holder("goodasgold"), "tackle"), 0, "attacks still land")
         # The opponent's status moves on itself still work.
         turn = self.turn(mon(speed=200), holder, "swordsdance")
         self.assertEqual(self.stage(turn, USER, ATK), {2})
