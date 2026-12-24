@@ -108,6 +108,16 @@ def test_tyrogue_counts_evs_and_nature():
     assert individual_evolution(236, {"id": 236}) == 237  # nothing known
 
 
+def test_the_pc_names_the_evolution_of_a_young_tyrogue(game):
+    """At level 1 both stats round to the same number, which means Hitmontop."""
+    tyrogue = _pokemon("tyrogue", level=1)
+    tyrogue["iv"].update(atk=2, **{"def": 6})
+    hint = fe.evolution_readiness(tyrogue)["status_text"]
+    assert hint == "Evolves into Hitmonchan at Lv20"
+    tyrogue["level"] = 20
+    assert _offered(game, tyrogue) == _id("hitmonchan")
+
+
 @pytest.mark.parametrize(
     "species, teammate, wrong, evolution",
     [

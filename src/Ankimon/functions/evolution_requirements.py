@@ -14,6 +14,7 @@ from ..services import services
 from .encryption_constant import constant_decides_evolution, evolution_by_constant
 
 TYROGUE, HITMONLEE, HITMONCHAN, HITMONTOP = 236, 106, 107, 237
+TYROGUE_LEVEL = 20
 NINCADA, NINJASK, SHEDINJA = 290, 291, 292
 ROCKRUFF, LYCANROC_DUSK = 744, 10152
 TEAM_SIZE = 6
@@ -54,7 +55,11 @@ def ability_allows(species_id, evolved_id, pokemon) -> bool:
 
 
 def _tyrogue_evolution(pokemon) -> int:
-    """Hitmonlee with more Attack, Hitmonchan with more Defense, else Hitmontop."""
+    """Hitmonlee with more Attack, Hitmonchan with more Defense, else Hitmontop.
+
+    A lower level counts as the level it evolves at. The stats are often equal
+    before then, so the PC would name the wrong evolution.
+    """
     from ..pyobj.pokemon_obj import PokemonObject
 
     if isinstance(pokemon, dict):
@@ -75,7 +80,7 @@ def _tyrogue_evolution(pokemon) -> int:
         return PokemonObject.calc_stat(
             name,
             35,  # Tyrogue's base Attack and Defense are the same.
-            number(get("level"), 1),
+            max(number(get("level"), 1), TYROGUE_LEVEL),
             number(ivs.get(name), 15) if isinstance(ivs, dict) else 15,
             number(evs.get(name), 0) if isinstance(evs, dict) else 0,
             str(get("nature") or "serious").lower(),
