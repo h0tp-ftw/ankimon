@@ -185,15 +185,16 @@
 .hud-picture {
     --step: 4px;
     position: relative;
-    aspect-ratio: 900 / 190;
+    aspect-ratio: 900 / 150;
     margin-bottom: 8px;
     background: url("hud-preview.png") 0 0 / 100% 100%;
 }
 .hud-picture i { position: absolute; }
 .hud-picture i.off { background: #2c2c2ce0; }
 .hud-picture i.hot { outline: 3px solid var(--cursor); outline-offset: 2px; }
+.hud-picture.minimal { background-image: url("hud-preview-minimal.png"); }
 .hud-picture.plain { background-image: url("hud-preview-plain.png"); }
-.hud-picture.plain i { display: none; }
+.hud-picture.plain i, .hud-picture.minimal .box, .hud-picture:not(.minimal) .minimal { display: none; }
 .hud-switches { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); align-items: start; margin-left: 0; }
 .hud-group h4 { margin: 4px 0 1px; }
 .hud-group .setting-chip { width: 100%; min-height: 32px; margin-left: -8px; padding-block: 3px; }
@@ -203,6 +204,9 @@
     cursor: not-allowed;
     opacity: 0.45;
 }
+
+.setting-row.unavailable .setting-stepper { cursor: not-allowed; opacity: 0.45; }
+.setting-row.unavailable .setting-stepper > * { pointer-events: none; }
 
 .shop-toast.hud-bars-notice {
     border-color: #ff9d32;

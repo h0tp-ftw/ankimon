@@ -216,7 +216,7 @@ def _battle_log(monkeypatch, battle_info):
     translator = SimpleNamespace(
         translate=lambda key, **kw: texts.get(key, key).format(**kw)
     )
-    return battle_functions.process_battle_data(
+    return battle_functions.battle_lines(
         battle_info={"instructions": [], **battle_info},
         multiplier=1.0,
         main_pokemon=_battler("persian", 150, ["Me First"]),
@@ -235,11 +235,19 @@ def _battle_log(monkeypatch, battle_info):
     )
 
 
+def test_both_names_are_moves_and_a_failure_is_an_effect(monkeypatch):
+    """Settings can hide the moves or the effects."""
+    lines = _battle_log(monkeypatch, {"me_first_copied": "tackle"})
+    assert [line.short for line in lines if line.move][-2:] == ["Me First", "Tackle"]
+    lines = _battle_log(monkeypatch, {"me_first_copied": None})
+    assert [line.move for line in lines if line == "But it failed!"] == [False]
+
+
 def test_the_battle_log_names_the_copied_move(monkeypatch):
-    log = _battle_log(monkeypatch, {"me_first_copied": "tackle"})
+    log = "\n".join(_battle_log(monkeypatch, {"me_first_copied": "tackle"}))
     assert "Persian used Me First!\nPersian used Tackle!" in log
 
 
 def test_the_battle_log_says_a_failed_me_first_failed(monkeypatch):
-    log = _battle_log(monkeypatch, {"me_first_copied": None})
+    log = "\n".join(_battle_log(monkeypatch, {"me_first_copied": None}))
     assert "Persian used Me First!\nBut it failed!" in log

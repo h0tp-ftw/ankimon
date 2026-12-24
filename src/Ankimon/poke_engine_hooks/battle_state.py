@@ -235,6 +235,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         )
         if previous_item is not None and previous_item[0] == equipped_item:
             player.item = previous_item[1]
+        if state.user.future_sight[1] == state.user.active.id:
+            # Its attack can still be on the way, and hits with its own stats.
+            state._ankimon_future_sight_user = reset_stat_boosts(state.user.active)
         state.user.active = player
         # The badly-poisoned counter restarts on a switch (the engine's own
         # switch-out ends it; this swap bypasses that).
@@ -276,6 +279,7 @@ class _AnkimonEngineState(State):
         "_ankimon_bench_items",
         "_ankimon_enemy_key",
         "_ankimon_booster_sides",
+        "_ankimon_future_sight_user",
     )
 
 

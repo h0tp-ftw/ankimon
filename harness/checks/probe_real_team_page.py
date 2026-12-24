@@ -23,6 +23,8 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
@@ -110,8 +112,37 @@ def main() -> int:
     )
     team_title = _run_javascript(page, title)
 
+    # XP Share only has the gold cursor beside its name.
+    def tab_to(selector):
+        for _ in range(20):
+            QTest.keyClick(window.webview_team.focusProxy(), Qt.Key.Key_Tab)
+            QTest.qWait(40)
+            if js(f"return document.activeElement.matches({json.dumps(selector)})"):
+                return js(
+                    "const { outlineStyle, boxShadow } = getComputedStyle(document.activeElement);"
+                    "return [outlineStyle, boxShadow]"
+                )
+        raise AssertionError(f"Tab does not reach {selector}")
+
+    window.webview_team.focusProxy().setFocus()
+    assert tab_to("#xp-share-mode") == ["none", "none"]
+    cursor = "getComputedStyle(document.querySelector('[data-part=xp-share-mode] .px-name'), '::before')"
+    assert js(f"return {cursor}.content") != "none", "XP Share has no cursor"
+
     # Switch a slot, fill an empty one and give XP Share to a team member.
     command(0, "Switch")
+    # The hint can be read, and an arrow with the focus gets a gold line.
+    hint = "getComputedStyle(document.getElementById('picker-search'), '::placeholder').color"
+    assert js(f"return {hint}") == {"dark": "rgb(148, 161, 179)", "light": "rgb(79, 90, 102)"}[
+        js("return document.documentElement.dataset.theme") or "dark"
+    ]
+    outline, line = tab_to("#picker .px-arrow")
+    gold = js(
+        "const probe = document.body.appendChild(document.createElement('i'));"
+        "probe.style.color = 'var(--cursor)'; const { color } = getComputedStyle(probe);"
+        "probe.remove(); return color"
+    )
+    assert outline == "none" and line.startswith(gold) and "inset" in line, line
     pick("Snorlax")
     click("#slot-4")
     pick("Lapras")

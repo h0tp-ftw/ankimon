@@ -37,7 +37,6 @@
   "reviewer_cycle_team": "Střídat",
   "battle_items": "Předměty v boji",
   "battle_item_heal": "+{amount} HP",
-  "battle_hp_change": "{pokemon_name} {amount} HP",
   "battle_item_escape": "Ihned utéct",
   "battle_item_use": "Použít",
   "battle_item_again_equip": "Znovu: dát",

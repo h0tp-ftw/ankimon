@@ -38,7 +38,6 @@
   "reviewer_cycle_team": "Cycle Team",
   "battle_items": "Battle items",
   "battle_item_heal": "+{amount} HP",
-  "battle_hp_change": "{pokemon_name} {amount} HP",
   "battle_item_escape": "Flee now",
   "battle_item_use": "Use",
   "battle_item_again_equip": "Press again to equip",

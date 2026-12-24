@@ -66,7 +66,8 @@ works this way.
 4. **Line things up.** Names start under the page title. Controls end at the
    same right edge. The cursor hangs in the left margin.
 5. **Explain in one place.** Rows use the dialogue box. A grid of things, such as
-   Items, can use a panel on the right with a large picture and the actions.
+   Items, can use a panel on the right with a large picture and the actions. Open
+   the panel when something is chosen, and let an X close it. Never leave it empty.
    Don't put descriptions under each row, and don't add text that appears and
    moves the page.
 6. **Make the whole row work.** A click anywhere on it flips the switch, takes
@@ -104,6 +105,7 @@ none of these has the right meaning.
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, through `px-shiny` |
 | `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
 | `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |
+| `--status-brn` and the other 8 | A Pokémon's condition, in its box in the reviewer. The text on them is `--type-ink`, or `--type-paper` on the dark ones |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 | `--type-fire` and the other 17 | The Pokémon type, in a `px-type` or on a Discovery Map link |
 
@@ -147,7 +149,7 @@ the example page to compare them.
 | `px-field` | Text field or search box | `aria-invalid="true"` turns it red |
 | `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded`. A plain `select` gets the same look by itself |
 | `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list |
-| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. For a few views or filters side by side, mark the open one with `aria-current="true"`. `jagged` gives a lone button beside a page title the deeper steps of the large frame |
+| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. `jagged` gives a lone button beside a page title the deeper steps of the large frame |
 | `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-shiny` | Name of a shiny Pokémon | Gold foil in place of a star or ✨. Add the word Shiny in a span that only screen readers get, as in the example |
@@ -158,7 +160,7 @@ the example page to compare them.
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the selected one with `aria-current="true"` |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
-| `px-tab` | Tab over a page | Same |
+| `px-tab` | Tab over a page, or one of a few filters over a list | Same |
 | `px-progress` | Progress of a download or check | A `progress` element. Leave out `value` while the length is unknown, add `failed` if it stopped, and always say the same in words |
 | `px-key` | Keycap | The corners of a `px-panel`. `used` has an action. `taken` can't be changed and has no line |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups, open dropdowns and the [battle menu](#battle-menu). At most one of each per screen |
