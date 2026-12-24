@@ -1,0 +1,61 @@
+/* Stable: two canvases in dots of 2 x 2 pixels, the barn behind the page and the stalls over the panels.
+   They are fixed, so the mane can rise out of the part that scrolls. See stable-barn.js. */
+:is(.barn, .stalls, .stall-glow) { position: fixed; z-index: 2; image-rendering: pixelated; pointer-events: none; }
+.barn { z-index: -1; top: 0; left: 0; }
+/* The fire tints the panel beside it, between its frame and its words. */
+.stall-glow { position: absolute; z-index: -1; top: 2px; left: 2px; }
+/* The sidebar lets the barn through, so its color moves behind the picture. */
+.app-container { isolation: isolate; }
+.sidebar { background: none; }
+.content-scroll:has(.stalls.up) { scrollbar-color: var(--type-steel) transparent; }
+.app-container::before { content: ""; position: fixed; z-index: -2; inset: 0 auto 0 0; width: var(--sidebar-width); background: var(--bg-side); }
+@media (max-width: 760px) { .app-container::before { bottom: auto; width: 100%; height: calc(var(--heading-height) + 1px); } }
+
+/* While the stalls are up, numbers and dates keep to the left half of each panel. */
+.pair:has(> .stalls.up) {
+	& :is(.side-name, .side-head, .custom-select) { max-width: calc(50% - 6px); }
+	/* The door covers this link, which can still be reached with Tab. */
+	& #release-notes:focus-visible { position: relative; z-index: 3; background: var(--bg-card); }
+}
+/* The sneeze goes through the panels from right to left. */
+.pair[data-jump="offer"] > .offer, .pair[data-jump="arrow"] > .pair-arrow, .pair[data-jump="installed"] > .side:not(.offer) { translate: 0 -2px; }
+
+/* The night has no line beside the sidebar. In light mode the words turn white as it passes them. In the
+   morning everything around them gets lighter together (--night is what is left of it), and half way there the
+   words are dark again. The dialogue box stays as it is, like a lit window. */
+.sidebar.after-dark { border-color: transparent; }
+:root[data-theme="light"] {
+	--sky: color-mix(in srgb, var(--type-water) 60%, var(--type-dragon));
+	--day-card: var(--bg-card); --day-field: var(--bg-darker); --day-line: var(--line); --day-here: var(--nav-current);
+	& .after-dark > .side-frame { --plate: color-mix(in srgb, color-mix(in srgb, var(--sky), black 62%) var(--night, 100%), var(--day-card)); }
+	& :is(.after-dark:not(.sidebar, .side), .side.after-dark > :not(.custom-select), .side.after-dark .custom-select-trigger) {
+		--line: color-mix(in srgb, color-mix(in srgb, var(--sky), var(--type-steel)) var(--night, 100%), var(--day-line)); --line-soft: var(--line);
+		--bg-card: color-mix(in srgb, color-mix(in srgb, var(--sky), black 54%) var(--night, 100%), var(--day-card));
+		--bg-darker: color-mix(in srgb, color-mix(in srgb, var(--sky), black 76%) var(--night, 100%), var(--day-field)); --disabled: var(--bg-darker);
+		--nav-current: color-mix(in srgb, color-mix(in srgb, var(--sky), black 50%) var(--night, 100%), var(--day-here)); --stepper-hover: var(--nav-current);
+		--value: var(--text-bright); --text-muted: var(--text-bright); --text-nav: var(--text-bright); --text-off: var(--text-bright); --switch-off: var(--text-bright);
+	}
+	& .after-dark:is(.px-name, #section-select):not(.at-dawn) { color: white; }
+	& :is(.after-dark:not(.sidebar, .side, .at-dawn), .side.after-dark:not(.at-dawn) > :not(.custom-select), .side.after-dark:not(.at-dawn) .custom-select-trigger) {
+		--text-bright: white; --text-main: white; --text-nav: white; --text-active: white; --value-hover: white;
+		--value: color-mix(in srgb, color-mix(in srgb, var(--type-water), var(--type-ice)), white 50%); --text-muted: color-mix(in srgb, var(--type-steel), white 35%); --text-off: var(--text-muted); --text-disabled: var(--text-muted);
+		--switch-off: var(--type-steel);
+	}
+}
+@media (max-width: 950px) {
+	.pair:has(> .stalls.up) #installed-from { max-width: calc(50% - 6px); height: 24px; margin-top: -4px; padding-top: 2px; line-height: 1.15; text-wrap: balance; }
+}
+@media (min-width: 761px) and (max-width: 950px) {
+	/* Elsewhere the numbers and the names of the sections are longer. */
+	.pair:has(> .stalls.up.guest) {
+		& #installed-from { text-wrap: wrap; }
+		& .custom-select-trigger { gap: 0; padding-right: 0; }
+		& .custom-select-trigger::after { display: none; }
+	}
+}
+@media (max-width: 535px) {
+	.pair:has(> .stalls.up) {
+		& :is(.side-name, .side-head, .custom-select) { max-width: calc(50vw - 35px); }
+		& #installed-from { visibility: hidden; }
+	}
+}

@@ -45,17 +45,35 @@ LANG_NUMBERS = {
 }
 
 
+def _load_json(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 class Translator:
     def __init__(self, language):
         short_language = LANG_NUMBERS.get(int(language), "en")
         self.filepath = LANG_PATHS.get(short_language, lang_path_en)
         try:
-            with open(self.filepath, "r", encoding="utf-8") as f:
-                self.translations = json.load(f)
+            self.translations = _load_json(self.filepath)
         except FileNotFoundError:
             raise Exception(f"Translation file not found: {self.filepath}")
         except json.JSONDecodeError:
             raise Exception(f"Invalid JSON format in translation file: {self.filepath}")
+        self._load_fallback()
+
+    def _load_fallback(self):
+        """Read the English strings once, so a missing key never reads a file
+        while a card is being reviewed."""
+        self._fallback_error = None
+        if self.filepath == lang_path_en:
+            self._fallback = self.translations
+            return
+        try:
+            self._fallback = _load_json(lang_path_en)
+        except Exception as e:
+            self._fallback = {}
+            self._fallback_error = e
 
     def translate(self, key, **kwargs):
         # Track which translation file is being used
@@ -64,13 +82,10 @@ class Translator:
 
         # Fallback to English if key not found
         if template is None:
-            try:
-                with open(lang_path_en, "r", encoding="utf-8") as f:
-                    fallback_translations = json.load(f)
-                template = fallback_translations.get(key, key)
-                source_file = lang_path_en  # Now using fallback file
-            except Exception as e:
-                raise Exception(f"Fallback translation failed: {str(e)}")
+            if self._fallback_error is not None:
+                raise Exception(f"Fallback translation failed: {self._fallback_error}")
+            template = self._fallback.get(key, key)
+            source_file = lang_path_en  # Now using fallback file
 
         try:
             return template.format(**kwargs)
@@ -94,8 +109,8 @@ class Translator:
         try:
             short_language = LANG_NUMBERS.get(int(language), "en")
             filepath = LANG_PATHS.get(short_language, lang_path_en)
-            with open(filepath, "r", encoding="utf-8") as f:
-                self.translations = json.load(f)
+            self.translations = _load_json(filepath)
             self.filepath = filepath
+            self._load_fallback()
         except Exception as e:
             print(f"Ankimon: Error reloading language {language}: {e}")

@@ -184,11 +184,13 @@ def run_proof(screenshots=None):
                         """
                     (() => {
                         const icon = window.testHudRoot.querySelector('#owned-indicator-badge');
-                        return Boolean(icon && icon.complete && icon.naturalWidth > 0);
+                        return Boolean(icon && icon.alt === 'Captured'
+                            && icon.src.startsWith('data:image/svg+xml,')
+                            && icon.complete && icon.naturalWidth > 0);
                     })()
                 """,
                     )
-                ), (label, "bundled Pokeball failed to load")
+                ), (label, "the Poké Ball isn't drawn")
             assert not page.errors, (label, page.errors)
 
         def save_screenshot(name, widget=view):
@@ -279,7 +281,7 @@ def run_proof(screenshots=None):
         print(
             f"PASS: Chromium {qWebEngineChromiumVersion()}, real PC release, "
             "capture history preserved, owned icon cleared after release and reviewer rebuild, "
-            "three layouts, setting toggle, uncaught/fainted encounters, bundled icon loaded, "
+            "three layouts, setting toggle, uncaught/fainted encounters, icon drawn, "
             "unsafe asset requests blocked"
         )
 

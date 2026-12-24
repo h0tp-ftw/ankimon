@@ -3,7 +3,7 @@
 Each of these leaves the target's HP untouched, and before these messages the turn
 read as "X used Y!" with nothing after it, which players reported as attacks that
 should have done damage doing none. The damage wrapper in
-``ankimon_hooks_to_poke_engine`` tags the branch with why, keyed by the attacking
+``poke_engine_hooks`` tags the branch with why, keyed by the attacking
 side, and ``process_battle_data`` prints the game's own line for it.
 
 The lines are the official Scarlet/Violet text (common message bank), so every
@@ -11,6 +11,7 @@ language file must carry all six keys with the ``{pokemon_name}`` placeholder.
 """
 
 import importlib.util
+import importlib
 import json
 import math
 import sys
@@ -22,6 +23,8 @@ from unittest.mock import MagicMock
 import pytest
 
 _src = Path(__file__).parent.parent / "src"
+_HOOK_PACKAGE = "Ankimon._isolated_poke_engine_hooks"
+_HOOK_PATH = _src / "Ankimon" / "poke_engine_hooks"
 
 
 def _ensure_pkg(name):
@@ -49,58 +52,79 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
     if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
         del sys.modules[_name]
 
-from Ankimon.poke_engine import constants, instruction_generator
+from Ankimon.poke_engine import (
+    constants,
+    damage_calculator,
+    find_state_instructions,
+    instruction_generator,
+)
 from Ankimon.poke_engine.battle import Pokemon as StatePokemon
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.objects import TransposeInstruction
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
-
-_HOOK_PATH = _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
-
-# The module under test imports the services registry and the error dialog at module
-# scope but does not use them in these paths, so they get stubbed for the import and
-# undone afterwards -- leaving MagicMocks under "Ankimon.*" changes what later test
-# modules see at COLLECTION time, before conftest's autouse restore fixture can run.
-_STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
-
-hook = None
-
+from Ankimon.poke_engine.special_effects.moves import modify_move
 
 def _load_hook():
-    """Import the hooks module fresh from its file; importing installs the patches."""
-    saved = {k: sys.modules.get(k) for k in _STUBBED}
-    for name in _STUBBED:
-        sys.modules[name] = MagicMock()
-    spec = importlib.util.spec_from_file_location(
-        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
-    )
-    mod = importlib.util.module_from_spec(spec)
-    saved[spec.name] = sys.modules.get(spec.name)
-    sys.modules[spec.name] = mod
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        for name, previous in saved.items():
-            if previous is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = previous
-    return mod
+    """Load outcome tracking without running the full patch registry."""
+    package = types.ModuleType(_HOOK_PACKAGE)
+    package.__path__ = [str(_HOOK_PATH)]
+    package.__package__ = _HOOK_PACKAGE
+    sys.modules[_HOOK_PACKAGE] = package
+    hook = importlib.import_module(f"{_HOOK_PACKAGE}.move_tracking")
+    moves = importlib.import_module(f"{_HOOK_PACKAGE}.patches.moves")
+    moves._install_ohko_reversal_flail_logic()
+    mechanics = importlib.import_module(f"{_HOOK_PACKAGE}.ankimon_mechanics")
+    mechanics._install_damage_mechanics()
+    return hook
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _installed():
-    """Install the patches for this module only, then put the engine back."""
+    """Install only outcome-related patches in isolation and restore engine state."""
     global hook
+    prefix = _HOOK_PACKAGE + "."
+    previous_modules = {
+        name: module
+        for name, module in sys.modules.items()
+        if name == _HOOK_PACKAGE or name.startswith(prefix)
+    }
+    for name in previous_modules:
+        sys.modules.pop(name, None)
     previous_damage_fn = instruction_generator.get_instructions_from_damage
     previous_calc_type = ShowdownConfig.damage_calc_type
-    ShowdownConfig.damage_calc_type = "average"
-    hook = _load_hook()
-    yield hook
-    instruction_generator.get_instructions_from_damage = previous_damage_fn
-    ShowdownConfig.damage_calc_type = previous_calc_type
+    patched_attributes = (
+        (instruction_generator, "can_be_volatile_statused"),
+        (instruction_generator, "get_end_of_turn_instructions"),
+        (
+            instruction_generator,
+            "get_instructions_from_statuses_that_freeze_the_state",
+        ),
+        (damage_calculator, "_calculate_damage"),
+        (damage_calculator, "calculate_futuresight_damage"),
+        (find_state_instructions, "update_attacking_move"),
+        (find_state_instructions, "_calculate_damage"),
+    )
+    previous_attributes = [
+        (module, name, getattr(module, name)) for module, name in patched_attributes
+    ]
+    previous_move_lookup = dict(modify_move.move_lookup)
+    try:
+        ShowdownConfig.damage_calc_type = "average"
+        hook = _load_hook()
+        yield hook
+    finally:
+        instruction_generator.get_instructions_from_damage = previous_damage_fn
+        ShowdownConfig.damage_calc_type = previous_calc_type
+        for module, name, value in previous_attributes:
+            setattr(module, name, value)
+        modify_move.move_lookup.clear()
+        modify_move.move_lookup.update(previous_move_lookup)
+        for name in tuple(sys.modules):
+            if name == _HOOK_PACKAGE or name.startswith(prefix):
+                sys.modules.pop(name, None)
+        sys.modules.update(previous_modules)
 
 
 def _side(species, level=50):
@@ -468,8 +492,8 @@ def _engine_turn(user_ability=None, opponent_ability=None):
     state and its change list (here one no-op change)."""
     from types import SimpleNamespace as NS
     state = NS(weather=None,
-               user=NS(active=NS(ability=user_ability)),
-               opponent=NS(active=NS(ability=opponent_ability)))
+               user=NS(active=NS(ability=user_ability, item=None, hp=50)),
+               opponent=NS(active=NS(ability=opponent_ability, item=None, hp=50)))
     return {"state": state, "changes": [{"key": "user.hp", "before": 50, "after": 50}]}
 
 
@@ -508,6 +532,13 @@ def test_the_ability_is_read_from_the_turns_engine_state(message):
                     **_engine_turn(user_ability="magicguard"))
     assert "Sandslash is hurt by its burn!" not in lines
     assert "Sandslash is still burned!" in lines
+
+
+def test_neutralizing_gas_lets_the_burn_hurt_a_magic_guard_holder(message):
+    lines = message({}, battle_status="brn", ability="Magic Guard",
+                    **_engine_turn(user_ability="magicguard", opponent_ability="neutralizinggas"))
+    assert lines[-1] == "Sandslash is hurt by its burn!"
+    assert "Sandslash is still burned!" not in lines
 
 
 # --- The table against the engine ------------------------------------------------

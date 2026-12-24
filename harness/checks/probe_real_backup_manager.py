@@ -88,7 +88,7 @@ def main():
     session = start_real_session(webengine=True, require_webengine=True)
     from Ankimon.ankimon_items_web import shop_obj
     from Ankimon.singletons import get_items_window
-    from Ankimon import save_import
+    from Ankimon import save_import, utils
     from Ankimon.pyobj import save_transfer
     import aqt.operations
 
@@ -115,15 +115,17 @@ def main():
         assert _wait_until(predicate), message
 
     wait(
-        lambda: js("document.querySelectorAll('.backup-card').length") >= 1,
+        lambda: js("document.querySelectorAll('.backup-row').length") >= 1,
         "Backups were not loaded through WebChannel",
     )
     wait(lambda: not WorkerQueryOp.active, "Initial refresh did not finish")
+    assert js("document.querySelector('.current')") is None
+    assert not js("document.getElementById('current-save').matches('.hidden')")
 
     # A restore row must contain the active database, rather than merely some
     # save mode. Exercise filtering through real WebChannel status responses.
     original_trainers = js(
-        "[...document.querySelectorAll('.backup-trainer strong')].map(e => e.textContent)"
+        "[...document.querySelectorAll('.backup-row .backup-trainer strong')].map(e => e.textContent)"
     )
     snapshot = pathlib.Path(manager.get_backups()[0]["path"]) / "ankimon.db"
     fixture_directories = []
@@ -159,7 +161,7 @@ def main():
             lambda: (
                 sorted(
                     js(
-                        "[...document.querySelectorAll('.backup-trainer strong')].map(e => e.textContent)"
+                        "[...document.querySelectorAll('.backup-row .backup-trainer strong')].map(e => e.textContent)"
                     )
                 )
                 == sorted(expected)
@@ -173,7 +175,7 @@ def main():
     wait(
         lambda: (
             js(
-                "[...document.querySelectorAll('.backup-trainer strong')].map(e => e.textContent)"
+                "[...document.querySelectorAll('.backup-row .backup-trainer strong')].map(e => e.textContent)"
             )
             == original_trainers
         ),
@@ -196,17 +198,173 @@ def main():
             QTest.qWait(100)
             contrast = js(f"""(() => {{
                 const button = document.querySelector('{selector}');
-                const s = getComputedStyle(button);
+                // The label is on the plate. The button itself is the line around it.
+                const plate = getComputedStyle(button, '::before').backgroundColor;
                 const luminance = color => {{
                     const linear = color.match(/[\\d.]+/g).slice(0, 3).map(Number)
                         .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
                     return linear.reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
                 }};
-                const values = [luminance(s.color), luminance(s.backgroundColor)].sort((a, b) => a - b);
+                const values = [luminance(getComputedStyle(button).color), luminance(plate)].sort((a, b) => a - b);
                 return {{ratio: (values[1] + .05) / (values[0] + .05), hovered: button.matches(':hover')}};
             }})()""")
             assert contrast["hovered"] == hovered, (selector, contrast)
             assert contrast["ratio"] >= 4.5, (selector, hovered, contrast)
+
+    # The cursor waits for the player, then follows the mouse and the arrow keys.
+    # Create is left of the backups and View backup files is above them.
+    def press(key):
+        QTest.keyClick(view.focusProxy(), key)
+
+    def focused(expected):
+        wait(
+            lambda: (
+                js("document.activeElement.className + document.activeElement.id")
+                == expected
+            ),
+            f"The arrow keys did not reach {expected}",
+        )
+
+    js("document.activeElement.blur(); window.focus()")
+    view.focusProxy().setFocus()
+    for key, expected in (
+        (Qt.Key.Key_Down, "backup-date px-name"),
+        (Qt.Key.Key_Right, "restore-btn px-button"),
+        (Qt.Key.Key_Right, "delete-btn px-button danger"),
+        (Qt.Key.Key_Left, "restore-btn px-button"),
+        (Qt.Key.Key_Left, "backup-date px-name"),
+        (Qt.Key.Key_Left, "px-button primarymanual-backup-btn"),
+        (Qt.Key.Key_Right, "backup-date px-name"),
+        (Qt.Key.Key_Up, "px-buttonopen-folder-btn"),
+        (Qt.Key.Key_Down, "backup-date px-name"),
+    ):
+        press(key)
+        focused(expected)
+    assert js("document.querySelectorAll('.backup-row.current').length") == 1
+
+    # Every way out of a prompt leaves the saves alone. Each prompt names its
+    # backup, and the restore prompt shows the save that it replaces too.
+    def modal_hidden():
+        return js(
+            "document.getElementById('backup-modal').classList.contains('hidden')"
+        )
+
+    def saves():
+        return [row["path"] for row in manager.get_backups()]
+
+    untouched = saves()
+    for button, words in (
+        (".restore-btn", ("Restore this backup?", "Current save")),
+        (".delete-btn", ("undo",)),
+        ("#manual-backup-btn", ("copy of your game", "until you manually delete it")),
+    ):
+        for leave in ("cancel", "escape", "backdrop"):
+            js(f"document.querySelector('{button}').click()")
+            text = js("document.getElementById('backup-modal').textContent")
+            assert "W" * 24 in text and all(word in text for word in words), text
+            if leave == "cancel":
+                js("document.getElementById('backup-modal-cancel').click()")
+            elif leave == "escape":
+                press(Qt.Key.Key_Escape)
+            else:
+                js("document.getElementById('backup-modal').click()")
+            wait(modal_hidden, f"{leave} did not close the prompt")
+            js("document.getElementById('backup-modal-confirm').click()")
+    QTest.qWait(200)
+    assert saves() == untouched
+    assert not window.backup_bridge._action_active
+    assert save_import.pending_import_info(db.db_path) is None
+
+    # Create, then delete, through the page. The list follows each change.
+    js("document.getElementById('manual-backup-btn').click()")
+    js("document.getElementById('backup-modal-confirm').click()")
+    wait(
+        lambda: (
+            js("document.querySelectorAll('.backup-row').length") == len(untouched) + 1
+        ),
+        "The new backup is not in the list",
+    )
+    assert js("document.getElementById('toast').textContent") == "Backup created."
+    assert js("document.querySelector('.backup-row').matches('.current')")
+    assert len(saves()) == len(untouched) + 1
+    with patch.object(
+        type(manager), "delete_backup", side_effect=OSError("Simulated failure")
+    ):
+        js("document.querySelector('.delete-btn').click()")
+        js("document.getElementById('backup-modal-confirm').click()")
+        wait(
+            lambda: js("document.getElementById('toast').matches('.visible.error')"),
+            "Delete failure not shown",
+        )
+    assert len(saves()) == len(untouched) + 1
+    wait(lambda: not WorkerQueryOp.active, "Failed delete refresh did not finish")
+    js("document.querySelector('.delete-btn').click()")
+    js("document.getElementById('backup-modal-confirm').click()")
+    wait(
+        lambda: js("document.querySelectorAll('.backup-row').length") == len(untouched),
+        "The deleted backup is still in the list",
+    )
+    assert js("document.getElementById('toast').textContent") == "Backup deleted."
+    assert saves() == untouched
+    wait(lambda: not WorkerQueryOp.active, "Delete refresh did not finish")
+
+    # Without backups, the page still offers the first one and shows the save.
+    with patch.object(type(manager), "get_backups", return_value=[]):
+        js("window.refreshBackups()")
+        wait(
+            lambda: (
+                js("document.getElementById('backup-title').textContent")
+                == "No backups yet"
+            ),
+            "The empty list is not announced",
+        )
+        assert js("document.querySelectorAll('.backup-row').length") == 0
+        status = js("document.getElementById('backup-status').textContent")
+        assert "first backup" in status
+        assert f"the newest {manager.MAX_BACKUPS}. Yours stay until" in status
+        assert not js("document.getElementById('manual-backup-btn').disabled")
+        wait(lambda: not WorkerQueryOp.active, "Empty refresh did not finish")
+
+        # Developer mode keeps more, and the page says so without a reload.
+        setting = manager.settings_obj.get
+        with patch.object(
+            manager.settings_obj,
+            "get",
+            side_effect=lambda key, *default: (
+                key == "misc.developer_mode" or setting(key, *default)
+            ),
+        ):
+            js("window.refreshBackups()")
+            wait(
+                lambda: (
+                    f"any from the last {manager.MAX_BACKUP_AGE_DAYS} days. Yours stay"
+                    in js("document.getElementById('backup-status').textContent")
+                ),
+                "The page does not describe developer mode",
+            )
+            wait(lambda: not WorkerQueryOp.active, "Mode refresh did not finish")
+    js("window.refreshBackups()")
+    wait(
+        lambda: js("document.querySelectorAll('.backup-row').length") == len(untouched),
+        "The backups did not come back",
+    )
+    wait(lambda: not WorkerQueryOp.active, "Refill refresh did not finish")
+
+    opener = (
+        (os, "startfile")
+        if hasattr(os, "startfile")
+        else (
+            shop_obj.QDesktopServices,
+            "openUrl",
+        )
+    )
+    with patch.object(*opener, return_value=True) as opened:
+        js("document.getElementById('open-folder-btn').click()")
+        wait(lambda: opened.called, "View backup files did not open the folder")
+    wait(
+        lambda: not js("document.getElementById('open-folder-btn').disabled"),
+        "The page stayed busy after opening the folder",
+    )
 
     # A real status worker queues behind staging. The GUI timer must fire while
     # that lock is still held, not merely once the worker finally releases it.
@@ -239,16 +397,81 @@ def main():
     QTest.qWait(250)
     wait(lambda: not WorkerQueryOp.active, "Coalesced refresh never completed")
 
-    for width, zoom in [(1180, 1), (1024, 1), (800, 1), (1180, 2)]:
+    sizes = [
+        (1180, 720, 1),
+        (840, 590, 1),
+        (420, 640, 1),
+        (1024, 720, 1),
+        (1180, 720, 2),
+    ]
+    for width, height, zoom, sprites in [
+        (*size, sprites) for size in sizes for sprites in (True, False)
+    ]:
         view.setZoomFactor(zoom)
-        window.resize(width, 720)
+        window.resize(width, height)
+        js(
+            "document.body.classList.toggle('ankimon-sprites-hidden', "
+            f"{json.dumps(not sprites)})"
+        )
         QTest.qWait(100)
         layout = js("""(() => {
             const viewport = document.querySelector('.content-scroll').getBoundingClientRect();
             const buttons = [...document.querySelectorAll('.backup-actions button')].map(b => b.getBoundingClientRect());
-            return buttons.every(r => r.left >= viewport.left && r.right <= viewport.right + 1 && r.width > 0);
+            // Every fact and control stays inside the window, unclipped.
+            const parts = [...document.querySelectorAll('.save-pair, button:not(.nav-menu-item), #backup-status, h1, h2')]
+                .filter(e => e.offsetParent && !e.closest('#backup-modal'));
+            return {
+                actions: buttons.every(r => r.left >= viewport.left && r.right <= viewport.right + 1 && r.width > 0),
+                clipped: parts.filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth)
+                    .map(e => e.className + e.id + e.textContent),
+                sideways: document.documentElement.scrollWidth > innerWidth,
+            };
         })()""")
-        assert layout, (width, zoom, "Backup actions overflow the viewport")
+        assert layout == {"actions": True, "clipped": [], "sideways": False}, (
+            width,
+            height,
+            zoom,
+            sprites,
+            layout,
+        )
+        for button in (".restore-btn", ".delete-btn", "#manual-backup-btn"):
+            js(f"document.querySelector('{button}').click()")
+            assert js("""[...document.querySelectorAll('#backup-modal :is(h2, p, button, .save-pair)')]
+                .filter(e => e.offsetParent).map(e => e.getBoundingClientRect())
+                .every(r => r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth)"""), (
+                width,
+                height,
+                zoom,
+                button,
+                "The prompt does not fit",
+            )
+            js("document.getElementById('backup-modal-cancel').click()")
+        # Reach and open a prompt with the keys alone, then with the mouse alone.
+        js("document.activeElement.blur()")
+        for key, expected in (
+            (Qt.Key.Key_Down, "backup-date px-name"),
+            (Qt.Key.Key_Right, "restore-btn px-button"),
+            (Qt.Key.Key_Right, "delete-btn px-button danger"),
+        ):
+            press(key)
+            focused(expected)
+        press(Qt.Key.Key_Return)
+        wait(lambda: not modal_hidden(), "Enter did not open the prompt")
+        press(Qt.Key.Key_Escape)
+        wait(modal_hidden, "Escape did not close the prompt")
+        point = js("""(() => {
+            const r = document.querySelector('.restore-btn').getBoundingClientRect();
+            return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+        })()""")
+        QTest.mouseClick(
+            view.focusProxy(),
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(int(point["x"] * zoom), int(point["y"] * zoom)),
+        )
+        wait(lambda: not modal_hidden(), "A click did not open the prompt")
+        js("document.getElementById('backup-modal-cancel').click()")
+    assert saves() == untouched
+    js("document.body.classList.remove('ankimon-sprites-hidden')")
     view.setZoomFactor(1)
     window.resize(1180, 720)
 
@@ -258,7 +481,7 @@ def main():
     assert js("document.activeElement.id") == "backup-modal-cancel"
     assert js("document.querySelector('.app-container').inert")
     assert js(
-        "document.getElementById('backup-modal-message').textContent.includes('W'.repeat(24))"
+        "document.getElementById('backup-modal-saves').textContent.includes('W'.repeat(24))"
     )
     for modifier in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
         for _ in range(5):
@@ -328,7 +551,7 @@ def main():
     wait(lambda: not WorkerQueryOp.active, "Account-change refresh did not finish")
 
     # Real restore through Chromium, with an explicit warning persisted by the
-    # staged-save API. Folder integration failure must keep every card and the
+    # staged-save API. Folder integration failure must keep every row and the
     # armed restore's restart/cancellation guidance visible.
     js(
         "document.querySelector('.restore-btn').click(); document.getElementById('backup-modal-confirm').click()"
@@ -354,8 +577,122 @@ def main():
         ),
         "Warning not displayed",
     )
+
+    # Nothing but its own buttons leaves the restart screen, which names the
+    # backup. Its warning arrived after it opened.
+    def modal_kind():
+        return js(
+            "document.getElementById('backup-modal').matches('.hidden') ? ''"
+            " : document.getElementById('backup-modal').dataset.kind"
+        )
+
+    # Check each way out before a refresh could bring the screen back.
+    js(
+        "window.probeKeys = 0; document.addEventListener('keydown', () => { window.probeKeys += 1; })"
+    )
+    press(Qt.Key.Key_Escape)
+    wait(lambda: js("window.probeKeys") == 1, "Escape did not reach the page")
+    assert modal_kind() == "restart"
+    js("document.getElementById('backup-modal').click()")
+    assert modal_kind() == "restart"
+    js("window.dispatchEvent(new Event('focus'))")
+    QTest.qWait(300)
+    wait(lambda: not WorkerQueryOp.active, "Restart refresh did not finish")
+    assert modal_kind() == "restart"
+    with patch.object(type(manager), "get_backups", side_effect=OSError("Locked")):
+        js("window.refreshBackups()")
+        wait(
+            lambda: js("document.querySelector('.backup-error') !== null"),
+            "The failed refresh was not shown",
+        )
+        wait(lambda: not WorkerQueryOp.active, "Failed refresh did not finish")
+    assert modal_kind() == "restart"
+    js("window.refreshBackups()")
+    wait(
+        lambda: js("document.querySelectorAll('.backup-row').length") >= 1,
+        "The backups did not come back after a failed refresh",
+    )
+    wait(lambda: not WorkerQueryOp.active, "Refresh after a failure did not finish")
+    assert js("document.querySelector('.app-container').inert")
+    text = js("document.getElementById('backup-modal').textContent")
+    assert "W" * 24 in text and "Damaged save" in text, text
+
+    # While another save operation runs, both buttons say so in front of the screen,
+    # and the button that was pressed keeps the focus.
+    operation = save_import.reserve_save_operation()
+    try:
+        for button in ("backup-modal-confirm", "backup-modal-cancel"):
+            js("document.getElementById('toast').classList.remove('visible')")
+            js(
+                f"document.getElementById('{button}').focus(); document.getElementById('{button}').click()"
+            )
+            wait(
+                lambda: js(
+                    "document.getElementById('toast').matches('.visible.error')"
+                ),
+                f"{button} did not say why it was refused",
+            )
+            assert js("document.activeElement.id") == button
+            assert modal_kind() == "restart"
+        assert js(
+            "Number(getComputedStyle(document.getElementById('toast')).zIndex)"
+            " > Number(getComputedStyle(document.getElementById('backup-modal')).zIndex)"
+        )
+    finally:
+        operation.release()
+    assert save_import.pending_import_info(db.db_path)["token"] == pending["token"]
+
+    # Close Anki asks Anki itself. If that fails, the screen says so and stays.
+    with patch.object(utils, "close_anki") as closed:
+        js("document.getElementById('backup-modal-confirm').click()")
+        wait(lambda: closed.called, "Close Anki did not reach Anki")
+    assert modal_kind() == "restart"
+    with patch.object(utils, "close_anki", side_effect=OSError("Simulated refusal")):
+        assert window.backup_bridge.closeAnki() == {"ok": True}
+        wait(
+            lambda: (
+                "Simulated refusal"
+                in js("document.getElementById('backup-modal-message').textContent")
+            ),
+            "The failure to close Anki was not shown",
+        )
+    js("window.refreshBackups()")
+    QTest.qWait(300)
+    wait(lambda: not WorkerQueryOp.active, "Refresh after refusal did not finish")
+    assert modal_kind() == "restart"
+    assert not js("document.getElementById('backup-modal-confirm').disabled")
+    assert save_import.pending_import_info(db.db_path)["token"] == pending["token"]
+
+    # Cancel restore, on a fresh restart screen, removes the prepared save.
+    js("window.beforeReload = true; location.reload()")
+    wait(
+        lambda: (
+            js(
+                "!window.beforeReload && document.getElementById('backup-modal')?.dataset.kind"
+            )
+            == "restart"
+        ),
+        "The restart screen did not come back",
+    )
+    wait(lambda: not WorkerQueryOp.active, "Reload refresh did not finish")
+    js("document.getElementById('backup-modal-cancel').click()")
+    wait(lambda: modal_kind() == "prompt", "Cancel restore did not report its outcome")
+    assert save_import.pending_import_info(db.db_path) is None
+    js("document.getElementById('backup-modal-confirm').click()")
+    wait(lambda: not WorkerQueryOp.active, "Cancel restore did not finish")
+    wait(
+        lambda: js("!document.querySelector('.restore-btn').disabled"),
+        "Restore controls stayed disabled after Cancel restore",
+    )
+    js(
+        "document.querySelector('.restore-btn').click(); document.getElementById('backup-modal-confirm').click()"
+    )
+    wait(lambda: modal_kind() == "restart", "The second restore was not prepared")
+    wait(lambda: not WorkerQueryOp.active, "Second restore did not finish")
+    pending = save_import.pending_import_info(db.db_path)
+
     before = js("document.getElementById('backup-status').textContent")
-    cards = js("document.querySelectorAll('.backup-card').length")
+    cards = js("document.querySelectorAll('.backup-row').length")
 
     def assert_folder_open_failure():
         js("document.getElementById('open-folder-btn').click()")
@@ -372,7 +709,7 @@ def main():
     else:
         with patch.object(shop_obj.QDesktopServices, "openUrl", return_value=False):
             assert_folder_open_failure()
-    assert js("document.querySelectorAll('.backup-card').length") == cards
+    assert js("document.querySelectorAll('.backup-row').length") == cards
     assert js("document.getElementById('backup-status').textContent") == before
     assert "Cancel Pending Save Import" in before
     assert save_import.pending_import_info(db.db_path)["token"] == pending["token"]
@@ -412,18 +749,14 @@ def main():
             )
             assert js("document.getElementById('manual-backup-btn').disabled")
             js("document.querySelector('.restore-btn').click()")
-            assert js(
-                "document.getElementById('backup-modal').classList.contains('hidden')"
-            )
+            assert modal_kind() == "restart"
         finally:
             allow_cancel.set()
         wait(lambda: not WorkerQueryOp.active, "Cancellation did not complete")
     assert not save_import.save_operation_busy()
     assert save_import.pending_import_info(db.db_path) is None
     wait(
-        lambda: js(
-            "!document.getElementById('backup-modal').classList.contains('hidden')"
-        ),
+        lambda: modal_kind() == "prompt",
         "Native cancellation did not report its outcome",
     )
     js(
@@ -529,7 +862,7 @@ def main():
             {
                 "backup_manager": "passed",
                 "gui_timer_seconds": fired[0],
-                "layout_cases": 4,
+                "layout_cases": 2 * len(sizes),
                 "active_database_filtering_cases": len(filtering_cases),
                 "native_cancellation_cases": 4,
             }

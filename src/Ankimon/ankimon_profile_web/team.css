@@ -1,0 +1,391 @@
+/* Layout of the Team page. Colors and shared parts are in ../web/pixel-ui.css. */
+:root {
+    /* The title sits where the other screens have it: in the sidebar of pixel-shell.css. */
+    --heading-height: 86px;
+    --sidebar-width: clamp(210px, 20.5vw, 248px);
+    --side: 16px;
+    --edge: calc(var(--side) + 9px);  /* The title picture, the tiles and Save Team are on it. */
+    --text: calc(var(--sidebar-width) + clamp(24px, 3vw, 48px));  /* The tabs and the names start here. */
+}
+
+body { margin: 0; overflow: hidden; background: var(--bg-dark); color: var(--text-main); user-select: none; }
+input { user-select: text; }
+.hidden { display: none !important; }
+::-webkit-scrollbar { display: none; }  /* Qt does not know scrollbar-width yet. */
+
+#page, main { display: flex; flex-direction: column; }
+#page { height: 100vh; }
+main { flex: 1; min-height: 0; }
+
+/* Header */
+.top-bar { display: flex; align-items: center; flex: none; min-height: var(--heading-height); padding-inline: var(--edge); background: var(--bg-side); }
+/* As wide as in a sidebar, so that the arrow stays in place too. -9px puts the picture on the edge. */
+.nav-switcher { flex: none; width: calc(var(--sidebar-width) - 2 * var(--side) - 1px); margin: 0 calc(var(--text) - var(--sidebar-width) + var(--side) + 1px) 0 -9px; }
+.tabs { display: flex; gap: 28px; align-self: stretch; }
+.tabs .px-tab { padding-block: 0; }
+.save-actions { display: flex; gap: 8px; margin-left: auto; }
+#save-btn { min-width: 116px; }
+
+.panel { flex: 1; min-height: 0; overflow-y: auto; padding: 18px var(--edge) 24px; scrollbar-width: none; }
+
+/* Party: the tiles in slot order, as two columns */
+#party { display: flex; flex-direction: column; }
+.team-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(104px, 1fr);
+    gap: 12px;
+    flex: 1 0 auto;
+}
+/* Everything in a tile is on its middle line. */
+.slot { --line: var(--line-soft, #232e3b); --plate: var(--bg-card); display: flex; align-items: center; gap: 24px; position: relative; padding: 6px 22px 6px 20px; text-align: left; }
+/* The tiles and the two boxes under them have the corners of a px-button: the part
+   itself is the line, and a plate with the same steps covers the inside. */
+.slot.px-tile.px-tile, .fact .dropdown { --step: 4px; position: relative; isolation: isolate; background: var(--line); box-shadow: none; }
+:is(.slot, .fact .dropdown)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+.slot:is(.current, [aria-expanded="true"]) { --plate: var(--selection); --line: var(--selection-line); }
+.slot:focus-visible { --line: var(--cursor); }
+.slot-number { flex: none; width: 14px; text-align: center; font-weight: 700; color: var(--text-muted); }
+.sprite, .item { object-fit: scale-down; image-rendering: pixelated; }
+.slot .sprite, .plus { flex: none; width: 96px; height: 96px; }
+.slot .sprite { object-fit: contain; }
+.slot-text { flex: 1; min-width: 0; }
+.slot .px-name { min-height: 26px; font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+.numbers { display: flex; gap: 14px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.numbers b { font-weight: 600; color: var(--text-bright); }
+.types { display: flex; flex-wrap: wrap; gap: 4px; }
+.slot .types { margin-top: 7px; }
+.states { display: grid; gap: 6px; flex: none; width: 76px; text-align: center; }
+.plus { background: linear-gradient(currentColor 0 0) center/4px 26px no-repeat, linear-gradient(currentColor 0 0) center/26px 4px no-repeat; color: var(--text-muted); }
+
+/* Under the tiles. Each label is centered over its control. */
+.strip { display: flex; justify-content: space-between; gap: 12px; flex: none; padding-top: 24px; }
+.fact { display: grid; grid-template-rows: 20px 56px; row-gap: 5px; place-items: center; }
+.fact[data-part] { cursor: pointer; }
+.fact:hover { --line: var(--line-hover); }
+.fact .px-name { min-height: 0; line-height: 20px; }
+.fact .px-stepper { width: 126px; margin-inline: -11px; }
+.fact .px-switch { display: flex; align-items: center; gap: 10px; height: 100%; font-weight: 600; }
+.fact .px-switch[aria-checked="true"] { color: var(--value); }
+.fact :is(.dropdown, .px-field, .px-button) { height: 56px; }  /* The tallest picture stays clear of the frame. */
+.dropdown { position: relative; width: 122px; }
+.dropdown select.px-field { padding-right: 38px; background: var(--box); }  /* It has its own arrow. */
+.fact select.px-field { background: none; box-shadow: none; }
+.fact .dropdown:has(:focus-visible) { --line: var(--cursor); }
+#xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
+#xp-share .sprite { flex: none; width: 48px; height: 48px; }
+#xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
+#xp-share .px-shiny { pointer-events: none; }  /* The tip of the holder says more. */
+#xp-share > span, #xp-share .px-shiny { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#xp-share .px-shiny { display: block; }  /* Its dots are gold too. */
+/* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
+:is(#xp-share, .dropdown)::after {
+    content: "";
+    flex: none;
+    width: 18px;
+    height: 10px;
+    background: var(--text-bright);
+    clip-path: polygon(0 0, 18px 0, 18px 2px, 16px 2px, 16px 4px, 14px 4px, 14px 6px, 12px 6px, 12px 8px, 10px 8px, 10px 10px,
+                       8px 10px, 8px 8px, 6px 8px, 6px 6px, 4px 6px, 4px 4px, 2px 4px, 2px 2px, 0 2px);
+}
+.dropdown::after { position: absolute; inset: 0 13px 0 auto; margin-block: auto; pointer-events: none; }
+.totals { display: contents; }
+.totals dt { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+.totals dd { margin: 0; font-size: 1.06rem; font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+
+/* In ORAS mode there is no holder to choose. */
+.fact.read-only { cursor: default; }
+.read-only .px-heading { color: var(--text-muted); }
+.read-only #xp-share { width: auto; padding: 0; background: none; box-shadow: none; cursor: default; }
+.read-only #xp-share::before, .read-only #xp-share::after, .read-only:not(:has(:focus-visible)) .px-name::before { content: none; }
+
+/* Matchups: an arena in the color of the wild type, which floods the ground. The
+   arena and the choices share nine columns, so each Pokémon is over a plate. */
+#matchups {
+    --caption: 62px;
+    --flood: 108px;
+    --name: 56px;                              /* The deep layer of the ground, with the names in it */
+    --rise: clamp(44px, 50vh - 290px, 110px);  /* From one height to the next */
+    --sun: 280px;
+    --sprite: 96px;
+    --gap: 6px;                                /* A choice is this much larger than its plate. */
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+}
+.stage, .foes { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: var(--gap); padding-inline: calc(var(--edge) - var(--gap)); }
+.stage {
+    flex: 1 0 370px;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(
+        color-mix(in srgb, var(--type) 14%, var(--bg-dark)) 0 18%,
+        color-mix(in srgb, var(--type) 21%, var(--bg-dark)) 0 34%,
+        color-mix(in srgb, var(--type) 28%, var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
+}
+/* Hills far away */
+.stage::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 calc(var(--caption) + var(--flood) - 8px);
+    z-index: -1;
+    height: 80px;
+    background: color-mix(in srgb, var(--type) 40%, var(--bg-dark));
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 10' shape-rendering='crispEdges'%3E%3Cpath d='M0 10V6H3V7H6V5H9V3H12V1H15V2H17V4H20V6H24V7H29V6H32V4H34V3H37V4H40V5H43V2H45V0H48V1H50V3H52V5H56V6H60V10z'/%3E%3C/svg%3E") 50% / 480px 80px;
+}
+/* The flood hides whatever stands in it. */
+.stage::after {
+    --crest: color-mix(in srgb, var(--type) 60%, var(--type-paper));
+    --waves: repeating-linear-gradient(90deg, var(--crest) 0 16px, transparent 0 32px);
+    --below: calc(100% - var(--caption));
+    --top: calc(100% - var(--caption) - var(--flood));
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background:
+        var(--waves) 0 calc(100% - var(--caption) - var(--flood) + 4px) / 100% 4px no-repeat,
+        var(--waves) 0 var(--upper, -4px) / 100% 4px no-repeat,
+        linear-gradient(transparent var(--below), var(--bg-side) 0) 0 0 / 100% var(--row, 100%),
+        linear-gradient(transparent calc(var(--top) + 4px), var(--crest) 0 calc(var(--top) + 8px), var(--type) 0 calc(var(--top) + 16px), color-mix(in srgb, var(--type) 64%, var(--bg-dark)) 0 calc(var(--below) - var(--name)), color-mix(in srgb, var(--type) var(--deep, 40%), var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
+}
+:root[data-theme="light"] .stage { --deep: 20%; }  /* Pale enough to read a gold name on every type */
+.wild { grid-column: span 3; position: relative; }
+.wild::before, .wild > * { position: absolute; left: 50%; transform: translateX(-50%); }
+.wild::before {  /* It sets in the flood. */
+    content: "";
+    bottom: calc(var(--caption) + var(--flood) - 8px);
+    width: var(--sun);
+    aspect-ratio: 4 / 3;
+    background: var(--type);
+    clip-path: polygon(30% 0, 70% 0, 70% 6.667%, 80% 6.667%, 80% 13.333%, 90% 13.333%, 90% 26.667%, 95% 26.667%, 95% 40%, 100% 40%, 100% 93.333%, 95% 93.333%, 95% 100%, 5% 100%, 5% 93.333%, 0 93.333%, 0 40%, 5% 40%, 5% 26.667%, 10% 26.667%, 10% 13.333%, 20% 13.333%, 20% 6.667%, 30% 6.667%);
+}
+.wild .sprite { bottom: calc(var(--caption) + var(--flood) - 36px); width: 192px; height: 192px; object-fit: contain; filter: brightness(0); transform: translateX(-50%) scaleX(-1); }  /* It looks at the team. */
+.wild .px-type { --step: 4px; bottom: var(--caption); z-index: 3; min-width: 176px; padding: 7px 18px 10px; font-size: 1.9rem; font-weight: 700; line-height: 1.2; text-align: center; }
+.wild .signs { bottom: 0; z-index: 3; width: 100%; }
+.fighters { grid-column: span 6; display: flex; justify-content: center; gap: var(--gap); margin: 0; padding: 0; list-style: none; }
+.fighter { --y: calc(var(--caption) + var(--flood) + var(--above)); flex: none; width: calc((100% - 5 * var(--gap)) / 6); position: relative; }
+/* In the flood to the chest or to the knees. The art of a sprite starts at most 41 of its
+   96 rows from the top, so something of everyone stays in view. */
+.fighter[data-height="0"] { --above: calc(var(--sprite) / -96 * 50); }
+.fighter[data-height="1"] { --above: calc(var(--sprite) / -96 * 38); }
+.fighter[data-height="2"] { --above: 2px; }
+.fighter[data-height="3"] { --above: calc(2px + var(--rise)); }
+.fighter[data-height="4"] { --above: calc(2px + 2 * var(--rise)); }
+.fighter .sprite { position: absolute; left: 50%; bottom: var(--y); z-index: 1; width: var(--sprite); height: var(--sprite); object-fit: contain; transform: translateX(-50%); }
+/* The feet are 5 to 35px above the lower edge of a sprite. The top of a rock is that deep. */
+.rock {
+    --step: 4px;
+    --depth: calc(var(--sprite) * 0.46);
+    position: absolute;
+    inset: auto var(--gap) 0;
+    height: calc(var(--y) + var(--depth));
+    background: linear-gradient(
+        color-mix(in srgb, var(--type) 78%, var(--type-ink)) 0 var(--depth),
+        color-mix(in srgb, var(--type) 36%, var(--type-ink)) 0 calc(var(--depth) + 4px),
+        color-mix(in srgb, var(--type) 50%, var(--type-ink)) 0);
+}
+.caption { position: absolute; inset: auto 0 0; z-index: 3; height: var(--caption); padding-top: 10px; text-align: center; color: var(--text-bright); }
+.caption b { display: grid; place-content: center; position: absolute; inset: auto 0 100%; height: var(--name); font-size: clamp(0.75rem, 1.53vw, 1rem); font-weight: 600; line-height: 1.1; }  /* Room for three lines */
+.signs { display: block; height: calc(var(--caption) - 10px); font-size: 0.94rem; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-bright); }
+.signs span { display: block; }
+.fighter:is([data-height="0"], [data-height="1"]) .signs span:last-child { font-weight: 600; color: var(--danger); }
+
+/* With sprites hidden, the team stays in its Poké Balls, which are drawn here, and the
+   sun says which type it is. */
+.ankimon-sprites-hidden .fighter[data-height]::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--y) + var(--sprite) * 0.24);
+    z-index: 1;
+    width: calc(var(--sprite) / 96 * 52);
+    aspect-ratio: 1;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Cpath fill='%230c1118' d='M4 0h5v1h2v1h1v2h1v5h-1v2h-1v1H9v1H4v-1H2v-1H1V9H0V4h1V2h1V1h2z'/%3E%3Cpath fill='%23e5484d' d='M4 1h5v1h2v2h1v2H9V5H8V4H5v1H4v1H1V4h1V2h2z'/%3E%3Cpath fill='%23fff' d='M1 7h3v1h1v1h3V8h1V7h3v2h-1v2H9v1H4v-1H2V9H1zM5 5h3v3H5z'/%3E%3Cpath fill='%23ff9aa0' d='M4 2h2v1H4zM3 3h1v1H3z'/%3E%3C/svg%3E");
+    transform: translateX(-50%);
+}
+.ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; }
+
+/* Under the arena, each type with the same rocks, small */
+.foes { flex: none; padding-block: 14px 18px; }
+.foe { padding: var(--gap); }
+.foe .px-type { display: block; text-align: center; }
+.rocks { display: flex; justify-content: center; gap: 3px; height: 22px; margin-top: 7px; }
+.rocks i { width: 10px; height: 2px; margin-top: 10px; background: var(--text-muted); }
+.rocks [data-height="3"] { height: 7px; margin-top: 5px; background: var(--text-bright); }
+.rocks [data-height="4"] { height: 12px; margin-top: 0; background: var(--text-bright); }
+.rocks [data-height="1"] { height: 7px; background: var(--danger); }
+.rocks [data-height="0"] { height: 12px; background: var(--danger); }
+
+@media (prefers-reduced-motion: no-preference) {
+    .rock, .fighter .sprite, .fighter::before { transition: height 180ms steps(4), bottom 180ms steps(4); }
+    .wild .sprite { animation: appear 180ms steps(4); }
+    @keyframes appear { from { margin-bottom: -96px; } }
+}
+
+/* Party touch: each Pokémon stands on ground in the color of its first type. */
+.slot { --ground-left: 58px; --ground-width: 96px; }
+.slot::after {
+    content: "";
+    position: absolute;
+    top: calc(50% + var(--ground-width) / 12);
+    left: var(--ground-left);
+    z-index: -1;
+    width: var(--ground-width);
+    height: calc(var(--ground-width) / 8 * 3);
+    background: color-mix(in srgb, var(--ground, transparent) 34%, var(--plate));
+    clip-path: polygon(0 22.22%, 8.33% 22.22%, 8.33% 11.11%, 16.67% 11.11%, 16.67% 0, 83.33% 0, 83.33% 11.11%, 91.67% 11.11%, 91.67% 22.22%, 100% 22.22%,
+                       100% 77.78%, 91.67% 77.78%, 91.67% 88.89%, 83.33% 88.89%, 83.33% 100%, 16.67% 100%, 16.67% 88.89%, 8.33% 88.89%, 8.33% 77.78%, 0 77.78%);
+}
+.ankimon-sprites-hidden .slot::after { content: none; }
+@media (min-width: 1400px) and (min-height: 860px) { .slot { --ground-width: 192px; } }
+@media (max-width: 950px) { .slot { --ground-left: 40px; } }
+/* The picture is in the middle of its room, so that the names start under the tabs. */
+@media (min-width: 1050px) {
+    .slot { --room: calc((var(--text) - var(--edge) - 82px - var(--ground-width)) / 2); --ground-left: calc(58px + var(--room)); }
+    .slot :is(.sprite, .plus) { margin-inline: var(--room); }
+    .ankimon-sprites-hidden .slot :is(.sprite, .plus) { margin-inline: 0; }
+}
+
+.menu { position: fixed; z-index: 600; max-height: min(420px, 100vh - 16px); overflow-y: auto; scrollbar-width: none; }
+.menu .px-nav { min-height: 34px; padding: 5px 26px 5px 20px; white-space: nowrap; }
+
+/* The tile keeps the room of the picture, so that the names stay in line. */
+.ankimon-sprites-hidden :is(.item, #xp-share .sprite, .pick .sprite) { display: none; }
+.ankimon-sprites-hidden #xp-share { padding-left: 13px; }
+/* The tag was over the picture. Now it goes under the types. */
+.ankimon-sprites-hidden .pick.pick { min-height: 106px; }
+.ankimon-sprites-hidden .pick.pick .px-tag { position: relative; inset: auto; }
+.ankimon-sprites-hidden .slot .sprite { width: 0; }
+
+/* It explains a control and never takes the mouse. */
+.tip { position: fixed; z-index: 700; width: max-content; max-width: min(340px, 100vw - 16px); padding: 4px 10px; font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); pointer-events: none; }
+
+/* Two choices, so the whole control is one button that takes the other. */
+.choice { display: grid; place-items: center; pointer-events: none; }  /* Only the arrows light up. */
+#xp-share-mode.current { --arrow: var(--cursor); }
+
+/* Pop-ups */
+.scrim { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: var(--scrim, rgba(15, 23, 42, 0.85)); }
+.picker, .unsaved { padding: 12px 16px 14px; }
+.picker { display: flex; flex-direction: column; width: min(900px, 95vw); height: min(660px, 94vh); }
+.picker-head, .picker-tools, .picker-foot { display: flex; align-items: center; gap: 12px; flex: none; }
+.picker-head { justify-content: space-between; }
+.scrim h3 { font-size: 1.2rem; font-weight: 700; color: var(--text-bright); }
+.picker-tools { padding-block: 10px; }
+.picker-tools #picker-search { flex: 1; }
+.picker-tools .dropdown { width: 150px; }
+.picker-tools .px-stepper { width: 190px; flex: none; }
+.picker-body { flex: 1; min-height: 0; overflow-y: auto; margin-inline: -8px; scrollbar-width: none; }
+.roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.pick { display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; min-height: 158px; padding: 8px 6px 10px; }
+.pick b { font-weight: 600; color: var(--text-bright); }
+.pick .sprite { width: 72px; height: 72px; }
+.pick .item { width: 40px; height: 40px; margin: 16px; }
+.pick .numbers { gap: 10px; font-size: 0.84rem; }
+.pick .types { justify-content: center; }
+.pick .px-tag { position: absolute; top: 7px; right: 7px; }
+.pick[aria-disabled="true"] { cursor: default; }
+.pick[aria-disabled="true"] > :not(.px-tag) { opacity: 0.45; }
+.note { grid-column: 1 / -1; padding: 12px; text-align: center; color: var(--text-muted); }
+.picker-empty { padding: 48px 12px; text-align: center; }
+.picker-empty .px-button { margin-top: 14px; }
+.picker-foot { justify-content: space-between; min-height: 34px; padding-top: 10px; color: var(--text-bright); }
+#picker-count { flex: none; font-size: 0.88rem; color: var(--text-muted); }
+#picker-count b { font-weight: 600; color: var(--text-bright); }
+.unsaved { width: min(92vw, 440px); }
+.unsaved p { margin-block: 6px 16px; }
+.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+.toast {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    z-index: 900;
+    max-width: 90vw;
+    padding: 12px 22px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    --step: 4px;
+    --plate: var(--bg-card);
+    --line: var(--accent-blue);
+    background: var(--box);
+    color: var(--text-bright);
+    transform: translateX(-50%);
+    visibility: hidden;
+}
+.toast.visible { visibility: visible; }
+.toast.error { --line: var(--danger); }
+
+/* Room for sprites at twice their size */
+@media (min-width: 1400px) and (min-height: 860px) {
+    .slot .sprite, .plus { width: 192px; height: 192px; }
+    .slot .px-name { font-size: 1.5rem; }
+    #matchups { --flood: 124px; --rise: clamp(80px, 50vh - 350px, 130px); --sun: 360px; --sprite: 144px; }  /* As wide as a column, so that nobody overlaps */
+}
+
+@media (max-width: 950px) {
+    :root { --sidebar-width: 195px; --side: 11px; }
+    .tabs { gap: 22px; }
+    .slot { gap: 14px; padding-inline: 12px; }  /* The longest species names fit on two lines. */
+    .slot .px-name { font-size: 1.06rem; }
+    .numbers { gap: 10px; font-size: 0.94rem; }
+    .fact .px-stepper { width: 116px; }
+    .dropdown { width: 108px; }
+    #xp-share { width: 186px; }
+    #matchups { --sun: 220px; }
+    .signs { font-size: 0.8rem; }
+}
+
+@media (max-height: 755px) { :root { --heading-height: 68px; } }
+@media (max-height: 625px) {
+    :root { --heading-height: 56px; }
+    .panel { padding-block: 10px 14px; }
+    .team-grid { gap: 8px 12px; }
+    .strip { padding-top: 14px; }
+    #matchups { --caption: 54px; --flood: 92px; --name: 46px; }
+    .foes { padding-block: 8px 10px; }
+}
+
+/* One column of small tiles. The tabs get their own line. */
+@media (max-width: 760px) {
+    :root { --heading-height: 55px; --side: 18px; }
+    .top-bar { flex-wrap: wrap; }
+    .nav-switcher { width: auto; margin-right: 0; }
+    .save-actions { align-items: center; height: 55px; }
+    .tabs { order: 1; width: 100%; height: 34px; }
+    .team-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 104px; gap: 6px; }
+    .slot .px-name { font-size: 1rem; }
+    .strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 0; padding-top: 20px; }
+    .strip > .fact { grid-column: span 3; }
+    .totals .fact { grid-column: span 2; }
+    /* The wild type and three beside it. The other three stand in a second row with its own ground. */
+    #matchups { --caption: 42px; --name: 40px; --sun: 80px; --gap: 3px; }
+    #matchups:has(.fighter:nth-child(4)) { --flood: 62px; --rise: 16px; --sprite: 48px; --row: 50%; --upper: calc(50% - var(--caption) - var(--flood) + 2px); }
+    .stage { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); row-gap: 0; }
+    .stage::before { content: none; }
+    .wild { grid-column: 1; }
+    .wild .sprite { bottom: calc(var(--caption) + var(--flood) - 18px); width: 96px; height: 96px; }
+    .wild .px-type { --step: 2px; bottom: calc(var(--caption) + 6px); min-width: 74px; padding: 3px 6px 5px; font-size: 1rem; }
+    .fighters { display: contents; }
+    .fighter { width: auto; }
+    .fighter:nth-child(3n + 1) { grid-column: 2; }
+    .ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.12); font-size: 1.05rem; }
+    .caption { padding-top: 6px; }
+    .caption b { font-size: 0.8rem; }
+    .signs { height: calc(var(--caption) - 6px); font-size: 0.75rem; line-height: 14px; }
+    .foes { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding-block: 6px; }
+    .foe .px-type { padding-inline: 0; }
+    .rocks { gap: 2px; margin-top: 4px; }
+    .rocks i { width: 6px; }
+    .picker-tools { flex-wrap: wrap; }
+    .picker-tools #picker-search { flex: 1 0 100%; }
+    .picker-tools .dropdown { flex: 1; }
+    .picker-foot { min-height: 46px; }  /* Room for two lines */
+}
+@media (max-width: 535px) {
+    :root { --side: 13px; }
+    .picker { padding-inline: 4px; }
+    .picker-body { margin-inline: 0; }
+}

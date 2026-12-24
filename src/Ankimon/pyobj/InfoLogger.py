@@ -109,6 +109,7 @@ class ShowInfoLogger:
         # Imported lazily so the logger module never hard-depends on Qt.
         from PyQt6.QtWidgets import QTextEdit, QVBoxLayout, QDialog, QPushButton
         from PyQt6.QtCore import Qt
+        from ..functions.gui_functions import set_window_icon
 
         if self.log_dialog and self.log_dialog.isVisible():
             # Close the dialog if it's open and currently focused
@@ -117,6 +118,7 @@ class ShowInfoLogger:
         else:
             # Create and show the dialog if it's not open
             self.log_dialog = QDialog()
+            set_window_icon(self.log_dialog)
             self.log_dialog.setWindowTitle("Log Viewer")
             self.log_dialog.resize(400, 300)
 

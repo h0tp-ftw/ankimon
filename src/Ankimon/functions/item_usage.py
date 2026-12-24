@@ -3,7 +3,10 @@
 KUBFU_SCROLLS = ("scroll-of-darkness", "scroll-of-waters")
 
 # These work from the Bag itself, even if the inventory row lacks a category.
-BAG_ONLY_ITEMS = frozenset({"shiny-charm", *KUBFU_SCROLLS})
+BAG_ONLY_ITEMS = frozenset({"shiny-charm", "rotom-catalog", *KUBFU_SCROLLS})
+
+# These are never used up, so the Mart sells each of them once and none drop.
+ONE_TIME_ITEMS = frozenset({"shiny-charm", "rotom-catalog"})
 
 # These consumables have no held effect and cannot change abilities yet.
 UNIMPLEMENTED_ABILITY_ITEMS = frozenset({"ability-capsule", "ability-patch"})

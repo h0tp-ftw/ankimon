@@ -3,12 +3,12 @@
 Ankimon sells Cell Battery and lets a Pokemon hold it, and the held item does reach
 the engine ("cell-battery" -> ``normalize_name`` -> "cellbattery" -> ``Pokemon.item``),
 but poke-engine has no entry for it, so the item did nothing at all in battle.
-``_install_on_hit_boost_items`` in ``ankimon_hooks_to_poke_engine`` registers the
-effect (+1 Attack when the holder is hit by a damaging Electric move) and the damage
-wrapper in the same module turns it into boost instructions.
+``patches/items.py`` registers the effect (+1 Attack when the holder is hit by a
+damaging Electric move), and the shared battle-damage wrapper turns it into boost
+instructions.
 
 The boost deliberately does NOT ride on the move's ``BOOSTS``, the way the engine's
-own ``weaknesspolicy`` does. find_state_instructions resolves one boost payload
+own ``weaknesspolicy`` did before Ankimon replaced it. find_state_instructions resolves one boost payload
 through an elif chain in which a SECONDARY always wins, so a top-level BOOSTS is read
 only for a move with no secondary effect -- which drops it for 17 of the engine's 37
 damaging Electric moves, Thunderbolt included. A test that only ever fired Shock Wave
@@ -29,18 +29,18 @@ spent at all, and both are checked against the engine's suppression rules -- a
 mold-breaker attacker turns Simple's doubling off, Neutralizing Gas hands a Klutz
 holder its battery back, and Mold Breaker does NOT turn Klutz off.
 
-Both the registration and the wrapper run inside ``_apply_engine_patch``, which
-swallows the exception and merely logs, so a regression here would be silent in
-production. These checks are what make it loud.
+The registration runs inside ``_apply_engine_patch``, which swallows the exception and
+merely logs, so a regression here would be silent in production. These checks are what
+make it loud, so they install through the patch registry and never call an installer
+directly.
 """
 
-import importlib.util
+import importlib
 import math
 import sys
 import types
 from collections import defaultdict
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -79,37 +79,19 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
 
-_HOOK_PATH = _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
-
-# The module under test imports the services registry and the error dialog at module
-# scope but does not use them in these paths, so they get stubbed for the import and
-# undone afterwards -- leaving MagicMocks under "Ankimon.*" changes what later test
-# modules see at COLLECTION time, before conftest's autouse restore fixture can run.
-_STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
-
-hook = None
+_mechanics = None
 
 
 def _load_hook():
-    """Import the hooks module fresh from its file; importing installs the patches."""
-    saved = {k: sys.modules.get(k) for k in _STUBBED}
-    for name in _STUBBED:
-        sys.modules[name] = MagicMock()
-    spec = importlib.util.spec_from_file_location(
-        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
+    """Reload the effect's modules, then the registry that installs them on import."""
+    global _mechanics
+    registry = importlib.import_module("Ankimon.poke_engine_hooks.patch_registry")
+    _mechanics = importlib.reload(
+        importlib.import_module("Ankimon.poke_engine_hooks.ankimon_mechanics")
     )
-    mod = importlib.util.module_from_spec(spec)
-    saved[spec.name] = sys.modules.get(spec.name)
-    sys.modules[spec.name] = mod
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        for name, previous in saved.items():
-            if previous is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = previous
-    return mod
+    importlib.reload(importlib.import_module("Ankimon.poke_engine_hooks.patches.items"))
+    importlib.reload(registry)
+    return _mechanics
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -129,15 +111,17 @@ def _installed():
     damage roll rather than the engine default of every roll, and leaving that set
     would quietly change what every test module collected after this one computes.
     """
-    global hook
+    # Imported before anything is captured, so teardown restores the patched engine
+    # that later modules sharing this cached package expect.
+    importlib.import_module("Ankimon.poke_engine_hooks")
     previous_damage_fn = instruction_generator.get_instructions_from_damage
     previous_calc_type = ShowdownConfig.damage_calc_type
     lookup = modify_attack_against.item_lookup
     had_cellbattery = "cellbattery" in lookup
-    previous_cellbattery = lookup.get("cellbattery")
+    previous_cellbattery = lookup.pop("cellbattery", None)
     ShowdownConfig.damage_calc_type = "average"
-    hook = _load_hook()
-    yield hook
+    _load_hook()
+    yield
     instruction_generator.get_instructions_from_damage = previous_damage_fn
     ShowdownConfig.damage_calc_type = previous_calc_type
     if had_cellbattery:
@@ -271,7 +255,6 @@ _SPENT = (constants.MUTATOR_CHANGE_ITEM, constants.USER, None, "cellbattery")
 
 
 def test_cellbattery_is_registered_by_importing_the_hooks():
-    assert callable(hook._install_on_hit_boost_items)
     assert "cellbattery" in modify_attack_against.item_lookup
 
 
@@ -381,28 +364,31 @@ def test_hit_absorbed_by_a_substitute_does_not_trigger():
 
 
 def test_an_abilitys_own_boost_is_not_clobbered():
-    """Stamina sets the move's BOOSTS and leaves it damaging; both must survive.
-
-    Shock Wave rather than Thunderbolt, because a SECONDARY would shadow Stamina's
-    boost for reasons that have nothing to do with this change.
-    """
+    """Stamina reacts to the same hit; both must survive."""
     defense_up = (constants.MUTATOR_BOOST, constants.USER, constants.DEFENSE, 1)
     assert _boosts("shockwave", ability="stamina", item=None) == [defense_up]
     with_item = _boosts("shockwave", ability="stamina")
     assert sorted(with_item) == sorted([defense_up, _ATTACK_UP])
 
 
-def test_weaknesspolicy_is_left_alone():
-    # setdefault must not have displaced an item the engine already implements.
-    assert (
-        modify_attack_against.item_lookup["weaknesspolicy"].__module__
-        == modify_attack_against.__name__
-    )
-    # Magikarp is Water, so Shock Wave is super effective and the policy fires.
-    assert sorted(_boosts("shockwave", holder="magikarp", item="weaknesspolicy")) == [
+@pytest.mark.parametrize("move", ["shockwave", "thunderbolt"])
+def test_weaknesspolicy_fires_once_for_a_super_effective_hit(move):
+    """Magikarp is Water, so an Electric move sets it off, with a secondary effect
+    or without one. The engine's own handler missed the first kind and never spent
+    the item."""
+    outcomes = _outcomes(move, holder="magikarp", item="weaknesspolicy")
+    boosts = set(_of_type(outcomes, constants.MUTATOR_BOOST))
+    assert boosts == {
         (constants.MUTATOR_BOOST, constants.USER, constants.ATTACK, 2),
         (constants.MUTATOR_BOOST, constants.USER, constants.SPECIAL_ATTACK, 2),
-    ]
+    }
+    spent = (constants.MUTATOR_CHANGE_ITEM, constants.USER, None, "weaknesspolicy")
+    assert all(spent in outcome.instructions for outcome in outcomes)
+
+
+@pytest.mark.parametrize("move", ["tackle", "surf", "seismictoss", "thunderwave"])
+def test_weaknesspolicy_keeps_out_of_everything_else(move):
+    assert _boosts(move, holder="magikarp", item="weaknesspolicy") == []
 
 
 def test_a_holder_at_the_stat_cap_keeps_its_item():
@@ -592,7 +578,7 @@ def test_upgrade_over_the_previous_wrapper_generation():
     review-based damage would be scaled once per layer.
     """
     installed = instruction_generator.get_instructions_from_damage
-    pristine = hook._original_get_instructions_from_damage
+    pristine = _mechanics._original_get_instructions_from_damage
     legacy = _legacy_v1_wrapper(pristine)
     instruction_generator.get_instructions_from_damage = legacy
     try:
@@ -630,8 +616,8 @@ def test_a_stale_item_shim_is_replaced_on_reload():
 def test_a_native_engine_implementation_wins_over_the_shim():
     """A submodule bump that implements the item for real must not be displaced.
 
-    The engine's own entries are recognised by the module they are defined in,
-    which is how test_weaknesspolicy_is_left_alone identifies them too.
+    The engine's own entries are recognised by the module they are defined in.
+    Weakness Policy is the exception, and named as one: the engine's is replaced.
     """
     lookup = modify_attack_against.item_lookup
     current = lookup["cellbattery"]

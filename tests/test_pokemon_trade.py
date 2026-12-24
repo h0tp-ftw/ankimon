@@ -1,0 +1,170 @@
+"""The trade window reports what really happened to the save (#1318).
+
+These drive the real window, buttons and database. A second connection to the
+save makes the writes fail the way they do for players.
+"""
+
+import importlib
+import sqlite3
+import sys
+import types
+from contextlib import closing
+
+import pytest
+
+pytest.importorskip("PyQt6")
+
+THEIR_CODE = "-200,133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98"
+SAVED = "Successfully traded for Eevee!"
+NOT_SAVED = "The trade was not saved, so nothing changed."
+
+
+@pytest.fixture
+def trade(qtbot, anki_host, tmp_path, monkeypatch):
+    """A trade window for Pikachu with Eevee's code and password filled in."""
+    from PyQt6.QtWidgets import QDialog, QMessageBox
+
+    messages, refreshed = [], []
+    anki_host.utils = types.ModuleType("aqt.utils")
+    anki_host.utils.showInfo = anki_host.utils.showWarning = messages.append
+    monkeypatch.setitem(sys.modules, "aqt.utils", anki_host.utils)
+    database = importlib.import_module("Ankimon.pyobj.database_manager")
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+
+    db = database.AnkimonDB(db_path=tmp_path / "ankimon.db")
+    pikachu = {"individual_id": "traded", "id": 25, "name": "Pikachu", "level": 20}
+    db.save_pokemon(pikachu)
+    db._get_connection().execute("PRAGMA busy_timeout = 25").close()
+    config = {"trainer.xp_share": "traded", "gui.show_sprites_across_ankimon": False}
+    settings = types.SimpleNamespace(
+        get=lambda key, default=None: config.get(key, default), set=config.__setitem__
+    )
+    monkeypatch.setattr(module.services, "db", db)
+    monkeypatch.setattr(module.services, "settings", settings)
+
+    monkeypatch.setattr(
+        module,
+        "show_warning_with_traceback",
+        lambda parent=None, exception=None, message="": messages.append(message),
+    )
+    monkeypatch.setattr(QDialog, "exec", lambda self: self.show())
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes
+    )
+    parent = QDialog()
+    qtbot.addWidget(parent)
+    window = module.PokemonTrade(
+        name="Pikachu",
+        id=25,
+        level=20,
+        ability="Static",
+        iv=dict.fromkeys(("hp", "atk", "def", "spa", "spd", "spe"), 31),
+        ev=dict.fromkeys(("hp", "atk", "def", "spa", "spd", "spe"), 0),
+        gender="M",
+        attacks=["tackle"],
+        individual_id="traded",
+        shiny=False,
+        logger=types.SimpleNamespace(
+            log_and_showinfo=lambda level, message: messages.append(message)
+        ),
+        refresh_callback=lambda: refreshed.append(True),
+        parent_window=parent,
+    )
+    window.trade_code_input.setText(THEIR_CODE)
+    window.trade_button.click()
+    window.other_password_input.setText(window._their_password_part)
+    yield types.SimpleNamespace(
+        db=db, window=window, config=config, messages=messages, refreshed=refreshed
+    )
+    db.close()
+
+
+def names_on_disk(db):
+    with closing(sqlite3.connect(db.db_path)) as reader:
+        return [row[0] for row in reader.execute("SELECT name FROM captured_pokemon")]
+
+
+def assert_nothing_changed(trade):
+    assert names_on_disk(trade.db) == ["Pikachu"]
+    assert trade.config["trainer.xp_share"] == "traded"
+    assert not trade.refreshed
+
+
+def test_a_saved_trade_says_so_once_and_closes_the_window(trade):
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    assert names_on_disk(trade.db) == ["Eevee"]
+    assert trade.config["trainer.xp_share"] is None
+    assert trade.refreshed
+    assert not trade.window.trade_window.isVisible()
+
+
+@pytest.mark.parametrize("lock", ["BEGIN IMMEDIATE", "BEGIN"])
+def test_a_locked_save_changes_nothing_and_the_trade_can_be_retried(trade, lock):
+    # Another writer stops the UPDATE. Another reader only stops the commit.
+    with closing(sqlite3.connect(trade.db.db_path)) as other:
+        other.execute(lock)
+        other.execute("SELECT * FROM captured_pokemon").fetchall()
+        trade.window.password_button.click()
+
+    assert trade.messages == [NOT_SAVED]
+    assert trade.window.trade_window.isVisible()
+    trade.db.set_user_data("unrelated", True)  # must not carry the trade along
+    assert_nothing_changed(trade)
+
+    trade.window.password_button.click()
+    assert trade.messages == [NOT_SAVED, SAVED]
+    assert names_on_disk(trade.db) == ["Eevee"]
+    assert not trade.window.trade_window.isVisible()
+
+
+def test_a_pokemon_that_is_gone_is_not_traded(trade):
+    trade.db.save_pokemon({"individual_id": "other", "id": 7, "name": "Squirtle"})
+    trade.db.delete_pokemon("traded")
+    trade.window.password_button.click()
+
+    assert len(trade.messages) == 1 and trade.messages[0].startswith(NOT_SAVED)
+    assert names_on_disk(trade.db) == ["Squirtle"]
+    assert not trade.refreshed
+    assert trade.window.trade_window.isVisible()
+
+
+def test_an_error_after_the_save_still_closes_the_window(trade):
+    def fail():
+        raise RuntimeError("the PC is gone")
+
+    trade.window.refresh_callback = fail
+    trade.window.password_button.click()
+
+    assert trade.messages == [
+        SAVED,
+        "The trade was saved, but an error occurred afterwards.",
+    ]
+    assert names_on_disk(trade.db) == ["Eevee"]
+    assert not trade.window.trade_window.isVisible()
+
+
+def test_the_main_pokemon_cannot_be_traded_after_a_battle_changed_it(
+    trade, monkeypatch
+):
+    """The PC still has the level and EVs from before the battle (#1312)."""
+    opened = []
+    monkeypatch.setattr(
+        trade.window, "open_trade_window", lambda: opened.append("trade")
+    )
+    stale = {
+        key: getattr(trade.window, key)
+        for key in ("name", "id", "ability", "iv", "ev", "gender", "attacks", "shiny")
+    }
+    trade.db.save_main_pokemon({**stale, "individual_id": "traded", "level": 21})
+    trade.window.check_and_trade()
+
+    assert not opened
+    assert len(trade.messages) == 1
+    assert trade.messages[0].startswith("You can't trade your Main Pokémon!")
+
+    # Another Pokémon that is the same in every way is not the main one.
+    trade.db.save_main_pokemon({**stale, "individual_id": "twin", "level": 20})
+    trade.window.check_and_trade()
+    assert opened == ["trade"]

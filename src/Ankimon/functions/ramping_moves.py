@@ -3,7 +3,7 @@
 The engine resolves each turn on its own, so the history lives on the two sides of
 the battle state. A new encounter builds new sides, and any faint clears them, so
 nothing built up here reaches the next fight. The bridge
-(ankimon_hooks_to_poke_engine) registers the powers and reports each turn.
+(poke_engine_hooks) registers the powers and reports each turn.
 """
 
 from ..poke_engine import constants

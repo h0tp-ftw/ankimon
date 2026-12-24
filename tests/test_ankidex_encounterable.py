@@ -31,10 +31,10 @@ _TIER_POOL = {
     "Baby": [172],
     "Ultra": [793],
     "Legendary": [1007, 888],  # 1007 = Gen 9 (disabled below), 888 = Gen 8
-    "Mythical": [1024],        # Gen 9 (disabled)
+    "Mythical": [1024],  # Gen 9 (disabled)
     "Mega": [],
     "Gmax": [],
-    "Starter": [],             # never wild-spawnable
+    "Starter": [],  # never wild-spawnable
 }
 
 # Ids the generation toggle rejects (stand-in for misc.gen9 == False, plus a
@@ -69,12 +69,25 @@ def ankidex_data(monkeypatch):
     ed.REGIONAL_FORMS = {"alola": [10100, 10101]}
     ed.PREREQUISITES = {}
     ed.REGIONAL_FORM_REGION = {}
+    ed.FORM_WEIGHTS = {7: {7: 1, 20001: 1, 10247: 1}, 4: {4: 1, 20002: 1}}
     monkeypatch.setitem(sys.modules, "Ankimon.functions.encounter_data", ed)
 
     ef = types.ModuleType("Ankimon.functions.encounter_functions")
     ef.check_id_ok = _fake_check_id_ok
     ef.get_all_pokemon_in_tier = _fake_get_all_pokemon_in_tier
+    # 10247 stands in for a form that needs its region.
+    ef.get_wild_forms = lambda species_id, region: {
+        form_id: weight
+        for form_id, weight in ed.FORM_WEIGHTS[species_id].items()
+        if form_id != 10247 or region == "hisui"
+    }
     monkeypatch.setitem(sys.modules, "Ankimon.functions.encounter_functions", ef)
+
+    # ``from ..functions import x`` prefers the package's attribute, which is the
+    # real module once anything has imported it.
+    functions = sys.modules["Ankimon.functions"]
+    monkeypatch.setattr(functions, "encounter_data", ed, raising=False)
+    monkeypatch.setattr(functions, "encounter_functions", ef, raising=False)
 
     spec = importlib.util.spec_from_file_location(
         "Ankimon.ankidex.ankidex_data", _src / "Ankimon" / "ankidex" / "ankidex_data.py"
@@ -97,7 +110,7 @@ def test_encounterable_excludes_generation_disabled_legendaries(ankidex_data):
 def test_encounterable_excludes_starters(ankidex_data):
     ids = ankidex_data.build_encounterable_ids(_Settings())
     # Starter tier yields [] — no starter can leak in as wild-Available.
-    assert ids == {1, 7, 172, 793, 888}
+    assert ids == {1, 7, 20001, 172, 793, 888}
 
 
 def test_encounterable_applies_unavailable_exclusion(ankidex_data):
@@ -107,11 +120,18 @@ def test_encounterable_applies_unavailable_exclusion(ankidex_data):
 
 def test_encounterable_regional_forms_are_generation_gated(ankidex_data):
     ids = ankidex_data.build_encounterable_ids(_Settings(region="alola"))
-    assert 10100 in ids       # enabled regional form for the active region
-    assert 10101 not in ids   # disabled regional form must not appear
+    assert 10100 in ids  # enabled regional form for the active region
+    assert 10101 not in ids  # disabled regional form must not appear
 
 
 def test_stats_key_removed_from_empty_payload(ankidex_data):
     # The dead 'stats' block (2 aggregate SQL queries nothing in the UI read) is
     # gone from the payload shape.
     assert "stats" not in ankidex_data._empty_payload()
+
+
+def test_encounterable_forms_follow_their_species_and_region(ankidex_data):
+    ids = ankidex_data.build_encounterable_ids(_Settings())
+    assert 20001 in ids and 10247 not in ids
+    assert 20002 not in ids  # Its species is never in the wild.
+    assert 10247 in ankidex_data.build_encounterable_ids(_Settings("Hisui"))

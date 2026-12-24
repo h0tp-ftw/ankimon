@@ -3,6 +3,7 @@ import json
 from aqt import QDialog, QVBoxLayout, QWebEngineView
 from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile
 from ..services import services
+from ..functions.gui_functions import set_window_icon
 
 
 class Ankidex(QDialog):
@@ -15,6 +16,7 @@ class Ankidex(QDialog):
             ankimon_tracker: Tracker used to retrieve Ankidex data.
         """
         super().__init__()
+        set_window_icon(self)
         self.addon_dir = addon_dir
         self.ankimon_tracker = ankimon_tracker
         self.setWindowTitle("Ankidex")

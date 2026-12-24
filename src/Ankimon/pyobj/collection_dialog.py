@@ -78,7 +78,7 @@ def MainPokemon(
     if _main_faint_pending_for(main_pokemon, pokemon_data.get("individual_id")):
         return
 
-    db = mw.ankimon_db
+    db = services.db
     outgoing_id = getattr(main_pokemon, "individual_id", None)
 
     # Save combat HP without replacing newer stored moves, rewards, or metadata.

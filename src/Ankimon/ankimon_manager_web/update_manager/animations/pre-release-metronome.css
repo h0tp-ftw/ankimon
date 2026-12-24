@@ -1,0 +1,85 @@
+/* Pre-release: Tuttut, its star, and what goes wrong. A pixel of Tuttut is three of the page. */
+.tut { --px: 3px; position: absolute; left: calc(50% - 28 * var(--px)); width: calc(56 * var(--px)); pointer-events: none; }
+.tut svg { display: block; width: 100%; height: calc(45 * var(--px)); }
+.tut .O { fill: black; }
+.tut :is(.B, .b) { fill: var(--type-ice); }
+.tut :is(.P, .p) { fill: var(--type-ghost); }
+.tut :is(.S, .s) { fill: var(--type-steel); }
+.tut :is(.R, .r) { fill: var(--type-fighting); }
+.tut :is(.b, .p, .s, .r) { filter: brightness(0.75); }
+.tut .W { fill: white; }
+.tut .C { fill: var(--type-water); }
+.tut .M { fill: var(--line-hover); }
+.tut .face { display: none; }
+.tut[data-face="smug"] .smug, .tut[data-face="blank"] .blank, .tut[data-face="strain"] .strain, .tut[data-face="glad"] .glad,
+.tut[data-face="coy"] .coy, .tut[data-face="asleep"] .asleep { display: inline; }
+.tut:is([data-face="strain"], [data-face="glad"], [data-face="asleep"]) .pupils { display: none; }
+
+/* The star: three pictures side by side, of which the last two are the landing. */
+.tut-sky { position: fixed; inset: 0; z-index: 1400; overflow: hidden; pointer-events: none; }
+.tut-sky i { position: absolute; width: 44px; height: 44px; margin: -22px; overflow: hidden; }
+.tut-sky svg { display: block; height: 44px; fill: var(--text-bright); }
+.tut-sky .landed svg { translate: -88px; animation: tut-land 0.36s step-end; }
+@keyframes tut-land { 0% { translate: -44px; } 45% { translate: -88px; } }
+
+/* What a wag can do. Each one undoes itself when its name leaves data-wrong. */
+body:has(.tut[data-loose]) :is(#section-title, #section-select, .sidebar, .main-content, .offer .px-badge, .px-tab, #github-link, #update-dialogue, #update-dialogue > img, .group .px-name) {
+	transition: translate 0.24s steps(4), rotate 0.24s steps(4), scale 0.24s steps(4);
+}
+body:has([data-wrong~="title"]) :is(#section-title, #section-select) { rotate: 180deg; }
+body:has([data-wrong~="tabs"]) .section-tabs .px-tab { scale: -1 1; }
+.pair:has([data-wrong~="sides"]) > .side { order: 3; }
+.pair:has([data-wrong~="sides"]) > .pair-arrow { order: 2; }
+.pair:has([data-wrong~="sides"]) > .offer { order: 1; }
+/* An open menu has the sidebar back in its place, so that all of the menu fits. */
+body:has(.tut[data-loose]) .sidebar { z-index: 3; }
+body:has([data-wrong~="sidebar"]):has(#nav-menu.hidden) .sidebar { translate: var(--across, calc(100vw - 100%)); box-shadow: -1px 0 var(--line); }
+body:has([data-wrong~="sidebar"]):has(#nav-menu.hidden) .main-content { translate: var(--back, calc(-1 * var(--sidebar-width))); }
+.offer .px-badge { transform-origin: 100% 0; }
+body:has([data-wrong~="badge"]) .offer .px-badge { position: relative; z-index: 2; scale: 4.4; translate: 12px -9px; pointer-events: none; }
+/* Without a badge, the gem in the box stands on its head instead. */
+body:has([data-wrong~="badge"]):not(:has(.offer:not([hidden]) .px-badge:not(.hidden))) #update-dialogue > img { rotate: 180deg; }
+/* The button hangs from its last screw. */
+#github-link { transform-origin: 19px 19px; }
+body:has([data-wrong~="button"]) .top-bar { position: relative; z-index: 2; }
+body:has([data-wrong~="button"]) #github-link { rotate: var(--hang, 90deg); }
+/* A needle that has lost its north. */
+body:has([data-wrong~="arrow"]) .pair-arrow { background: var(--value); animation: tut-lost 1.7s step-end infinite; }
+@keyframes tut-lost { 0% { rotate: 90deg; } 20% { rotate: 270deg; } 45% { rotate: 180deg; } 60% { rotate: 90deg; } 80% { rotate: 0deg; } }
+/* The box has had enough, stands up and taps its foot. */
+body:has([data-wrong~="box"]) #update-dialogue { position: relative; translate: 0 -8px; }
+body:has([data-wrong~="box"]) #update-dialogue::before, body:has([data-wrong~="box"]) #update-dialogue::after {
+	--leg: linear-gradient(var(--line-hover) 0 0);
+	--shoe: linear-gradient(var(--type-fighting) 0 0);
+	content: "";
+	position: absolute;
+	top: calc(100% + 9px);
+	left: 34px;
+	width: 48px;
+	height: 18px;
+	background: var(--leg) 3px 0/6px 12px, var(--shoe) 0 12px/15px 6px, var(--leg) 30px 0/6px 12px, var(--shoe) 27px 12px/15px 6px;
+	background-repeat: no-repeat;
+}
+body:has([data-wrong~="box"]) #update-dialogue::after { right: 34px; left: auto; animation: tut-tap 0.9s step-end infinite; }
+@keyframes tut-tap { 0%, 50% { background-position: 3px 0, 0 12px, 30px 0, 27px 12px; } 25%, 75% { background-position: 3px 0, 0 12px, 30px -3px, 27px 9px; } }
+/* The rows slip, each a little further than the one above. */
+body:has([data-wrong~="rows"]) .group .px-row > .px-name { translate: calc(var(--slip, 1) * var(--slope, 26px)); }
+#branch-snooze-row, #warning-row, #recent-commits > :nth-child(2) { --slip: 2; }
+#recent-commits > :nth-child(3) { --slip: 3; }
+#recent-commits > :nth-child(4) { --slip: 4; }
+#recent-commits > :nth-child(n+5) { --slip: 5; }
+
+@media (max-width: 950px) {
+	body { --slope: 16px; }
+	body:has([data-wrong~="badge"]) .offer .px-badge { scale: 3; }
+}
+@media (max-width: 760px) { body { --across: 0 calc(100vh - 100%); --back: 0 calc(-1px - var(--heading-height)); } }
+@media (max-width: 535px) {
+	.tut { --px: 2px; }
+	body { --hang: -90deg; }
+	#github-link { transform-origin: calc(100% - 19px) 19px; }  /* Here the other end holds, or it would hang over the tabs. */
+	body:has([data-wrong~="badge"]) .offer .px-badge { scale: 4.2; translate: 9px -6px; }
+	/* Developer has more in its panels, so Tuttut would be below the window. It stands beside the tabs instead. */
+	.tut[data-section="developer"] { position: fixed; top: 0 !important; left: 124px; }
+	body:has(.tut[data-section="developer"]) .main-content { translate: 0 0; }
+}

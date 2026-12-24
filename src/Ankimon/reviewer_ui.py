@@ -7,7 +7,11 @@ from anki.hooks import wrap
 from aqt.reviewer import Reviewer
 from aqt.utils import tr
 
-from .reviewer_notifications import reviewer_tooltip as tooltip
+from .reviewer_notifications import (
+    first_times,
+    reviewer_popups_muted,
+    reviewer_tooltip as tooltip,
+)
 from .services import services
 from .singletons import (
     enemy_pokemon,
@@ -34,6 +38,13 @@ _collected_pokemon_ids = set()
 # === TEAM CYCLING STATE ===
 _team_cycle_index = 0
 _team_cycle_pokemon_ids = []  # cache of the first N team member ids
+
+
+def _tell(message):
+    """Show a tooltip, unless the player turned pop-ups off. Onigiri puts its own
+    function in place of ``tooltip`` in this module, and that one doesn't ask."""
+    if not reviewer_popups_muted():
+        tooltip(message)
 
 
 def _team_cycle_count():
@@ -88,12 +99,12 @@ def cycle_team_pokemon():
 
         cycle_count = _team_cycle_count()
         if cycle_count <= 1:
-            tooltip("Team cycling is disabled (set rotation limit > 1 in Team Select)")
+            _tell("Team cycling is disabled (set rotation limit > 1 in Team Select)")
             return
 
         team_ids = get_team_pokemon_list()
         if not team_ids or len(team_ids) < 2:
-            tooltip("Not enough team members to cycle (need at least 2)")
+            _tell("Not enough team members to cycle (need at least 2)")
             return
 
         # Sync the cycle index to the active pokemon's slot so a swap made
@@ -112,7 +123,7 @@ def cycle_team_pokemon():
 
         pokemon_data = get_pokemon_from_collection(next_id)
         if not pokemon_data or not pokemon_data.get("id"):
-            tooltip("Invalid pokemon data")
+            _tell("Invalid pokemon data")
             return
         if str(active_id) == str(next_id):
             return
@@ -141,7 +152,7 @@ def cycle_team_pokemon():
             # mutating main_pokemon. Guard before touching main_pokemon.
             base_stats = search_pokedex(pokemon_name, "baseStats")
             if not isinstance(base_stats, dict) or "hp" not in base_stats:
-                tooltip(f"Error: base stats not found for {pokemon_name}")
+                _tell(f"Error: base stats not found for {pokemon_name}")
                 return
             pokemon_data["base_stats"] = base_stats
 
@@ -161,7 +172,7 @@ def cycle_team_pokemon():
                     outgoing_hp_for_swap(main_pokemon),
                     wait_ms=USER_ACTION_WAIT_MS,
                 ):
-                    tooltip("Could not save the active Pokémon; switch cancelled.")
+                    _tell("Could not save the active Pokémon; switch cancelled.")
                     return
 
             from .pyobj.pokemon_obj import bench_outgoing, with_session_status
@@ -181,7 +192,7 @@ def cycle_team_pokemon():
             # Starting a new clock here would drop the part of an HP this
             # Pokémon has already rested for.
             if not services.db.save_main_pokemon(incoming.to_dict()):
-                tooltip("Could not save the selected Pokémon; switch cancelled.")
+                _tell("Could not save the selected Pokémon; switch cancelled.")
                 return
             _cancel_main_faint_deferral()
             bench_outgoing(main_pokemon)
@@ -191,7 +202,7 @@ def cycle_team_pokemon():
             mark_swap_turn_lost()
         except Exception as e:
             print(f"Error updating pokemon: {e}")
-            tooltip(f"Error switching pokemon: {e}")
+            _tell(f"Error switching pokemon: {e}")
             return
 
         # Repaint immediately through the HUD's single repaint entry point.
@@ -211,7 +222,7 @@ def cycle_team_pokemon():
                 "switched_pokemon", pokemon_name=display_name, level=pkmn_level
             )
         except Exception:
-            switch_msg = f"Switched to {display_name}! Lv. {pkmn_level}"
+            switch_msg = f"Switched to {display_name}! Lv {pkmn_level}"
 
         # The HUD refresh above only repaints the bottom-of-reviewer bars —
         # the separate Ankimon Window popup has its own sprite/name label and
@@ -233,14 +244,14 @@ def cycle_team_pokemon():
         # otherwise the same sentence appears twice at once, which is the
         # overlap show_in_ankimon_window() exists to remove.
         if not shown_in_window:
-            tooltip(switch_msg)
+            _tell(switch_msg)
 
     except Exception as e:
         print(f"Unexpected error: {e}")
         import traceback
 
         traceback.print_exc()
-        tooltip(f"Error: {str(e)}")
+        _tell(f"Error: {str(e)}")
 
 
 def set_collected_ids(ids):
@@ -256,7 +267,7 @@ def catch_shortcut_function():
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
-            tooltip("You only catch a pokemon once it's fainted!")
+            _tell("You only catch a pokemon once it's fainted!")
         else:
             # Auto-battle enabled - toggle override
             toggle_auto_battle_override("catch")
@@ -270,7 +281,7 @@ def defeat_shortcut_function():
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
-            tooltip("Wild pokemon has to be fainted to defeat it!")
+            _tell("Wild pokemon has to be fainted to defeat it!")
         else:
             # Auto-battle enabled - toggle override
             toggle_auto_battle_override("defeat")
@@ -286,15 +297,15 @@ def flee_menu_function():
     enemy = services.enemy_pokemon
     tracker = services.tracker
     if enemy.hp < 1:
-        tooltip(translate("flee_enemy_fainted"))
+        _tell(translate("flee_enemy_fainted"))
         return
     name = enemy.display_name or enemy.name
     if not tracker.flee_requested:
-        from .functions.battle_abilities import traps_player
+        from .poke_engine_hooks.patches.abilities import traps_player
         from .localized_text import ability_name
 
         if traps_player(enemy, services.main_pokemon):
-            tooltip(
+            _tell(
                 translate(
                     "flee_trapped",
                     pokemon_name=name,
@@ -305,7 +316,22 @@ def flee_menu_function():
     tracker.flee_requested = not tracker.flee_requested
     key = "flee_queued" if tracker.flee_requested else "flee_cancelled"
     refresh_battle_buttons()
-    tooltip(translate(key, pokemon_name=name))
+    _say_flee(translate(key, pokemon_name=name))
+
+
+def _say_flee(message):
+    """The Flee button shows that it is queued, so say it only the first times."""
+    from aqt import mw
+
+    reviewing = getattr(mw, "state", None) == "review"
+    if reviewing and _button_mode != "disabled" and not first_times("flee", 3):
+        return
+    if reviewing and services.settings.get("gui.reviewer_text_message_box"):
+        from .functions.drawing_utils import show_message
+
+        show_message(message, "#F0B27A")
+    else:
+        _tell(message)
 
 
 def team_cycle_shortcut_function():
@@ -324,11 +350,19 @@ def test_encounter_shortcut_function():
             reviewer_obj,
             update_hud=True,
         )
-        tooltip("New encounter triggered (Test Hotkey 0)")
+        _tell("New encounter triggered (Test Hotkey 0)")
 
 
 # The wrappers are installed once and read the latest settings on each call.
-_current_keys = {"catch": "6", "defeat": "5", "team_cycle": "9"}
+# "defeat" and "catch" are shared with Flee and Items. The two "only" keys do
+# nothing else, and are empty until the player chooses them.
+_current_keys = {
+    "catch": "6",
+    "defeat": "5",
+    "team_cycle": "9",
+    "catch_only": "",
+    "defeat_only": "",
+}
 _original_shortcutkeys_wrapped = False
 _ui_hooks_installed = False
 _button_mode = "disabled"
@@ -426,12 +460,31 @@ def refresh_battle_buttons() -> None:
         _last_button_state = state
 
 
+def _button_keys():
+    """The key for each button. An action's own key comes before the shared one."""
+    keys = _current_keys
+    return {
+        "flee": keys["defeat"],
+        "items": keys["catch"],
+        "defeat": keys["defeat_only"] or keys["defeat"],
+        "catch": keys["catch_only"] or keys["catch"],
+        "team_cycle": keys["team_cycle"],
+    }
+
+
 def _shortcut_labels():
     from .pyobj.settings import shortcut_labels_visible
 
     if not shortcut_labels_visible("reviewer"):
         return {}
-    return {name: key.title() for name, key in _current_keys.items()}
+    return {name: key.title() for name, key in _button_keys().items() if key}
+
+
+def _shortcut_titles():
+    return {
+        name: tr.actions_shortcut_key(val=key) if key else ""
+        for name, key in _button_keys().items()
+    }
 
 
 def _resolve_team_cycle_key(team_cycle_shortcut):
@@ -471,6 +524,9 @@ def setup_reviewer_ui(
     _current_keys["catch"] = str(catch_shortcut).lower()
     _current_keys["defeat"] = str(defeat_shortcut).lower()
     _current_keys["team_cycle"] = _resolve_team_cycle_key(team_cycle_shortcut)
+    for name in ("catch_only", "defeat_only"):
+        key = services.settings.get(f"controls.{name}_key", "")
+        _current_keys[name] = str(key or "").lower()
 
     if not _original_shortcutkeys_wrapped:
         # Reload-teardown contract: capture the pristine method once, and always
@@ -488,13 +544,18 @@ def setup_reviewer_ui(
             original = _old(self)
             # Resolve the action when the key is pressed. The same shortcuts
             # stay installed across many encounters in a single review.
-            original.append((_current_keys["catch"], _items_or_catch))
-            original.append((_current_keys["defeat"], _flee_or_defeat))
-            original.append(
-                (_current_keys["team_cycle"], lambda: team_cycle_shortcut_function())
-            )
+            # Anki uses the last action on a key, so a key that only catches or
+            # defeats wins over a shared one.
+            shortcuts = [
+                (_current_keys["catch"], _items_or_catch),
+                (_current_keys["defeat"], _flee_or_defeat),
+                (_current_keys["team_cycle"], lambda: team_cycle_shortcut_function()),
+                (_current_keys["catch_only"], lambda: catch_shortcut_function()),
+                (_current_keys["defeat_only"], lambda: defeat_shortcut_function()),
+            ]
             if is_dev_mode():
-                original.append(("0", lambda: test_encounter_shortcut_function()))
+                shortcuts.append(("0", lambda: test_encounter_shortcut_function()))
+            original.extend(entry for entry in shortcuts if entry[0])
             return original
 
         Reviewer._shortcutKeys = wrap(
@@ -506,8 +567,18 @@ def setup_reviewer_ui(
         gui_hooks.reviewer_will_show_context_menu.append(_add_more_actions)
 
         def _linkHandler_wrap(self, url, _old):
-            if url == "ankimon_resize":
-                self.bottom.web.adjustHeightToFit()
+            command, _, height = url.partition(":")
+            if command == "ankimon_resize":
+                # Anki can hide the bar. It sets the height when it shows it again.
+                # Onigiri hides it with a height of 0.
+                web = self.bottom.web
+                if getattr(web, "hidden", False) or web.maximumHeight() == 0:
+                    return True
+                if height.isdecimal():
+                    # Onigiri undoes adjustHeightToFit, so its bar gets the exact height.
+                    web.setFixedHeight(int(height))
+                else:
+                    web.adjustHeightToFit()
                 return True
             if _button_mode == "disabled":
                 return _old(self, url)
@@ -527,6 +598,10 @@ def setup_reviewer_ui(
                 team_cycle_shortcut_function()
             else:
                 return _old(self, url)
+            # A click moves the focus to the bar, but key 8 is read by the card's page.
+            from aqt import mw
+
+            mw.reviewer.web.setFocus()
             return True
 
         def _bottomHTML_wrap(self, _old):
@@ -535,6 +610,7 @@ def setup_reviewer_ui(
             bottom = _old(self)
             _last_button_state = _button_state()
             translate = services.translator.translate
+            titles = {name: escape(text) for name, text in _shortcut_titles().items()}
             return bottom + _bottomHTML_template % dict(
                 actions=json.dumps(_last_button_state),
                 keys=json.dumps(_shortcut_labels()).replace("<", "\\u003c"),
@@ -545,11 +621,11 @@ def setup_reviewer_ui(
                 catch=escape(translate("reviewer_catch")),
                 defeat=escape(translate("reviewer_defeat")),
                 cycle_team=escape(translate("reviewer_cycle_team")),
-                CatchKey=escape(tr.actions_shortcut_key(val=_current_keys["catch"])),
-                DefeatKey=escape(tr.actions_shortcut_key(val=_current_keys["defeat"])),
-                TeamCycleKey=escape(
-                    tr.actions_shortcut_key(val=_current_keys["team_cycle"])
-                ),
+                FleeKey=titles["flee"],
+                ItemsKey=titles["items"],
+                CatchKey=titles["catch"],
+                DefeatKey=titles["defeat"],
+                TeamCycleKey=titles["team_cycle"],
             )
 
         # Reload-teardown contract (same as _shortcutKeys above): capture the
@@ -585,12 +661,9 @@ def _refresh_reviewer_keys(*, rebind):
     bottom = getattr(mw, "bottomWeb", None)
     if bottom is None:
         return
-    titles = {
-        name: tr.actions_shortcut_key(val=key) for name, key in _current_keys.items()
-    }
     try:
         bottom.eval(
-            f"window.ankimonSetKeys?.({json.dumps(_shortcut_labels())}, {json.dumps(titles)});"
+            f"window.ankimonSetKeys?.({json.dumps(_shortcut_labels())}, {json.dumps(_shortcut_titles())});"
         )
     except RuntimeError:
         # The next bottom bar will pick up the labels in _bottomHTML.

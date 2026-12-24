@@ -21,12 +21,21 @@ except Exception:
     mw = None
 import functools
 import json
+import re
 import math
 import random
 import unicodedata
 import csv
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..pyobj.pokemon_obj import PokemonObject
+from .evolution_requirements import (
+    ROCKRUFF,
+    ability_allows,
+    individual_decides_evolution,
+    individual_evolution,
+    party_allows,
+    party_requirement,
+)
 
 GROWTH_RATES = {
     1: "slow",
@@ -602,10 +611,13 @@ def search_pokedex(pokemon_name, variable):
 
             # 2. Try normalized version (no spaces, hyphens, apostrophes, dots or colons)
             # This handles cases like "Venusaur-Mega" matching "venusaurmega"
+            # pokemon.csv's "basculegion-female" is "basculegionf" here.
             normalized_name = (
-                current_name.replace(" ", "")
+                re.sub(r"-female$", "f", current_name)
+                .replace(" ", "")
                 .replace("-", "")
                 .replace("'", "")
+                .replace("’", "")
                 .replace(".", "")
                 .replace(":", "")
             )
@@ -650,10 +662,55 @@ def search_pokedex_by_id(species_id):
     return id_index.get(safe_int(species_id), "Pokémon not found")
 
 
+# The games call every form of these by the species' name alone, whatever its cloak,
+# size, color or device. ankidex.js has the same list.
+_ONE_NAME_SPECIES = {
+    "Burmy",
+    "Wormadam",
+    "Rotom",
+    "Basculin",
+    "Pumpkaboo",
+    "Gourgeist",
+    "Oricorio",
+    "Lycanroc",
+    "Minior",
+    "Basculegion",
+    "Squawkabilly",
+    "Tatsugiri",
+}
+
+
+def _has_one_name(name: str) -> bool:
+    """Whether a name like "Rotom-Wash" is a form that the games don't name."""
+    species, _, form = name.partition("-")
+    return bool(form) and species in _ONE_NAME_SPECIES and "Mega" not in form
+
+
+def get_unnamed_form(pokemon_id) -> str:
+    """The form that its name leaves out: "Wash" for a Wash Rotom, else ""."""
+    entry = _load_pokedex_cache().get(search_pokedex_by_id(pokemon_id), {})
+    form = entry.get("forme") or entry.get("baseForme") or ""
+    if entry.get("name", "").partition("-")[0] not in _ONE_NAME_SPECIES or "Mega" in form:
+        return ""
+    return {"M": "Male", "F": "Female"}.get(form, form)
+
+
+def add_form_to_name(name: str, pokemon_id) -> str:
+    """Put the form before a name that leaves it out: "Wash Rotom".
+
+    Use it where a player looks at a Pokémon or chooses one. A picture is not enough:
+    sprites can be hidden, and Large and Super Pumpkaboo share one.
+    """
+    return f"{get_unnamed_form(pokemon_id)} {name}".strip()
+
+
 def format_lore_name(name: str) -> str:
     """Transform internal hyphenated names into lore-accurate ones (e.g. Venusaur-Mega -> Mega Venusaur)."""
     if not name or not isinstance(name, str):
         return name
+
+    if _has_one_name(name):
+        return name.partition("-")[0]
 
     if name.lower() == "eternatus-eternamax":
         return "Eternamax"
@@ -739,6 +796,12 @@ def get_pretty_name_for_name(pokemon_name):
         if internal_name in pokedex_data:
             raw_name = pokedex_data[internal_name].get("name", pokemon_name.title())
             return format_lore_name(raw_name)
+
+        # An evolved Pokémon is saved under its name in pokemon.csv, which can say
+        # more than the pokedex does: "Wormadam-plant", "Lycanroc-midday".
+        for pokemon_id, row in _load_pokemon_csv_cache().items():
+            if row["identifier"].replace("-", "") == internal_name:
+                return get_pretty_name_for_id(pokemon_id)
 
         # Fallback: try removing common suffixes if direct match fails
         for suffix in ["-mega", "-gmax", "-alola", "-galar", "-hisui", "-paldea"]:
@@ -841,6 +904,16 @@ def get_effort_values(actual_id: int) -> dict[str, int]:
     }
 
 
+def get_form_ids(first_species: int, last_species: int) -> set[int]:
+    """The ids of every form, 10000 and up, of the species in this range."""
+    return {
+        entry["actual_id"]
+        for entry in _load_pokedex_cache().values()
+        if safe_int(entry.get("actual_id")) >= 10000
+        and first_species <= safe_int(entry.get("species_id")) <= last_species
+    }
+
+
 def get_pokemon_descriptions(species_id, language):
     """Get pokemon descriptions from cache. Returns a random description if multiple exist."""
     language = _normalize_language_id(language)
@@ -850,6 +923,10 @@ def get_pokemon_descriptions(species_id, language):
 
     # Get descriptions for this species and language
     descriptions = all_descriptions.get((species_id, language), [])
+    if not descriptions and safe_int(species_id) >= 10000:
+        # Most forms have no text of their own, so they share their species' one.
+        base_id = safe_int(search_pokedex(search_pokedex_by_id(species_id), "species_id"))
+        descriptions = all_descriptions.get((base_id, language), [])
 
     if descriptions:
         if len(descriptions) > 1:
@@ -1004,6 +1081,8 @@ def get_pokemon_diff_lang_name(pokemon_id: int, language: int):
             base_lang_name = names_cache.get((species_id, language))
             if base_lang_name:
                 # If we have a hyphenated name, reconstruct with translated base
+                if _has_one_name(raw_pokedex_name):
+                    return base_lang_name
                 if "-" in raw_pokedex_name:
                     suffix = raw_pokedex_name[raw_pokedex_name.find("-") :]
                     localized = _localize_form_name(base_lang_name, suffix, language)
@@ -1058,6 +1137,15 @@ def resolve_display_name(
             return nickname
 
     return pretty_name
+
+
+def saved_pokemon_name(record: dict) -> str:
+    """The name a player knows a saved Pokémon by, for a message about it."""
+    settings = services.settings
+    language = 9 if settings is None else int(settings.get("misc.language", 9))
+    name = str(record.get("name") or "Pokémon")
+    nickname = record.get("nickname") or ""
+    return resolve_display_name(safe_int(record.get("id")), name, nickname, language)
 
 
 def extract_ids_from_file():
@@ -1283,6 +1371,16 @@ def gender_allows_evolution(evolved_species_id, caller_gender_id, trigger_ids) -
     return required_gender_id is None or required_gender_id == caller_gender_id
 
 
+def evolution_target(pokedex_data, name) -> Optional[dict]:
+    """The pokedex.json entry for a display name out of an ``evos`` list.
+
+    Keys drop all punctuation, which includes the curly apostrophe of
+    Sirfetch’d. ``None`` when there is no such entry.
+    """
+    name = name.lower()
+    return pokedex_data.get(re.sub(r"[ '’.:-]", "", name)) or pokedex_data.get(name)
+
+
 def evolution_target_species_id(target_data) -> int:
     """National id of the evolved species a ``pokedex.json`` entry describes.
 
@@ -1433,25 +1531,49 @@ def filter_nature_split_forms(evo_ids, nature):
 
 
 def evolution_required_time(target_data):
-    """Return ``"day"``/``"night"`` when a candidate is clock-gated, else None."""
+    """``"day"``, ``"evening"`` or ``"night"`` for a clock-gated candidate, else None."""
     if not isinstance(target_data, dict):
         return None
     condition = (target_data.get("evoCondition") or "").lower()
     if "day" in condition:
         return "day"
+    if "evening" in condition:
+        return "evening"
     if "night" in condition:
         return "night"
     return None
 
 
 def evolution_time_allows(target_data, current_time=None) -> bool:
-    """Check the candidate’s day/night requirement using the evolution clock."""
+    """Check the candidate’s time-of-day requirement using the evolution clock."""
     if not isinstance(target_data, dict):
         return False
     required_time = evolution_required_time(target_data)
     if required_time is None:
         return True
+    if required_time == "evening":
+        # The last hour of the day, so it is not a time of day of its own.
+        from .friendship_evolution import is_evening
+
+        return is_evening()
     return (current_time or get_time_of_day()) == required_time
+
+
+def evolution_item_matches(target_data, item_name) -> bool:
+    """Whether ``item_name`` is the item a candidate evolution asks for.
+
+    pokedex.json has display names ("King's Rock") and items.csv identifiers
+    ("kings-rock"), so spaces, hyphens and apostrophes are ignored. Milcery
+    evolves with any Sweet, as in the games.
+    """
+
+    def fold(name):
+        return re.sub(r"[ '-]", "", str(name or "").lower())
+
+    required, given = fold(target_data.get("evoItem")), fold(item_name)
+    if required == "sweet":
+        return given.endswith("sweet")
+    return bool(required) and required == given
 
 
 def item_evolution_time_requirement(pokemon_id, item_id, gender=None):
@@ -1509,17 +1631,7 @@ def check_evolution_by_item(pokemon_id, item_id, gender=None, ignore_time=False)
                     eligible_evos = []
 
                     for target_evo_name in evo_list:
-                        normalized_target = (
-                            target_evo_name.lower()
-                            .replace(" ", "")
-                            .replace("-", "")
-                            .replace("'", "")
-                            .replace(".", "")
-                            .replace(":", "")
-                        )
-                        target_data = pokedex_data.get(
-                            normalized_target
-                        ) or pokedex_data.get(target_evo_name.lower())
+                        target_data = evolution_target(pokedex_data, target_evo_name)
 
                         if target_data and target_data.get("evoType") in (
                             "useItem",
@@ -1543,25 +1655,7 @@ def check_evolution_by_item(pokemon_id, item_id, gender=None, ignore_time=False)
                             ):
                                 continue
 
-                            # Normalize both sides by stripping spaces, hyphens and
-                            # apostrophes so pokedex.json display names (e.g.
-                            # "King's Rock") match items.csv identifiers (e.g.
-                            # "kings-rock"), which drop the apostrophe.
-                            required_item = (
-                                (target_data.get("evoItem") or "")
-                                .lower()
-                                .replace(" ", "")
-                                .replace("-", "")
-                                .replace("'", "")
-                            )
-                            normalized_item_name = (
-                                (item_name or "")
-                                .lower()
-                                .replace(" ", "")
-                                .replace("-", "")
-                                .replace("'", "")
-                            )
-                            if required_item == normalized_item_name:
+                            if evolution_item_matches(target_data, item_name):
                                 eligible_evos.append(target_data)
 
                     if eligible_evos:
@@ -1733,33 +1827,41 @@ def check_evolution_for_pokemon(
             if evo_list:
                 active_region = _get_active_region()
                 eligible_evos = []
+                ability_record = {}
+                if safe_int(pokemon_id) == ROCKRUFF:
+                    ability_record = services.db.get_pokemon(individual_id) or {}
 
                 for target_evo_name in evo_list:
-                    normalized_target = (
-                        target_evo_name.lower()
-                        .replace(" ", "")
-                        .replace("-", "")
-                        .replace("'", "")
-                        .replace(".", "")
-                        .replace(":", "")
-                    )
-                    target_data = pokedex_data.get(
-                        normalized_target
-                    ) or pokedex_data.get(target_evo_name.lower())
+                    target_data = evolution_target(pokedex_data, target_evo_name)
 
-                    if target_data:
+                    if target_data and ability_allows(
+                        safe_int(pokemon_id),
+                        evolution_target_species_id(target_data),
+                        ability_record,
+                    ):
                         # In Smogon-style pokedex.json, evoLevel is on the evolved species.
                         condition = (target_data.get("evoCondition") or "").lower()
 
                         if condition == "minimumdefeated":
+                            # Basculegion's form follows from its gender.
+                            siblings = [
+                                evolution_target_species_id(
+                                    evolution_target(pokedex_data, name)
+                                )
+                                for name in evo_list
+                            ]
+                            if evolution_target_species_id(
+                                target_data
+                            ) not in filter_gender_split_forms(siblings, gender):
+                                continue
                             evo_defeated = safe_int(target_data.get("evoDefeated"))
                             if evo_defeated > 0:
                                 pokemon_data = services.db.get_pokemon(individual_id)
                                 if pokemon_data:
-                                    pokemon_obj = PokemonObject.from_dict(pokemon_data)
                                     if (
-                                        pokemon_obj.pokemon_defeated or 0
-                                    ) >= evo_defeated:
+                                        safe_int(pokemon_data.get("pokemon_defeated"))
+                                        >= evo_defeated
+                                    ):
                                         evo_id = safe_int(
                                             target_data.get("actual_id")
                                             or target_data.get("species_id")
@@ -1782,9 +1884,10 @@ def check_evolution_for_pokemon(
                         # Move-use evolutions (e.g. Wyrdeer) count uses on the
                         # individual's record (see condition_evolutions); unlike
                         # plain levelMove ones, the move need not still be known.
+                        # Losing HP (Runerigus) is saved as one use.
                         required_move_uses = safe_int(
                             target_data.get("evoMoveUses")
-                        )
+                        ) or int(safe_int(target_data.get("evoHpLost")) > 0)
                         if required_move_uses > 0:
                             from .condition_evolutions import recorded_move_uses
 
@@ -1838,6 +1941,13 @@ def check_evolution_for_pokemon(
                             if knows_move:
                                 is_level_evo = True
 
+                        # Mantyke and Pancham: a teammate is needed too.
+                        party = party_requirement(
+                            evolution_target_species_id(target_data)
+                        )
+                        if party is not None:
+                            is_level_evo = level >= min_level and party_allows(party)
+
                         if is_level_evo:
                             # Gender gate from the bundled CSV (veekun ids:
                             # 1 = female, 2 = male): Vespiquen needs a female
@@ -1852,13 +1962,7 @@ def check_evolution_for_pokemon(
                             ):
                                 continue
 
-                            time_of_day = None
-                            if "day" in condition:
-                                time_of_day = "day"
-                            elif "night" in condition:
-                                time_of_day = "night"
-
-                            if time_of_day is None or time_of_day == current_time:
+                            if evolution_time_allows(target_data, current_time):
                                 target_region = target_data.get("evoRegion")
 
                                 if target_region:
@@ -1871,17 +1975,7 @@ def check_evolution_for_pokemon(
                                 else:
                                     has_matching_regional_sibling = False
                                     for sibling_name in evo_list:
-                                        sib_norm = (
-                                            sibling_name.lower()
-                                            .replace(" ", "")
-                                            .replace("-", "")
-                                            .replace("'", "")
-                                            .replace(".", "")
-                                            .replace(":", "")
-                                        )
-                                        sib_data = pokedex_data.get(
-                                            sib_norm
-                                        ) or pokedex_data.get(sibling_name.lower())
+                                        sib_data = evolution_target(pokedex_data, sibling_name)
                                         if (
                                             sib_data
                                             and sib_data.get("evoRegion")
@@ -1920,6 +2014,19 @@ def check_evolution_for_pokemon(
                                 for candidate in eligible_evos
                                 if evolution_target_species_id(candidate) in kept
                             ]
+
+                    # Tyrogue, Wurmple and others: the individual decides.
+                    # Its saved record is what the PC's "Evolve now" uses too.
+                    species_id = safe_int(pokemon_id)
+                    if individual_decides_evolution(species_id):
+                        wanted = individual_evolution(
+                            species_id, services.db.get_pokemon(individual_id) or {}
+                        )
+                        eligible_evos = [
+                            candidate
+                            for candidate in eligible_evos
+                            if evolution_target_species_id(candidate) == wanted
+                        ] or eligible_evos
 
                     eligible_evos.sort(key=lambda x: 0 if x.get("evoRegion") else 1)
                     target_data = eligible_evos[0]
@@ -2225,12 +2332,10 @@ def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
     invalidate_shiny_charm_cache()
 
     if not silent:
-        from .drawing_utils import tooltipWithColour
+        from .drawing_utils import show_message
 
         try:
-            tooltipWithColour(
-                "Pokédex Complete! You received the Shiny Charm!", "#F7DC6F"
-            )
+            show_message("Pokédex Complete! You received the Shiny Charm!", "#F7DC6F")
         except Exception as e:
             # The charm is already granted; only the announcement failed.
             logger = services.logger

@@ -107,7 +107,8 @@ class FakeSettings:
             "gui.hud_pokemon_gen": True,
             "gui.hud_pokemon_lvl": True,
             "gui.hud_pokemon_name": True,
-            "gui.hud_status_badge": True,
+            "gui.hud_player_status_badge": True,
+            "gui.hud_enemy_status_badge": True,
             "gui.hud_owned_indicator": True,
             "gui.hud_enemy_shiny_indicator": True,
             "gui.hud_player_shiny_indicator": True,
@@ -178,7 +179,7 @@ def _install_common_mocks(fake_services):
         sys.modules[name] = MagicMock()
 
     const_mod = types.ModuleType("Ankimon.const")
-    const_mod.status_colors_html = {}
+    const_mod.status_names = {}
     sys.modules["Ankimon.const"] = const_mod
 
     services_mod = types.ModuleType("Ankimon.services")
@@ -200,20 +201,17 @@ def _load_module(mod_name, rel_path):
 
 def _load_reviewer_obj(fake_services):
     _install_common_mocks(fake_services)
-    for sub in [
-        "Ankimon.pyobj.pokemon_obj",
-        "Ankimon.functions.pokemon_functions",
+    for sub in ["Ankimon.functions.pokemon_functions", "Ankimon.resources"]:
+        sys.modules[sub] = MagicMock()
+    # The HUD's markup and styles don't need Anki, so load the real ones.
+    for real in [
+        "Ankimon.const",
         "Ankimon.functions.create_css_for_reviewer",
         "Ankimon.functions.create_gui_functions",
-        "Ankimon.resources",
     ]:
-        sys.modules[sub] = MagicMock()
+        sys.modules.pop(real, None)
 
     mod = _load_module("Ankimon.pyobj.reviewer_obj", "Ankimon/pyobj/reviewer_obj.py")
-    # Render helpers are imported from now-mocked modules; make them return
-    # concrete strings/ints so update_life_bar runs end to end.
-    mod.create_status_html = lambda *a, **k: ""
-    mod.create_css_for_reviewer = lambda *a, **k: ""
     mod.find_experience_for_level = lambda *a, **k: 100
     return mod
 
@@ -350,6 +348,29 @@ def test_hidden_hud_refresh_persists_live_hp_without_rendering(live_hp):
     )
     assert mgr._last_state is None
     assert db.query_count == 0
+
+
+def test_battle_buttons_follow_the_battle_without_ankimons_hud(monkeypatch):
+    """Onigiri puts its own function in place of ``update_life_bar``. Flee and Items
+    stayed after the wild Pokémon fainted, because only that one updated the bar."""
+    fake_services = types.SimpleNamespace(db=FakeDB(), settings=None, reviewer=None)
+    mod, mgr = _new_manager(fake_services)
+    reviewer_ui = types.SimpleNamespace(refresh_battle_buttons=MagicMock())
+    monkeypatch.setitem(sys.modules, "Ankimon.reviewer_ui", reviewer_ui)
+    replacement = MagicMock(side_effect=[None, RuntimeError("its own problem")])
+    monkeypatch.setattr(mgr, "update_life_bar", replacement)
+    # refresh_hud imports it, and the module has it from when it was loaded.
+    assert sys.modules["aqt"].mw is mod.mw
+    mod.mw.state = "review"
+
+    mgr.refresh_hud()
+    assert reviewer_ui.refresh_battle_buttons.call_count == 1
+    mgr.refresh_hud()
+    assert replacement.call_count == reviewer_ui.refresh_battle_buttons.call_count == 2
+
+    mod.mw.state = "overview"
+    mgr.refresh_hud()
+    assert reviewer_ui.refresh_battle_buttons.call_count == 2
 
 
 def _hp_sync_manager(saved_hp, live_hp):
@@ -529,6 +550,46 @@ def test_setup_reviewer_ui_three_and_four_args_idempotent():
     assert ui._current_keys["catch"] == "7"
     # 4th arg defaulted from services.settings.
     assert ui._current_keys["team_cycle"] == "9"
+
+
+def test_catch_and_defeat_have_no_key_of_their_own_by_default():
+    fake_services = types.SimpleNamespace(db=None, settings=FakeSettings())
+    dummy = _DummyReviewerFactory.make()
+    ui = _load_reviewer_ui(fake_services, dummy_reviewer=dummy, wrap_counter=[])
+    ui.is_dev_mode = lambda: False
+    ui.setup_reviewer_ui("6", "5", True, "9")
+
+    assert [key for key, _ in dummy._shortcutKeys(dummy())] == ["x", "6", "5", "9"]
+    assert ui._button_keys() == {
+        "flee": "5",
+        "items": "6",
+        "defeat": "5",
+        "catch": "6",
+        "team_cycle": "9",
+    }
+
+
+def test_own_catch_key_wins_over_a_shared_one():
+    settings = FakeSettings(
+        {"controls.catch_only_key": "6", "controls.defeat_only_key": "Ctrl+D"}
+    )
+    fake_services = types.SimpleNamespace(db=None, settings=settings)
+    dummy = _DummyReviewerFactory.make()
+    ui = _load_reviewer_ui(fake_services, dummy_reviewer=dummy, wrap_counter=[])
+    ui.is_dev_mode = lambda: False
+    ui.catch_shortcut_function = MagicMock()
+    ui.defeat_shortcut_function = MagicMock()
+    ui._items_or_catch = MagicMock()
+    ui.setup_reviewer_ui("6", "5", True, "9")
+
+    # Anki keeps the last action on a key, as a dict does.
+    keys = dict(dummy._shortcutKeys(dummy()))
+    keys["6"]()
+    keys["ctrl+d"]()
+    ui.catch_shortcut_function.assert_called_once_with()
+    ui.defeat_shortcut_function.assert_called_once_with()
+    ui._items_or_catch.assert_not_called()
+    assert ui._button_keys()["defeat"] == "ctrl+d"
 
 
 def test_setup_reviewer_ui_reload_does_not_double_wrap():
@@ -806,3 +867,29 @@ def test_repaint_keeps_live_max_when_saved_row_trails_a_level_up():
     assert mgr.main_pokemon.max_hp == 30
     assert mgr.main_pokemon.hp == mgr.main_pokemon.current_hp == 30
     assert db._pokemon["current_hp"] == 30
+
+
+def test_hp_is_saved_without_ankimons_hud(monkeypatch):
+    """With Onigiri's HUD, a restart in the middle of a battle undid the damage. An
+    Onigimon item reads the saved HP, so any of them healed the Pokémon, too."""
+    db, mgr = _hp_sync_manager(saved_hp=19, live_hp=12)
+    replacement = MagicMock(side_effect=[None, RuntimeError("its own problem"), None])
+    monkeypatch.setattr(mgr, "update_life_bar", replacement)
+
+    mgr.refresh_hud()
+    assert db._pokemon["current_hp"] == 12
+    mgr.main_pokemon.hp = mgr.main_pokemon.current_hp = 9
+    mgr.refresh_hud()
+    assert db._pokemon["current_hp"] == 9
+
+    # Nothing moved: the review path stays off the database here as well.
+    mgr.refresh_hud()
+    assert db.get_pokemon_args == ["main", "main"]
+    assert db.update_pokemon_current_hp.call_count == 2
+
+
+def test_ankimons_hud_saves_hp_once():
+    db, mgr = _hp_sync_manager(saved_hp=19, live_hp=12)
+    db.write_token = lambda: None  # Without it, each look at the HP is a read.
+    mgr.refresh_hud()
+    assert db.get_pokemon_args == ["main"]

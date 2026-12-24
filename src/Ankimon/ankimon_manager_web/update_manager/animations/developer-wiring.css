@@ -1,0 +1,48 @@
+/* Developer: the Joltik in the gap between the panels. The panels cover it, never the
+   other way round, so it can go behind them. */
+.lace { position: absolute; z-index: -1; pointer-events: none; }
+.pair:is([data-lace="installing"], [data-lace="done"], [data-lace="failed"]) .pair-arrow { visibility: hidden; animation: none; }
+
+.lace svg { position: absolute; width: 100%; height: 100%; overflow: visible; shape-rendering: crispEdges; }
+.lace path { display: none; fill: none; stroke: var(--value); stroke-width: 2; }
+:is([data-lace="installing"], [data-lace="done"], [data-lace="failed"]) :is(.lace-pegs, .lace-thread),
+:is([data-lace="installing"], [data-lace="done"]) .lace-signal,
+[data-lace="failed"] .lace-limp { display: inline; }
+.lace .lace-pegs { stroke: var(--line); stroke-width: 4; }
+.lace-thread { stroke-dasharray: var(--length); }
+.lace .lace-signal { visibility: hidden; stroke: var(--text-bright); }
+
+.lace-walker { position: absolute; top: 0; left: 0; }
+[data-lace="checking"] .lace-walker { visibility: hidden; }
+.lace-walker::before { content: ""; position: absolute; display: none; width: 6px; height: 6px; margin: -3px; background: var(--text-bright); }
+[data-lace="installing"] .lace-walker::before { display: block; }
+/* The middle of its body in the 96px picture sits on the thread. */
+.lace-walker img { position: absolute; top: -48px; left: -43px; width: 96px; max-width: none; image-rendering: pixelated; }
+.ankimon-sprites-hidden .lace-walker img { display: none; }
+
+/* While it works, the signal runs down the thread to it. */
+[data-lace="installing"] .lace-signal { stroke-dasharray: 8 88; animation: lace-signal 0.96s steps(12) infinite; }
+[data-lace="installing"] .lace-walker img { animation: lace-spin 0.6s steps(1) infinite; }
+@keyframes lace-spin { 50% { translate: 0 -2px; } }
+@keyframes lace-signal { from { visibility: visible; stroke-dashoffset: 96; } to { visibility: visible; stroke-dashoffset: 0; } }
+
+/* Done: the current runs into the installed version, which is live from then on. */
+[data-lace="done"] .side:not(.offer) .side-frame { background: var(--value); animation: lace-live 1.3s steps(1); }
+@keyframes lace-live { from { background: var(--line); } }
+[data-lace="done"] .lace-signal { stroke-dasharray: 48 var(--length); animation: lace-arrive 0.9s steps(30) 0.4s; }
+@keyframes lace-arrive { from { visibility: visible; stroke-dashoffset: 48; } to { visibility: visible; stroke-dashoffset: calc(-1 * var(--length)); } }
+[data-lace="done"] .lace-walker img { animation: lace-hop 0.3s steps(2) 1.3s 4 alternate; }
+@keyframes lace-hop { to { translate: 0 -6px; } }
+
+/* Failed: no current. The thread snaps and it lands on its back. */
+[data-lace="failed"] :is(.lace-thread, .lace-limp) { stroke: var(--line-hover); }
+[data-lace="failed"] .lace-thread { visibility: hidden; animation: lace-whole 0.3s steps(1); }
+[data-lace="failed"] .lace-limp { animation: lace-gone 0.3s steps(1); }
+@keyframes lace-whole { from { visibility: visible; } }
+@keyframes lace-gone { from { visibility: hidden; } }
+[data-lace="failed"] .lace-walker { animation: lace-fall calc(var(--steps) * 40ms) steps(var(--steps)) 0.3s backwards; }
+@keyframes lace-fall { 0% { translate: var(--from); scale: 1 1; } 1%, 100% { scale: 1 -1; } }
+
+/* A pop-up tells the result first, and the endings wait behind it. */
+.app-container[inert] .pair[data-lace] :is(.lace *, .side-frame) { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .lace *, .pair[data-lace] .side-frame { animation: none !important; } }

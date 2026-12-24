@@ -1,0 +1,10 @@
+/* The sand lies under everything in the main part of the page, and Sandslash walks over it. */
+.main-content:has(> .garden) { position: relative; isolation: isolate; }
+.garden, .garden-bit { position: absolute; pointer-events: none; image-rendering: pixelated; }
+.garden { z-index: -1; top: 0; left: 0; }
+.garden.stage { z-index: 3; }
+
+/* Before an install a little sand lies there. */
+.pair { --under: -16px; }
+.garden-bit { left: 44px; bottom: var(--under); }
+@media (max-width: 950px) { .pair { --under: -12px; } }

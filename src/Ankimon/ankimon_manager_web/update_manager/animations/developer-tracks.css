@@ -1,0 +1,64 @@
+/* Developer: a mine cart that lays its own track. See section_animation.js.
+   One pixel of the drawings is 2px; the driver has the size of its sprite. */
+.siding { position: relative; flex: 1; align-self: stretch; min-width: 0; pointer-events: none; }
+.siding.cramped { visibility: hidden; }
+/* Cut off where the header's button begins, so nothing is ever covered. */
+.siding-line { position: absolute; right: 0; bottom: 0; width: calc(var(--count) * 24px + 84px); height: 45px; clip-path: inset(0 -12px); }
+.siding-line * { position: absolute; bottom: 0; }
+
+.siding-start, .siding-track i, .siding-next {
+	--rail: var(--line-hover);
+	width: 24px;
+	height: 6px;
+	background: linear-gradient(var(--rail) 0 0) 0 0/100% 2px no-repeat,
+		linear-gradient(90deg, transparent 2px, var(--wood, var(--type-dark)) 0 8px, transparent 0) 0 2px/12px 4px repeat-x;
+}
+.siding-start { --wood: var(--line); left: 0; width: 48px; }
+/* Pegs mark the way where there is no track. */
+.siding-track { left: 48px; right: 36px; height: 6px; background: linear-gradient(90deg, transparent 4px, var(--line) 0 6px, transparent 0) 0 2px/12px 2px repeat-x; }
+.siding-track i { left: calc(var(--index) * 24px); bottom: var(--loose, 0); }
+.siding-track i:nth-child(4n + 2) { --loose: 2px; }  /* Nobody has checked this track yet. */
+.siding-track i:not(.laid) { visibility: hidden; }
+
+.siding-cart { left: 6px; bottom: 6px; width: 36px; height: 39px; }
+.siding-ride { inset: 0; }
+.siding-cart img { left: -30px; bottom: -36px; width: 96px; height: 96px; clip-path: inset(0 0 42px); scale: -1 1; }
+.siding-cart svg { width: 36px; height: 14px; fill: var(--type-fairy); }
+.siding-cart path:nth-child(2) { fill: var(--text-bright); }
+.siding-cart path:nth-child(3) { fill: var(--type-poison); }
+.siding-cart path:nth-child(4) { fill: var(--line-hover); }
+.siding-cart path:nth-child(5) { fill: var(--bg-dark); }
+.siding-next { left: 7px; bottom: 28px; }
+.siding:not([data-phase="installing"], [data-phase="waiting"]) .siding-next { display: none; }
+
+.siding-sign { right: 12px; width: 2px; height: 14px; background: var(--line-hover); }
+.siding-sign svg { left: -12px; bottom: 9px; width: 26px; height: 26px; padding: 4px; background: var(--bg-dark); box-shadow: inset 0 0 0 2px var(--line-hover); fill: var(--value); }
+
+/* While the length is unknown, the driver looks around for the first piece. */
+[data-phase="waiting"] img { animation: siding-look 1.6s steps(1) infinite; }
+@keyframes siding-look { 50% { scale: 1 1; } }
+
+/* Done: a light goes along the line and makes it level, and the driver cheers. */
+:is([data-phase="done"], [data-phase="same"]) :is(.siding-start, .siding-track i) { --rail: var(--value); bottom: 0; }
+[data-phase="done"] .siding-track i { animation: siding-level 1ms steps(1) calc(var(--index) * 40ms) backwards; }
+@keyframes siding-level { from { --rail: var(--line-hover); bottom: var(--loose, 0); } }
+[data-phase="done"] .siding-cart img { translate: 0 -4px; animation: siding-cheer 0.5s steps(1) calc(var(--count) * 40ms) 3 backwards; }
+@keyframes siding-cheer { from { translate: 0 0; } 50% { translate: 0 -4px; } }
+
+/* Failed: the line ends here, and the driver ducks. */
+.siding-end { left: calc(var(--laid) * 24px + 50px); width: 16px; height: 20px; }
+.siding-end path { fill: var(--line-hover); }
+.siding-end path:nth-child(2) { fill: var(--danger); }
+.siding-end path:nth-child(3) { fill: var(--bg-dark); }
+.siding:not([data-phase="failed"]) .siding-end { display: none; }
+[data-phase="failed"] .siding-end { animation: siding-drop 0.3s steps(3) backwards; }
+@keyframes siding-drop { from { translate: 0 -24px; } }
+[data-phase="failed"] .siding-cart img { translate: 0 14px; clip-path: inset(0 0 56px); animation: siding-duck 0.4s steps(1) backwards; }
+@keyframes siding-duck { from { translate: 0 0; clip-path: inset(0 0 42px); } }
+
+/* The end of an install waits for the pop-up that reports it. */
+body:has(#update-modal:not(.hidden)) .siding * { animation-play-state: paused; }
+/* Without the driver the cart runs by itself, with the next piece on board. */
+.ankimon-sprites-hidden .siding img { display: none; }
+.siding-next:first-child, .ankimon-sprites-hidden .siding-next { bottom: 14px; }
+@media (prefers-reduced-motion: reduce) { .siding * { animation: none !important; } }

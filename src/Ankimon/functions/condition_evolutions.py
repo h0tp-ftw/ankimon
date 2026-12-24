@@ -1,4 +1,4 @@
-"""Move-use evolutions: species that evolve after landing a move N times.
+"""Evolutions counted in battle: landing a move N times, or losing HP.
 
 pokedex.json marks them on the evolved species with ``evoMove`` and
 ``evoMoveUses`` (Stantler -> Wyrdeer: Psyshield Bash, 20 times). Each
@@ -9,6 +9,9 @@ to it (``AnkimonDB.add_pokemon_evo_condition`` / ``add_move_uses``), a
 whole-record save never lowers it for the same species, and counting stops
 once the requirement is met. ``PokemonObject.evo_condition`` is a cache of the
 saved value; a use a busy database refused waits here until the next turn.
+
+Galarian Yamask uses the same count for ``evoHpLost``: it is 1 once the Pokémon
+has lost that much HP in one battle without fainting (``record_hp_lost``).
 
 What counts as one use
 ----------------------
@@ -29,7 +32,7 @@ Scarlet/Violet rule (``misses_count``). Every game excludes a move that was
 prevented, so both rules do. Ankimon has no move styles, so "Agile Style" is
 not modelled. The engine reports each turn's facts in
 ``battle_info["user_move_used"]`` and ``["user_move_landed"]`` (see
-``ankimon_hooks_to_poke_engine``).
+``poke_engine_hooks``).
 """
 
 from typing import NamedTuple, Optional
@@ -38,7 +41,7 @@ from ..services import services
 
 
 class MoveUseEvolution(NamedTuple):
-    move: str  # normalized move id, e.g. "psyshieldbash"
+    move: str  # normalized move id, e.g. "psyshieldbash"; "" for lost HP
     uses: int
 
 
@@ -66,13 +69,15 @@ def move_use_evolution(species_id) -> Optional[MoveUseEvolution]:
         uses = safe_int(target.get("evoMoveUses"))
         if uses > 0 and target.get("evoMove"):
             return MoveUseEvolution(_normalize(target["evoMove"]), uses)
+        if safe_int(target.get("evoHpLost")) > 0:
+            return MoveUseEvolution("", 1)
     return None
 
 
 def tracked_move(species_id) -> Optional[str]:
     """The move whose uses the battle engine should report for this species."""
     evolution = move_use_evolution(species_id)
-    return evolution.move if evolution is not None else None
+    return (evolution.move or None) if evolution is not None else None
 
 
 def misses_count() -> bool:
@@ -96,6 +101,7 @@ def counts_as_use(species_id, battle_info) -> Optional[MoveUseEvolution]:
     counted = "user_move_used" if misses_count() else "user_move_landed"
     if (
         evolution is None
+        or not evolution.move
         or not isinstance(battle_info, dict)
         or battle_info.get("user_move") != evolution.move
         or not battle_info.get(counted)
@@ -152,8 +158,53 @@ def record_move_use(pokemon, battle_info) -> bool:
     the requirement.
     """
     evolution = counts_as_use(pokemon.id, battle_info)
-    if evolution is None:
+    return evolution is not None and _record_use(pokemon, evolution)
+
+
+def hp_loss_needed(species_id) -> int:
+    """The HP this species must lose in one battle to evolve, or 0."""
+    from .pokedex_functions import (
+        _load_pokedex_cache,
+        evolution_target,
+        safe_int,
+        search_pokedex_by_id,
+    )
+
+    pokedex = _load_pokedex_cache()
+    for name in (pokedex.get(search_pokedex_by_id(species_id)) or {}).get("evos") or ():
+        needed = safe_int((evolution_target(pokedex, name) or {}).get("evoHpLost"))
+        if needed > 0:
+            return needed
+    return 0
+
+
+def add_hp_lost(lost, hp_left, battle_info) -> int:
+    """The HP lost in this battle after one more turn; a faint starts over."""
+    if hp_left <= 0:
+        return 0
+    for inst in battle_info.get("instructions") or ():
+        # Life Orb, Rough Skin and others take HP as negative healing, and Pain
+        # Split heals with negative damage. Healing gives none back.
+        if inst[0:2] == ["damage", "user"]:
+            lost += max(0, int(inst[2]))
+        elif inst[0:2] == ["heal", "user"]:
+            lost += max(0, -int(inst[2]))
+    return lost
+
+
+def record_hp_lost(pokemon, lost) -> bool:
+    """Save that ``pokemon`` survived losing ``lost`` HP this battle, if enough.
+
+    Returns True when this completed the requirement.
+    """
+    needed = hp_loss_needed(pokemon.id)
+    if not needed or lost < needed:
         return False
+    return _record_use(pokemon, move_use_evolution(pokemon.id))
+
+
+def _record_use(pokemon, evolution) -> bool:
+    """Add one to the saved count; True when that completed the requirement."""
     before = shown_count(pokemon)
     if before >= evolution.uses:
         return False  # Counting stops once the evolution is due.
@@ -231,9 +282,10 @@ def refresh_live_move_uses(db, db_identity, individual_id):
 
 def move_use_requirement_text(pokemon, target_data, active_region) -> str:
     """Describe the move uses or travel still needed for this evolution."""
-    from .pokedex_functions import safe_int
+    from .pokedex_functions import format_lore_name, safe_int
 
-    required = safe_int(target_data.get("evoMoveUses"))
+    hp_lost = safe_int(target_data.get("evoHpLost"))
+    required = 1 if hp_lost else safe_int(target_data.get("evoMoveUses"))
     if isinstance(pokemon, dict):
         current = recorded_move_uses(
             pokemon.get("individual_id"), pokemon.get("evo_condition")
@@ -241,6 +293,11 @@ def move_use_requirement_text(pokemon, target_data, active_region) -> str:
     else:
         current = shown_count(pokemon)
     remaining = required - current
+    if remaining > 0 and hp_lost:
+        return (
+            f"Needs to lose {hp_lost} HP in one battle, without fainting, "
+            f"to evolve into {format_lore_name(target_data['name'])}"
+        )
     if remaining > 0:
         unit = "time" if remaining == 1 else "times"
         verb = "use" if misses_count() else "land"
