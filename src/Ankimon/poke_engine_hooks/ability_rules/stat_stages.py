@@ -29,6 +29,8 @@ from .suppression import (
 )
 
 _MAX = constants.MAX_BOOSTS
+#: How a move that makes its user faint, such as Memento, says so.
+_FAINTS = [-1, 1]
 _OPPOSITE = instruction_generator.opposite_side
 _ACTIVE = instruction_generator.get_side_from_state
 _CONTRARY = "contrary"
@@ -58,6 +60,8 @@ class _Cause(NamedTuple):
     began: int = 0
     #: Whether that is a status move.
     status_move: bool = False
+    #: Whether its user faints as it is used.
+    user_faints: bool = False
 
 
 _cause = ContextVar("ankimon_stat_change_cause", default=_Cause())
@@ -277,7 +281,8 @@ def _boosts(original):
                 )
         else:
             results = original(mutator, side_string, kept, accuracy, instruction)
-        if reflected:
+        # Memento's user is gone before the drop could come back at it.
+        if reflected and not cause.user_faints:
             results = _reflect(mutator, source, reflected, results, instruction)
         return results
 
@@ -305,6 +310,8 @@ def _action(original):
             through_substitute=through_substitute,
             began=len(instructions.instructions),
             status_move=attacking_move.get(constants.CATEGORY) == constants.STATUS,
+            user_faints=attacking_move.get(constants.HEAL) == _FAINTS
+            and attacking_move.get(constants.HEAL_TARGET) == constants.SELF,
         ):
             return original(
                 mutator,
