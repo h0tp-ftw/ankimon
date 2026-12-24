@@ -1,0 +1,71 @@
+/* Developer: the page as stage scenery. See developer-backstage.js. */
+.page-stage { --front: var(--text-active, white); position: relative; isolation: isolate; }
+/* From the front, only the edge gives away that it is made of plywood. */
+.page-stage::before {
+	content: ""; position: absolute; z-index: -1; inset: 0 auto 0 0; width: 6px;
+	background: linear-gradient(90deg, var(--type-dark) 2px, var(--type-normal) 0 4px, var(--type-dark) 0);
+}
+.stage-wood, .stage-act { position: absolute; inset: 0; pointer-events: none; }
+.stage-wood { z-index: -1; overflow: hidden; color: black; }
+.stage-act { z-index: 2; }
+.stage-wood canvas, .stage-act { display: block; image-rendering: pixelated; }
+.page-stage:not(.page-back) .stage-wood { display: none; }
+/* The gap for the light behind it takes its place from both margins, so that no line breaks differently. */
+.page-ajar { --page-width: min(calc(100% + var(--gap) - 2 * var(--gutter)), 940px); padding-right: var(--gap); }
+@media (max-width: 535px) { .page-ajar { --page-width: calc(100% - 2 * var(--gutter)); } }
+.page-swings { background: var(--bg-dark); box-shadow: inset 0 0 0 2px var(--line-hover); }
+.app-container:has(> .page-swings) {
+	background: linear-gradient(transparent calc(100% - 40px), black 0 calc(100% - 36px), var(--type-dark) 0),
+		repeating-linear-gradient(90deg, transparent 0 26px, black 0 30px, transparent 0 44px, black 0 52px), var(--type-fighting);
+	box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--bg-dark) calc(var(--dusk, 0) * 80%), transparent);
+}
+
+/* The page itself is what turns round: its text shows through the wood, and the dialogue box faces the player. */
+.page-back, .page-back :is(.stage-wood, .stage-act, #update-dialogue) { transform: scaleX(-1); }
+.page-back #update-dialogue { position: relative; z-index: 3; }  /* Timburr's plank hangs behind it. */
+.page-back :is(.top-bar, .section-tabs, .pair, .group) {
+	--text-bright: black; --text-main: black; --text-muted: black; --text-off: black; --text-active: black; --value: black; --value-hover: black;
+	--line: black; --line-hover: black; --accent-blue: black; --switch-off: black; --badge: transparent; --bg-card: transparent; --bg-darker: transparent;
+	color: black;
+	opacity: 0.5;
+}
+.page-back .px-badge { color: black; box-shadow: inset 0 0 0 2px black; }
+.page-back .pair-arrow { background: black; animation: none; }
+/* Rows turn to face whoever uses them. */
+.page-back .group:is(:hover, :focus-within) { transform: scaleX(-1); }
+.page-back .group:is(:hover, :focus-within), .page-back :is(.top-bar, .section-tabs, .pair, .group) :focus-visible {
+	--text-bright: var(--front); --text-main: var(--front); --text-muted: var(--front); --text-active: var(--front); --value: var(--front); --value-hover: var(--front); --switch-off: var(--front);
+}
+.page-back .group:hover:not(:has(:focus-visible)) { --cursor: white; opacity: 1; }
+/* So does what has the focus. It comes out in front of everybody, in the colors of the front. */
+.page-back :is(.top-bar, .section-tabs, .pair, .group):has(:focus-visible) { z-index: auto; opacity: 1; }
+.page-back .side-frame { z-index: auto; }
+.page-back .group:has(:focus-visible) { position: relative; z-index: 3; }
+.page-back .group:has(:focus-visible) .px-heading { translate: 0 -4px; }
+.page-back :is(.top-bar, .section-tabs, .pair, .group) :focus-visible { position: relative; z-index: 3; color: var(--front); background: var(--bg-dark); }
+.page-back :is(.top-bar, .section-tabs, .pair, .group) :focus-visible:not(.px-button, .px-field) { outline: 2px solid var(--cursor); outline-offset: 2px; box-shadow: 0 0 0 6px var(--bg-dark); }
+.page-back :is(.top-bar, .section-tabs, .pair) :focus-visible { transform: scaleX(-1); }
+.page-back a:focus-visible { display: inline-block; }
+.page-back .side-name:has(:focus-visible) { overflow: visible; }
+
+.stage-price, .stage-up { position: absolute; left: 50%; line-height: 1.15; text-align: center; }
+.stage-price { top: 14px; display: grid; padding: 10px 14px 6px; background: white; box-shadow: inset 0 6px var(--type-fighting), 4px 4px black; }
+.stage-price b { font-size: 1.5rem; }
+.stage-up { bottom: 40px; font-size: 1.7rem; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; opacity: 0.55; translate: -50%; rotate: 180deg; }
+/* Releases has a third tab in the place of the price, and Pre-release a list below. */
+.page-stage:has(#release-subtabs:not([hidden])) .stage-price { translate: -110px; }
+.page-stage:has(#release-subtabs:not([hidden])):has(#recent-changes:not(.hidden, [hidden])) .stage-up { display: none; }
+@media (max-width: 950px) { .page-stage:has(#release-subtabs:not([hidden])) .stage-price { display: none; } }
+/* It hangs where the arrow is, also when the panels are above each other. */
+.pair-arrow:has(+ .stage-sign) { visibility: hidden; }
+.stage-sign {
+	--step: 4px;
+	position: absolute; z-index: 2; grid-area: 1 / 2 / 2 / 3; place-self: center; pointer-events: none;
+	padding: 16px 14px 12px; font-size: 1.1rem; line-height: 1.05; text-align: center; white-space: nowrap; color: white;
+	background: linear-gradient(white 0 0) 9px 7px/4px 4px no-repeat, linear-gradient(white 0 0) calc(100% - 9px) 7px/4px 4px no-repeat, var(--type-dark);
+	box-shadow: inset 0 0 0 2px black, inset 0 4px var(--type-normal), inset 0 -5px black;
+}
+@media (max-width: 535px) {
+	.stage-price, .stage-up, .stage-sign br { display: none; }
+	.stage-sign { grid-area: 2 / 1 / 3 / 2; padding: 6px 24px 8px; }
+}

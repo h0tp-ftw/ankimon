@@ -1,0 +1,13 @@
+/* Pre-release: Slowpoke lies in the empty half of the sidebar, three pixels of the page
+   for each of its own. */
+.sidebar { position: relative; }
+.ouch { pointer-events: none; }
+.ouch canvas { position: absolute; bottom: 0; left: 0; image-rendering: pixelated; }
+
+/* A drawer under the rows, which keep their place and still scroll above it. The picture hangs
+   from its top edge: it comes up and sinks with it, and only a jump leaves it. */
+.ouch.flat { position: relative; flex: none; height: 0; overflow: hidden; background: var(--bg-side); box-shadow: inset 0 2px var(--line); transition: height 0.4s steps(6); }
+.ouch.flat.open { height: 132px; overflow: visible; }
+.ouch.flat canvas { top: -88px; left: calc(50% - 240px); left: max(0px, calc(50% - 240px)); }
+
+@media (prefers-reduced-motion: reduce) { .ouch.flat { transition: none; } }

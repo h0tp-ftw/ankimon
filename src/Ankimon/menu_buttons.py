@@ -19,6 +19,7 @@ from .pyobj.save_transfer import (
     export_save,
     import_save,
 )
+from . import update_notice
 from .services import services
 from .utils import is_alive, is_dev_mode, is_main_thread
 
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 
 _MENU_RECORD = "_ankimon_menubar_menu"
 _mobile_battles_action: Optional[QAction] = None
+_update_actions: tuple = ()  # The Help menu and its Check for Updates
 
 
 def _menu_text(key: str) -> str:
@@ -112,7 +114,7 @@ def create_menu_actions(
     from .singletons import get_items_window, get_nature_chart, swap_ankimon_account
 
     # Keep the two live submenu handles used by the battle and challenge harnesses.
-    global game_menu, profile_menu, _mobile_battles_action
+    global game_menu, profile_menu, _mobile_battles_action, _update_actions
     root = QMenu("&" + _menu_text("ankimon_button_title"), mw)
     root.menuAction().setMenuRole(QAction.MenuRole.NoRole)
 
@@ -352,9 +354,13 @@ def create_menu_actions(
     _action(help_menu, "report_bug_button", report_bug)
     _action(help_menu, "browse_issues_button", browse_issues)
     help_menu.addSeparator()
-    _action(
+    update_action = _action(
         help_menu, "ankimon_update_button", lambda: _open_shell_at("update_manager")
     )
+    _update_actions = (help_menu.menuAction(), update_action)
+    for marked in _update_actions:
+        marked.setData(marked.text())
+    update_update_badge(len(update_notice.waiting()))
     _action(help_menu, "ankimon_version_button", version_dialog.open)
     help_menu.addSeparator()
     _action(help_menu, "ankimon_credits_button", credits.show_window)
@@ -371,13 +377,22 @@ def create_menu_actions(
     setattr(services, _MENU_RECORD, root)
 
 
-def update_mobile_badge(count: int) -> None:
+def _set_badge(action: Optional[QAction], count: int) -> None:
     """Update the translated label only when the menu exists on the GUI thread."""
     try:
-        action = _mobile_battles_action
         if not is_main_thread() or not is_alive(action):
             return
         label = action.data()
         action.setText(f"({count}) {label}" if count and count > 0 else label)
     except Exception:
         pass  # A badge update must never interrupt sync or profile startup.
+
+
+def update_mobile_badge(count: int) -> None:
+    _set_badge(_mobile_battles_action, count)
+
+
+def update_update_badge(count: int) -> None:
+    """Mark Check for Updates, and Help, which it is in."""
+    for action in _update_actions:
+        _set_badge(action, count)

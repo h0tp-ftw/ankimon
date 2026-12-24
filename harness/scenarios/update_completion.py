@@ -15,7 +15,7 @@ def main():
     driver = RealDriver(first_encounter=False)
     from PyQt6.QtCore import Qt
     from PyQt6.QtTest import QTest
-    from Ankimon.pyobj import update_dialog as ud, update_manager as um
+    from Ankimon.pyobj import sprite_updater, update_dialog as ud, update_manager as um
 
     app = driver.env.app
     queue = []
@@ -50,7 +50,9 @@ def main():
 
     with patch.object(ud, "_start_query_op", query), patch.object(
         driver.aqt.mw.taskman, "run_on_main", queue.append
-    ), patch.object(um, "apply_update", install):
+    ), patch.object(um, "apply_update", install), patch.object(
+        sprite_updater, "update_sprites_with_version", return_value=None
+    ):
         for release in (None, {"name": "2.1", "zipball_url": "controlled"}):
             for outcome in ("success", "download_failure", "worker_failure"):
                 with patch.object(um, "_download_branch_zip", side_effect=download) as branch, patch.object(
@@ -72,7 +74,7 @@ def main():
                     assert dialog.btn_close.isEnabled()
                     if outcome == "success":
                         assert values == sorted(values), values
-                        assert values[-1] == 100 and 40 in values and 99 in values
+                        assert values[-1] == 100 and 40 in values and 90 in values
                         assert dialog.btn_close.text() == "Close Anki"
                         assert "reopen" in dialog.status_label.text()
                         assert not dialog.windowIcon().isNull()

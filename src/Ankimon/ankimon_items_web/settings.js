@@ -27,7 +27,8 @@
         'gui.hud_enemy_sprite',
         'gui.hud_xp_bar',
         'gui.hud_hp_bars',
-        'gui.hud_status_badge',
+        'gui.hud_player_status_badge',
+        'gui.hud_enemy_status_badge',
         'gui.hud_owned_indicator',
         'gui.hud_enemy_shiny_indicator',
         'gui.hud_player_shiny_indicator',
@@ -96,6 +97,8 @@
         '__keys__': 'Battle keys',
         'controls.defeat_key': 'Flee or defeat',
         'controls.catch_key': 'Items or catch',
+        'controls.defeat_only_key': 'Manual Defeat',
+        'controls.catch_only_key': 'Manual Catch',
         'controls.team_cycle_key': 'Next teammate',
         'controls.key_for_opening_closing_ankimon': 'Open or close Ankimon',
         'gui.team_deck_view': 'Team on deck overview',
@@ -120,6 +123,7 @@
         'gui.pop_up_dialog_message_on_item': 'Item alert',
         'gui.pop_up_dialog_message_wishlist_override': 'Wishlist item alert',
         '__chips__hud_element_toggles': 'Visible elements',
+        'gui.hud_status_style': 'Status style',
         'audio.sound_effects': 'Sound effects',
         'audio.sounds': 'Pokémon cries',
         'audio.battle_sounds': 'Battle cries',
@@ -167,6 +171,8 @@
         'evolution.timezone_offset': 'timezone clock hours gmt day night',
         'controls.defeat_key': 'hotkey keybind keyboard binding run away escape kill',
         'controls.catch_key': 'hotkey keybind keyboard binding bag ball throw capture potion',
+        'controls.defeat_only_key': 'hotkey keybind keyboard binding kill faint override',
+        'controls.catch_only_key': 'hotkey keybind keyboard binding ball throw capture duplicate override',
         'controls.team_cycle_key': 'hotkey keybind keyboard binding swap switch change',
         'controls.key_for_opening_closing_ankimon': 'hotkey keybind keyboard shortcut binding window',
         'controls.pokemon_buttons': 'bottom bar remove clutter flee catch',
@@ -191,6 +197,11 @@
         'gui.pop_up_dialog_message_on_item': 'notifications message drop loot reward',
         'gui.pop_up_dialog_message_wishlist_override': 'notifications message drop loot reward wishlist item received wish',
         '__chips__hud_element_toggles': 'hide show remove clutter gender level health interface display overlay',
+        'gui.hud_player_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge mine own',
+        'gui.hud_enemy_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge wild their',
+        'gui.hud_status_style': 'condition poisoned paralyzed asleep frozen fainted badge boxy label color colour text',
+        'gui.battle_log_moves': 'attack attacks names text messages',
+        'gui.battle_log_effects': 'damage lost gained healed missed messages',
         'audio.sound_effects': 'audio noise mute silent quiet loud',
         'audio.sounds': 'audio noise mute silent quiet loud voice',
         'audio.battle_sounds': 'audio noise mute silent quiet loud voice',
@@ -233,6 +244,8 @@
         'battle.daily_average': 'timer-ball',
         'controls.defeat_key': 'escape-rope',
         'controls.catch_key': 'potion',
+        'controls.defeat_only_key': 'muscle-band',
+        'controls.catch_only_key': 'poke-ball',
         'controls.team_cycle_key': 'exp-share',
         'battle.review_based_damage': 'power-bracer',
         'battle.ignore_learning_cards': 'expert-belt',
@@ -244,38 +257,43 @@
         'battle.auto_catch_wishlist': 'heart-scale',
         'evolution.friendship_time_enabled': 'heart-scale',
         'evolution.timezone_auto': 'dawn-stone',
+        'gui.hud_status_style': 'burn-heal',
         'trainer.cash_reward_amount': 'nugget',
         'trainer.cash_reward_interval': 'nugget',
         'gui.item_wishlist': 'wishing-piece',
     };
 
     // The HUD picture's switches, with the place of each element in
-    // hud-preview.png as [left, top, width, height] on a 900 by 190 canvas.
+    // hud-preview.png as [left, top, width, height] on a 900 by 150 canvas.
+    // A fifth value is the Status Style that has the element there.
     const HUD_GROUPS = {
         'On screen': {
-            'gui.hud_player_sprite': [[30, 57, 38, 51]],
-            'gui.hud_enemy_sprite': [[825, 59, 42, 50]],
-            'gui.reviewer_text_message_box': [[330, 100, 84, 20], [487, 100, 44, 20], [554, 134, 28, 18]],
+            'gui.hud_player_sprite': [[30, 17, 38, 51]],
+            'gui.hud_enemy_sprite': [[825, 19, 42, 50]],
+            'gui.reviewer_text_message_box': [[339, 68, 84, 20], [497, 68, 44, 20], [319, 94, 25, 18], [556, 94, 25, 18]],
+            'gui.battle_log_moves': [[339, 68, 84, 20], [497, 68, 44, 20]],
+            'gui.battle_log_effects': [[319, 94, 25, 18], [556, 94, 25, 18]],
             'gui.hud_styling': [],
         },
         'HP and XP': {
-            'gui.hud_hp_bars': [[453, 155, 441, 10], [6, 155, 441, 10]],
-            'gui.hud_hp_text': [[487, 134, 64, 18], [349, 134, 64, 18]],
-            'gui.hud_xp_bar': [[29, 172, 787, 10]],
-            'gui.hud_xp_values': [[821, 169, 75, 16]],
+            'gui.hud_hp_bars': [[453, 115, 441, 10], [6, 115, 441, 10]],
+            'gui.hud_hp_text': [[487, 94, 64, 18], [349, 94, 64, 18]],
+            'gui.hud_xp_bar': [[29, 132, 787, 10]],
+            'gui.hud_xp_values': [[821, 129, 75, 16]],
         },
         'Name tag': {
-            'gui.hud_pokemon_name': [[729, 134, 48, 18], [34, 134, 62, 18]],
-            'gui.hud_pokemon_lvl': [[855, 134, 41, 18], [174, 134, 40, 18]],
-            'gui.hud_pokemon_gender': [[780, 134, 13, 18], [99, 134, 13, 18]],
-            'gui.hud_pokemon_id': [[694, 134, 33, 18], [4, 134, 28, 18]],
-            'gui.hud_pokemon_gen': [[816, 134, 37, 18], [134, 134, 38, 18]],
+            'gui.hud_pokemon_name': [[729, 94, 48, 18], [34, 94, 62, 18]],
+            'gui.hud_pokemon_lvl': [[855, 94, 41, 18], [174, 94, 40, 18]],
+            'gui.hud_pokemon_gender': [[780, 94, 13, 18], [99, 94, 13, 18]],
+            'gui.hud_pokemon_id': [[694, 94, 33, 18], [4, 94, 28, 18]],
+            'gui.hud_pokemon_gen': [[816, 94, 37, 18], [134, 94, 38, 18]],
         },
         'Markers': {
-            'gui.hud_player_shiny_indicator': [[116, 135, 15, 15]],
-            'gui.hud_enemy_shiny_indicator': [[798, 135, 15, 15]],
-            'gui.hud_owned_indicator': [[676, 135, 15, 15]],
-            'gui.hud_status_badge': [[741, 111, 49, 18]],
+            'gui.hud_player_shiny_indicator': [[116, 95, 15, 15]],
+            'gui.hud_enemy_shiny_indicator': [[798, 95, 15, 15]],
+            'gui.hud_owned_indicator': [[676, 95, 15, 15]],
+            'gui.hud_player_status_badge': [[111, 65, 83, 24, 'box'], [110, 71, 61, 18, 'minimal']],
+            'gui.hud_enemy_status_badge': [[719, 65, 70, 24, 'box'], [741, 71, 49, 18, 'minimal']],
         },
     };
 
@@ -284,6 +302,14 @@
         'battle.smart_battle': 'Half XP',
         'misc.ssh': 'Restart Anki',
         'controls.key_for_opening_closing_ankimon': 'Restart Anki',
+    };
+
+    // HUD switches that do nothing while another one is off: [that one, why].
+    const HUD_NEEDS = {
+        'gui.hud_xp_bar': ['gui.hud_styling', 'Please enable Styling for bars to show'],
+        'gui.hud_hp_bars': ['gui.hud_styling', 'Please enable Styling for bars to show'],
+        'gui.battle_log_moves': ['gui.reviewer_text_message_box', 'Please enable Battle Log to show moves'],
+        'gui.battle_log_effects': ['gui.reviewer_text_message_box', 'Please enable Battle Log to show effects'],
     };
 
     // [parent, required value, dependent]. Search keeps the parent reachable.
@@ -384,7 +410,7 @@
             }
         }
         document.getElementById('settings-content').replaceChildren(content);
-        updateHudStylingDependentUi();
+        updateDependentHudSwitches();
         const group = groups.find(g => g.label === state.activeGroup) || groups[0];
         state.activeGroup = group?.label;
         const pages = group ? pagesFor(group) : [];
@@ -707,11 +733,9 @@
                 return;
             }
             btn.addEventListener('click', () => {
-                if (
-                    ['gui.hud_xp_bar', 'gui.hud_hp_bars'].includes(chip.key)
-                    && !getSettingValue('gui.hud_styling')
-                ) {
-                    showToast('Please enable Styling for bars to show', false, true);
+                const [needed, reason] = HUD_NEEDS[chip.key] || [];
+                if (needed && !getSettingValue(needed)) {
+                    showToast(reason, false, true);
                     return;
                 }
                 const now = !btn.classList.contains('active');
@@ -721,9 +745,7 @@
                 setEdit(chip.key, now);
                 btn.classList.toggle('active', now);
                 btn.setAttribute('aria-pressed', String(now));
-                if (chip.key === 'gui.hud_styling') {
-                    updateHudStylingDependentUi();
-                }
+                updateDependentHudSwitches();
                 updateDirtyUI();
             });
             wrap.appendChild(btn);
@@ -744,10 +766,10 @@
             node('h4', 'px-heading', group).textContent = label;
             for (const [key, places] of Object.entries(parts)) {
                 if (chips.has(key)) group.append(chips.get(key));
-                for (const [left, top, width, height] of places) {
-                    const mark = node('i', '', picture);
+                for (const [left, top, width, height, style = ''] of places) {
+                    const mark = node('i', style, picture);
                     mark.dataset.part = key;
-                    mark.style.cssText = `left:${left / 9}%;top:${top / 1.9}%;width:${width / 9}%;height:${height / 1.9}%`;
+                    mark.style.cssText = `left:${left / 9}%;top:${top / 1.5}%;width:${width / 9}%;height:${height / 1.5}%`;
                 }
             }
         }
@@ -771,6 +793,7 @@
         const picture = document.querySelector('.hud-picture');
         if (!picture) return;
         picture.classList.toggle('plain', !getSettingValue('gui.hud_styling'));
+        picture.classList.toggle('minimal', getSettingValue('gui.hud_status_style') === 'minimal');
         for (const mark of picture.children) mark.classList.toggle('off', !getSettingValue(mark.dataset.part));
     }
 
@@ -778,6 +801,8 @@
     const KEY_ACTIONS = {
         'controls.defeat_key': 'Flee',
         'controls.catch_key': 'Items',
+        'controls.defeat_only_key': 'Defeat',
+        'controls.catch_only_key': 'Catch',
         'controls.team_cycle_key': 'Next',
     };
     // What a key does now: [label on the key, description].
@@ -815,7 +840,8 @@
     }
 
     // A number row with the battle actions on their keys. Drag an action to
-    // another key, or click it and press one. Used keys swap.
+    // another key or off the keyboard, or click it and press one. Used keys swap. Actions without a
+    // key wait below the row.
     function buildKeyRow(setting) {
         const wrap = node('div', 'key-row');
         const board = node('div', 'keyboard', wrap);
@@ -839,6 +865,18 @@
             if (!held && !armed) explainPart(null);
         }
 
+        // An action that moves takes the mouse's "leave" to its new key, although the
+        // mouse was never there. That must not wipe the message about the move.
+        function letGoOnLeave(key) {
+            let entered = false;
+            key.addEventListener('pointerenter', () => { entered = true; });
+            key.addEventListener('pointerleave', () => {
+                if (entered && key === held && !armed) held = null;
+                entered = false;
+                rest();
+            });
+        }
+
         for (const name of KEY_ROW) {
             const cap = node('div', 'keycap px-key', board);
             cap.dataset.cap = name;
@@ -856,10 +894,7 @@
                     else tell(`${name} ${use}.`, name in TAKEN_KEYS ? 'Not available for battle actions.' : 'An action here replaces it.');
                 });
             });
-            cap.addEventListener('pointerleave', () => {
-                if (cap === held && !armed) held = null;
-                rest();
-            });
+            letGoOnLeave(cap);
             caps[name] = cap;
         }
 
@@ -886,6 +921,7 @@
             token.addEventListener('keydown', event => {
                 const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
                 if (event.key === 'Enter' || event.key === ' ') arm(action, token);
+                else if (event.key === 'Backspace' || event.key === 'Delete') unbind(action);
                 else if (step) {
                     const free = Array.from(KEY_ROW).filter(name => !(name in TAKEN_KEYS) && (!holder(name) || holder(name) === action));
                     const next = free[free.indexOf(keyOf(action)) + step];
@@ -904,9 +940,13 @@
                 const cap = caps[keyOf(action)];
                 if (cap && holder(keyOf(action)) === action) cap.append(token);
                 else {
-                    const custom = node('div', 'px-key used', other);
-                    node('b', '', custom).textContent = keyOf(action) || 'No key';
+                    const custom = node('div', 'px-key', other);
+                    custom.classList.toggle('used', !!keyOf(action));
+                    custom.classList.toggle('wide', keyOf(action).length > 3);
+                    // Players see that it's not on a key. Screen readers need the words.
+                    node('b', keyOf(action) ? '' : 'sr-only', custom).textContent = keyOf(action) || 'No key';
                     custom.append(token);
+                    letGoOnLeave(custom);
                 }
             }
             for (const cap of Object.values(caps)) cap.classList.toggle('used', !!cap.querySelector('.key-token'));
@@ -921,7 +961,8 @@
                 void cap.offsetWidth;  // Restart the shake.
                 cap.classList.add('refused');
                 setTimeout(() => cap.classList.remove('refused'), 900);
-                tell(`${name} ${TAKEN_KEYS[name][1]}, so it can't be used.`, `${menuLabel(action)} stays on ${from}.`, action);
+                tell(`${name} ${TAKEN_KEYS[name][1]}, so it can't be used.`,
+                    from ? `${menuLabel(action)} stays on ${from}.` : `${menuLabel(action)} still has no key.`, action);
                 return;
             }
             const swapped = holder(name) === action ? null : holder(name);
@@ -930,10 +971,19 @@
             paint();
             updateDirtyUI();
             held = cap || other;
-            tell(`${menuLabel(action)} is now on ${name}.`,
-                swapped ? `${menuLabel(swapped)} moved to ${from}.`
+            tell(`${menuLabel(action)} is on ${name}.`,
+                swapped ? `${menuLabel(swapped)} ${from ? `moved to ${from}` : 'has no key now'}.`
                     : cap && !AUDIO_KEYS[name] ? 'Save to keep it.' : 'It replaces the Anki shortcut on that key, if any.',
                 action);
+        }
+
+        function unbind(action) {
+            if (!keyOf(action)) return;
+            setEdit(action.key, '');
+            paint();
+            updateDirtyUI();
+            held = other.querySelector(`[data-key="${action.key}"]`).parentElement;
+            tell(`${menuLabel(action)} has no key now.`, 'Save to keep it that way.', action);
         }
 
         function arm(action, token) {
@@ -942,7 +992,8 @@
             armed = action;
             held = token.parentElement;
             token.classList.add('armed');
-            tell(`Press a key for ${menuLabel(action)}.`, 'Esc cancels.', action);
+            tell(`Press a key for ${menuLabel(action)}.`,
+                keyOf(action) ? 'Esc cancels. Backspace removes its key.' : 'Esc cancels.', action);
         }
 
         function disarm() {
@@ -952,9 +1003,12 @@
 
         function startDrag(event, action, token) {
             if (event.button) return;
-            const {left, top, width} = token.getBoundingClientRect();
+            const {top} = token.getBoundingClientRect();
+            const width = Math.min(token.offsetWidth, board.firstChild.offsetWidth);  // At most one key
+            const left = event.clientX - width / 2;
             let ghost = null;
             let over = null;
+            let off = false;  // Off the keyboard, where letting go removes the key
             const move = e => {
                 const [x, y] = [e.clientX - event.clientX, e.clientY - event.clientY];
                 if (!ghost) {
@@ -969,8 +1023,16 @@
                 }
                 ghost.style.transform = `translate(${left + x}px, ${top + y}px)`;
                 over?.classList.remove('over');
-                over = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.keycap'));
+                const under = document.elementsFromPoint(e.clientX, e.clientY);
+                over = under.find(el => el.matches('.keycap'));
                 over?.classList.add('over');
+                // An action on a letter starts below the keyboard. Its own box is no way out.
+                const out = !!keyOf(action) && !under.includes(board) && !under.includes(token.parentElement);
+                if (out === off) return;
+                off = out;
+                ghost.classList.toggle('used', !off);  // Gray, as it will look below the row
+                if (off) tell(`Let go to take ${menuLabel(action)} off ${keyOf(action)}.`, 'It will have no key.', action);
+                else explainPart(action.key);
             };
             const end = e => {
                 for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.removeEventListener(type, type === 'pointermove' ? move : end);
@@ -978,9 +1040,13 @@
                 token.classList.remove('lifted');
                 board.classList.remove('dragging');
                 ghost?.remove();
-                if (e.type !== 'pointerup') return;
+                if (e.type !== 'pointerup') {
+                    if (off) explainPart(action.key);
+                    return;
+                }
                 if (!ghost) arm(action, token);
                 else if (over && over.dataset.cap !== keyOf(action)) assign(action, over.dataset.cap);
+                else if (off) unbind(action);
             };
             for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, type === 'pointermove' ? move : end);
         }
@@ -999,13 +1065,15 @@
             event.stopImmediatePropagation();
             const action = armed;
             const name = shortcutFrom(event);
-            if (event.key !== 'Escape' && !name) {
+            const remove = event.key === 'Backspace' || event.key === 'Delete';
+            if (event.key !== 'Escape' && !remove && !name) {
                 tell("Anki can't use that key.", 'Try a letter, a number or an F key.', action);
                 return;
             }
             disarm();
             held = null;
             if (event.key === 'Escape') explainPart(action.key);
+            else if (remove) unbind(action);
             else assign(action, name);
         };
         window.addEventListener('keydown', onKey, true);
@@ -1267,23 +1335,22 @@
         return setting ? setting.value : undefined;
     }
 
-    function updateHudStylingDependentUi() {
-        const stylingEnabled = !!getSettingValue('gui.hud_styling');
-        const xpBarToggle = document.querySelector(
-            '.setting-chip[data-key="gui.hud_xp_bar"]'
-        );
-        const hpBarsToggle = document.querySelector(
-            '.setting-chip[data-key="gui.hud_hp_bars"]'
-        );
-        [xpBarToggle, hpBarsToggle].forEach((toggle) => {
-            if (!toggle) return;
-            toggle.classList.toggle('unavailable', !stylingEnabled);
-            toggle.setAttribute('aria-disabled', String(!stylingEnabled));
-            toggle.title = stylingEnabled
-                ? ''
-                : 'Enable Styling to use HUD bars';
-        });
+    function updateDependentHudSwitches() {
+        for (const [key, [needed, reason]] of Object.entries(HUD_NEEDS)) {
+            const toggle = document.querySelector(`.setting-chip[data-key="${key}"]`);
+            if (!toggle) continue;
+            const available = !!getSettingValue(needed);
+            toggle.classList.toggle('unavailable', !available);
+            toggle.setAttribute('aria-disabled', String(!available));
+            toggle.title = available ? '' : reason;
+        }
 
+        const stylingEnabled = !!getSettingValue('gui.hud_styling');
+        const statusStyle = state.rows.get('gui.hud_status_style');
+        statusStyle?.classList.toggle('unavailable', !stylingEnabled);
+        for (const control of statusStyle?.querySelectorAll('.setting-stepper > *') || []) {
+            control.disabled = !stylingEnabled;
+        }
         const capturedStateToggle = document.querySelector(
             '.setting-chip[data-key="gui.hud_owned_indicator"]'
         );

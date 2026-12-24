@@ -1,0 +1,2 @@
+/* Sprites: one canvas over the page, on whole pixels. See sprites-laundry.js. */
+.laundry { position: fixed; z-index: 2; image-rendering: pixelated; pointer-events: none; }

@@ -6,7 +6,7 @@ Every Ankimon interface should feel like the Settings page: a dark or light game
 
 - **Shared styles:** [`src/Ankimon/web/pixel-ui.css`](../src/Ankimon/web/pixel-ui.css) is the single source for shared colors and components.
 - **Examples:** Open [`docs/design-system/index.html`](design-system/index.html) to try the components and copy their markup.
-- **Screens in use:** Settings and Items (`src/Ankimon/ankimon_items_web/`), Profile and Team (`src/Ankimon/ankimon_profile_web/`), Ankidex (`src/Ankimon/ankidex/ankidex.html`), Backup Manager (`src/Ankimon/ankimon_manager_web/backup_manager/`), Mobile & Web Reviews with Battle History (`src/Ankimon/ankimon_mobile_web/`), and the Item Wishlist pop-up (`src/Ankimon/dialog_boxes/item_wishlist/wishlist_popup.html`).
+- **Screens in use:** Settings and Items (`src/Ankimon/ankimon_items_web/`), Profile and Team (`src/Ankimon/ankimon_profile_web/`), Ankidex (`src/Ankimon/ankidex/ankidex.html`), Backup Manager and Update Manager (`src/Ankimon/ankimon_manager_web/`), Mobile & Web Reviews with Battle History (`src/Ankimon/ankimon_mobile_web/`), and the Item Wishlist pop-up (`src/Ankimon/dialog_boxes/item_wishlist/wishlist_popup.html`).
 
 Move another screen to the pixel UI when you next change its appearance, then add it to `SCREENS` in `tests/test_design_system.py`.
 
@@ -36,7 +36,7 @@ For mock-ups outside the repository, paste `pixel-ui.css` into the page. Older s
 2. **Use one cursor.** Gold means “you are here” for mouse and keyboard navigation. Do not use it for other selectable elements; the name of a shiny Pokémon is the exception. A cursor beside a blue value makes a row look editable. For read-only numbers, place the number above its name, as in Profile, or show it in white using `--text-bright`.
 3. **Step the corners.** Never use `border-radius`. Use 2px lines, drawn inside the component.
 4. **Line things up.** Start names beneath the page title, align controls to the same right edge, and let the cursor hang in the left margin.
-5. **Explain in one place.** Use the dialogue box for row explanations. A grid, such as Items, may use a right-side panel for a large picture and actions. Avoid descriptions beneath every row or text that appears and shifts the page.
+5. **Explain in one place.** Use the dialogue box for row explanations. A grid, such as Items, may use a right-side panel for a large picture and actions. Open the panel when something is chosen, and let an X close it. Never leave it empty. Avoid descriptions beneath every row or text that appears and shifts the page.
 6. **Make the whole row work.** Clicking anywhere on a row should activate its switch, advance its choice, or focus its field.
 7. **Use few boxes.** Avoid frames inside frames. Align content or dim the page before adding another frame. When a page shows several distinct groups, such as stats, a team, and badges, give each a quiet `px-panel`; do not frame anything else.
 8. **Fill only small things with blue.** Use filled highlights for tiles, the current section, and used keys. Full-width rows use the cursor alone.
@@ -62,6 +62,7 @@ Use variables rather than hard-coded hex values. Add a color to `pixel-ui.css` o
 | `--shiny`, `--shiny-glint` | Shiny Pokémon names, through `px-shiny` |
 | `--hp`, `--hp-half` | Health states in text or `px-bar` |
 | `--hp-bar`, `--hp-bar-half` | Health-bar colors; both themes share these values |
+| `--status-brn` and the other 8 | A Pokémon's condition, in its box in the reviewer. The text on them is `--type-ink`, or `--type-paper` on the dark ones |
 | `--line`, `--line-hover` | Field and button borders |
 | `--type-fire` and the other 17 type variables | Pokémon types in `px-type` or Discovery Map links |
 
@@ -96,7 +97,8 @@ Players choose Dark, Light, or Match Anki under **Settings → General → Color
 | `px-field` | Text field or search box | Set `aria-invalid="true"` to show an error |
 | `px-select` | Closed dropdown | A button styled as a `px-field`; set `aria-expanded`. A plain `select` receives the same styling |
 | `px-menu` | List of choices | Place inside `px-box`, set `aria-selected`, and focus the hovered choice. Load `pixel-menu.js` for native `select` elements so the system menu is replaced |
-| `px-button` | Button | Use `primary` for the main action and `danger` for an irreversible action. For adjacent views or filters, set `aria-current="true"` on the active one. Use `jagged` for a lone button beside a page title |
+| `px-button` | Button | Use `primary` for the main action and `danger` for an irreversible action. Use `jagged` for a lone button beside a page title |
+| `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | Cost, such as **Half XP** | Use no more than two words |
 | `px-shiny` | Shiny Pokémon name | Use gold foil instead of a star or ✨; include “Shiny” in screen-reader-only text |
 | `px-tag` | State, such as **In battle** | Add `on` to the most important state |
@@ -106,8 +108,9 @@ Players choose Dark, Light, or Match Anki under **Settings → General → Color
 | `px-tile` | Item in a list or grid | Highlight on hover; mark the selected tile with `aria-current="true"` |
 | `px-nav` | Sidebar section or menu place | Mark the open item with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame | Holds `px-nav` items; do not add `px-box`. Move `current` with mouse and arrow keys |
-| `px-tab` | Page tab | Mark the active tab consistently with the navigation state |
-| `px-key` | Keycap | `used` means it has an action; `taken` means it cannot be changed |
+| `px-tab` | Page tab, or one of a few filters over a list | Mark the open one with `aria-current="true"` |
+| `px-progress` | Progress of a download or check | A `progress` element. Leave out `value` while the length is unknown, add `failed` if it stopped, and always say the same in words |
+| `px-key` | Keycap | The corners of a `px-panel`; `used` means it has an action, `taken` cannot be changed and has no line |
 | `px-box` | Large stepped frame | Use for dialogue boxes, pop-ups, open dropdowns, and the [battle menu](#battle-menu). Use at most one of each per screen |
 | `px-panel` | Quiet panel behind a page group | Use for two or more distinct side-by-side groups. Give each a title or descriptive `aria-label`. Never nest panels or frame settings rows |
 | `px-dialogue` | Dialogue-box layout | Icon, one sentence, and optional detail |

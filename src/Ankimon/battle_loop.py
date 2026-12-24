@@ -21,6 +21,7 @@ from .functions.battle_functions import (
     update_pokemon_battle_status,
     validate_pokemon_status,
     BattleLine,
+    BattleLog,
     battle_lines,
 )
 from .functions.drawing_utils import tooltipWithColour
@@ -717,8 +718,8 @@ def on_review_card(*args):
                 text = f"{swapped_name} is switching in and lost its turn!"
                 lines.insert(0, BattleLine(text, "user", headline=True))
 
-            formatted_battle_log = "\n".join(lines)
-            tooltipWithColour(formatted_battle_log, color, lines=lines)
+            formatted_battle_log = BattleLog("\n".join(lines), lines)
+            tooltipWithColour(formatted_battle_log, color)
 
             # Observable turn outcome for the agent harness.
             events.emit(
@@ -735,7 +736,7 @@ def on_review_card(*args):
             )
 
             if true_dmg_from_enemy_move > 0:
-                _show_hp_change(main_pokemon, -int(true_dmg_from_enemy_move), x=-150)
+                _show_hp_change(-int(true_dmg_from_enemy_move), x=-150)
             if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
                 reviewer_obj.myseconds = settings_obj.compute_special_variable(
                     "animate_time"
@@ -746,7 +747,7 @@ def on_review_card(*args):
                 reviewer_obj.seconds = settings_obj.compute_special_variable(
                     "animate_time"
                 )
-                _show_hp_change(enemy_pokemon, -int(true_dmg_from_user_move), x=150)
+                _show_hp_change(-int(true_dmg_from_user_move), x=150)
                 if is_review_based_damage_enabled:
                     if multiplier == 1:
                         play_effect_sound(settings_obj, "HurtNormal")
@@ -760,10 +761,10 @@ def on_review_card(*args):
                 reviewer_obj.seconds = 0
 
             if int(heals_to_user) != 0:
-                _show_hp_change(main_pokemon, int(heals_to_user), x=-300)
+                _show_hp_change(int(heals_to_user), x=-300)
 
             if int(heals_to_opponent) != 0:
-                _show_hp_change(enemy_pokemon, int(heals_to_opponent), x=300)
+                _show_hp_change(int(heals_to_opponent), x=300)
 
             encounter_replaced = False
             if enemy_pokemon.hp < 1:
@@ -950,18 +951,14 @@ def on_review_card(*args):
         )
 
 
-def _show_hp_change(pokemon, amount, x):
-    """Say whose HP went up or down. ``x`` puts the message on that Pokémon's side."""
-    name = getattr(pokemon, "display_name", None) or str(pokemon.name).capitalize()
-    tooltipWithColour(
-        services.translator.translate(
-            "battle_hp_change",
-            pokemon_name=name,
-            amount=f"{'+' if amount > 0 else '−'}{abs(amount)}",
-        ),
-        "#68FA94" if amount > 0 else "#F06060",
-        x=x,
-    )
+def _show_hp_change(amount, x):
+    """Show "-5 HP" or "+5 HP". ``x`` puts it on the side of the Pokémon that it is about.
+
+    Onigiri's HUD knows these messages by exactly this text, in every language."""
+    if amount:  # Shedinja's Substitute costs a quarter of 1 HP.
+        tooltipWithColour(
+            f"{amount:+d} HP", "#68FA94" if amount > 0 else "#F06060", x=x
+        )
 
 
 def _trapped_from_fleeing():

@@ -126,6 +126,7 @@ from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
 from ..functions.item_usage import is_berry_or_gem, is_unavailable_consumable
 from ..ankimon_profile_web.profile_data import ProfileData
+from .. import update_notice
 from ..services import services
 from ..study_day import study_day_key
 from ..events import events
@@ -208,6 +209,10 @@ class NavBridge(QObject):
             return db.get_pending_mobile_count() if db is not None else 0
         except Exception:
             return 0
+
+    @pyqtSlot(result=str)
+    def getWaitingUpdates(self) -> str:
+        return update_notice.sentence()
 
     @pyqtSlot()
     def openItems(self):
@@ -2531,7 +2536,6 @@ class AnkimonItemsWeb(QDialog):
                     [style*=".png"], [style*=".gif"] {{ background-image: none !important; }}
                     .ankimon-raster-background {{ background-image: none !important; }}
                     .update-manager-logo {{ display: none !important; }}
-                    .update-manager-heading {{ display: none !important; }}
                     .pokeball-icon {{ visibility: hidden !important; }}
                 `;
             }})()
@@ -2646,6 +2650,16 @@ class AnkimonItemsWeb(QDialog):
         # Defer to the next event-loop turn: coalesces bursts and lets the
         # triggering gameplay logic finish (DB writes are already committed).
         QTimer.singleShot(0, self._run_live_refresh)
+
+    def show_waiting_updates(self):
+        """Mark the updates in update_notice on every page, as each stays loaded."""
+        script = (
+            "if (window.updateNavSwitcherUpdates) "
+            f"window.updateNavSwitcherUpdates({json.dumps(update_notice.sentence())});"
+        )
+        for index in range(self.stack.count()):
+            self.stack.widget(index).page().runJavaScript(script)
+        self.update_bridge.show_waiting_updates()
 
     def _run_live_refresh(self):
         self._live_refresh_pending = False

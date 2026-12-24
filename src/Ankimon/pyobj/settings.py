@@ -40,6 +40,9 @@ DEFAULT_CONFIG = {
     "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
+    # Keys that only defeat or only catch, at any time. Empty means no key.
+    "controls.defeat_only_key": "",
+    "controls.catch_only_key": "",
     "controls.team_cycle_key": "9",
     "controls.team_cycle_count": 3,
     "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+P",
@@ -64,6 +67,8 @@ DEFAULT_CONFIG = {
     "gui.battle_log_position": "overlay",
     "gui.show_missed_and_blocked_attacks": False,
     "gui.reviewer_text_message_box": True,
+    "gui.battle_log_moves": True,
+    "gui.battle_log_effects": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,
     "gui.hud_hidden_on_startup": False,
@@ -81,7 +86,9 @@ DEFAULT_CONFIG = {
     "gui.hud_pokemon_gender": True,
     "gui.hud_pokemon_lvl": True,
     "gui.hud_pokemon_name": True,
-    "gui.hud_status_badge": True,
+    "gui.hud_player_status_badge": True,
+    "gui.hud_enemy_status_badge": True,
+    "gui.hud_status_style": "box",
     "gui.hud_owned_indicator": True,
     "gui.hud_enemy_shiny_indicator": True,
     "gui.hud_player_shiny_indicator": True,
@@ -142,12 +149,23 @@ DEFAULT_CONFIG = {
     "leaderboard.api_key": "",
 }
 
+# Switches that got a new name or were split in two. The stored value goes to every
+# new key once. From then on, only the new ones count.
+RENAMED_KEYS = {
+    "gui.styling_in_reviewer": ("gui.hud_styling",),
+    "gui.hud_status_badge": (
+        "gui.hud_player_status_badge",
+        "gui.hud_enemy_status_badge",
+    ),
+}
+
 HUD_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.hud_player_sprite",
     "gui.hud_enemy_sprite",
     "gui.hud_xp_bar",
     "gui.hud_hp_bars",
-    "gui.hud_status_badge",
+    "gui.hud_player_status_badge",
+    "gui.hud_enemy_status_badge",
     "gui.hud_owned_indicator",
     "gui.hud_enemy_shiny_indicator",
     "gui.hud_player_shiny_indicator",
@@ -262,14 +280,16 @@ class Settings:
             if default is None and config.get(key) == "None":
                 config[key] = None
 
-        # gui.styling_in_reviewer was renamed to gui.hud_styling when the
-        # setting moved into the HUD Element Toggles group. Carry the stored
-        # value across once; the new key is authoritative from then on, so a
-        # legacy row that somehow reappears can never overwrite it.
-        styling_migrated = "gui.styling_in_reviewer" in config
-        if styling_migrated:
-            legacy_styling = config.pop("gui.styling_in_reviewer")
-            config.setdefault("gui.hud_styling", legacy_styling)
+        # Carry the value of a renamed key across once. The new keys are
+        # authoritative from then on, so a legacy row that somehow reappears can
+        # never overwrite them.
+        renamed = [key for key in RENAMED_KEYS if key in config]
+        for legacy_key in renamed:
+            value = config.pop(legacy_key)
+            if isinstance(value, str):  # An old build stored the switch as text.
+                value = value.lower() == "true"
+            for key in RENAMED_KEYS[legacy_key]:
+                config.setdefault(key, value)
 
         # Ensure all default settings are present. A stored value of ``None``
         # is treated as "unset" and reseeded from the DEFAULT_CONFIG value —
@@ -289,9 +309,7 @@ class Settings:
             config["gui.gif_mode_override"] = True
 
         modified = (
-            styling_migrated
-            or legacy_sprite_mode_migrated
-            or gif_mode_override_migrated
+            bool(renamed) or legacy_sprite_mode_migrated or gif_mode_override_migrated
         )
         # Present one three-way choice to both settings windows. The boolean
         # from an older build remains authoritative if it hides the buttons.
@@ -324,22 +342,23 @@ class Settings:
             # GIF preferences must survive newly introduced master keys.
             self.save_config(config, apply_visibility_autosync=False)
 
-        # Drop the renamed key's row, but only once gui.hud_styling is really
-        # in the store. save_all_config upserts and never deletes, so a row left
-        # behind is read back on every load: it would re-seed the migration
-        # forever and revert the user's own Styling choice at every startup.
-        # save_config swallows a failed DB write, though, so "it returned" is
-        # not "it persisted" — deleting on a failed save would destroy the
-        # stored value outright, where leaving the row simply retries the
-        # migration on the next load.
-        if styling_migrated and services.db is not None:
+        # Drop a renamed key's row, but only once its new keys are really in the
+        # store. save_all_config upserts and never deletes, so a row left behind
+        # is read back on every load: it would re-seed the migration forever and
+        # revert the user's own choice at every startup. save_config swallows a
+        # failed DB write, though, so "it returned" is not "it persisted" —
+        # deleting on a failed save would destroy the stored value outright,
+        # where leaving the row simply retries the migration on the next load.
+        for legacy_key in renamed if services.db is not None else ():
             try:
-                if services.db.get_config_value("gui.hud_styling") is not None:
-                    services.db.delete_config_value("gui.styling_in_reviewer")
+                if all(
+                    services.db.get_config_value(key) is not None
+                    for key in RENAMED_KEYS[legacy_key]
+                ):
+                    services.db.delete_config_value(legacy_key)
             except Exception as e:
                 print(
-                    "Ankimon: Failed to delete legacy config key "
-                    f"'gui.styling_in_reviewer': {e}"
+                    f"Ankimon: Failed to delete legacy config key '{legacy_key}': {e}"
                 )
 
         # Preserve the identity of ``self.config`` across (re)loads: external
@@ -359,6 +378,8 @@ class Settings:
         for key in (
             "controls.defeat_key",
             "controls.catch_key",
+            "controls.defeat_only_key",
+            "controls.catch_only_key",
             "controls.team_cycle_key",
         ):
             if isinstance(config.get(key), int):

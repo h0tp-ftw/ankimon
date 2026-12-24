@@ -6,6 +6,7 @@ except ImportError:
     remHook = None
 from aqt import gui_hooks, mw
 
+from .update_notice import clear_waiting
 from .services import services
 from .background_ops import run_in_background
 from .singletons import settings_obj, logger
@@ -58,6 +59,7 @@ def _on_profile_close():
     """Clear profile caches while retaining the bundled evolution table."""
     # Closing a profile can dismiss a modal. That isn't a decision to decline.
     services._offering_mobile_moves = False
+    clear_waiting()
     try:
         clear_pokedex_caches(preserve_evolution=True)
         clear_learnset_cache()

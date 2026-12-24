@@ -32,8 +32,8 @@ _bottomHTML_template = """
         <template id="ankimon-actions-template">
         <td align=center valign=top id="ankimon-actions">
         <span id="ankimon-battle">
-            <button id="ankimon-flee" data-binding="defeat" data-hint="%(flee_title)s" title="%(DefeatKey)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
-            <button data-binding="catch" data-hint="%(battle_items)s" title="%(CatchKey)s" onclick="pycmd('ankimon_items');">%(items)s</button>
+            <button id="ankimon-flee" data-binding="flee" data-hint="%(flee_title)s" title="%(FleeKey)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
+            <button data-binding="items" data-hint="%(battle_items)s" title="%(ItemsKey)s" onclick="pycmd('ankimon_items');">%(items)s</button>
         </span>
         <span id="ankimon-decision">
             <button data-binding="defeat" title="%(DefeatKey)s" onclick="pycmd('defeat');">%(defeat)s</button>
@@ -109,7 +109,7 @@ _bottomHTML_template = """
                     if (keys[binding]) button.dataset.key = keys[binding];
                     else delete button.dataset.key;
                     const shortcut = titles ? titles[binding] : button.title;
-                    button.title = hint ? hint + " (" + shortcut + ")" : shortcut;
+                    button.title = hint && shortcut ? hint + " (" + shortcut + ")" : hint || shortcut;
                 }
                 tooLong = 0;  // Shorter keys may fit again.
                 moveActions();
@@ -198,6 +198,7 @@ attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -214,7 +215,6 @@ attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>
@@ -259,6 +259,7 @@ remember_attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -275,7 +276,6 @@ remember_attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>

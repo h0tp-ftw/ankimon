@@ -8,10 +8,10 @@
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="shop.css?v=20261222.1">
     <link rel="stylesheet" href="theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.10">
-    <link rel="stylesheet" href="pixel-shell.css?v=20261223">
-    <link rel="stylesheet" href="items.css?v=20261223.1">
-    <link rel="stylesheet" href="nav-switcher.css?v=20261223.6">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261224">
+    <link rel="stylesheet" href="pixel-shell.css?v=20261224">
+    <link rel="stylesheet" href="items.css?v=20261224">
+    <link rel="stylesheet" href="nav-switcher.css?v=20261223.9">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="dark-mode pixel-ui">
@@ -63,8 +63,8 @@
             </div>
         </main>
 
-        <!-- The selected item and what you can do with it -->
-        <aside id="item-panel" class="page-panel" aria-label="Selected item">
+        <!-- The selected item and what you can do with it. Without one, the list has all the space. -->
+        <aside id="item-panel" class="page-panel hidden" aria-label="Selected item">
             <div id="item-text" role="status" aria-atomic="true">
                 <img id="det-sprite" alt="">
                 <h3 id="det-name"></h3>
@@ -81,6 +81,9 @@
                 <button id="take-btn" class="px-button with-figure"><span>Take back</span> <span></span></button>
                 <p id="det-note"></p>
             </div>
+            <button id="close-panel" class="px-notch" aria-label="Close">
+                <svg viewBox="0 0 7 7" aria-hidden="true"><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h3v1h-3zM4 1h3v1h-3zM1 2h5v1h-5zM2 3h3v1h-3zM1 4h5v1h-5zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h2v1h-2zM5 6h2v1h-2z"/></svg>
+            </button>
         </aside>
     </div>
 
@@ -117,7 +120,7 @@
     </dialog>
 
     <script src="../web/pixel-menu.js?v=20261223"></script>
-    <script src="nav-switcher.js?v=20261223.7"></script>
-    <script src="shop.js?v=20261223"></script>
+    <script src="nav-switcher.js?v=20261223.9"></script>
+    <script src="shop.js?v=20261224"></script>
 </body>
 </html>

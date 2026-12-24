@@ -1,4 +1,5 @@
 import json
+import random
 import re
 import time
 import traceback
@@ -10,6 +11,7 @@ from aqt.operations import QueryOp
 from PyQt6.QtCore import QObject, QUrl, Qt, pyqtSlot
 from PyQt6.QtGui import QDesktopServices
 
+from .. import update_notice
 from ..resources import manifest_path, user_path_sprites
 from ..services import services
 from . import github_api
@@ -21,6 +23,122 @@ _sprite_check_up_to_date = False
 _PR_NUMBER_RE = re.compile(r"#?(\d{1,12})")
 # fetch_pull_request's lookup errors that the page words on its own.
 _PR_LOOKUP_ERRORS = {"rate_limited", "not_found", "connection"}
+
+
+# Installing the pre-release starts with a playful step that says what it is: the
+# first time, and twice more later on. Each player gets all of them once, in a
+# random order. The page draws them (see showPreReleaseStep in update_manager.js).
+_PRE_RELEASE_STEPS = ("button", "coat", "parts")
+_INSTALLS_BETWEEN_STEPS = 4
+
+
+# New sprites come with a new version, in the last part of the progress bar.
+_VERSION_SHARE = 0.9
+
+
+# Every animation of the Update Manager and the sections it may play in, the one it
+# was made for first. A section keeps the same one until Anki restarts. The save has a
+# table of the ones that have played, so that they take turns from one start to the
+# next, and a turn counts in every section. A section shows its own before its guests,
+# and Stable has no guests. Each one is a pair of files in
+# ankimon_manager_web/update_manager/animations.
+_ANIMATIONS = {
+    "stable-tumbler": ("stable",),
+    "stable-lighthouse": ("stable", "experimental", "pre-release"),
+    "stable-barn": ("stable", "experimental"),
+    "stable-shoal": ("stable", "experimental"),
+    "stable-grotto": ("stable", "experimental"),
+    "stable-studio": ("stable", "experimental", "pre-release", "developer"),
+    "stable-sweets": ("stable", "experimental", "pre-release"),
+    "stable-polestar": ("stable", "experimental", "pre-release"),
+    "stable-ballet": ("stable", "experimental", "pre-release"),
+    "stable-garden": ("stable", "experimental"),
+    "experimental-gem": ("experimental", "pre-release", "developer"),
+    "experimental-beaker": ("experimental", "pre-release"),
+    "experimental-apple": ("experimental", "pre-release"),
+    "experimental-weather": ("experimental", "pre-release"),
+    "experimental-trade": ("experimental", "pre-release"),
+    "experimental-copy": ("experimental",),
+    "pre-release-fuse": ("pre-release", "experimental", "developer"),
+    "pre-release-metronome": ("pre-release", "experimental", "developer"),
+    "pre-release-blackout": ("pre-release", "experimental", "developer"),
+    "pre-release-ouch": ("pre-release", "experimental", "developer"),
+    "pre-release-tablecloth": ("pre-release", "experimental"),
+    "pre-release-heavy": ("pre-release", "experimental", "developer"),
+    "pre-release-molt": ("pre-release", "experimental", "developer"),
+    "pre-release-crank": ("pre-release", "experimental", "developer"),
+    "pre-release-freeze": ("pre-release", "experimental", "developer"),
+    "pre-release-toast": ("pre-release", "experimental", "developer"),
+    "pre-release-board": ("pre-release", "experimental"),
+    "pre-release-fresco": ("pre-release", "experimental", "developer"),
+    "developer-tracks": ("developer",),
+    "developer-stitches": ("developer", "experimental", "pre-release"),
+    "developer-signs": ("developer",),
+    "developer-wiring": ("developer", "experimental", "pre-release"),
+    "developer-tape": ("developer", "pre-release"),
+    "developer-patches": ("developer",),
+    "developer-author": ("developer",),
+    "developer-shove": ("developer", "experimental", "pre-release"),
+    "developer-saw": ("developer", "experimental", "pre-release"),
+    "developer-spaghetti": ("developer", "experimental", "pre-release"),
+    "developer-armwrestle": ("developer", "experimental", "pre-release"),
+    "developer-receipt": ("developer",),
+    "developer-blame": ("developer",),
+    "developer-bump": ("developer", "experimental", "pre-release"),
+    "developer-explain": ("developer",),
+    "developer-stamps": ("developer",),
+    "developer-closer": ("developer",),
+    "developer-semicolon": ("developer",),
+    "developer-wheel": ("developer", "experimental", "pre-release"),
+    "developer-plunge": ("developer", "experimental", "pre-release"),
+    "developer-ages": ("developer", "experimental", "pre-release"),
+    "developer-zoom": ("developer", "experimental", "pre-release"),
+    "developer-bloat": ("developer", "experimental", "pre-release"),
+    "developer-lift": ("developer", "experimental", "pre-release"),
+    "developer-backstage": ("developer", "experimental", "pre-release"),
+    "developer-limbo": ("developer", "experimental", "pre-release"),
+    "developer-fold": ("developer", "experimental", "pre-release"),
+    "sprites-squares": ("sprites",),
+    "sprites-booth": ("sprites",),
+    "sprites-album": ("sprites",),
+    "sprites-laundry": ("sprites",),
+    "sprites-sunbeam": ("sprites",),
+    "sprites-mixup": ("sprites",),
+}
+_ANIMATION_SECTIONS = ("stable", "experimental", "pre-release", "sprites", "developer")
+# What a player sees at the very first install in a section. It plays nowhere else.
+_OPENING_ANIMATIONS = {"stable": "stable-tumbler"}
+
+
+def _checked_pre_release_steps(saved):
+    """What the save knows about the steps. Anything unusable counts as new.
+
+    ``installs`` counts the pre-releases installed here, ``seen`` names the steps
+    the player went through, and ``last`` is the count at the latest of them.
+    """
+    saved = saved if isinstance(saved, dict) else {}
+    installs, last = (
+        value if type(value) is int and value >= 0 else 0
+        for value in (saved.get("installs"), saved.get("last"))
+    )
+    seen = saved.get("seen") if isinstance(saved.get("seen"), list) else []
+    return {
+        "installs": installs,
+        "seen": [name for name in _PRE_RELEASE_STEPS if name in seen],
+        "last": min(last, installs),
+    }
+
+
+def _due_pre_release_step(steps, on_main):
+    """A random step that the player has not seen, if it is time for one.
+
+    The first one is for whoever switches to the pre-release. Someone who was
+    on it already meets it later, like the others.
+    """
+    unseen = [name for name in _PRE_RELEASE_STEPS if name not in steps["seen"]]
+    waited = steps["installs"] - steps["last"] >= _INSTALLS_BETWEEN_STEPS
+    first = not steps["seen"] and not on_main
+    return random.choice(unseen) if unseen and (waited or first) else ""
 
 
 def _release_options(releases, version):
@@ -77,6 +195,8 @@ class UpdateManagerBridge(QObject):
         self._installed_pr = None
         self._active_branch = "main"
         self._git_clone = False
+        self._loaded = None  # What the last loadData found, for _mark_version
+        self._animations = None  # The one of every section, until Anki restarts
         self._sprite_diff = None
         self._sprite_thread = None
         self._close_after_sprite_update = False
@@ -98,12 +218,16 @@ class UpdateManagerBridge(QObject):
                 f"Could not deliver Update Manager event {callback}: {error}"
             )
 
+    @staticmethod
+    def _run_on_main(callback):
+        if mw is not None and getattr(mw, "taskman", None):
+            mw.taskman.run_on_main(callback)
+        else:
+            callback()
+
     def _send_from_worker(self, callback, payload):
         try:
-            if mw is not None and getattr(mw, "taskman", None):
-                mw.taskman.run_on_main(lambda: self._send(callback, payload))
-            else:
-                self._send(callback, payload)
+            self._run_on_main(lambda: self._send(callback, payload))
         except Exception as error:
             self._log_error(f"Could not queue Update Manager event {callback}: {error}")
 
@@ -409,22 +533,7 @@ class UpdateManagerBridge(QObject):
                 except OSError:
                     installed_at = None
 
-            sprite_state_path = (
-                Path(user_path_sprites).parent / "sprites_update_state.json"
-            )
-            sprite_snoozed = False
-            if sprite_state_path.exists():
-                try:
-                    sprite_state = json.loads(
-                        sprite_state_path.read_text(encoding="utf-8")
-                    )
-                    snooze_until = sprite_state.get("snooze_until")
-                    sprite_snoozed = (
-                        isinstance(snooze_until, (int, float))
-                        and time.time() < snooze_until
-                    )
-                except Exception:
-                    pass
+            sprite_state = self._sprite_state()
 
             active_branch = (
                 "detached"
@@ -471,7 +580,8 @@ class UpdateManagerBridge(QObject):
                 "commit_date": commit_date,
                 "main_commit_date": main_commit_date,
                 "installed_at": installed_at,
-                "sprite_snoozed": sprite_snoozed,
+                "sprite_snoozed": sprite_state["paused"],
+                "sprites_updated_at": sprite_state["updated_at"],
             }
 
         def done(data):
@@ -491,6 +601,9 @@ class UpdateManagerBridge(QObject):
             self._git_clone = data["git_clone"]
             self._active_branch = data["active_branch"]
             self._installed_pr = data.get("installed_pr")
+            channel = updater.get_update_channel(
+                installed_version=version if version != "unknown" else None
+            )
             self._send(
                 "onUpdateData",
                 {
@@ -500,13 +613,17 @@ class UpdateManagerBridge(QObject):
                     "experimental_build": (
                         updater.channel_of_tag(version) == updater.CHANNEL_EXPERIMENTAL
                     ),
-                    "channel": updater.get_update_channel(
-                        installed_version=version if version != "unknown" else None
-                    ),
+                    "channel": channel,
                     "skip_until": (data["state"] or {}).get("skip_until"),
                     "sprite_check_up_to_date": self._sprite_check_up_to_date,
+                    "animations": self._section_animations(),
                 },
             )
+            followed = "branch" if channel == updater.CHANNEL_MAIN else "releases"
+            if not data[f"{followed}_error"]:
+                self._loaded = (version, data["releases"], data["remote_sha"])
+                self._mark_version()
+            self.show_waiting_updates()
             if refresh_developer:
                 self.loadDeveloperData()
 
@@ -517,6 +634,50 @@ class UpdateManagerBridge(QObject):
 
         self._start_query("load", worker, done, failed)
         return {"pending": True}
+
+    @staticmethod
+    def _sprite_state():
+        """When the sprites were last updated, and whether their mark is paused."""
+        try:
+            path = Path(user_path_sprites).parent / "sprites_update_state.json"
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = None
+        state = state if isinstance(state, dict) else {}
+        until, updated_at = state.get("snooze_until"), state.get("updated_at")
+        return {
+            "paused": isinstance(until, (int, float)) and time.time() < until,
+            "updated_at": updated_at if isinstance(updated_at, (int, float)) else None,
+        }
+
+    def _mark_version(self):
+        """Mark a newer version in the menus, or take the mark away."""
+        if self._loaded:
+            version, releases, remote_sha = self._loaded
+            channel = updater.get_update_channel(
+                installed_version=version if version != "unknown" else None
+            )
+            update_notice.set_waiting(
+                "version",
+                updater.is_version_waiting(channel, version, releases, remote_sha),
+            )
+
+    def _mark_sprites(self):
+        found = self._sprite_diff
+        hidden = not found or not found.get("new") or self._sprite_state()["paused"]
+        update_notice.set_waiting("sprites", None if hidden else found)
+
+    def show_waiting_updates(self):
+        """Tell the page what waits. New sprites can be installed right away then."""
+        waiting = update_notice.waiting()
+        self._sprite_diff = waiting.get("sprites") or self._sprite_diff
+        self._send(
+            "onWaitingUpdates",
+            {
+                "version": bool(waiting.get("version")),
+                "sprites": waiting.get("sprites"),
+            },
+        )
 
     @pyqtSlot(result="QVariant")
     def loadDeveloperData(self):
@@ -626,34 +787,103 @@ class UpdateManagerBridge(QObject):
         self._start_query(f"pr-lookup:{number}", worker, done, failed, announce=False)
         return {"pending": True}
 
-    @pyqtSlot(result=bool)
-    def getDeveloperWarningHidden(self):
+    def _read_flag(self, key):
+        """A yes or no that the player's save remembers. A missing one is no."""
         database = services.db
         if database is None:
-            self._log_error(
-                "Could not read the developer warning preference: Ankimon database is unavailable."
-            )
+            self._log_error(f"Could not read {key}: Ankimon database is unavailable.")
             return False
         try:
-            value = database.get_user_data("hide_developer_warning")
-            if value is None:
-                database.set_user_data("hide_developer_warning", 0)
-                return False
-            return value in (1, True, "1", "true")
+            return database.get_user_data(key) in (1, True, "1", "true")
         except Exception as error:
             self._report_code_error(error)
             return False
 
-    @pyqtSlot(bool, result=bool)
-    def setDeveloperWarningHidden(self, hidden):
+    def _save_flag(self, key, value):
         database = services.db
         if database is None:
-            self._log_error(
-                "Could not save the developer warning preference: Ankimon database is unavailable."
-            )
+            self._log_error(f"Could not save {key}: Ankimon database is unavailable.")
             return False
         try:
-            database.set_user_data("hide_developer_warning", 1 if hidden else 0)
+            database.set_user_data(key, 1 if value else 0)
+        except Exception as error:
+            self._report_code_error(error)
+            return False
+        return True
+
+    @pyqtSlot(result=bool)
+    def getDeveloperWarningHidden(self):
+        return self._read_flag("hide_developer_warning")
+
+    @pyqtSlot(bool, result=bool)
+    def setDeveloperWarningHidden(self, hidden):
+        return self._save_flag("hide_developer_warning", hidden)
+
+    def _section_animations(self):
+        """The animation of every section, which stays the same until Anki restarts."""
+        if self._animations is None:
+            try:
+                self._animations = services.db.next_update_animations(
+                    _ANIMATIONS, _OPENING_ANIMATIONS
+                )
+            except Exception as error:
+                # An animation is never worth an error message to the player.
+                self._log_error(f"Could not read the update animations: {error}")
+                self._animations = {
+                    section: random.choice(
+                        [
+                            name
+                            for name, places in _ANIMATIONS.items()
+                            if section in places
+                        ]
+                    )
+                    for section in _ANIMATION_SECTIONS
+                }
+        return self._animations
+
+    @pyqtSlot(str)
+    def animationPlayed(self, name):
+        """Count a turn, so that another animation has the next one after a restart."""
+        if name in _ANIMATIONS:
+            try:
+                services.db.record_update_animation(name)
+            except Exception as error:
+                self._log_error(f"Could not save the update animations: {error}")
+
+    @pyqtSlot(result=str)
+    def getPreReleaseStep(self):
+        """The playful step to show before this pre-release install, or ""."""
+        state = updater.read_update_state() or {}
+        on_main = (state.get("source_type"), state.get("source_name")) == (
+            "branch",
+            "main",
+        )
+        return _due_pre_release_step(self._read_pre_release_steps(), on_main)
+
+    @pyqtSlot(str, result=bool)
+    def finishPreReleaseStep(self, name):
+        """The player went through a step, so it never shows again."""
+        steps = self._read_pre_release_steps()
+        if name not in _PRE_RELEASE_STEPS or name in steps["seen"]:
+            return False
+        return self._save_pre_release_steps(
+            {**steps, "seen": [*steps["seen"], name], "last": steps["installs"]}
+        )
+
+    def _read_pre_release_steps(self):
+        saved = None
+        if services.db is not None:
+            try:
+                saved = services.db.get_user_data("pre_release_steps")
+            except Exception as error:
+                self._report_code_error(error)
+        return _checked_pre_release_steps(saved)
+
+    def _save_pre_release_steps(self, steps):
+        if services.db is None:
+            return False
+        try:
+            services.db.set_user_data("pre_release_steps", steps)
         except Exception as error:
             self._report_code_error(error)
             return False
@@ -673,10 +903,13 @@ class UpdateManagerBridge(QObject):
         if not updater.set_update_channel(channel):
             return False
         try:
-            if services.db.get_config_value(key) == channel:
-                return True
+            saved = services.db.get_config_value(key) == channel
         except Exception as error:
+            saved = False
             self._log_error(f"Could not verify update channel: {error}")
+        if saved:
+            self._mark_version()
+            return True
         if previous is None:
             config.pop(key, None)
         else:
@@ -690,6 +923,10 @@ class UpdateManagerBridge(QObject):
         except Exception as error:
             self._report_code_error(error)
             return False
+        if snoozed:
+            update_notice.set_waiting("version", False)
+        else:
+            self._mark_version()
         return True
 
     @pyqtSlot(bool, result=bool)
@@ -707,6 +944,7 @@ class UpdateManagerBridge(QObject):
         except Exception as error:
             self._report_code_error(error)
             return False
+        self._mark_sprites()
         return True
 
     def _resolve_source(self, source_type, source_name):
@@ -820,6 +1058,9 @@ class UpdateManagerBridge(QObject):
     @pyqtSlot(str, str, result="QVariant")
     def installUpdate(self, source_type, source_name):
         try:
+            # Loaded before the install replaces the files it comes from.
+            from .sprite_updater import refresh_sprites, update_sprites_with_version
+
             source = self._resolve_source(source_type, source_name)
         except ValueError as error:
             return {"success": False, "message": str(error)}
@@ -827,7 +1068,10 @@ class UpdateManagerBridge(QObject):
             self._report_code_error(error)
             return {"success": False, "message": str(error)}
 
-        def worker(_col):
+        def send_percent(percent):
+            self._send_from_worker("onUpdateProgress", {"percent": int(percent)})
+
+        def install():
             source_type = source["source_type"]
             source_name = source["source_name"]
             commit_sha = None
@@ -905,7 +1149,7 @@ class UpdateManagerBridge(QObject):
                         percent = 85
                     else:
                         return
-                    self._send_from_worker("onUpdateProgress", {"percent": percent})
+                    send_percent(percent * _VERSION_SHARE)
 
                 success, message = updater.git_checkout_source(
                     source_type,
@@ -916,10 +1160,7 @@ class UpdateManagerBridge(QObject):
 
             def progress(current, total):
                 if total > 0:
-                    self._send_from_worker(
-                        "onUpdateProgress",
-                        {"percent": int(current / total * 40)},
-                    )
+                    send_percent(current / total * 40 * _VERSION_SHARE)
 
             messages = []
 
@@ -930,9 +1171,8 @@ class UpdateManagerBridge(QObject):
                         current, total = message[len("__PROGRESS__") :].split("|", 1)
                         total = int(total)
                         percent = int(int(current) / total * 100) if total > 0 else 0
-                        self._send_from_worker(
-                            "onUpdateProgress",
-                            {"percent": 40 + int(min(100, max(0, percent)) * 0.6)},
+                        send_percent(
+                            (40 + min(100, max(0, percent)) * 0.6) * _VERSION_SHARE
                         )
                     except (TypeError, ValueError):
                         pass
@@ -960,17 +1200,53 @@ class UpdateManagerBridge(QObject):
             )
             return success, message, messages, pending_mod
 
-        def done(result):
+        def worker(_col):
+            result = install()
+            sprites = None
+            if result[0]:
+                self._run_on_main(lambda: installed(result[3]))
+                sprites = update_sprites_with_version(
+                    lambda percent: send_percent(
+                        100 * _VERSION_SHARE + percent * (1 - _VERSION_SHARE)
+                    ),
+                    lambda message: self._send_from_worker(
+                        "onUpdateStatus", {"message": message}
+                    ),
+                )
+            return *result, sprites
+
+        def installed(pending_mod):
+            # The sprites can take long, and Anki may close before they are done.
             updater.resume_sounds_after_update()
-            success, message, messages, pending_mod = result
-            if success and pending_mod:
+            if pending_mod:
                 updater.stamp_addon_mod(pending_mod)
+            self._loaded = None
+            update_notice.set_waiting("version", False)
+            if not self._git_clone and (
+                source["source_type"],
+                source["source_name"],
+            ) == ("branch", "main"):
+                steps = self._read_pre_release_steps()
+                self._save_pre_release_steps(
+                    {**steps, "installs": steps["installs"] + 1}
+                )
+
+        def done(result):
+            success, message, messages, _pending_mod, sprites = result
+            if not success:
+                updater.resume_sounds_after_update()
+            if sprites is not None:
+                refresh_sprites()
+            if success and sprites is not False:
+                self._sprite_diff = None
+                self._mark_sprites()
             self._send(
                 "onUpdateFinished",
                 {
                     "success": success,
                     "message": message,
                     "status": messages[-1] if messages else message,
+                    "sprites": sprites,
                     "git": self._git_clone,
                 },
             )
@@ -1031,6 +1307,8 @@ class UpdateManagerBridge(QObject):
             self._sprite_check_up_to_date = result.get("status") == "up_to_date"
             _sprite_check_up_to_date = self._sprite_check_up_to_date
             self._send("onSpritesChecked", result)
+            if result.get("status") in ("update_available", "up_to_date"):
+                self._mark_sprites()
 
         def failed(error):
             global _sprite_check_up_to_date
@@ -1111,9 +1389,9 @@ class UpdateManagerBridge(QObject):
             "message", "Sprite update stopped unexpectedly. Please try again."
         )
         try:
-            from ..functions.sprite_functions import _clear_sprite_cache
+            from .sprite_updater import refresh_sprites
 
-            _clear_sprite_cache()
+            refresh_sprites()
         except Exception as error:
             self._report_code_error(error)
         if success:
@@ -1126,6 +1404,7 @@ class UpdateManagerBridge(QObject):
             except OSError as error:
                 self._report_code_error(error)
             self._sprite_diff = None
+            self._mark_sprites()
         try:
             self._send(
                 "onSpritesFinished",

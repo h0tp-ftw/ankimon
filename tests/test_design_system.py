@@ -52,6 +52,13 @@ SCREENS = {
             "wishlist_popup.js",
             "wishlist_popup.css",
         ),
+        (
+            "update_manager",
+            "ankimon_manager_web/update_manager",
+            "update_manager.html",
+            "update_manager.js",
+            "update_manager.css",
+        ),
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
         (
             "mobile",
@@ -129,8 +136,19 @@ def test_shell_menu_needs_no_other_stylesheet():
     assert not missing, f"add a fallback in nav-switcher.css: {missing}"
 
 
+@pytest.mark.parametrize("name", SCREENS)
+def test_buttons_look_the_same_on_every_screen(name):
+    """A page may size and place a px-button, but not draw it."""
+    layout = re.sub(r"/\*.*?\*/", "", SCREENS[name][2], flags=re.S)
+    for selector, rules in re.findall(r"([^{}]*\.px-button[^{}]*)\{([^}]*)\}", layout):
+        drawn = re.findall(r"(?:^|;)\s*(background|box-shadow|clip-path|--step)", rules)
+        assert not drawn, f"{selector.strip()} sets {drawn}"
+
+
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
     layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
+    parts = (WEB / "ankimon_manager_web" / "update_manager").rglob("*.css")
+    layouts.update({path.name: path.read_text(encoding="utf-8") for path in parts})
     layouts |= {"nav-switcher.css": MENU_CSS, "pixel-shell.css": SHELL_CSS}
     for name, text in {"pixel-ui.css": CSS, **layouts}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
