@@ -181,6 +181,8 @@ A corner is cut in steps, and its line follows them without a gap. Never use
 
 - **Say each thing once.** Leave out what the screen already shows: that a battle is
   on, a mark for a Pokémon that is in full color, a tab that repeats the picture.
+- **Hide what the player hasn't discovered,** the same way everywhere: a `px-silhouette`,
+  and a `px-unknown` for a name until they have met the Pokémon.
 - **Give each fact its own place,** with a small label and a larger value. Don't join
   facts with a dot. A price stands on its button.
 - **Use a table for records** that the player compares, with one heading for each
@@ -267,8 +269,7 @@ built from the variables and `px-*` parts works in both.
   `pixel-ui.css`. When you add a color variable, add its light value there.
 - A part that needs a one-off shade writes `var(--name, <dark value>)` and gives
   `--name` its light value in the same block.
-- For a silhouette, use `filter: brightness(0) invert(var(--silhouette, 1))`. It is
-  white on dark and black on light.
+- A `px-silhouette` is white on dark and black on light.
 - Keep text at 4.5:1 or better in both themes. Accents and the gold cursor are
   deeper in light mode for this reason.
 - [`theme.css`](../src/Ankimon/ankimon_items_web/theme.css) only has light values for
@@ -308,6 +309,10 @@ the example page to compare them.
 | `px-type` | Pokémon type | Set `--type`. The word is white in dark mode and black in light mode, on a deeper or paler shade of the types where that would be hard to read. Write the whole word |
 | `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it. `framed` is larger, for a value that moves while the player watches. `hp` is health and looks as in the reviewer: no frame, and what is gone is faint. Add `half` from 50% and `low` from 25% |
 | `px-chart` | The six stats of a Pokémon, in their places from the games | Load [`pixel-chart.js`](../src/Ankimon/web/pixel-chart.js) and call `pixelChart`. Draw it again when its place gets another size. The words keep theirs, so it needs 238px by 150px |
+| `px-silhouette` | Picture of a Pokémon that the player hasn't caught | Add `seen` once the player has met it. Then its name shows, too |
+| `px-unknown` | Scrambled word in place of a name that the player hasn't earned | Load [`pixel-dex.js`](../src/Ankimon/web/pixel-dex.js) and add what `pixelUnknown(id)` makes. Screen readers hear "Unknown" |
+| `px-path` | Link between two Pokémon, as a `path` with square corners in an `svg` | Dashed, until `met` makes it solid. Add `active` to the ones that belong to the open Pokémon. Set `--type` to the type of the Pokémon that it comes from, and put `type-colors` on the page unless the player turned that off |
+| `px-spark` | Pixel comet along a `met` link | A second `path` over the first. Set `--width`, `--gap` and `--from`. Never on a link that is dashed |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the one that is open with `aria-current="true"`, and what the player picked from several with `chosen` |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |

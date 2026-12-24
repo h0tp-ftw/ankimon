@@ -22,6 +22,7 @@ SCRIPT = r"""
 const fs = require('fs'), path = require('path');
 const [folder, payload] = process.argv.slice(1);
 global.window = {};
+global.pixelUnknown = () => ({outerHTML: '<i class="px-unknown"></i>'});  // pixel-dex.js draws on a page
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
 eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
   (async () => {

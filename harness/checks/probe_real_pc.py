@@ -95,9 +95,14 @@ def seed(db):
     specs = [(key, dict(spec)) for key, spec in STARS.items()]
     specs += [(f"filler-{species}", {"id": species, "level": 5 + n % 40})
               for n, species in enumerate(FILLER)]
+    # For the evolution tree: one that only waits for the region, a long name, and two with
+    # three evolutions. Last, so that the others stay as they were.
+    specs += [("stantler", {"species": "stantler", "level": 31, "evo_condition": 20}),
+              ("darumaka", {"species": "darumakagalar", "level": 20}),
+              ("tyrogue", {"species": "tyrogue", "level": 20}), ("applin", {"species": "applin", "level": 12})]
     for n, (key, spec) in enumerate(specs):
         # The fixture doesn't know these.
-        extra = {name: spec.pop(name) for name in ("is_favorite", "pokemon_defeated", "everstone")
+        extra = {name: spec.pop(name) for name in ("is_favorite", "pokemon_defeated", "everstone", "evo_condition")
                  if name in spec}
         caught = now - timedelta(hours=5 * n + 3, minutes=10)
         record = build_pokemon({
@@ -135,7 +140,7 @@ def stat(key):
 
 def number(record):
     """The Pokédex number. A form has the one of its species."""
-    return {10034: 6, 10100: 26}.get(record["id"], record["id"])
+    return {10034: 6, 10100: 26, 10176: 554}.get(record["id"], record["id"])
 
 
 def generation(record):
@@ -755,6 +760,10 @@ def covered_columns(pc):
     pc.press(Key.Key_Escape)
     pc.window.resize(700, 720)
     pc.until(lambda: pc.read("innerWidth"), 700, "window size")
+    # The box gets other Pokémon with its new size.
+    fits = ("(style => style.getPropertyValue('--columns') * style.getPropertyValue('--rows')"
+            " === document.querySelectorAll('.mon').length)(getComputedStyle(document.querySelector('#box')))")
+    pc.until(lambda: pc.read(fits), True, "the box has its new size")
     pc.click(f'.mon[data-id="{pc.ids()[2]}"]')
     pc.shows("#panel")
     number = pc.text("#box-number")
@@ -1306,8 +1315,16 @@ def trade(pc):
     assert pc.saved("filler-15") and pc.text("#pc-name") == pc.name("filler-15")
 
 
+# The name of each evolution, what it needs with a "+" for what is met, and its button
+ROUTES = """[...document.querySelectorAll('.evo')].map(row => [
+    row.querySelector('.px-unknown')?.ariaLabel || row.querySelector('b').textContent,
+    [...row.querySelectorAll('.words > span')].map(need => (need.querySelector('.tick') ? '+' : '') + need.textContent),
+    row.querySelector('button')?.textContent ?? null,
+])"""
+
+
 def evolution(pc):
-    """Marks and ways to evolve, and the evolution window for one that is ready."""
+    """Marks, the evolution tree, and the evolution window for one that is ready."""
     from PyQt6.QtWidgets import QPushButton
 
     from Ankimon.singletons import get_evo_window
@@ -1317,25 +1334,72 @@ def evolution(pc):
         marks = [words for words in pc.tile(key)["marks"] if "evolve" in words]
         assert marks == ([mark] if mark else []), marks
         assert pc.visible("#panel-tabs .px-alert") == ready
-        found = pc.read(
-            "[...document.querySelectorAll('.route')].map(row => [row.querySelector('b').textContent,"
-            " row.querySelector('span').textContent, Boolean(row.querySelector('button'))])"
-        )
+        found = pc.read(ROUTES)
         assert found[: len(routes)] == routes, found
-        assert [row[2] for row in found] == [ready] + [False] * (len(found) - 1), found
+        assert [row[2] == "Evolve" for row in found] == [ready] + [False] * (len(found) - 1), found
+
+    def links():
+        """How many of the lines are solid and dashed, and how many have a spark."""
+        return pc.read(
+            "['.px-path.met', '.px-path:not(.met)', '.px-spark'].map(kind => document.querySelectorAll(`#panel ${kind}`).length)"
+        )
 
     assert pc.read("document.querySelector('#clock').textContent") == "Night, 21:22"
     look("tangela", None, [])
     assert pc.text("#panel .note") == "It holds an Everstone, so it won't evolve."
-    look("riolu", "Ready to evolve during the day.", [["Lucario", "160 friendship, during the day", False]])
+    assert links() == [0, 1, 0]
+    # Nobody has met these yet, so they have no name.
+    look("riolu", "Ready to evolve during the day.", [["Unknown", ["+160 friendship", "During the day"], None]])
     look("eevee", "Ready to evolve.", [
-        ["Umbreon", "160 friendship, at night", True],
-        ["Espeon", "160 friendship, during the day", False],
+        ["Unknown", ["+160 friendship", "+At night"], "Evolve"],
+        ["Unknown", ["+160 friendship", "During the day"], None],
+        ["Unknown", ["+160 friendship", "A Fairy-type move"], None],
+        ["Unknown", ["+Water Stone"], None],
+        ["Unknown", ["Thunder Stone"], None],
     ], ready=True)
+    assert links()[2] == 2, "the one that is ready, and the one whose stone is in the bag"
     assert "Your best friend: nobody has more friendship." in pc.tile("eevee")["marks"]
-    look("golbat", "Ready to evolve.", [["Crobat", "160 friendship", True]], ready=True)
 
-    pc.click("#panel .route button", "Evolve")
+    # A tree. The stages before this one show when there is room for them.
+    stages = "#panel .evo-stage b"
+    pc.save("filler-156", level=36)
+    pc.load()
+    look("filler-156", "Ready to evolve.", [
+        ["Typhlosion", ["+Lv 36"], "Evolve"],
+        ["Unknown", ["+Lv 36", "Switch Active region to Hisui to find out"], None],
+    ], ready=True)
+    assert pc.all(stages) == ["Quilava"] and links() == [2, 1, 1]
+    pc.window.resize(1180, 940)
+    pc.until(lambda: pc.all(stages), ["Cyndaquil", "Quilava"], "the whole family")
+    assert links() == [3, 1, 2]
+    pc.window.resize(*SIZES[0])
+    pc.until(lambda: pc.all(stages), ["Quilava"], "the family in a low window")
+
+    # Tiles grow with the window, but never into each other.
+    for size in ((1180, 820), (1180, 1000), (840, 900)):
+        pc.window.resize(*size)
+        for key in ("applin", "tyrogue"):
+            pc.open(key, "Evolution")
+            pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
+    pc.window.resize(*SIZES[0])
+
+    # Only the region is left. The button opens the setting, and then it can evolve.
+    needs = ["+Psyshield Bash hits: 20/20", "Switch Active region to Hisui to find out"]
+    look("stantler", None, [["Unknown", needs, "Switch region"]])
+    pc.click("#panel .evo button", "Switch region")
+    page = pc.window.webview_settings.page()
+    chosen = "document.querySelector('.setting-row.current')?.dataset.key"
+    assert _wait_until(lambda: _run_javascript(page, chosen) == "misc.active_region", 8), "the setting is not chosen"
+    assert _run_javascript(page, "document.activeElement.textContent") == "Active region"
+    pc.services.settings.set("misc.active_region", "hisui")
+    pc.window.load_screen("pc")
+    pc.says("#panel .evo button", "Evolve")
+    pc.services.settings.set("misc.active_region", None)
+    pc.window.load_screen("pc")
+    pc.says("#panel .evo button", "Switch region")
+
+    look("golbat", "Ready to evolve.", [["Unknown", ["+160 friendship"], "Evolve"]], ready=True)
+    pc.click("#panel .evo button", "Evolve")
     window = get_evo_window()
     yes = []
 
@@ -1727,12 +1791,20 @@ PROBLEMS = """
         if (aside > 0) say(list, `scrolls sideways by ${aside}px`);
         if (more > 0 && more < 12) say(list, `scrolls for ${more}px`);
     }
-    for (const e of all('.mon .name, .mon .numbers, button:not(.mon, .px-tab), .px-tab, .px-type, #pc-number, #pc-name, .route div, td, th, dt, dd, h2, h3, select')) {
+    for (const e of all('.mon .name, .mon .numbers, button:not(.mon, .px-tab), .px-tab, .px-type, #pc-number, #pc-name, .evo .words, .evo .words > *, td, th, dt, dd, h2, h3, select')) {
         // A tile fits 12 letters. A longer nickname may end in dots.
         if (e.matches('.mon .name') && e.textContent.trim().length > 12) continue;
         const mark = e.querySelector('.px-alert:not([hidden])');
         if (e.scrollWidth > e.clientWidth + 1 && !mark && getComputedStyle(e).display !== 'inline') say(e, `cut off by ${e.scrollWidth - e.clientWidth}px`);
     }
+    const tiles = all('.evo-tile').map(e => [e, e.getBoundingClientRect()]);
+    tiles.forEach(([e, a], i) => tiles.slice(i + 1).forEach(([, b]) => {
+        const apart = Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+        if (apart < 4) say(e, `${Math.round(apart)}px from another tile`);
+    }));
+    // Only the list for Eevee is longer than the panel.
+    const tree = all('.evo-tree')[0], panel = document.querySelector('#panel-body');
+    if (tree && panel.scrollHeight > panel.clientHeight) say(panel, `the tree is ${panel.scrollHeight - panel.clientHeight}px too tall`);
     const words = all('#stat-chart text, #stat-chart path, #stat-chart .total');
     const places = words.map((e) => e.getBoundingClientRect());
     const chart = document.querySelector('#stat-chart svg')?.getBoundingClientRect();
@@ -1830,6 +1902,7 @@ def sizes(pc, look_of):
     moves = ["dragonclaw", "swordsdance", "slash", "dragonbreath"]
     change = {"before": ["flamethrower", "airslash", *moves[2:]], "after": moves}
     pc.save("ember", attacks=moves, locked_moves=["dragonclaw"], last_auto_moves=change)
+    pc.save("filler-156", level=36)
     settings = pc.services.settings
     settings.set("gui.web_theme", "dark" if look_of == "no-sprites" else look_of)
     settings.set("gui.show_sprites_across_ankimon", look_of != "no-sprites")
@@ -1881,8 +1954,12 @@ def sizes(pc, look_of):
             pc.gone()
         if narrow:
             pc.click("#close-panel")
-        pc.open("eevee", "Evolution")
-        look(f"{name}-evolution")
+        for key, kind in (("eevee", "list"), ("filler-156", "tree"), ("stantler", "region"),
+                          ("darumaka", "long-name"), ("tyrogue", "three")):
+            if narrow and pc.visible("#close-panel"):
+                pc.click("#close-panel")
+            pc.open(key, "Evolution")
+            look(f"{name}-evolution-{kind}")
     assert not problems, "\n" + "\n".join(problems)
 
 

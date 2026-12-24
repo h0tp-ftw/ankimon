@@ -43,10 +43,10 @@ def _links(*owned):
         text=True,
     )
     paths = json.loads(result.stdout)
-    lines = [p for p in paths if "discovery-line" in p["kind"]]
+    lines = [p for p in paths if "px-path" in p["kind"]]
     sparks = {}
     for path in paths:
-        if path["kind"] == "discovery-spark":
+        if path["kind"] == "px-spark":
             sparks.setdefault((path["from"], path["to"], path["d"]), []).append(path)
     return lines, sparks
 
@@ -133,7 +133,7 @@ def test_joined_sparks_keep_every_color_and_split_whole():
 def test_missing_pokemon_send_nothing_and_give_nothing_away():
     lines, sparks = _links(480)
     assert {start for start, _to, _d in sparks} == {"480", "480 481 482"}
-    unmet = [p for p in lines if "line-met" not in p["kind"]]
+    unmet = [p for p in lines if "met" not in p["kind"]]
     assert unmet and not any(p.get("type") for p in unmet)
 
 

@@ -11,13 +11,15 @@ from typing import NamedTuple
 
 from ..localized_text import item_name, stat_name, type_name
 from ..move_names import format_move_name
-from .condition_evolutions import misses_count, recorded_move_uses
+from ..services import services
+from .condition_evolutions import _normalize, misses_count, recorded_move_uses
 from .evolution_requirements import (
     HITMONLEE,
     HITMONTOP,
     TYROGUE,
     ability_allows,
     individual_evolution,
+    party_allows,
     party_requirement,
 )
 from .friendship_evolution import (
@@ -30,6 +32,8 @@ from .friendship_evolution import (
     get_friendship_evolutions_for_species,
     get_item_evolutions_for_species,
     get_level_evolutions_for_species,
+    get_time_of_day,
+    is_evening,
 )
 from .pokedex_functions import (
     _ITEM_EVO_TRIGGERS,
@@ -37,6 +41,7 @@ from .pokedex_functions import (
     _csv_gender_id,
     _evolution_row_gender_id,
     _load_pokedex_cache,
+    evolution_item_matches,
     filter_gender_split_forms,
     filter_nature_split_forms,
     gender_allows_evolution,
@@ -48,12 +53,22 @@ from .pokedex_functions import (
 _WHEN = {"day": "during the day", "evening": "in the evening", "night": "at night"}
 
 
+class _Need(NamedTuple):
+    """One thing that an evolution asks for."""
+
+    text: str
+    met: bool
+    is_region: bool = False
+
+
 class _Route(NamedTuple):
     id: int
-    how: str
+    needs: tuple
     # False: something other than level, friendship, time or an item is in the way, such
     # as the gender or the active region. The game picks another evolution, or none.
     open: bool
+    # Only the active region is left to do, and nothing else can happen until then.
+    set_region: bool = False
 
 
 def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=True):
@@ -61,7 +76,10 @@ def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=
 
     * ``status``: one sentence about the Pokémon itself, else ``""``.
     * ``ready_id``: what it can evolve into right now without an item, else None.
-    * ``routes``: ``{"id", "how", "ready"}`` for each evolution, what is possible first.
+    * ``routes``: one for each evolution, what is possible first. ``ready`` marks the one
+      of ``ready_id``, and ``now`` that one and those whose item is in the bag. With
+      ``set_region``, only the active region is left to do. ``needs`` has a ``text`` for
+      each thing it asks for, whether that is ``met``, and whether it ``is_region``.
 
     ``readiness`` is what ``evolution_readiness`` said about the same Pokémon, if the
     caller has it already. Pass one that looked at the team. Without friendship evolutions
@@ -76,12 +94,12 @@ def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=
     species_id = int(_pokemon_attr(pokemon, "id"))
     # A species that evolves with friendship never evolves by level: see readiness.
     if not get_friendship_evolutions_for_species(species_id):
-        routes = _level_routes(species_id, pokemon)
+        routes = _level_routes(species_id, pokemon, now)
     elif friendship_time_enabled:
-        routes = _friendship_routes(species_id, pokemon)
+        routes = _friendship_routes(species_id, pokemon, now)
     else:
         routes = []
-    items = _item_routes(species_id, pokemon)
+    items = _item_routes(species_id, pokemon, now)
 
     ready_id = None
     if readiness["ready"] and (
@@ -109,14 +127,22 @@ def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=
         "status": status,
         "ready_id": ready_id,
         "routes": [
-            {"id": route.id, "how": route.how, "ready": route.id == ready_id}
+            {
+                "id": route.id,
+                "ready": route.id == ready_id,
+                "now": route.id == ready_id
+                or (route in items and all(need.met for need in route.needs)),
+                "set_region": route.set_region,
+                "needs": [need._asdict() for need in route.needs],
+            }
             for route in ordered
         ],
     }
 
 
-def _friendship_routes(species_id, pokemon):
+def _friendship_routes(species_id, pokemon, now):
     evolutions = get_friendship_evolutions_for_species(species_id)
+    friendship = safe_int(_pokemon_attr(pokemon, "friendship"))
     known = _known_move_types(pokemon)
     # A Fairy-type move turns every Eevee into Sylveon, at any time of day.
     decided_by = next(
@@ -125,23 +151,22 @@ def _friendship_routes(species_id, pokemon):
     )
     routes = []
     for evo in evolutions:
-        how = f"{evo.min_happiness} friendship"
-        without = ""
+        move = None
         if evo.known_move_type:
-            how += f" and a {type_name(evo.known_move_type)}-type move"
+            kind = type_name(evo.known_move_type)
+            move = _Need(f"a {kind}-type move", evo.known_move_type in known)
         elif decided_by:
-            without = f"without a {type_name(decided_by)}-type move"
-        routes.append(
-            _Route(
-                evo.evo_id,
-                _phrase(how, _WHEN.get(evo.time_of_day), without),
-                evo.known_move_type == decided_by,
-            )
+            move = _Need(f"without a {type_name(decided_by)}-type move", False)
+        needs = _needs(
+            _Need(f"{evo.min_happiness} friendship", friendship >= evo.min_happiness),
+            move,
+            _time(evo.time_of_day, now),
         )
+        routes.append(_Route(evo.evo_id, needs, evo.known_move_type == decided_by))
     return routes
 
 
-def _level_routes(species_id, pokemon):
+def _level_routes(species_id, pokemon, now):
     evolutions = [
         evo
         for evo in get_level_evolutions_for_species(species_id)
@@ -163,25 +188,35 @@ def _level_routes(species_id, pokemon):
     for evo in evolutions:
         if evo.evo_id not in possible:
             continue
-        region, region_ok = _region(_entry(evo.evo_id).get("evoRegion"), regions)
-        gender, gender_ok = _gender(evo.evo_id, pokemon, _LEVEL_EVO_TRIGGERS)
-        how = _phrase(
+        entry = _entry(evo.evo_id)
+        level_ok = safe_int(_pokemon_attr(pokemon, "level")) >= evo.min_level
+        region = _region(entry.get("evoRegion"), regions)
+        gender = _gender(evo.evo_id, pokemon, _LEVEL_EVO_TRIGGERS)
+        stats = species_id == TYROGUE and _tyrogue_stats(evo.evo_id, decided)
+        needs = _needs(
             # Evolutions without a level count as level 1.
-            evo.min_level > 1 and f"At Lv {evo.min_level}",
-            _condition(_entry(evo.evo_id), pokemon),
+            evo.min_level > 1 and _Need(f"Lv {evo.min_level}", level_ok),
+            _condition(entry, pokemon),
             _teammate(party_requirement(evo.evo_id)),
-            species_id == TYROGUE and _tyrogue_stats(evo.evo_id),
-            _WHEN.get(evo.time_of_day),
+            stats,
+            _time(evo.time_of_day, now),
             region,
             gender,
         )
-        stats_ok = species_id != TYROGUE or evo.evo_id == decided
-        routes.append(_Route(evo.evo_id, how, region_ok and gender_ok and stats_ok))
+        routes.append(
+            _Route(
+                evo.evo_id,
+                needs,
+                all(need.met for need in (region, gender, stats) if need),
+                _only_the_region_is_left(entry, needs, pokemon),
+            )
+        )
     return _distinct(routes)
 
 
-def _item_routes(species_id, pokemon):
+def _item_routes(species_id, pokemon, now):
     evolutions = get_item_evolutions_for_species(species_id)
+    bag = _items_in_the_bag() if evolutions else ()
     routes = []
     for evo in evolutions:
         regions = [
@@ -190,22 +225,25 @@ def _item_routes(species_id, pokemon):
             if other.required_item == evo.required_item
         ]
         # The region only decides between evolutions with the same item.
-        region, region_ok = (
-            _region(_entry(evo.evo_id).get("evoRegion"), regions)
-            if len(regions) > 1
-            else ("", True)
+        region = len(regions) > 1 and _region(
+            _entry(evo.evo_id).get("evoRegion"), regions
         )
-        gender, gender_ok = _gender(evo.evo_id, pokemon, _ITEM_EVO_TRIGGERS)
-        how = _phrase(
-            # Milcery takes every Sweet: see evolution_item_matches.
-            "any Sweet"
-            if evo.required_item == "Sweet"
-            else item_name(evo.required_item, evo.required_item),
-            _WHEN.get(evo.time_of_day),
+        gender = _gender(evo.evo_id, pokemon, _ITEM_EVO_TRIGGERS)
+        wanted = {"evoItem": evo.required_item}
+        needs = _needs(
+            _Need(
+                # Milcery takes every Sweet: see evolution_item_matches.
+                "any Sweet"
+                if evo.required_item == "Sweet"
+                else item_name(evo.required_item, evo.required_item),
+                any(evolution_item_matches(wanted, item) for item in bag),
+            ),
+            _time(evo.time_of_day, now),
             region,
             gender,
         )
-        routes.append(_Route(evo.evo_id, how, region_ok and gender_ok))
+        is_open = all(need.met for need in (region, gender) if need)
+        routes.append(_Route(evo.evo_id, needs, is_open))
     return _distinct(routes)
 
 
@@ -217,14 +255,20 @@ def _distinct(routes):
     """
     distinct = []
     for route in routes:
-        if not any(route.id == seen.id or route.how == seen.how for seen in distinct):
+        if not any(
+            route.id == seen.id or route.needs == seen.needs for seen in distinct
+        ):
             distinct.append(route)
     return distinct
 
 
-def _phrase(*parts):
-    text = ", ".join(part for part in parts if part)
-    return text[:1].upper() + text[1:]
+def _needs(*needs):
+    """Those that apply, as the start of a line each."""
+    return tuple(
+        need._replace(text=need.text[:1].upper() + need.text[1:])
+        for need in needs
+        if need
+    )
 
 
 def _entry(evo_id):
@@ -232,14 +276,47 @@ def _entry(evo_id):
 
 
 def _region(region, all_regions):
-    """What an evolution asks of the active region, and whether that is met."""
+    """What an evolution asks of the active region, if anything.
+
+    It names the setting: "in Hisui" sounds like a place to travel to (#1405).
+    """
     active = (_active_region() or "").casefold()
     if region:
-        return f"in {region}", region.casefold() == active
+        if region.casefold() == active:
+            return _Need(f"Active region: {region}", True, True)
+        return _Need(f"Switch Active region to {region}", False, True)
     for other in all_regions:
         if other and other.casefold() == active:
-            return f"outside {other}", False
-    return "", True
+            return _Need(f"Switch Active region away from {other}", False, True)
+    return None
+
+
+def _only_the_region_is_left(entry, needs, pokemon):
+    """Wyrdeer has no other form to become, so its Stantler waits for the region alone."""
+    return (
+        safe_int(entry.get("evoMoveUses")) > 0
+        and [need.is_region for need in needs if not need.met] == [True]
+        and not _pokemon_attr(pokemon, "everstone")
+    )
+
+
+def _time(time_of_day, now):
+    if not time_of_day:
+        return None
+    if time_of_day == "evening":
+        return _Need(_WHEN[time_of_day], is_evening(now))
+    return _Need(_WHEN[time_of_day], get_time_of_day(now) == time_of_day)
+
+
+def _items_in_the_bag():
+    db = services.db
+    if db is None:
+        return ()
+    return [
+        row["item_name"]
+        for row in db.get_all_items()
+        if safe_int(row.get("quantity")) > 0
+    ]
 
 
 def _gender(evo_id, pokemon, triggers):
@@ -247,35 +324,40 @@ def _gender(evo_id, pokemon, triggers):
     if gender_allows_evolution(
         evo_id, _csv_gender_id(_pokemon_gender(pokemon)), triggers
     ):
-        return "", True
+        return None
     female = _evolution_row_gender_id(evo_id, triggers) == 1
-    return "female only" if female else "male only", False
+    return _Need("female only" if female else "male only", False)
 
 
 def _condition(entry, pokemon):
     """What an evolution asks for beside a level, from its pokedex.json entry."""
-    hp_lost = safe_int(entry.get("evoHpLost"))
-    if hp_lost > 0:
-        return f"{hp_lost} HP lost in one battle, without fainting"
-    if (entry.get("evoCondition") or "").lower() == "minimumdefeated":
-        return f"{safe_int(entry.get('evoDefeated'))} defeated Pokémon"
-    if entry.get("evoType") != "levelMove":
-        return ""
-    move = format_move_name(entry["evoMove"])
-    uses = safe_int(entry.get("evoMoveUses"))
-    if uses <= 0:
-        return f"knows {move}"
-    count = recorded_move_uses(
+    # Losing enough HP is saved as one use (see condition_evolutions).
+    uses = recorded_move_uses(
         _pokemon_attr(pokemon, "individual_id"), _pokemon_attr(pokemon, "evo_condition")
     )
-    so_far = f" ({count} so far)" if 0 < count < uses else ""
-    verb = "used" if misses_count() else "landed"
-    return f"{move} {verb} {uses} times{so_far}"
+    hp_lost = safe_int(entry.get("evoHpLost"))
+    if hp_lost > 0:
+        return _Need(f"{hp_lost} HP lost in one battle, without fainting", uses > 0)
+    if (entry.get("evoCondition") or "").lower() == "minimumdefeated":
+        defeated = safe_int(_pokemon_attr(pokemon, "pokemon_defeated"))
+        return _count("defeated Pokémon", defeated, safe_int(entry.get("evoDefeated")))
+    if entry.get("evoType") != "levelMove":
+        return None
+    move = format_move_name(entry["evoMove"])
+    wanted = safe_int(entry.get("evoMoveUses"))
+    if wanted > 0:
+        return _count(f"{move} {'uses' if misses_count() else 'hits'}", uses, wanted)
+    known = {_normalize(attack) for attack in _pokemon_attr(pokemon, "attacks") or ()}
+    return _Need(f"knows {move}", _normalize(entry["evoMove"]) in known)
+
+
+def _count(what, done, wanted):
+    return _Need(f"{what}: {min(done, wanted)}/{wanted}", done >= wanted)
 
 
 def _teammate(requirement):
     if requirement is None:
-        return ""
+        return None
     if requirement.species_id:
         teammate = resolve_display_name(
             requirement.species_id,
@@ -285,13 +367,15 @@ def _teammate(requirement):
         )
     else:
         teammate = f"{type_name(requirement.type_name)}-type Pokémon"
-    return f"with a {teammate} on your team"
+    return _Need(f"a {teammate} on your team", party_allows(requirement))
 
 
-def _tyrogue_stats(evo_id):
+def _tyrogue_stats(evo_id, decided):
     attack, defense = stat_name("attack"), stat_name("defense")
     if evo_id == HITMONTOP:
-        return f"with equal {attack} and {defense}"
-    if evo_id == HITMONLEE:
-        return f"with more {attack} than {defense}"
-    return f"with more {defense} than {attack}"
+        text = f"{attack} equals {defense}"
+    elif evo_id == HITMONLEE:
+        text = f"{attack} above {defense}"
+    else:
+        text = f"{defense} above {attack}"
+    return _Need(text, evo_id == decided)

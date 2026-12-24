@@ -20,6 +20,7 @@ from typing import Optional
 from ..business import calculate_cp_from_dict
 from ..const import gen_ids
 from ..events import events
+from ..ankidex.ankidex_data import caught_and_seen
 from ..functions.auto_move_replacement import auto_move_replacement_enabled
 from ..functions.collection_repair import add_missing_fields
 from ..functions.evolution_routes import evolution_routes
@@ -180,10 +181,12 @@ class PcData:
         self._read_from = None
         self._shared = {}
         self._recheck = False
+        self._dex = None
 
     def recheck(self):
         """Look for Pokémon that changed next time. That is cheap enough for a battle."""
         self._recheck = True
+        self._dex = None
 
     # ---------------- Answers ----------------
     def answer(self, question, *args):
@@ -558,7 +561,8 @@ class PcData:
                 "now": _int(record.get("xp")),
                 # None at the highest level.
                 "need": None
-                if entry.level >= 100 and not self._setting("misc.remove_level_cap", False)
+                if entry.level >= 100
+                and not self._setting("misc.remove_level_cap", False)
                 else find_experience_for_level(
                     record.get("growth_rate") or "medium", entry.level, True
                 ),
@@ -621,11 +625,48 @@ class PcData:
             routes.append(
                 {
                     **route,
+                    "dex": self._discovered(species),
                     "n": _species_name(species, name, self._language()),
                     **self._sprite(species, name, entry.shiny, record.get("gender")),
                 }
             )
-        return {**found, "routes": routes}
+        return {
+            **found,
+            "routes": routes,
+            "line": self._earlier_stages(record, entry),
+            # As on the Discovery Map
+            "colors": bool(self._setting("gui.ankidex_type_colors", True)),
+        }
+
+    def _earlier_stages(self, record, entry):
+        """What it evolved from, the first stage first."""
+        dex, line = _load_pokedex_cache(), []
+        stage = dex.get(search_pokedex_by_id(entry.species)) or {}
+        while stage.get("prevo") and len(line) < 3:
+            name = _letters(stage["prevo"])
+            stage = dex.get(name) or {}
+            species = stage.get("actual_id") or stage.get("species_id")
+            if not species:
+                break
+            line.insert(
+                0,
+                {
+                    "id": species,
+                    "n": _species_name(species, name, self._language()),
+                    "type": (stage.get("types") or ["Normal"])[0],
+                    "dex": self._discovered(species),
+                    **self._sprite(species, name, entry.shiny, record.get("gender")),
+                },
+            )
+        return line
+
+    def _discovered(self, species):
+        """2 for caught, 1 for met and 0 for neither, as in the Ankidex."""
+        if self._dex is None:
+            self._dex = caught_and_seen(services.db)
+        caught, seen = self._dex
+        species = 10119 if species == 718 else species  # Zygarde, as in ankidex.js
+        return 2 if species in caught else int(species in seen)
 
     def _ability_text(self, ability):
         if self._abilities is None:

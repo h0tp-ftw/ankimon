@@ -154,7 +154,7 @@ def run_proof():
         iid = pokemon.individual_id
         evolution = pc.getDetails(iid)["evolution"]
         (by_item,) = [r for r in evolution["routes"] if r["n"] == item_target]
-        assert "Stone" in by_item["how"] and not by_item["ready"], evolution
+        assert "Stone" in by_item["needs"][0]["text"] and not by_item["ready"], evolution
         ready = [r["id"] for r in evolution["routes"] if r["ready"]]
         assert ready == ([target] if target else []), evolution
         assert evolution["ready_id"] == target, evolution

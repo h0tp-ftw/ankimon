@@ -187,11 +187,43 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .friendship p { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.94rem; }
 .friendship b { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
 .note { margin-bottom: 12px; font-size: 0.94rem; line-height: 1.4; }
-.route { display: flex; align-items: center; gap: 12px; min-height: 58px; padding-block: 5px; }
-.route img { flex: none; width: 72px; height: 72px; margin: -8px -10px; object-fit: contain; }
-.route div { flex: 1; min-width: 0; }
-.route b { display: block; font-weight: 550; color: var(--text-bright); }
-.route span { display: block; font-size: 0.85rem; line-height: 1.3; color: var(--text-muted); }
+
+
+/* The evolution tree (evolution.js, which sets --size and --gap). Its tiles are those of
+   the Discovery Map. */
+[data-evolutions] { position: relative; }
+[data-evolutions] > svg { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.evo-tile { --step: 4px; --line: var(--line-soft, #2a3543); --plate: var(--bg-side); position: relative; flex: none; display: block; width: var(--size); height: var(--size); background: var(--box); }
+.evo-tile.caught { --line: var(--selection-line); --plate: var(--tile-hover, #14283f); }
+.here .evo-tile { --line: var(--accent-blue); --plate: var(--selection); }
+.evo-stage .evo-tile { width: calc(var(--size) * 0.75); height: calc(var(--size) * 0.75); }
+.evo-tile img { position: absolute; max-width: none; }
+:is(.evo, .evo-stage) b { display: block; font-weight: 550; line-height: 1.25; color: var(--text-bright); }
+.evo-stage:not(.here) b { color: var(--text-muted); }
+.evo .px-unknown { display: block; margin-block: 3px; }
+.evo span:not(.px-shiny, .sr-only) { display: block; font-size: 0.85rem; line-height: 1.25; color: var(--text-main); }
+.evo .words .done { color: var(--text-muted); }
+.evo .px-button { flex: none; }
+.tick { --ink: linear-gradient(var(--hp) 0 0); display: inline-block; width: 10px; height: 8px; margin-left: 7px; background: var(--ink) 0 4px, var(--ink) 2px 6px, var(--ink) 4px 4px, var(--ink) 6px 2px, var(--ink) 8px 0; background-size: 2px 2px; background-repeat: no-repeat; }
+
+/* The name is beside the tile of a stage, and all tiles share one center line. */
+.evo-tree { display: grid; justify-items: center; }
+.evo-tree .evo-stage { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; width: 100%; margin-bottom: var(--gap); }
+.evo-tree .evo-stage .evo-tile { grid-column: 2; }
+.evo-tree .evo-stage b { grid-column: 3; margin-left: 10px; overflow-wrap: anywhere; }
+.evo-tree.short .evo-stage:not(.here) { display: none; }
+.evo-tree .evo-rows { display: grid; grid-template-columns: repeat(var(--count), 1fr); width: 100%; }
+.evo-tree .evo { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; min-width: 0; text-align: center; }
+.evo-tree .evo:not(:only-child) { padding-top: 14px; }  /* Room for the fork */
+.evo-tree .words { margin-top: 4px; }
+.evo-tree .px-unknown { margin-inline: auto; }
+.evo-tree .px-button { margin-top: 8px; }
+
+.evo-list, .evo-list .evo-rows { display: grid; gap: var(--gap); }
+.evo-list { margin-top: 2px; }
+.evo-list .evo-stage, .evo-list .evo { display: flex; align-items: center; gap: 10px; }
+.evo-list .evo { padding-left: 26px; }
+.evo-list .words { flex: 1; min-width: 0; }
 
 .facts div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; min-height: 28px; font-size: 0.94rem; }
 .facts dd { font-weight: 600; text-align: right; color: var(--text-bright); }
@@ -262,7 +294,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .item[aria-disabled="true"] > * { opacity: 0.5; }
 
 /* Without sprites */
-.ankimon-sprites-hidden :is(.mon .picture, #pc-picture, .route img, .item img, #held-item img) { display: none; }
+.ankimon-sprites-hidden :is(.mon .picture, #pc-picture, .evo-tile, .item img, #held-item img) { display: none; }
+.ankimon-sprites-hidden .evo-tree .evo-stage b { grid-column: 2; margin-left: 0; }
 .ankimon-sprites-hidden { --rows: 7; }  /* Lower tiles */
 .ankimon-sprites-hidden .mon { grid-template: auto auto / minmax(0, 1fr); align-content: center; }
 /* There is room for the level on a line of its own, and for the marks beside the numbers. */
@@ -270,7 +303,6 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .ankimon-sprites-hidden #box .mon .numbers .level { display: inline; }
 .ankimon-sprites-hidden .marks { top: calc(50% + 10px); left: max(2px, 50% - 50px); }  /* On the line of the last number */
 .ankimon-sprites-hidden .picture + .marks { right: max(2px, 50% - 50px); left: auto; }
-.ankimon-sprites-hidden .route { min-height: 48px; }
 .ankimon-sprites-hidden .item { grid-template-columns: minmax(0, 1fr) auto; min-height: 42px; padding-left: 12px; }
 
 /* As many columns as twelve letters leave room for */

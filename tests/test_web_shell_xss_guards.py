@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "profile.js"
 TEAM_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "team.js"
 PC_JS = ROOT / "src" / "Ankimon" / "ankimon_pc_web" / "pc.js"
+PC_EVOLUTION_JS = PC_JS.with_name("evolution.js")
 HISTORY_JS = ROOT / "src" / "Ankimon" / "ankimon_mobile_web" / "history.js"
 NODE = shutil.which("node")
 
@@ -84,7 +85,7 @@ def test_pc_builds_its_page_without_html():
     source = PC_JS.read_text(encoding="utf-8")
 
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
-        assert sink not in source
+        assert sink not in source + PC_EVOLUTION_JS.read_text(encoding="utf-8")
     assert "node.textContent = value" in source
 
 

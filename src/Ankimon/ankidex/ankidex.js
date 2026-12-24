@@ -131,7 +131,7 @@ const SORTS = {
 };
 
 // Index with getVisibilityState()
-const STATUS = ["unseen", "seen", "caught"];
+const STATUS = ["unseen px-silhouette", "seen px-silhouette", "caught"];
 
 const byId = (id) => document.getElementById(id);
 
@@ -199,7 +199,6 @@ window.initializeAnkidex = async function (data) {
     await loadSpeciesData();
     await loadFlavorData();
     await loadAbilityData();
-    drawHiddenWord();
     renderTypeMenu();
     byId("sort-menu").innerHTML = optionsHtml("sort", Object.entries(SORTS));
     setupEventListeners();
@@ -467,39 +466,8 @@ function handleSpriteError(img, id, speciesId) {
     img.src = "../user_files/sprites/front_default/0.png";
 }
 
-// Slowly shifting pixels in place of a word that the player hasn't earned yet. The
-// length comes from the seed, so that it says nothing about the real word.
-function hiddenHtml(seed, letters = 4 + (seed % 3)) {
-  return `<i class="hidden-word" role="img" aria-label="Unknown" style="--letters: ${letters}; --shift: ${seed % 16}; animation-delay: -${(seed * 7) % 16}s"></i>`;
-}
-
-// Eight frames of scrambled letters, one above the other. Each letter is 5 × 7
-// pixels with a gap of 1. Half of the pixels never change and the others change
-// for a few frames, so that the word shimmers and doesn't flicker. It is a mask, and
-// the stylesheet has the color.
-function drawHiddenWord() {
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  canvas.width = 16 * 6;
-  canvas.height = 8 * 7;
-  const pick = (count) => Math.floor(Math.random() * count);
-  const shade = () => [0, 0.18, 0.45, 0.9][pick(4)];
-  for (let y = 0; y < 7; y++)
-    for (let x = 0; x < canvas.width; x++) {
-      if (x % 6 === 5) continue;
-      const usual = shade();
-      const other = pick(2) ? shade() : usual;
-      const from = pick(8);
-      for (let frame = 0; frame < 8; frame++) {
-        context.globalAlpha = (frame - from + 8) % 8 < 3 ? other : usual;
-        context.fillRect(x, y + frame * 7, 1, 1);
-      }
-    }
-  document.documentElement.style.setProperty(
-    "--hidden-word",
-    `url(${canvas.toDataURL()})`,
-  );
-}
+// pixel-dex.js draws the word that the player hasn't earned yet.
+const hiddenHtml = (seed, letters) => pixelUnknown(seed, letters).outerHTML;
 
 // In gold foil if the player owns this one as a shiny. Screen readers get the word.
 function foilHtml(id, name) {
@@ -1823,7 +1791,7 @@ function buildMapNodes(tierGap) {
 
 // Every Pokémon sends one spark in this time, wherever it is on the map. So
 // sparks can join one behind the other, and split again.
-const FLOW_SECONDS = 4; // The same in ankidex.css
+const FLOW_SECONDS = 4; // The same as px-spark in pixel-ui.css
 const FLOW_SPEED = 32; // Pixels a second, up to a junction
 
 // Pokémon that are needed for the same ones share a junction.
@@ -1978,12 +1946,12 @@ function linksHtml(nodes) {
       const left = isJoined ? 0 : Math.abs(endY - y) + joinX - endX;
       if (!riders.length) {
         lines.push(
-          `<path class="discovery-line" style="--from: ${-length - left}px" ${ends} d="${d}"/>`,
+          `<path class="px-path" style="--from: ${-length - left}px" ${ends} d="${d}"/>`,
         );
         return;
       }
       lines.push(
-        `<path class="discovery-line line-met" style="--type: ${linkColor(riders, to)}" ${ends} d="${d}"/>`,
+        `<path class="px-path met" style="--type: ${linkColor(riders, to)}" ${ends} d="${d}"/>`,
       );
       // When the head of a spark is at the start of this stretch
       const speed = isJoined ? FLOW_SPEED * boost : FLOW_SPEED;
@@ -2044,7 +2012,7 @@ function sparkHtml(riders, speed, start, attributes) {
     const tail = i === riders.length - 1 ? all.tail : 0;
     const dashes = [...Array(tail / 4).fill(4), size];
     const from = tail + size + speed * (start + after);
-    return `<path class="discovery-spark" style="--type: var(--type-${typeOf(id)}); --width: ${all.width}px; --gap: ${gap}px; --from: ${from.toFixed(1)}px" stroke-dasharray="${dashes.join(" ")} ${gap - tail - size}" ${attributes}/>`;
+    return `<path class="px-spark" style="--type: var(--type-${typeOf(id)}); --width: ${all.width}px; --gap: ${gap}px; --from: ${from.toFixed(1)}px" stroke-dasharray="${dashes.join(" ")} ${gap - tail - size}" ${attributes}/>`;
   });
 }
 
@@ -2129,7 +2097,7 @@ function highlightChain(id) {
   mapState.lineElements.forEach((line) => {
     // Only highlight if both ends are part of the connected chain
     line.classList.toggle(
-      "line-active",
+      "active",
       isInChain(line.dataset.from) && isInChain(line.dataset.to),
     );
   });
@@ -2315,7 +2283,9 @@ function tell(text, detail = "", pokemon = ROTOM, status = "") {
   byId("dialogue-text").innerHTML = text;
   byId("dialogue-detail").innerHTML = detail;
   byId("dialogue-words").scrollTop = 0;
-  const known = status || STATUS[getVisibilityState(parseInt(pokemon))];
+  const known =
+    STATUS.find((it) => it.split(" ")[0] === status) ||
+    STATUS[getVisibilityState(parseInt(pokemon))];
   byId("dialogue-picture").className = `picture ${known}`;
   const sprite = byId("dialogue-sprite");
   if (sprite.dataset.sprite !== String(pokemon)) {
