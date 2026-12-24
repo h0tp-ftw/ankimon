@@ -55,6 +55,11 @@
       <td align="center" valign="top" width="20%"><a href="https://github.com/squirtleai"><img src="https://github.com/squirtleai.png?s=80" width="80px;" alt="squirtleai"/><br /><sub><b>squirtleai</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=squirtleai" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/limeefun"><img src="https://github.com/limeefun.png?s=80" width="80px;" alt="limeefun"/><br /><sub><b>limeefun</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=limeefun" title="Code">💻</a></td>
     </tr>
+    <tr>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/AlbertY123"><img src="https://github.com/AlbertY123.png?s=80" width="80px;" alt="AlbertY123"/><br /><sub><b>AlbertY123</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=AlbertY123" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/loaff123"><img src="https://github.com/loaff123.png?s=80" width="80px;" alt="loaff123"/><br /><sub><b>loaff123</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=loaff123" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/vuloc080611"><img src="https://github.com/vuloc080611.png?s=80" width="80px;" alt="vuloc080611"/><br /><sub><b>vuloc080611</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=vuloc080611" title="Code">💻</a></td>
+    </tr>
   </tbody>
 </table>
 

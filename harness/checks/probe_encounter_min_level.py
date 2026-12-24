@@ -17,14 +17,15 @@ from harness.bootstrap import bootstrap
 # Re-generated for the Paradox tier: its 14 species moved out of NORMAL into
 # PARADOX, which raises their encounter floor from 1 to 55 (Paradox Legendaries
 # are in both tiers but Legendary's 50 floor wins). That is the only expected
-# deviation.
+# deviation. Re-generated again when Burmy's Sandy and Trash Cloaks were added;
+# the other 1385 minimums did not change.
 # SHA256 covers JSON [[canonical_name, minimum], ...], sorted by name, with
 # separators=(",", ":") and ensure_ascii=True. CI requires neither Git nor a
 # second copy of the algorithm; any species/form minimum change needs review.
 
-BASELINE_SPECIES_COUNT = 1385
+BASELINE_SPECIES_COUNT = 1387
 BASELINE_MINIMUMS_SHA256 = (
-    "9cde9b6458a03a9f1f4b3b633ede41ab6bf69d5a8f3de66a8c2fab43eb44091f"
+    "622a4656229f16cfa24ad22ec0f1fe4392748f59c8085a961cda996ba1ac0f57"
 )
 
 

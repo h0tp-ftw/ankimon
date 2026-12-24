@@ -1,0 +1,8 @@
+/* The testers and their Darumaka stand on the lower edge of the window. The script draws everything in
+   whole pixels. They pass behind the dialogue box and the words, which keep a hard edge in the page's color. */
+.tumbler-stage { position: fixed; z-index: 0; bottom: 0; pointer-events: none; image-rendering: pixelated; }
+#update-dialogue, .group { position: relative; }
+.group :is(.px-heading, .px-name, select, .px-switch) {
+	text-shadow: 2px 0 var(--bg-dark), -2px 0 var(--bg-dark), 0 2px var(--bg-dark), 0 -2px var(--bg-dark),
+		2px 2px var(--bg-dark), -2px 2px var(--bg-dark), 2px -2px var(--bg-dark), -2px -2px var(--bg-dark);
+}

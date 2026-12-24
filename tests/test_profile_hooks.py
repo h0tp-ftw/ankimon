@@ -206,9 +206,13 @@ def test_on_profile_close_clears_all_caches(monkeypatch):
     _fresh_services(monkeypatch)
     gui_hooks = _fresh_gui_hooks()
     profile_hooks = _exec_profile_hooks(monkeypatch, gui_hooks)
+    # The next profile can follow another update channel.
+    clear_waiting = MagicMock(name="clear_waiting")
+    monkeypatch.setattr(profile_hooks, "clear_waiting", clear_waiting)
 
     profile_hooks._on_profile_close()
 
+    clear_waiting.assert_called_once_with()
     profile_hooks._clears[0].assert_called_once_with(preserve_evolution=True)
     for clear in profile_hooks._clears[1:-1]:
         clear.assert_called_once_with()

@@ -193,6 +193,21 @@ def test_auto_mode_resolves_via_bridge(wired):
     )
 
 
+def test_auto_mode_leaves_a_paused_replay_to_the_player(wired, monkeypatch):
+    """#1306: one new phone review finished every battle the player had paused."""
+    from Ankimon.functions import mobile_sync
+
+    db, build, tooltip, mock_bridge = wired
+    monkeypatch.setattr(mobile_sync, "replay_in_progress", lambda save: save is db)
+    build([1, 2, 3], resolution_mode="auto")()
+    assert db.get_pending_mobile_count() == 3
+    assert not mock_bridge.resolveAll.called
+    tooltip.assert_called_with(
+        "⚔ Mobile/web reviews synced: 3 in Normal! Auto-resolve is waiting for the "
+        "replay you paused. Finish it in Ankimon → Mobile & Web Reviews."
+    )
+
+
 def test_paired_detection_waits_for_media_and_respects_peer_ledger(wired):
     db, build, tooltip, bridge = wired
     sync = MagicMock()
@@ -622,7 +637,9 @@ def test_mobile_worker_never_reads_anki_collection(
     assert result == {"done": True}
 
 
-def _open_mobile_profile(monkeypatch, review_ids, save_sync=None):
+def _open_mobile_profile(
+    monkeypatch, review_ids, save_sync=None, *, mobile_enabled=True
+):
     """Run the real profile initializer and sync hook against the real test DB."""
     from test_profile_hooks import _exec_profile_hooks, _fresh_gui_hooks
 
@@ -642,12 +659,32 @@ def _open_mobile_profile(monkeypatch, review_ids, save_sync=None):
     monkeypatch.setattr(asy, "mw", profile.mw)
     asy.gui_hooks.sync_did_finish = MagicMock()
     profile.settings_obj = _Settings(
-        {"mobile.enabled": True, "mobile.resolution_mode": "auto"}
+        {"mobile.enabled": mobile_enabled, "mobile.resolution_mode": "auto"}
     )
     profile.mw.taskman = types.SimpleNamespace(run_in_background=lambda *args: None)
     profile.mw.col = services.col = _FakeCol(review_ids)
     profile._on_profile_did_open(False)()
     return profile, asy.gui_hooks.sync_did_finish.append.call_args[0][0]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_profile_open_discards_old_desktop_ids_before_detection(
+    wired, monkeypatch, enabled
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, *_ = wired
+    db.set_mobile_watermark(100)
+    # This profile's mobile review has the same IDs as an old desktop answer.
+    # The normal post-sync cleanup happens too late to prevent filtering it.
+    monkeypatch.setattr(ms, "_desktop_session_revlog_ids", {101})
+    monkeypatch.setattr(ms, "_desktop_session_card_ids", {1101})
+    _open_mobile_profile(monkeypatch, [100, 101], mobile_enabled=enabled)
+
+    assert not ms._desktop_session_revlog_ids
+    assert not ms._desktop_session_card_ids
+    pending = db.get_next_pending_mobile_batch(10)
+    assert [row["revlog_id"] for row in pending] == ([101] if enabled else [])
 
 
 def test_paired_empty_ledger_includes_shutdown_reviews(wired, monkeypatch):

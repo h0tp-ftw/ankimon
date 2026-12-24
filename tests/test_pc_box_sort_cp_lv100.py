@@ -220,9 +220,14 @@ def _load_pc_box_headless():
                 _SRC / "Ankimon" / "addon_files" / "eff_chart.json"
             ),
         },
+        "Ankimon.functions.spinda": {
+            "SPINDA_ID": 327,
+        },
         "Ankimon.functions.pokedex_functions": {
+            "add_form_to_name": lambda name, _id=None: name,
             "find_details_move": lambda m: {"type": "Normal"},
             "get_all_pokemon_moves": lambda *a, **k: [],
+            "get_form_ids": lambda *a, **k: [],
             "format_lore_name": lambda s: s,
             "get_pretty_name_for_name": lambda s: str(s).title(),
             "search_pokedex_by_id": _stub_search_pokedex_by_id,
@@ -412,6 +417,7 @@ class TestPCBoxSortCPLv100(unittest.TestCase):
         pc._pokemon_cache = None
         pc._last_filter_state = None
         pc._total_pokemon_count = 0
+        pc._is_grid_outdated = False
         pc.logger = None
         return pc
 

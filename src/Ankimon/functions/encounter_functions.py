@@ -10,7 +10,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional, Union
 
 from ..services import services
-from ..reviewer_notifications import show_battle_info, reviewer_tooltip as tooltip
+from ..reviewer_notifications import (
+    reviewer_popups_muted,
+    reviewer_tooltip as tooltip,
+    show_battle_info,
+)
 from ..events import events
 from ..functions.pokemon_functions import (
     find_experience_for_level,
@@ -35,12 +39,17 @@ from ..functions.pokedex_functions import (
 )
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
+    is_evening,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..functions.trainer_functions import fit_new_moves, xp_share_gain_exp
+from ..functions.auto_move_replacement import saved_moves
+from ..functions.trainer_functions import (
+    fit_new_moves,
+    learned_moves_message,
+    xp_share_gain_exp,
+)
 from ..functions.badges_functions import check_for_badge, receive_badge
-from ..functions.drawing_utils import tooltipWithColour
-from ..move_names import format_move_name, normalize_move_id
+from ..functions.drawing_utils import show_message
 from ..utils import (
     get_ev_spread,
     get_tier_by_id,
@@ -55,7 +64,9 @@ from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
 from .encounter_persistence import save_current_encounter
-from . import encounter_data
+from .spinda import SPINDA_ID
+from .spinda_sprites import schedule_cleanup
+from . import burmy, encounter_data
 
 if TYPE_CHECKING:
     # Type-hint-only imports (several pull in Qt). `from __future__ import
@@ -86,6 +97,20 @@ RARE_ENCOUNTER_TIERS = frozenset(
 )
 
 
+def _tell(message):
+    """Show a tooltip, unless the player turned pop-ups off. Onigiri puts its own
+    function in place of ``tooltip`` in this module, and that one doesn't ask."""
+    if not reviewer_popups_muted():
+        tooltip(message)
+
+
+def is_rare_encounter(pokemon) -> bool:
+    """Whether a wild Pokémon deserves a fuss: shiny, or in a rare tier."""
+    return bool(pokemon.shiny) or any(
+        has_tier(pokemon.tier, tier) for tier in RARE_ENCOUNTER_TIERS
+    )
+
+
 def _disp_name(pokemon) -> str:
     """Localized display name for a PokemonObject, with an English fallback."""
     return getattr(pokemon, "display_name", None) or get_pretty_name_for_name(
@@ -109,35 +134,6 @@ def _evo_display_name(evo_id, fallback: str) -> str:
     except Exception:
         pass
     return fallback
-
-
-ALL_NATURES = [
-    "Hardy",
-    "Lonely",
-    "Brave",
-    "Adamant",
-    "Naughty",
-    "Bold",
-    "Docile",
-    "Relaxed",
-    "Impish",
-    "Lax",
-    "Timid",
-    "Hasty",
-    "Serious",
-    "Jolly",
-    "Naive",
-    "Modest",
-    "Mild",
-    "Quiet",
-    "Bashful",
-    "Rash",
-    "Calm",
-    "Gentle",
-    "Sassy",
-    "Careful",
-    "Quirky",
-]
 
 
 _regional_lookup_built = False
@@ -309,12 +305,12 @@ def toggle_auto_battle_override(
     # If the same action is already set, clear it (toggle off)
     if _auto_battle_override == action:
         _auto_battle_override = None
-        tooltip("Override removed: Auto-battle behavior restored")
+        _tell("Override removed: Auto-battle behavior restored")
     else:
         # Set the new override
         _auto_battle_override = action
         action_display = "Catch" if action == "catch" else "Defeat"
-        tooltip(f"Override set: Will {action_display} when fainted!")
+        _tell(f"Override set: Will {action_display} when fainted!")
 
     return _auto_battle_override
 
@@ -889,6 +885,39 @@ def get_boosted_pool_chance(region: str) -> float:
     return 0.40 if region == "hisui" else 0.30
 
 
+def _form_appears(form_id: int, region: Optional[str]) -> bool:
+    """Whether a form is in the wild in ``region`` at this time of day."""
+    regions = encounter_data.FORM_REGIONS.get(form_id)
+    if regions is not None and region not in regions:
+        return False
+    return form_id not in encounter_data.EVENING_FORMS or is_evening()
+
+
+def get_wild_forms(species_id: int, region: Optional[str]) -> dict[int, int]:
+    """The forms that share this species' encounters in ``region`` now, by weight."""
+    return {
+        form_id: weight
+        for form_id, weight in encounter_data.FORM_WEIGHTS.get(species_id, {}).items()
+        if _form_appears(form_id, region)
+    }
+
+
+def _has_regional_wild_form(species_id: int, region: str) -> bool:
+    """Whether the species shares the boost of ``region``, thanks to a form there.
+
+    Only while the generation of the region is on. Without it, there may be nothing
+    else to boost, and these few species would take the whole boost.
+    """
+    return any(
+        form_id in encounter_data.FORM_REGIONS
+        for form_id in get_wild_forms(species_id, region)
+    ) and bool(
+        settings_obj.get(
+            f"misc.gen{encounter_data.REGIONAL_FORME_GEN[region.capitalize()]}"
+        )
+    )
+
+
 def get_base_species_gen(actual_id: int) -> int:
     species_id = actual_id
     if actual_id >= 10000:
@@ -1097,7 +1126,10 @@ def generate_random_pokemon(
             boosted_gens = get_boosted_gens_for_region(active_region)
 
             for pid in full_pool:
-                if get_base_species_gen(pid) in boosted_gens:
+                # A species with a form of this region counts as one of its own.
+                if get_base_species_gen(pid) in boosted_gens or (
+                    _has_regional_wild_form(pid, active_region)
+                ):
                     if pid not in boosted_pool:
                         boosted_pool.append(pid)
 
@@ -1160,6 +1192,18 @@ def generate_random_pokemon(
         if num_eligible > 0:
             if random.random() < 0.07 * num_eligible:
                 selected_pokemon_id = random.choice(eligible_variants)
+    # Cloaks, sizes and the like (still the species' own roll, not extra odds).
+    wild_forms = {
+        form_id: weight
+        for form_id, weight in get_wild_forms(
+            selected_pokemon_id, active_region
+        ).items()
+        if form_id == selected_pokemon_id or _variant_eligible(form_id)
+    }
+    if len(wild_forms) > 1:
+        selected_pokemon_id = random.choices(
+            list(wild_forms), list(wild_forms.values())
+        )[0]
     # --- End form resolution ---
 
     pokemon_id = selected_pokemon_id
@@ -1237,7 +1281,7 @@ def generate_random_pokemon(
     )
     stat_names = ["hp", "atk", "def", "spa", "spd", "spe"]
     iv = {stat: random.randint(0, 31) for stat in stat_names}
-    nature = random.choice(ALL_NATURES)
+    nature = random.choice(encounter_data.ALL_NATURES)
     final_stats = base_stats
 
     ankimon_tracker_obj.pokemon_encounter = 0  # 0: Start of Battle: 1: Current Battle
@@ -1316,7 +1360,7 @@ def new_pokemon(
     # `main_pokemon` persists across encounters — so a confusion/taunt/leechseed
     # left over from the battle that just ended would otherwise follow the
     # player into the next one and be re-sent to the engine on turn 1. The
-    # hooks-level reset in ankimon_hooks_to_poke_engine only runs on the
+    # hooks-level reset in poke_engine_hooks only runs on the
     # `state is not None` path, and this function forces `_state.new_state =
     # None` immediately above, so it can never cover this.
     if main_pokemon is not None and hasattr(main_pokemon, "volatile_status"):
@@ -1360,6 +1404,7 @@ def new_pokemon(
         is_shiny,
         nature,
     ) = generate_random_pokemon(roll_level, ankimon_tracker_obj, **roll_kwargs)
+    replaces_spinda = pokemon.id == SPINDA_ID
     pokemon_data = {
         "name": name,
         "id": pkmn_id,
@@ -1431,7 +1476,7 @@ def new_pokemon(
             pass
         if not shown:
             try:
-                tooltip(smart_switch_msg)
+                _tell(smart_switch_msg)
             except Exception:
                 pass
 
@@ -1443,6 +1488,12 @@ def new_pokemon(
     except Exception as e:
         if services.logger is not None:
             services.logger.log("error", f"Could not save the current encounter: {e}")
+
+    # However the last encounter ended, a Spinda that was not caught takes its
+    # painted sprites with it. Once the new encounter is saved, as the cleanup
+    # keeps the pattern of the saved one.
+    if replaces_spinda:
+        schedule_cleanup()
 
     # Track as seen in Pokedex. mark_as_seen ships with the Ankidex leaf;
     # until it lands, fall back to a user_data-backed seen list so no
@@ -1484,9 +1535,7 @@ def new_pokemon(
         not _in_bulk_resolve()
         and settings_obj.get("gui.pop_up_dialog_message_on_encounter") is True
     ):
-        if pokemon.shiny or any(
-            has_tier(pokemon.tier, rare_tier) for rare_tier in RARE_ENCOUNTER_TIERS
-        ):
+        if is_rare_encounter(pokemon):
             if pokemon.shiny:
                 msg = f"A Shiny wild {get_pretty_name_for_name(pokemon.name)} appeared!"
             else:
@@ -1502,7 +1551,7 @@ def new_pokemon(
 
 
 # Defeat rewards a busy save could not take (another writer held it past the
-# busy timeout), as {(save file, individual_id): [(exp, ev_yield), ...]}. The
+# busy timeout), as {(save file, individual_id): [(exp, ev_yield, id), ...]}. The
 # next defeat saves them along with its own. Only the GUI thread's review turns
 # touch this.
 _unsaved_defeat_rewards = {}
@@ -1519,6 +1568,7 @@ def _refresh_live_progress(main_pokemon, record, levels_gained):
     main_pokemon.level = int(record.get("level") or main_pokemon.level)
     if isinstance(record.get("ev"), dict):
         main_pokemon.ev = dict(record["ev"])
+    burmy.refresh_cloak(main_pokemon, record)
     main_pokemon.friendship = int(record.get("friendship") or 0)
     main_pokemon.pokemon_defeated = int(record.get("pokemon_defeated") or 0)
     if isinstance(record.get("attacks"), list):
@@ -1559,23 +1609,28 @@ def save_main_pokemon_progress(
     # Rewards parked by an earlier busy save leave the store only once a
     # save has committed them.
     rewards = list(_unsaved_defeat_rewards.get(key, [])) + [
-        (exp, dict(getattr(enemy_pokemon, "ev_yield", None) or {}))
+        (
+            exp,
+            dict(getattr(enemy_pokemon, "ev_yield", None) or {}),
+            getattr(enemy_pokemon, "id", None),
+        )
     ]
-    notes, learned, pending = [], [], []
+    notes, pending = [], []
     saved_level = None
-    record = None
+    record = moves_before = None
     try:
         with db.pokemon_reward_transaction(
             individual_id, expected_db_identity=db.identity_token()
         ) as stored:
             if stored is not None:
                 record = stored
+                moves_before = saved_moves(record)
                 saved_level = int(record.get("level") or 1)
                 record.setdefault("growth_rate", main_pokemon.growth_rate)
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
-                for reward_exp, ev_yield in rewards:
-                    reward_notes, reward_learned, reward_pending = (
+                for reward_exp, ev_yield, defeated_id in rewards:
+                    reward_notes, _, reward_pending = (
                         _calculate_mobile_reward(
                             record,
                             reward_exp,
@@ -1583,10 +1638,10 @@ def save_main_pokemon_progress(
                             settings_obj,
                             1,
                             xp_share=False,
+                            defeated_id=defeated_id,
                         )
                     )
                     notes += reward_notes
-                    learned += [m for m in reward_learned if m not in learned]
                     pending += [m for m in reward_pending if m not in pending]
                 keep_rest_clock(record, db._derived_max_hp(record))
     except sqlite3.OperationalError as error:
@@ -1610,12 +1665,13 @@ def save_main_pokemon_progress(
     _unsaved_defeat_rewards.pop(key, None)
 
     levels_gained = int(record["level"]) - saved_level
+    old_id, old_name = main_pokemon.id, _disp_name(main_pokemon)
     in_bulk = _in_bulk_resolve()
     popups = settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True
 
     def notify(msg, color="#6A4DAC"):
         if not in_bulk:
-            tooltipWithColour(msg, color)
+            show_message(msg, color)
             if popups:
                 show_battle_info(logger, msg)
 
@@ -1630,7 +1686,7 @@ def save_main_pokemon_progress(
         events.emit("levelup", pokemon=main_pokemon.name, level=level)
         if check_for_badge(achievements, 5) is False:
             achievements = receive_badge(5, achievements)
-        msg = f"Your {main_pokemon.name} is now level {level} !"
+        msg = f"Your {_disp_name(main_pokemon)} is now level {level} !"
         try:
             services.logger.game_log(f"Level Up: {msg}")
             notify(msg)
@@ -1640,6 +1696,10 @@ def save_main_pokemon_progress(
         if kind != "level":
             logger.log(kind, message)
     _refresh_live_progress(main_pokemon, record, levels_gained)
+    if main_pokemon.id != old_id:
+        burmy.mark_cloak_as_caught(db, main_pokemon.id)
+        burmy.show_cloak_in_pc()
+        notify(burmy.cloak_message(main_pokemon.id, old_name))
 
     # Moves with no free slot are asked after the commit, in ONE checklist
     # (the same one XP Share recipients get), then saved by a patch that only
@@ -1649,8 +1709,10 @@ def save_main_pokemon_progress(
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
     chosen = (
-        fit_new_moves(logger, _disp_name(main_pokemon), attacks, pending)
-        if pending
+        fit_new_moves(
+            logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
+        )
+        if pending and moves_before is not None
         else attacks
     )
     if chosen != attacks:
@@ -1659,7 +1721,7 @@ def save_main_pokemon_progress(
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
-            learned = []  # The offered set no longer describes this record.
+            moves_before = None  # The offered set no longer describes this record.
             show_battle_info(
                 logger,
                 "Could not teach new moves: "
@@ -1675,21 +1737,17 @@ def save_main_pokemon_progress(
                 main_pokemon.attacks = list(attacks)
         else:
             record = updated
-            # The checklist can replace a move that just filled a free slot.
-            # Compare the saved selection with the moves known before the reward.
-            known_before = {normalize_move_id(m) for m in attacks if m not in learned}
             attacks = list(updated.get("attacks") or chosen)
             main_pokemon.attacks = list(attacks)
-            learned = [m for m in attacks if normalize_move_id(m) not in known_before]
 
-    if learned:
-        notify(
-            translator.translate(
-                "mainpokemon_learned_new_attack",
-                main_pokemon_name=_disp_name(main_pokemon),
-                new_attack_name=", ".join(format_move_name(m) for m in learned),
-            )
-        )
+    # Compare with the moves known before the reward. The checklist or a later
+    # reward can replace a move that had only just filled a free slot.
+    if levels_gained and moves_before is not None:
+        message = learned_moves_message(_disp_name(main_pokemon), moves_before, attacks)
+        if message:
+            # The tooltip can be turned off, so the log always has it.
+            logger.log("info", message)
+            notify(message)
 
     # Evolution checks see the committed level, defeat count and the moveset
     # including any move just learned, so a move-based (levelMove) evolution
@@ -1718,7 +1776,9 @@ def save_main_pokemon_progress(
             # None-safe: return_name_for_id can return None for an unknown id.
             evo_display_name = return_name_for_id(evo_id)
             evo_display_name = (
-                evo_display_name.capitalize() if evo_display_name else str(evo_id)
+                get_pretty_name_for_name(evo_display_name)
+                if evo_display_name
+                else str(evo_id)
             )
             if not in_bulk:
                 show_battle_info(
@@ -1731,23 +1791,29 @@ def save_main_pokemon_progress(
                     ),
                 )
 
-    experience_till_next_level = int(
-        find_experience_for_level(
-            main_pokemon.growth_rate,
-            main_pokemon.level,
-            settings_obj.get("misc.remove_level_cap"),
+    remove_level_cap = settings_obj.get("misc.remove_level_cap")
+    if remove_level_cap or main_pokemon.level < 100:
+        experience_till_next_level = int(
+            find_experience_for_level(
+                main_pokemon.growth_rate,
+                main_pokemon.level,
+                remove_level_cap,
+            )
         )
-    )
-    notify(
-        translator.translate(
+        message = translator.translate(
             "mainpokemon_gained_xp",
             main_pokemon_name=_disp_name(main_pokemon),
             exp=exp,
             experience_till_next_level=experience_till_next_level,
             main_pokemon_xp=main_pokemon.xp,
-        ),
-        "#a17cf7",
-    )
+        )
+    else:
+        # At the level cap no XP is added, so say only that the wild Pokémon was
+        # defeated. Nothing else tells the player about an automatic defeat (#1047).
+        message = translator.translate(
+            "defeated_wild_pokemon", enemy_pokemon_name=_disp_name(enemy_pokemon)
+        )
+    notify(message, "#a17cf7")
 
     # Skip the friendship-evolution offer when the evo window is dead/None
     # (F31 lazy singletons can leave services.evo_window None):
@@ -1764,6 +1830,7 @@ def save_main_pokemon_progress(
             # The committed moveset, which includes moves learned just now.
             attacks=attacks,
             pokemon_defeated=main_pokemon.pokemon_defeated,
+            gender=getattr(main_pokemon, "gender", None),
         )
         if friendship_evo_id is not None:
             events.emit(
@@ -1775,7 +1842,7 @@ def save_main_pokemon_progress(
             # return_name_for_id can return None for an id missing from the CSV.
             friendship_evo_name = return_name_for_id(friendship_evo_id)
             friendship_evo_name = (
-                friendship_evo_name.capitalize()
+                get_pretty_name_for_name(friendship_evo_name)
                 if friendship_evo_name
                 else str(friendship_evo_id)
             )
@@ -1797,7 +1864,7 @@ def save_main_pokemon_progress(
         # the next turn writes the pre-level-up HP back.
         try:
             from ..battle_loop import _state
-            from .ankimon_hooks_to_poke_engine import (
+            from ..poke_engine_hooks import (
                 sync_active_pokemon_hp,
                 sync_active_pokemon_stats,
             )
@@ -1917,7 +1984,7 @@ def kill_pokemon(
 
     if main_pokemon.held_item == "lucky-egg":
         exp = int(exp * 1.5)
-        msg += f"{main_pokemon.name}'s Lucky Egg boosts its XP gained!\n"
+        msg += f"{_disp_name(main_pokemon)}'s Lucky Egg boosts its XP gained!\n"
 
     logger.log("info", msg)
 
@@ -2098,7 +2165,7 @@ def catch_pokemon(
         # "A wild Y appeared!" before a single frame is painted, and the
         # manual path has already switched the window to the death view, which
         # show_in_ankimon_window() no-ops on.
-        tooltipWithColour(msg, color)
+        show_message(msg, color)
     except Exception as e:
         if logger is not None:
             show_warning_with_traceback(
@@ -2107,6 +2174,18 @@ def catch_pokemon(
 
     if is_alive(pokemon_pc):
         pokemon_pc.refresh_pokemon_grid()
+
+
+def is_on_catch_wishlist(pokemon_id: int, wishlist) -> bool:
+    """Whether the player always wants to catch this Pokémon.
+
+    A species on the list stands for all the forms that share its encounters. A form
+    on the list stands for itself only.
+    """
+    if not isinstance(wishlist, list):
+        return False
+    species_id = encounter_data.FORM_SPECIES.get(pokemon_id, pokemon_id)
+    return pokemon_id in wishlist or species_id in wishlist
 
 
 def _enemy_protected_by_auto_catch(enemy_pokemon: PokemonObject) -> bool:
@@ -2226,7 +2305,7 @@ def handle_enemy_faint(
 
     # --- Wishlist fast-path (runs after override check) ---
     _wishlist = settings_obj.get("battle.auto_catch_wishlist", [])
-    if isinstance(_wishlist, list) and enemy_pokemon.id in _wishlist:
+    if is_on_catch_wishlist(enemy_pokemon.id, _wishlist):
         ankimon_tracker_obj.faint_processed = True
         catch_pokemon(
             enemy_pokemon,
@@ -2361,7 +2440,7 @@ def handle_main_pokemon_faint(
         main_pokemon_name=get_pretty_name_for_name(main_pokemon.name),
         enemy_pokemon_name=get_pretty_name_for_name(enemy_pokemon.name),
     )
-    tooltipWithColour(msg, "#E12939")
+    show_message(msg, "#E12939")
     events.emit("faint", who="main", pokemon=main_pokemon.name)
     play_effect_sound(settings_obj, "Fainted")
 

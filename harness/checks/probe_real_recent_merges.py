@@ -8,6 +8,8 @@ from contextlib import nullcontext
 import os
 from pathlib import Path
 import random
+import shutil
+import tempfile
 from unittest.mock import patch
 
 from harness.real_driver import RealDriver
@@ -201,10 +203,279 @@ def run_proof():
             prompt.assert_called_once_with(pokemon.individual_id, species, target)
         screenshot(window, f"evolution-{species}")
         window.close()
+    check_forms_in_pc(driver)
+    check_form_names(driver)
     print(
-        "probe_real_recent_merges: OK (SQLite refunds, post-replacement failure, native escape and failure messages, evolution buttons)"
+        "probe_real_recent_merges: OK (SQLite refunds, post-replacement failure, native escape and failure messages, evolution buttons, forms in the PC, form names)"
     )
     return True
+
+
+def check_forms_in_pc(driver):
+    """#1291: the PC finds, describes, names and redraws a form as its species."""
+    from PyQt6.QtCore import QBuffer
+    from PyQt6.QtGui import QMovie
+    from PyQt6.QtWidgets import QLabel, QMenu, QMessageBox
+    from Ankimon.functions import encounter_functions
+    from Ankimon.gui_classes import pokemon_details
+    from Ankimon.singletons import get_pokemon_pc
+    from harness.fixtures import build_pokemon, set_enemy
+
+    services = driver.services
+    db, main = services.db, services.main_pokemon
+    process = driver.env.app.processEvents
+    generations = {20002: 4, 10009: 4, 10016: 5, 10141: 7, 10091: 1, 129: 1}
+    records = {}
+    for form in generations:
+        records[form] = build_pokemon({"id": form, "level": 12}).to_dict()
+        assert db.save_pokemon(records[form])
+
+    pc = get_pokemon_pc()
+    pc.show()
+
+    def ids_in_grid():
+        process()
+        return {row["id"] for row in pc._pokemon_cache}
+
+    for generation in range(1, 10):
+        pc.generation_combo.setCurrentIndex(generation)
+        pc.go_to_box(0)
+        wanted = {form for form, gen in generations.items() if gen == generation}
+        assert ids_in_grid() & set(generations) == wanted, generation
+    pc.generation_combo.setCurrentIndex(0)
+    pc.go_to_box(0)
+
+    # Its description is there, and no text shows an internal name.
+    for form in (20002, 10009, 10141):
+        pc.show_pokemon_details(records[form])
+        process()
+        texts = [label.text() for label in pc.findChildren(QLabel)]
+        assert not any("description not found" in t.lower() for t in texts), form
+    titles = []
+    with patch.object(
+        QMenu, "exec", lambda menu, *a: titles.append(menu.actions()[0].text())
+    ):
+        button = pc.findChildren(type(pc.sort_combo))[0]
+        pc.show_actions_submenu(button, records[20002] | {"nickname": None})
+        pc.show_actions_submenu(button, records[20002] | {"nickname": "Burmy"})
+        pc.show_actions_submenu(button, records[20002] | {"nickname": "Twiggy"})
+    assert [title.split(" - ")[0].rstrip(" ♂♀") for title in titles] == [
+        "Trash Burmy",
+        "Trash Burmy",
+        "Twiggy (Trash Burmy)",
+    ]
+    rotom = db.get_pokemon(records[10009]["individual_id"])
+    said = []
+    with patch.object(
+        services.logger, "log_and_showinfo", lambda level, text: said.append(text)
+    ):
+        moves = list(rotom["attacks"])
+        pokemon_details.forget_attack(
+            rotom["individual_id"], moves, moves[0], services.logger
+        )
+        burmy = db.get_pokemon(records[20002]["individual_id"])
+        burmy["held_item"] = "leftovers"
+        assert db.save_pokemon(burmy)
+        pc.remove_held_item(burmy)
+        with patch.object(
+            QMessageBox,
+            "question",
+            lambda parent, title, text, *a: (
+                said.append(text) or QMessageBox.StandardButton.No
+            ),
+        ):
+            pokemon_details.PokemonFree(
+                burmy["individual_id"], burmy["name"], services.logger, lambda: None
+            )
+    assert [text.rstrip(".?").split(" ")[-1] for text in said[1:3]] == ["Burmy"] * 2
+    assert said[0].startswith("Your Rotom "), said
+
+    # A new cloak is drawn at once if the PC is open. If not, it waits.
+    burmy = build_pokemon({"id": 412, "level": 12, "gender": "M"}).to_dict()
+    assert db.save_pokemon(burmy)
+    db.save_main_pokemon(burmy)
+    from Ankimon.functions.update_main_pokemon import update_main_pokemon
+
+    update_main_pokemon(main)
+    pc.refresh_pokemon_grid()
+    pc.show_pokemon_details(burmy)
+
+    main.hp = main.current_hp = 1
+    db.save_item(17, "potion", 1, {}, cost=1)
+    healed = []
+    with patch.object(
+        services.logger, "log_and_showinfo", lambda level, text: healed.append(text)
+    ):
+        from Ankimon.singletons import get_item_window
+
+        main.name = "burmysandy"
+        assert get_item_window().dispatch_use("potion")["ok"]
+        main.name = "burmy"
+    assert healed and healed[0].startswith("Burmy was healed"), healed
+
+    def cloak_after(foe, redraws):
+        set_enemy(services, driver.env.events, {"species": foe, "level": 5})
+        services.enemy_pokemon.hp = 0
+        with patch.object(
+            pc, "refresh_pokemon_grid", wraps=pc.refresh_pokemon_grid
+        ) as redraw:
+            encounter_functions.kill_pokemon(
+                main,
+                services.enemy_pokemon,
+                services.evo_window,
+                services.logger,
+                services.achievements,
+                services.trainer_card,
+            )
+        assert redraw.call_count == redraws, (foe, redraw.call_count)
+        process()
+        return main.id
+
+    def burmy_in_grid():
+        rows = {row["individual_id"]: row["id"] for row in pc._pokemon_cache}
+        return rows[burmy["individual_id"]]
+
+    assert burmy_in_grid() == 412
+    with patch.object(
+        pc, "show_pokemon_details", wraps=pc.show_pokemon_details
+    ) as details:
+        assert cloak_after("geodude", 1) == 20001 == burmy_in_grid()
+    assert details.call_args.args[0]["id"] == 20001  # The open details follow.
+    pc.close()
+    assert cloak_after("magnemite", 0) == 20002
+    assert cloak_after("rattata", 0) == 412
+    assert cloak_after("magnemite", 0) == 20002
+    pc.show()
+    process()
+    assert burmy_in_grid() == 20002
+    with patch.object(pc, "refresh_pokemon_grid") as redraw:
+        pc.close()
+        pc.show()
+    redraw.assert_not_called()  # Nothing has changed since.
+
+    # Its animation ships with the add-on. An update deletes that file, which Windows
+    # refuses while it is open, so the PC plays it from memory.
+    from Ankimon.functions.sprite_functions import OWN_SPRITES
+    from Ankimon.gui_entities import MovieSplashLabel
+    from Ankimon.pyobj.animation import Animation
+    from Ankimon.pyobj.pc_box import ScaledMovieLabel
+
+    services.settings.set("gui.gif_in_collection", True)
+    pc.refresh_gui()
+    pc.show_pokemon_details(db.get_pokemon(burmy["individual_id"]))
+    process()
+    for kind in (ScaledMovieLabel, MovieSplashLabel):  # The grid and the details
+        animations = [label.movie for label in pc.findChildren(kind)]
+        animations = [movie for movie in animations if movie.isValid()]
+        assert animations, f"Burmy is not animated in {kind.__name__}"
+        for movie in animations:
+            assert isinstance(movie.device(), QBuffer) and not movie.fileName()
+    folder = Path(tempfile.mkdtemp())
+    copy = shutil.copy(f"{OWN_SPRITES}/front_default_gif/20001.gif", folder)
+
+    def frames(movie):
+        """What it shows until past its end, and after it was hidden and shown."""
+        shown = []
+        for steps in (1, 12, movie.frameCount() + 2):
+            movie.start()
+            for _ in range(steps):
+                image = movie.currentImage()
+                pixels = image.constBits().asstring(image.sizeInBytes())
+                shown.append((movie.currentFrameNumber(), pixels))
+                movie.jumpToNextFrame()
+            movie.stop()
+        return shown
+
+    from_file = frames(QMovie(copy))
+    assert len({number for number, _ in from_file}) > 12
+    movie = Animation(copy)
+    shutil.rmtree(folder)
+    assert frames(movie) == from_file
+    assert not Animation(copy).isValid()  # A missing file is no error.
+
+    # Undoing a mobile battle takes the cloak off again.
+    from Ankimon.functions.mobile_undo import _refresh
+
+    pc.close()
+    db.save_main_pokemon(db.get_main_pokemon() | {"id": 412, "name": "burmy"})
+    _refresh(db, {"captured_pokemon": [(burmy["individual_id"], None)]})
+    pc.show()
+    process()
+    assert burmy_in_grid() == 412
+    pc.close()
+
+
+def check_form_names(driver):
+    """#1291: a player can tell forms apart where they look at or choose one."""
+    from datetime import datetime
+    from PyQt6.QtGui import QPainter
+    from PyQt6.QtWidgets import QLabel, QPushButton
+    from Ankimon.functions import friendship_evolution
+    from Ankimon.pyobj.translator import Translator
+    from Ankimon.singletons import get_evo_window, get_pokemon_pc
+    from harness.fixtures import build_pokemon
+
+    services = driver.services
+    db, process = services.db, driver.env.app.processEvents
+    services.settings.set("gui.show_sprites_across_ankimon", False)
+
+    def catch(form, nickname, **more):
+        pokemon = build_pokemon({"id": form, "level": 30, **more}).to_dict()
+        pokemon["nickname"] = nickname
+        assert db.save_pokemon(pokemon)
+        return pokemon
+
+    large = catch(10028, "Pumpkaboo")  # Catching saves the name as the nickname.
+    super_ = catch(10029, "Pumpkaboo")
+    pie = catch(10029, "Pie")
+    rockruff = catch(744, "Rockruff", gender="M")
+
+    pc = get_pokemon_pc()
+    pc.refresh_gui()
+    pc.show()
+    process()
+    buttons = pc.grid_container.findChildren(QPushButton, "pokemonSlot")
+    slots = {button.toolTip().split("\n")[0] for button in buttons}
+    assert {"Large Pumpkaboo", "Super Pumpkaboo", "Pie", "Rockruff"} <= slots, slots
+
+    def shown(kind, pokemon):
+        pc.show_pokemon_details(pokemon)
+        process()
+        return [widget.text() for widget in pc.findChildren(kind) if widget.isVisible()]
+
+    for pokemon, form in ((large, "Large"), (super_, "Super"), (pie, "Super")):
+        texts = shown(QLabel, pokemon)
+        assert any(f"Form: {form}\n" in text for text in texts), (form, texts)
+    assert not any("Form:" in text for text in shown(QLabel, rockruff))
+
+    # Rockruff's evolution depends on the hour, and can't be undone.
+    painted = []
+
+    class Painter(QPainter):
+        def drawText(self, *args):
+            painted.append(args[-1])
+            super().drawText(*args)
+
+    window = get_evo_window()
+    for hour, evo_id, name in ((12, 745, "Midday"), (23, 10126, "Midnight")):
+        now = datetime(2026, 1, 1, hour, 30)
+        for language in range(1, 15):
+            with (
+                patch.object(friendship_evolution, "_now_in_configured_tz", lambda: now),
+                patch.object(services, "translator", Translator(language)),
+            ):
+                shown(QPushButton, rockruff)
+            button = pc.findChildren(QPushButton, "evolveNowButton")[-1]
+            assert f"{name.upper()} LYCANROC" in button.text().replace("\n", " ")
+            text = button.fontMetrics().size(0, button.text())
+            # Without its margin, padding and border
+            assert text.width() <= button.width() - 18, (button.text(), text)
+            assert text.height() <= button.height() - 22, (button.text(), text)
+        with patch(f"{type(window).__module__}.QPainter", Painter):
+            window._ask_pokemon_evo_layout(rockruff["individual_id"], 744, evo_id)
+        assert f"Rockruff is evolving to {name} Lycanroc" in painted, painted
+    window.close()
+    pc.close()
 
 
 if __name__ == "__main__":

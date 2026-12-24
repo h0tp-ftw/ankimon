@@ -2,6 +2,7 @@ from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton, QScrollAr
 from PyQt6.QtCore import Qt
 
 from ..utils import format_move_name
+from ..functions.gui_functions import set_window_icon
 
 class AttackDialog(QDialog):
     def __init__(self, attacks, new_attack, parent=None):
@@ -9,6 +10,7 @@ class AttackDialog(QDialog):
         can spawn with no stacking/focus cue on some window managers, so
         exec() blocks the calling flow on a dialog nobody can see."""
         super().__init__(parent)
+        set_window_icon(self)
         self.attacks = attacks
         self.new_attack = new_attack
         self.selected_attack = None
@@ -20,9 +22,7 @@ class AttackDialog(QDialog):
         # callers can index the real ``attacks`` list. The raw move is stashed
         # on each button via a dynamic property and read back in attackSelected.
         new_attack_display = format_move_name(self.new_attack)
-        self.setWindowTitle(
-            f"Select which Attack to Replace with {new_attack_display}"
-        )
+        self.setWindowTitle("Ankimon")
         layout = QVBoxLayout()
         layout.addWidget(
             QLabel(f"Select which Attack to Replace with {new_attack_display}")

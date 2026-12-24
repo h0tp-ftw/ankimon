@@ -1,5 +1,6 @@
 """Focused Tier-1 coverage for the updater dialog's busy-state controls."""
 
+import contextlib
 import importlib.util
 import json
 import string
@@ -24,6 +25,8 @@ def _load_update_dialog():
         "Ankimon.pyobj.update_dialog",
         "Ankimon.pyobj.update_manager",
         "Ankimon.resources",
+        "Ankimon.functions",
+        "Ankimon.functions.gui_functions",
     )
     saved = {name: sys.modules.get(name) for name in module_names}
     try:
@@ -108,6 +111,14 @@ def _load_update_dialog():
         resources.addon_ver = "test"
         resources.IS_EXPERIMENTAL_BUILD = False
         sys.modules["Ankimon.resources"] = resources
+
+        # The real gui_functions needs resource paths this stub lacks.
+        functions = types.ModuleType("Ankimon.functions")
+        functions.__path__ = [str(_SRC / "Ankimon" / "functions")]
+        sys.modules["Ankimon.functions"] = functions
+        gui_functions = types.ModuleType("Ankimon.functions.gui_functions")
+        gui_functions.set_window_icon = lambda window: None
+        sys.modules["Ankimon.functions.gui_functions"] = gui_functions
 
         spec = importlib.util.spec_from_file_location(
             "Ankimon.pyobj.update_dialog",
@@ -503,7 +514,13 @@ def test_update_worker_failure_restores_controls():
         update_dialog.QMessageBox = original_message_box
 
 
-def test_sprite_workflows_share_busy_lifecycle(tmp_path):
+def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
+    # The worker's cache cleanup also uses the real Pokédex paths.
+    from Ankimon import resources
+
+    monkeypatch.setattr(
+        resources, "user_path_sprites", tmp_path / "ankimon-test-sprites"
+    )
     original_query_op = update_dialog.QueryOp
     original_mw = update_dialog.mw
     saved_modules = {
@@ -512,7 +529,6 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path):
             "Ankimon",
             "Ankimon.pyobj",
             "Ankimon.pyobj.sprite_updater",
-            "Ankimon.resources",
         )
     }
     update_dialog.QueryOp = _FakeQueryOp
@@ -533,10 +549,6 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path):
         sprite_updater.calculate_sprite_diff = lambda *args, **kwargs: None
         sprite_updater.SpriteUpdateDiffThread = _FakeSpriteThread
         sys.modules[sprite_updater.__name__] = sprite_updater
-
-        resources = types.ModuleType("Ankimon.resources")
-        resources.user_path_sprites = str(tmp_path / "ankimon-test-sprites")
-        sys.modules[resources.__name__] = resources
 
         check_dialog, check_buttons = _make_dialog()
         update_dialog.UpdateDialog._check_sprites(check_dialog)
@@ -815,6 +827,25 @@ def test_branch_progress_malformed_result_uses_failure_path():
 # "Update failed unexpectedly" (on_done's unpack is inside a broad except).
 
 
+@pytest.fixture
+def sprites_after_version(monkeypatch):
+    """The part of an install that brings new sprites, and the marks it clears."""
+    from unittest.mock import Mock
+
+    updater = types.ModuleType("Ankimon.pyobj.sprite_updater")
+    updater.update_sprites_with_version = Mock(return_value=None)
+    updater.refresh_sprites = Mock()
+    updater.marks = Mock()
+    monkeypatch.setitem(sys.modules, updater.__name__, updater)
+    monkeypatch.setattr(update_dialog.update_notice, "set_waiting", updater.marks)
+    # What the worker leaves for the main thread, to be run by the test.
+    updater.main_thread = []
+    window = Mock()
+    window.taskman.run_on_main = updater.main_thread.append
+    monkeypatch.setattr(update_dialog, "mw", window)
+    return updater
+
+
 class _StampSpy:
     """Stands in for stamp_addon_mod, recording the timestamps it is handed.
 
@@ -941,7 +972,7 @@ def test_release_update_does_not_stamp_when_the_install_failed():
         update_dialog.stamp_addon_mod = original_stamp
 
 
-def test_branch_progress_dialog_also_stamps_on_the_main_thread():
+def test_branch_progress_dialog_also_stamps_on_the_main_thread(sprites_after_version):
     """The second call site. It imports from update_manager locally and unpacks
     its own tuple, so it can drift out of step with the release path."""
 
@@ -989,11 +1020,19 @@ def test_branch_progress_dialog_also_stamps_on_the_main_thread():
             status_label=_Label(),
             progress_bar=_Progress(),
         )
+        # The sprites can take long, so the date is on its way before they start.
+        waiting, before_sprites = sprites_after_version.main_thread, []
+        sprites_after_version.update_sprites_with_version = lambda *_args: (
+            before_sprites.append(len(waiting))
+        )
         update_dialog.BranchUpdateProgressDialog.start_update(dialog)
 
         result = _FakeQueryOp.last.op(None)
+        assert before_sprites == [1]
         assert spy.calls == []  # worker phase writes nothing
 
+        waiting.pop(0)()
+        assert spy.calls == [1786186950]
         _FakeQueryOp.last.success(result)
         assert spy.calls == [1786186950]
         assert dialog.progress_bar.value == 100
@@ -1285,7 +1324,7 @@ def test_release_prompt_keys_and_placeholders_exist_in_every_catalog():
             assert fields(catalog[key]) == fields(english[key]), (path.name, key)
 
 
-def test_branch_completion_action_matches_outcome(monkeypatch):
+def test_branch_completion_action_matches_outcome(monkeypatch, sprites_after_version):
     """Failures dismiss the dialog; success explicitly offers to close Anki."""
     from unittest.mock import Mock
 
@@ -1475,3 +1514,78 @@ def test_branch_update_closes_sounds_for_the_whole_update(monkeypatch, outcome):
         },
     )
     assert calls[2:] and set(calls[2:]) == {"resume"}
+
+
+@pytest.mark.parametrize(
+    "installed, sprites, cleared",
+    [
+        (True, True, ["version", "sprites"]),
+        (True, None, ["version", "sprites"]),
+        (True, False, ["version"]),
+        (False, None, []),
+    ],
+)
+def test_prompted_update_brings_new_sprites(
+    monkeypatch, sprites_after_version, installed, sprites, cleared
+):
+    """Only after the version is in, and a failure leaves the sprites marked."""
+    from unittest.mock import Mock
+
+    manager = types.ModuleType("Ankimon.pyobj.update_manager")
+    manager._download_branch_zip = Mock(return_value="archive.zip")
+    manager._download_zip_to_temp = Mock()
+    manager.apply_update = Mock(return_value=(installed, "Result", None))
+    manager.stamp_addon_mod = Mock()
+    monkeypatch.setitem(sys.modules, manager.__name__, manager)
+    monkeypatch.setattr(update_dialog, "QueryOp", _FakeQueryOp)
+    monkeypatch.setattr(update_dialog, "QMessageBox", Mock())
+    window = Mock()
+    window.taskman.run_on_main = lambda callback: callback()
+    monkeypatch.setattr(update_dialog, "mw", window)
+    dialog = types.SimpleNamespace(
+        release=None,
+        branch_name="main",
+        remote_sha="abc123",
+        on_progress=lambda *args: None,
+        btn_close=_Control(False),
+        status_label=_Label(),
+        progress_bar=_Progress(),
+    )
+    bars = []
+
+    def update(progress, status):
+        for percent in (0, 50, 100):
+            progress(percent)
+            bars.append(dialog.progress_bar.value)
+        status("Updating sprites (1/2)")
+        assert dialog.status_label.text == "Updating sprites (1/2)"
+        return sprites
+
+    sprites_after_version.update_sprites_with_version = update
+    update_dialog.BranchUpdateProgressDialog.start_update(dialog)
+    _FakeQueryOp.last.success(_FakeQueryOp.last.op(None))
+
+    assert bars == ([90, 95, 100] if installed else [])
+    assert [call.args[0] for call in sprites_after_version.marks.mock_calls] == cleared
+    assert sprites_after_version.refresh_sprites.called is (sprites is not None)
+    assert ("could not be updated" in dialog.status_label.text) is (sprites is False)
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_pausing_from_the_prompt_takes_the_mark_away(monkeypatch, paused):
+    from unittest.mock import Mock
+
+    manager = types.ModuleType("Ankimon.pyobj.update_manager")
+    manager.set_update_skip_until = Mock()
+    monkeypatch.setitem(sys.modules, manager.__name__, manager)
+    monkeypatch.setattr(update_dialog, "QMessageBox", Mock())
+    marks = Mock()
+    monkeypatch.setattr(update_dialog.update_notice, "set_waiting", marks)
+    prompt = types.SimpleNamespace(
+        skip_checkbox=types.SimpleNamespace(isChecked=lambda: paused)
+    )
+    # The dialog's own reject ends in QDialog's, which this stand-in lacks.
+    with contextlib.suppress(TypeError):
+        update_dialog.BranchUpdatePromptDialog.reject(prompt)
+    assert manager.set_update_skip_until.called is paused
+    assert marks.call_args_list == ([(("version", False),)] if paused else [])

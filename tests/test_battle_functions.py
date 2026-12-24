@@ -117,3 +117,23 @@ def test_a_spent_item_is_named_from_the_engine_id_when_the_holder_has_moved_on()
     )
 
     assert any("Absorbbulb" in message for message in messages), messages
+
+
+def test_each_effect_knows_whose_side_it_belongs_to():
+    """The review screen shows your Pokémon's part over its HP and the wild one's over
+    its own. The heal is beside the HP there, so only the Ankimon Window says it."""
+    lines = _effects(
+        [
+            {"key": "user.active.defense_boost", "before": 0, "after": -1},
+            {"key": "opponent.active.item", "before": "absorbbulb", "after": None},
+            {"key": "user.active.hp", "before": 10, "after": 20},
+            {"key": "weather", "before": None, "after": "raindance"},
+        ],
+        main=_Holder("Snorlax"),
+        enemy=_Holder("Rattata"),
+    )
+
+    assert [line.side for line in lines] == ["user", "opponent", None, "opponent"]
+    assert lines[0].short and lines[1].short is None
+    assert not any(line.headline for line in lines)
+    assert not any(line.move for line in lines)

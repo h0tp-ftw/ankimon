@@ -1,0 +1,574 @@
+"""Buy, reroll, use and take back items on the real Items screen (#1239).
+
+Real mouse and key events go to Chromium. Each action must change the wallet or
+the bag once, and cancelling must leave both alone. The screen must also fit at
+three window sizes, with and without sprites.
+
+Run: QT_QPA_PLATFORM=offscreen python -m harness.checks.probe_real_items_screen
+Optional ANKIMON_PROOF_SCREENSHOTS saves screenshots in that directory, and
+ANKIMON_ITEM_SPRITE_SOURCE uses downloaded sprites (the folder with items/).
+"""
+
+import json
+import os
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+
+from harness.checks.probe_real_webengine import _run_javascript, _wait_until
+from harness.real_driver import RealDriver
+
+SIZES = ((1180, 720), (840, 590), (420, 640))
+# Enough for the bag to scroll at every size, with the Thunder Stone near the end.
+BAG = (
+    "calcium", "fire-stone", "full-restore", "great-ball", "hyper-potion", "iron",
+    "leaf-stone", "poke-ball", "protein", "super-potion", "ultra-ball", "water-stone",
+)
+# Their pictures ship with the add-on, so they also load without downloaded sprites.
+BUNDLED = ("health-mochi", "linking-cord", "resist-mochi")
+# Everything must stay inside the window, and the tiles must keep some room.
+LAYOUT = """
+    (() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const panel = box('#item-panel'), list = box('.content-scroll'), buy = box('#buy-btn');
+        const beside = innerWidth > 760;
+        const overlaps = [...document.querySelectorAll('.item-tile')].some(tile => (
+            tile.scrollWidth > tile.clientWidth + 1
+        ));
+        return {
+            sideways: document.documentElement.scrollWidth > innerWidth,
+            panel: panel.bottom <= innerHeight && panel.right <= innerWidth
+                && (beside ? panel.left >= list.right : panel.top >= list.bottom),
+            buy: buy.bottom <= panel.bottom && buy.right <= panel.right,
+            tiles: list.height > 120 && !overlaps,
+            current: box('.item-tile[aria-current="true"]').bottom <= list.bottom + 1
+                && box('.item-tile[aria-current="true"]').top >= list.top - 1,
+        };
+    })()
+"""
+
+
+def run_proof():
+    with tempfile.TemporaryDirectory(prefix="ankimon-items-screen-") as directory:
+        previous_cache = os.environ.get("ANKIMON_SPRITE_CACHE")
+        source = os.environ.get("ANKIMON_ITEM_SPRITE_SOURCE")
+        os.environ["ANKIMON_SPRITE_CACHE"] = source or str(Path(directory) / "no-cache")
+        try:
+            return _run(directory)
+        finally:
+            if previous_cache is None:
+                os.environ.pop("ANKIMON_SPRITE_CACHE", None)
+            else:
+                os.environ["ANKIMON_SPRITE_CACHE"] = previous_cache
+
+
+def _run(directory):
+    from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtTest import QTest
+
+    driver = RealDriver(
+        user_path=directory,
+        first_encounter=False,
+        webengine=True,
+        require_webengine=True,
+        settings_overrides={
+            "misc.language": 9,
+            "audio.sounds": False,
+            "audio.sound_effects": False,
+            "trainer.cash": 5000,
+        },
+    )
+    from harness.fixtures import build_pokemon
+    from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS
+    from Ankimon.singletons import get_item_window, get_items_window
+    from Ankimon.study_day import study_day_key
+
+    db = driver.services.db
+    cash = lambda: driver.services.settings.get("trainer.cash")  # noqa: E731
+    owned = lambda name: (db.get_item(name) or {}).get("quantity", 0)  # noqa: E731
+
+    rows = [
+        build_pokemon({"id": pokedex_id, "level": 30}).to_dict()
+        for pokedex_id in (25, 143, 281)
+    ]
+    rows[0]["nickname"] = "Sparky"
+    rows[1]["shiny"] = True
+    rows[2]["gender"] = "F"  # A female Kirlia can't use a Dawn Stone.
+    for row in rows:
+        db.save_pokemon(row)
+    pikachu, snorlax, _ = (row["individual_id"] for row in rows)
+    main = driver.services.main_pokemon
+    main.update_stats(**rows[0])
+    db.save_main_pokemon(main.to_dict())
+    for name, quantity in (("leftovers", 2), ("dawn-stone", 1), ("potion", 2)):
+        db.add_item(name, quantity)
+    for name in BAG + BUNDLED:
+        db.add_item(name, 1)
+
+    window = get_items_window()
+    manager = window.shop_manager
+    # The real pool lists only items with a downloaded sprite, and CI has none.
+    prices = {name: window._lookup_price(name) for name in ("thunder-stone", "plume-fossil")}
+    assert all(prices.values()), prices
+    stock = {
+        "items": [{"name": name, "price": cost} for name, cost in prices.items()],
+        "technical_machines": [{"name": "swordsdance", "item_type": "TM"}],
+        "date": study_day_key(),
+    }
+    db.set_user_data("todays_shop", stock)
+    window.load_screen(SCREEN_ITEMS)
+    window.show()
+    view = window.webview_items
+    page = view.page()
+
+    def js(script):
+        return _run_javascript(page, script)
+
+    def point(selector):
+        """The center of an element, after scrolling to it."""
+        found = js(
+            f"(() => {{ const e = document.querySelector({json.dumps(selector)});"
+            " if (!e || !e.getClientRects().length) return null;"
+            " e.scrollIntoView({block: 'nearest'}); const b = e.getBoundingClientRect();"
+            " return [b.x + b.width / 2, b.y + b.height / 2]; })()"
+        )
+        assert found, selector
+        return QPoint(*map(round, found))
+
+    def click(selector):
+        QTest.mouseClick(
+            view.focusProxy(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            point(selector),
+        )
+        QTest.qWait(60)
+
+    def double_click(selector):
+        """What Qt sends for one. QTest spreads its clicks out, so they count as single."""
+        spot, target = point(selector), view.focusProxy()
+        for kind in (
+            QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+            QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease,
+        ):
+            left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+            QCoreApplication.sendEvent(target, QMouseEvent(
+                kind, QPointF(spot), QPointF(target.mapToGlobal(spot)), left,
+                none if kind == QEvent.Type.MouseButtonRelease else left,
+                Qt.KeyboardModifier.NoModifier,
+            ))
+            QTest.qWait(30)
+
+    def press(key):
+        QTest.keyClick(view.focusProxy(), key)
+        QTest.qWait(60)
+
+    def text(selector):
+        return js(f"document.querySelector({json.dumps(selector)})?.textContent ?? null")
+
+    def wait(script):
+        assert _wait_until(lambda: js(script), 8), script
+
+    def place():
+        """The open list and category."""
+        return js(
+            "[document.querySelector('.view[aria-expanded=\"true\"]').dataset.view,"
+            " document.querySelector('#categories [aria-current=\"true\"]').dataset.category || 'all']"
+        )
+
+    def settle():
+        """Give a second, unwanted action time to reach Python."""
+        QTest.qWait(200)
+
+    def closed():
+        return js("!document.querySelector('dialog[open]')")
+
+    def screenshot(name):
+        destination = os.environ.get("ANKIMON_PROOF_SCREENSHOTS")
+        if destination:
+            Path(destination).mkdir(parents=True, exist_ok=True)
+            QTest.qWait(300)
+            assert window.grab().save(str(Path(destination) / f"{name}.png"))
+
+    def tile(name):
+        return f'[data-item-name="{name}"]'
+
+    panel_open = "!!document.querySelector('#item-panel').getClientRects().length"
+
+    try:
+        wait("!!window.bridge && !!document.querySelector('.item-tile')")
+        view.focusProxy().setFocus()
+        assert not js(panel_open), "The panel is open before an item is picked"
+        assert text(tile("swordsdance") + " .tile-name") == "Swords Dance"
+
+        # Buying: the promised balance is what the wallet holds afterwards.
+        price = prices["thunder-stone"]
+        click(tile("thunder-stone"))
+        assert text("#buy-btn") == f"Buy {price:,}¥"
+        assert text("#det-balance") == f"You will have {5000 - price:,}¥ left."
+        assert not js("document.querySelector('#use-btn').getClientRects().length")
+        shown = text("#det-description")
+        assert "Pokémon" in shown and "POK" not in shown, shown
+        screenshot("shop")
+        click("#buy-btn")
+        wait(f"document.querySelector('#currency-value').textContent === '{5000 - price:,}¥'")
+        settle()
+        assert (cash(), owned("thunder-stone")) == (5000 - price, 1)
+        assert text(tile("thunder-stone") + " .tile-note") == "Own 1"
+        assert text("#use-btn") == "Evolve a Pokémon ×1"
+        # Two clicks before Python answers still buy one.
+        driver.services.settings.set("trainer.cash", 10000)
+        window.update_ui_data()
+        wait("document.querySelector('#currency-value').textContent === '10,000¥'")
+        js("document.querySelector('#buy-btn').click(); document.querySelector('#buy-btn').click()")
+        assert _wait_until(lambda: owned("thunder-stone") == 2)
+        settle()
+        assert (cash(), owned("thunder-stone")) == (10000 - price, 2)
+
+        # Keyboard: Enter on a tile goes to Buy, and Enter there buys one.
+        js("document.querySelector('.view').focus()")
+        press(Qt.Key.Key_Right)
+        assert js("document.activeElement.matches('.item-tile')")
+        js(f"document.querySelector({json.dumps(tile('swordsdance'))}).focus()")
+        press(Qt.Key.Key_Return)
+        assert js("document.activeElement.id") == "buy-btn"
+        before = cash()
+        press(Qt.Key.Key_Return)
+        assert _wait_until(lambda: owned("swordsdance") == 1)
+        wait("document.querySelector('#buy-btn').textContent.trim() === 'Already owned'")
+        assert js("document.querySelector('#buy-btn').disabled")
+        assert js("document.activeElement.dataset.itemName") == "swordsdance"
+        settle()
+        assert before - cash() == manager.tm_price
+
+        # Enter again and again buys what the player can afford, then stops. It
+        # must not go on to use the item. Holding the key does nothing.
+        driver.services.settings.set("trainer.cash", price + 500)
+        window.update_ui_data()
+        wait(f"document.querySelector('#currency-value').textContent === '{price + 500:,}¥'")
+        js(f"document.querySelector({json.dumps(tile('thunder-stone'))}).focus()")
+        for _ in range(6):
+            press(Qt.Key.Key_Return)
+            settle()
+        assert closed(), "Enter went on to use the item"
+        assert (cash(), owned("thunder-stone")) == (500, 3)
+        assert js("document.activeElement.dataset.itemName") == "thunder-stone"
+        for button in ("#reroll-btn", tile("thunder-stone")):
+            prevented = js(
+                f"(() => {{ const b = document.querySelector({json.dumps(button)}); b.focus();"
+                " return !b.dispatchEvent(new KeyboardEvent('keydown',"
+                " {key: 'Enter', repeat: true, bubbles: true, cancelable: true})); })()"
+            )
+            assert prevented, f"Holding Enter works {button} again and again"
+
+        # Low funds: both ways of spending are off and say what is missing.
+        driver.services.settings.set("trainer.cash", 40)
+        window.update_ui_data()
+        wait("document.querySelector('#reroll-btn').disabled")
+        assert text("#reroll-cost") == "60¥ short"
+        click(tile("plume-fossil"))
+        assert js("document.querySelector('#buy-btn').disabled")
+        assert text("#det-balance") == f"You need {prices['plume-fossil'] - 40:,}¥ more."
+
+        # Rerolling: every way out keeps the money and the stock.
+        driver.services.settings.set("trainer.cash", 1000)
+        window.update_ui_data()
+        wait("!document.querySelector('#reroll-btn').disabled")
+
+        def cancel_button():
+            click("#confirm-cancel")
+
+        def enter_on_cancel():
+            js("document.querySelector('#confirm-cancel').focus()")
+            press(Qt.Key.Key_Return)
+
+        def shade():
+            QTest.mouseClick(
+                view.focusProxy(), Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier, QPoint(8, 8),
+            )
+            QTest.qWait(60)
+
+        for leave in (cancel_button, enter_on_cancel, shade, lambda: press(Qt.Key.Key_Escape)):
+            click("#reroll-btn")
+            assert js("document.querySelector('#confirm-modal').open")
+            assert text("#confirm-ok") == "Reroll 100¥" and text("#confirm-balance") == "900¥"
+            leave()
+            assert closed()
+            settle()
+            assert cash() == 1000 and db.get_user_data("todays_shop") == stock
+            assert window.isVisible(), "Escape in the pop-up closed the window"
+
+        click("#reroll-btn")
+        screenshot("reroll")
+        press(Qt.Key.Key_Return)  # The Reroll button has the focus.
+        assert _wait_until(lambda: cash() == 900)
+        settle()
+        assert cash() == 900 and db.get_user_data("todays_shop") != stock
+        # "Don't ask again" rerolls at once, also once for each click.
+        click("#reroll-btn")
+        click("#confirm-skip")
+        click("#confirm-ok")
+        assert _wait_until(lambda: cash() == 800)
+        wait("document.querySelector('#currency-value').textContent === '800¥'")
+        click("#reroll-btn")
+        assert closed()
+        assert _wait_until(lambda: cash() == 700)
+        settle()
+        assert cash() == 700
+
+        # Nobody can use the stone: say so, and keep it.
+        # The other list opens at the same category. A second click on the open
+        # list leads back to everything.
+        click('[data-category="heal"]')
+        assert place() == ["in_shop", "heal"]
+        click('.view[data-view="owned"]')
+        assert place() == ["owned", "heal"] and text("#category-title") == "Healing"
+        assert js("document.querySelectorAll('#items-grid .item-tile').length") == 4
+        QTest.qWait(600)  # Longer than a double click
+        click('.view[data-view="owned"]')
+        assert place() == ["owned", "all"] and text("#category-title") == "In Your Bag"
+        # Arrow keys walk through both lists in the order on the screen.
+        press(Qt.Key.Key_Down)
+        assert place() == ["owned", "heal"], place()
+        press(Qt.Key.Key_Up)
+        press(Qt.Key.Key_Up)
+        assert place() == ["in_shop", "all"], place()
+        press(Qt.Key.Key_Up)  # Nothing is above the first list.
+        assert place() == ["in_shop", "all"], place()
+        click('.view[data-view="owned"]')
+
+        # The panel is only there for a picked item. The X, Enter on the X and Escape
+        # close it, and the list gets the space back.
+        width = "document.querySelector('#items-grid').offsetWidth"
+        wide = js(width)
+        for leave in ("click", Qt.Key.Key_Return, Qt.Key.Key_Escape):
+            click(tile("potion"))
+            assert js(panel_open) and text("#det-name") == "Potion"
+            assert js(width) < wide, js(width)
+            if leave == "click":
+                click("#close-panel")
+            else:
+                js("document.querySelector('#close-panel').focus()")
+                press(leave)
+            assert not js(panel_open) and js(width) == wide, leave
+            assert not js("document.querySelector('.item-tile[aria-current=true]')")
+        # The next arrow key goes on from the item, not from the first one.
+        press(Qt.Key.Key_Down)
+        assert js("document.activeElement.dataset.itemName") == "potion"
+        press(Qt.Key.Key_Escape)
+        # The panel opens under the mouse and moves the tiles. The second half of a
+        # double click must not press what is there now or pick another item.
+        js(
+            "window.pressed = []; for (const id of ['buy-btn', 'use-btn', 'take-btn'])"
+            " document.getElementById(id).addEventListener('click', () => pressed.push(id))"
+        )
+        names = js("[...document.querySelectorAll('.item-tile')].map(tile => tile.dataset.itemName)")
+        for name in names:
+            double_click(tile(name))
+            picked = js("document.querySelector('.item-tile[aria-current=true]')?.dataset.itemName")
+            assert picked == name and not js("pressed"), (name, picked, js("pressed"))
+            press(Qt.Key.Key_Escape)
+        # The arrow keys reach the X from the actions, and lead back to the item.
+        js(f"document.querySelector({json.dumps(tile('potion'))}).focus()")
+        press(Qt.Key.Key_Return)
+        press(Qt.Key.Key_Up)
+        assert js("document.activeElement.id") == "close-panel"
+        press(Qt.Key.Key_Left)
+        assert js("document.activeElement.dataset.itemName") == "potion"
+        click(tile("dawn-stone"))
+        click("#use-btn")
+        wait("document.querySelector('#picker-empty').textContent.includes('stays in your bag')")
+        assert js("document.activeElement.id") == "picker-close"
+        press(Qt.Key.Key_Return)
+        assert closed() and owned("dawn-stone") == 1
+
+        # Giving: cancel first, then give one to Snorlax and one to Pikachu.
+        with patch.object(get_item_window().logger, "log_and_showinfo"):
+            click(tile("leftovers"))
+            click("#use-btn")
+            wait("document.querySelectorAll('#picker-grid .item-tile').length === 3")
+            # Only the shiny one asks for the shiny sprite first.
+            pictures = js(
+                "Object.fromEntries([...document.querySelectorAll('#picker-grid .item-tile')]"
+                ".map(tile => [tile.dataset.id,"
+                " tile.querySelector('img').dataset.sprite.split('front_default/')[1]]))"
+            )
+            assert pictures[snorlax] == "shiny/143.png", pictures
+            assert pictures[pikachu] == "25.png", pictures
+            # Its name is in foil, and only screen readers get the word.
+            foil = "[...document.querySelectorAll('#picker-grid .px-shiny')].map(e => e.textContent)"
+            assert js(foil) == ["Shiny Snorlax"], js(foil)
+            press(Qt.Key.Key_Escape)
+            settle()
+            assert closed() and owned("leftovers") == 2
+            for holder, left in ((snorlax, 1), (pikachu, 0)):
+                click(tile("leftovers"))
+                click("#use-btn")
+                wait(f"!!document.querySelector('[data-id=\"{holder}\"]')")
+                click(f'[data-id="{holder}"]')
+                assert _wait_until(lambda: owned("leftovers") == left)
+                settle()
+                assert owned("leftovers") == left
+                assert db.get_pokemon(holder)["held_item"] == "leftovers"
+                wait(f"!document.querySelector('#use-btn').classList.contains('hidden') === {json.dumps(left > 0)}")
+                if left:  # Snorlax is the only holder, and its name is in foil here too.
+                    wait("document.querySelector('#take-btn .px-shiny')?.textContent === 'Shiny Snorlax'")
+
+            # Taking back: two holders open the picker, one acts at once.
+            assert text("#take-btn") == "Take back ×2"
+            click("#take-btn")
+            wait("document.querySelectorAll('#picker-grid .item-tile').length === 2")
+            click(f'[data-id="{snorlax}"]')
+            assert _wait_until(lambda: owned("leftovers") == 1)
+            assert not db.get_pokemon(snorlax).get("held_item")
+            wait("document.querySelector('#take-btn').textContent === 'Take back Sparky'")
+            assert text("#use-btn") == "Give to a Pokémon ×1"
+            click("#take-btn")
+            assert _wait_until(lambda: owned("leftovers") == 2)
+            settle()
+            assert closed() and owned("leftovers") == 2
+
+        # Using one on the active Pokémon spends one.
+        main.hp = main.current_hp = 1
+        db.save_main_pokemon(main.to_dict())
+        with patch.object(get_item_window().logger, "log_and_showinfo"):
+            click(tile("potion"))
+            assert text("#det-description") == "Restores 25% of max HP (at least 20 HP)."
+            click("#use-btn")
+            assert _wait_until(lambda: owned("potion") == 1)
+            settle()
+        assert owned("potion") == 1 and main.hp > 1
+
+        # Search covers names with and without spaces, and counts each category.
+        db.save_item(None, "swordsdance", 1, category_id=37)
+        window.update_ui_data()
+        for query in ("swords dance", "swordsdance"):
+            js(
+                f"(() => {{ const s = document.querySelector('#shop-search'); s.value = '{query}';"
+                " s.dispatchEvent(new Event('input', {bubbles: true})); })()"
+            )
+            wait("document.querySelectorAll('#items-grid .item-tile').length === 1")
+            assert text('[data-category="tm"] .count') == "1"
+            assert text('[data-category="heal"] .count') == "0"
+        js("document.querySelector('#shop-search').focus()")
+        press(Qt.Key.Key_Escape)
+        wait("document.querySelectorAll('#items-grid .item-tile').length > 1")
+
+        # Every size keeps the selected tile, its panel and Buy in view, and the
+        # mouse and keyboard reach the same things.
+        db.set_user_data("todays_shop", stock)
+        window.handle_set_skip_reroll_confirm(False)
+        window.update_ui_data()
+
+        def inside(selector):
+            return js(
+                f"(() => {{ const b = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
+                " return b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth"
+                " && b.bottom <= innerHeight; })()"
+            )
+
+        def open_list(view, category="all"):
+            """Use the sidebar, or the menu that replaces it in a narrow window."""
+            if js("innerWidth") <= 760:
+                assert inside("#category-select")
+                js(
+                    "(() => { const s = document.querySelector('#category-select');"
+                    f" s.value = '{view} {category}'; s.dispatchEvent(new Event('change')); }})()"
+                )
+            else:
+                if place() != [view, "all"]:
+                    click(f'.view[data-view="{view}"]')
+                if place() != [view, "all"]:
+                    QTest.qWait(600)  # Longer than a double click
+                    click(f'.view[data-view="{view}"]')
+                if category != "all":
+                    click(f'[data-category="{category}"]')
+            assert place() == [view, category], place()
+
+        open_list("in_shop")
+        for show in (True, False):
+            window._apply_sprite_visibility(show)
+            for width, height in SIZES:
+                window.resize(width, height)
+                assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, height])
+                js("document.querySelector('.item-tile').click()")
+                js(f"document.querySelector({json.dumps(tile('swordsdance'))}).click()")
+                # Some translated names are one long word.
+                js(
+                    "for (const name of document.querySelectorAll('#items-grid .tile-name'))"
+                    " if (!name.closest('[aria-current=\"true\"]')) name.textContent = 'Riesenbambussprossen';"
+                )
+                QTest.qWait(60)
+                assert js(
+                    "(() => { const l = document.querySelector('.content-scroll');"
+                    " return l.scrollWidth <= l.clientWidth; })()"
+                ), (width, height, show, "the list scrolls sideways")
+                layout = js(LAYOUT)
+                fits = {"sideways": False, "panel": True, "buy": True, "tiles": True, "current": True}
+                assert layout == fits, (width, height, show, layout)
+                window.update_ui_data()  # Puts the names back
+                wait("document.querySelector('.tile-name').textContent !== 'Riesenbambussprossen'")
+                screenshot(f"{width}{'' if show else '-no-sprites'}")
+
+                # The same item stays in view when the other list has it further down.
+                click(tile("thunder-stone"))
+                open_list("owned")
+                assert text("#det-name") == "Thunder Stone"
+                assert js(LAYOUT)["current"], (width, height, show)
+                js("document.querySelector('#shop-search').focus()")
+                press(Qt.Key.Key_Down)  # From search to the tile, then to its action
+                press(Qt.Key.Key_Return)
+                assert js("document.activeElement.id") == "use-btn"
+                press(Qt.Key.Key_Return)
+                wait("document.querySelectorAll('#picker-grid .item-tile').length === 1")
+                assert inside("#picker-search") and inside("#picker-close"), (width, height)
+                press(Qt.Key.Key_Down)
+                assert js("document.activeElement.dataset.id") == pikachu
+                press(Qt.Key.Key_Up)
+                assert js("document.activeElement.id") == "picker-search"
+                press(Qt.Key.Key_Up)
+                assert js("document.activeElement.id") == "picker-close"
+                press(Qt.Key.Key_Return)
+                assert closed() and owned("thunder-stone") == 3
+
+                open_list("in_shop")
+                click("#reroll-btn")
+                assert inside("#confirm-ok") and inside("#confirm-cancel"), (width, height)
+                press(Qt.Key.Key_Left)
+                assert js("document.activeElement.id") == "confirm-cancel"
+                press(Qt.Key.Key_Return)
+                assert closed() and db.get_user_data("todays_shop") == stock
+
+                open_list("in_shop", "fossil")
+                names = "[...document.querySelectorAll('#items-grid .tile-name')].map(e => e.textContent)"
+                assert js(names) == ["Plume Fossil"], js(names)
+                open_list("in_shop")
+
+        # At this width the word beside a price used to break: "Owne" and "d".
+        window._apply_sprite_visibility(True)
+        window.resize(1204, 720)
+        assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [1204, 720])
+        press(Qt.Key.Key_Escape)
+        assert not js(panel_open) and text(tile("swordsdance") + " .tile-note") == "Owned"
+        assert js("[...document.querySelectorAll('.tile-note')].every(note => note.offsetHeight < 30)")
+
+        assert not [event for event in driver.drain_events() if event["type"] == "error"]
+        print(
+            "probe_real_items_screen: OK (one purchase, reroll, gift, return and potion for each"
+            " action; cancelling keeps everything; mouse and keys in six window layouts)"
+        )
+        return True
+    finally:
+        window.close()
+        for each in window._views.values():
+            each.page().setWebChannel(None)
+            each.setParent(None)
+            each.deleteLater()
+        driver.env.app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+if __name__ == "__main__":
+    run_proof()

@@ -4,17 +4,20 @@ from aqt import mw
 from aqt.qt import QDialog, QLabel,Qt, QVBoxLayout
 from PyQt6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QLineEdit
 
+from ..functions.gui_functions import set_window_icon
 from ..functions.pokedex_functions import search_pokedex
 from ..functions.url_functions import open_browser_window
 
 from ..utils import save_error_code
 
 from ..singletons import main_pokemon, logger
+from ..services import services
 from ..pyobj.error_handler import show_warning_with_traceback
 
 def export_to_pkmn_showdown():
     # Create a main window
     window = QDialog(mw)
+    set_window_icon(window)
     window.setWindowTitle("Export Pokemon to Pkmn Showdown")
     for stat, value in main_pokemon.ev.items():
         if value == 0:
@@ -83,7 +86,8 @@ IVs: {} HP / {} Atk / {} Def / {} SpA / {} SpD / {} Spe
 def export_all_pkmn_showdown():
     # Create a main window
     export_window = QDialog()
-    #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
+    set_window_icon(export_window)
+    export_window.setWindowTitle("Ankimon")
 
     # Information label
     info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into Teambuilder in PokemonShowdown. \nNote: Fight in the [Gen 7] Anything Goes - Battle Mode"
@@ -102,7 +106,7 @@ def export_all_pkmn_showdown():
     # Get all pokemon data
     pokemon_info_complete_text = ""
     try:
-        captured_pokemon_data = mw.ankimon_db.get_all_pokemon()
+        captured_pokemon_data = services.db.get_all_pokemon()
 
         # Check if there are any captured Pokémon
         if captured_pokemon_data:
@@ -187,7 +191,8 @@ def export_all_pkmn_showdown():
 def flex_pokemon_collection():
     # Create a main window
     export_window = QDialog()
-    #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
+    set_window_icon(export_window)
+    export_window.setWindowTitle("Ankimon")
 
     # Information label
     info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into https://pokepast.es/.\nAfter pasting the infos in your clipboard and submitting the needed infos on the right,\n you will receive a link to send friends to flex."
@@ -198,7 +203,7 @@ def flex_pokemon_collection():
     # Get all pokemon data
     pokemon_info_complete_text = ""
     try:
-        captured_pokemon_data = mw.ankimon_db.get_all_pokemon()
+        captured_pokemon_data = services.db.get_all_pokemon()
 
         # Check if there are any captured Pokémon
         if captured_pokemon_data:

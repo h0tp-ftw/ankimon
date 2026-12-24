@@ -1,0 +1,24 @@
+/* Everybody hold still: the window is a photo studio, painted on one canvas behind the page. */
+.app-container { isolation: isolate; }
+.studio { position: fixed; z-index: -1; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+
+/* The sidebar lets the room through, so its color moves behind the picture. */
+.sidebar { background: none; }
+.app-container::before { content: ""; position: fixed; z-index: -2; inset: 0 auto 0 0; width: var(--sidebar-width); background: var(--bg-side); }
+[data-studio] .sidebar { border-color: transparent; }
+@media (max-width: 760px) {
+	.app-container::before { bottom: auto; width: 100%; height: calc(var(--heading-height) + 1px); }
+}
+
+/* For the photograph the words step aside, and the dialogue box goes down to be its caption. What cannot
+   be seen takes no click: the first click or key brings the page back. An open list stays, and so does
+   what a player with a keyboard is on. */
+:is(.nav-trigger, .px-nav, #section-title, #section-select, #github-link, .px-tab, .side, .pair-arrow, .group .px-heading, .group .px-row, .token-editor) { transition: opacity 0.24s steps(6); }
+[data-studio="show"] :is(.nav-trigger, .px-nav, #section-title, #section-select, #github-link, .px-tab, .side, .pair-arrow, .group .px-heading, .group .px-row, .token-editor):not(:has(.custom-select-menu:not(.hidden))),
+[data-studio="keys"] :is(.nav-trigger, .px-nav, #section-title, #section-select, #github-link, .px-tab, .side, .pair-arrow, .group .px-heading, .group .px-row, .token-editor):not(:focus-visible, :has(:focus-visible, .custom-select-menu:not(.hidden))) { opacity: 0; pointer-events: none; }
+[data-studio]:is([data-studio="show"], [data-studio="keys"]) #update-dialogue { position: relative; z-index: 3; translate: 0 var(--studio-drop); pointer-events: none; }
+/* The changes of a pre-release lie where he works. They come back for a pointer or Tab, and when it is over. */
+#recent-changes { transition: opacity 0.24s steps(6); }
+[data-studio]:not([data-studio="rest"]) #recent-changes { --veil: color-mix(in srgb, var(--bg-dark) 80%, transparent); background: var(--veil); box-shadow: 0 0 0 8px var(--veil); }
+[data-studio]:not([data-studio="rest"]) #recent-changes:not(:hover, :focus-within) { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { :is(#recent-changes, .nav-trigger, .px-nav, .px-tab, .side, .group .px-row) { transition: none; } }

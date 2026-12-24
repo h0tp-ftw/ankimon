@@ -20,7 +20,7 @@ def test_tooltip_only_announces_the_committed_choice(xp_share, monkeypatch):
     s.save("holder", BULBASAUR, 14, ["tackle", "growl", "vinewhip"])
     shown = []
     monkeypatch.setattr(
-        s.trainer, "tooltipWithColour", lambda message, *_: shown.append(message)
+        s.trainer, "show_message", lambda message, *_: shown.append(message)
     )
     chosen = ["tackle", "growl", "vinewhip", "sleeppowder"]
 

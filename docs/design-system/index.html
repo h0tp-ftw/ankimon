@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ankimon pixel UI</title>
+    <!-- The same file that ships with the add-on. Never copy its rules here. -->
+    <link rel="stylesheet" href="../../src/Ankimon/web/pixel-ui.css">
+    <style>
+        /* Layout only */
+        body { margin: 0; background: var(--bg-dark); color: var(--text-main); font-size: 16px; line-height: 1.5; }
+        main { width: min(100% - 72px, 920px); margin: 40px auto 72px; }
+        h1 { font-size: 1.7rem; line-height: 1.2; color: var(--text-bright); }
+        section { margin-top: 44px; }
+        section > h2 { margin-bottom: 14px; font-size: 1.15rem; color: var(--text-bright); }
+        section > p { max-width: 68ch; margin: -8px 0 14px; color: var(--text-muted); }
+        .line { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+        .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 14px; }
+        .swatches i { display: block; height: 44px; }
+        .swatches small { display: block; margin-top: 5px; font-size: 0.8rem; }
+        .control { width: 200px; display: flex; justify-content: flex-end; }
+        .info { display: flex; align-items: center; gap: 12px; }
+        .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 2px 14px; margin-left: -8px; }
+        .tiles .px-tile { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 5px 8px; font-weight: 500; }
+        .keys { display: flex; gap: 5px; }
+        .keys .px-key { width: 64px; height: 84px; padding: 8px 10px; font-weight: 600; }
+        .keys small { display: block; margin-top: 26px; font-size: 0.74rem; font-weight: 400; text-align: center; }
+        .bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 24px; }
+        .bars progress { margin-top: 6px; }
+        .places { contain: layout; position: relative; height: 220px; overflow: hidden; }
+        .places > p { padding: 150px 0 0 20px; }
+        .places .px-places { position: absolute; inset: 8px auto auto 8px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: min(540px, 100% - 16px); }
+        .places .px-nav { gap: 11px; padding: 8px 8px 8px 24px; font-weight: 500; }
+        nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
+        nav.tabs { display: flex; gap: 28px; }
+        .px-heading { margin: 16px 0 3px; }
+        .meters { display: grid; grid-template-columns: 220px 5em; align-items: center; gap: 10px 14px; }
+        .pop-ups { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px; }
+        .pop-up { width: min(100%, 420px); padding: 12px 16px 14px; }
+        .pop-up h3 { margin-bottom: 8px; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+        .pop-up header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+        .pop-up header h3 { margin: 0; }
+        .pop-up .line { gap: 10px; margin-top: 18px; justify-content: flex-end; }
+        .pop-up .tiles { grid-template-columns: repeat(2, 1fr); margin-right: -8px; }
+        .sizes { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 10px 24px; margin: 0; }
+        .sizes dt { color: var(--text-bright); line-height: 1.3; }
+        .sizes dd { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+        .corners { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 24px 28px; }
+        .corners .px-switch { display: flex; }
+        .corners p { margin-top: 8px; font-size: 0.85rem; color: var(--text-muted); }
+        .space .px-panel { width: min(100%, 420px); padding-block: 14px 16px; }
+        .space .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 0; }
+        .space .px-section + p { margin-top: 8px; }
+        .space .next { margin-top: 22px; }
+        .facts dt { font-size: 0.85rem; color: var(--text-muted); }
+        .facts dd { margin: 0; font-weight: 600; color: var(--text-bright); }
+        .tip { width: max-content; max-width: 320px; padding: 2px 8px; font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); }
+        .battle { display: flex; flex-wrap: wrap; gap: 10px; }
+        .battle .px-dialogue { flex: 1; min-width: 260px; }
+        .battle .commands { width: 236px; }
+        .command { padding-left: 24px; }
+        .command .px-name { width: 100%; }
+    </style>
+</head>
+<body class="pixel-ui">
+<main>
+    <h1>Ankimon pixel UI</h1>
+    <div class="px-row" id="theme">
+        <button class="px-name">Light mode</button>
+        <div class="control"><button class="px-switch" role="switch" aria-checked="false" aria-label="Light mode"><span>Off</span></button></div>
+    </div>
+    <p>Every part here comes from <code>src/Ankimon/web/pixel-ui.css</code>. See <a style="color: var(--value)" href="../design-system.md">the guide</a> for when to use each one.</p>
+
+    <section>
+        <h2>Colors</h2>
+        <div class="swatches" id="swatches"></div>
+    </section>
+
+    <section>
+        <h2>Type</h2>
+        <p>The font is Outfit, and it ships with the add-on.</p>
+        <dl class="sizes">
+            <dt style="font-size: 1.7rem; font-weight: 700; letter-spacing: -0.6px">Page title</dt><dd>1.7rem, 700</dd>
+            <dt style="font-size: 1.25rem; font-weight: 650">48,210</dt><dd>Large figure. 1.25rem, 650</dd>
+            <dt style="font-size: 1.2rem; font-weight: 700">Pop-up title</dt><dd>1.2rem, 700</dd>
+            <dt style="font-size: 1.12rem; font-weight: 600; color: var(--value)">Heading over tiles</dt><dd>1.12rem, 600</dd>
+            <dt style="font-size: 1.1rem; font-weight: 700">Title of a block</dt><dd>1.1rem, 700</dd>
+            <dt style="font-size: 1.06rem; font-weight: 450">Dialogue box</dt><dd>1.06rem, 450</dd>
+            <dt style="font-weight: 500">Name in a row</dt><dd>1rem, 500</dd>
+            <dt style="font-size: 0.94rem; font-weight: 500">Name on a tile, tab, table</dt><dd>0.94rem, 500</dd>
+            <dt style="font-size: 0.88rem; font-weight: 550">Button</dt><dd>0.88rem, 550</dd>
+            <dt style="font-size: 0.85rem; font-weight: 600; color: var(--value)">Heading over a few rows</dt><dd>0.85rem, 600</dd>
+            <dt style="font-size: 0.85rem; color: var(--text-muted)">Caption or count</dt><dd>0.85rem</dd>
+        </dl>
+    </section>
+
+    <section>
+        <h2>Space</h2>
+        <p>22px from the text to the sides of a panel, 8px from a title to its content, and 22px to the next group.</p>
+        <div class="space"><div class="px-panel">
+            <h3 class="px-section">Leech Life <span>TM</span></h3>
+            <p>The user gets back half the HP that the target lost.</p>
+            <h3 class="px-section next">Details</h3>
+            <dl class="facts"><div><dt>Power</dt><dd>80</dd></div><div><dt>Accuracy</dt><dd>100</dd></div></dl>
+        </div></div>
+    </section>
+
+    <section>
+        <h2>Corners</h2>
+        <p>The line follows the steps. Larger parts have more steps.</p>
+        <div class="corners">
+            <div><button class="px-switch" role="switch" aria-checked="false" aria-label="A switch"></button><p>One 2px step: switches, bars, types</p></div>
+            <div><span class="px-tag">Rotation</span><p>One 3px step: tags and badges</p></div>
+            <div><button class="px-button">Discard</button><p>One 4px step: buttons, fields, tiles</p></div>
+            <div><div class="px-panel">Panel</div><p>Two 4px steps: panels, keys, dialogue box, pop-ups</p></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Rows, switches and choices</h2>
+        <p>Point at a row, or use Tab. A click anywhere on a row works its control.</p>
+        <div id="rows">
+            <h4 class="px-heading">Turns</h4>
+            <div class="px-row current" data-help="Click a move or press 1–4.|Halves Pokémon and Trainer XP.">
+                <div class="info"><button class="px-name">Choose moves</button><span class="px-badge">Half XP</span></div>
+                <div class="control"><button class="px-switch" role="switch" aria-checked="false" aria-label="Choose moves"><span>Off</span></button></div>
+            </div>
+            <div class="px-row dirty" data-help="Your recent card ratings affect how hard you hit.|The pencil marks an unsaved edit.">
+                <div class="info"><button class="px-name">Review-based damage</button></div>
+                <div class="control"><button class="px-switch" role="switch" aria-checked="true" aria-label="Review-based damage"><span>On</span></button></div>
+            </div>
+            <div class="px-row" data-help="Your active Pokémon and the holder split XP 50/50.|Choose the holder in Team.">
+                <div class="info"><button class="px-name">XP Share</button></div>
+                <div class="control"><div class="px-stepper">
+                    <button class="px-arrow previous" tabindex="-1" aria-label="Previous value for XP Share"></button>
+                    <select aria-label="XP Share"><option>Classic</option><option>ORAS</option></select>
+                    <button class="px-arrow next" tabindex="-1" aria-label="Next value for XP Share"></button>
+                </div></div>
+            </div>
+            <div class="px-row" data-help="Set the sound volume.">
+                <div class="info"><button class="px-name">Volume</button></div>
+                <div class="control"><input class="px-slider" type="range" value="50" style="--level: 50%" aria-label="Volume"></div>
+            </div>
+            <div class="px-row" data-help="The name on your trainer card.">
+                <div class="info"><button class="px-name">Trainer name</button></div>
+                <div class="control"><input class="px-field" type="text" value="Ash" aria-label="Trainer name"></div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Tables</h2>
+        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed. A shiny Pokémon's name is in foil.</p>
+        <div style="overflow-x: auto"><table class="px-table">
+            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">When</th></tr></thead>
+            <tbody>
+                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">2 hours ago</td></tr>
+                <tr><td>Caught</td><td><span class="px-shiny"><span class="sr-only">Shiny </span>Pikachu</span></td><td>Dratini</td><td class="number">–</td><td class="number">12 hours ago</td></tr>
+                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">Yesterday</td></tr>
+            </tbody>
+        </table></div>
+    </section>
+
+    <section>
+        <h2>Dialogue box</h2>
+        <div class="px-box px-dialogue" role="status">
+            <img src="../../src/Ankimon/addon_files/pokeball.png" alt="">
+            <div><p id="help">Click a move or press 1–4.</p><p id="detail">Halves Pokémon and Trainer XP.</p></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Battle menu</h2>
+        <p>The dialogue box asks, and a second box beside it holds the commands.</p>
+        <div class="battle" id="battle">
+            <div class="px-box px-dialogue"><img src="../../src/Ankimon/addon_files/pokeball.png" alt=""><div><p>What will you do with 128 reviews?</p></div></div>
+            <div class="px-box commands">
+                <div class="command current"><button class="px-name">Start replay</button></div>
+                <div class="command"><button class="px-name">Resolve all</button></div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Buttons, fields and links</h2>
+        <div class="line">
+            <button class="px-button primary">Save (2)</button>
+            <button class="px-button">Discard</button>
+            <button class="px-button danger">Delete</button>
+            <button class="px-button primary" disabled>Save changes</button>
+            <input class="px-field" type="text" placeholder="Search settings" aria-label="Search" style="width: 220px">
+            <input class="px-field" type="text" value="two" aria-invalid="true" aria-label="Invalid number" style="width: 90px">
+        </div>
+        <div class="line" style="margin-top: 14px">
+            <button class="px-link">Back up your save</button>
+            <button class="px-link out">Release notes</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>Dropdown</h2>
+        <p>For more than four choices. Load <code>pixel-menu.js</code> and a normal <code>select</code> opens this menu too. The arrow keys, typing and Escape work in it.</p>
+        <div class="line" style="align-items: flex-start; gap: 48px">
+            <div style="width: 190px">
+                <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
+                <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
+                    <button role="option" aria-selected="true">Lowest number</button>
+                    <button role="option" aria-selected="false">Name A–Z</button>
+                    <button role="option" aria-selected="false">Highest stats</button>
+                </div>
+            </div>
+            <button class="px-field px-select" style="width: 170px; height: 35px" aria-haspopup="listbox" aria-expanded="false">Closed</button>
+            <select class="px-field" aria-label="Type" style="width: 170px"><option>All types</option><option>Characters</option><option>Trainer</option><option>Athletic</option><option>Outdoors</option><option>Mystic</option></select>
+        </div>
+    </section>
+
+    <section>
+        <h2>Panels</h2>
+        <p>A quiet plate behind each block, when a page shows several different things at once.</p>
+        <div class="line" style="align-items: stretch">
+            <div class="px-panel" style="flex: 1"><h3 class="px-section">Team</h3><p>Pikachu, Eevee and Charizard</p></div>
+            <div class="px-panel" style="flex: 1"><h3 class="px-section">Recent catches</h3><p>Sylveon and Lucario</p></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Progress</h2>
+        <p>Always say what is happening in words next to the bar.</p>
+        <div class="bars">
+            <label>Downloading 2.6.0<progress class="px-progress" max="100" value="60"></progress></label>
+            <label>Checking for updates<progress class="px-progress" max="100"></progress></label>
+            <label>The download stopped<progress class="px-progress failed" max="100" value="35"></progress></label>
+        </div>
+    </section>
+
+    <section>
+        <h2>Tiles</h2>
+        <p>Small lists and grids. They fill with blue under the mouse, and get a gold frame from the keyboard.</p>
+        <div class="tiles" id="tiles">
+            <button class="px-tile px-switch" aria-pressed="true">Legendary</button>
+            <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
+            <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
+        </div>
+        <p style="margin: 14px 0">The one that is open keeps its fill.</p>
+        <div class="tiles" id="pick">
+            <button class="px-tile" aria-current="true">Fire Stone</button>
+            <button class="px-tile">Moon Stone</button>
+            <button class="px-tile">Leaf Stone</button>
+        </div>
+        <p style="margin: 14px 0">When the player picks several, those are brighter.</p>
+        <div class="tiles" id="choose">
+            <button class="px-tile chosen" aria-pressed="true">Pikachu</button>
+            <button class="px-tile chosen" aria-pressed="true">Eevee</button>
+            <button class="px-tile" aria-pressed="false">Snorlax</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>Types and meters</h2>
+        <div class="line" id="types"></div>
+        <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776/1025 caught</span></div>
+        <p style="margin: 16px 0 14px">The framed one is for a value that moves while the player watches. Health has no frame, as in the reviewer. It turns gold at half and red at a quarter.</p>
+        <div class="meters">
+            <div class="px-meter framed" role="progressbar" aria-label="Reviews battled" aria-valuenow="56" style="--level: 56%"></div><span>56%</span>
+            <div class="px-meter hp" role="meter" aria-label="Health" aria-valuenow="86" style="--level: 86%"></div><span>HP 86/100</span>
+            <div class="px-meter hp half" role="meter" aria-label="Health below half" aria-valuenow="41" style="--level: 41%"></div><span>HP 41/100</span>
+            <div class="px-meter hp low" role="meter" aria-label="Health below a quarter" aria-valuenow="12" style="--level: 12%"></div><span>HP 12/100</span>
+        </div>
+    </section>
+
+    <section>
+        <h2>Tags</h2>
+        <p>A tag names a state, such as who is in battle. Only one state on a screen is filled.</p>
+        <div class="line">
+            <span class="px-tag on">In battle</span>
+            <span class="px-tag">XP Share</span>
+        </div>
+    </section>
+
+    <section>
+        <h2>Section titles</h2>
+        <p>For a page that shows results. The line under the title is drawn from the numbers.</p>
+        <h3 class="px-section">Waiting <span>128 reviews</span></h3>
+        <div class="px-bar" aria-hidden="true" style="margin: 7px 0 6px">
+            <i style="--part: 13; --fill: var(--danger)"></i><i style="--part: 20; --fill: var(--hp-half)"></i><i style="--part: 78"></i><i style="--part: 17; --fill: var(--hp)"></i><i class="off" style="--part: 9"></i>
+        </div>
+        <p>13 Again, 20 Hard, 78 Good, 17 Easy and a hollow part</p>
+    </section>
+
+    <section>
+        <h2>Navigation</h2>
+        <div class="line" style="align-items: flex-start; gap: 48px">
+            <nav class="side" aria-label="Example sections">
+                <button class="px-nav"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">General</button>
+                <button class="px-nav" aria-current="true"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Battle</button>
+                <button class="px-nav"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Training</button>
+            </nav>
+            <nav class="tabs" aria-label="Example tabs">
+                <button class="px-tab" aria-current="true">Elements</button>
+                <button class="px-tab">Layout</button>
+                <button class="px-tab">Messages</button>
+            </nav>
+        </div>
+    </section>
+
+    <section>
+        <h2>Menu</h2>
+        <p>The title menu on every web screen, over the dimmed page. One cursor follows the mouse and the arrow keys, and the sparkle says that something good is waiting.</p>
+        <div class="places" id="places">
+            <p>The page stays in view behind the menu. A click on it closes the menu.</p>
+            <div class="px-places" role="menu" aria-label="Example places">
+                <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Team</button>
+                <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Profile</button>
+                <button class="px-nav current" role="menuitem" aria-current="true"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Settings</button>
+                <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Mobile &amp; Web Reviews<span class="px-alert" role="img" aria-label="2 battles are waiting"></span></button>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Keycaps</h2>
+        <div class="keys">
+            <div class="px-key">0</div>
+            <div class="px-key used">5<small>Flee</small></div>
+            <div class="px-key taken">4<small>Easy</small></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Pop-up</h2>
+        <p>A question has its buttons at the bottom right. Something to choose from has one button at the top right.</p>
+        <div class="pop-ups">
+            <div class="px-box pop-up" role="dialog" aria-label="Reroll the shop?">
+                <h3>Reroll the shop?</h3>
+                <p>The shop gets new items and TMs. You will have 5,130¥ left.</p>
+                <div class="line"><button class="px-button">Cancel</button><button class="px-button primary">Reroll</button></div>
+            </div>
+            <div class="px-box pop-up" role="dialog" aria-label="Catch wishlist">
+                <header><h3>Catch wishlist</h3><button class="px-button">Close</button></header>
+                <input class="px-field" type="text" placeholder="Search any Pokémon" aria-label="Search any Pokémon">
+                <div class="tiles" style="margin-top: 12px"><button class="px-tile chosen" aria-pressed="true">Pikachu</button><button class="px-tile" aria-pressed="false">Eevee</button></div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Tip</h2>
+        <p>For a page without a dialogue box. It opens after one second.</p>
+        <div class="px-box tip" role="tooltip">The holder gets half of the XP without battling.</div>
+    </section>
+
+    <section>
+        <h2>Custom parts</h2>
+        <p>Give a new part stepped corners with <code>px-notch</code> and a size with <code>--step</code>. <code>background: var(--box)</code> draws <code>--plate</code> over a line in <code>--line</code>.</p>
+        <div class="px-notch" style="--step: 4px; --plate: var(--selection); --line: var(--selection-line); padding: 14px 18px; background: var(--box)">A custom part with a 2px line</div>
+    </section>
+</main>
+<script src="../../src/Ankimon/web/pixel-menu.js"></script>
+<script>
+    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'selection-line', 'line', 'line-hover', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'hp', 'hp-half', 'hp-bar', 'hp-bar-half', 'shiny', 'shiny-glint', ...['brn', 'frz', 'par', 'psn', 'tox', 'slp', 'confusion', 'flinching', 'fainted'].map(name => 'status-' + name)];
+    document.getElementById('swatches').innerHTML = colors.map(name =>
+        `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
+    const flip = toggle => {
+        const on = toggle.getAttribute('aria-checked') !== 'true';
+        toggle.setAttribute('aria-checked', on);
+        toggle.firstElementChild.textContent = on ? 'On' : 'Off';
+        return on;
+    };
+    document.getElementById('theme').addEventListener('click', event => {
+        const on = flip(event.currentTarget.querySelector('.px-switch'));
+        document.documentElement.dataset.theme = on ? 'light' : 'dark';
+    });
+    const light = ['fighting', 'poison', 'ghost', 'dragon', 'dark'];
+    const types = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'];
+    document.getElementById('types').innerHTML = types.map(type =>
+        `<span class="px-type${light.includes(type) ? ' light' : ''}" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
+    const rows = document.getElementById('rows');
+    const pick = event => {
+        const row = event.target.closest('.px-row');
+        if (!row) return;
+        rows.querySelector('.current')?.classList.remove('current');
+        row.classList.add('current');
+        const [help, detail = ''] = row.dataset.help.split('|');
+        document.getElementById('help').textContent = help;
+        document.getElementById('detail').textContent = detail;
+    };
+    rows.addEventListener('pointermove', pick);
+    rows.addEventListener('focusin', pick);
+    rows.addEventListener('click', event => {
+        const row = event.target.closest('.px-row');
+        if (!row || event.target.matches('input')) return;
+        const toggle = row.querySelector('.px-switch');
+        const select = row.querySelector('select');
+        if (toggle) flip(toggle);
+        else if (select) select.selectedIndex = (select.selectedIndex + 1) % select.length;
+        else row.querySelector('input').focus();
+    });
+    rows.addEventListener('input', event => {
+        if (event.target.matches('.px-slider')) event.target.style.setProperty('--level', event.target.value + '%');
+    });
+    document.getElementById('tiles').addEventListener('click', event => {
+        const tile = event.target.closest('.px-tile');
+        tile?.setAttribute('aria-pressed', tile.getAttribute('aria-pressed') !== 'true');
+    });
+    document.getElementById('pick').addEventListener('click', event => {
+        const tile = event.target.closest('.px-tile');
+        if (!tile) return;
+        document.querySelector('#pick [aria-current]').removeAttribute('aria-current');
+        tile.setAttribute('aria-current', 'true');
+    });
+    for (const list of document.querySelectorAll('#choose, .pop-up .tiles')) list.addEventListener('click', event => {
+        const tile = event.target.closest('.px-tile');
+        tile?.setAttribute('aria-pressed', tile.classList.toggle('chosen'));
+    });
+    const battle = document.getElementById('battle');
+    for (const kind of ['pointerover', 'focusin']) battle.addEventListener(kind, event => {
+        const command = event.target.closest('.command');
+        if (!command) return;
+        battle.querySelector('.current').classList.remove('current');
+        command.classList.add('current');
+    });
+    const places = document.getElementById('places');
+    const place = event => {
+        const item = event.target.closest('.px-nav');
+        if (!item || item.matches('.current')) return;
+        places.querySelector('.current').classList.remove('current');
+        item.classList.add('current');
+        item.focus();
+    };
+    places.addEventListener('pointermove', place);
+    places.addEventListener('focusin', place);
+    places.addEventListener('keydown', event => {
+        const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2}[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const items = [...places.querySelectorAll('.px-nav')];
+        items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    });
+    const menu = document.getElementById('menu');
+    menu.addEventListener('pointerover', event => event.target.closest('button')?.focus());
+    menu.addEventListener('click', event => {
+        const choice = event.target.closest('button');
+        if (!choice) return;
+        for (const item of menu.children) item.setAttribute('aria-selected', item === choice);
+        menu.previousElementSibling.textContent = choice.textContent;
+    });
+    for (const nav of document.querySelectorAll('nav')) nav.addEventListener('click', event => {
+        const item = event.target.closest('button');
+        if (!item) return;
+        nav.querySelector('[aria-current]').removeAttribute('aria-current');
+        item.setAttribute('aria-current', 'true');
+    });
+</script>
+</body>
+</html>

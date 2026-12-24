@@ -1,134 +1,76 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ankimon — Battle History</title>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-
-  <link rel="stylesheet" href="../ankimon_items_web/shop.css">
-  <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css">
-  <link rel="stylesheet" href="mobile.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon — Battle History</title>
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222.1">
+    <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261224.1">
+    <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261224.1">
+    <link rel="stylesheet" href="mobile.css?v=20261224.2">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224">
 </head>
-<body class="dark-mode shell-mode mobile-history-page">
-  <div class="app-container">
-    <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
-        <div id="nav-switcher" class="nav-switcher">
-          <button id="nav-trigger" class="nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">
-            <img src="../user_files/sprites/items/elixir.png" class="app-logo icon-item-sprite" alt="">
-            <h1>MOBILE</h1>
-            <span class="nav-chevron">▾</span>
-          </button>
-          <div id="nav-menu" class="nav-menu hidden" role="menu">
-            <button class="nav-menu-item" role="menuitem" data-screen="items">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/max-potion.png" class="icon-item-sprite" alt=""></span>
-              <div class="nav-menu-text">
-                <span class="nav-menu-title">Items</span>
-                <span class="nav-menu-desc">Your inventory and today's Mart</span>
-              </div>
-            </button>
-            <button class="nav-menu-item" role="menuitem" data-screen="ankidex">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/poke-ball.png" alt=""></span>
-              <div class="nav-menu-text">
-                <span class="nav-menu-title">Ankidex</span>
-                <span class="nav-menu-desc">Browse caught Pokémon</span>
-              </div>
-            </button>
-            <button class="nav-menu-item" role="menuitem" data-screen="team">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/great-ball.png" class="icon-item-sprite" alt=""></span>
-              <div class="nav-menu-text">
-                <span class="nav-menu-title">Team</span>
-                <span class="nav-menu-desc">Your active 6 Pokémon</span>
-              </div>
-            </button>
-            <button class="nav-menu-item" role="menuitem" data-screen="profile">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/water-gem.png" class="icon-item-sprite" alt=""></span>
-              <div class="nav-menu-text">
-                <span class="nav-menu-title">Profile</span>
-                <span class="nav-menu-desc">Card, badges &amp; avatar</span>
-              </div>
-            </button>
-            <button class="nav-menu-item" role="menuitem" data-screen="settings">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/x-speed.png" class="icon-item-sprite" alt=""></span>
-              <div class="nav-menu-text">
-                <span class="nav-menu-title">Settings</span>
-                <span class="nav-menu-desc">Configure Ankimon</span>
-              </div>
-            </button>
-            <button class="nav-menu-item active" role="menuitem" data-screen="mobile">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/elixir.png" class="icon-item-sprite" alt=""></span>
-              <div class="nav-menu-text">
-                <span class="nav-menu-title">Mobile & Web Reviews</span>
-                <span class="nav-menu-desc">Pending mobile/web battles</span>
-              </div>
-            </button>
-            <button class="nav-menu-item" role="menuitem" data-screen="update_manager">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/up-grade.png" class="icon-item-sprite" alt=""></span>
-              <div class="nav-menu-text"><span class="nav-menu-title">Update Manager</span><span class="nav-menu-desc">Check and install Ankimon updates</span></div>
-            </button>
-            <button class="nav-menu-item" role="menuitem" data-screen="backup_manager">
-              <span class="nav-menu-icon"><img src="../user_files/sprites/items/skull-fossil.png" class="icon-item-sprite" alt=""></span>
-              <div class="nav-menu-text"><span class="nav-menu-title">Backup Manager</span><span class="nav-menu-desc">Create and restore backups</span></div>
-            </button>
-          </div>
-        </div>
-      </div>
-      <!-- Mode list or status inside sidebar -->
-      <nav class="sidebar-nav">
-        <div class="nav-group">
-          <label>Navigation</label>
-          <button class="nav-item" onclick="goToMobileReviews()">
-            <span class="nav-icon" style="color: var(--accent-blue)">●</span>Mobile & Web Reviews
-          </button>
-          <button class="nav-item active" onclick="goToHistory()">
-            <span class="nav-icon" style="color: var(--accent-gold)">●</span>Battle History
-          </button>
-        </div>
-      </nav>
-    </aside>
+<body class="dark-mode shell-mode pixel-ui mobile-history-page">
+    <div class="app-container">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="history">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
+                        <img src="../user_files/sprites/items/elixir.png" class="app-logo icon-item-sprite" alt="">
+                        <h1>Mobile</h1>
+                    </button>
+                </div>
+            </div>
+            <nav class="sidebar-nav" aria-label="Mobile sections">
+                <button class="px-nav" onclick="goToMobileReviews()"><img src="../user_files/sprites/items/quick-ball.png" class="icon-item-sprite" alt="">Reviews</button>
+                <button class="px-nav" aria-current="true" onclick="goToHistory()"><img src="../user_files/sprites/items/timer-ball.png" class="icon-item-sprite" alt="">Battle History</button>
+            </nav>
+        </aside>
 
-    <!-- Main Content Area -->
-    <main class="main-content">
-      <!-- Persistent Header Top Bar -->
-      <header class="top-bar">
-        <div class="top-bar-titles">
-          <h2>Battle History</h2>
-          <span class="top-bar-sub">Logs and outcomes of resolved mobile reviews</span>
-        </div>
-        <div class="top-actions">
-          <button class="btn btn-secondary btn-clear-history" onclick="clearHistory()">
-            Clear History
-          </button>
-        </div>
-      </header>
+        <main class="main-content">
+            <header class="top-bar">
+                <h2 class="page-title">Battle History</h2>
+                <button id="clear-history" class="px-button" onclick="clearHistory()" disabled
+                        data-help="Empty this list.|You keep every reward and every Pokémon." data-off="There is nothing to clear yet." data-icon="smoke-ball">Clear History</button>
+            </header>
 
-      <!-- Scrollable content area -->
-      <div class="content-scroll">
-        <div id="loading" class="loading-state">
-          <div class="spinner-box">
-            <div class="spinner"></div>
-          </div>
-          <span>Loading battle history...</span>
-        </div>
+            <div class="content-scroll">
+                <div id="app">
+                    <div id="history-empty" class="history-empty-state hidden"><h3>No battles yet</h3></div>
+                    <table id="history-table" class="px-table hidden">
+                        <thead>
+                            <tr>
+                                <th scope="col">Result</th>
+                                <th scope="col">Your Pokémon</th>
+                                <th scope="col" class="number level">Level</th>
+                                <th scope="col">Wild Pokémon</th>
+                                <th scope="col" class="number level">Level</th>
+                                <th scope="col" class="number">XP</th>
+                                <th scope="col" class="number trainer-xp">Trainer XP</th>
+                                <th scope="col" class="number">Cash</th>
+                                <th scope="col" class="number">When</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-list"></tbody>
+                    </table>
+                </div>
+            </div>
 
-        <div id="app" class="history-app-container">
-          <div id="history-empty" class="history-empty-state">
-            No recent battle records.
-          </div>
-          <div id="history-list" class="history-list scrollable-history-list hidden" style="max-height: none;">
-            <!-- Dynamically populated -->
-          </div>
-        </div>
-      </div>
-    </main>
-  </div>
+            <div id="dialogue" class="page-help px-box px-dialogue" role="status" aria-atomic="true">
+                <img class="icon-item-sprite" src="../user_files/sprites/items/timer-ball.png" alt="">
+                <div>
+                    <p id="narration-text">Looking up your battles…</p>
+                    <p id="narration-detail"></p>
+                </div>
+            </div>
+        </main>
+    </div>
 
-  <div id="toast" class="toast"></div>
-
-  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
-  <script src="../ankimon_items_web/nav-switcher.js"></script>
-  <script src="history.js"></script>
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261223.9"></script>
+    <script src="menu.js?v=20261224.2"></script>
+    <script src="history.js?v=20261224.2"></script>
 </body>
 </html>
