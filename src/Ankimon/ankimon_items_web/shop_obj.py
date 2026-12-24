@@ -1547,11 +1547,12 @@ class BackupBridge(QObject):
             token = self._context_token()
             worker_manager = copy(manager)
             worker_manager.backups_path = context.backups_path
-            # Developer mode keeps every backup that is recent enough.
+            # How many automatic backups stay. Developer mode keeps older ones
+            # too, for this many days.
             developer = manager.settings_obj.get("misc.developer_mode")
             retention = {
-                "count": None if developer else manager.MAX_BACKUPS,
-                "days": manager.MAX_BACKUP_AGE_DAYS,
+                "count": manager.MAX_BACKUPS,
+                "days": manager.MAX_BACKUP_AGE_DAYS if developer else None,
             }
         except Exception as error:
             return {"request_id": request_id, "error": str(error)}

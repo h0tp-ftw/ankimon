@@ -218,6 +218,9 @@ Each row shows when a backup was made, its lead Pokémon, trainer, cash and
 collection. The save being played sits beside the list, so the player can compare
 them. A row's name and detail come from `pair()` in `backup_manager.js`.
 
+- Ankimon keeps the newest five automatic backups, however old they are. Developer
+  mode also keeps any from the last 14 days. A backup made by hand stays until the
+  player deletes it, and doesn't count towards the five.
 - **Restore** shows the backup flowing into the current save, and stays open while
   Ankimon prepares it.
 - **Delete** is red, shows only the backup it removes and can't be undone.
