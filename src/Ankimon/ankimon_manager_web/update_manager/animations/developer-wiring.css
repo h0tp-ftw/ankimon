@@ -27,8 +27,8 @@
 @keyframes lace-signal { from { visibility: visible; stroke-dashoffset: 96; } to { visibility: visible; stroke-dashoffset: 0; } }
 
 /* Done: the current runs into the installed version, which is live from then on. */
-[data-lace="done"] .side:not(.offer) .side-frame { box-shadow: inset 0 0 0 2px var(--value); animation: lace-live 1.3s steps(1); }
-@keyframes lace-live { from { box-shadow: inset 0 0 0 2px var(--line); } }
+[data-lace="done"] .side:not(.offer) .side-frame { background: var(--value); animation: lace-live 1.3s steps(1); }
+@keyframes lace-live { from { background: var(--line); } }
 [data-lace="done"] .lace-signal { stroke-dasharray: 48 var(--length); animation: lace-arrive 0.9s steps(30) 0.4s; }
 @keyframes lace-arrive { from { visibility: visible; stroke-dashoffset: 48; } to { visibility: visible; stroke-dashoffset: calc(-1 * var(--length)); } }
 [data-lace="done"] .lace-walker img { animation: lace-hop 0.3s steps(2) 1.3s 4 alternate; }

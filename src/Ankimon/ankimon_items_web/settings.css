@@ -209,21 +209,20 @@
 .setting-row.unavailable .setting-stepper > * { pointer-events: none; }
 
 .shop-toast.hud-bars-notice {
-    border-color: #ff9d32;
-    box-shadow: 0 10px 30px rgba(255, 157, 50, 0.25);
+    --line: var(--badge);
+    box-shadow: none;
 }
 
 /* Event-exclusive switches (Starter) never toggle: clicking only flashes the
  * border light blue. */
-.setting-chip.event-exclusive { cursor: default; opacity: 0.55; }
+.setting-chip.event-exclusive { --plate: var(--bg-dark); --line: var(--accent-blue); cursor: default; opacity: 0.55; }
 
 .setting-chip.event-exclusive.flash {
     animation: chip-border-flash 0.6s ease;
 }
 
 @keyframes chip-border-flash {
-    0%, 100% { box-shadow: inset 0 0 0 2px transparent; }
-    35%      { box-shadow: inset 0 0 0 2px var(--accent-blue); }
+    35% { background: var(--box); }
 }
 
 /* Always-visible hint attached below a chip row (info icon + text). */
@@ -394,24 +393,6 @@
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
     gap: 10px;
     padding-bottom: 8px;
-}
-
-.wishlist-suggestion-card:hover {
-    background: var(--tile-hover, #1b2b3d);
-}
-
-.wishlist-suggestion-card.in-wishlist {
-    background: var(--tile-on, #22405f);
-}
-
-.wishlist-suggestion-card.in-wishlist::after {
-    content: '✓';
-    position: absolute;
-    top: 2px;
-    right: 6px;
-    font-size: 0.85rem;
-    color: var(--tick, var(--cursor));
-    font-weight: bold;
 }
 
 .wishlist-modal-body .setting-input { margin-bottom: 12px; }

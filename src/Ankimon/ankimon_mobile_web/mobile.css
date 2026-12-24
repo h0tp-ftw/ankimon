@@ -263,10 +263,10 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
     text-align: left;
 }
 .replay-member-sprite { grid-row: 1 / 3; width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; }
-.replay-member-card.active-selected { background: var(--tile-on, #22405f); color: var(--text-bright); }
+.replay-member-card.chosen { color: var(--text-bright); }
 .replay-member-card.inactive .replay-member-sprite { opacity: 0.45; }
-.active-selected .replay-member-line { font-size: 0; }
-.active-selected .replay-member-line::after { content: "In battle"; font-size: 0.8rem; color: var(--text-main); }
+.chosen .replay-member-line { font-size: 0; }
+.chosen .replay-member-line::after { content: "In battle"; font-size: 0.8rem; color: var(--text-main); }
 .ankimon-sprites-hidden .replay-member-card { grid-template-columns: minmax(0, 1fr); }
 .ankimon-sprites-hidden .replay-member-sprite { display: none; }
 .ankimon-sprites-hidden .team-card { grid-template-rows: 0 auto auto; }

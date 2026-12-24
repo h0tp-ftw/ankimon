@@ -595,7 +595,7 @@
                 card.title = `${name} (#${id})`;
                 const paint = () => {
                     const listed = ids().includes(id);
-                    card.classList.toggle('in-wishlist', listed);
+                    card.classList.toggle('chosen', listed);
                     card.setAttribute('aria-pressed', String(listed));
                 };
                 paint();

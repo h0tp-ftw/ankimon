@@ -824,7 +824,7 @@ def _check_mobile_companion_names(window, db):
             return {{
                 grid: names('.team-name'),
                 picker: names('.replay-member-name'),
-                selected: names('.active-selected .replay-member-name'),
+                selected: names('.chosen .replay-member-name'),
             }};
         }})()
     """,

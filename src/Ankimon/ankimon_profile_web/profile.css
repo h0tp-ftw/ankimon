@@ -171,7 +171,7 @@ body {
 [data-part="unearned"] b { font-weight: 450; color: var(--text-muted); }
 
 /* The arrow keys take the highlight away from a mouse that isn't moving. */
-.using-keys .px-tile:hover:not(:focus-visible, [aria-pressed="true"]) { background: none; }
+.using-keys .px-tile:hover:not(:focus-visible, .chosen) { background: none; }
 
 /* A Pokémon hops while the cursor is on it, like in the party menu. */
 :is(body:not(.using-keys) .mon:hover, .mon:focus-visible) img { animation: hop 0.5s steps(1) infinite; }
@@ -249,15 +249,6 @@ body {
 .sprite img { width: 80px; height: 80px; margin-bottom: 6px; object-fit: contain; image-rendering: pixelated; }
 .sprite b { font-size: 0.86rem; font-weight: 550; color: var(--text-bright); }
 .sprite small { margin-top: 2px; font-size: 0.76rem; color: var(--text-muted); }
-.sprite[aria-pressed="true"] { background: var(--tile-on, #22405f); }
-.sprite[aria-pressed="true"]::after {
-    content: "✓";
-    position: absolute;
-    top: 6px;
-    right: 9px;
-    font-weight: 700;
-    color: var(--tick, var(--cursor));
-}
 #sprite-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 14px; }
 
 /* Without sprites, names move into the space and the Sprite button remains. */

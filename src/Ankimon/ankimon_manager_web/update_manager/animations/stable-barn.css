@@ -14,7 +14,6 @@
 /* While the stalls are up, numbers and dates keep to the left half of each panel. */
 .pair:has(> .stalls.up) {
 	& :is(.side-name, .side-head, .custom-select) { max-width: calc(50% - 6px); }
-	& .offer .custom-select-trigger { background-color: color-mix(in srgb, var(--bg-darker) 86%, transparent); }
 	/* The door covers this link, which can still be reached with Tab. */
 	& #release-notes:focus-visible { position: relative; z-index: 3; background: var(--bg-card); }
 }
@@ -28,7 +27,7 @@
 :root[data-theme="light"] {
 	--sky: color-mix(in srgb, var(--type-water) 60%, var(--type-dragon));
 	--day-card: var(--bg-card); --day-field: var(--bg-darker); --day-line: var(--line); --day-here: var(--nav-current);
-	& .after-dark > .side-frame { background: color-mix(in srgb, color-mix(in srgb, var(--sky), black 62%) var(--night, 100%), var(--day-card)); }
+	& .after-dark > .side-frame { --plate: color-mix(in srgb, color-mix(in srgb, var(--sky), black 62%) var(--night, 100%), var(--day-card)); }
 	& :is(.after-dark:not(.sidebar, .side), .side.after-dark > :not(.custom-select), .side.after-dark .custom-select-trigger) {
 		--line: color-mix(in srgb, color-mix(in srgb, var(--sky), var(--type-steel)) var(--night, 100%), var(--day-line)); --line-soft: var(--line);
 		--bg-card: color-mix(in srgb, color-mix(in srgb, var(--sky), black 54%) var(--night, 100%), var(--day-card));
