@@ -122,8 +122,11 @@ def _shown_name(pokemon_id, fallback) -> str:
 
     name = get_pretty_name_for_id(pokemon_id)
     if not name or name == "Pokémon not found":
-        return str(fallback or "").capitalize()
-    return name.capitalize() if name.islower() else name
+        raw = str(fallback or "")
+        return " ".join(part.capitalize() for part in raw.replace("-", " ").split())
+    if name.islower():
+        return " ".join(part.capitalize() for part in name.replace("-", " ").split())
+    return name
 
 
 def _prepare_evolution_moves(pokemon, offered):

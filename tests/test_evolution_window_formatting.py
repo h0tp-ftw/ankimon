@@ -93,6 +93,17 @@ class _RecordingButton(_RecordingWidget):
         return self._text
 
 
+@pytest.fixture(autouse=True)
+def _restore_sys_modules():
+    saved_modules = sys.modules.copy()
+    try:
+        yield
+    finally:
+        for key in set(sys.modules) - set(saved_modules):
+            del sys.modules[key]
+        sys.modules.update(saved_modules)
+
+
 def _force_load(name, filepath):
     spec = importlib.util.spec_from_file_location(name, filepath)
     mod = importlib.util.module_from_spec(spec)
@@ -284,6 +295,9 @@ def test_all_dark_stylesheets_in_evolution_window_source_declare_light_text():
         ("", "charmander", "Charmander"),
         (None, "charmander", "Charmander"),
         ("charmander", "charmander", "Charmander"),
+        ("mr. mime", "mr-mime", "Mr. Mime"),
+        ("Pokémon not found", "mr-mime", "Mr Mime"),
+        ("Pokémon not found", "farfetch'd", "Farfetch'd"),
     ],
 )
 def test_shown_name_formats_and_falls_back(pretty_result, fallback, expected):
