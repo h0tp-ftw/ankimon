@@ -8,26 +8,47 @@ import sys
 _SERVICE = "Ankimon GitHub updates"
 
 
+class StoreError(OSError):
+    """The password store refused. The text never contains the token, so it can
+    be logged and shown."""
+
+
 def credential(account, value=None):
-    """Read (None), replace (token), or remove ("") one installation's token."""
+    """Read (None), save (token) or remove ("") a token.
+
+    Save under a new account each time: see ``_keychain``.
+    """
     if sys.platform == "darwin":
         return _keychain(account, value)
     if sys.platform == "win32":
         return _credential_manager(account, value)
     if sys.platform.startswith("linux"):
         return _secret_service(account, value)
-    raise OSError("No system password store")
+    raise StoreError("no system password store")
 
 
 def _keychain(account, value):
     # Use the login keychain, including when Anki runs outside an app bundle.
     security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
+
+    def check(status):
+        if status:
+            raise StoreError(f"Keychain error {status}")
+
     service = _SERVICE.encode()
     account = account.encode()
     key = (None, len(service), service, len(account), account)
+    if value:
+        # Never change an entry that exists. macOS would accept that, but keep
+        # the entry for the program that made it, so after a move to another
+        # build of Anki the new token could not be read either.
+        raw = value.encode()
+        check(security.SecKeychainAddGenericPassword(*key, len(raw), raw, None))
+        return
     item = ctypes.c_void_p()
     size = ctypes.c_uint32()
     data = ctypes.c_void_p()
+    # Ask for the token only to read it: that is what macOS can refuse.
     status = security.SecKeychainFindGenericPassword(
         *key,
         ctypes.byref(size) if value is None else None,
@@ -35,27 +56,16 @@ def _keychain(account, value):
         ctypes.byref(item),
     )
     if status == -25300:  # errSecItemNotFound
-        if not value:
-            return ""
-        raw = value.encode()
-        status = security.SecKeychainAddGenericPassword(*key, len(raw), raw, None)
-    elif status == 0:
-        try:
-            if value is None:
-                return ctypes.string_at(data, size.value).decode()
-            if value:
-                raw = value.encode()
-                status = security.SecKeychainItemModifyAttributesAndData(
-                    item, None, len(raw), raw
-                )
-            else:
-                status = security.SecKeychainItemDelete(item)
-        finally:
-            if data:
-                security.SecKeychainItemFreeContent(None, data)
-            security.CFRelease(item)
-    if status:
-        raise OSError("Keychain unavailable")
+        return ""
+    check(status)
+    try:
+        if value is None:
+            return ctypes.string_at(data, size.value).decode()
+        check(security.SecKeychainItemDelete(item))
+    finally:
+        if data:
+            security.SecKeychainItemFreeContent(None, data)
+        security.CFRelease(item)
 
 
 def _credential_manager(account, value):
@@ -104,9 +114,10 @@ def _credential_manager(account, value):
     else:
         ok = api.CredDeleteW(target, generic, 0)
     if not ok:
-        if not value and ctypes.get_last_error() == 1168:  # ERROR_NOT_FOUND
+        error = ctypes.get_last_error()
+        if not value and error == 1168:  # ERROR_NOT_FOUND
             return ""
-        raise OSError("Credential Manager unavailable")
+        raise StoreError(f"Credential Manager error {error}")
 
 
 def _secret_service(account, value):
@@ -123,6 +134,6 @@ def _secret_service(account, value):
         timeout=15,
     )
     if result.returncode and (value or result.stderr):
-        raise OSError("Secret Service unavailable")
+        raise StoreError(f"Secret Service error {result.returncode}")
     if value is None:
         return result.stdout.decode().strip()

@@ -92,11 +92,17 @@
 	const SOURCE_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { ...DAY, hour: '2-digit', minute: '2-digit', hour12: false });
 	const requestCount = new Intl.NumberFormat().format;
 	const resetClock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
-	const accessWarnings = {
-		session: 'Secure storage is unavailable. This token will be forgotten when Anki quits.',
-		rejected: 'GitHub rejected the token. Ankimon works without it until you replace it.',
-		unavailable: 'Could not read the saved token. Ankimon works without it for now.',
-	};
+	// The reason names the password store and its error number, so a report says what went wrong.
+	function accessWarning({ state, reason = '' }) {
+		const why = reason && ` (${reason})`;
+		const unlock = reason.startsWith('Keychain')
+			? ' To keep it, lock and unlock the login keychain in Keychain Access, then save it again.' : '';
+		return {
+			session: `Could not save the token${why}, so it only works until Anki quits.${unlock}`,
+			rejected: 'GitHub rejected the token. Ankimon works without it until you replace it.',
+			unavailable: `Could not read the saved token${why}. Restart Anki to try again, or replace it.`,
+		}[state];
+	}
 
 	const byId = (id) => document.getElementById(id);
 	const all = (selector) => [...document.querySelectorAll(selector)];
@@ -648,8 +654,8 @@
 			: 'Paste a personal access token';
 		setText('github-token-save', configured ? 'Replace' : 'Save');
 		if (previous !== state) {
-			tokenFeedback(accessWarnings[state]);
-			if (accessWarnings[state]) accessPanel.open = true;
+			tokenFeedback(accessWarning(status));
+			if (accessWarning(status)) accessPanel.open = true;
 		}
 	};
 
@@ -669,7 +675,7 @@
 			return;
 		}
 		const { state } = access;
-		tokenFeedback(accessWarnings[state]);
+		tokenFeedback(accessWarning(access));
 		if (state !== 'session') {
 			accessPanel.open = false;
 			if (accessPanel.contains(document.activeElement)) accessPanel.querySelector('summary').focus();

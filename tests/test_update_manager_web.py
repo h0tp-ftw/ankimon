@@ -215,7 +215,7 @@ def _load_update_manager_bridge():
         qt_gui = types.ModuleType("PyQt6.QtGui")
         qt_gui.QDesktopServices = object
         registry = types.ModuleType("Ankimon.services")
-        registry.services = types.SimpleNamespace(db=None)
+        registry.services = types.SimpleNamespace(db=None, logger=None)
         sys.modules.update(
             {
                 "aqt": aqt,

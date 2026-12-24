@@ -467,6 +467,15 @@ def main():
         assert js("document.querySelector('#github-token').type") == "password"
         assert not js("document.querySelector('#github-token-save').disabled")
         fits("token")
+        # When the Mac refuses its keychain, the page says why and what to do.
+        refused = {"state": "session", "reason": "Keychain error -25293"}
+        js(f"window.onGitHubAccess({json.dumps(refused)})")
+        feedback = text("#github-token-feedback")
+        assert "Keychain error -25293" in feedback and "Keychain Access" in feedback
+        fits("token refused")
+        capture("token-refused")
+        js("window.onGitHubAccess({ state: 'anonymous' })")
+        assert text("#github-token-feedback") == ""
         click('[data-tab="releases"]')
         assert js("document.querySelector('#github-token').value") == ""
         click('[data-tab="developer"]')

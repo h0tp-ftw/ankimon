@@ -71,3 +71,7 @@ the code. You can press **Esc** to cancel.
 ![Pull request confirmation with a backup link and Install disabled until the source is trusted](screenshots/update-manager/pull-request.png)
 
 If GitHub’s limit is used up, add a token in **Developer → GitHub token**.
+Ankimon keeps it in your system’s password store. If the store refuses, the token
+works until Anki quits, and the message gives the store’s error number if it has
+one. On a Mac, open Keychain Access, lock and unlock the **login** keychain, then
+save the token again.
