@@ -775,17 +775,32 @@ def install():
 # --- Outside battle ---------------------------------------------------------------
 
 
+def held_item_works(holder, foe):
+    """Whether an item in ``holder``'s hand does anything in front of ``foe``.
+
+    Klutz switches it off, unless Neutralizing Gas switches off Klutz.
+    """
+    return (
+        _ability_id(getattr(holder, "ability", None)) != "klutz"
+        or _ability_id(getattr(foe, "ability", None)) == "neutralizinggas"
+    )
+
+
 def traps_player(enemy, main):
     """Whether a wild Shadow Tag holder stops the player's Pokémon from fleeing (Mega Gengar).
 
     As in the main series, a Ghost-type, another Shadow Tag holder, Run Away and
-    a held Smoke Ball all still get away.
+    a held Smoke Ball all still get away, and Neutralizing Gas switches it off.
     """
     if enemy is None or main is None or getattr(enemy, "hp", 0) <= 0:
         return False
     if _ability_id(getattr(enemy, "ability", None)) != "shadowtag":
         return False
-    if _ability_id(getattr(main, "ability", None)) in ("shadowtag", "runaway"):
+    if _ability_id(getattr(main, "ability", None)) in (
+        "shadowtag",
+        "runaway",
+        "neutralizinggas",
+    ):
         return False
     if _ability_id(getattr(main, "held_item", None)) == "smokeball":
         return False

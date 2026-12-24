@@ -4,7 +4,7 @@ from typing import NamedTuple, Optional
 
 from ..services import services
 from ..poke_engine_hooks import BattleItemMatch, battle_item_matchups
-from ..poke_engine_hooks.patches.abilities import traps_player
+from ..poke_engine_hooks.patches.abilities import held_item_works, traps_player
 
 
 class BattleItemChoice(NamedTuple):
@@ -106,8 +106,8 @@ def _equipment(choices, main, enemy, battle, poison_type):
         # be able to heal, escape, equip and search the full bag.
         matches = {}
     held = (main.held_item or "").lower()
-    recovery = {"leftovers"}
-    if poison_type:
+    recovery = {"leftovers"} if held_item_works(main, enemy) else set()
+    if recovery and poison_type:
         recovery.add("black-sludge")
     money = {"amulet-coin", "luck-incense"}
     for key in keys:

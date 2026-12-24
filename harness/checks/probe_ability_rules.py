@@ -420,6 +420,14 @@ class Rules(unittest.TestCase):
                 policy.speed_boost = start
                 turn = self.turn(policy, mon(speed=1), "fireblast")
                 self.assertEqual(self.stage(turn, USER, SPE), {start} | {reached})
+                # What a landed hit would have cost it is no part of the miss.
+                for ability in ("cottondown", "tanglinghair"):
+                    turn = self.turn(policy, mon(ability=ability, speed=1), "hyperfang")
+                    self.assertEqual(self.stage(turn, USER, SPE), {max(start - 2, -6), reached})
+                # Without Simple it raises Speed by two, and no further than the limit either.
+                policy.ability = None
+                turn = self.turn(policy, mon(speed=1), "fireblast")
+                self.assertEqual(self.stage(turn, USER, SPE), {start, min(6, start + 2)})
 
     def test_mirror_armor_reflects_every_drop_another_causes(self):
         for move, drops in (
@@ -452,6 +460,10 @@ class Rules(unittest.TestCase):
                 turn = self.turn(mon(speed=200), shielded, move)
                 self.assertEqual(self.stage(turn, USER, stat), {back}, "only some moves get past a Substitute")
                 self.assertEqual(self.stage(turn, FOE, stat), {0})
+        turn = self.turn(mon(speed=200), shielded, "defog")
+        self.assertEqual(self.seen(turn, USER, lambda p: p.evasion_boost), {0}, "Defog only clears the field")
+        turn = self.turn(mon(speed=200), self.holder("mirrorarmor"), "defog")
+        self.assertEqual(self.seen(turn, USER, lambda p: p.evasion_boost), {-1})
         turn = self.turn(mon(ability="infiltrator", speed=200), shielded, "leer")
         self.assertEqual(self.stage(turn, USER, DEF), {-1}, "Infiltrator gets past it with any move")
         breaker = mon(speed=200)
@@ -522,6 +534,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.stage(turn, USER, ATK), {0}, "no Beast Boost for a knockout that never happened")
         turn = self.turn(mon(speed=1), mon(ability="rattled", speed=200, hp=1), "bite", "endure")
         self.assertEqual(self.seen(turn, FOE, lambda p: (p.hp, stage(p, SPE))), {(1, 1)}, "Rattled lives to react")
+        turn = self.turn(mon(ability="mirrorarmor", speed=200), holder, "crunch")
+        self.assertEqual((self.stage(turn, USER, SPE), self.stage(turn, FOE, SPE)), ({0}, {-1}), "and can be sent it back")
 
     def test_cotton_down_lowers_the_attackers_speed_for_every_damaging_hit(self):
         holder = self.holder("cottondown")
@@ -529,7 +543,7 @@ class Rules(unittest.TestCase):
             with self.subTest(move=move):
                 turn = self.turn(mon(speed=200), holder, move)
                 self.assertEqual(self.stage(turn, USER, SPE), {-1})
-        for move in ("growl", "thunderwave", "toxic", "nastyplot", "protect"):
+        for move in ("growl", "thunderwave", "toxic", "nastyplot", "protect", "painsplit"):
             with self.subTest(move=move):
                 turn = self.turn(mon(speed=200), holder, move)
                 self.assertEqual(self.stage(turn, USER, SPE), {0})
@@ -923,8 +937,28 @@ class Rules(unittest.TestCase):
                 self.assertEqual(self.status(turn, USER), {None})
         turn = self.turn(mon(ability="immunity"), mon(ability="moldbreaker", speed=200), "tackle", "banefulbunker")
         self.assertEqual(self.status(turn, USER), {None})
-        turn = self.turn(mon(ability="moldbreaker", speed=200), mon(ability="immunity"), "toxic")
+        turn = self.turn(mon(ability="moldbreaker", speed=200), mon(ability="purifyingsalt"), "toxic")
         self.assertIn("tox", self.status(turn, FOE))
+
+    def test_abilities_that_cure_their_holder_do_so_after_a_mold_breakers_move(self):
+        cases = (
+            ("immunity", "toxic"), ("pastelveil", "poisonpowder"), ("limber", "thunderwave"), ("limber", "bodyslam"),
+            ("insomnia", "spore"), ("vitalspirit", "spore"), ("waterveil", "willowisp"), ("waterveil", "scald"),
+            ("waterbubble", "willowisp"), ("thermalexchange", "willowisp"), ("magmaarmor", "icebeam"),
+            ("oblivious", "taunt"), ("oblivious", "attract"), ("owntempo", "confuseray"),
+        )
+
+        def left_with(ability, attacker, move):
+            turn = self.turn(mon(ability=attacker, speed=200), mon(ability=ability, types=["normal"], speed=1), move)
+            return self.seen(turn, FOE, lambda p: (p.status, frozenset(p.volatile_status))) - {(None, frozenset())}
+
+        for ability, move in cases:
+            with self.subTest(ability=ability, move=move):
+                self.assertTrue(left_with(None, "moldbreaker", move))
+                for attacker in (None, "moldbreaker", "teravolt", "turboblaze"):
+                    self.assertFalse(left_with(ability, attacker, move), attacker)
+                self.assertTrue(left_with(ability, GAS, move), "under gas it cures nothing")
+        self.assertTrue(left_with("sweetveil", "moldbreaker", "spore"), "this one only keeps sleep off")
 
     def test_an_ability_shield_keeps_mold_breaker_out(self):
         for ability, move in (("levitate", "earthquake"), ("windrider", "gust"), ("flashfire", "flamethrower")):
@@ -1064,6 +1098,23 @@ class Rules(unittest.TestCase):
         turn = self.turn(trader, mon(item="choicescarf"), "trick")
         self.assertEqual({(after.user.active.item, after.opponent.active.item) for _, after in turn}, {("choicescarf", "leftovers")})
 
+    def test_the_item_picker_suggests_nothing_klutz_switches_off(self):
+        from harness.fixtures import build_pokemon
+        from Ankimon.functions.battle_item_priority import BattleItemChoice, _equipment
+
+        choices = [BattleItemChoice(key, key, 1, "equip") for key in ("leftovers", "choice-band", "choice-scarf")]
+
+        def suggested(ability, foe_ability):
+            main = build_pokemon({"species": "Golurk", "ability": ability, "level": 40, "hp": 20, "moves": ["Earthquake"]})
+            foe = build_pokemon({"species": "Snorlax", "ability": foe_ability, "level": 40, "moves": ["Tackle"]})
+            return set(_equipment(choices, main, foe, None, False))
+
+        useful = suggested("Iron Fist", "Thick Fat")
+        self.assertGreater(len(useful), 1, "Leftovers and something for the fight")
+        self.assertIn("leftovers", useful)
+        self.assertEqual(suggested("Klutz", "Thick Fat"), set())
+        self.assertEqual(suggested("Klutz", "Neutralizing Gas"), useful, "Gas switches Klutz off in turn")
+
     def test_a_klutz_holder_ends_with_the_item_the_chosen_outcome_gives_it(self):
         """``outcomes`` checks that no outcome leaves the traded item on the live battle."""
         for move in ("trick", "switcheroo"):
@@ -1152,6 +1203,13 @@ class Rules(unittest.TestCase):
                     damage(minior(other, 200), mon(), "tackle"),
                     "the damage dealt with the shields down",
                 )
+        orange = minior(core)
+        orange.id = "miniororange"
+        for hp in (H, 200):
+            orange.hp = hp
+            self.assertEqual(
+                damage(mon(speed=200), orange, "tackle"), damage(mon(speed=200), minior(core, hp), "tackle"), "any colour"
+            )
         shown = minior(core, 200)
 
         def stats(pokemon):

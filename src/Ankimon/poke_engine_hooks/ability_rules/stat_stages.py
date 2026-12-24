@@ -43,6 +43,8 @@ _DECIDING = constants.IMMUNE_TO_STAT_LOWERING_ABILITIES | {
 }
 #: Moves with this flag reach a Pokémon behind its Substitute, as sounds do.
 _PAST_SUBSTITUTE = "bypasssub"
+#: Defog has it to clear the field. What it does to evasion stops at a Substitute.
+_NOT_ITS_STAGES = "defog"
 
 
 class _Cause(NamedTuple):
@@ -278,7 +280,10 @@ def _action(original):
         flags = attacking_move.get(constants.FLAGS) or {}
         through_substitute = (
             constants.SOUND in flags
-            or _PAST_SUBSTITUTE in flags
+            or (
+                _PAST_SUBSTITUTE in flags
+                and attacking_move.get(constants.ID) != _NOT_ITS_STAGES
+            )
             or effective_ability(striker, holder) == "infiltrator"
         )
         with caused_by(

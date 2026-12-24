@@ -151,32 +151,20 @@ def _battle_item_defenses(state, attacks, threats, candidates, matches):
                 matches[key] = BattleItemMatch(kind, score, move[constants.NAME])
 
 
-def _works_when_held(player, foe, item):
-    """Whether ``item`` would do anything in the player's hand: Klutz switches it off."""
-    from .ability_rules.suppression import effective_item
-
-    held, player.item = player.item, item
-    try:
-        return effective_item(player, foe) is not None
-    finally:
-        player.item = held
-
-
 def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
     """Preview the current matchup on a private copy. Never roll or play a turn."""
     from ..poke_engine.find_state_instructions import user_moves_first
     from ..functions.smart_move_selection import _build_state
+    from .patches.abilities import held_item_works
 
     if not items or not enemy or min(main.current_hp, enemy.hp) <= 0:
         return {}
     attacker, defender = _preview_combatant(main), _preview_combatant(enemy)
     state = _build_state(attacker, defender, live_state, reset)
     player, foe = state.user.active, state.opponent.active
-    candidates = {
-        key: item
-        for key, item in ((key, normalize_name(key)) for key in items)
-        if _works_when_held(player, foe, item)
-    }
+    if not held_item_works(player, foe):
+        return {}
+    candidates = {key: normalize_name(key) for key in items}
     matches = {}
     attacks = list(_item_preview_moves(state, attacker.attacks))
     _battle_item_attacks(state, attacks, candidates, matches)

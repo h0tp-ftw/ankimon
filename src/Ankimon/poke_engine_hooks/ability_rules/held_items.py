@@ -22,7 +22,6 @@ from .suppression import (
     show_engine,
 )
 
-BLUNDER_POLICY = "blunderpolicy"
 SIMPLE = "simple"
 
 _OPPOSITE = instruction_generator.opposite_side
@@ -57,33 +56,34 @@ def _dispatches_nothing(holder_at, foe_at):
     return wrap
 
 
-def _doubles_blunder_policy(mutator, outcomes, acting, first_added, attacker, striker, holder):
-    """Simple doubles the Speed Blunder Policy raises on a miss.
+def _fit_blunder_policy(mutator, outcomes, acting, first_added, attacker, striker, holder):
+    """Give the Speed Blunder Policy raises on a miss the stages it should have.
 
-    The engine writes that stage change itself instead of resolving it as one,
-    so its stage cap does not apply: keep the doubled raise within the stages
-    the striker had left before it activated.
+    The engine writes that stage change itself instead of resolving it as one:
+    Simple does not double it, and nothing stops it at the highest stage, past
+    which the engine cannot work out a Speed.
     """
-    if striker.ability != SIMPLE:
+    raised = (constants.MUTATOR_BOOST, attacker, constants.SPEED, 2)
+    missed = [
+        outcome
+        for outcome in outcomes
+        if outcome is not acting and raised in outcome.instructions[first_added:]
+    ]
+    if not missed:
         return
-    mutator.apply(acting.instructions)
+    # As the strike found the striker: what a hit does to it is no part of a miss.
+    before = acting.instructions[:first_added]
+    mutator.apply(before)
     try:
-        doubles = (
-            effective_item(striker, holder) == BLUNDER_POLICY
-            and effective_ability(striker, holder) == SIMPLE
-        )
+        stages = 4 if effective_ability(striker, holder) == SIMPLE else 2
         room = constants.MAX_BOOSTS - striker.get_boost_from_boost_string(constants.SPEED)
     finally:
-        mutator.reverse(acting.instructions)
-    if not doubles:
-        return
-    raised = (constants.MUTATOR_BOOST, attacker, constants.SPEED, 2)
-    doubled = (constants.MUTATOR_BOOST, attacker, constants.SPEED, min(4, room))
-    for outcome in outcomes:
-        if outcome is not acting:
-            outcome.instructions[first_added:] = [
-                doubled if step == raised else step for step in outcome.instructions[first_added:]
-            ]
+        mutator.reverse(before)
+    fitted = (constants.MUTATOR_BOOST, attacker, constants.SPEED, min(stages, room))
+    for outcome in missed:
+        outcome.instructions[first_added:] = [
+            fitted if step == raised else step for step in outcome.instructions[first_added:]
+        ]
 
 
 def _strike(original):
@@ -102,7 +102,7 @@ def _strike(original):
             striker,
             holder,
         )
-        _doubles_blunder_policy(
+        _fit_blunder_policy(
             mutator, results, instruction, start, _OPPOSITE[defender], striker, holder
         )
         return results
@@ -124,7 +124,7 @@ def _status(original):
             striker,
             holder,
         )
-        _doubles_blunder_policy(
+        _fit_blunder_policy(
             mutator, results, instruction, start, _OPPOSITE[defender], striker, holder
         )
         return results

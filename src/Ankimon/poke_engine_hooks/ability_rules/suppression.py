@@ -18,6 +18,7 @@ agree with them.
 """
 
 from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 
 from ...poke_engine import constants, find_state_instructions
 from ...poke_engine import instruction_generator
@@ -70,6 +71,24 @@ _BREAKABLE_SINCE = frozenset(
         "windrider",
     }
 )
+#: What each ability cures its holder of at once (Showdown's ``onUpdate``). A mold
+#: breaker's move can cause it, but the ability works again as soon as it is over.
+_POISONS = frozenset({constants.POISON, constants.TOXIC})
+_CURES = {
+    "immunity": _POISONS,
+    "insomnia": frozenset({constants.SLEEP}),
+    "limber": frozenset({constants.PARALYZED}),
+    "magmaarmor": frozenset({constants.FROZEN}),
+    "oblivious": frozenset({"taunt", "attract"}),
+    "owntempo": frozenset({"confusion"}),
+    "pastelveil": _POISONS,
+    "thermalexchange": frozenset({constants.BURN}),
+    "vitalspirit": frozenset({constants.SLEEP}),
+    "waterbubble": frozenset({constants.BURN}),
+    "waterveil": frozenset({constants.BURN}),
+}
+#: The Pokémon the move being resolved is aimed at, and its ability once that is over.
+_target = ContextVar("ankimon_move_target", default=(None, None))
 # Volatile statuses that exist only to carry an ability's effect. The engine
 # names the Paradox ones after the stat they raise (items.on_switch_in).
 _CARRIED_VOLATILES = {
@@ -148,6 +167,12 @@ def effective_weather(first, second, weather):
         ):
             return None
     return weather
+
+
+def stays_clear_of(pokemon, status):
+    """Whether ``pokemon``'s ability leaves it without ``status``, whatever causes it."""
+    target, ability = _target.get()
+    return status in _CURES.get(ability if pokemon is target else pokemon.ability, ())
 
 
 #: The engine's MOVE_TARGET_OPPONENT leaves out moves that may hit any other
@@ -370,19 +395,24 @@ def _action(original):
         # a knocked-off Ability Shield would be back in hand.
         mutator.apply(instructions.instructions)
         try:
-            found = masks(*_actives(mutator.state, attacker, defender))
+            user, target = _actives(mutator.state, attacker, defender)
+            found = masks(user, target)
+            token = _target.set((target, effective_ability(target, user)))
         finally:
             mutator.reverse(instructions.instructions)
-        with EngineView(lambda: found):
-            return original(
-                mutator,
-                attacking_move,
-                defending_move,
-                attacker,
-                defender,
-                first_move,
-                instructions,
-            )
+        try:
+            with EngineView(lambda: found):
+                return original(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
+        finally:
+            _target.reset(token)
 
     return resolve
 
@@ -476,7 +506,9 @@ def _status(original):
         with weatherless(state), show_engine(
             attacking_pkmn, defending_pkmn, attacking=False, items=True
         ):
-            return original(state, defending_pkmn, attacking_pkmn, status)
+            return stays_clear_of(defending_pkmn, status) or original(
+                state, defending_pkmn, attacking_pkmn, status
+            )
 
     return immune_to_status
 

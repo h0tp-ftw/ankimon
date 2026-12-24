@@ -21,7 +21,6 @@ from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
 from ...poke_engine.special_effects.abilities import on_switch_in
 from ..move_tracking import MOVE_PROTECTED, _defender_guard
-from ..patches.moves import ENDURED
 from .layering import layer, strike_start
 from .stat_stages import caused_by, through_contrary
 from .suppression import aims_at_holder, effective_ability, effective_item
@@ -103,9 +102,7 @@ def _hit_gains(state, holder, attacking_move):
     if ability not in _HIT_REACTIONS:
         return []
     if ability == _RATTLED:
-        # A hit endured at 1 HP is resolved as one that takes it (patches.moves).
-        survived = target.hp > 0 or attacking_move.get(ENDURED)
-        if survived and attacking_move.get(constants.TYPE) in _RATTLED_BY:
+        if target.hp > 0 and attacking_move.get(constants.TYPE) in _RATTLED_BY:
             return [(holder, holder, {constants.SPEED: 1})]
         return []
     attacker = _OPPOSITE[holder]
@@ -166,6 +163,8 @@ def _damage(original):
     ):
         if (
             not damage
+            # Pain Split takes this way as well, and is no hit.
+            or attacking_move.get(constants.CATEGORY) not in constants.DAMAGING_CATEGORIES
             or strike_start(instruction) is None
             or _ACTIVE(mutator.state, defender).active.ability not in _HIT_REACTIONS
         ):

@@ -11,16 +11,10 @@ Wings, Triage and Grassy Terrain raise only for the turn order. Oblivious
 from ...poke_engine import constants, find_state_instructions, instruction_generator
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from .layering import do_nothing, layer
-from .suppression import aims_at_holder, effective_ability
+from .suppression import aims_at_holder, effective_ability, stays_clear_of
 
 GOOD_AS_GOLD = "goodasgold"
 _PRIORITY_STOPPERS = frozenset({"armortail", "queenlymajesty"})
-
-#: Volatile statuses each ability keeps off its holder.
-_UNAFFECTED_BY = {
-    "oblivious": frozenset({"taunt", "attract"}),
-    "owntempo": frozenset({"confusion"}),
-}
 
 
 def _outranks(attacking_side, attacking_move, terrain):
@@ -91,8 +85,8 @@ def _move(original):
 
 def _volatile(original):
     def can_be_volatile_statused(side, volatile_status, first_move):
-        # Inside an action the engine already sees the holder's ability switched off if it is.
-        if volatile_status in _UNAFFECTED_BY.get(side.active.ability, ()):
+        # Oblivious keeps off Taunt and infatuation, and Own Tempo confusion.
+        if stays_clear_of(side.active, volatile_status):
             return False
         return original(side, volatile_status, first_move)
 

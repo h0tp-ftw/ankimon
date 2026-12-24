@@ -77,10 +77,9 @@ def _stats_shown(pokemon):
     shields_up = in_meteor_form(pokemon)
     if shields_up == (pokemon.id == _METEOR):
         return {}
-    own = pokedex.get(pokemon.id)
-    other = pokedex.get(_METEOR if shields_up else _CORE)
-    if not own or not other:
-        return {}
+    # The engine's Pokédex has one Core entry for every colour.
+    core, meteor = pokedex[_CORE], pokedex[_METEOR]
+    own, other = (core, meteor) if shields_up else (meteor, core)
     shown = {}
     for stat, (attribute, name, slot) in _STAT_INPUTS.items():
         if other["baseStats"][stat] == own["baseStats"][stat]:

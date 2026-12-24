@@ -26,8 +26,6 @@ ME_FIRST = "mefirst"
 _ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
 _ME_FIRST_BOOST = 1.5
 _NIHIL_TARGET = "_ankimon_nihil_target"
-#: Set on a strike resolved as 1 damage that its target, at 1 HP, endures.
-ENDURED = "_ankimon_endured"
 
 
 def _me_first_boosted(damage, move):
@@ -122,36 +120,23 @@ def _ohko_damage_outcomes(original, mutator, defender, damage, accuracy, move, i
 def _resolve_endure_at_one_hp(
     resolve_damage, mutator, defender, accuracy, move, instruction
 ):
-    """Keep the engine's hit and miss branches when Endure prevents all HP loss."""
-    attacker = instruction_generator.opposite_side[defender]
+    """Keep the engine's hit and miss branches when Endure prevents all HP loss.
+
+    The hit takes 1 HP from a target shown with one more than it has. So it
+    leaves the target standing, for everything that reacts to a hit, and what it
+    took is dropped again.
+    """
+    from ..ability_rules.suppression import shown_as
+
     start = len(instruction.instructions)
-    move = {**move, constants.DRAIN: None, constants.RECOIL: None, ENDURED: True}
-    results = resolve_damage(mutator, defender, 1, accuracy, move, instruction)
+    move = {**move, constants.DRAIN: None, constants.RECOIL: None}
+    target = instruction_generator.get_side_from_state(mutator.state, defender).active
+    with shown_as(target, hp=target.hp + 1):
+        results = resolve_damage(mutator, defender, 1, accuracy, move, instruction)
     for outcome in results:
-        if outcome.frozen:
-            continue
-        added = outcome.instructions[start:]
+        added = outcome.instructions[start : start + 1]
         if added and added[0][:2] == (constants.MUTATOR_DAMAGE, defender):
-            end = start + 1
-            # The engine raises the attacker's best stat for a Beast Boost
-            # knockout; the synthetic hit was endured, so that bookkeeping goes
-            # with the damage. Any other raise in the slot is a reaction to the
-            # hit (ability_rules.on_hit) and stays.
-            mutator.apply(outcome.instructions)
-            try:
-                striker = instruction_generator.get_side_from_state(
-                    mutator.state, attacker
-                ).active
-                knockout_raise = (
-                    (constants.MUTATOR_BOOST, attacker, striker.get_highest_stat(), 1)
-                    if striker.ability == "beastboost"
-                    else None
-                )
-            finally:
-                mutator.reverse(outcome.instructions)
-            if len(added) > 1 and added[1] == knockout_raise:
-                end += 1
-            del outcome.instructions[start:end]
+            del outcome.instructions[start]
     return results
 
 
@@ -409,7 +394,6 @@ def _install_ohko_reversal_flail_logic():
     from ...business import _load_type_chart
     from ...poke_engine import damage_calculator, find_state_instructions
     from ...poke_engine.special_effects.moves import modify_move
-    from ..ability_rules.sturdy import holds_at_full_hp
     from ..ability_rules.suppression import effective_ability
 
     modify_move.move_lookup.update(reversal=_reversal_power, flail=_reversal_power)
@@ -428,9 +412,6 @@ def _install_ohko_reversal_flail_logic():
         if (
             constants.VOLATILE_ENDURE in defender.volatile_status
             and not substitute_absorbs_hit(attacker, defender, move)
-            # A full-health Sturdy holder gets the same cap where the move
-            # resolves (ability_rules.sturdy).
-            and (ohko or not holds_at_full_hp(attacker, defender))
         ):
             move = {**move, "_ankimon_endure_damage": max(0, defender.hp - 1)}
         if not ohko:
