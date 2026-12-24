@@ -11,6 +11,7 @@ from . import (
     held_items,
     on_hit,
     power,
+    reach,
     residual,
     shields_down,
     sleep,
@@ -34,4 +35,5 @@ installers = (
     held_items.install,
     sleep.install,
     shields_down.install,
+    reach.install,
 )

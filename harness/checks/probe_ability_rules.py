@@ -309,6 +309,97 @@ class Rules(unittest.TestCase):
                 ]
                 self.assertEqual(losses, [H // 8])
 
+    # --- What reaches its target -----------------------------------------------------
+
+    def test_a_status_move_that_is_stopped_does_nothing(self):
+        def left(turn):
+            return {
+                (p.hp, p.status, p.item, frozenset(p.volatile_status), tuple(stage(p, s) for s in (ATK, DEF, SPA, SPD, SPE)))
+                for p in (self.active(s, FOE) for _, s in turn)
+            }
+
+        def target(ability=None, types=("normal",), volatile=None, speed=1):
+            found = mon(ability=ability, types=list(types), speed=speed)
+            if volatile:
+                found.volatile_status.add(volatile)
+            return found
+
+        moves = ("leechseed", "confuseray", "taunt", "encore", "yawn", "swagger", "toxic", "growl", "partingshot", "trick")
+        for move in moves:
+            user = mon(types=["normal"], item="lifeorb" if move == "trick" else None)
+            prankster = mon(ability="prankster", types=["normal"], item=user.item, speed=200)
+            works = left(self.turn(user, target(), move))
+            idle = left(self.turn(user, target(), "splash"))
+            self.assertNotEqual(works, idle, move)
+            for name, turn, wanted in (
+                ("Protect", self.turn(user, target(speed=300), move, "protect"), idle),
+                ("Detect", self.turn(user, target(speed=300), move, "detect"), idle),
+                ("Baneful Bunker", self.turn(user, target(speed=300), move, "banefulbunker"), idle),
+                ("Spiky Shield", self.turn(user, target(speed=300), move, "spikyshield"), idle),
+                ("Silk Trap", self.turn(user, target(speed=300), move, "silktrap"), works),
+                ("Obstruct", self.turn(user, target(speed=300), move, "obstruct"), works),
+                (
+                    "underground",
+                    self.turn(user, target(volatile="dig"), move),
+                    left(self.turn(user, target(volatile="dig"), "splash")),
+                ),
+                ("Prankster", self.turn(prankster, target(), move), works),
+                (
+                    "Prankster into a Dark type",
+                    self.turn(prankster, target(types=["dark"]), move),
+                    left(self.turn(prankster, target(types=["dark"]), "splash")),
+                ),
+            ):
+                with self.subTest(move=move, into=name):
+                    self.assertEqual(left(turn), wanted)
+        for hidden in ("dig", "fly", "dive", "phantomforce", "shadowforce"):
+            with self.subTest("No Guard reaches everywhere", hidden=hidden):
+                turn = self.turn(mon(ability="noguard", speed=200), target(volatile=hidden), "growl")
+                self.assertEqual(self.stage(turn, FOE, ATK), {-1})
+                turn = self.turn(mon(speed=200), target("noguard", volatile=hidden), "growl")
+                self.assertEqual(self.stage(turn, FOE, ATK), {-1})
+        for types, status in ((["poison"], "tox"), (["normal"], None)):
+            turn = self.turn(mon(types=types, speed=200), target(volatile="fly"), "toxic")
+            self.assertIn(status, self.status(turn, FOE))
+        turn = self.turn(mon(types=["normal"], speed=200), target("soundproof"), "supersonic")
+        self.assertEqual(self.volatiles(turn, FOE), {frozenset()})
+        turn = self.turn(mon(speed=1), target(speed=200), "swordsdance", "protect")
+        self.assertEqual(self.stage(turn, USER, ATK), {2}, "a move of one's own is not stopped")
+        turn = self.turn(mon(speed=1), target(speed=200), "whirlwind", "protect")
+        self.assertTrue(turn)
+        turn = self.turn(mon(speed=1), mon(speed=200), "memento", "silktrap")
+        self.assertEqual((self.hp(turn, USER), self.stage(turn, FOE, ATK)), ({0}, {-2}))
+
+    def test_a_dark_type_stops_only_the_prankster_moves_aimed_at_it(self):
+        user, dark = mon(ability="prankster", hp=500), mon(types=["dark"])
+        self.assertEqual(self.stage(self.turn(user, dark, "swordsdance"), USER, ATK), {2})
+        self.assertEqual(self.stage(self.turn(user, dark, "growl"), FOE, ATK), {0})
+        self.assertEqual(self.hp(self.turn(user, dark, "recover"), USER), {H})
+        turn = self.turn(user, dark, "spikes")
+        self.assertEqual({s.opponent.side_conditions["spikes"] for _, s in turn}, {1})
+        self.assertEqual({s.weather for _, s in self.turn(user, dark, "raindance")}, {constants.RAIN})
+
+    def test_fixed_damage_does_not_reach_underground_either(self):
+        for move in ("seismictoss", "nightshade", "superfang", "endeavor", "painsplit", "sonicboom", "dragonrage"):
+            with self.subTest(move=move):
+                hidden = mon(types=["water"], speed=1)
+                self.assertLess(min(self.hp(self.turn(mon(speed=200, hp=400), hidden, move), FOE)), H)
+                hidden.volatile_status.add("dig")
+                turn = self.turn(mon(speed=200, hp=400), hidden, move)
+                self.assertEqual((self.hp(turn, FOE), self.hp(turn, USER)), ({H}, {400}))
+                turn = self.turn(mon(ability="noguard", speed=200, hp=400), hidden, move)
+                self.assertNotEqual(self.hp(turn, FOE), {H}, "No Guard reaches it")
+
+    def test_fixed_damage_that_cannot_hurt_the_target_costs_its_user_nothing(self):
+        for move, immune, item in (
+            ("finalgambit", "ghost", None), ("seismictoss", "ghost", "lifeorb"), ("nightshade", "normal", "lifeorb"),
+        ):
+            with self.subTest(move=move):
+                turn = self.turn(mon(types=["water"], speed=200, item=item), mon(types=[immune], speed=1), move)
+                self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({H}, {H}))
+        turn = self.turn(mon(types=["water"], speed=200, hp=300), mon(types=["water"], speed=1), "finalgambit")
+        self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({0}, {700}))
+
     # --- Stat stages ----------------------------------------------------------------
 
     def test_clear_body_and_friends_refuse_only_what_others_cause(self):
@@ -587,6 +678,130 @@ class Rules(unittest.TestCase):
         turn = self.turn(mon(ability="mirrorarmor", speed=200), holder, "crunch")
         self.assertEqual((self.stage(turn, USER, SPE), self.stage(turn, FOE, SPE)), ({0}, {-1}), "and can be sent it back")
 
+    def test_being_hit_counts_whatever_else_the_move_does(self):
+        cases = {
+            "stamina": {
+                "tackle": {DEF: 1}, "bodyslam": {DEF: 1}, "thunderbolt": {DEF: 1}, "closecombat": {DEF: 1},
+                "seismictoss": {DEF: 1}, "dualwingbeat": {DEF: 2}, "bulletseed": {DEF: 3}, "thunderwave": {},
+            },
+            "justified": {"crunch": {ATK: 1}, "darkpulse": {ATK: 1}, "knockoff": {ATK: 1}, "tackle": {}, "bodyslam": {}},
+            "weakarmor": {
+                "tackle": {DEF: -1, SPE: 2}, "firepunch": {DEF: -1, SPE: 2}, "closecombat": {DEF: -1, SPE: 2},
+                "dualwingbeat": {DEF: -2, SPE: 4}, "darkpulse": {}, "surf": {},
+            },
+            "steamengine": {"surf": {SPE: 6}, "scald": {SPE: 6}, "flamethrower": {SPE: 6}, "willowisp": {}, "tackle": {}},
+            "thermalexchange": {"ember": {ATK: 1}, "firefang": {ATK: 1}, "flamecharge": {ATK: 1}, "scald": {}, "willowisp": {}},
+            "watercompaction": {"surf": {DEF: 2}, "scald": {DEF: 2}, "surgingstrikes": {DEF: 6}, "tackle": {}},
+        }
+        for ability, moves in cases.items():
+            for move, wanted in moves.items():
+                with self.subTest(ability=ability, move=move):
+                    holder = mon(ability=ability, types=["normal"], speed=1)
+                    turn = self.turn(mon(types=["normal"], speed=200), holder, move)
+                    if wanted:
+                        turn = [(p, s) for p, s in turn if self.active(s, FOE).hp < H]
+                    self.assertTrue(turn)
+                    for stat in (ATK, DEF, SPA, SPD, SPE):
+                        found = self.stage(turn, FOE, stat)
+                        if move == "crunch" and stat == DEF:
+                            self.assertEqual(found, {0, -1}, "Crunch's own effect is still there")
+                        else:
+                            self.assertEqual(found, {wanted.get(stat, 0)}, stat)
+        turn = self.turn(mon(speed=200), mon(ability="thermalexchange", types=["normal"], speed=1), "flamecharge")
+        self.assertEqual(self.stage(turn, USER, SPE), {1}, "and so is Flame Charge's")
+        turn = self.turn(mon(speed=200), mon(ability="thermalexchange", types=["normal"], speed=1), "ember")
+        self.assertEqual(self.status(turn, FOE), {None}, "it cannot be burned")
+
+    def test_only_a_hit_that_reaches_a_standing_holder_counts(self):
+        def after(holder, move="bodyslam", foe_move="splash", **user):
+            turn = self.turn(mon(types=["normal"], **{"speed": 200, **user}), holder, move, foe_move)
+            return self.stage(turn, FOE, DEF)
+
+        def holder(ability="stamina", **kwargs):
+            return mon(ability=ability, types=["normal"], **{"speed": 1, **kwargs})
+
+        self.assertEqual(after(self.behind_a_substitute(holder())), {0}, "a Substitute took it")
+        self.assertEqual(after(holder(speed=300), "bodyslam", "protect"), {0})
+        self.assertEqual(after(holder(hp=1)), {0}, "it fainted")
+        self.assertEqual(after(holder(), ability=GAS), {0})
+        self.assertEqual(after(holder(), ability="moldbreaker"), {1}, "Mold Breaker lets it be")
+        self.assertEqual(after(holder("weakarmor", item="clearamulet")), {-1}, "it lowers its own Defense")
+        turn = self.turn(mon(ability="moldbreaker", speed=200), holder("thermalexchange"), "flamecharge")
+        self.assertEqual(self.stage(turn, FOE, ATK), {0}, "Mold Breaker ignores this one")
+
+    def test_a_user_that_faints_by_its_own_move_loses_no_speed_to_cotton_down(self):
+        turn = self.turn(mon(ability="mirrorarmor", speed=200), mon(ability="cottondown", speed=1), "explosion")
+        self.assertEqual(self.hp(turn, USER), {0})
+        self.assertEqual(self.stage(turn, USER, SPE), {0})
+        self.assertEqual(self.stage(turn, FOE, SPE), {0}, "so Mirror Armor has nothing to send back")
+
+    def test_contact_costs_the_attacker_a_part_of_its_hp_for_every_hit(self):
+        def lost(holder, move="tackle", answer="splash", **user):
+            attacker = mon(types=["normal"], **{"speed": 200, **user})
+            turn = self.turn(attacker, holder, move, answer)
+            landed = [(p, s) for p, s in turn if self.active(s, FOE).hp < holder.hp] or turn
+            (left,) = self.hp(landed, USER)
+            return round(attacker.hp - left, 2)
+
+        def holder(ability=None, **kwargs):
+            return mon(ability=ability, types=["normal"], **{"speed": 1, **kwargs})
+
+        eighth, sixth, tenth = H // 8, H // 6, H // 10
+        helmet = holder(item="rockyhelmet")
+        both = holder("roughskin", item="rockyhelmet")
+        cases = (
+            ("Rough Skin", lost(holder("roughskin")), eighth),
+            ("Iron Barbs", lost(holder("ironbarbs")), eighth),
+            ("Rocky Helmet", lost(helmet), sixth),
+            ("Rough Skin with a Rocky Helmet", lost(both), eighth + sixth),
+            ("and a Life Orb", lost(both, item="lifeorb"), eighth + sixth + tenth),
+            ("two hits", lost(helmet, "dualwingbeat"), 2 * sixth),
+            ("three hits", lost(helmet, "surgingstrikes"), 3 * sixth),
+            ("no contact", lost(helmet, "surf"), 0),
+            ("Protective Pads", lost(both, item="protectivepads"), 0),
+            ("Magic Guard", lost(both, ability="magicguard"), 0),
+            ("a Klutz's helmet", lost(holder("klutz", item="rockyhelmet")), 0),
+            ("a Substitute", lost(self.behind_a_substitute(holder("roughskin", item="rockyhelmet"))), 0),
+            ("Protect", lost(holder("roughskin", item="rockyhelmet", speed=300), answer="protect"), 0),
+            ("Mold Breaker", lost(holder("roughskin"), ability="moldbreaker"), eighth),
+            ("Neutralizing Gas", lost(holder("roughskin"), ability=GAS), 0),
+            ("a holder that faints", lost(holder("roughskin", hp=1)), eighth),
+            ("no more than there is", lost(both, hp=50), 50),
+            ("Knock Off takes the helmet too late", lost(both, "knockoff"), eighth + sixth),
+        )
+        for name, got, wanted in cases:
+            with self.subTest(name):
+                self.assertEqual(got, wanted)
+        # The helmet the attacker held is on the other head by the time it strikes.
+        swapped = self.turn(mon(types=["normal"], speed=1, item="rockyhelmet"), holder(speed=200), "tackle", "trick")
+        self.assertEqual(self.hp(swapped, USER), {H - sixth})
+        entered = state(mon(types=["normal"], speed=200), holder())
+        newcomer = holder("stamina", item="rockyhelmet")
+        newcomer.id = "snorlax"
+        entered.opponent.reserve = {"snorlax": newcomer}
+        turn = outcomes(entered, "tackle", "switch snorlax")
+        self.assertEqual((self.hp(turn, USER), self.stage(turn, FOE, DEF)), ({H - sixth}, {1}), "it has just come in")
+
+    def test_weakness_policy_counts_a_hit_that_is_endured(self):
+        def raised(move, hp):
+            target = mon(types=["rock"], speed=200, hp=hp, item="weaknesspolicy")
+            return self.stage(self.turn(mon(types=["normal"], speed=1), target, move, "endure"), FOE, ATK)
+
+        self.assertEqual(raised("surf", 1), {2})
+        self.assertEqual(raised("surf", 10), {2})
+        self.assertEqual(raised("tackle", 1), {0}, "not very effective")
+
+    def test_a_rocky_helmet_is_still_suggested_against_contact(self):
+        from harness.fixtures import build_pokemon
+
+        main = build_pokemon({"species": "Snorlax", "level": 40})
+        foe = build_pokemon({"species": "Machamp", "level": 40})
+        for attacks, wanted in ((["Close Combat"], "contact"), (["Earthquake"], None)):
+            with self.subTest(attacks):
+                foe.attacks = attacks
+                match = bridge.battle_item_matchups(main, foe, ["rocky-helmet"]).get("rocky-helmet")
+                self.assertEqual(match and match.kind, wanted)
+
     def test_cotton_down_lowers_the_attackers_speed_for_every_damaging_hit(self):
         holder = self.holder("cottondown")
         for move in ("earthquake", "crunch", "waterfall", "thunderbolt", "darkpulse", "closecombat"):
@@ -832,6 +1047,76 @@ class Rules(unittest.TestCase):
         self.assertEqual(damage(weak, sturdy, "doublekick"), damage(weak, plain, "doublekick"), "no hit loses 1 HP")
 
     # --- Damage that no attack deals -------------------------------------------------
+
+    def test_what_a_move_costs_its_user_whether_or_not_it_works(self):
+        def left(move, answer="splash", target=None, **user):
+            """The HP the user can have left, of 1000."""
+            target = target or mon(types=["normal"], speed=200)
+            turn = self.turn(mon(types=["normal"], speed=1, **user), target, move, answer)
+            return {round(hp) for hp in self.hp(turn, USER)}
+
+        def foe(**kwargs):
+            volatile = kwargs.pop("volatile", None)
+            target = mon(**{"types": ["normal"], "speed": 200, **kwargs})
+            if volatile:
+                target.volatile_status.add(volatile)
+            return target
+
+        evasive = foe()
+        evasive.evasion_boost = 6
+        everything = {"explosion": 0, "selfdestruct": 0, "mistyexplosion": 0, "mindblown": 500, "steelbeam": 500}
+        for move, hp in everything.items():
+            for name, answer, target in (
+                ("a hit", "splash", foe()),
+                ("Protect", "protect", foe()),
+                ("underground", "splash", foe(volatile="dig")),
+                ("a miss", "splash", evasive),
+                ("a Substitute", "splash", foe(volatile="substitute")),
+                ("Wonder Guard", "splash", foe(ability="wonderguard")),
+            ):
+                with self.subTest(move=move, into=name):
+                    self.assertEqual(left(move, answer, target), {hp})
+            with self.subTest(move=move, item="Life Orb"):
+                # The orb's own tenth is due only where the move did hit.
+                hit = max(0, hp - 100)
+                self.assertEqual(left(move, item="lifeorb") - {hp}, {hit} - {hp})
+                self.assertEqual(left(move, "protect", item="lifeorb"), {hp})
+            with self.subTest(move=move, ability="Magic Guard"):
+                guarded = {0} if hp == 0 else {H}
+                self.assertEqual(left(move, ability="magicguard", item="lifeorb"), guarded)
+                self.assertEqual(left(move, "protect", ability="magicguard"), guarded)
+            if move != "steelbeam":
+                with self.subTest(move=move, into="Damp"):
+                    self.assertEqual(left(move, target=foe(ability="damp")), {H}, "Damp stops it")
+        self.assertEqual(left("mindblown", "protect", hp=300), {0}, "no more than there is")
+        self.assertEqual(left("chloroblast", "protect"), {H}, "this one is paid for a hit only")
+        self.assertEqual(left("tackle", item="lifeorb"), {900})
+        flinched = mon(types=["normal"], speed=1)
+        flinched.volatile_status.add(constants.FLINCH)
+        turn = self.turn(flinched, foe(), "explosion")
+        self.assertEqual(self.hp(turn, USER), {H}, "it was never used")
+        turn = self.turn(mon(types=["normal"], speed=1), foe(), "explosion", "memento")
+        self.assertEqual(self.hp(turn, USER), {H}, "the battle is over by then")
+        for status, hps in ((None, {0}), ("par", {0, H})):
+            turn = self.turn(mon(ability="galvanize", speed=1, status=status), foe(types=["ground"]), "explosion")
+            self.assertEqual(self.hp(turn, USER), hps, "Electric into a Ground type")
+            self.assertEqual(self.hp(turn, FOE), {H})
+        turn = self.turn(mon(item="lifeorb", hp=900, speed=1), foe(hp=100), "painsplit")
+        self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({500}, {500}), "Pain Split is no attack")
+
+    def test_a_life_orb_costs_nothing_when_the_move_is_absorbed(self):
+        # Behind these shields, contact leaves its mark on the attacker all the same.
+        for shield, mark in (("splash", 0), ("protect", 0), ("silktrap", 0), ("spikyshield", 125)):
+            with self.subTest(shield=shield):
+                holder = mon(ability="voltabsorb", types=["normal"], speed=200)
+                turn = self.turn(mon(types=["normal"], item="lifeorb", speed=1), holder, "thunderpunch", shield)
+                self.assertEqual(self.hp(turn, USER), {H - mark})
+
+    def test_strength_sap_heals_no_one_when_it_is_absorbed(self):
+        for ability, answer, hp in (("sapsipper", "splash", 300), ("sapsipper", "protect", 300), (None, "splash", 600)):
+            with self.subTest(ability=ability, answer=answer):
+                turn = self.turn(mon(hp=300, speed=1), mon(ability=ability, types=["normal"], speed=200), "strengthsap", answer)
+                self.assertEqual({round(left, -2) for left in self.hp(turn, USER)}, {hp})
 
     def test_magic_guard_keeps_out_everything_but_attacks(self):
         holder = self.holder("magicguard")
@@ -1174,6 +1459,48 @@ class Rules(unittest.TestCase):
             ):
                 with self.subTest(move=move, stages=stages):
                     self.assertRatio(times, dealt(**stages) / dealt(), 0.06)
+
+    def test_supercell_slam_crashes_when_it_fails(self):
+        for name, target, answer, left in (
+            ("a hit", mon(types=["normal"], speed=200), "splash", H),
+            ("Protect", mon(types=["normal"], speed=200), "protect", 500),
+            ("Volt Absorb", mon(ability="voltabsorb", types=["normal"], speed=200), "splash", 500),
+            ("a Ground type", mon(types=["ground"], speed=200), "splash", 500),
+        ):
+            with self.subTest(name):
+                turn = self.turn(mon(speed=1), target, "supercellslam", answer)
+                hit = [(p, s) for p, s in turn if self.active(s, FOE).hp < H]
+                self.assertEqual(self.hp(hit or turn, USER), {left})
+        for types in (["ground"], ["normal"]):
+            for move in ("supercellslam", "highjumpkick"):
+                with self.subTest("the target has just fainted", types=types, move=move):
+                    turn = self.turn(mon(speed=1), mon(types=types, speed=200), move, "memento")
+                    self.assertEqual(self.hp(turn, USER), {H})
+        for target, answer in ((mon(speed=200), "protect"), (mon(types=["ground"], speed=200), "splash")):
+            turn = self.turn(mon(ability="magicguard", speed=1), target, "supercellslam", answer)
+            self.assertEqual(self.hp(turn, USER), {H})
+
+    def test_infernal_parade_is_twice_as_strong_against_a_status(self):
+        def dealt(**kwargs):
+            # A burn it leaves behind would add its own damage.
+            return damage(mon(types=["normal"], speed=200), mon(types=["water"], item="covertcloak", speed=1, **kwargs), "infernalparade")
+
+        for target in ({"status": "par"}, {"status": "slp"}, {"ability": "comatose"}):
+            with self.subTest(target):
+                self.assertRatio(2.0, dealt(**target) / dealt(), 0.04)
+
+    def test_grass_pelt_raises_defense_in_grassy_terrain(self):
+        def dealt(ability, move, terrain=constants.GRASSY_TERRAIN, attacker=None):
+            st = state(mon(ability=attacker, types=["normal"], speed=200), mon(ability=ability, types=["normal"], speed=1))
+            st.field = terrain
+            return sum(p * (H - s.opponent.active.hp) for p, s in outcomes(st, move, "splash"))
+
+        for move, wanted in (("tackle", 2 / 3), ("psyshock", 2 / 3), ("psychic", 1)):
+            with self.subTest(move=move):
+                self.assertRatio(wanted, dealt("grasspelt", move) / dealt(None, move), 0.05)
+                self.assertRatio(1, dealt("grasspelt", move, None) / dealt(None, move, None), 0.01)
+                for breaker in ("moldbreaker", GAS):
+                    self.assertRatio(1, dealt("grasspelt", move, attacker=breaker) / dealt(None, move, attacker=breaker), 0.01)
 
     def test_dry_skin_hurts_a_quarter_more_from_fire_and_heals_from_water(self):
         self.assertRatio(1.25, damage(mon(speed=200), mon(ability="dryskin"), "flamethrower") / damage(mon(speed=200), mon(), "flamethrower"), 0.03)

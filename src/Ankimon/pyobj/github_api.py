@@ -21,7 +21,13 @@ import uuid
 from email.utils import parsedate_to_datetime
 
 from ..resources import user_path
-from .credential_store import credential
+from ..services import services
+from .credential_store import (
+    KEYCHAIN_REFUSED,
+    StoreError,
+    credential,
+    unlock_keychain,
+)
 
 
 ANKIMON_API = "https://api.github.com/repos/h0tp-ftw/ankimon"
@@ -160,6 +166,21 @@ class SavedAnswers:
             pass
 
 
+def _log(message):
+    if services.logger is not None:
+        services.logger.log("error", message)
+
+
+def _why(action, error):
+    """Log why the password store failed, and return what may be shown.
+
+    Only a ``StoreError`` is known not to contain the token.
+    """
+    reason = str(error) if isinstance(error, StoreError) else ""
+    _log(f"Could not {action} the GitHub token: {reason or type(error).__name__}")
+    return reason
+
+
 class UpdateToken:
     """Only an opaque credential ID lives in user_files, outside the save."""
 
@@ -170,9 +191,16 @@ class UpdateToken:
         self._status = {"state": "anonymous"}
         self._paused_until = {}
 
-    def _set(self, token, state):
+    def _set(self, token, state, reason=""):
+        # GitHub's count belongs to the token, however it is kept.
+        quota = (
+            ("remaining", "limit", "reset") if token and token == self._token else ()
+        )
+        kept = {key: self._status[key] for key in quota if key in self._status}
         self._token = token
-        self._status = {"state": state}
+        self._status = {"state": state, **kept}
+        if reason:
+            self._status["reason"] = reason
 
     def _account(self):
         try:
@@ -187,6 +215,10 @@ class UpdateToken:
     def current(self):
         # Called from network workers only. Never open a password store for
         # installations that haven't opted in, or prompt once per API call.
+        # A known token needs no lock: macOS may be asking for a password.
+        token = self._token
+        if token is not None:
+            return token
         with self._lock:
             if self._token is not None:
                 return self._token
@@ -194,46 +226,96 @@ class UpdateToken:
                 account = self._account()
                 token = credential(account) if account else ""
                 if account and not _TOKEN.fullmatch(token):
-                    raise ValueError("Missing credential")
+                    raise StoreError("no usable entry")
                 self._set(token, "saved" if token else "anonymous")
-            except Exception:
-                self._set("", "unavailable")
+            except Exception as error:
+                self._set("", "unavailable", _why("read", error))
             return self._token
 
     def replace(self, token):
         with self._lock:
             try:
-                account = self._account()
+                saved = self._account()
             except ValueError:
                 # A corrupt ID cannot identify a credential. Allow recovery.
                 self.marker.unlink()
-                account = None
-            if account:
-                # Never claim a replacement succeeded if the old credential
-                # would come back on restart.
-                credential(account, token)
-                if not token:
-                    self._set("", "anonymous")
-                    self.marker.unlink(missing_ok=True)
-                    return
-            elif token:
-                account = uuid.uuid4().hex
-                try:
-                    self.marker.parent.mkdir(parents=True, exist_ok=True)
-                    with self.marker.open("x", encoding="ascii") as out:
-                        out.write(account)
-                except FileExistsError:
-                    raise
-                except OSError:
-                    self._set(token, "session")
-                    return
-                try:
-                    credential(account, token)
-                except Exception:
-                    self.marker.unlink(missing_ok=True)
-                    self._set(token, "session")
-                    return
-            self._set(token, "saved" if token else "anonymous")
+                saved = None
+            if not token:
+                if saved:
+                    # Never claim that a credential is gone if it would come
+                    # back on restart.
+                    credential(saved, "")
+                self._set("", "anonymous")
+                self.marker.unlink(missing_ok=True)
+                return
+            self._save(token, saved)
+
+    def unlock(self):
+        """Open the Mac's keychain, then save the token that it refused."""
+        # Locking it affects every app. The page warns of that, but only when
+        # the keychain has refused although it is open.
+        warned = self._status.get("reason") == KEYCHAIN_REFUSED
+        if self._unlock_and_save() and warned:
+            self._unlock_and_save(lock_first=True)
+
+    def _unlock_and_save(self, lock_first=False):
+        """Returns whether the keychain opened and still refused the token."""
+        token = self._token
+        if self._status["state"] != "session":
+            return False
+        failure = None
+        try:
+            # Not under the lock: macOS waits for the password as long as it
+            # takes, and update checks must not wait with it.
+            unlock_keychain(lock_first)
+        except Exception as error:
+            failure = error
+        with self._lock:
+            if self._token != token or self._status["state"] != "session":
+                return False  # Replaced or removed in the meantime.
+            if failure:
+                self._set(token, "session", _why("save", failure))
+                return False
+            self._save(token, self._account())
+            return self._status.get("reason") == KEYCHAIN_REFUSED
+
+    def _save(self, token, saved):
+        try:
+            self._store(token)
+        except Exception as error:
+            # What was saved before is untouched, and used on restart.
+            self._set(token, "session", _why("save", error))
+            return
+        self._set(token, "saved")
+        if saved:
+            self._discard(saved)
+
+    def _store(self, token):
+        """Save under a new ID, so nothing about an older entry can get in the
+        way, and name it in the marker only once it can be read back."""
+        account = uuid.uuid4().hex
+        credential(account, token)
+        # Another Anki may be saving too, so the file needs a name of its own.
+        temporary = self.marker.with_name(f"{self.marker.name}.{account}.tmp")
+        try:
+            if credential(account) != token:
+                raise StoreError("it could not be read back")
+            self.marker.parent.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(account, encoding="ascii")
+            temporary.replace(self.marker)
+        except Exception:
+            self._discard(account)
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise
+
+    def _discard(self, account):
+        try:
+            credential(account, "")
+        except Exception as error:
+            _why("remove an unused entry of", error)
 
     def rejected(self, token):
         with self._lock:
@@ -250,7 +332,7 @@ class UpdateToken:
             return
         with self._lock:
             if token == self._token:
-                self._status = {"state": self._status["state"], **quota}
+                self._status = {**self._status, **quota}
 
     def answered(self, token, status, headers):
         """Pause when GitHub refuses, for as long as it asks. Any other answer
@@ -314,14 +396,27 @@ def change_token(value):
                 return "invalid"
             if error.code in (403, 429):
                 return "denied"
+            _log(f"Could not verify the GitHub token: HTTP {error.code}")
             return "connection"
-        except Exception:
+        except Exception as error:
+            # Its type is enough to tell a certificate problem from no network.
+            cause = type(getattr(error, "reason", error)).__name__
+            _log(f"Could not verify the GitHub token: {cause}")
             return "connection"
     try:
         access.replace(token)
-    except Exception:
+    except Exception as error:
+        _why("change", error)
         return "storage"
     return ""
+
+
+def unlock_and_save():
+    """Save the token that is in use. ``access.status()`` tells how it went."""
+    try:
+        access.unlock()
+    except Exception as error:
+        _why("save", error)
 
 
 def sent_with(request):

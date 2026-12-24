@@ -8,7 +8,7 @@ damaging Electric move), and the shared battle-damage wrapper turns it into boos
 instructions.
 
 The boost deliberately does NOT ride on the move's ``BOOSTS``, the way the engine's
-own ``weaknesspolicy`` does. find_state_instructions resolves one boost payload
+own ``weaknesspolicy`` did before Ankimon replaced it. find_state_instructions resolves one boost payload
 through an elif chain in which a SECONDARY always wins, so a top-level BOOSTS is read
 only for a move with no secondary effect -- which drops it for 17 of the engine's 37
 damaging Electric moves, Thunderbolt included. A test that only ever fired Shock Wave
@@ -364,28 +364,31 @@ def test_hit_absorbed_by_a_substitute_does_not_trigger():
 
 
 def test_an_abilitys_own_boost_is_not_clobbered():
-    """Stamina sets the move's BOOSTS and leaves it damaging; both must survive.
-
-    Shock Wave rather than Thunderbolt, because a SECONDARY would shadow Stamina's
-    boost for reasons that have nothing to do with this change.
-    """
+    """Stamina reacts to the same hit; both must survive."""
     defense_up = (constants.MUTATOR_BOOST, constants.USER, constants.DEFENSE, 1)
     assert _boosts("shockwave", ability="stamina", item=None) == [defense_up]
     with_item = _boosts("shockwave", ability="stamina")
     assert sorted(with_item) == sorted([defense_up, _ATTACK_UP])
 
 
-def test_weaknesspolicy_is_left_alone():
-    # setdefault must not have displaced an item the engine already implements.
-    assert (
-        modify_attack_against.item_lookup["weaknesspolicy"].__module__
-        == modify_attack_against.__name__
-    )
-    # Magikarp is Water, so Shock Wave is super effective and the policy fires.
-    assert sorted(_boosts("shockwave", holder="magikarp", item="weaknesspolicy")) == [
+@pytest.mark.parametrize("move", ["shockwave", "thunderbolt"])
+def test_weaknesspolicy_fires_once_for_a_super_effective_hit(move):
+    """Magikarp is Water, so an Electric move sets it off, with a secondary effect
+    or without one. The engine's own handler missed the first kind and never spent
+    the item."""
+    outcomes = _outcomes(move, holder="magikarp", item="weaknesspolicy")
+    boosts = set(_of_type(outcomes, constants.MUTATOR_BOOST))
+    assert boosts == {
         (constants.MUTATOR_BOOST, constants.USER, constants.ATTACK, 2),
         (constants.MUTATOR_BOOST, constants.USER, constants.SPECIAL_ATTACK, 2),
-    ]
+    }
+    spent = (constants.MUTATOR_CHANGE_ITEM, constants.USER, None, "weaknesspolicy")
+    assert all(spent in outcome.instructions for outcome in outcomes)
+
+
+@pytest.mark.parametrize("move", ["tackle", "surf", "seismictoss", "thunderwave"])
+def test_weaknesspolicy_keeps_out_of_everything_else(move):
+    assert _boosts(move, holder="magikarp", item="weaknesspolicy") == []
 
 
 def test_a_holder_at_the_stat_cap_keeps_its_item():
@@ -613,8 +616,8 @@ def test_a_stale_item_shim_is_replaced_on_reload():
 def test_a_native_engine_implementation_wins_over_the_shim():
     """A submodule bump that implements the item for real must not be displaced.
 
-    The engine's own entries are recognised by the module they are defined in,
-    which is how test_weaknesspolicy_is_left_alone identifies them too.
+    The engine's own entries are recognised by the module they are defined in.
+    Weakness Policy is the exception, and named as one: the engine's is replaced.
     """
     lookup = modify_attack_against.item_lookup
     current = lookup["cellbattery"]

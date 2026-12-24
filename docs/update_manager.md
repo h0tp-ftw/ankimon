@@ -71,3 +71,8 @@ the code. You can press **Esc** to cancel.
 ![Pull request confirmation with a backup link and Install disabled until the source is trusted](screenshots/update-manager/pull-request.png)
 
 If GitHub’s limit is used up, add a token in **Developer → GitHub token**.
+Ankimon keeps it in your system’s password store.
+
+If a Mac’s keychain is locked, Ankimon asks how long to keep the token. Choose
+**Permanently** and enter your password when macOS asks for it. Otherwise the token
+works until Anki restarts, and **Keep it permanently** asks again.

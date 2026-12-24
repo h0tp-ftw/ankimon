@@ -49,8 +49,7 @@ _ANIMATIONS = {
     "stable-shoal": ("stable", "experimental"),
     "stable-grotto": ("stable", "experimental"),
     "stable-studio": ("stable", "experimental", "pre-release", "developer"),
-    "stable-sweets": ("stable", "experimental", "pre-release"),
-    "stable-polestar": ("stable", "experimental", "pre-release"),
+    "stable-teddiursa": ("stable", "experimental", "pre-release"),
     "stable-ballet": ("stable", "experimental", "pre-release"),
     "stable-garden": ("stable", "experimental"),
     "experimental-gem": ("experimental", "pre-release", "developer"),
@@ -106,8 +105,15 @@ _ANIMATIONS = {
     "sprites-mixup": ("sprites",),
 }
 _ANIMATION_SECTIONS = ("stable", "experimental", "pre-release", "sprites", "developer")
-# What a player sees at the very first install in a section. It plays nowhere else.
-_OPENING_ANIMATIONS = {"stable": "stable-tumbler"}
+# The flagship of every section: what a player sees at the very first install there.
+# No other section shows it before that, so it is still new.
+_OPENING_ANIMATIONS = {
+    "stable": "stable-teddiursa",
+    "experimental": "stable-barn",
+    "pre-release": "pre-release-fuse",
+    "sprites": "sprites-laundry",
+    "developer": "developer-zoom",
+}
 
 
 def _checked_pre_release_steps(saved):
@@ -276,6 +282,17 @@ class UpdateManagerBridge(QObject):
             done("busy")
             return
         self._start_query("github-token", worker, done, lambda _: done("storage"))
+
+    @pyqtSlot()
+    def unlockKeychain(self):
+        # The token in use stays the same, so this neither waits for the lists
+        # that load after a save nor loads them again.
+        def done(_result):
+            self._send("onKeychainAnswer", {})
+
+        self._start_query(
+            "keychain", lambda _col: github_api.unlock_and_save(), done, done
+        )
 
     @pyqtSlot(str, result=bool)
     def openGitHubTarget(self, target):
@@ -829,16 +846,7 @@ class UpdateManagerBridge(QObject):
             except Exception as error:
                 # An animation is never worth an error message to the player.
                 self._log_error(f"Could not read the update animations: {error}")
-                self._animations = {
-                    section: random.choice(
-                        [
-                            name
-                            for name, places in _ANIMATIONS.items()
-                            if section in places
-                        ]
-                    )
-                    for section in _ANIMATION_SECTIONS
-                }
+                self._animations = dict(_OPENING_ANIMATIONS)
         return self._animations
 
     @pyqtSlot(str)

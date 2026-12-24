@@ -137,6 +137,7 @@ def test_token_never_leaves_its_field():
     assert sorted(use.strip() for use in uses) == [
         "bridge.setGitHubToken(tokenInput.value);",
         "byId('github-token-save').disabled = busy || !tokenInput.value.trim();",
+        "const entering = Boolean(tokenInput.value);",
         "if (!bridge || !tokenInput.value.trim()) return;",
         "tokenInput.value = '';",
     ]
@@ -216,7 +217,7 @@ def _load_update_manager_bridge():
         qt_gui = types.ModuleType("PyQt6.QtGui")
         qt_gui.QDesktopServices = object
         registry = types.ModuleType("Ankimon.services")
-        registry.services = types.SimpleNamespace(db=None)
+        registry.services = types.SimpleNamespace(db=None, logger=None)
         sys.modules.update(
             {
                 "aqt": aqt,
@@ -977,11 +978,16 @@ def test_every_animation_says_where_it_may_play():
     assert all(_places(section) for section in web._ANIMATION_SECTIONS)
 
 
-def test_stable_shows_only_its_own_and_starts_with_one_that_nobody_has_seen():
+def test_stable_shows_only_its_own():
     assert all(name.startswith("stable-") for name in _places("stable"))
     assert len(_places("experimental")) > len(_places("stable"))
-    for section, name in web._OPENING_ANIMATIONS.items():
-        assert web._ANIMATIONS[name] == (section,)
+
+
+def test_every_section_starts_with_a_flagship_of_its_own():
+    openings = web._OPENING_ANIMATIONS
+    assert set(openings) == set(web._ANIMATION_SECTIONS)
+    assert len(set(openings.values())) == len(openings)
+    assert all(name in _places(section) for section, name in openings.items())
 
 
 def test_the_page_knows_every_section_with_animations():
@@ -1012,10 +1018,8 @@ def test_every_section_keeps_its_animation_until_anki_restarts(bridge, monkeypat
     assert web.UpdateManagerBridge(window=None)._section_animations() != first
 
 
-def test_a_broken_save_still_gets_animations_that_stay(bridge, monkeypatch):
+def test_a_broken_save_still_shows_the_flagships(bridge, monkeypatch):
     monkeypatch.setattr(web.services, "db", None)
-    chosen = dict(bridge._section_animations())
-    assert set(chosen) == set(web._ANIMATION_SECTIONS)
-    assert all(name in _places(section) for section, name in chosen.items())
+    assert bridge._section_animations() == web._OPENING_ANIMATIONS
     bridge.animationPlayed("sprites-booth")
-    assert all(bridge._section_animations() == chosen for _ in range(9))
+    assert bridge._section_animations() == web._OPENING_ANIMATIONS
