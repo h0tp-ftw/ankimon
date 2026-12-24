@@ -106,6 +106,8 @@ DEFAULT_CONFIG = {
     "misc.remove_level_cap": False,
     "misc.language": 9,
     "misc.ssh": True,
+    # Whether Anki may offer Ankimon updates from AnkiWeb (ankiweb_updates.py).
+    "misc.ankiweb_updates": False,
     "misc.leaderboard": False,
     "misc.YouShallNotPass_Ankimon_News": False,
     "misc.show_tip_on_startup": True,  # Added default for Tip of the Day
