@@ -112,12 +112,18 @@ def _moves_gained_on_evolution(species_name, level):
     return moves
 
 
+# The theme's own text color is nearly black in light mode.
+_DARK_BUTTON_STYLE = "background-color: rgb(44,44,44); color: #f0f0f0;"
+
+
 def _shown_name(pokemon_id, fallback) -> str:
     """The name the player knows it by, never an internal one like "wormadam-sandy"."""
     from ..functions.pokedex_functions import get_pretty_name_for_id
 
     name = get_pretty_name_for_id(pokemon_id)
-    return name if name != "Pokémon not found" else str(fallback).capitalize()
+    if not name or name == "Pokémon not found":
+        return str(fallback or "").capitalize()
+    return name.capitalize() if name.islower() else name
 
 
 def _prepare_evolution_moves(pokemon, offered):
@@ -374,10 +380,12 @@ class EvoWindow(QWidget):
         self._display_request = request
         self.setMaximumWidth(width)
         self.setMaximumHeight(height)
+        self.setStyleSheet("background-color: rgb(44,44,44); color: #f0f0f0;")
         self.clear_layout(self.layout())
         loading_label = QLabel("Loading evolution…")
         self.layout().addWidget(loading_label)
         close_button = QPushButton("Close")
+        close_button.setStyleSheet(_DARK_BUTTON_STYLE)
         qconnect(
             close_button.clicked,
             lambda: self._run_display_action(request, self.close),
@@ -395,6 +403,7 @@ class EvoWindow(QWidget):
             error_label = QLabel("Could not load this evolution screen.")
             self.layout().addWidget(error_label)
             retry_button = QPushButton("Retry")
+            retry_button.setStyleSheet(_DARK_BUTTON_STYLE)
             qconnect(
                 retry_button.clicked,
                 lambda: self._run_display_action(
@@ -403,6 +412,7 @@ class EvoWindow(QWidget):
             )
             self.layout().addWidget(retry_button)
             close_button = QPushButton("Close")
+            close_button.setStyleSheet(_DARK_BUTTON_STYLE)
             qconnect(
                 close_button.clicked,
                 lambda: self._run_display_action(request, self.close),
@@ -466,13 +476,14 @@ class EvoWindow(QWidget):
         # of leaving the user to find the OS window-close button (the only exit
         # this screen used to offer).
         close_button = QPushButton("Close")
+        close_button.setStyleSheet(_DARK_BUTTON_STYLE)
         request = self._display_request
         qconnect(
             close_button.clicked,
             lambda: self._run_display_action(request, self.close),
         )
         layout.addWidget(close_button)
-        self.setStyleSheet("background-color: rgb(14,14,14);")
+        self.setStyleSheet("background-color: rgb(14,14,14); color: #f0f0f0;")
         self.setLayout(layout)
         self.setMaximumWidth(500)
         self.setMaximumHeight(300)
@@ -605,7 +616,7 @@ class EvoWindow(QWidget):
         layout.addWidget(pokemon_images)
         layout.addWidget(evolve_button)
         layout.addWidget(dont_evolve_button)
-        self.setStyleSheet("background-color: rgb(44,44,44);")
+        self.setStyleSheet("background-color: rgb(44,44,44); color: #f0f0f0;")
         self.setLayout(layout)
         self.show()
 
@@ -676,7 +687,9 @@ class EvoWindow(QWidget):
 
         # Create buttons for catching and killing the Pokémon
         evolve_button = QPushButton("Evolve Pokémon")
+        evolve_button.setStyleSheet(_DARK_BUTTON_STYLE)
         dont_evolve_button = QPushButton("Cancel Evolution")
+        dont_evolve_button.setStyleSheet(_DARK_BUTTON_STYLE)
         request = self._display_request
         qconnect(
             evolve_button.clicked,
