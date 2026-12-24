@@ -95,7 +95,11 @@ const Shockwave = (() => {
         }
         const none = 'rgba(0, 0, 0, 0)';
         const painted = look.backgroundColor !== none || look.boxShadow !== 'none' || look.borderImageSource !== 'none';
-        const paint = `background: ${look.backgroundColor}; box-shadow: ${look.boxShadow}; clip-path: ${look.clipPath};
+        // A button is its line, and the plate inside it is a pseudo-element.
+        const inside = el.matches('.px-button') && getComputedStyle(el, '::before');
+        const [fill, line] = inside && inside.content !== 'none'
+            ? [inside.backgroundColor, `inset 0 0 0 2px ${look.backgroundColor}`] : [look.backgroundColor, look.boxShadow];
+        const paint = `background: ${fill}; box-shadow: ${line}; clip-path: ${look.clipPath};
             border: ${look.borderTopWidth} solid transparent; border-image: ${look.borderImageSource} ${look.borderImageSlice}`;
         // Foil letters are cut out of a background, so they get a plain gold.
         const color = look.color === none ? 'var(--shiny)' : look.color;

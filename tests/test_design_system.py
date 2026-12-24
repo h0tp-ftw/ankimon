@@ -129,6 +129,15 @@ def test_shell_menu_needs_no_other_stylesheet():
     assert not missing, f"add a fallback in nav-switcher.css: {missing}"
 
 
+@pytest.mark.parametrize("name", SCREENS)
+def test_buttons_look_the_same_on_every_screen(name):
+    """A page may size and place a px-button, but not draw it."""
+    layout = re.sub(r"/\*.*?\*/", "", SCREENS[name][2], flags=re.S)
+    for selector, rules in re.findall(r"([^{}]*\.px-button[^{}]*)\{([^}]*)\}", layout):
+        drawn = re.findall(r"(?:^|;)\s*(background|box-shadow|clip-path|--step)", rules)
+        assert not drawn, f"{selector.strip()} sets {drawn}"
+
+
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
     layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
     parts = (WEB / "ankimon_manager_web" / "update_manager").rglob("*.css")

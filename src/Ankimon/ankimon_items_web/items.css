@@ -6,9 +6,6 @@
 :is(.content-scroll, .sidebar-nav, .page-panel, .picker-list) { scrollbar-width: none; }
 :is(.content-scroll, .sidebar-nav, .page-panel, .picker-list)::-webkit-scrollbar { display: none; }
 
-/* The search fields turn blue in use, like everything else that is selected here. */
-:is(.search-container:focus-within, #picker-search:focus) { --line: var(--accent-blue); }
-
 /* Wallet and reroll */
 .sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
 .wallet { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -53,8 +50,9 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 /* TM discs are 30px pixel art. Twice that size keeps them sharp. */
 .item-tile > img[src*="Bag_TM"] { width: 60px; height: 60px; margin: -6px; object-fit: contain; image-rendering: pixelated; }
 .tile-name { grid-column: 2 / 4; align-self: end; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
-.item-tile[aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-blue); }  /* Only for the keyboard */
 [aria-current="true"] .tile-name { font-weight: 600; }
+/* Opening or closing the panel can move another item under a mouse that isn't moving. */
+.tiles-moved #items-grid .item-tile:hover:not([aria-current="true"]) { background: none; }
 .item-tile span, #det-name { min-width: 0; overflow-wrap: anywhere; }  /* Long German names */
 .tile-figure { font-weight: 600; color: var(--value); }
 .item-tile.short img { opacity: 0.45; }
@@ -67,18 +65,17 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 
 /* Panel: the item, then its actions. Three lines of room for the description
    keep the buttons in one place for most items. */
-#item-panel { display: flex; flex-direction: column; gap: 18px; }
+#item-panel { position: relative; display: flex; flex-direction: column; gap: 18px; }
+#close-panel { position: absolute; z-index: 1; top: 18px; right: 18px; display: grid; place-items: center; width: 34px; height: 34px; color: var(--text-muted); }
+#close-panel:hover { background: var(--bg-card); color: var(--text-bright); }
+#close-panel:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+#close-panel svg { width: 14px; height: 14px; fill: currentColor; shape-rendering: crispEdges; }
 #item-text { font-size: 1rem; line-height: 1.5; }
 #det-sprite { display: block; width: 90px; height: 90px; margin: 8px auto 20px; object-fit: contain; image-rendering: auto; }
 #det-sprite[src*="Bag_TM"] { image-rendering: pixelated; }
 #det-name { font-size: 1.3rem; line-height: 1.25; font-weight: 700; color: var(--text-bright); }
 #det-kind { font-size: 0.94rem; color: var(--value); }
 #det-description { margin-top: 12px; }
-#item-panel.empty { justify-content: center; text-align: center; color: var(--text-muted); }
-/* The random item is faint and grey, so it doesn't look like a selected one. */
-#item-panel.empty #det-sprite { filter: grayscale(1) opacity(0.35); }
-#item-panel.empty :is(#det-name, #det-kind, #det-stats) { display: none; }
-#item-panel.empty #det-description { margin: 0; }
 
 #det-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 #det-stats:empty { display: none; }
@@ -135,7 +132,8 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #picker-count { flex: 1; font-size: 0.88rem; color: var(--text-muted); }
 
 @media (min-width: 761px) {
-    #item-panel:not(.empty) #item-text:has(+ #det-stats:empty) #det-description { min-height: 4.5em; }
+    .ankimon-sprites-hidden #det-name { padding-right: 36px; }  /* The X is beside the name. */
+    #item-text:has(+ #det-stats:empty) #det-description { min-height: 4.5em; }
 }
 
 @media (max-height: 625px) {
@@ -160,12 +158,12 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
     .wallet output { font-size: 1.06rem; }
     .shop-toast { top: calc(var(--heading-height) + 6px); }  /* Below the wallet */
     #item-panel { min-height: 178px; gap: 12px; }
-    #item-text { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-content: start; font-size: 0.94rem; line-height: 1.4; }
+    #close-panel { top: 10px; right: 10px; }
+    #item-text { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-content: start; padding-right: 32px; font-size: 0.94rem; line-height: 1.4; }
     #item-text > :not(img) { grid-column: 2; }
     #det-sprite { grid-row: 1 / 4; width: 45px; height: 45px; margin: 2px 0 0; }
     #det-name { font-size: 1.12rem; }
     #det-description { margin-top: 5px; }
-    #item-panel.empty #item-text { display: flex; align-items: center; justify-content: center; gap: 14px; }
     .ankimon-sprites-hidden #item-text { display: block; }
     #det-stats { grid-template-columns: repeat(4, auto); justify-content: space-between; }
     #det-actions { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; }

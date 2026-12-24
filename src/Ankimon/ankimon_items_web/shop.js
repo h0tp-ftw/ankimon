@@ -46,11 +46,9 @@
         search: '',
         list: '',              // the view, category and search on screen
         selected: null,        // item name
+        last: null,            // the item picked last, where the keyboard goes on
         busy: false,           // an action is waiting for Python
-        loading: false,        // pictures are on their way
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
-        pictures: new Set(),   // image URLs that loaded
-        greeter: {place: '', url: ''},  // the picture in the empty panel, and the list it is from
         picker: {
             item: null,
             taking: false,         // taking the item back instead of giving it
@@ -95,18 +93,13 @@
             document.querySelectorAll('dialog[open]').forEach((popUp) => popUp.close());
             state.view = data.initial_view;
         }
-        state.loading = true;
-        preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), () => {
-            state.loading = false;
-            render();
-        });
+        preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), render);
     };
 
     function preloadImages(urls, callback) {
         Promise.all(urls.map((url) => new Promise((done) => {
             const image = new Image();
-            image.onload = () => done(state.pictures.add(url));
-            image.onerror = done;
+            image.onload = image.onerror = done;
             image.src = url;
         }))).then(callback);
     }
@@ -175,12 +168,13 @@
         $('empty-state').textContent = emptyText();
 
         const item = visible.find((entry) => entry.name === state.selected);
-        const entry = state.tiles.get(item?.name) || document.querySelector('.item-tile');
+        const last = state.tiles.get(item?.name ?? state.last);
+        const entry = last?.isConnected ? last : document.querySelector('.item-tile');
         for (const tile of document.querySelectorAll('#items-grid .item-tile')) {
             tile.setAttribute('aria-current', String(tile.dataset.itemName === item?.name));
             tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
         }
-        explain(item, visible);
+        explain(item);
         const list = [state.view, state.category, state.search].join();
         if (list !== state.list) {
             state.list = list;
@@ -283,39 +277,27 @@
 
     function select(name) {
         if (state.selected === name) return;
+        // The panel changes the width of the list, so the tiles move to other rows. Keep
+        // the item that the player is on at the same height.
+        const tile = state.tiles.get(name) || currentTile();
+        const top = tile?.getBoundingClientRect().top;
+        state.last = name ?? state.selected;
         state.selected = name;
         render();
+        if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
+        document.body.classList.add('tiles-moved');
         showSelected();  // In a narrow window a longer description makes the panel taller.
     }
 
-    // The empty panel shows a random item from the open list. It changes each time
-    // the panel empties or another list opens, but not while the player searches.
-    function greeting(visible) {
-        const {greeter} = state;
-        const place = state.view + state.category;
-        if ($('item-panel').classList.contains('empty') && greeter.place === place) return greeter.url;
-        const items = visible.filter((item) => !item.is_tm);  // TM discs all look alike.
-        const urls = (items.length ? items : visible).map((item) => item.image_url).filter((url) => state.pictures.has(url));
-        // Stay blank for a moment rather than flash the icon of the list.
-        if (!urls.length && state.loading) return '';
-        const others = urls.filter((url) => url !== greeter.url);
-        const choices = others.length ? others : urls;  // A list can have a single item.
-        greeter.place = place;
-        greeter.url = choices[Math.floor(Math.random() * choices.length)] || ITEM_SPRITES + openPlace().icon + '.png';
-        return greeter.url;
-    }
-
-    function explain(item, visible) {
+    function explain(item) {
         const inShop = state.view === 'in_shop';
-        const picture = item ? item.image_url || '' : greeting(visible);
-        if (item || picture) setSprite($('det-sprite'), picture);
-        $('item-panel').classList.toggle('empty', !item);
-        $('det-name').textContent = item ? item.ui_name || item.name : '';
-        $('det-kind').textContent = item ? kind(item) : '';
-        $('det-description').textContent = item ? item.description : 'Pick an item to see what it does.';
-        paintStats(item);
-        $('det-actions').classList.toggle('hidden', !item);
+        $('item-panel').classList.toggle('hidden', !item);
         if (!item) return;
+        setSprite($('det-sprite'), item.image_url || '');
+        $('det-name').textContent = item.ui_name || item.name;
+        $('det-kind').textContent = kind(item);
+        $('det-description').textContent = item.description;
+        paintStats(item);
 
         const owned = item.owned_quantity;
         const {cash} = state.data;
@@ -358,7 +340,7 @@
     }
 
     function paintStats(item) {
-        const stats = item && item.is_tm ? [
+        const stats = item.is_tm ? [
             ['Class', item.move_damage_class],
             ['Power', item.move_power],
             ['Accuracy', item.move_accuracy],
@@ -623,10 +605,10 @@
         }
         if (target.matches('.item-tile')) {
             return focusOn(neighbor(target, document.querySelectorAll('#items-grid .item-tile'), key))
-                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) : vertical ? focusOn(search) : focusCategory());
+                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) || focusOn($('close-panel')) : vertical ? focusOn(search) : focusCategory());
         }
-        if ($('det-actions').contains(target)) {
-            return focusOn(neighbor(target, actionButtons(), key)) || (step < 0 && focusTile());
+        if ($('item-panel').contains(target)) {
+            return focusOn(neighbor(target, [$('close-panel'), ...actionButtons()], key)) || (step < 0 && focusTile());
         }
         return target === document.body && focusTile();
     }
@@ -708,6 +690,22 @@
     }
 
     function bindUI() {
+        // Picking an item opens the panel and moves the tiles, so the second half of a
+        // double click could land on Buy or on another item. It only counts where the
+        // first half was. The keyboard has no `detail`.
+        let started = null;
+        for (const type of ['mousedown', 'click']) {
+            document.addEventListener(type, (e) => {
+                const button = e.target.closest('button');
+                if (e.detail < 2) {
+                    if (type === 'mousedown') started = button;
+                } else if (button !== started) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+        }
+
         $('shop-search').addEventListener('input', (e) => setSearch(e.target.value));
         $('clear-search').addEventListener('click', () => {
             setSearch('');
@@ -720,6 +718,11 @@
                 if (tile) select(tile.dataset.itemName);
             });
         }
+        $('close-panel').addEventListener('click', () => {
+            $('close-panel').blur();
+            select(null);
+        });
+        document.addEventListener('pointermove', () => document.body.classList.remove('tiles-moved'));
         $('buy-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);
             request('buy', item.name, item.is_tm);
@@ -753,11 +756,6 @@
             searchTimer = setTimeout(renderPicker, 80);
         });
         document.addEventListener('visibilitychange', () => {
-            // Change the item while nobody looks, so that a new one is there next time.
-            if (document.hidden) {
-                state.greeter.place = '';
-                render();
-            }
             if (!document.hidden && $('picker-modal').open && state.picker.refreshOnShow) loadPickerChoices();
         });
         document.addEventListener('keydown', onKeyDown);
