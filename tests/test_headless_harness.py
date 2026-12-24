@@ -156,6 +156,46 @@ def test_battle_loop_survives_dead_windows():
     )
 
 
+def test_no_round_is_fought_while_catch_or_defeat_is_open():
+    """In manual mode a fainted wild Pokemon waits for Catch or Defeat (#1322).
+
+    Rounds went on until the choice was made, so a poisoned Pokemon lost HP in
+    each of them. Now the choice is only shown again. Automatic Battle turned on
+    in the meantime still settles it on the next round, without another attack.
+    """
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(seed={'main': {'species': 'Rattata', 'level': 60, 'moves': ['swift'],\n"
+        "                          'ability': 'Run Away'}}, first_encounter=False,\n"
+        "           settings_overrides={'battle.cards_per_round': 2, 'battle.automatic_battle': 0})\n"
+        "main, enemy = d.services.main_pokemon, d.services.enemy_pokemon\n"
+        "d.set_enemy(species='Magikarp', hp=1, moves=['splash'])\n"
+        "main.battle_status = 'psn'\n"
+        "def answer(cards):\n"
+        "    return [e['type'] for _ in range(cards) for e in d.answer('good')]\n"
+        "last_round = answer(2)\n"
+        "hp = [main.hp]\n"
+        "enemy_hp = enemy.hp\n"
+        "waiting = answer(6)\n"
+        "hp.append(main.hp)\n"
+        "d.set_setting('battle.automatic_battle', 2)\n"
+        "settled = answer(2)\n"
+        "print(%r + json.dumps({'last_round': last_round, 'enemy_hp': enemy_hp, 'hp': hp,\n"
+        "                       'waiting': waiting, 'settled': settled,\n"
+        "                       'next_round': answer(2)}))" % _MARKER
+    )
+    assert "battle" in result["last_round"] and result["enemy_hp"] == 0, result
+    assert result["hp"][0] == result["hp"][1], result
+    assert "battle" not in result["waiting"], result
+    assert result["waiting"].count("faint") == 3, result  # the choice, once a round
+    assert "encounter" in result["settled"], result
+    assert "battle" not in result["settled"], result
+    assert "battle" in result["next_round"], result
+    assert "error" not in sum(
+        (result[k] for k in ("last_round", "waiting", "settled", "next_round")), []
+    ), result
+
+
 def test_an_engine_error_is_shown_once():
     """The round ended with a second error window about ``None``, which said nothing
     about the real error (#1339)."""
@@ -715,6 +755,7 @@ if __name__ == "__main__":
     test_state_snapshot_and_single_answer()
     test_auto_battle_mode_cycles()
     test_battle_loop_survives_dead_windows()
+    test_no_round_is_fought_while_catch_or_defeat_is_open()
     test_an_engine_error_is_shown_once()
     test_victory_path_move_gate_sees_moves_learned_at_level_up()
     test_amulet_coin_doubles_cash_reward_interval()
