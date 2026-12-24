@@ -18,6 +18,7 @@
     "battle.ignore_learning_cards": "New and learning cards count as Good for damage.\nRelearning cards keep their actual rating.",
     "battle.heal_on_swap": "Switching fully heals both Pokémon without costing a turn.\nWhen off, both keep their HP and switching costs one attack.",
     "battle.hp_regeneration": "Injured Pokémon recover full HP in up to eight hours.\nFainted Pokémon can’t recover this way.",
+    "battle.auto_move_replacement": "Choose the best four moves on level-up and evolution, without asking.\nThis can replace moves you taught yourself.",
     "evolution.friendship_time_enabled": "Let Pokémon evolve at the right friendship level and time of day.",
     "evolution.count_missed_move_uses": "Count misses toward move-based evolutions.\nWhen off, only hits count, as in Legends: Arceus.",
     "evolution.timezone_auto": "Use local time for day and night evolutions. Turn off to set a UTC offset.",

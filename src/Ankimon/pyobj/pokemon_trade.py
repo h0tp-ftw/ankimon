@@ -1876,7 +1876,7 @@ class PokemonTrade:
 
     def open_trade_window(self):
         parent = self.parent_window if self.parent_window is not None else mw
-        window = QDialog(parent)
+        window = self.trade_window = QDialog(parent)
         window.setWindowTitle(f"Trade Pokémon: {self.display_name}")
         set_window_icon(window)
         window.setWindowModality(Qt.WindowModality.ApplicationModal)
@@ -2573,40 +2573,51 @@ class PokemonTrade:
         return {0: "M", 1: "F", 2: "N"}.get(gender_id, "N/A")
 
     def replace_pokemon(self, new_pokemon):
-        """Replace the traded pokemon with the new one in the database."""
-        try:
-            db = services.db
+        """Swap the traded Pokémon for the new one, then close the trade window.
 
-            try:
-                db.replace_pokemon(new_pokemon, self.individual_id)
-                # The traded-away Pokémon's individual_id is now gone from the DB
-                # (it was swapped for new_pokemon's fresh id). If it was the
-                # XP-Share target, clear the setting so xp_share_gain_exp doesn't
-                # later look up a missing Pokémon and crash. str() guards against
-                # any id type mismatch in the compare.
-                settings_obj = services.settings
-                if settings_obj is not None and str(
-                    settings_obj.get("trainer.xp_share")
-                ) == str(self.individual_id):
-                    settings_obj.set("trainer.xp_share", None)
-            except Exception as e:
-                show_warning_with_traceback(
-                    parent=self.parent_window,
-                    exception=e,
-                    message=f"An error occurred during trade: {e}",
-                )
+        If the trade was not saved, say so and leave everything as it was.
+        """
+        try:
+            saved = services.db.replace_pokemon(new_pokemon, self.individual_id)
+        except Exception as e:
+            show_warning_with_traceback(
+                parent=self.parent_window,
+                exception=e,
+                message="The trade was not saved, so nothing changed.",
+            )
+            return
+        if not saved:
+            self.logger.log_and_showinfo(
+                "warning",
+                "The trade was not saved, so nothing changed.\n\n"
+                f"Check that {self.display_name} is still in your PC.",
+            )
+            return
+
+        try:
+            # The traded-away Pokémon's individual_id is now gone from the DB
+            # (it was swapped for new_pokemon's fresh id). If it was the
+            # XP-Share target, clear the setting so xp_share_gain_exp doesn't
+            # later look up a missing Pokémon and crash. str() guards against
+            # any id type mismatch in the compare.
+            settings_obj = services.settings
+            if settings_obj is not None and str(
+                settings_obj.get("trainer.xp_share")
+            ) == str(self.individual_id):
+                settings_obj.set("trainer.xp_share", None)
 
             self.logger.log_and_showinfo(
                 "warning", f"Successfully traded for {new_pokemon['name']}!"
             )
             self.refresh_callback()
-
         except Exception as e:
             show_warning_with_traceback(
                 parent=self.parent_window,
                 exception=e,
-                message="Error updating Pokémon data.",
+                message="The trade was saved, but an error occurred afterwards.",
             )
+        # The Pokémon this window trades away is gone, so it cannot trade again.
+        self.trade_window.accept()
 
     def format_gender(self):
         gender_map = {"M": 0, "F": 1, "N": 2}

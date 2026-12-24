@@ -5,12 +5,57 @@ from .pokemon_functions import find_experience_for_level
 from .pokedex_functions import check_evolution_for_pokemon, return_name_for_id
 from .friendship_evolution import check_friendship_evolution_for_pokemon
 from .learnset_retrieval import get_levelup_move_for_pokemon
+from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled, best_moves
 from .drawing_utils import tooltipWithColour
 from ..move_names import format_move_name, normalize_move_id
 from ..services import services
 
-MAX_MOVES = 4
 LEVEL_UP_COLOR = "#6A4DAC"
+
+
+def auto_learn_moves(pokemon, attacks, new_attacks):
+    """Fill free slots and automatically choose any replacements, without UI.
+
+    None means that no choice could be made, so the caller must not treat the
+    offered moves as declined.
+    """
+    if not isinstance(attacks, (list, tuple)) or not all(
+        isinstance(m, str) for m in attacks
+    ):
+        return None
+    known = {}
+    for move in attacks:
+        known.setdefault(normalize_move_id(move), move)
+    offered = {}
+    for move in new_attacks:
+        if not isinstance(move, str) or not move.strip():
+            continue
+        key = normalize_move_id(move)
+        if key not in known:
+            offered.setdefault(key, move)
+    if not offered:
+        return list(attacks)
+    if len(known) > MAX_MOVES:
+        return None
+
+    current = list(known.values())
+    candidates = list(offered.values())
+    try:
+        chosen = best_moves(pokemon, current, candidates)
+    except Exception as error:
+        # A scoring problem must not abort a reward or erase a player's moves.
+        if services.logger:
+            services.logger.log(
+                "warning", f"Keeping moves after auto selection failed: {error}"
+            )
+        return None
+    if set(chosen) == set(current):
+        return list(attacks)
+    if len(chosen) < MAX_MOVES:
+        return chosen
+    # Kept moves stay in their slots. Legacy trades can repeat a filler move,
+    # and a new move takes the repeated slot first.
+    return _apply_moveset_choice(attacks, candidates, chosen)
 
 
 def _in_bulk_resolve() -> bool:
@@ -39,9 +84,8 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     Mirrors the active Pokemon's level-up in ``encounter_functions``, with one
     difference: a recipient can jump several levels off a single win, so all
     new moves are collected first. Free slots are filled silently; if moves
-    remain and the set is full, the user gets ONE ``choose_moveset`` prompt
-    for this Pokemon rather than one per move. Declined moves stay available
-    through Remember Attacks.
+    remain and the set is full, the user gets at most one ``choose_moveset``
+    prompt for this Pokemon. Skipped moves remain available in the Pokémon PC.
 
     Parameters
     ----------
@@ -94,7 +138,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     if not new_attacks:
         return
 
-    attacks = fit_new_moves(logger, display_name, attacks, new_attacks)
+    attacks = fit_new_moves(logger, display_name, attacks, new_attacks, pokemon=pokemon)
 
     if attacks == original_attacks:
         return
@@ -118,26 +162,58 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
         )
         return
     pokemon.update(updated)
-    original_ids = {_normalize_move_id(move) for move in original_attacks}
-    learned = [
-        move
-        for move in updated["attacks"]
-        if _normalize_move_id(move) not in original_ids
-    ]
-    if learned:
-        msg = _translate(
-            "mainpokemon_learned_new_attack",
-            "Your {main_pokemon_name} learned {new_attack_name} !",
-            main_pokemon_name=display_name,
-            new_attack_name=", ".join(format_move_name(m) for m in learned),
-        )
+    msg = learned_moves_message(display_name, original_attacks, updated["attacks"])
+    if msg:
         logger.log("info", msg)
         if not _in_bulk_resolve():
             tooltipWithColour(msg, LEVEL_UP_COLOR)
 
 
-def fit_new_moves(logger, display_name, attacks, new_attacks):
-    """Fill free slots with ``new_attacks``, then ask ONCE about the rest.
+def learned_moves_message(display_name, before, after):
+    """Say what a Pokemon learned, or return None if it learned nothing.
+
+    The player chose the forgotten move in the checklist. With Auto Move
+    Replacement nobody asked them, so the message has to name it as well.
+    """
+
+    def missing(moves, others):
+        others = {_normalize_move_id(m) for m in others}
+        return ", ".join(
+            format_move_name(m) for m in moves if _normalize_move_id(m) not in others
+        )
+
+    learned, forgotten = missing(after, before), missing(before, after)
+    if not learned:
+        return None
+    if forgotten and auto_move_replacement_enabled(services.settings):
+        return _translate(
+            "pokemon_replaced_moves",
+            "Your {main_pokemon_name} forgot {old_attack_name} and learned {new_attack_name}!",
+            main_pokemon_name=display_name,
+            old_attack_name=forgotten,
+            new_attack_name=learned,
+        )
+    return _translate(
+        "mainpokemon_learned_new_attack",
+        "Your {main_pokemon_name} learned {new_attack_name} !",
+        main_pokemon_name=display_name,
+        new_attack_name=learned,
+    )
+
+
+def show_learned_moves(*messages):
+    """Report automatic choices in the log and in one tooltip, on the GUI thread."""
+    messages = [message for message in messages if message]
+    if not messages:
+        return
+    if services.logger:
+        for message in messages:
+            services.logger.log("info", message)
+    tooltipWithColour("\n".join(messages), LEVEL_UP_COLOR)
+
+
+def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
+    """Fill free slots, then choose automatically or ask once about the rest.
 
     Shared by the active Pokemon's level-up and XP Share recipients, so both
     get the same ``choose_moveset`` checklist instead of one prompt per move.
@@ -152,12 +228,19 @@ def fit_new_moves(logger, display_name, attacks, new_attacks):
         The moves the Pokemon knows now.
     new_attacks : list of str
         Newly available moves, in level order. Moves already known are skipped.
+    pokemon : dict, optional
+        Recipient record for automatic moveset selection.
 
     Returns
     -------
     list of str
         The moveset to store; equal to ``attacks`` when nothing was learned.
     """
+    auto = auto_move_replacement_enabled(services.settings)
+    if auto:
+        chosen = auto_learn_moves(pokemon or {}, attacks, new_attacks)
+        if chosen is not None:
+            return chosen
     attacks = list(attacks)
     known = {_normalize_move_id(move) for move in attacks}
     new_attacks = [m for m in new_attacks if _normalize_move_id(m) not in known]
@@ -175,7 +258,7 @@ def fit_new_moves(logger, display_name, attacks, new_attacks):
 
     while new_attacks and len(attacks) < MAX_MOVES:
         attacks.append(new_attacks.pop(0))
-    if new_attacks:
+    if new_attacks and not auto:
         if _in_bulk_resolve():
             # Never pop a dialog while replaying a bulk backlog; the moves are
             # still reachable via Remember Attacks.

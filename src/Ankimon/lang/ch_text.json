@@ -13,6 +13,7 @@
   "pokemon_about_to_evolve_friendship": "{main_pokemon_name} 准备进化为 {evo_pokemon_name}！",
   "mainpokemon_can_learn_new_attack": "你的 {main_pokemon_name} 可以学习新技能！",
   "mainpokemon_learned_new_attack": "你的 {main_pokemon_name} 学会了 {new_attack_name}！",
+  "pokemon_replaced_moves": "你的 {main_pokemon_name} 忘记了 {old_attack_name}，学会了 {new_attack_name}！",
   "mainpokemon_gained_xp": "你的 {main_pokemon_name} 获得了 {exp} 经验值。\n 还需要 {experience_till_next_level} 经验值升级。\n 目前经验值：{main_pokemon_xp}",
   "mainpokemon_has_evolved": "你的 {prevo_name} 进化为 {evo_name}！\n 你现在可以关闭此窗口。",
   "no_attack_selected": "未选择技能",

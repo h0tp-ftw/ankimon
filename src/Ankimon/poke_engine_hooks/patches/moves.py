@@ -810,3 +810,97 @@ def _install_double_shock():
 def _install_ramping_moves():
     from ...poke_engine.special_effects.moves import modify_move
     modify_move.move_lookup.update(ramping_moves.MOVE_POWERS)
+
+
+def _install_fixed_damage_moves():
+    """Register fixed-damage moves missing from poke-engine's SPECIAL_LOGIC_MOVES."""
+    from functools import wraps
+
+    from ...poke_engine import damage_calculator, find_state_instructions
+    from ..ability_rules.suppression import effective_ability
+
+    _semi_invulnerable_volatiles = frozenset(
+        {"fly", "bounce", "dig", "dive", "phantomforce", "shadowforce", "skydrop"}
+    )
+
+    def _wonder_guard_stops(attacker, defender, move_type, types):
+        return (
+            effective_ability(defender, attacker, move_user=attacker) == "wonderguard"
+            and damage_calculator.type_effectiveness_modifier(move_type, types) <= 1
+        )
+
+    def _is_semi_invulnerable(attacker, defender):
+        volatiles = getattr(defender, "volatile_status", None) or ()
+        if not any(v in _semi_invulnerable_volatiles for v in volatiles):
+            return False
+        return "noguard" not in (
+            effective_ability(attacker, defender),
+            effective_ability(defender, attacker),
+        )
+
+    # [0] tells the engine the move had no effect. None would let Life Orb recoil
+    # and the target's on-hit reactions happen anyway.
+    def _resolve_dragon_rage(attacker, defender, move_type="dragon"):
+        if _is_semi_invulnerable(attacker, defender):
+            return [0]
+        types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
+        resolved_type = str(move_type or "dragon").lower()
+        if resolved_type == "dragon" and "fairy" in types:
+            return [0]
+        if _wonder_guard_stops(attacker, defender, resolved_type, types):
+            return [0]
+        return [40]
+
+    def _resolve_sonic_boom(attacker, defender, move_type="normal"):
+        if _is_semi_invulnerable(attacker, defender):
+            return [0]
+        types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
+        resolved_type = str(move_type or "normal").lower()
+        if (
+            resolved_type == "normal"
+            and "ghost" in types
+            and effective_ability(attacker, defender) not in ("scrappy", "mindseye")
+        ):
+            return [0]
+        if _wonder_guard_stops(attacker, defender, resolved_type, types):
+            return [0]
+        return [20]
+
+    def _dragon_rage(attacker, defender):
+        return _resolve_dragon_rage(attacker, defender)
+
+    def _sonic_boom(attacker, defender):
+        return _resolve_sonic_boom(attacker, defender)
+
+    damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("dragonrage", _dragon_rage)
+    damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("sonicboom", _sonic_boom)
+
+    native_calculate = damage_calculator._calculate_damage
+    if getattr(native_calculate, "_ankimon_fixed_damage_moves", False):
+        return
+
+    @wraps(native_calculate)
+    def calculate_damage(
+        attacker, defender, move, conditions=None, calc_type="average"
+    ):
+        attacking_move = damage_calculator.get_move(move)
+        if attacking_move and attacking_move.get(constants.CATEGORY) in (
+            constants.PHYSICAL,
+            constants.SPECIAL,
+        ):
+            move_id = attacking_move.get(constants.ID)
+            if move_id == "sonicboom":
+                return _resolve_sonic_boom(
+                    attacker, defender, attacking_move.get(constants.TYPE) or "normal"
+                )
+            if move_id == "dragonrage":
+                return _resolve_dragon_rage(
+                    attacker, defender, attacking_move.get(constants.TYPE) or "dragon"
+                )
+        return native_calculate(
+            attacker, defender, move, conditions=conditions, calc_type=calc_type
+        )
+
+    calculate_damage._ankimon_fixed_damage_moves = True
+    damage_calculator._calculate_damage = calculate_damage
+    find_state_instructions._calculate_damage = calculate_damage

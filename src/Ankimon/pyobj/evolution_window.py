@@ -33,6 +33,16 @@ from ..functions.evolution_requirements import (
 )
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
+from ..functions.auto_move_replacement import (
+    MAX_MOVES,
+    auto_move_replacement_enabled,
+    saved_moves,
+)
+from ..functions.trainer_functions import (
+    auto_learn_moves,
+    learned_moves_message,
+    show_learned_moves,
+)
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
     evolution_required_time,
@@ -97,6 +107,16 @@ def _moves_gained_on_evolution(species_name, level):
             moves.append(move)
 
     return moves
+
+
+def _prepare_evolution_moves(pokemon, offered):
+    """Return the moves to keep and any offers left for the manual dialogs."""
+    attacks = pokemon.get("attacks", [])
+    if auto_move_replacement_enabled(services.settings):
+        chosen = auto_learn_moves(pokemon, attacks, offered)
+        if chosen is not None:
+            return chosen, ()
+    return attacks, offered
 
 
 class EvoWindow(QWidget):
@@ -805,15 +825,18 @@ class EvoWindow(QWidget):
             pokemon["name"] = evo_name.capitalize()
             pokemon["id"] = evo_id
             pokemon["type"] = search_pokedex(evo_name.lower(), "types")
-            attacks = pokemon["attacks"]
-            attacks_before = list(attacks)
-            new_attacks = _moves_gained_on_evolution(
-                evo_name.lower(), int(pokemon["level"])
+            base_stats = search_pokedex(evo_name.lower(), "baseStats")
+            pokemon["base_stats"] = base_stats
+            pokemon["stats"] = base_stats
+            moves_before = saved_moves(pokemon)
+            attacks, new_attacks = _prepare_evolution_moves(
+                pokemon,
+                _moves_gained_on_evolution(evo_name.lower(), int(pokemon["level"])),
             )
             replaced_moves = []
             for new_attack in new_attacks:
                 if new_attack not in attacks:
-                    if len(attacks) < 4:
+                    if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
                     else:
                         # Parent to the Anki main window, not this evolution
@@ -855,9 +878,6 @@ class EvoWindow(QWidget):
                                 "info", self.translator.translate("no_attack_selected")
                             )
             pokemon["attacks"] = attacks
-            base_stats = search_pokedex(evo_name.lower(), "baseStats")
-            pokemon["base_stats"] = base_stats
-            pokemon["stats"] = base_stats
             pokemon["xp"] = 0
             hp_stat = int(base_stats["hp"])
             iv = pokemon["iv"]
@@ -981,7 +1001,7 @@ class EvoWindow(QWidget):
 
             if int(prevo_id) == NINCADA and int(evo_id) == NINJASK:
                 try:
-                    self._leave_shedinja(db, pokemon, attacks_before)
+                    self._leave_shedinja(db, pokemon, moves_before or [])
                 except Exception as e:
                     # Ninjask is saved already, so finish its evolution.
                     self.logger.log("error", f"Could not add Shedinja: {e}")
@@ -1000,6 +1020,14 @@ class EvoWindow(QWidget):
             # add shiny charm if evolution completed pokedex.
             maybe_grant_shiny_charm(db)
 
+            if (
+                auto_move_replacement_enabled(services.settings)
+                and moves_before is not None
+                and not replaced_moves
+            ):
+                show_learned_moves(
+                    learned_moves_message(pokemon["nickname"], moves_before, attacks)
+                )
             for selected_attack, new_attack in replaced_moves:
                 self.logger.log_and_showinfo(
                     "info",
@@ -1108,10 +1136,14 @@ class EvoWindow(QWidget):
             # Level-up moves only: the Pokemon stays as prevo_name, so the
             # evolution-only ("9L0") moves must not be granted here.
             new_attacks = get_levelup_move_for_pokemon(prevo_name.lower(), int(level))
+            if auto_move_replacement_enabled(services.settings):
+                # The level-up already chose from these. Choosing again could
+                # only undo what the player changed in the PC since then.
+                new_attacks = ()
 
             for new_attack in new_attacks:
                 if new_attack not in attacks:
-                    if len(attacks) < 4:
+                    if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
                     else:
                         # Parent to the Anki main window, not this evolution

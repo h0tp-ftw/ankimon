@@ -256,7 +256,7 @@ def main():
     for button, words in (
         (".restore-btn", ("Restore this backup?", "Current save")),
         (".delete-btn", ("undo",)),
-        ("#manual-backup-btn", ("copy of your game",)),
+        ("#manual-backup-btn", ("copy of your game", "until you manually delete it")),
     ):
         for leave in ("cancel", "escape", "backdrop"):
             js(f"document.querySelector('{button}').click()")
@@ -319,11 +319,30 @@ def main():
             "The empty list is not announced",
         )
         assert js("document.querySelectorAll('.backup-row').length") == 0
-        assert "first backup" in js(
-            "document.getElementById('backup-status').textContent"
-        )
+        status = js("document.getElementById('backup-status').textContent")
+        assert "first backup" in status
+        assert f"the newest {manager.MAX_BACKUPS}. Yours stay until" in status
         assert not js("document.getElementById('manual-backup-btn').disabled")
         wait(lambda: not WorkerQueryOp.active, "Empty refresh did not finish")
+
+        # Developer mode keeps more, and the page says so without a reload.
+        setting = manager.settings_obj.get
+        with patch.object(
+            manager.settings_obj,
+            "get",
+            side_effect=lambda key, *default: (
+                key == "misc.developer_mode" or setting(key, *default)
+            ),
+        ):
+            js("window.refreshBackups()")
+            wait(
+                lambda: (
+                    f"any from the last {manager.MAX_BACKUP_AGE_DAYS} days. Yours stay"
+                    in js("document.getElementById('backup-status').textContent")
+                ),
+                "The page does not describe developer mode",
+            )
+            wait(lambda: not WorkerQueryOp.active, "Mode refresh did not finish")
     js("window.refreshBackups()")
     wait(
         lambda: js("document.querySelectorAll('.backup-row').length") == len(untouched),

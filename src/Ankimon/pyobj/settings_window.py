@@ -415,6 +415,7 @@ class SettingsWindow(QMainWindow):
                     "Level Settings": {
                         "settings": [
                             "Remove Level Cap",
+                            "Auto Move Replacement",
                         ]
                     },
                 },

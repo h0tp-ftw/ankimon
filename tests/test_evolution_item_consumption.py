@@ -505,8 +505,12 @@ def test_evolve_pokemon_regional_form_growth_rate_fallback():
         patch.stopall()
 
 
-def test_evolve_pokemon_establishes_modality_before_foregrounding_move_dialog():
+@pytest.mark.parametrize("auto", [False, True])
+def test_evolve_pokemon_move_dialog_order_or_auto_replacement(monkeypatch, auto):
     evo_mod, pokedex_funcs = _load_evo_window()
+    monkeypatch.setattr(
+        evo_mod.services, "settings", {"battle.auto_move_replacement": auto}
+    )
     mock_db = MagicMock()
     mock_db.save_pokemon.return_value = True
     mock_db.get_pokemon.return_value = {
@@ -522,12 +526,16 @@ def test_evolve_pokemon_establishes_modality_before_foregrounding_move_dialog():
     evo_mod.services.db = mock_db
     events = _install_dialog_order_probe(evo_mod)
 
+    told = []
+    monkeypatch.setattr(
+        evo_mod, "show_learned_moves", lambda *texts: told.extend(filter(None, texts))
+    )
     handles = _apply_common_patches()
     try:
-        handles["moves"].return_value = ["quick-attack"]
+        handles["moves"].return_value = ["watergun"]
         handles["search"].side_effect = lambda name, key: {
-            "types": ["Normal"],
-            "baseStats": {"hp": 50},
+            "types": ["Water"],
+            "baseStats": {"hp": 130, "atk": 65, "spa": 110},
             "abilities": {"0": "run-away"},
         }[key]
         pokedex_funcs.get_pretty_name_for_id = lambda pokemon_id: (
@@ -544,17 +552,72 @@ def test_evolve_pokemon_establishes_modality_before_foregrounding_move_dialog():
             main_pokemon=None,
         )
 
-        assert events == ["scheduled", "exec", "raise", "activate", "delete"]
+        assert events == (
+            [] if auto else ["scheduled", "exec", "raise", "activate", "delete"]
+        )
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert saved["id"] == 134
+        assert saved["attacks"] == [
+            "watergun" if auto else "tackle",
+            "growl",
+            "bite",
+            "swift",
+        ]
+        # Nobody was asked, so the player has to be told what is gone.
+        assert told == (
+            ["Your Vaporeon forgot Tackle and learned Water Gun!"] if auto else []
+        )
     finally:
         patch.stopall()
 
 
-def test_cancel_evolution_establishes_modality_before_foregrounding_move_dialog():
+@pytest.mark.parametrize("auto", [False, True])
+def test_a_pokemon_with_unreadable_moves_can_still_evolve(monkeypatch, auto):
     evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(
+        evo_mod.services, "settings", {"battle.auto_move_replacement": auto}
+    )
+    mock_db = MagicMock()
+    mock_db.save_pokemon.return_value = True
+    mock_db.get_pokemon.return_value = {
+        "id": 133,
+        "name": "Eevee",
+        "level": 20,
+        "ability": "run-away",
+        "nickname": "Eevee",
+        "attacks": None,
+        "iv": {"hp": 1},
+        "ev": {"hp": 0},
+        "shiny": False,
+    }
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["moves"].return_value = []
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Water"],
+            "baseStats": {"hp": 130},
+            "abilities": {"0": "water-absorb"},
+        }[key]
+        win = _make_evo_window(evo_mod)
+        win.evolve_pokemon("some-uuid", 133, "eevee", 134, "vaporeon", None)
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert (saved["id"], saved["attacks"]) == (134, None)
+    finally:
+        patch.stopall()
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_cancel_evolution_move_dialog_order_or_auto_replacement(monkeypatch, auto):
+    evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(
+        evo_mod.services, "settings", {"battle.auto_move_replacement": auto}
+    )
     mock_db = MagicMock()
     mock_db.get_pokemon.return_value = {
         "id": 133,
         "name": "Eevee",
+        "type": ["Normal"],
         "level": 20,
         "attacks": ["tackle", "growl", "bite", "swift"],
     }
@@ -569,7 +632,13 @@ def test_cancel_evolution_establishes_modality_before_foregrounding_move_dialog(
         win.main_pokemon = None
         win.cancel_evolution("some-uuid", "eevee")
 
-    assert events == ["scheduled", "exec", "raise", "activate", "delete"]
+    assert events == (
+        [] if auto else ["scheduled", "exec", "raise", "activate", "delete"]
+    )
+    saved = mock_db.save_pokemon.call_args.args[0]
+    assert saved["evolution_rejected"] is True
+    # The level-up already chose. Choosing again would undo a later change by hand.
+    assert saved["attacks"] == ["tackle", "growl", "bite", "swift"]
 
 
 def test_moves_gained_on_evolution_unions_levelup_and_evolution_moves():
@@ -1216,8 +1285,15 @@ def test_display_evo_complete_layout_keeps_upscale_without_centering():
 @pytest.mark.parametrize(
     "team_size, released", [(0, 0), (1, 1), (5, 0), (6, 0), (6, 1)]
 )
-def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(team_size, released):
+@pytest.mark.parametrize("auto", [False, True])
+def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(
+    monkeypatch, team_size, released, auto
+):
     evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(
+        evo_mod.services, "settings", {"battle.auto_move_replacement": auto}
+    )
+    monkeypatch.setattr(evo_mod, "show_learned_moves", MagicMock())
     mock_db = MagicMock()
     # The save keeps the place of a Pokémon that was released or traded away.
     saved = [{"individual_id": str(slot)} for slot in range(team_size)]
