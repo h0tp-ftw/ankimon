@@ -361,6 +361,7 @@ def _install_damage_mechanics():
         mutator, defender, damage, accuracy, attacking_move, instruction
     ):
         on_hit_boosts = attacking_move.get(_ON_HIT_BOOSTS_KEY)
+        endured = attacking_move.get("_ankimon_endure_damage") == 0
         turn_so_far = getattr(instruction, "instructions", None)
         real_instruction = isinstance(turn_so_far, list)
         first_added = len(turn_so_far) if real_instruction else 0
@@ -454,7 +455,7 @@ def _install_damage_mechanics():
             boosted = []
             for instruction_set in results:
                 if not _on_hit_item_triggers(
-                    mutator, instruction_set, defender, on_hit_boosts, first_added
+                    mutator, instruction_set, defender, on_hit_boosts, first_added, endured
                 ):
                     boosted.append(instruction_set)
                     continue
