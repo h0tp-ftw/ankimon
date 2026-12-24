@@ -5,6 +5,10 @@ Every stat change the engine resolves for a move goes through
 Metal Body and White Smoke, who refuse only drops other Pokémon cause, and it
 knows neither Hyper Cutter, Mirror Armor nor Simple. This module decides each
 stage change first and hands the engine the part that lands on the holder.
+
+A move's user causes the changes the move makes, except where the opponent turns
+them back on it: Silk Trap's Speed drop, and a move Magic Bounce returns. The
+engine writes both into the move as if they were the user's own.
 """
 
 from contextlib import contextmanager, nullcontext
@@ -14,19 +18,36 @@ from ...poke_engine import constants, find_state_instructions, instruction_gener
 from ...poke_engine.special_effects.abilities.modify_attack_against import (
     ability_modify_attack_against,
 )
+from ..move_tracking import _charging_turn
 from .layering import layer
-from .suppression import effective_item, shown_as
+from .suppression import aims_at_holder, effective_ability, effective_item, shown_as
 
 _MAX = constants.MAX_BOOSTS
 _OPPOSITE = instruction_generator.opposite_side
-#: The side causing the stat changes being resolved; None when it is not known.
-_source = ContextVar("ankimon_stat_change_source", default=None)
+_ACTIVE = instruction_generator.get_side_from_state
+_CONTRARY = "contrary"
+_MIRROR_ARMOR = "mirrorarmor"
+_SIMPLE = "simple"
+#: Abilities that decide what becomes of a stage change.
+_DECIDING = constants.IMMUNE_TO_STAT_LOWERING_ABILITIES | {
+    _CONTRARY,
+    _MIRROR_ARMOR,
+    _SIMPLE,
+    "hypercutter",
+}
+#: Which side causes the stat changes being resolved (None when it is not
+#: known), and whether a Substitute on the other side leaves them be.
+_source = ContextVar("ankimon_stat_change_source", default=(None, True))
+
+
+class _TurnedBack(dict):
+    """A move's stages that the opponent turned back on the move's user."""
 
 
 @contextmanager
-def caused_by(side):
+def caused_by(side, *, through_substitute=True):
     """Mark ``side`` as causing the stat changes the engine resolves in this block."""
-    token = _source.set(side)
+    token = _source.set((side, through_substitute))
     try:
         yield
     finally:
@@ -44,12 +65,12 @@ def refuses_drop(ability, item, stat):
 
 def _as_simple_doubles_it(ability, stages):
     """Simple doubles a stage change the holder receives."""
-    return stages * 2 if ability == "simple" else stages
+    return stages * 2 if ability == _SIMPLE else stages
 
 
 def _as_contrary_inverts_it(ability, stages):
     """Contrary inverts a stage change the holder receives."""
-    return -stages if ability == "contrary" else stages
+    return -stages if ability == _CONTRARY else stages
 
 
 def through_contrary(boosts, striker, holder):
@@ -60,10 +81,10 @@ def through_contrary(boosts, striker, holder):
     Down's is, is handed back to that hook on a move carrying nothing else, so
     its suppression rules stay the engine's.
     """
-    if holder.ability != "contrary":
+    if holder.ability != _CONTRARY:
         return boosts
     probe = ability_modify_attack_against(
-        "contrary",
+        _CONTRARY,
         {
             constants.TARGET: constants.NORMAL,
             constants.BOOSTS: dict(boosts),
@@ -75,7 +96,7 @@ def through_contrary(boosts, striker, holder):
     return probe.get(constants.BOOSTS) or boosts
 
 
-def _for_holder(holder, striker, boosts):
+def _for_holder(holder, striker, boosts, through_substitute):
     """Split ``boosts`` into what lands on ``holder``, what Mirror Armor reflects,
     and which of the holder's attributes the engine must not see.
 
@@ -84,18 +105,21 @@ def _for_holder(holder, striker, boosts):
     """
     ability = holder.ability
     item = effective_item(holder, striker)
-    # A Substitute keeps an opposing move off its holder altogether, so nothing
-    # is left for Mirror Armor to send back.
-    if "substitute" in holder.volatile_status:
-        striker = None
     kept, reflected = {}, {}
     for stat, stages in boosts.items():
         stages = _as_simple_doubles_it(ability, stages)
         if stages < 0 and striker is not None:
-            if ability == "mirrorarmor":
-                reflected[stat] = stages
-                continue
+            # A Clear Amulet acts before Mirror Armor does.
             if refuses_drop(ability, item, stat):
+                continue
+            if ability == _MIRROR_ARMOR and holder.get_boost_from_boost_string(stat) > -_MAX:
+                # A Substitute keeps the drop off its holder altogether, so nothing
+                # is left to send back, and a fainted holder sends nothing back.
+                if holder.hp > 0 and (
+                    through_substitute
+                    or constants.SUBSTITUTE not in holder.volatile_status
+                ):
+                    reflected[stat] = stages
                 continue
         kept[stat] = stages
     hide = {}
@@ -115,6 +139,8 @@ def _for_striker(striker, holder, reflected):
     Clear Body, Hyper Cutter or Clear Amulet refuses it, and its Contrary turns
     it into a raise.
     """
+    if striker.hp <= 0:
+        return {}
     ability = striker.ability
     item = effective_item(striker, holder)
     changes = {}
@@ -141,10 +167,9 @@ def _reflect(mutator, source, reflected, results, landed):
             continue
         mutator.apply(outcome.instructions)
         try:
-            sides = instruction_generator.get_side_from_state
             changes = _for_striker(
-                sides(mutator.state, source).active,
-                sides(mutator.state, _OPPOSITE[source]).active,
+                _ACTIVE(mutator.state, source).active,
+                _ACTIVE(mutator.state, _OPPOSITE[source]).active,
                 reflected,
             )
         finally:
@@ -155,20 +180,47 @@ def _reflect(mutator, source, reflected, results, landed):
     return out
 
 
+def _decides_stages(state, side_string):
+    """Whether anything here can change what the engine makes of a stage change.
+
+    The turn so far can still have traded a Clear Amulet to the other side.
+    """
+    holder = _ACTIVE(state, side_string).active
+    foe = _ACTIVE(state, _OPPOSITE[side_string]).active
+    return (
+        holder.ability in _DECIDING
+        or holder.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
+        or foe.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
+    )
+
+
 def _boosts(original):
     def get_instructions_from_boosts(mutator, side_string, boosts, accuracy, instruction):
-        # An accuracy of False is a move that failed on the way (a Substitute, Soundproof).
-        if instruction.frozen or not boosts or accuracy is False:
+        # An accuracy of False is a move that failed on the way (Protect, Soundproof).
+        if (
+            instruction.frozen
+            or not boosts
+            or accuracy is False
+            or not _decides_stages(mutator.state, side_string)
+        ):
             return original(mutator, side_string, boosts, accuracy, instruction)
-        source = _source.get()
+        source, through_substitute = _source.get()
+        turned_back = isinstance(boosts, _TurnedBack)
+        if turned_back:
+            source, through_substitute = _OPPOSITE[side_string], True
         mutator.apply(instruction.instructions)
         try:
-            sides = instruction_generator.get_side_from_state
-            holder = sides(mutator.state, side_string).active
+            holder = _ACTIVE(mutator.state, side_string).active
             striker = (
-                None if source in (None, side_string) else sides(mutator.state, source).active
+                None if source in (None, side_string) else _ACTIVE(mutator.state, source).active
             )
-            kept, reflected, hide = _for_holder(holder, striker, boosts)
+            if turned_back:
+                # Contrary's own hook saw these as aimed at the opponent.
+                boosts = {
+                    stat: _as_contrary_inverts_it(holder.ability, stages)
+                    for stat, stages in boosts.items()
+                }
+            kept, reflected, hide = _for_holder(holder, striker, boosts, through_substitute)
         finally:
             mutator.reverse(instruction.instructions)
         if not kept and reflected:
@@ -190,7 +242,13 @@ def _action(original):
     def resolve(
         mutator, attacking_move, defending_move, attacker, defender, first_move, instructions
     ):
-        with caused_by(attacker):
+        striker = _ACTIVE(mutator.state, attacker).active
+        holder = _ACTIVE(mutator.state, defender).active
+        through_substitute = (
+            constants.SOUND in (attacking_move.get(constants.FLAGS) or {})
+            or effective_ability(striker, holder) == "infiltrator"
+        )
+        with caused_by(attacker, through_substitute=through_substitute):
             return original(
                 mutator,
                 attacking_move,
@@ -204,8 +262,31 @@ def _action(original):
     return resolve
 
 
+def _move(original):
+    def update_attacking_move(
+        side, attacker, defender, move, other_move, first, weather, terrain
+    ):
+        resolved = original(
+            side, attacker, defender, move, other_move, first, weather, terrain
+        )
+        if (
+            resolved.get(constants.BOOSTS)
+            and resolved[constants.TARGET] == constants.SELF
+            and aims_at_holder(move)
+            and not _charging_turn(resolved)
+        ):
+            resolved = {
+                **resolved,
+                constants.BOOSTS: _TurnedBack(resolved[constants.BOOSTS]),
+            }
+        return resolved
+
+    return update_attacking_move
+
+
 def install():
     layer(instruction_generator, "get_instructions_from_boosts", "stat_stages", _boosts)
+    layer(find_state_instructions, "update_attacking_move", "stat_stages.turned_back", _move)
     layer(
         find_state_instructions, "get_state_instructions_from_move", "stat_stages.source", _action
     )

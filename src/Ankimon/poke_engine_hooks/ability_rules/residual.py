@@ -2,28 +2,36 @@
 
 Magic Guard leaves its holder to be hurt by attacks only. The engine knows that
 for weather, poison, burn and Leech Seed, and not for recoil, Life Orb, binding
-moves, Salt Cure or Liquid Ooze. Overcoat and Minior in Meteor form are not
-hurt by weather.
+moves, Salt Cure, Liquid Ooze, Black Sludge, or what Rough Skin, Rocky Helmet,
+Spiky Shield and moves like Steel Beam do to the attacker. What a move costs its
+user on purpose, as Belly Drum does, is not damage. Overcoat keeps out weather
+damage only.
 
 ``guards_indirect`` is the one Magic Guard check. The engine's own checks read
 the ability straight off the Pokémon, so they are shown a switched-off ability
 as absent.
 """
 
-from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 
-from ...poke_engine import constants, damage_calculator, instruction_generator
+from ...poke_engine import (
+    constants,
+    damage_calculator,
+    find_state_instructions,
+    instruction_generator,
+)
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
+from ...poke_engine.special_effects.items import end_of_turn
 from ...poke_engine.special_effects.items import modify_attack_being_used as items_being_used
 from .layering import layer, strike_start
-from .shields_down import in_meteor_form
 from .suppression import (
+    NEUTRALIZING_GAS,
+    EngineView,
     SteppedMutator,
     effective_ability,
-    refreshing,
+    effective_weather,
+    masks,
     shown_as,
-    without_volatiles,
 )
 
 MAGIC_GUARD = "magicguard"
@@ -37,99 +45,86 @@ _WEATHER_PROOF_TYPES = ("ice", "rock")
 _OPPOSITE = instruction_generator.opposite_side
 _ACTIVE = instruction_generator.get_side_from_state
 
-#: The types each battler really has, while the synthetic weather-proof types
-#: stand in for them.
-_real_types = ContextVar("ankimon_residual_real_types", default=None)
+#: Abilities that make the end of a turn different from what the engine reads.
+_AT_END_OF_TURN = frozenset(
+    {MAGIC_GUARD, OVERCOAT, NEUTRALIZING_GAS, "klutz", "airlock", "cloudnine"}
+)
+#: How a move that makes its user faint, such as Explosion, says so.
+_FAINTS = [-1, 1]
+
+#: What the engine is shown of the end of the turn being resolved.
+_view = ContextVar("ankimon_end_of_turn_view", default=None)
 
 
 def guards_indirect(pokemon, foe):
     """Whether ``pokemon``'s working ability keeps out damage that no attack dealt."""
-    return effective_ability(pokemon, foe) == MAGIC_GUARD
+    return pokemon.ability == MAGIC_GUARD and effective_ability(pokemon, foe) == MAGIC_GUARD
 
 
-def safe_from_weather(pokemon, foe):
-    """Whether ``pokemon``'s working ability keeps out weather damage."""
-    return effective_ability(pokemon, foe) == OVERCOAT or in_meteor_form(pokemon, foe)
-
-
-@contextmanager
-def weather_proof(pokemon):
-    """Show the engine ``pokemon`` with the types no weather hurts.
-
-    The engine decides weather chip by type. The synthetic types must stay out
-    of the damage formula — a Rock type added during a sandstorm earns the
-    calculator's Special Defence bonus — so ``_delayed`` puts the real types
-    back for Future Sight, the one hit the end of a turn calculates.
-    """
-    real = _real_types.get() or {}
-    token = _real_types.set(
-        real if pokemon in real else {**real, pokemon: pokemon.types}
-    )
-    try:
-        with shown_as(pokemon, types=[*pokemon.types, *_WEATHER_PROOF_TYPES]):
-            yield
-    finally:
-        _real_types.reset(token)
-
-
-def _delayed(original):
-    """``calculate_futuresight_damage``, with the real types back in place."""
-    def calculate_futuresight_damage(state, *args):
-        with ExitStack() as stack:
-            for pokemon, types in (_real_types.get() or {}).items():
-                stack.enter_context(shown_as(pokemon, types=types))
-            return original(state, *args)
-
-    return calculate_futuresight_damage
-
-
-def _residual_view(mutator):
-    """``suppression.show_engine`` for an end of turn, extended by this module's rules.
+def _seen_at_end_of_turn(state):
+    """What the engine is shown of ``state``: ``suppression``'s view, extended by
+    this module's rules.
 
     The engine has no check for a binding move or Salt Cure: it reads the
-    volatile status. And it decides weather damage by type. The suppression
-    mask itself is re-decided after every phase the engine works through —
-    ``_end_of_turn`` hands it a mutator that calls ``remask`` — because weather
-    chip can faint the Neutralizing Gas holder before burn resolves, and the
-    other battler's Magic Guard must then keep the burn out after all.
-
-    Returns the contexts to enter and the callback that re-decides the mask.
+    volatile status. And it decides weather damage by type.
     """
-    state = mutator.state
-    first = state.user.active
-    second = state.opponent.active
-    stack = ExitStack()
+    first, second = state.user.active, state.opponent.active
+    weather = effective_weather(first, second, state.weather)
+    if weather != state.weather:
+        yield state, {"weather": weather}, ()
+    yield from masks(first, second, attacking=False, items=True)
     for pokemon, foe in ((first, second), (second, first)):
         if pokemon.hp <= 0:
             continue
-        if guards_indirect(pokemon, foe):
-            stack.enter_context(without_volatiles(pokemon, _UNCHECKED_VOLATILES))
-        if safe_from_weather(pokemon, foe):
-            stack.enter_context(weather_proof(pokemon))
-    remask = stack.enter_context(refreshing(first, second, items=True))
-    return stack, remask
+        ability = effective_ability(pokemon, foe)
+        if ability == MAGIC_GUARD:
+            yield pokemon, {}, _UNCHECKED_VOLATILES
+        elif ability == OVERCOAT:
+            yield pokemon, {"types": [*pokemon.types, *_WEATHER_PROOF_TYPES]}, ()
 
 
 def _end_of_turn(original):
     def get_end_of_turn_instructions(
         mutator, instruction, bot_move, opponent_move, bot_moves_first
     ):
-        # What each Pokémon is left with this turn decides what can hurt it.
-        mutator.apply(instruction.instructions)
-        try:
-            view, remask = _residual_view(mutator)
-        finally:
-            mutator.reverse(instruction.instructions)
-        with view:
-            return original(
-                SteppedMutator(mutator, remask),
-                instruction,
-                bot_move,
-                opponent_move,
-                bot_moves_first,
-            )
+        state = mutator.state
+        if not _AT_END_OF_TURN.intersection(
+            (state.user.active.ability, state.opponent.active.ability)
+        ):
+            return original(mutator, instruction, bot_move, opponent_move, bot_moves_first)
+        with EngineView(lambda: _seen_at_end_of_turn(state)) as view:
+            token = _view.set(view)
+            try:
+                return original(
+                    SteppedMutator(mutator, view),
+                    instruction,
+                    bot_move,
+                    opponent_move,
+                    bot_moves_first,
+                )
+            finally:
+                _view.reset(token)
 
     return get_end_of_turn_instructions
+
+
+def _delayed(original):
+    """Future Sight, the one hit the end of a turn calculates, against real types.
+
+    A Rock type added during a sandstorm would earn the damage formula's Special
+    Defence bonus.
+    """
+
+    def calculate_futuresight_damage(state, *args):
+        view = _view.get()
+        if view is None:
+            return original(state, *args)
+        first, second = state.user.active, state.opponent.active
+        with shown_as(first, types=view.real(first, "types")):
+            with shown_as(second, types=view.real(second, "types")):
+                return original(state, *args)
+
+    return calculate_futuresight_damage
 
 
 def _no_recoil(
@@ -150,18 +145,57 @@ def _no_recoil(
 
 def _life_orb_without_cost(original):
     def lifeorb(attacking_move, attacking_pokemon, defending_pokemon):
-        attacking_move = original(attacking_move, attacking_pokemon, defending_pokemon)
-        if constants.HEAL in attacking_move and guards_indirect(
+        powered = original(attacking_move, attacking_pokemon, defending_pokemon)
+        if powered is attacking_move or not guards_indirect(
             attacking_pokemon, defending_pokemon
         ):
-            attacking_move = {
-                key: value
-                for key, value in attacking_move.items()
-                if key not in (constants.HEAL, constants.HEAL_TARGET)
-            }
-        return attacking_move
+            return powered
+        # The orb's cost took the place of anything the move itself does to its user.
+        return {
+            **powered,
+            constants.HEAL: attacking_move.get(constants.HEAL),
+            constants.HEAL_TARGET: attacking_move.get(constants.HEAL_TARGET),
+        }
 
     return lifeorb
+
+
+def _move(original):
+    # Rough Skin, Rocky Helmet, Spiky Shield, Steel Beam: the engine writes each
+    # as healing the attacker by less than nothing.
+    def update_attacking_move(
+        side, attacker, defender, move, other_move, first, weather, terrain
+    ):
+        resolved = original(
+            side, attacker, defender, move, other_move, first, weather, terrain
+        )
+        healing = resolved.get(constants.HEAL)
+        if (
+            healing
+            and healing[0] < 0
+            and list(healing) != _FAINTS
+            and move[constants.CATEGORY] in constants.DAMAGING_CATEGORIES
+            and resolved.get(constants.HEAL_TARGET) == constants.SELF
+            and guards_indirect(attacker, defender)
+        ):
+            resolved = {**resolved, constants.HEAL: None}
+        return resolved
+
+    return update_attacking_move
+
+
+def _black_sludge(original):
+    def blacksludge(state, side, holder, other_side, opponent):
+        step = original(state, side, holder, other_side, opponent)
+        if (
+            step is not None
+            and step[0] == constants.MUTATOR_DAMAGE
+            and guards_indirect(holder, opponent)
+        ):
+            return None
+        return step
+
+    return blacksludge
 
 
 def _damage(original):
@@ -193,6 +227,8 @@ def _damage(original):
 def install():
     modify_attack_being_used.ability_lookup[MAGIC_GUARD] = _no_recoil
     layer(items_being_used, LIFE_ORB, "residual.life_orb", _life_orb_without_cost)
+    layer(find_state_instructions, "update_attacking_move", "residual.self_damage", _move)
+    layer(end_of_turn, "blacksludge", "residual.black_sludge", _black_sludge)
     layer(instruction_generator, "get_instructions_from_damage", "residual", _damage)
     layer(instruction_generator, "get_end_of_turn_instructions", "residual", _end_of_turn)
     layer(

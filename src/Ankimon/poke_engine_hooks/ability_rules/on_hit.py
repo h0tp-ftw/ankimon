@@ -1,35 +1,38 @@
 """What a Pokémon's ability does when an opposing move reaches it.
 
-Rattled and Cotton Down act when their holder is hit. Flash Fire and Wind
-Rider turn the move away instead and gain from it, and Wind Rider also gains
-from any use of Tailwind.
+Rattled, Cotton Down and Tangling Hair act when their holder is hit. Flash Fire
+and Wind Rider turn the move away instead and gain from it, and Wind Rider also
+gains from a Tailwind starting on its own side.
 
-The engine's Cotton Down handler writes a Speed drop into every move the
-holder is hit by, status moves included, and the engine reads that part of a
-move only when it has no secondary effect. Rattled has no handler, and neither
-has what Flash Fire and Wind Rider gain from a move they turn away. This
-module reads each move after the engine resolved it instead.
+The engine's Cotton Down and Tangling Hair handlers write a Speed drop into the
+attacker's own move, where it passes for one the attacker causes itself, and the
+engine reads that part of a move only when it has no secondary effect. Rattled
+has no handler, and neither has what Flash Fire and Wind Rider gain from a move
+they turn away. This module adds what the holder's ability does where the engine
+resolves the move instead.
 """
 
-from ...poke_engine import constants, find_state_instructions, instruction_generator
+from ...poke_engine import (
+    constants,
+    damage_calculator,
+    instruction_generator,
+)
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
-from ..move_tracking import _defender_guard
+from ..move_tracking import MOVE_PROTECTED, _defender_guard
 from .layering import layer, strike_start
 from .stat_stages import caused_by, through_contrary
-from .suppression import aims_at_holder, effective_ability
+from .suppression import aims_at_holder, effective_ability, effective_item
 
 _OPPOSITE = instruction_generator.opposite_side
 _ACTIVE = instruction_generator.get_side_from_state
-_SIDES = (constants.USER, constants.OPPONENT)
-#: The instruction that starts Tailwind, on either side.
-_TAILWIND_STARTED = tuple(
-    (constants.MUTATOR_SIDE_START, side, constants.TAILWIND) for side in _SIDES
-)
 _WIND = "wind"
 _FLASH_FIRE = "flashfire"
 _WIND_RIDER = "windrider"
 _COTTON_DOWN = "cottondown"
+_RATTLED = "rattled"
+_TANGLING_HAIR = "tanglinghair"
+_HIT_REACTIONS = frozenset({_COTTON_DOWN, _RATTLED, _TANGLING_HAIR})
 _RATTLED_BY = frozenset({"dark", "bug", "ghost"})
 
 
@@ -41,85 +44,80 @@ def _active_with_ability(state, side):
 
 def turned_away_by(ability, attacking_move):
     """Whether ``ability`` turns an aimed ``attacking_move`` away."""
-    if not aims_at_holder(attacking_move):
-        return False
     if ability == _FLASH_FIRE:
-        return attacking_move.get(constants.TYPE) == "fire"
-    return ability == _WIND_RIDER and _WIND in (attacking_move.get(constants.FLAGS) or {})
+        turned = attacking_move.get(constants.TYPE) == "fire"
+    else:
+        turned = ability == _WIND_RIDER and _WIND in (
+            attacking_move.get(constants.FLAGS) or {}
+        )
+    return turned and aims_at_holder(attacking_move)
 
 
-def _absorbs_wind(attacking_move, attacking_pokemon, defending_pokemon):
-    """Wind Rider: a damaging wind move aimed at the holder deals nothing and
-    raises the holder's Attack instead, the way the engine's own immunities do
-    (see its ``wellbakedbody``). The engine then applies the raise like any
-    other a move carries.
+def _turns_away(attacking_move, attacking_pokemon, defending_pokemon):
+    """Flash Fire, Wind Rider: the move does nothing to the holder, hit or miss.
+
+    It is left as an empty status move of the same type and flags, for
+    ``_running`` to recognise where the move is actually used.
     """
-    if (
-        _WIND in attacking_move[constants.FLAGS]
-        and attacking_move[constants.CATEGORY] in constants.DAMAGING_CATEGORIES
-        and aims_at_holder(attacking_move)
-    ):
-        attacking_move = attacking_move.copy()
-        attacking_move[constants.BASE_POWER] = 0
-        attacking_move[constants.STATUS] = None
-        attacking_move[constants.SECONDARY] = None
-        attacking_move[constants.CATEGORY] = constants.STATUS
-        attacking_move[constants.BOOSTS] = {constants.ATTACK: 1}
-    return attacking_move
+    if not turned_away_by(defending_pokemon.ability, attacking_move):
+        return attacking_move
+    flags = attacking_move[constants.FLAGS]
+    return {
+        **attacking_move,
+        constants.CATEGORY: constants.STATUS,
+        constants.BASE_POWER: 0,
+        constants.ACCURACY: True,
+        constants.FLAGS: {k: v for k, v in flags.items() if k != constants.DRAG},
+        **dict.fromkeys(
+            (
+                constants.BOOSTS,
+                constants.HEAL,
+                constants.SECONDARY,
+                constants.SIDE_CONDITIONS,
+                constants.STATUS,
+                constants.VOLATILE_STATUS,
+            )
+        ),
+    }
 
 
 # --- What a move makes the holder gain: (side, causing side, change) triples ---
 
 
-def _turned_away_gain(target, side, ability):
+def _turned_away_gains(state, defender, attacking_move):
     """What the holder gains from a move its ability turned away: Flash Fire's
-    boost, or Wind Rider's Attack."""
-    if ability == _FLASH_FIRE:
-        if _FLASH_FIRE in target.volatile_status:
-            return None
-        return (constants.MUTATOR_APPLY_VOLATILE_STATUS, side, _FLASH_FIRE)
-    return {constants.ATTACK: 1}
-
-
-def _hit_gain(state, holder, damage, attacking_move):
-    """What the holder gains from this strike.
-
-    One that lands for nothing is a move Flash Fire turned away, on a branch
-    the engine has frozen: only an instruction can be added there.
-    """
-    target, ability = _active_with_ability(state, holder)
-    if not damage:
-        if not turned_away_by(ability, attacking_move):
-            return []
-        gain = _turned_away_gain(target, holder, ability)
-        return [(holder, holder, gain)] if gain else []
-    if ability == _COTTON_DOWN:
-        # The attacker loses Speed even when the holder has just fainted.
-        return [(_OPPOSITE[holder], holder, {constants.SPEED: -1})]
-    rattled = (
-        ability == "rattled"
-        and target.hp > 0
-        and attacking_move.get(constants.TYPE) in _RATTLED_BY
-    )
-    return [(holder, holder, {constants.SPEED: 1})] if rattled else []
-
-
-def _status_move_gain(state, defender, attacking_move):
-    """A status move the holder's ability turns away: Will-O-Wisp for Flash
-    Fire, a wind move for Wind Rider."""
+    boost, or Wind Rider's Attack. Nothing if the move could not reach it."""
     target, ability = _active_with_ability(state, defender)
-    if not turned_away_by(ability, attacking_move):
+    attacker = _ACTIVE(state, _OPPOSITE[defender]).active
+    if not damage_calculator.volatile_status_modifier(attacking_move, attacker, target):
+        # Underground, in the air or vanished, by the engine's own rules.
         return []
-    gain = _turned_away_gain(target, defender, ability)
-    return [(defender, defender, gain)] if gain else []
+    if ability == _WIND_RIDER:
+        return [(defender, defender, {constants.ATTACK: 1})]
+    if _FLASH_FIRE in target.volatile_status:
+        return []
+    boost = (constants.MUTATOR_APPLY_VOLATILE_STATUS, defender, _FLASH_FIRE)
+    return [(defender, defender, boost)]
 
 
-def _tailwind_gain(state, side):
-    """Tailwind raises the Attack of every Wind Rider holder, on either side."""
-    holder, ability = _active_with_ability(state, side)
-    if ability == _WIND_RIDER and holder.hp > 0:
-        return [(side, side, {constants.ATTACK: 1})]
-    return []
+def _hit_gains(state, holder, attacking_move):
+    """What a strike that landed on the holder makes either side gain."""
+    target, ability = _active_with_ability(state, holder)
+    if ability not in _HIT_REACTIONS:
+        return []
+    if ability == _RATTLED:
+        if target.hp > 0 and attacking_move.get(constants.TYPE) in _RATTLED_BY:
+            return [(holder, holder, {constants.SPEED: 1})]
+        return []
+    attacker = _OPPOSITE[holder]
+    striker = _ACTIVE(state, attacker).active
+    if ability == _TANGLING_HAIR and (
+        constants.CONTACT not in attacking_move.get(constants.FLAGS, {})
+        or effective_item(striker, target) == "protectivepads"
+    ):
+        return []
+    # The attacker loses Speed even when the holder has just fainted.
+    return [(attacker, holder, {constants.SPEED: -1})]
 
 
 def _in_state(mutator, outcome, read):
@@ -160,58 +158,6 @@ def _with_gains(mutator, outcome, gains):
     return branches
 
 
-def _after_hit(mutator, holder, damage, attacking_move, results, landed, guard):
-    """Add the holder's reaction to ``landed``, the outcome where the strike
-    reached it.
-
-    Every other outcome is a copy on which the attacker did not act or the
-    move missed. ``guard`` is what stood in front of the holder before the
-    strike: a Substitute this hit breaks is removed by the strike itself, and
-    the reaction must still know it was up.
-    """
-    out = []
-    for outcome in results:
-        if outcome is not landed:
-            out.append(outcome)
-        elif guard:
-            # Protect or a Substitute stopped the move before any ability could act on it.
-            out.append(outcome)
-        else:
-            gains = _in_state(
-                mutator, outcome, lambda s: _hit_gain(s, holder, damage, attacking_move)
-            )
-            out.extend(_with_gains(mutator, outcome, gains))
-    return out
-
-
-def _after_move(mutator, defender, attacking_move, outcomes, landed, start):
-    """A status move the holder's ability turned away, and any use of Tailwind."""
-    status = attacking_move.get(constants.CATEGORY) == constants.STATUS and aims_at_holder(
-        attacking_move
-    )
-    out = []
-    for outcome in outcomes:
-        gains = []
-        if (
-            status
-            and outcome is landed
-            # A frozen branch is a move that never ran: an attacker flinched or
-            # is too feeble to move, and its aim turns nothing away.
-            and not outcome.frozen
-            and not _defender_guard(mutator, defender, attacking_move, outcome)
-        ):
-            gains += _in_state(
-                mutator, outcome, lambda s: _status_move_gain(s, defender, attacking_move)
-            )
-        if any(step[:3] in _TAILWIND_STARTED for step in outcome.instructions[start:]):
-            for side in _SIDES:
-                gains += _in_state(
-                    mutator, outcome, lambda s, side=side: _tailwind_gain(s, side)
-                )
-        out.extend(_with_gains(mutator, outcome, gains) if gains else [outcome])
-    return out
-
-
 # --- Engine wrappers ---------------------------------------------------------------
 
 
@@ -219,44 +165,108 @@ def _damage(original):
     def get_instructions_from_damage(
         mutator, defender, damage, accuracy, attacking_move, instruction
     ):
-        acting = strike_start(instruction) is not None
+        if (
+            not damage
+            or strike_start(instruction) is None
+            or _ACTIVE(mutator.state, defender).active.ability not in _HIT_REACTIONS
+        ):
+            return original(mutator, defender, damage, accuracy, attacking_move, instruction)
         # What stands in front of the defender before the strike: the engine
         # adds a broken Substitute's removal to the outcome, which would hide
         # it from the reaction below.
-        guard = (
-            _defender_guard(mutator, defender, attacking_move, instruction)
-            if acting
-            else None
-        )
-        results = original(mutator, defender, damage, accuracy, attacking_move, instruction)
-        if acting and damage is not None:
-            results = _after_hit(
-                mutator, defender, damage, attacking_move, results, instruction, guard
+        guard = _defender_guard(mutator, defender, attacking_move, instruction)
+        out = []
+        for outcome in original(
+            mutator, defender, damage, accuracy, attacking_move, instruction
+        ):
+            # Every outcome but ``instruction`` is a copy on which the move missed.
+            if outcome is not instruction or guard:
+                out.append(outcome)
+                continue
+            gains = _in_state(
+                mutator, outcome, lambda state: _hit_gains(state, defender, attacking_move)
             )
-        return results
+            out.extend(_with_gains(mutator, outcome, gains))
+        return out
 
     return get_instructions_from_damage
 
 
-def _action(original):
-    def resolve(
-        mutator, attacking_move, defending_move, attacker, defender, first_move, instructions
-    ):
-        start = len(instructions.instructions)
-        outcomes = original(
-            mutator, attacking_move, defending_move, attacker, defender, first_move, instructions
-        )
-        if constants.SWITCH_STRING in attacking_move:
-            return outcomes
-        return _after_move(mutator, defender, attacking_move, outcomes, instructions, start)
+def _running(original):
+    """Where the engine lets a move run: what a move turned away gives the holder.
 
-    return resolve
+    The engine gets here with the move as resolved (Splash for a taunted user),
+    and not at all for a user that has fainted. The outcomes on which the user
+    flinched, slept or was paralysed are frozen.
+    """
+
+    def get_instructions_from_statuses_that_freeze_the_state(
+        mutator, attacker, defender, move, opponent_move, instruction
+    ):
+        outcomes = original(mutator, attacker, defender, move, opponent_move, instruction)
+        if (
+            instruction.frozen
+            or move.get(constants.CATEGORY) != constants.STATUS
+            or not turned_away_by(_active_with_ability(mutator.state, defender)[1], move)
+            or _defender_guard(mutator, defender, move, instruction) == MOVE_PROTECTED
+        ):
+            return outcomes
+        gains = _in_state(
+            mutator, instruction, lambda state: _turned_away_gains(state, defender, move)
+        )
+        out = []
+        for outcome in outcomes:
+            out.extend(
+                _with_gains(mutator, outcome, gains) if outcome is instruction else [outcome]
+            )
+        return out
+
+    return get_instructions_from_statuses_that_freeze_the_state
+
+
+def _side_conditions(original):
+    def get_instructions_from_side_conditions(
+        mutator, attacker_string, side_string, condition, instruction
+    ):
+        start = len(instruction.instructions)
+        outcomes = original(mutator, attacker_string, side_string, condition, instruction)
+        if condition != constants.TAILWIND:
+            return outcomes
+        out = []
+        for outcome in outcomes:
+            gains = [
+                (side, side, {constants.ATTACK: 1})
+                for side in _OPPOSITE
+                if any(
+                    step[:3] == (constants.MUTATOR_SIDE_START, side, constants.TAILWIND)
+                    for step in outcome.instructions[start:]
+                )
+                and _active_with_ability(mutator.state, side)[1] == _WIND_RIDER
+            ]
+            out.extend(_with_gains(mutator, outcome, gains))
+        return out
+
+    return get_instructions_from_side_conditions
 
 
 def install():
-    # Cotton Down's own handler and Wind Rider's are replaced by this module.
-    modify_attack_against.ability_lookup.update(windrider=_absorbs_wind)
-    modify_attack_against.ability_lookup.pop(_COTTON_DOWN, None)
+    # These handlers of the engine's own are replaced by this module.
+    modify_attack_against.ability_lookup.update(
+        dict.fromkeys((_FLASH_FIRE, _WIND_RIDER), _turns_away)
+    )
+    for ability in (_COTTON_DOWN, _TANGLING_HAIR):
+        modify_attack_against.ability_lookup.pop(ability, None)
     modify_attack_being_used.ability_lookup.pop(_WIND_RIDER, None)
     layer(instruction_generator, "get_instructions_from_damage", "on_hit", _damage)
-    layer(find_state_instructions, "get_state_instructions_from_move", "on_hit", _action)
+    layer(
+        instruction_generator,
+        "get_instructions_from_statuses_that_freeze_the_state",
+        "on_hit.running",
+        _running,
+    )
+    layer(
+        instruction_generator,
+        "get_instructions_from_side_conditions",
+        "on_hit.tailwind",
+        _side_conditions,
+    )

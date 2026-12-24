@@ -162,6 +162,7 @@ def hook_env(monkeypatch):
             "_ability_suppressed": lambda *a, **k: False,
         },
         "moves": {
+            "_install_double_shock": lambda: None,
             "_install_nihil_light": lambda: None,
             "_install_ohko_reversal_flail_logic": lambda: None,
             "_install_ramping_moves": lambda: None,

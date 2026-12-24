@@ -11,7 +11,7 @@ no-op.
 import functools
 import inspect
 
-from ...poke_engine import damage_calculator, find_state_instructions
+from ...poke_engine import constants, damage_calculator, find_state_instructions
 
 _LAYERS = "_ankimon_ability_rules_layers"
 #: Module global through which Ankimon's damage wrappers reach their original.
@@ -24,6 +24,8 @@ def _stands_in_for(function):
         getattr(function, "__wrapped__", None),
         getattr(function, "_ankimon_wrapped_function", None),
     ]
+    if isinstance(function, functools.partial):
+        found += [function.func, *function.args]
     for cell in getattr(function, "__closure__", None) or ():
         try:
             found.append(cell.cell_contents)
@@ -36,7 +38,9 @@ def _stands_in_for(function):
     return [
         inner
         for inner in found
-        if inspect.isfunction(inner) or inspect.ismethod(inner)
+        if inspect.isfunction(inner)
+        or inspect.ismethod(inner)
+        or isinstance(inner, functools.partial)
     ]
 
 
@@ -91,6 +95,16 @@ def layer_damage(tag, wrap):
     if find_state_instructions._calculate_damage is previous:
         find_state_instructions._calculate_damage = calculate
     return calculate
+
+
+def do_nothing(move):
+    """What ``move`` becomes when it cannot work at all: Splash, still of its type.
+
+    Protean and Libero take on the type of the move their holder chose, whether
+    or not it works, and the engine reads that type off the resolved move.
+    """
+    splash = find_state_instructions.lookup_move(constants.DO_NOTHING_MOVE)
+    return {**splash, constants.TYPE: move[constants.TYPE]}
 
 
 def strike_start(instruction):

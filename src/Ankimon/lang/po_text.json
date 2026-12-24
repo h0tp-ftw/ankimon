@@ -314,6 +314,8 @@
   "volatile_perishsong_remove": "{pokemon_name} escapa da Canção Mortal!",
   "volatile_saltcure_apply": "{pokemon_name} é curado com sal!",
   "volatile_saltcure_remove": "{pokemon_name} não está mais afetado pela cura de sal!",
+  "volatile_flashfire_apply": "O poder dos golpes do tipo Fogo de {pokemon_name} aumentou!",
+  "volatile_flashfire_remove": "Os golpes do tipo Fogo de {pokemon_name} voltaram ao poder normal!",
   "volatile_substitute_apply": "{pokemon_name} cria um substituto!",
   "volatile_substitute_remove": "O substituto de {pokemon_name} desaparece!",
   "volatile_endure_apply": "{pokemon_name} se prepara!",

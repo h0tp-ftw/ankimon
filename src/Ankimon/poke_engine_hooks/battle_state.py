@@ -248,6 +248,7 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         # Mobile sync reuses a companion for its next fight without the old state.
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
         player.volatile_status.discard("curse")
+        player.volatile_status.discard("flashfire")
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         wild.volatile_status.discard("curse")
         if state is not None:

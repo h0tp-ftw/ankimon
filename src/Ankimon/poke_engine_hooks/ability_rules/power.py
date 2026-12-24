@@ -58,8 +58,12 @@ def _dry_skin(attacking_move, attacking_pokemon, defending_pokemon):
 def _damage(original):
     def calculate(attacker, defender, move, conditions=None, calc_type="average"):
         # Zero stages make the engine's own Unaware branch land on the plain stat.
+        # Photon Geyser and Moongeist Beam ignore the target's ability.
         if (
-            move.get(constants.CATEGORY) == constants.SPECIAL
+            defender.ability == UNAWARE
+            and isinstance(move, dict)
+            and move.get(constants.CATEGORY) == constants.SPECIAL
+            and not move.get("ignoreAbility")
             and effective_ability(defender, attacker, move_user=attacker) == UNAWARE
         ):
             with shown_as(attacker, special_attack_boost=0):

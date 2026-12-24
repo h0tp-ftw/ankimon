@@ -794,6 +794,22 @@ def _install_stancechange_compat():
     before_move.stancechange = patched_stancechange
 
 
+def _install_double_shock():
+    """Keep Double Shock from stripping its user's Electric type off the live battle.
+
+    The engine records the type its user loses with the old and new types
+    swapped: applying it changes nothing, and undoing it, as every look ahead
+    within a turn does, takes the type away. The move then fails for a user that
+    moves second. Double Shock has never cost the type in Ankimon, so it doesn't here.
+    """
+    from ...poke_engine.special_effects.moves import after_move
+
+    def doubleshock(*_turn):
+        return None
+
+    after_move.doubleshock = doubleshock
+
+
 def _install_ramping_moves():
     from ...poke_engine.special_effects.moves import modify_move
     modify_move.move_lookup.update(ramping_moves.MOVE_POWERS)

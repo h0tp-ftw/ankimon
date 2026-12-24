@@ -314,6 +314,8 @@
   "volatile_perishsong_remove": "{pokemon_name} sfugge al Canto del Destino!",
   "volatile_saltcure_apply": "{pokemon_name} è salato!",
   "volatile_saltcure_remove": "{pokemon_name} non è più affetto dalla salatura!",
+  "volatile_flashfire_apply": "La potenza delle mosse di tipo Fuoco di {pokemon_name} aumenta!",
+  "volatile_flashfire_remove": "Le mosse di tipo Fuoco di {pokemon_name} tornano alla potenza normale!",
   "volatile_substitute_apply": "{pokemon_name} crea un sostituto!",
   "volatile_substitute_remove": "Il sostituto di {pokemon_name} scompare!",
   "volatile_endure_apply": "{pokemon_name} si prepara!",

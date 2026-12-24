@@ -314,6 +314,8 @@
   "volatile_perishsong_remove": "¡{pokemon_name} escapa del Canto Mortal!",
   "volatile_saltcure_apply": "¡{pokemon_name} está curado con sal!",
   "volatile_saltcure_remove": "¡{pokemon_name} ya no está afectado por la cura de sal!",
+  "volatile_flashfire_apply": "¡La potencia de los movimientos de tipo Fuego de {pokemon_name} aumentó!",
+  "volatile_flashfire_remove": "¡Los movimientos de tipo Fuego de {pokemon_name} vuelven a su potencia normal!",
   "volatile_substitute_apply": "¡{pokemon_name} crea un sustituto!",
   "volatile_substitute_remove": "¡El sustituto de {pokemon_name} se desvanece!",
   "volatile_endure_apply": "¡{pokemon_name} se prepara!",

@@ -14,6 +14,7 @@ from .patches.conditions import _install_curse_compat, _install_leaf_guard_compa
 from .pokemon_conversion import _patch_engine_constants, _install_form_tolerant_pokedex
 from .patches.items import _install_on_hit_boost_items
 from .patches.moves import (
+    _install_double_shock,
     _install_nihil_light,
     _install_ohko_reversal_flail_logic,
     _install_ramping_moves,
@@ -34,7 +35,8 @@ def _apply_engine_patch(patch):
         try:
             logger.log(
                 "error",
-                f"poke-engine compatibility patch {patch.__name__} failed: {error}",
+                "poke-engine compatibility patch "
+                f"{patch.__module__}.{patch.__name__} failed: {error}",
             )
         except Exception:
             pass
@@ -53,6 +55,7 @@ def install_engine_patches():
         _patch_engine_constants,
         _install_form_tolerant_pokedex,
         _install_stancechange_compat,
+        _install_double_shock,
         _install_leaf_guard_compat,
         _install_nihil_light,
         _install_curse_compat,

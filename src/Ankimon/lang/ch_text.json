@@ -314,6 +314,8 @@
   "volatile_perishsong_remove": "{pokemon_name} 逃脱了灭亡之歌！",
   "volatile_saltcure_apply": "{pokemon_name} 被盐治疗了！",
   "volatile_saltcure_remove": "{pokemon_name} 不再受到盐治疗的影响！",
+  "volatile_flashfire_apply": "{pokemon_name} 的火属性招式威力提高了！",
+  "volatile_flashfire_remove": "{pokemon_name} 的火属性招式威力恢复正常了！",
   "volatile_substitute_apply": "{pokemon_name} 制造了替身！",
   "volatile_substitute_remove": "{pokemon_name} 的替身消失了！",
   "volatile_endure_apply": "{pokemon_name} 准备忍耐！",

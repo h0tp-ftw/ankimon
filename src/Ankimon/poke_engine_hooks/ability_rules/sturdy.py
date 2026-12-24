@@ -20,9 +20,11 @@ _ENDURE_CAP = "_ankimon_endure_damage"
 
 def holds_at_full_hp(attacker, defender):
     """Whether ``defender``'s Sturdy is in force against a move ``attacker`` uses."""
-    return defender.hp == defender.maxhp and effective_ability(
-        defender, attacker, move_user=attacker
-    ) == STURDY
+    return (
+        defender.ability == STURDY
+        and defender.hp == defender.maxhp
+        and effective_ability(defender, attacker, move_user=attacker) == STURDY
+    )
 
 
 def _caps(original):
