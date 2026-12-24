@@ -93,8 +93,6 @@ _RAISES = {
     "wellbakedbody": {constants.DEFENSE: 2},
     _WIND_RIDER: {constants.ATTACK: 1},
 }
-#: Moves that cost their user HP whether or not they do anything.
-_PAID_ANYWAY = frozenset({"explosion", "mindblown", "selfdestruct"})
 #: Set on a move the holder's ability turned away, to that ability.
 _TURNED_AWAY = "_ankimon_turned_away_by"
 
@@ -125,7 +123,6 @@ def turns_away(attacking_move, attacking_pokemon, defending_pokemon):
         or charges_first(attacking_move, attacking_pokemon)
     ):
         return attacking_move
-    paid = attacking_move[constants.ID] in _PAID_ANYWAY
     return {
         **attacking_move,
         _TURNED_AWAY: ability,
@@ -135,13 +132,13 @@ def turns_away(attacking_move, attacking_pokemon, defending_pokemon):
         **dict.fromkeys(
             (
                 constants.BOOSTS,
+                constants.HEAL,
                 constants.SECONDARY,
                 constants.SIDE_CONDITIONS,
                 constants.STATUS,
                 constants.VOLATILE_STATUS,
             )
         ),
-        constants.HEAL: attacking_move.get(constants.HEAL) if paid else None,
     }
 
 
@@ -149,32 +146,28 @@ def turns_away(attacking_move, attacking_pokemon, defending_pokemon):
 
 
 def _turned_away_gains(state, defender, attacking_move):
-    """What the holder gains from a move its ability turned away, and what the move
-    costs its user all the same. Nothing if the move could not reach the holder."""
+    """What the holder gains from a move its ability turned away. Nothing if the move
+    could not reach it."""
     target = _ACTIVE(state, defender).active
-    user = _OPPOSITE[defender]
-    attacker = _ACTIVE(state, user).active
+    attacker = _ACTIVE(state, _OPPOSITE[defender]).active
     if target.hp <= 0 or not damage_calculator.volatile_status_modifier(
         attacking_move, attacker, target
     ):
         # Fainted, or underground, in the air or vanished by the engine's own rules.
         return []
-    gains = []
-    if attacking_move[constants.ID] in _PAID_ANYWAY and attacking_move[constants.HEAL]:
-        lost, of = attacking_move[constants.HEAL]
-        change = max(attacker.maxhp * lost / of, -attacker.hp)
-        gains.append((user, user, (constants.MUTATOR_HEAL, user, change)))
     ability = attacking_move[_TURNED_AWAY]
     if ability in _RAISES:
-        gains.append((defender, defender, _RAISES[ability]))
-    elif ability == _FLASH_FIRE:
-        if _FLASH_FIRE not in target.volatile_status:
-            boost = (constants.MUTATOR_APPLY_VOLATILE_STATUS, defender, _FLASH_FIRE)
-            gains.append((defender, defender, boost))
+        return [(defender, defender, _RAISES[ability])]
+    if ability == _FLASH_FIRE:
+        if _FLASH_FIRE in target.volatile_status:
+            return []
+        gain = (constants.MUTATOR_APPLY_VOLATILE_STATUS, defender, _FLASH_FIRE)
     elif target.hp < target.maxhp:
         healed = min(target.maxhp / 4, target.maxhp - target.hp)
-        gains.append((defender, defender, (constants.MUTATOR_HEAL, defender, healed)))
-    return gains
+        gain = (constants.MUTATOR_HEAL, defender, healed)
+    else:
+        return []
+    return [(defender, defender, gain)]
 
 
 def _hits_landed(attacking_move, striker_ability, damage, hp):

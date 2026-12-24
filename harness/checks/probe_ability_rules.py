@@ -957,6 +957,76 @@ class Rules(unittest.TestCase):
 
     # --- Damage that no attack deals -------------------------------------------------
 
+    def test_what_a_move_costs_its_user_whether_or_not_it_works(self):
+        def left(move, answer="splash", target=None, **user):
+            """The HP the user can have left, of 1000."""
+            target = target or mon(types=["normal"], speed=200)
+            turn = self.turn(mon(types=["normal"], speed=1, **user), target, move, answer)
+            return {round(hp) for hp in self.hp(turn, USER)}
+
+        def foe(**kwargs):
+            volatile = kwargs.pop("volatile", None)
+            target = mon(**{"types": ["normal"], "speed": 200, **kwargs})
+            if volatile:
+                target.volatile_status.add(volatile)
+            return target
+
+        evasive = foe()
+        evasive.evasion_boost = 6
+        everything = {"explosion": 0, "selfdestruct": 0, "mistyexplosion": 0, "mindblown": 500, "steelbeam": 500}
+        for move, hp in everything.items():
+            for name, answer, target in (
+                ("a hit", "splash", foe()),
+                ("Protect", "protect", foe()),
+                ("underground", "splash", foe(volatile="dig")),
+                ("a miss", "splash", evasive),
+                ("a Substitute", "splash", foe(volatile="substitute")),
+                ("Wonder Guard", "splash", foe(ability="wonderguard")),
+            ):
+                with self.subTest(move=move, into=name):
+                    self.assertEqual(left(move, answer, target), {hp})
+            with self.subTest(move=move, item="Life Orb"):
+                # The orb's own tenth is due only where the move did hit.
+                hit = max(0, hp - 100)
+                self.assertEqual(left(move, item="lifeorb") - {hp}, {hit} - {hp})
+                self.assertEqual(left(move, "protect", item="lifeorb"), {hp})
+            with self.subTest(move=move, ability="Magic Guard"):
+                guarded = {0} if hp == 0 else {H}
+                self.assertEqual(left(move, ability="magicguard", item="lifeorb"), guarded)
+                self.assertEqual(left(move, "protect", ability="magicguard"), guarded)
+            if move != "steelbeam":
+                with self.subTest(move=move, into="Damp"):
+                    self.assertEqual(left(move, target=foe(ability="damp")), {H}, "Damp stops it")
+        self.assertEqual(left("mindblown", "protect", hp=300), {0}, "no more than there is")
+        self.assertEqual(left("chloroblast", "protect"), {H}, "this one is paid for a hit only")
+        self.assertEqual(left("tackle", item="lifeorb"), {900})
+        flinched = mon(types=["normal"], speed=1)
+        flinched.volatile_status.add(constants.FLINCH)
+        turn = self.turn(flinched, foe(), "explosion")
+        self.assertEqual(self.hp(turn, USER), {H}, "it was never used")
+        turn = self.turn(mon(types=["normal"], speed=1), foe(), "explosion", "memento")
+        self.assertEqual(self.hp(turn, USER), {H}, "the battle is over by then")
+        for status, hps in ((None, {0}), ("par", {0, H})):
+            turn = self.turn(mon(ability="galvanize", speed=1, status=status), foe(types=["ground"]), "explosion")
+            self.assertEqual(self.hp(turn, USER), hps, "Electric into a Ground type")
+            self.assertEqual(self.hp(turn, FOE), {H})
+        turn = self.turn(mon(item="lifeorb", hp=900, speed=1), foe(hp=100), "painsplit")
+        self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({500}, {500}), "Pain Split is no attack")
+
+    def test_a_life_orb_costs_nothing_when_the_move_is_absorbed(self):
+        # Behind these shields, contact leaves its mark on the attacker all the same.
+        for shield, mark in (("splash", 0), ("protect", 0), ("silktrap", 0), ("spikyshield", 125)):
+            with self.subTest(shield=shield):
+                holder = mon(ability="voltabsorb", types=["normal"], speed=200)
+                turn = self.turn(mon(types=["normal"], item="lifeorb", speed=1), holder, "thunderpunch", shield)
+                self.assertEqual(self.hp(turn, USER), {H - mark})
+
+    def test_strength_sap_heals_no_one_when_it_is_absorbed(self):
+        for ability, answer, hp in (("sapsipper", "splash", 300), ("sapsipper", "protect", 300), (None, "splash", 600)):
+            with self.subTest(ability=ability, answer=answer):
+                turn = self.turn(mon(hp=300, speed=1), mon(ability=ability, types=["normal"], speed=200), "strengthsap", answer)
+                self.assertEqual({round(left, -2) for left in self.hp(turn, USER)}, {hp})
+
     def test_magic_guard_keeps_out_everything_but_attacks(self):
         holder = self.holder("magicguard")
         for weather in (constants.SAND, constants.HAIL):
