@@ -309,6 +309,97 @@ class Rules(unittest.TestCase):
                 ]
                 self.assertEqual(losses, [H // 8])
 
+    # --- What reaches its target -----------------------------------------------------
+
+    def test_a_status_move_that_is_stopped_does_nothing(self):
+        def left(turn):
+            return {
+                (p.hp, p.status, p.item, frozenset(p.volatile_status), tuple(stage(p, s) for s in (ATK, DEF, SPA, SPD, SPE)))
+                for p in (self.active(s, FOE) for _, s in turn)
+            }
+
+        def target(ability=None, types=("normal",), volatile=None, speed=1):
+            found = mon(ability=ability, types=list(types), speed=speed)
+            if volatile:
+                found.volatile_status.add(volatile)
+            return found
+
+        moves = ("leechseed", "confuseray", "taunt", "encore", "yawn", "swagger", "toxic", "growl", "partingshot", "trick")
+        for move in moves:
+            user = mon(types=["normal"], item="lifeorb" if move == "trick" else None)
+            prankster = mon(ability="prankster", types=["normal"], item=user.item, speed=200)
+            works = left(self.turn(user, target(), move))
+            idle = left(self.turn(user, target(), "splash"))
+            self.assertNotEqual(works, idle, move)
+            for name, turn, wanted in (
+                ("Protect", self.turn(user, target(speed=300), move, "protect"), idle),
+                ("Detect", self.turn(user, target(speed=300), move, "detect"), idle),
+                ("Baneful Bunker", self.turn(user, target(speed=300), move, "banefulbunker"), idle),
+                ("Spiky Shield", self.turn(user, target(speed=300), move, "spikyshield"), idle),
+                ("Silk Trap", self.turn(user, target(speed=300), move, "silktrap"), works),
+                ("Obstruct", self.turn(user, target(speed=300), move, "obstruct"), works),
+                (
+                    "underground",
+                    self.turn(user, target(volatile="dig"), move),
+                    left(self.turn(user, target(volatile="dig"), "splash")),
+                ),
+                ("Prankster", self.turn(prankster, target(), move), works),
+                (
+                    "Prankster into a Dark type",
+                    self.turn(prankster, target(types=["dark"]), move),
+                    left(self.turn(prankster, target(types=["dark"]), "splash")),
+                ),
+            ):
+                with self.subTest(move=move, into=name):
+                    self.assertEqual(left(turn), wanted)
+        for hidden in ("dig", "fly", "dive", "phantomforce", "shadowforce"):
+            with self.subTest("No Guard reaches everywhere", hidden=hidden):
+                turn = self.turn(mon(ability="noguard", speed=200), target(volatile=hidden), "growl")
+                self.assertEqual(self.stage(turn, FOE, ATK), {-1})
+                turn = self.turn(mon(speed=200), target("noguard", volatile=hidden), "growl")
+                self.assertEqual(self.stage(turn, FOE, ATK), {-1})
+        for types, status in ((["poison"], "tox"), (["normal"], None)):
+            turn = self.turn(mon(types=types, speed=200), target(volatile="fly"), "toxic")
+            self.assertIn(status, self.status(turn, FOE))
+        turn = self.turn(mon(types=["normal"], speed=200), target("soundproof"), "supersonic")
+        self.assertEqual(self.volatiles(turn, FOE), {frozenset()})
+        turn = self.turn(mon(speed=1), target(speed=200), "swordsdance", "protect")
+        self.assertEqual(self.stage(turn, USER, ATK), {2}, "a move of one's own is not stopped")
+        turn = self.turn(mon(speed=1), target(speed=200), "whirlwind", "protect")
+        self.assertTrue(turn)
+        turn = self.turn(mon(speed=1), mon(speed=200), "memento", "silktrap")
+        self.assertEqual((self.hp(turn, USER), self.stage(turn, FOE, ATK)), ({0}, {-2}))
+
+    def test_a_dark_type_stops_only_the_prankster_moves_aimed_at_it(self):
+        user, dark = mon(ability="prankster", hp=500), mon(types=["dark"])
+        self.assertEqual(self.stage(self.turn(user, dark, "swordsdance"), USER, ATK), {2})
+        self.assertEqual(self.stage(self.turn(user, dark, "growl"), FOE, ATK), {0})
+        self.assertEqual(self.hp(self.turn(user, dark, "recover"), USER), {H})
+        turn = self.turn(user, dark, "spikes")
+        self.assertEqual({s.opponent.side_conditions["spikes"] for _, s in turn}, {1})
+        self.assertEqual({s.weather for _, s in self.turn(user, dark, "raindance")}, {constants.RAIN})
+
+    def test_fixed_damage_does_not_reach_underground_either(self):
+        for move in ("seismictoss", "nightshade", "superfang", "endeavor", "painsplit", "sonicboom", "dragonrage"):
+            with self.subTest(move=move):
+                hidden = mon(types=["water"], speed=1)
+                self.assertLess(min(self.hp(self.turn(mon(speed=200, hp=400), hidden, move), FOE)), H)
+                hidden.volatile_status.add("dig")
+                turn = self.turn(mon(speed=200, hp=400), hidden, move)
+                self.assertEqual((self.hp(turn, FOE), self.hp(turn, USER)), ({H}, {400}))
+                turn = self.turn(mon(ability="noguard", speed=200, hp=400), hidden, move)
+                self.assertNotEqual(self.hp(turn, FOE), {H}, "No Guard reaches it")
+
+    def test_fixed_damage_that_cannot_hurt_the_target_costs_its_user_nothing(self):
+        for move, immune, item in (
+            ("finalgambit", "ghost", None), ("seismictoss", "ghost", "lifeorb"), ("nightshade", "normal", "lifeorb"),
+        ):
+            with self.subTest(move=move):
+                turn = self.turn(mon(types=["water"], speed=200, item=item), mon(types=[immune], speed=1), move)
+                self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({H}, {H}))
+        turn = self.turn(mon(types=["water"], speed=200, hp=300), mon(types=["water"], speed=1), "finalgambit")
+        self.assertEqual((self.hp(turn, USER), self.hp(turn, FOE)), ({0}, {700}))
+
     # --- Stat stages ----------------------------------------------------------------
 
     def test_clear_body_and_friends_refuse_only_what_others_cause(self):
