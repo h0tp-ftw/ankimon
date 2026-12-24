@@ -97,12 +97,18 @@ class _FakeWebView:
 def _make_shell_stub(shop_obj, *, defer_close=False, profile_page=None, has_profile_view=True):
     backup_page = _RecordingPage()
     shell = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    shell.addon_dir = _SRC / "Ankimon"
     shell.update_bridge = SimpleNamespace(
         defer_close_for_sprite_update=lambda: defer_close
     )
     shell.webview_backup = _FakeWebView(backup_page)
     shell.webview_profile = _FakeWebView(profile_page) if has_profile_view else None
+    shell.webview_items = _FakeWebView(_RecordingPage())
+    shell.webview_team = _FakeWebView(_RecordingPage())
+    shell.stack = MagicMock()
+    shell.loaded_screens = set()
     shell.current_screen = "profile"
+    shell.push_screen_data = MagicMock()
     shell._save_ankidex_prefs = MagicMock()
     shell._save_geometry = MagicMock()
     return shell, backup_page
@@ -207,6 +213,15 @@ const afterCloseFocusCalls = spriteBtn.focusCalls;
 windowObj.closeChooser();
 const secondCloseFocusCalls = spriteBtn.focusCalls;
 
+// 5. Closing when opener is disconnected and fallback button is missing does not throw
+elements['[data-action="sprite"]'] = null;
+spriteBtn.isConnected = false;
+modal.classList.remove('hidden');
+app.inert = true;
+windowObj.closeChooser();
+const missingFocusTargetClosed = modal.classList.contains('hidden');
+const missingFocusTargetInert = app.inert;
+
 process.stdout.write(JSON.stringify({
     exposed,
     closedStillHidden,
@@ -216,6 +231,8 @@ process.stdout.write(JSON.stringify({
     afterCloseInert,
     afterCloseFocusCalls,
     secondCloseFocusCalls,
+    missingFocusTargetClosed,
+    missingFocusTargetInert,
 }));
 """
     result = subprocess.run(
@@ -234,6 +251,8 @@ process.stdout.write(JSON.stringify({
     assert out["afterCloseInert"] is False
     assert out["afterCloseFocusCalls"] == 1
     assert out["secondCloseFocusCalls"] == 1
+    assert out["missingFocusTargetClosed"] is True
+    assert out["missingFocusTargetInert"] is False
 
 
 def test_close_profile_sprite_chooser_guards_missing_view_and_page(shop_obj):
@@ -296,3 +315,24 @@ def test_hide_event_closes_chooser_only_when_not_spontaneous(shop_obj):
 
     assert profile_page.scripts == []
     assert len(backup_page.scripts) == 1
+
+
+def test_load_screen_closes_profile_sprite_chooser_when_leaving_profile(shop_obj):
+    profile_page = _RecordingPage()
+    shell, _ = _make_shell_stub(shop_obj, profile_page=profile_page)
+    shell.loaded_screens = {shop_obj.SCREEN_PROFILE, shop_obj.SCREEN_ITEMS, shop_obj.SCREEN_TEAM}
+
+    # Re-loading SCREEN_PROFILE stays on Profile and does not dismiss the chooser.
+    shop_obj.AnkimonItemsWeb.load_screen(shell, shop_obj.SCREEN_PROFILE)
+    assert profile_page.scripts == []
+
+    # Switching away from SCREEN_PROFILE closes the chooser.
+    shop_obj.AnkimonItemsWeb.load_screen(shell, shop_obj.SCREEN_ITEMS)
+    assert profile_page.scripts == ["window.closeChooser && window.closeChooser();"]
+    assert shell.current_screen == shop_obj.SCREEN_ITEMS
+
+    profile_page.scripts.clear()
+
+    # Switching between non-Profile screens does not touch the chooser.
+    shop_obj.AnkimonItemsWeb.load_screen(shell, shop_obj.SCREEN_TEAM)
+    assert profile_page.scripts == []

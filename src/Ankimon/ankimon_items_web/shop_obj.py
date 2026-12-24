@@ -2433,6 +2433,8 @@ class AnkimonItemsWeb(QDialog):
         def do_load():
             if self.current_screen == SCREEN_BACKUP and screen != SCREEN_BACKUP:
                 self._retire_backup_confirmation()
+            if self.current_screen == SCREEN_PROFILE and screen != SCREEN_PROFILE:
+                self._close_profile_sprite_chooser()
             self.current_screen = screen
             if screen == SCREEN_ITEMS:
                 target_view = self.webview_items

@@ -538,7 +538,7 @@
         $('#sprite-modal').classList.add('hidden');
         $('.app-container').inert = false;
         // A live update can replace what opened the chooser.
-        (opener?.isConnected ? opener : $('[data-action="sprite"]')).focus({preventScroll: true});
+        (opener?.isConnected ? opener : $('[data-action="sprite"]'))?.focus({preventScroll: true});
     }
 
     function buildChooser({sprites = [], categories = [], generations = [], genders = []}) {
