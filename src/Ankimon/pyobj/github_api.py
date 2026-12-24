@@ -192,8 +192,13 @@ class UpdateToken:
         self._paused_until = {}
 
     def _set(self, token, state, reason=""):
+        # GitHub's count belongs to the token, however it is kept.
+        quota = (
+            ("remaining", "limit", "reset") if token and token == self._token else ()
+        )
+        kept = {key: self._status[key] for key in quota if key in self._status}
         self._token = token
-        self._status = {"state": state}
+        self._status = {"state": state, **kept}
         if reason:
             self._status["reason"] = reason
 
@@ -243,23 +248,40 @@ class UpdateToken:
                 self._set("", "anonymous")
                 self.marker.unlink(missing_ok=True)
                 return
-            self._save(token, saved, self._store)
+            self._save(token, saved)
 
     def unlock(self):
         """Open the Mac's keychain, then save the token that it refused."""
-        with self._lock:
-            if self._status["state"] == "session":
-                before = self._status
-                self._save(self._token, self._account(), self._unlock_and_store)
-                # Still the same token, so GitHub's count for it still holds.
-                quota = {
-                    key: before[key] for key in before.keys() - {"state", "reason"}
-                }
-                self._status = {**quota, **self._status}
+        # Locking it affects every app. The page warns of that, but only when
+        # the keychain has refused although it is open.
+        warned = self._status.get("reason") == KEYCHAIN_REFUSED
+        if self._unlock_and_save() and warned:
+            self._unlock_and_save(lock_first=True)
 
-    def _save(self, token, saved, store):
+    def _unlock_and_save(self, lock_first=False):
+        """Returns whether the keychain opened and still refused the token."""
+        token = self._token
+        if self._status["state"] != "session":
+            return False
+        failure = None
         try:
-            store(token)
+            # Not under the lock: macOS waits for the password as long as it
+            # takes, and update checks must not wait with it.
+            unlock_keychain(lock_first)
+        except Exception as error:
+            failure = error
+        with self._lock:
+            if self._token != token or self._status["state"] != "session":
+                return False  # Replaced or removed in the meantime.
+            if failure:
+                self._set(token, "session", _why("save", failure))
+                return False
+            self._save(token, self._account())
+            return self._status.get("reason") == KEYCHAIN_REFUSED
+
+    def _save(self, token, saved):
+        try:
+            self._store(token)
         except Exception as error:
             # What was saved before is untouched, and used on restart.
             self._set(token, "session", _why("save", error))
@@ -268,22 +290,13 @@ class UpdateToken:
         if saved:
             self._discard(saved)
 
-    def _unlock_and_store(self, token):
-        unlock_keychain()
-        try:
-            self._store(token)
-        except StoreError as error:
-            if error.code != KEYCHAIN_REFUSED:
-                raise
-            unlock_keychain(lock_first=True)
-            self._store(token)
-
     def _store(self, token):
         """Save under a new ID, so nothing about an older entry can get in the
         way, and name it in the marker only once it can be read back."""
         account = uuid.uuid4().hex
         credential(account, token)
-        temporary = self.marker.with_name(self.marker.name + ".tmp")
+        # Another Anki may be saving too, so the file needs a name of its own.
+        temporary = self.marker.with_name(f"{self.marker.name}.{account}.tmp")
         try:
             if credential(account) != token:
                 raise StoreError("it could not be read back")

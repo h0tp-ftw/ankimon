@@ -187,6 +187,23 @@ def test_a_marker_that_cannot_be_written_leaves_no_entry_behind(vault, monkeypat
     ]
 
 
+def test_two_ankis_that_save_at_once_leave_a_token_that_works(vault, monkeypatch):
+    other, move = api.UpdateToken(api.access.marker), Path.replace
+
+    def interrupted(path, target):
+        monkeypatch.setattr(Path, "replace", move)
+        other.replace("other-token")
+        return move(path, target)
+
+    monkeypatch.setattr(Path, "replace", interrupted)
+    api.access.replace(TOKEN)
+    assert api.access.status() == {"state": "saved"}
+    assert vault[api.access.marker.read_text()] == TOKEN
+    assert [path.name for path in api.access.marker.parent.iterdir()] == [
+        api.access.marker.name
+    ]
+
+
 def test_the_reason_is_shown_and_logged_without_the_token(monkeypatch):
     logged = Mock()
     monkeypatch.setattr(api.services, "logger", logged)
@@ -365,9 +382,51 @@ def test_updates_do_not_wait_while_macos_asks_for_the_password(keychain, monkeyp
         try:
             assert asking.wait(2)
             assert workers.submit(api.access.current).result(timeout=2) == TOKEN
+            headers = response().headers
+            workers.submit(api.access.observe, TOKEN, headers).result(timeout=2)
+            assert api.access.status()["remaining"] == 4940
         finally:
             answered.set()
         unlocking.result()
+
+
+def test_the_keychain_is_only_locked_after_the_page_has_warned(keychain, monkeypatch):
+    lock = Mock(side_effect=keychain.SecKeychainLock)
+    monkeypatch.setattr(keychain, "SecKeychainLock", lock)
+    keychain.locked = True
+    api.change_token(TOKEN)
+    # It opens and still refuses, which nobody has told the player about yet.
+    keychain.stuck, keychain.answers = True, [0]
+    api.unlock_and_save()
+    assert api.access.status()["reason"] == store.KEYCHAIN_REFUSED
+    lock.assert_not_called()
+    # A wrong password is not a reason to lock it and ask once more.
+    keychain.locked, keychain.answers = True, [-25293]
+    api.unlock_and_save()
+    assert keychain.answers == []
+    lock.assert_not_called()
+    keychain.locked, keychain.answers = False, [0]
+    api.unlock_and_save()
+    lock.assert_called_once_with(None)
+    assert api.access.status() == {"state": "saved"}
+
+
+def test_a_token_that_was_replaced_while_macos_asked_is_not_brought_back(
+    keychain, monkeypatch
+):
+    keychain.locked = True
+    api.change_token("original")
+
+    def answer(*_args):
+        keychain.locked = False
+        api.change_token(TOKEN)
+        return 0
+
+    monkeypatch.setattr(keychain, "SecKeychainUnlock", answer)
+    api.unlock_and_save()
+    assert api.access.status() == {"state": "saved"}
+    assert api.UpdateToken(api.access.marker).current() == TOKEN
+    assert len(keychain.entries) == 1
 
 
 def test_an_open_keychain_is_neither_locked_nor_asks(keychain, monkeypatch):

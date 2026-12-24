@@ -483,7 +483,7 @@ def main():
             return entries.pop(account, "") if value == "" else entries.get(account, "")
 
         def unlock_keychain(lock_first=False):
-            if refusal and refusal[-1].code:
+            if refusal and str(refusal[-1]) != "Keychain locked":
                 raise refusal[-1]
             refusal.clear()
 
@@ -546,9 +546,7 @@ def main():
                 (-128, "Your keychain is still locked"),
                 (-25308, "-25308"),
             ):
-                refusal[1:] = [
-                    api_module.StoreError(f"Keychain error {number}", number)
-                ]
+                refusal[1:] = [api_module.StoreError(f"Keychain error {number}")]
                 click("#keep-forever")
                 wait(
                     f"document.querySelector('#keep-note').textContent.includes({json.dumps(answer)})"
@@ -600,6 +598,27 @@ def main():
                 assert text("#keep-note") == first, reason
                 assert text("#keep-until-restart small") == second, reason
                 press("Escape")
+            # And what it says after another try, also without a known reason.
+            js("window.onGitHubAccess({ state: 'anonymous' })")
+            js("window.onGitHubAccess({ state: 'session', reason: 'Keychain locked' })")
+            click(keep)
+            for status, said in (
+                ({"reason": "Keychain error -25293"}, "To try again, your Mac locks"),
+                ({}, "Your Mac did not save it"),
+            ):
+                js(
+                    f"window.onGitHubAccess({json.dumps({'state': 'session', **status})})"
+                )
+                js("window.onKeychainAnswer({})")
+                assert said in text("#keep-note") and "undefined" not in text(
+                    "#keep-note"
+                )
+                assert js("""(() => {
+                    const box = document.querySelector('.update-modal-card').getBoundingClientRect();
+                    return box.top >= 0 && box.bottom <= innerHeight;
+                })()""")
+                capture(f"keep-token-again-{len(status)}")
+            press("Escape")
             js("window.onGitHubAccess({ state: 'saved' })")
             js("document.querySelector('#github-access').open = true")
             wait("!document.querySelector('#github-token-remove').disabled")

@@ -6,16 +6,12 @@ import sys
 
 
 _SERVICE = "Ankimon GitHub updates"
-KEYCHAIN_REFUSED = -25293  # errSecAuthFailed. Cancelling is another number.
+KEYCHAIN_REFUSED = "Keychain error -25293"  # errSecAuthFailed. Cancel has its own.
 
 
 class StoreError(OSError):
     """The password store refused. The text never contains the token, so it can
     be logged and shown."""
-
-    def __init__(self, text, code=None):
-        super().__init__(text)
-        self.code = code
 
 
 def credential(account, value=None):
@@ -58,7 +54,7 @@ def _locked(security):
 
 def _check(status):
     if status:
-        raise StoreError(f"Keychain error {status}", status)
+        raise StoreError(f"Keychain error {status}")
 
 
 def _keychain(account, value):

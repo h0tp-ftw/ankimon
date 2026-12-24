@@ -715,6 +715,9 @@
 	// A Mac did not save the token. Ask before macOS wants a password, so that it is
 	// clear why, and show in the same pop-up how it went.
 	let keepSession = null;
+	// It is open and still refuses. Only locking and unlocking it helps, which affects
+	// every app, so say so first: Ankimon locks it only after this reason was shown.
+	const KEYCHAIN_REFUSED = 'Keychain error -25293';
 
 	function askToKeepToken() {
 		const template = byId('step-keep-token');
@@ -723,8 +726,7 @@
 		const modal = byId('update-modal');
 		const choices = [byId('keep-forever'), byId('keep-until-restart')];
 		describeSession();
-		// Open, but it refuses: only locking and unlocking it helps, for every app.
-		if (access.reason === 'Keychain error -25293') setText('keep-note', 'Your Mac locks your keychain, then asks for its password');
+		if (access.reason === KEYCHAIN_REFUSED) setText('keep-note', 'Your Mac locks your keychain, then asks for its password');
 		choices.forEach((choice) => {
 			choice.addEventListener('focus', () => choices.forEach((other) => {
 				other.parentElement.classList.toggle('current', other === choice);
@@ -756,8 +758,10 @@
 		const asking = Boolean(modalSession) && modalSession === keepSession;
 		if (access.state === 'session') {
 			if (!asking) return;
-			waitForKeychain(false, access.reason === 'Keychain error -128' ? 'Your keychain is still locked'
-				: `Your Mac did not save it (${access.reason})`);
+			waitForKeychain(false, {
+				'Keychain error -128': 'Your keychain is still locked',
+				[KEYCHAIN_REFUSED]: 'Not saved (error -25293). To try again, your Mac locks your keychain and asks for its password',
+			}[access.reason] || `Your Mac did not save it${access.reason ? ` (${access.reason})` : ''}`);
 			describeSession();
 			byId('keep-forever').focus();
 			return;
