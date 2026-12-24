@@ -11,7 +11,7 @@ Wings, Triage and Grassy Terrain raise only for the turn order. Oblivious
 from ...poke_engine import constants, find_state_instructions, instruction_generator
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from .layering import do_nothing, layer
-from .suppression import aims_at_holder, effective_ability, show_engine
+from .suppression import aims_at_holder, effective_ability
 
 GOOD_AS_GOLD = "goodasgold"
 _PRIORITY_STOPPERS = frozenset({"armortail", "queenlymajesty"})
@@ -23,7 +23,7 @@ _UNAFFECTED_BY = {
 }
 
 
-def _outranks(attacking_side, attacking_move, defending_pokemon, terrain):
+def _outranks(attacking_side, attacking_move, terrain):
     """Whether the move goes out with raised priority, as the turn order sees it."""
     if (
         constants.CHARGE in attacking_move[constants.FLAGS]
@@ -31,13 +31,10 @@ def _outranks(attacking_side, attacking_move, defending_pokemon, terrain):
     ):
         # The turn a move charges on is not aimed at anyone yet.
         return False
-    with show_engine(attacking_side.active, defending_pokemon):
-        return (
-            find_state_instructions.get_effective_priority(
-                attacking_side, attacking_move, terrain
-            )
-            > 0
-        )
+    priority = find_state_instructions.get_effective_priority(
+        attacking_side, attacking_move, terrain
+    )
+    return priority > 0
 
 
 def _stopped(attacking_side, attacking_pokemon, defending_pokemon, attacking_move, terrain):
@@ -53,7 +50,7 @@ def _stopped(attacking_side, attacking_pokemon, defending_pokemon, attacking_mov
     ):
         return False
     if ability in _PRIORITY_STOPPERS:
-        return _outranks(attacking_side, attacking_move, defending_pokemon, terrain)
+        return _outranks(attacking_side, attacking_move, terrain)
     if attacking_move.get(constants.CATEGORY) != constants.STATUS:
         return False
     # A non-Ghost user's Curse raises its own stats (see patches.conditions).

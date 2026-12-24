@@ -26,6 +26,8 @@ ME_FIRST = "mefirst"
 _ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
 _ME_FIRST_BOOST = 1.5
 _NIHIL_TARGET = "_ankimon_nihil_target"
+#: Set on a strike resolved as 1 damage that its target, at 1 HP, endures.
+ENDURED = "_ankimon_endured"
 
 
 def _me_first_boosted(damage, move):
@@ -111,14 +113,7 @@ def _ohko_damage_outcomes(original, mutator, defender, damage, accuracy, move, i
         instruction.update_percentage(accuracy / 100)
 
     damage = max(damage, move.get("_ankimon_substitute_hp", 0))
-    holder = move.get("_ankimon_bypassed_sturdy")
-    if holder is not None:
-        holder.ability = None
-    try:
-        results = original(mutator, defender, damage, True, move, instruction)
-    finally:
-        if holder is not None:
-            holder.ability = "sturdy"
+    results = original(mutator, defender, damage, True, move, instruction)
     if miss is not None:
         results.append(miss)
     return results
@@ -130,7 +125,7 @@ def _resolve_endure_at_one_hp(
     """Keep the engine's hit and miss branches when Endure prevents all HP loss."""
     attacker = instruction_generator.opposite_side[defender]
     start = len(instruction.instructions)
-    move = {**move, constants.DRAIN: None, constants.RECOIL: None}
+    move = {**move, constants.DRAIN: None, constants.RECOIL: None, ENDURED: True}
     results = resolve_damage(mutator, defender, 1, accuracy, move, instruction)
     for outcome in results:
         if outcome.frozen:
@@ -333,6 +328,7 @@ def _install_nihil_light():
     """Register the move and share its effective target between AI and battle."""
     from ...poke_engine import damage_calculator, find_state_instructions
     from ...poke_engine.data import all_move_json
+    from ..ability_rules.suppression import shown_as
 
     # Nihil Light is Core Enforcer's upgrade: same type, category, accuracy, PP,
     # target and flags, but 200 power (Legends: Z-A). Use the engine's
@@ -391,9 +387,15 @@ def _install_nihil_light():
     def calculate_damage(
         attacker, defender, move, conditions=None, calc_type="average"
     ):
-        if isinstance(move, dict):
-            defender = move.get(_NIHIL_TARGET, defender)
-        return calculate(attacker, defender, move, conditions, calc_type)
+        target = move.get(_NIHIL_TARGET) if isinstance(move, dict) else None
+        if target is None:
+            return calculate(attacker, defender, move, conditions, calc_type)
+        # Shown on the defender itself, not on its copy: Shields Down keeps the
+        # form each battler began the turn in.
+        with shown_as(
+            defender, types=target.types, special_defense_boost=target.special_defense_boost
+        ):
+            return calculate(attacker, defender, move, conditions, calc_type)
 
     calculate_damage._ankimon_nihil_light = True
     damage_calculator._calculate_damage = calculate_damage
@@ -407,7 +409,8 @@ def _install_ohko_reversal_flail_logic():
     from ...business import _load_type_chart
     from ...poke_engine import damage_calculator, find_state_instructions
     from ...poke_engine.special_effects.moves import modify_move
-    from ..ability_rules.suppression import effective_ability, switched_off
+    from ..ability_rules.sturdy import holds_at_full_hp
+    from ..ability_rules.suppression import effective_ability
 
     modify_move.move_lookup.update(reversal=_reversal_power, flail=_reversal_power)
     native_calculate = damage_calculator._calculate_damage
@@ -427,7 +430,7 @@ def _install_ohko_reversal_flail_logic():
             and not substitute_absorbs_hit(attacker, defender, move)
             # A full-health Sturdy holder gets the same cap where the move
             # resolves (ability_rules.sturdy).
-            and (ohko or defender.ability != "sturdy" or defender.hp != defender.maxhp)
+            and (ohko or not holds_at_full_hp(attacker, defender))
         ):
             move = {**move, "_ankimon_endure_damage": max(0, defender.hp - 1)}
         if not ohko:
@@ -440,11 +443,7 @@ def _install_ohko_reversal_flail_logic():
         if (
             level_bonus < 0
             or immune_type in defender.types
-            or (
-                defender.ability == "sturdy"
-                # Its survival with 1 HP is not bypassed; its immunity to an OHKO is.
-                and not switched_off(defender, attacker, move_user=attacker)
-            )
+            or effective_ability(defender, attacker, move_user=attacker) == "sturdy"
         ):
             return {**move, "_ankimon_ohko_failed": True}
 
@@ -452,8 +451,6 @@ def _install_ohko_reversal_flail_logic():
         if immune_type and immune_type not in attacker.types:
             chance -= 10
         move = {**move, constants.BASE_POWER: defender.hp}
-        if defender.ability == "sturdy":
-            move["_ankimon_bypassed_sturdy"] = defender
         if substitute_absorbs_hit(attacker, defender, move):
             move["_ankimon_substitute_hp"] = defender.maxhp / 4
 

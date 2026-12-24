@@ -2,19 +2,25 @@
 
 Klutz switches its holder's held item off. The engine tests for it in one
 place of its own and reads the item straight off the Pokémon everywhere else:
-in its four item dispatchers, and where a function looks an item up itself
-(Protective Pads, Blunder Policy, Population Bomb's Wide Lens).
-``suppression.effective_item`` is the one check; those readers are shown a
-switched-off item as absent. The item is still held either way, which is what
-Knock Off, Trick and Acrobatics ask.
+in its item dispatchers, and where a function looks an item up itself (Protective
+Pads, Blunder Policy, Population Bomb's Wide Lens). ``suppression.effective_item``
+is the one check; those readers are shown a switched-off item as absent. This
+module covers the ones a move goes through, ``patches.items`` the item its holder
+enters with, and ``residual`` the end of a turn. The item is still held either
+way, which is what Knock Off, Trick and Acrobatics ask.
 """
-
-from contextlib import nullcontext
 
 from ...poke_engine import constants, find_state_instructions, instruction_generator
 from ...poke_engine.special_effects.moves import modify_move
 from .layering import layer, layer_lookup, strike_start
-from .suppression import effective_ability, effective_item, shown_as
+from .suppression import (
+    KLUTZ,
+    EngineView,
+    SteppedMutator,
+    effective_ability,
+    effective_item,
+    show_engine,
+)
 
 BLUNDER_POLICY = "blunderpolicy"
 SIMPLE = "simple"
@@ -23,11 +29,18 @@ _OPPOSITE = instruction_generator.opposite_side
 _ACTIVE = instruction_generator.get_side_from_state
 
 
-def itemless(pokemon, foe):
-    """Show the engine ``pokemon`` with no item in hand while Klutz switches it off."""
-    if pokemon is None or not pokemon.item or effective_item(pokemon, foe) is not None:
-        return nullcontext()
-    return shown_as(pokemon, item=None)
+def _without_item(resolve, mutator, striker, holder):
+    """``resolve`` with a mutator, showing the engine no item in the striker's hand
+    while Klutz switches it off, one it was handed earlier this turn included."""
+    if striker.ability != KLUTZ:
+        return resolve(mutator)
+
+    def seen():
+        off = effective_item(striker, holder) != striker.item
+        return [(striker, {"item": None}, ())] if off else []
+
+    with EngineView(seen) as view:
+        return resolve(SteppedMutator(mutator, view))
 
 
 def _dispatches_nothing(holder_at, foe_at):
@@ -51,16 +64,19 @@ def _doubles_blunder_policy(mutator, outcomes, acting, first_added, attacker, st
     so its stage cap does not apply: keep the doubled raise within the stages
     the striker had left before it activated.
     """
-    if (
-        effective_item(striker, holder) != BLUNDER_POLICY
-        or effective_ability(striker, holder) != SIMPLE
-    ):
+    if striker.ability != SIMPLE:
         return
     mutator.apply(acting.instructions)
     try:
+        doubles = (
+            effective_item(striker, holder) == BLUNDER_POLICY
+            and effective_ability(striker, holder) == SIMPLE
+        )
         room = constants.MAX_BOOSTS - striker.get_boost_from_boost_string(constants.SPEED)
     finally:
         mutator.reverse(acting.instructions)
+    if not doubles:
+        return
     raised = (constants.MUTATOR_BOOST, attacker, constants.SPEED, 2)
     doubled = (constants.MUTATOR_BOOST, attacker, constants.SPEED, min(4, room))
     for outcome in outcomes:
@@ -75,16 +91,20 @@ def _strike(original):
         mutator, defender, damage, accuracy, attacking_move, instruction
     ):
         start = strike_start(instruction)
-        attacker = _OPPOSITE[defender]
-        striker, holder = _battlers(mutator, defender) if start is not None else (None, None)
-        with itemless(striker, holder):
-            results = original(
-                mutator, defender, damage, accuracy, attacking_move, instruction
-            )
-        if start is not None:
-            _doubles_blunder_policy(
-                mutator, results, instruction, start, attacker, striker, holder
-            )
+        if start is None:
+            return original(mutator, defender, damage, accuracy, attacking_move, instruction)
+        striker, holder = _battlers(mutator, defender)
+        results = _without_item(
+            lambda seen: original(
+                seen, defender, damage, accuracy, attacking_move, instruction
+            ),
+            mutator,
+            striker,
+            holder,
+        )
+        _doubles_blunder_policy(
+            mutator, results, instruction, start, _OPPOSITE[defender], striker, holder
+        )
         return results
 
     return get_instructions_from_damage
@@ -95,14 +115,18 @@ def _status(original):
         mutator, defender, status, accuracy, instruction
     ):
         start = strike_start(instruction)
-        attacker = _OPPOSITE[defender]
-        striker, holder = _battlers(mutator, defender) if start is not None else (None, None)
-        with itemless(striker, holder):
-            results = original(mutator, defender, status, accuracy, instruction)
-        if start is not None:
-            _doubles_blunder_policy(
-                mutator, results, instruction, start, attacker, striker, holder
-            )
+        if start is None:
+            return original(mutator, defender, status, accuracy, instruction)
+        striker, holder = _battlers(mutator, defender)
+        results = _without_item(
+            lambda seen: original(seen, defender, status, accuracy, instruction),
+            mutator,
+            striker,
+            holder,
+        )
+        _doubles_blunder_policy(
+            mutator, results, instruction, start, _OPPOSITE[defender], striker, holder
+        )
         return results
 
     return get_instructions_from_status_effects
@@ -121,10 +145,14 @@ def _after_move(original):
         mutator, move, ability_name, attacking_pokemon, attacker_string, instruction
     ):
         defending = _ACTIVE(mutator.state, _OPPOSITE[attacker_string]).active
-        with itemless(attacking_pokemon, defending):
-            return original(
-                mutator, move, ability_name, attacking_pokemon, attacker_string, instruction
-            )
+        return _without_item(
+            lambda seen: original(
+                seen, move, ability_name, attacking_pokemon, attacker_string, instruction
+            ),
+            mutator,
+            attacking_pokemon,
+            defending,
+        )
 
     return get_instructions_from_defenders_ability_after_move
 
@@ -140,7 +168,7 @@ def _population_bomb(original):
         weather,
         terrain,
     ):
-        with itemless(attacking_pokemon, defending_pokemon):
+        with show_engine(attacking_pokemon, defending_pokemon, attacking=False, items=True):
             return original(
                 attacking_side,
                 attacking_move,
@@ -168,8 +196,6 @@ def install():
         "held_items",
         _dispatches_nothing(holder_at=2, foe_at=1),
     )
-    for dispatcher in ("item_on_switch_in", "item_end_of_turn"):
-        layer(instruction_generator, dispatcher, "held_items", _dispatches_nothing(2, 4))
     layer(instruction_generator, "get_instructions_from_damage", "held_items", _strike)
     layer(instruction_generator, "get_instructions_from_status_effects", "held_items", _status)
     layer(

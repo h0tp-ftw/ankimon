@@ -98,13 +98,17 @@ def layer_damage(tag, wrap):
 
 
 def do_nothing(move):
-    """What ``move`` becomes when it cannot work at all: Splash, still of its type.
+    """What ``move`` becomes when it cannot work at all: Splash, still of its type
+    and category.
 
-    Protean and Libero take on the type of the move their holder chose, whether
-    or not it works, and the engine reads that type off the resolved move.
+    Its user did choose ``move``, whether or not it works: Protean takes on its
+    type, and an attack brings Aegislash into Blade form. The engine reads both
+    off the resolved move. An attack without power is to the engine one that its
+    target is immune to, so nothing else comes of it.
     """
     splash = find_state_instructions.lookup_move(constants.DO_NOTHING_MOVE)
-    return {**splash, constants.TYPE: move[constants.TYPE]}
+    kept = (constants.TYPE, constants.CATEGORY)
+    return {**splash, **{key: move[key] for key in kept}}
 
 
 def strike_start(instruction):

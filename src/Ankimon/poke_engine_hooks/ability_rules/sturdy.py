@@ -8,7 +8,6 @@ out. The engine's own subtraction is hidden for that strike.
 """
 
 from ...poke_engine import constants, find_state_instructions, instruction_generator
-from ..patches.moves import substitute_absorbs_hit
 from .layering import layer
 from .suppression import effective_ability, shown_as
 
@@ -34,14 +33,10 @@ def _caps(original):
         resolved = original(
             side, attacker, defender, move, other_move, first, weather, terrain
         )
-        # OHKO moves meet Sturdy where they resolve (patches.moves).
-        if (
-            resolved.get(constants.CATEGORY) in constants.DAMAGING_CATEGORIES
-            and not resolved.get("ohko")
-            and _ENDURE_CAP not in resolved
-            and holds_at_full_hp(attacker, defender)
-            and not substitute_absorbs_hit(attacker, defender, resolved)
-        ):
+        # An OHKO move has already failed against it (patches.moves).
+        if resolved.get(
+            constants.CATEGORY
+        ) in constants.DAMAGING_CATEGORIES and holds_at_full_hp(attacker, defender):
             resolved = {**resolved, _CAPPED: True, _ENDURE_CAP: max(0, defender.hp - 1)}
         return resolved
 

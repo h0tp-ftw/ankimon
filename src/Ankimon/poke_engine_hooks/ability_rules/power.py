@@ -12,9 +12,11 @@ from ...poke_engine.special_effects.abilities.modify_attack_against import (
     waterabsorb,
 )
 from .layering import layer_damage
-from .suppression import aims_at_holder, effective_ability, shown_as
+from .suppression import effective_ability, shown_as
 
 UNAWARE = "unaware"
+#: Moves whose user crashes on a miss, which the engine's move data does not say.
+_CRASHES_TOO = frozenset({"supercellslam"})
 
 
 def _times_power(attacking_move, factor):
@@ -37,7 +39,11 @@ def _reckless(
 ):
     """Reckless: moves that hurt their own user, by recoil or by crashing, are
     1.2 times as strong."""
-    if constants.RECOIL in attacking_move or constants.CRASH in attacking_move:
+    if (
+        constants.RECOIL in attacking_move
+        or constants.CRASH in attacking_move
+        or attacking_move[constants.ID] in _CRASHES_TOO
+    ):
         attacking_move = _times_power(attacking_move, 1.2)
     return attacking_move
 
@@ -49,7 +55,6 @@ def _dry_skin(attacking_move, attacking_pokemon, defending_pokemon):
     if (
         attacking_move[constants.TYPE] == "fire"
         and attacking_move[constants.CATEGORY] in constants.DAMAGING_CATEGORIES
-        and aims_at_holder(attacking_move)
     ):
         attacking_move = _times_power(attacking_move, 1.25)
     return attacking_move

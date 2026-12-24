@@ -11,16 +11,22 @@ them back on it: Silk Trap's Speed drop, and a move Magic Bounce returns. The
 engine writes both into the move as if they were the user's own.
 """
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import NamedTuple, Optional
 
 from ...poke_engine import constants, find_state_instructions, instruction_generator
 from ...poke_engine.special_effects.abilities.modify_attack_against import (
     ability_modify_attack_against,
 )
-from ..move_tracking import _charging_turn
 from .layering import layer
-from .suppression import aims_at_holder, effective_ability, effective_item, shown_as
+from .suppression import (
+    EngineView,
+    SteppedMutator,
+    aims_at_holder,
+    effective_ability,
+    effective_item,
+)
 
 _MAX = constants.MAX_BOOSTS
 _OPPOSITE = instruction_generator.opposite_side
@@ -35,9 +41,22 @@ _DECIDING = constants.IMMUNE_TO_STAT_LOWERING_ABILITIES | {
     _SIMPLE,
     "hypercutter",
 }
-#: Which side causes the stat changes being resolved (None when it is not
-#: known), and whether a Substitute on the other side leaves them be.
-_source = ContextVar("ankimon_stat_change_source", default=(None, True))
+#: Moves with this flag reach a Pokémon behind its Substitute, as sounds do.
+_PAST_SUBSTITUTE = "bypasssub"
+
+
+class _Cause(NamedTuple):
+    """What brings about the stat changes being resolved."""
+
+    #: The side, or None when it is not known.
+    side: Optional[str] = None
+    #: Whether a Substitute on the other side leaves them be.
+    through_substitute: bool = True
+    #: How many of the turn's instructions came before the move that makes them.
+    began: int = 0
+
+
+_cause = ContextVar("ankimon_stat_change_cause", default=_Cause())
 
 
 class _TurnedBack(dict):
@@ -45,13 +64,13 @@ class _TurnedBack(dict):
 
 
 @contextmanager
-def caused_by(side, *, through_substitute=True):
+def caused_by(side, *, through_substitute=True, began=0):
     """Mark ``side`` as causing the stat changes the engine resolves in this block."""
-    token = _source.set((side, through_substitute))
+    token = _cause.set(_Cause(side, through_substitute, began))
     try:
         yield
     finally:
-        _source.reset(token)
+        _cause.reset(token)
 
 
 def refuses_drop(ability, item, stat):
@@ -96,12 +115,13 @@ def through_contrary(boosts, striker, holder):
     return probe.get(constants.BOOSTS) or boosts
 
 
-def _for_holder(holder, striker, boosts, through_substitute):
+def _for_holder(holder, striker, boosts, behind_substitute):
     """Split ``boosts`` into what lands on ``holder``, what Mirror Armor reflects,
     and which of the holder's attributes the engine must not see.
 
     The engine refuses every drop for those attributes; here they refuse only a
     drop ``striker`` caused. Contrary has already inverted the move's stages.
+    ``behind_substitute``: a Substitute took the move for ``holder``.
     """
     ability = holder.ability
     item = effective_item(holder, striker)
@@ -115,10 +135,7 @@ def _for_holder(holder, striker, boosts, through_substitute):
             if ability == _MIRROR_ARMOR and holder.get_boost_from_boost_string(stat) > -_MAX:
                 # A Substitute keeps the drop off its holder altogether, so nothing
                 # is left to send back, and a fainted holder sends nothing back.
-                if holder.hp > 0 and (
-                    through_substitute
-                    or constants.SUBSTITUTE not in holder.volatile_status
-                ):
+                if holder.hp > 0 and not behind_substitute:
                     reflected[stat] = stages
                 continue
         kept[stat] = stages
@@ -196,18 +213,17 @@ def _decides_stages(state, side_string):
 
 def _boosts(original):
     def get_instructions_from_boosts(mutator, side_string, boosts, accuracy, instruction):
-        # An accuracy of False is a move that failed on the way (Protect, Soundproof).
         if (
             instruction.frozen
             or not boosts
-            or accuracy is False
             or not _decides_stages(mutator.state, side_string)
         ):
             return original(mutator, side_string, boosts, accuracy, instruction)
-        source, through_substitute = _source.get()
+        cause = _cause.get()
         turned_back = isinstance(boosts, _TurnedBack)
         if turned_back:
-            source, through_substitute = _OPPOSITE[side_string], True
+            cause = _Cause(_OPPOSITE[side_string])
+        source = cause.side
         mutator.apply(instruction.instructions)
         try:
             holder = _ACTIVE(mutator.state, side_string).active
@@ -220,7 +236,17 @@ def _boosts(original):
                     stat: _as_contrary_inverts_it(holder.ability, stages)
                     for stat, stages in boosts.items()
                 }
-            kept, reflected, hide = _for_holder(holder, striker, boosts, through_substitute)
+            # The hit that breaks a Substitute does not reach its holder either.
+            behind_substitute = not cause.through_substitute and (
+                constants.SUBSTITUTE in holder.volatile_status
+                or (
+                    constants.MUTATOR_REMOVE_VOLATILE_STATUS,
+                    side_string,
+                    constants.SUBSTITUTE,
+                )
+                in instruction.instructions[cause.began :]
+            )
+            kept, reflected, hide = _for_holder(holder, striker, boosts, behind_substitute)
         finally:
             mutator.reverse(instruction.instructions)
         if not kept and reflected:
@@ -228,7 +254,12 @@ def _boosts(original):
             # move's accuracy: hand the engine one no-op stage so it splits
             # both branches for the reflection to follow.
             kept = {next(iter(reflected)): 0}
-        with shown_as(holder, **hide) if hide else nullcontext():
+        if hide:
+            with EngineView(lambda: [(holder, hide, ())]) as view:
+                results = original(
+                    SteppedMutator(mutator, view), side_string, kept, accuracy, instruction
+                )
+        else:
             results = original(mutator, side_string, kept, accuracy, instruction)
         if reflected:
             results = _reflect(mutator, source, reflected, results, instruction)
@@ -244,11 +275,17 @@ def _action(original):
     ):
         striker = _ACTIVE(mutator.state, attacker).active
         holder = _ACTIVE(mutator.state, defender).active
+        flags = attacking_move.get(constants.FLAGS) or {}
         through_substitute = (
-            constants.SOUND in (attacking_move.get(constants.FLAGS) or {})
+            constants.SOUND in flags
+            or _PAST_SUBSTITUTE in flags
             or effective_ability(striker, holder) == "infiltrator"
         )
-        with caused_by(attacker, through_substitute=through_substitute):
+        with caused_by(
+            attacker,
+            through_substitute=through_substitute,
+            began=len(instructions.instructions),
+        ):
             return original(
                 mutator,
                 attacking_move,
@@ -262,6 +299,21 @@ def _action(original):
     return resolve
 
 
+def _turned_back(defender, move, resolved):
+    """Whether the opponent put the stages in ``resolved`` on the user of ``move``."""
+    if not resolved.get(constants.BOOSTS) or resolved[constants.TARGET] != constants.SELF:
+        return False
+    if aims_at_holder(move):
+        return True
+    # Counter and Bide name no opponent, and still spring a Silk Trap.
+    flags = resolved[constants.FLAGS]
+    return (
+        constants.SILK_TRAP in defender.volatile_status
+        and constants.PROTECT in flags
+        and constants.CONTACT in flags
+    )
+
+
 def _move(original):
     def update_attacking_move(
         side, attacker, defender, move, other_move, first, weather, terrain
@@ -269,12 +321,7 @@ def _move(original):
         resolved = original(
             side, attacker, defender, move, other_move, first, weather, terrain
         )
-        if (
-            resolved.get(constants.BOOSTS)
-            and resolved[constants.TARGET] == constants.SELF
-            and aims_at_holder(move)
-            and not _charging_turn(resolved)
-        ):
+        if _turned_back(defender, move, resolved):
             resolved = {
                 **resolved,
                 constants.BOOSTS: _TurnedBack(resolved[constants.BOOSTS]),

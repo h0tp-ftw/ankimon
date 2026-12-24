@@ -10,7 +10,7 @@ stats rather than of species.
 Neither Neutralizing Gas nor Mold Breaker reaches this ability.
 """
 
-import math
+import functools
 from contextlib import ExitStack
 from contextvars import ContextVar
 
@@ -47,30 +47,24 @@ def in_meteor_form(pokemon):
     return pokemon.hp * 2 > pokemon.maxhp if began_up is None else began_up
 
 
-def _iv_of(own_stat, own_base, level, ev, multiplier):
-    """An IV that yields ``own_stat`` under Ankimon's stat formula.
-
-    The engine's Pokémon carries the final stat but not the IV, and the other
-    form's stat needs the whole formula. Both formulas in play are straight
-    lines in the base stat, so the IV read back out of the form the engine
-    carries shifts the other stat by its own base difference.
-    """
-    feed = 2 * own_base + int(ev / 4)
-    stage = round(own_stat / multiplier) - 5  # int((feed + iv) * level / 100)
-    low = max(0, math.ceil(100 * stage / level - feed))
-    high = min(31, math.ceil(100 * (stage + 1) / level - feed) - 1)
-    for iv in (31, (low + high) // 2, low):
-        if low <= iv <= high:
-            return iv
-    return 31
-
-
+@functools.lru_cache(maxsize=64)
 def _form_stat(own_stat, own_base, other_base, level, ev, name, nature):
-    """The stat of ``other_base``, with the same training as ``own_stat``."""
+    """The stat of ``other_base``, with the same training as ``own_stat``.
+
+    The engine's Pokémon carries the final stat but not the IV, which the other
+    form's stat needs. Several IVs can give the same stat, and the one in the
+    middle is never far off. A stat that no IV gives is taken for the nearest
+    one that some IV does.
+    """
     multiplier = PokemonObject.get_nature_stat_mult(name, nature)
-    iv = _iv_of(own_stat, own_base, level, ev, multiplier)
-    stage = int((2 * other_base + iv + int(ev / 4)) * level / 100)
-    return int((5 + stage) * multiplier)
+
+    def stat(base, iv):
+        return int((5 + int((2 * base + iv + int(ev / 4)) * level / 100)) * multiplier)
+
+    off_by = {iv: abs(stat(own_base, iv) - own_stat) for iv in range(32)}
+    closest = min(off_by.values())
+    fitting = [iv for iv, difference in off_by.items() if difference == closest]
+    return stat(other_base, fitting[len(fitting) // 2])
 
 
 def _stats_shown(pokemon):

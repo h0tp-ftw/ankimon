@@ -2,7 +2,7 @@
 
 Rattled, Cotton Down and Tangling Hair act when their holder is hit. Flash Fire
 and Wind Rider turn the move away instead and gain from it, and Wind Rider also
-gains from a Tailwind starting on its own side.
+gains from a Tailwind on its own side, as it starts or as its holder enters.
 
 The engine's Cotton Down and Tangling Hair handlers write a Speed drop into the
 attacker's own move, where it passes for one the attacker causes itself, and the
@@ -19,7 +19,9 @@ from ...poke_engine import (
 )
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
+from ...poke_engine.special_effects.abilities import on_switch_in
 from ..move_tracking import MOVE_PROTECTED, _defender_guard
+from ..patches.moves import ENDURED
 from .layering import layer, strike_start
 from .stat_stages import caused_by, through_contrary
 from .suppression import aims_at_holder, effective_ability, effective_item
@@ -34,6 +36,8 @@ _RATTLED = "rattled"
 _TANGLING_HAIR = "tanglinghair"
 _HIT_REACTIONS = frozenset({_COTTON_DOWN, _RATTLED, _TANGLING_HAIR})
 _RATTLED_BY = frozenset({"dark", "bug", "ghost"})
+#: Set on a move the holder's ability turned away, to that ability.
+_TURNED_AWAY = "_ankimon_turned_away_by"
 
 
 def _active_with_ability(state, side):
@@ -42,29 +46,22 @@ def _active_with_ability(state, side):
     return pokemon, effective_ability(pokemon, _ACTIVE(state, _OPPOSITE[side]).active)
 
 
-def turned_away_by(ability, attacking_move):
-    """Whether ``ability`` turns an aimed ``attacking_move`` away."""
-    if ability == _FLASH_FIRE:
-        turned = attacking_move.get(constants.TYPE) == "fire"
-    else:
-        turned = ability == _WIND_RIDER and _WIND in (
-            attacking_move.get(constants.FLAGS) or {}
-        )
-    return turned and aims_at_holder(attacking_move)
-
-
 def _turns_away(attacking_move, attacking_pokemon, defending_pokemon):
     """Flash Fire, Wind Rider: the move does nothing to the holder, hit or miss.
 
-    It is left as an empty status move of the same type and flags, for
-    ``_running`` to recognise where the move is actually used.
+    What is left has neither power nor effects, and is marked for ``_running``
+    to recognise where the move is actually used.
     """
-    if not turned_away_by(defending_pokemon.ability, attacking_move):
-        return attacking_move
+    ability = defending_pokemon.ability
     flags = attacking_move[constants.FLAGS]
+    turned = (
+        attacking_move[constants.TYPE] == "fire" if ability == _FLASH_FIRE else _WIND in flags
+    )
+    if not turned or not aims_at_holder(attacking_move):
+        return attacking_move
     return {
         **attacking_move,
-        constants.CATEGORY: constants.STATUS,
+        _TURNED_AWAY: ability,
         constants.BASE_POWER: 0,
         constants.ACCURACY: True,
         constants.FLAGS: {k: v for k, v in flags.items() if k != constants.DRAG},
@@ -87,12 +84,12 @@ def _turns_away(attacking_move, attacking_pokemon, defending_pokemon):
 def _turned_away_gains(state, defender, attacking_move):
     """What the holder gains from a move its ability turned away: Flash Fire's
     boost, or Wind Rider's Attack. Nothing if the move could not reach it."""
-    target, ability = _active_with_ability(state, defender)
+    target = _ACTIVE(state, defender).active
     attacker = _ACTIVE(state, _OPPOSITE[defender]).active
     if not damage_calculator.volatile_status_modifier(attacking_move, attacker, target):
         # Underground, in the air or vanished, by the engine's own rules.
         return []
-    if ability == _WIND_RIDER:
+    if attacking_move[_TURNED_AWAY] == _WIND_RIDER:
         return [(defender, defender, {constants.ATTACK: 1})]
     if _FLASH_FIRE in target.volatile_status:
         return []
@@ -106,7 +103,9 @@ def _hit_gains(state, holder, attacking_move):
     if ability not in _HIT_REACTIONS:
         return []
     if ability == _RATTLED:
-        if target.hp > 0 and attacking_move.get(constants.TYPE) in _RATTLED_BY:
+        # A hit endured at 1 HP is resolved as one that takes it (patches.moves).
+        survived = target.hp > 0 or attacking_move.get(ENDURED)
+        if survived and attacking_move.get(constants.TYPE) in _RATTLED_BY:
             return [(holder, holder, {constants.SPEED: 1})]
         return []
     attacker = _OPPOSITE[holder]
@@ -206,8 +205,7 @@ def _running(original):
         outcomes = original(mutator, attacker, defender, move, opponent_move, instruction)
         if (
             instruction.frozen
-            or move.get(constants.CATEGORY) != constants.STATUS
-            or not turned_away_by(_active_with_ability(mutator.state, defender)[1], move)
+            or not move.get(_TURNED_AWAY)
             or _defender_guard(mutator, defender, move, instruction) == MOVE_PROTECTED
         ):
             return outcomes
@@ -249,6 +247,13 @@ def _side_conditions(original):
     return get_instructions_from_side_conditions
 
 
+def _enters_with_tailwind(state, side, entrant, other_side, foe):
+    """Wind Rider: its holder also gains when it enters while its side has a Tailwind."""
+    if _ACTIVE(state, side).side_conditions[constants.TAILWIND]:
+        return [(constants.MUTATOR_BOOST, side, constants.ATTACK, 1)]
+    return None
+
+
 def install():
     # These handlers of the engine's own are replaced by this module.
     modify_attack_against.ability_lookup.update(
@@ -257,6 +262,7 @@ def install():
     for ability in (_COTTON_DOWN, _TANGLING_HAIR):
         modify_attack_against.ability_lookup.pop(ability, None)
     modify_attack_being_used.ability_lookup.pop(_WIND_RIDER, None)
+    on_switch_in.ability_lookup[_WIND_RIDER] = _enters_with_tailwind
     layer(instruction_generator, "get_instructions_from_damage", "on_hit", _damage)
     layer(
         instruction_generator,

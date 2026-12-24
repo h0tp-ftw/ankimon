@@ -25,7 +25,7 @@ from .layering import layer, layer_damage
 
 NEUTRALIZING_GAS = "neutralizinggas"
 ABILITY_SHIELD = "abilityshield"
-_KLUTZ = "klutz"
+KLUTZ = "klutz"
 _WEATHERLESS = frozenset({"airlock", "cloudnine"})
 _NO_ABILITY = (None, "", "none")
 #: Abilities Neutralizing Gas leaves alone: Showdown's ``cantsuppress`` flag.
@@ -70,10 +70,6 @@ _BREAKABLE_SINCE = frozenset(
         "windrider",
     }
 )
-# Sturdy is on it, but the engine's damage path reads it without that check and
-# probe_smart_ohko_scoring pins that a mold breaker still leaves a full-HP holder
-# on 1 HP. Its immunity to OHKO moves is bypassed in moves.py.
-_MOLD_BREAKER_EXEMPT = frozenset({"sturdy"})
 # Volatile statuses that exist only to carry an ability's effect. The engine
 # names the Paradox ones after the stat they raise (items.on_switch_in).
 _CARRIED_VOLATILES = {
@@ -87,14 +83,14 @@ _CARRIED_VOLATILES = {
 }
 
 
-def switched_off(pokemon, foe, *, move_user=None, survives=()):
+def switched_off(pokemon, foe, *, move_user=None):
     """Whether the engine must act as if ``pokemon`` had no ability.
 
     Neutralizing Gas anywhere on the field switches it off, unless it is one the
-    gas cannot reach or the holder wears an Ability Shield. And while ``move_user`` resolves a move aimed at
-    ``pokemon``, its Mold Breaker, Turboblaze or Teravolt switches off an
-    ability the engine lists as one it can ignore, except those named in
-    ``survives``.
+    gas cannot reach or the holder wears an Ability Shield. And while
+    ``move_user`` resolves a move aimed at ``pokemon``, its Mold Breaker,
+    Turboblaze or Teravolt switches off an ability the engine lists as one it
+    can ignore.
     """
     ability = getattr(pokemon, "ability", None)
     if ability in _NO_ABILITY:
@@ -114,7 +110,6 @@ def switched_off(pokemon, foe, *, move_user=None, survives=()):
         and not switched_off(move_user, pokemon)
         and move_user.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES
         and ability in constants.BYPASSABLE_ABILITIES
-        and ability not in survives
     )
 
 
@@ -125,7 +120,7 @@ def effective_ability(pokemon, foe, *, move_user=None):
     is being resolved, when one is: its Mold Breaker, Turboblaze or Teravolt then
     also switches off the ability of the Pokémon it is aimed at.
     """
-    if switched_off(pokemon, foe, move_user=move_user, survives=_MOLD_BREAKER_EXEMPT):
+    if switched_off(pokemon, foe, move_user=move_user):
         return None
     return pokemon.ability
 
@@ -134,8 +129,8 @@ def effective_item(pokemon, foe):
     """The held item the engine may act on: None for a Klutz holder whose ability works."""
     if (
         pokemon.item
-        and pokemon.ability == _KLUTZ
-        and effective_ability(pokemon, foe) == _KLUTZ
+        and pokemon.ability == KLUTZ
+        and effective_ability(pokemon, foe) == KLUTZ
     ):
         return None
     return pokemon.item
@@ -195,7 +190,7 @@ def _suppresses(first, second, items):
         and (
             pokemon.ability == NEUTRALIZING_GAS
             or pokemon.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES
-            or (items and pokemon.ability == _KLUTZ)
+            or (items and pokemon.ability == KLUTZ)
         )
         for pokemon in (first, second)
     )
@@ -235,7 +230,11 @@ def masks(first, second, *, attacking=True, items=False):
         changes = {} if ability == held_ability else {"ability": ability}
         if items and effective_item(pokemon, foe) != pokemon.item:
             changes["item"] = None
-        carried = _CARRIED_VOLATILES.get(held_ability, ()) if ability is None else ()
+        carried = _CARRIED_VOLATILES.get(held_ability, ())
+        if carried and effective_ability(pokemon, foe) is not None:
+            # A mold breaker's move ignores the ability, not what its holder has
+            # already gained from it.
+            carried = ()
         if changes or carried:
             found.append((pokemon, changes, carried))
     return found
@@ -470,8 +469,13 @@ def _switch_in(original):
 
 
 def _status(original):
+    # The engine asks this for the holder's own Rest or orb as well, and names
+    # the other side as the attacker. Where a mold breaker's move is what causes
+    # the status, ``_action`` has already switched the ability off.
     def immune_to_status(state, defending_pkmn, attacking_pkmn, status):
-        with weatherless(state), show_engine(attacking_pkmn, defending_pkmn):
+        with weatherless(state), show_engine(
+            attacking_pkmn, defending_pkmn, attacking=False, items=True
+        ):
             return original(state, defending_pkmn, attacking_pkmn, status)
 
     return immune_to_status

@@ -159,7 +159,6 @@ def hook_env(monkeypatch):
         },
         "items": {
             "_install_on_hit_boost_items": lambda: None,
-            "_ability_suppressed": lambda *a, **k: False,
         },
         "moves": {
             "_install_double_shock": lambda: None,
