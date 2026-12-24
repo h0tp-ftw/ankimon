@@ -78,7 +78,7 @@
 
     <section>
         <h2>Type</h2>
-        <p>The font is Outfit, and it ships with the add-on.</p>
+        <p>The font is Outfit, and Alegreya for a quoted passage. Both ship with the add-on.</p>
         <dl class="sizes">
             <dt style="font-size: 1.7rem; font-weight: 700; letter-spacing: -0.6px">Page title</dt><dd>1.7rem, 700</dd>
             <dt style="font-size: 1.25rem; font-weight: 650">48,210</dt><dd>Large figure. 1.25rem, 650</dd>
@@ -135,6 +135,14 @@
                     <button class="px-arrow previous" tabindex="-1" aria-label="Previous value for XP Share"></button>
                     <select aria-label="XP Share"><option>Classic</option><option>ORAS</option></select>
                     <button class="px-arrow next" tabindex="-1" aria-label="Next value for XP Share"></button>
+                </div></div>
+            </div>
+            <div class="px-row" data-help="Which Pokémon comes first.|The filled arrows of the Pokémon PC.">
+                <div class="info"><button class="px-name">Order</button></div>
+                <div class="control"><div class="px-stepper">
+                    <button class="px-arrow solid previous" tabindex="-1" aria-label="Previous value for Order"></button>
+                    <select aria-label="Order"><option>Highest first</option><option>Lowest first</option></select>
+                    <button class="px-arrow solid next" tabindex="-1" aria-label="Next value for Order"></button>
                 </div></div>
             </div>
             <div class="px-row" data-help="Set the sound volume.">
@@ -269,6 +277,33 @@
     </section>
 
     <section>
+        <h2>Chart</h2>
+        <p>The six stats, in their places from the games. An arrow says what a nature raises or lowers.</p>
+        <div class="px-chart" id="chart" style="width: 280px"></div>
+    </section>
+
+    <section class="type-colors">
+        <h2>Discovery</h2>
+        <p>A Pokémon that the player hasn't caught is a silhouette, and its name is scrambled until they meet it. A link is dashed until it is done.</p>
+        <div style="display: flex; align-items: center; gap: 28px">
+            <span class="px-silhouette"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="" width="42"></span>
+            <span class="px-silhouette seen"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="" width="42"></span>
+            <i class="px-unknown" role="img" aria-label="Unknown" style="--letters: 6; --shift: 3"></i>
+            <svg width="180" height="64" aria-hidden="true">
+                <path class="px-path met active" style="--type: var(--type-grass)" d="M4 32H80V8H176"/>
+                <path class="px-path active" d="M80 32V56H176"/>
+                <path class="px-spark active" style="--type: var(--type-grass); --width: 4px; --gap: 128px; --from: 16px" stroke-dasharray="4 4 8 112" d="M4 32H80V8H176"/>
+            </svg>
+        </div>
+    </section>
+
+    <section>
+        <h2>Quoted text</h2>
+        <p class="px-book" style="max-width: 300px">This Pokémon is known as the Sea Incarnate. Figureheads that resemble Dragonite decorate the bows of many ships.</p>
+        <p class="px-book upright" lang="ja" style="max-width: 300px">広い 海の どこかに 住みかが あると いわれる。</p>
+    </section>
+
+    <section>
         <h2>Tags</h2>
         <p>A tag names a state, such as who is in battle. Only one state on a screen is filled.</p>
         <div class="line">
@@ -356,7 +391,16 @@
     </section>
 </main>
 <script src="../../src/Ankimon/web/pixel-menu.js"></script>
+<script src="../../src/Ankimon/web/pixel-chart.js"></script>
+<script src="../../src/Ankimon/web/pixel-dex.js"></script>
 <script>
+    pixelChart(document.getElementById('chart'), {
+        width: 280, height: 220, max: 150, total: 536, label: 'Stats of a Charizard',
+        stats: [
+            {name: 'HP', value: 115}, {name: 'Attack', value: 106, mark: 'up'}, {name: 'Defense', value: 73},
+            {name: 'Speed', value: 98}, {name: 'Sp. Def', value: 71}, {name: 'Sp. Atk', value: 73, mark: 'down'},
+        ],
+    });
     const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'selection-line', 'line', 'line-hover', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'hp', 'hp-half', 'hp-bar', 'hp-bar-half', 'shiny', 'shiny-glint', ...['brn', 'frz', 'par', 'psn', 'tox', 'slp', 'confusion', 'flinching', 'fainted'].map(name => 'status-' + name)];
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
@@ -370,10 +414,9 @@
         const on = flip(event.currentTarget.querySelector('.px-switch'));
         document.documentElement.dataset.theme = on ? 'light' : 'dark';
     });
-    const light = ['fighting', 'poison', 'ghost', 'dragon', 'dark'];
     const types = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'];
     document.getElementById('types').innerHTML = types.map(type =>
-        `<span class="px-type${light.includes(type) ? ' light' : ''}" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
+        `<span class="px-type" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
     const rows = document.getElementById('rows');
     const pick = event => {
         const row = event.target.closest('.px-row');

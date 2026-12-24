@@ -23,6 +23,7 @@ WEB_PAGES = (
     "ankidex/ankidex.html",
     "ankimon_profile_web/profile.html",
     "ankimon_profile_web/team.html",
+    "ankimon_pc_web/pc.html",
     "ankimon_mobile_web/mobile.html",
     "ankimon_mobile_web/history.html",
     "ankimon_manager_web/backup_manager/backup_manager.html",

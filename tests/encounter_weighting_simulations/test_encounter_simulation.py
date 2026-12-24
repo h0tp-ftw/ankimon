@@ -232,7 +232,6 @@ mock_settings = MockSettings()
 sys.modules["addon.singletons"].settings_obj = mock_settings
 sys.modules["addon.singletons"].translator = MockModule()
 sys.modules["addon.singletons"].ankimon_db = MockModule()
-sys.modules["addon.singletons"].pokemon_pc = MockModule()
 
 
 # encounter_functions now sits on main's service seam (`from ..services import
@@ -271,7 +270,6 @@ ef.trainer_card = sys.modules["addon.singletons"].trainer_card
 ef.settings_obj = mock_settings
 ef.translator = sys.modules["addon.singletons"].translator
 ef.ankimon_db = sys.modules["addon.singletons"].ankimon_db
-ef.pokemon_pc = sys.modules["addon.singletons"].pokemon_pc
 
 if BYPASS_PREREQUISITES:
     ef._meets_prerequisites = lambda pokemon_id, collected_ids: True

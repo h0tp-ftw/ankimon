@@ -39,7 +39,7 @@ _src = Path(__file__).parent.parent / "src"
 # __init__.py, card_hooks.py, discord_integration.py, hook_registry.py,
 # profile_hooks.py, reviewer_ui.py, startup.py, functions/
 # pokemon_showdown_functions.py, functions/rate_addon_functions.py, and the
-# deferred pokemon_pc / evo_window imports in pyobj/ + gui_classes/.
+# deferred evo_window imports in pyobj/.
 CONSUMED_NAMES = {
     "settings_obj",
     "settings_window",
@@ -60,7 +60,6 @@ CONSUMED_NAMES = {
     "starter_window",
     "item_window",
     "version_dialog",
-    "pokemon_pc",
     "trainer_card",
     "main_pokemon",
     "enemy_pokemon",
@@ -349,6 +348,27 @@ def test_every_consumer_name_still_resolves(env):
     exposed = set(vars(mod)) | set(mod._LAZY_WINDOWS)
     missing = CONSUMED_NAMES - exposed
     assert not missing, f"singletons no longer exposes consumer names: {missing}"
+
+
+@pytest.mark.parametrize(
+    "screen, visible, shown",
+    [("pc", True, "riolu"), ("profile", True, None), ("pc", False, None)],
+)
+def test_only_an_open_pc_opens_a_pokemon_that_evolved(env, screen, visible, shown):
+    """Or the PC would open it much later, when the player looks for something else."""
+    mod = _exec_singletons()
+    sys.modules["Ankimon.utils"].is_main_thread = lambda: True
+    mod.show_in_pc("riolu")  # No shell yet, and this must not build one.
+    assert mod._items_web_window is None
+
+    shell = mod._items_web_window = MagicMock(
+        current_screen=screen, pending_pc_pokemon=None
+    )
+    shell.isVisible.return_value = visible
+    mod.show_in_pc("riolu")
+    assert shell.pending_pc_pokemon == shown
+    # Every live screen gets its refresh either way.
+    shell.refresh_live_screen.assert_called_once_with()
 
 
 def test_unknown_attribute_raises(env):

@@ -12,11 +12,10 @@ single-valued:
   Paradox pool excludes them, so their encounter rarity is a Legendary's.
 * Legacy rows (caught before a tier existed, or before a species moved) are
   rewired by the DB migration, without moving unrelated classifications.
-* The PC Box filter predicate matches a tier inside a multi-tier field.
+* The Pokémon PC's tier filter finds a tier inside a multi-tier field.
 """
 
 import json
-import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -114,27 +113,23 @@ def _stored_tier_repair(utils, db):
     return 3
 
 
-def _pc_filter_predicate(utils):
-    clause = utils.sql_tier_membership_clause()
-    conn = sqlite3.connect(":memory:")
-    try:
-        conn.execute("CREATE TABLE captured_pokemon (data TEXT)")
-        for tier in ("Paradox", "Paradox, Legendary", "Legendary", "Normal", None):
-            conn.execute(
-                "INSERT INTO captured_pokemon VALUES (?)",
-                (json.dumps({"tier": tier}),),
-            )
+def _pc_filter(db):
+    from Ankimon.ankimon_pc_web.pc_data import PcData
 
-        def matches(tier):
-            query = f"SELECT COUNT(*) FROM captured_pokemon WHERE {clause}"
-            return conn.execute(query, (tier,)).fetchone()[0]
+    tiers = ("Paradox", "Paradox, Legendary", "Legendary", "Normal")
+    for tier in tiers:
+        record = {"individual_id": f"tier-filter-{tier}", "name": "pidgey", "id": 16}
+        db.save_pokemon({**record, "level": 5, "tier": tier, "nickname": "Filter"})
+    data = PcData()
 
-        assert matches("Paradox") == 2, matches("Paradox")
-        assert matches("Legendary") == 2, matches("Legendary")
-        assert matches("Normal") == 1
-        assert matches("Mythical") == 0
-    finally:
-        conn.close()
+    def matches(tier):
+        query = {"tier": tier, "search": "filter", "size": 200}
+        return data.box(json.dumps(query))["shown"]
+
+    assert matches("Paradox") == 2, matches("Paradox")
+    assert matches("Legendary") == 2, matches("Legendary")
+    assert matches("Normal") == 1, matches("Normal")
+    assert matches("Mythical") == 0, matches("Mythical")
     return 4
 
 
@@ -152,7 +147,7 @@ def run_probe():
             print(f"  pools: {_encounter_pools(encounter_functions)} OK")
             print(f"  labels: {_tier_labels(utils)} OK")
             print(f"  repair: {_stored_tier_repair(utils, db)} OK")
-            print(f"  filter: {_pc_filter_predicate(utils)} OK")
+            print(f"  filter: {_pc_filter(db)} OK")
         finally:
             # Windows locks the SQLite file while the handle is open, which
             # makes TemporaryDirectory.cleanup() mask the real assertion.

@@ -52,17 +52,3 @@ def test_charts_can_be_read_in_both_themes(name, qapp):
     assert len(colors) > 25
     faint = {text: ratio for text, ratio in colors.items() if (ratio or 0) < 4.5}
     assert not faint, faint
-
-
-@pytest.mark.parametrize("prefix", ["", "remember_"])
-def test_move_tables_can_be_read_in_both_themes(prefix, qapp):
-    from Ankimon import texts
-
-    row = "<tr><td class='move-name'>Swift</td><td class='basePower'>60</td><td class='no-accuracy'>95</td></tr>"
-    template = f"{prefix}attack_details_window_template"
-    html = getattr(texts, template) + row + getattr(texts, f"{template}_end")
-    colors = _colors(html, "#040d12")
-    headings = "Name Type Category Power Accuracy PP Description".split()
-    assert all((colors[heading] or 0) >= 4.5 for heading in headings), colors
-    # The cells have the window's own background, so the theme picks their color.
-    assert [colors[cell] for cell in ("Swift", "60", "95")] == [None] * 3, colors

@@ -55,8 +55,7 @@ def main():
     # --- service registry: the fields core logic + the driver read -------------
     need_attrs(s, ["db", "settings", "logger", "translator", "main_pokemon",
                    "enemy_pokemon", "tracker", "trainer_card", "achievements",
-                   "ui", "test_window", "evo_window", "pokemon_pc",
-                   "reviewer"], "services")
+                   "ui", "test_window", "evo_window", "reviewer"], "services")
     # the event bus is its own module (not a services field)
     from Ankimon.events import events as _bus
     need_methods(_bus, ["emit", "drain", "enable"], "Ankimon.events.events")
@@ -97,7 +96,7 @@ def main():
     need(callable(getattr(PokemonObject, "from_dict", None)), "SEAM MOVED: PokemonObject.from_dict missing")
     need(callable(getattr(PokemonObject, "to_dict", None)), "SEAM MOVED: PokemonObject.to_dict missing")
 
-    n_checked = 9 + 15 + 5 + 16 + 3 + 9 + 6 + 2  # rough count for the summary line
+    n_checked = 9 + 14 + 5 + 16 + 3 + 9 + 6 + 2  # rough count for the summary line
     if problems:
         print("SEAM CONTRACT VIOLATIONS (%d) — the harness's dependencies moved:" % len(problems))
         for p in problems:

@@ -64,6 +64,7 @@
         state.explicitHudOverrides.clear();
         state.explicitGifOverrides.clear();
         renderAll();
+        if (state.data.show) showSetting(state.data.show);
     };
 
     // The original labels also identify settings in the native window and
@@ -1393,6 +1394,16 @@
         state.activeGroup = group;
         state.page = page ?? pagesFor(target)[0].label;
         setSearch('');
+    }
+
+    // Another screen can send the player to one setting, such as the active region.
+    function showSetting(key) {
+        const row = state.rows.get(key);
+        if (!row) return;
+        const {group, page} = row.closest('.settings-group').dataset;
+        openPage(group, page);
+        selectRow(row);
+        focusRow();
     }
 
     function normalize(text) {

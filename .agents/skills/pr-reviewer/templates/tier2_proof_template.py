@@ -48,9 +48,6 @@ def run_proof():
     """Example rename proof; adapt the actual interaction and assertion to the PR."""
     from harness.real_driver import RealDriver
     from harness.fixtures import build_pokemon
-    from PyQt6.QtWidgets import QPushButton, QLineEdit
-    from PyQt6.QtTest import QTest
-
     # RealDriver has no seed argument. Boot a throwaway profile, then insert
     # this non-main Pokemon through the existing fixture and database APIs.
     d = RealDriver(
@@ -62,7 +59,6 @@ def run_proof():
     )
     app = d.env.app
     db = d.services.db
-    pc = d.services.pokemon_pc
     pokemon = build_pokemon(
         {"species": "Gengar", "level": 50, "nickname": "OriginalNick"}
     )
@@ -70,21 +66,15 @@ def run_proof():
     db.save_pokemon(pokemon.to_dict())
     assert db.get_pokemon(iid)["nickname"] == "OriginalNick"
 
-    try:
-        pc.show()
-        pc.refresh_pokemon_grid()
-        pc.show_pokemon_details({"individual_id": iid})
-        app.processEvents()
+    from Ankimon.singletons import get_items_window
 
-        edit = _find_widget(
-            pc, QLineEdit, placeholderText="Enter a new Nickname for your Pokémon"
-        )
-        button = _find_widget(pc, QPushButton, text="Rename Pokémon")
-        assert edit is not None and button is not None, "Rename widgets must be visible"
-        edit.clear()
-        QTest.keyClicks(edit, "NewNick")
-        button.click()
+    # What the page of the Pokémon PC calls when the player renames a Pokémon. To work the
+    # page itself, see harness/checks/probe_real_pc.py. For a Qt window, use _find_widget.
+    window = get_items_window()
+    try:
+        answer = window.pc_bridge.rename(iid, "NewNick")
         app.processEvents()
+        assert answer["ok"], answer
 
         updated_pkmn = db.get_pokemon(iid)
         assert updated_pkmn["nickname"] == "NewNick", "Rename must persist in SQLite"
@@ -92,12 +82,10 @@ def run_proof():
         errors = [e for e in events if e.get("type") == "error"]
         assert not errors, f"Unexpected error events fired: {errors}"
 
-        print(
-            "✅ Tier 2 sample PASSED: Renaming through real Qt widgets persisted in SQLite."
-        )
+        print("✅ Tier 2 sample PASSED: A rename in the PC persisted in SQLite.")
         return True
     finally:
-        pc.close()
+        window.close()
         app.processEvents()
 
 
