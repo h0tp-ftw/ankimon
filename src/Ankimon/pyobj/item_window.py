@@ -793,19 +793,20 @@ class ItemWindow(QWidget):
 
     def modified_pokeball_chances(self, item_name: str, catch_chance: int):
         # Adjust catch chance based on Pokémon type and Poké Ball
-        if item_name == "net-ball" and (
-            "water" in self.enemy_pokemon.type or "bug" in self.enemy_pokemon.type
-        ):
+        enemy_types = {
+            t.lower() for t in (self.enemy_pokemon.type or []) if isinstance(t, str)
+        }
+        if item_name == "net-ball" and ("water" in enemy_types or "bug" in enemy_types):
             catch_chance += 10  # Additional 10% for Water or Bug-type Pokémon
             self.logger.log(
                 "game", f"{item_name} gets a bonus for Water/Bug-type Pokémon!"
             )
 
-        elif item_name == "iron-ball" and "steel" in self.enemy_pokemon.type:
+        elif item_name == "iron-ball" and "steel" in enemy_types:
             catch_chance += 10  # Additional 10% for Steel-type Pokémon
             self.logger.log("game", f"{item_name} gets a bonus for Steel-type Pokémon!")
 
-        elif item_name == "dive-ball" and "water" in self.enemy_pokemon.type:
+        elif item_name == "dive-ball" and "water" in enemy_types:
             catch_chance += 10  # Additional 10% for Water-type Pokémon
             self.logger.log("game", f"{item_name} gets a bonus for Water-type Pokémon!")
 
