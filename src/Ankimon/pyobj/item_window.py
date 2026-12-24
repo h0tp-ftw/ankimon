@@ -586,7 +586,8 @@ class ItemWindow(QWidget):
         a result (e.g. the web Items window's toast).
 
         The reviewer can heal, escape, throw a ball or equip the current
-        companion without another dialog. Other bag entry points keep their prompts and popups.
+        companion without another dialog. Other bag entry points keep their
+        prompts and popups.
         """
         name = (item_name or "").lower()
         if item_type == "TM":
@@ -1108,7 +1109,7 @@ class ItemWindow(QWidget):
             status=enemy.battle_status,
             types=enemy.type,
             level=enemy.level,
-            turns=services.tracker.pokemon_encounter,
+            turns=enemy.battle_rounds,
             night=get_time_of_day() == "night",
             caught=caught,
         )
@@ -1147,6 +1148,7 @@ class ItemWindow(QWidget):
         chance = self.catch_chance(item_name)
 
         item = services.db.get_item(item_name)
+        owned = services.db.get_pokemon_count()
         if not item or not self._consume_one(item_name):
             return refuse(f"You have no {_item_title(item_name)} left.")
 
@@ -1165,13 +1167,17 @@ class ItemWindow(QWidget):
                 self.achievements,
             )
         except Exception as exc:
-            tracker.caught = 0  # Or the next catch would count as a repeat.
-            self._return_item(item, item_name, "catch the Pokémon", exc)
-            return {
-                "ok": False,
-                "message": f"Could not catch {name}.",
-                "caught": False,
-            }
+            # A badge or the PC grid can fail after the save. Giving the ball back
+            # then would let the player catch the same Pokémon twice.
+            if services.db.get_pokemon_count() <= owned:
+                tracker.caught = 0  # Or the next catch would count as a repeat.
+                self._return_item(item, item_name, "catch the Pokémon", exc)
+                return {
+                    "ok": False,
+                    "message": f"Could not catch {name}.",
+                    "caught": False,
+                }
+            self.logger.log("error", f"Error after saving {name}: {exc}")
 
         # It is caught from here on, so nothing below may give the ball back.
         self.main_pokemon.reset_bonuses()
@@ -1179,7 +1185,10 @@ class ItemWindow(QWidget):
             new_pokemon(enemy, test_window, tracker, reviewer_obj, update_hud=True)
         except Exception as exc:
             self.logger.log("error", f"Error after catching {name}: {exc}")
-        run_catch_hooks()
+        try:
+            run_catch_hooks()
+        except Exception as exc:
+            self.logger.log("error", f"A catch hook failed: {exc}")
         message = translate("caught_wild_pokemon", enemy_pokemon_name=name)
         # catch_pokemon has already shown its own pop-up if that setting is on.
         shown = self.settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True

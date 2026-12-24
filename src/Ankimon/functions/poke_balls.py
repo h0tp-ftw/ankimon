@@ -61,6 +61,6 @@ def catch_chance(ball, *, rate, hp, max_hp, status=None, **battle):
 
 def chance_text(chance):
     """The number to show. It never rounds to a sure catch or to no chance at all."""
-    if chance >= 1:
+    if chance >= 0.95:  # Below 1, but it would round to "1.0"
         return str(100 if chance >= 100 else min(99, round(chance)))
     return str(max(0.1, round(chance, 1)))

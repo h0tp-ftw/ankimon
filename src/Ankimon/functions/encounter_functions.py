@@ -1428,6 +1428,7 @@ def new_pokemon(
         "gender": gender,
         "nature": nature,
         "battle_status": battle_status,
+        "battle_rounds": 0,
         "battle_stats": battle_stats,
         "stat_stages": {
             "atk": 0,

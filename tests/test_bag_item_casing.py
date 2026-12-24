@@ -464,9 +464,10 @@ def _check_poke_balls(driver, bag, db):
     wild.level = 5
     assert bag.catch_chance("nest-ball") > chance
     wild.level = 9
-    services.tracker.pokemon_encounter = 0
+    wild.battle_rounds = 0
     assert bag.catch_chance("quick-ball") == 100
-    services.tracker.pokemon_encounter = 10
+    wild.battle_rounds = 10
+    services.tracker.pokemon_encounter = 0  # As when the window opens mid-battle
     assert round(bag.catch_chance("quick-ball")) == 33
     assert round(bag.catch_chance("timer-ball")) == 67
     for ids, expected in ((set(), 33), ({16}, 100)):
@@ -501,6 +502,27 @@ def _check_poke_balls(driver, bag, db):
     assert wild._ankimon_encounter_token is not token and wild.hp == wild.max_hp
     assert caught == [1] and services.tracker.caught == 0
     assert services.main_pokemon.stat_stages["atk"] == 0
+    assert wild.battle_rounds == 0
+
+    # Something fails once the catch is saved: it still counts, exactly once.
+    def broken_hook():
+        raise RuntimeError("hook")
+
+    set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+    token = wild._ankimon_encounter_token
+    hook_registry.add_catch_pokemon_hook(broken_hook)
+    with (
+        patch.object(
+            encounter_functions, "maybe_grant_shiny_charm", side_effect=OSError("late")
+        ),
+        patch.object(db, "get_caught_ids", return_value=set()),
+    ):
+        result = throw(0)
+    hook_registry.catch_pokemon_hooks.remove(broken_hook)
+    assert result["ok"] and result["caught"], result
+    assert (db.get_pokemon_count(), left()) == (total + 2, balls - 3)
+    assert wild._ankimon_encounter_token is not token
+    total, balls = total + 1, balls - 1
 
     # After a faint the catch is free, so the ball stays in the bag.
     wild.hp = wild.current_hp = 0

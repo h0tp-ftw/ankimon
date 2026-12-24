@@ -51,8 +51,8 @@ def test_catch_chance(ball, rate, hp, status, expected):
 
 
 def test_shown_chance_is_never_a_false_promise():
-    shown = [chance_text(c) for c in (0.02, 0.39, 1, 7.8, 99.9, 100)]
-    assert shown == ["0.1", "0.4", "1", "8", "99", "100"]
+    shown = [chance_text(c) for c in (0.02, 0.39, 0.97, 1, 7.8, 99.9, 100)]
+    assert shown == ["0.1", "0.4", "1", "1", "8", "99", "100"]
 
 
 def test_forms_share_the_capture_rate_of_their_species():

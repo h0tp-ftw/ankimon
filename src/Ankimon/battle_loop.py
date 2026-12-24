@@ -531,6 +531,10 @@ def on_review_card(*args):
                 return
             ankimon_tracker_obj.pokemon_encounter += 1
             ankimon_tracker_obj.calc_multiply_card_rating()
+            # Unlike pokemon_encounter, this is kept when the window repaints.
+            enemy_pokemon.battle_rounds = (
+                getattr(enemy_pokemon, "battle_rounds", 0) + 1
+            )
             multiplier = ankimon_tracker_obj.multiplier
             review_grade = ankimon_tracker_obj.last_review_grade
             is_review_based_damage_enabled = settings_obj.get(

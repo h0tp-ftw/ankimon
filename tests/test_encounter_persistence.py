@@ -70,6 +70,15 @@ def test_round_trip():
     assert "volatile_status" not in loaded
 
 
+@pytest.mark.parametrize("saved, loaded", [(4, 4), (None, 0), (-1, 0), ("4", 0)])
+def test_battle_rounds_survive_a_restart(saved, loaded):
+    db = FakeDB()
+    enemy = Enemy()
+    enemy.battle_rounds = saved
+    save_current_encounter(db, enemy)
+    assert load_current_encounter(db)["battle_rounds"] == loaded
+
+
 def test_nothing_saved_for_missing_db_or_enemy():
     assert save_current_encounter(None, Enemy()) is False
     assert save_current_encounter(FakeDB(), None) is False
