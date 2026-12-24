@@ -1349,6 +1349,37 @@ class Rules(unittest.TestCase):
                     self.assertEqual(dealt("unaware", move, GAS, **stages), dealt(None, move, GAS, **stages))
             self.assertRatio(0.5, dealt(None, move, defense_boost=2) / dealt(None, move), 0.05)
 
+    def test_psyshock_meets_what_raises_defense_and_not_special_defense(self):
+        def dealt(move, weather=None, volatile=None, types=("normal",), attacker=None, **kwargs):
+            target = mon(types=list(types), speed=1, **kwargs)
+            if volatile:
+                target.volatile_status.add(volatile)
+            return damage(mon(ability=attacker, types=["normal"], speed=200), target, move, weather)
+
+        sand, snow = constants.SAND, constants.SNOW
+        # What the target has, what it is measured against, and what is left of
+        # the damage of Psyshock and of a move that hits Special Defense.
+        cases = (
+            ("Assault Vest", {"item": "assaultvest"}, {}, 1, 2 / 3),
+            ("Eviolite", {"item": "eviolite"}, {}, 2 / 3, 2 / 3),
+            ("a sandstorm on Rock", {"types": ["rock"], "weather": sand}, {"types": ["rock"]}, 1, 2 / 3),
+            ("a sandstorm on Ground", {"types": ["ground"], "weather": sand}, {"types": ["ground"]}, 1, 1),
+            ("snow on Ice", {"types": ["ice"], "weather": snow}, {"types": ["ice"]}, 2 / 3, 1),
+            ("Quark Drive, Defense", {"volatile": "quarkdrivedef"}, {}, 1 / 1.3, 1),
+            ("Protosynthesis, Special Defense", {"volatile": "protosynthesisspd"}, {}, 1, 1 / 1.3),
+            ("Fur Coat", {"ability": "furcoat"}, {}, 1 / 2, 1),
+            ("Marvel Scale", {"ability": "marvelscale", "status": "par"}, {}, 2 / 3, 1),
+            ("Marvel Scale, healthy", {"ability": "marvelscale"}, {}, 1, 1),
+            ("Ice Scales", {"ability": "icescales"}, {}, 1 / 2, 1 / 2),
+            ("Fur Coat, Mold Breaker", {"ability": "furcoat", "attacker": "moldbreaker"}, {}, 1, 1),
+            ("a Klutz's Assault Vest", {"item": "assaultvest", "ability": "klutz"}, {}, 1, 1),
+        )
+        for name, target, against, defense, special_defense in cases:
+            for move in ("psyshock", "psystrike", "secretsword", "psychic"):
+                with self.subTest(name, move=move):
+                    wanted = special_defense if move == "psychic" else defense
+                    self.assertRatio(wanted, dealt(move, **target) / dealt(move, **against), 0.02)
+
     # --- Held items -----------------------------------------------------------------
 
     def test_klutz_switches_the_held_item_off(self):
