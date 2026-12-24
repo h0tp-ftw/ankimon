@@ -132,6 +132,7 @@ python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on e
 python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, live updates and arrow keys
 python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
 python -m harness.checks.probe_real_menu_selector  # title menu with real keys on every web screen
+python -m harness.checks.probe_real_help_guide  # Help Guide: slow, missing or late download, and every way to close it
 python -m harness.checks.probe_real_mobile_replay  # mobile replay Defeat clicks: commit once, stale refusal
 ```
 

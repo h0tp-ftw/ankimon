@@ -247,13 +247,14 @@ def read_local_file(file_path):
     try:
         with open(file_path, "r", encoding="utf-8") as file:
             return file.read()
-    except FileNotFoundError:
+    except (FileNotFoundError, UnicodeDecodeError):
+        # A copy that was cut off while it was saved is as good as none.
         return None
 
 
 # Function to check if the file exists on GitHub and read its content
 def read_github_file(url):
-    response = requests.get(url)
+    response = requests.get(url, timeout=(5, 10))
 
     if response.status_code == 200:
         # File exists, parse the Markdown content

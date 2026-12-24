@@ -274,7 +274,6 @@ def _start_ankimon(*, profile_open=False):
 
             create_menu_actions(
                 database_complete,
-                online_connectivity,
                 item_window,
                 test_window,
                 achievement_bag,
