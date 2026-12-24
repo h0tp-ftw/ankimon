@@ -126,8 +126,10 @@ def party_allows(requirement: Optional[PartyRequirement]) -> bool:
 
     try:
         db = services.db
-        for member in db.get_team():
-            record = db.get_pokemon(member["individual_id"]) or {}
+        team = [member["individual_id"] for member in db.get_team()]
+        for record in db.get_pokemons_by_individual_ids(team):
+            if not isinstance(record, dict):
+                continue
             if requirement.species_id:
                 if safe_int(record.get("id")) == requirement.species_id:
                     return True

@@ -34,6 +34,9 @@ def game(monkeypatch):
     state = SimpleNamespace(records={}, team=[], region=None, now=DAY)
     db = SimpleNamespace(
         get_pokemon=lambda key: state.records.get(key),
+        get_pokemons_by_individual_ids=lambda keys: [
+            state.records[key] for key in keys if key in state.records
+        ],
         get_team=lambda: [{"individual_id": key} for key in state.team],
     )
     settings = SimpleNamespace(
@@ -134,6 +137,17 @@ def test_a_teammate_is_needed(game, species, teammate, wrong, evolution):
     assert "on your team" in fe.evolution_readiness(pokemon)["status_text"]
     game.team.append(teammate)
     assert _offered(game, pokemon) == _id(evolution)
+
+
+@pytest.mark.parametrize("species", ["mantyke", "pancham"])
+def test_a_victory_does_not_read_the_team(game, monkeypatch, species):
+    """The check after a victory never offers these, and runs during reviews."""
+    monkeypatch.setattr(fe, "party_allows", MagicMock(side_effect=AssertionError))
+    window = MagicMock()
+    assert not fe.check_friendship_evolution_for_pokemon(
+        "me", _id(species), window, attacks=[], pokemon_defeated=100
+    )
+    window.ask_pokemon_evo.assert_not_called()
 
 
 def test_pancham_still_needs_its_level(game):

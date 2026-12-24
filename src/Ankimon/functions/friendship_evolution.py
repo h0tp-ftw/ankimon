@@ -813,7 +813,9 @@ def _select_evolution(
     return min(valid_evos, key=lambda e: e.evo_id)
 
 
-def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
+def evolution_readiness(
+    pokemon: Any, now: Optional[datetime] = None, check_team: bool = True
+) -> dict:
     """Compute manual-evolution readiness for a single Pokémon.
 
     Covers friendship/time, item-based, and plain level-up evolutions, so the PC's
@@ -825,6 +827,8 @@ def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
     Args:
         pokemon: A Pokémon dict or object.
         now: Optional :class:`datetime` for the time-of-day check.
+        check_team: False leaves out the teammate that Mantyke and Pancham
+            need, which is read from the save.
 
     Returns:
         A readiness dict with keys: ``evolvable, ready, method, evo_id,
@@ -894,6 +898,7 @@ def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
             time_of_day=time_of_day,
             evening=is_evening(now),
             pokemon=pokemon,
+            check_team=check_team,
         )
         item_readiness = _item_readiness(
             species_id=species_id,
@@ -1189,6 +1194,7 @@ def _level_readiness(
     time_of_day: str,
     evening: bool = False,
     pokemon: Any = None,
+    check_team: bool = True,
 ) -> dict:
     """Compute readiness for a plain level-up evolution.
 
@@ -1335,7 +1341,7 @@ def _level_readiness(
                 defeated_ok = defeated_count >= required_defeated
 
     party = party_requirement(chosen.evo_id)
-    if level >= min_level and not party_allows(party):
+    if check_team and level >= min_level and not party_allows(party):
         condition_text = f"Needs {party.text} to evolve into {evo_name}"
 
     if condition_text or not knows_move or not defeated_ok:
@@ -1589,7 +1595,8 @@ def check_friendship_evolution_for_pokemon(
         "attacks": attacks,
         "gender": gender,
     }
-    readiness = evolution_readiness(shim, now)
+    # Neither kind needs a teammate, so the team is not read during a review.
+    readiness = evolution_readiness(shim, now, check_team=False)
 
     # 1. Friendship/time evolution auto-prompts here.
     if readiness["method"] == "friendship" and readiness["ready"]:
