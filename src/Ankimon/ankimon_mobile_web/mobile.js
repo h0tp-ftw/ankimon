@@ -37,7 +37,7 @@ const MOBILE_I18N = {
         saved: 'Saved to your game.',
         unfinished: 'Wild {enemy} is still standing, but you’re out of reviews!',
         unfinished_help: 'Your reviews stay in the queue. Review more on your phone or AnkiWeb, then sync.',
-        unfinished_switch: 'You can also choose another attacker.',
+        unfinished_switch: 'Your reviews stay in the queue. Review more on your phone, or choose another attacker.',
     },
     jp: {
         wild_appeared: '野生の{enemy}が現れた！',
@@ -58,7 +58,7 @@ const MOBILE_I18N = {
         saved: 'ゲームに保存しました。',
         unfinished: '野生の{enemy}はまだ倒れていない！でも復習カードが足りない…',
         unfinished_help: '復習はそのまま残ります。スマホやAnkiWebで復習してから同期しよう。',
-        unfinished_switch: '別のポケモンを選ぶこともできます。',
+        unfinished_switch: '復習はそのまま残ります。スマホでもっと復習するか、別のポケモンを選ぼう。',
     },
     sp: {
         wild_appeared: '¡Un {enemy} salvaje apareció!',
@@ -79,7 +79,7 @@ const MOBILE_I18N = {
         saved: 'Guardado en tu partida.',
         unfinished: '¡El {enemy} salvaje sigue en pie, pero no quedan repasos!',
         unfinished_help: 'Tus repasos siguen en la cola. Repasa más en el móvil o en AnkiWeb y sincroniza.',
-        unfinished_switch: 'También puedes elegir a otro atacante.',
+        unfinished_switch: 'Tus repasos siguen en la cola. Repasa más en el móvil o elige a otro atacante.',
     },
 };
 MOBILE_I18N.es_latam = MOBILE_I18N.sp;
@@ -866,7 +866,7 @@ function renderReplayBattle(result) {
                 const others = document.querySelectorAll('.replay-member-card').length > 1;
                 Menu.narrate(
                     mt('unfinished', { enemy: strong(result.enemy_name, result.enemy_shiny) }),
-                    mt('unfinished_help') + (others ? ` ${mt('unfinished_switch')}` : '')
+                    mt(others ? 'unfinished_switch' : 'unfinished_help')
                 );
                 Menu.follow(document.querySelector('.command.pause .px-name'));
                 return;
