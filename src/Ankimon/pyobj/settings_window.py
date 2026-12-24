@@ -363,6 +363,7 @@ class SettingsWindow(QMainWindow):
                     "Technical Settings": {
                         "settings": [
                             "Allow Background Checks",
+                            "Allow AnkiWeb Updates",
                             "Prevent Ankimon News on Startup",
                             "Developer Mode",
                         ]
@@ -415,6 +416,7 @@ class SettingsWindow(QMainWindow):
                     "Level Settings": {
                         "settings": [
                             "Remove Level Cap",
+                            "Auto Move Replacement",
                         ]
                     },
                 },
@@ -466,8 +468,8 @@ class SettingsWindow(QMainWindow):
                             "Show Enemy Status",
                             "Status Style",
                             "Show Pokéball Icon",
-                            "Show Enemy Shiny Star",
-                            "Show Player Shiny Star",
+                            "Show Enemy Shiny Name",
+                            "Show Player Shiny Name",
                             "Show Text Message Box in Reviewer",
                             "Show Moves in Battle Log",
                             "Show Effects in Battle Log",

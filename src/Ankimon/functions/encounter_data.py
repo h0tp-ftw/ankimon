@@ -1275,7 +1275,55 @@ FOSSILS = {
     "armor-fossil": 410,
     "cover-fossil": 564,
     "plume-fossil": 566,
+    "jaw-fossil": 696,
+    "sail-fossil": 698,
 }
+
+# Galar's fossils are halves: these two items together bring back one Pokemon.
+FOSSIL_PAIRS = {
+    880: ("fossilized-bird", "fossilized-drake"),  # dracozolt
+    881: ("fossilized-bird", "fossilized-dino"),  # arctozolt
+    882: ("fossilized-fish", "fossilized-drake"),  # dracovish
+    883: ("fossilized-fish", "fossilized-dino"),  # arctovish
+}
+FOSSIL_HALVES = frozenset(item for pair in FOSSIL_PAIRS.values() for item in pair)
+
+# Forms that share their species' place in the wild: once the species is rolled,
+# one of these is picked by weight. So a species with many forms is no more common
+# than any other. The ids from 20001 are Ankimon's own (see functions/burmy.py).
+FORM_WEIGHTS: dict[int, dict[int, int]] = {
+    412: {412: 1, 20001: 1, 20002: 1},  # burmy: plant, sandy, trash
+    413: {413: 1, 10004: 1, 10005: 1},  # wormadam: plant, sandy, trash
+    # basculin: red-striped, blue-striped, white-striped
+    550: {550: 1, 10016: 1, 10247: 1},
+    # pumpkaboo and gourgeist: medium, small, large, jumbo
+    710: {710: 10, 10027: 1, 10028: 10, 10029: 1},
+    711: {711: 10, 10030: 1, 10031: 10, 10032: 1},
+    # oricorio: baile, pom-pom, pa'u, sensu
+    741: {741: 1, 10123: 1, 10124: 1, 10125: 1},
+    745: {745: 1, 10152: 1},  # lycanroc: midday, dusk
+    # minior: meteor, then the red, orange, yellow, green, blue, indigo and violet core
+    774: {774: 1, **{core: 1 for core in range(10136, 10143)}},
+    902: {902: 1, 10248: 1},  # basculegion: male, female
+    # squawkabilly: green, blue, yellow, white
+    931: {931: 1, 10260: 1, 10261: 1, 10262: 1},
+    978: {978: 1, 10258: 1, 10259: 1},  # tatsugiri: curly, droopy, stretchy
+}
+FORM_SPECIES = {
+    form_id: species_id
+    for species_id, forms in FORM_WEIGHTS.items()
+    for form_id in forms
+}
+
+# Forms that are only in the wild while one of these is the Active Region.
+FORM_REGIONS: dict[int, tuple[str, ...]] = {
+    10247: ("hisui", "paldea"),  # basculin-white-striped
+    10248: ("hisui", "paldea"),  # basculegion-female
+    10152: ("paldea",),  # lycanroc-dusk
+}
+
+# Forms that are only in the wild in the evening, the last hour before night.
+EVENING_FORMS = frozenset({10152})  # lycanroc-dusk
 
 UNAVAILABLE = [
     # Fossil Pokemon & Evolutions
@@ -1321,9 +1369,7 @@ UNAVAILABLE = [
     10153,
     10154,  # ribombeetotem, araquanidtotem, togedemarutotem
     10256,  # palafinhero
-    # Alternate Species Forms
-    10004,
-    10005,  # wormadamsandy, wormadamtrash
+    # Alternate Species Forms (the Rotom Catalog makes the first five)
     10008,
     10009,  # rotomheat, rotomwash
     10010,
@@ -1332,16 +1378,9 @@ UNAVAILABLE = [
     10013,
     10014,
     10015,  # castform sunny, castformrainy, castformsnowy
-    10016,
-    10017,  # basculinbluestriped, darmanitanzen
-    10025,
-    10027,  # meowsticf, aegislashblade, pumpkaboosmall
-    10028,
-    10029,
-    10030,  # pumpkaboolarge, pumpkaboosuper, gourgeistsmall
-    10031,
-    10032,
-    10061,  # gourgeistlarge, gourgeistsuper, floetteeternal
+    10017,  # darmanitanzen
+    10025,  # meowsticf
+    10061,  # floetteeternal
     10080,  # pikachurockstar
     10081,
     10082,
@@ -1354,21 +1393,10 @@ UNAVAILABLE = [
     10097,
     10098,
     10116,  # pikachuunova, pikachukalos, greninjabond
-    10123,
-    10124,
-    10125,  # oricoriopompom, oricoriopau, oricoriosensu
     10126,
-    10127,
-    10136,  # lycanrocmidnight, wishiwashischool, minior
-    10137,
-    10138,
-    10139,  # miniororange, minioryellow, miniorgreen
-    10140,
-    10141,
-    10142,  # miniorblue, miniorindigo, miniorviolet
+    10127,  # lycanrocmidnight, wishiwashischool
     10143,
     10148,  # mimikyubusted, pikachupartner
-    10152,  # lycanrocdusk
     10158,
     10159,
     10160,  # pikachustarter, eeveestarter, pikachuworld
@@ -1380,18 +1408,11 @@ UNAVAILABLE = [
     10187,  # eiscuenoice, indeedeef, morpekohangry
     10191,  # urshifurapidstrike
     10192,  # zarudedada
-    10247,  # basculinwhitestriped
-    10248,
-    10254,  # basculegionf, oinkolognef
+    10254,  # oinkolognef
     10255,
-    10257,
-    10258,  # dudunsparcethreesegment, maushold, tatsugiridroopy
-    10259,
-    10260,
-    10261,  # tatsugiristretchy, squawkabillyblue, squawkabillyyellow
-    10262,
+    10257,  # dudunsparcethreesegment, maushold
     10263,
-    10272,  # squawkabillywhite, gimmighoulroaming, ursalunabloodmoon
+    10272,  # gimmighoulroaming, ursalunabloodmoon
     10273,
     10274,
     10275,  # ogerponwellspringtera, ogerponhearthflametera, ogerponcornerstonetera

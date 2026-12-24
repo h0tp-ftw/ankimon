@@ -64,6 +64,9 @@ class BackupManager:
         "ankimonDEV.db",
         # config.obf removed - now stored in ankimon.db
     ]
+    # Both rules are for automatic backups. One made by hand stays until the
+    # player deletes it. The newest MAX_BACKUPS stay whatever their age, and
+    # developer mode also keeps any older ones up to MAX_BACKUP_AGE_DAYS.
     MAX_BACKUPS = 5
     MAX_BACKUP_AGE_DAYS = 14
     # profile_will_close runs the automatic backup synchronously, so the whole
@@ -1702,8 +1705,24 @@ class BackupManager:
         finally:
             self._profile_work_lock.release()
 
+    @staticmethod
+    def _made_by_hand(backup_dir: Path) -> bool:
+        """Whether ``create_backup`` recorded that the player made this backup."""
+        try:
+            with open(backup_dir / "summary.json", encoding="utf-8") as f:
+                summary = json.load(f)
+        except (FileNotFoundError, ValueError):
+            # Missing in backups from older versions, or damaged. Neither will
+            # ever say more, so the backup must not escape retention for good.
+            return False
+        except OSError:
+            # Locked for now, say by a virus scan. Deleting can't be undone, so
+            # leave the backup to a later pass that can read it.
+            return True
+        return isinstance(summary, dict) and summary.get("manual") is True
+
     def _cleanup_backups(self, deadline: float = None):
-        """Deletes old backups based on retention policy."""
+        """Deletes the automatic backups that the retention policy doesn't keep."""
         if self.backups_path is None:
             return
         protected = self._migration_protected_paths()
@@ -1721,21 +1740,16 @@ class BackupManager:
             key=os.path.getmtime,
         )
 
-        backups_to_keep = []
-        for backup_dir in backups:
-            backup_time = datetime.datetime.fromtimestamp(os.path.getmtime(backup_dir))
-            if (datetime.datetime.now() - backup_time).days > self.MAX_BACKUP_AGE_DAYS:
-                if not self._discard(backup_dir, "old backup", deadline):
-                    return
-            else:
-                backups_to_keep.append(backup_dir)
-
-        # Keep only the latest MAX_BACKUPS, unless in developer mode
-        if not self.settings_obj.get("misc.developer_mode"):
-            while len(backups_to_keep) > self.MAX_BACKUPS:
-                oldest_backup = backups_to_keep.pop(0)
-                if not self._discard(oldest_backup, "oldest backup", deadline):
-                    return
+        automatic = [p for p in backups if not self._made_by_hand(p)]
+        developer_mode = self.settings_obj.get("misc.developer_mode")
+        for backup_dir in automatic[: -self.MAX_BACKUPS]:
+            if developer_mode:
+                made = datetime.datetime.fromtimestamp(os.path.getmtime(backup_dir))
+                age = datetime.datetime.now() - made
+                if age.days <= self.MAX_BACKUP_AGE_DAYS:
+                    continue
+            if not self._discard(backup_dir, "old backup", deadline):
+                return
 
         self._sweep_leftovers(deadline, leftovers)
 

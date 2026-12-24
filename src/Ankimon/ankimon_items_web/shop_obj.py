@@ -72,7 +72,6 @@ except ImportError:  # dev helper not landed yet (thread-reload-and-misc-utils u
 
 
 from ..resources import (
-    csv_file_items_cost,
     csv_file_descriptions,
     icon_path,
 )
@@ -119,12 +118,20 @@ from ..functions.pokedex_functions import (
     _load_pokedex_cache,
     check_evolution_by_item,
     evolution_gender_allows,
+    evolution_item_matches,
+    evolution_target,
     evolution_time_allows,
+    load_items_cost_index,
+    normalize_item_identifier,
     return_id_for_item_name,
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
-from ..functions.item_usage import is_berry_or_gem, is_unavailable_consumable
+from ..functions.item_usage import (
+    ONE_TIME_ITEMS,
+    is_berry_or_gem,
+    is_unavailable_consumable,
+)
 from ..ankimon_profile_web.profile_data import ProfileData
 from .. import update_notice
 from ..services import services
@@ -1556,11 +1563,12 @@ class BackupBridge(QObject):
             token = self._context_token()
             worker_manager = copy(manager)
             worker_manager.backups_path = context.backups_path
-            # Developer mode keeps every backup that is recent enough.
+            # How many automatic backups stay. Developer mode keeps older ones
+            # too, for this many days.
             developer = manager.settings_obj.get("misc.developer_mode")
             retention = {
-                "count": None if developer else manager.MAX_BACKUPS,
-                "days": manager.MAX_BACKUP_AGE_DAYS,
+                "count": manager.MAX_BACKUPS,
+                "days": manager.MAX_BACKUP_AGE_DAYS if developer else None,
             }
         except Exception as error:
             return {"request_id": request_id, "error": str(error)}
@@ -2974,6 +2982,7 @@ class AnkimonItemsWeb(QDialog):
                         {
                             "name": _holder_name(pkm),
                             "individual_id": pkm.get("individual_id"),
+                            "shiny": bool(pkm.get("shiny")),
                         }
                     )
         except Exception as e:
@@ -3137,6 +3146,8 @@ class AnkimonItemsWeb(QDialog):
 
     def _categorize(self, name, is_tm):
         """Bucket items into the same groups the legacy bag exposed."""
+        from ..functions import encounter_data, rotom
+
         if is_tm:
             return "tm"
         # Only fold the lookup. The serialized name identifies the SQLite row.
@@ -3145,8 +3156,10 @@ class AnkimonItemsWeb(QDialog):
         if bag is not None:
             if name in getattr(bag, "hp_heal_items", {}):
                 return "heal"
-            if name in getattr(bag, "fossil_pokemon", {}):
+            if name in encounter_data.FOSSIL_HALVES or name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
+            if name == rotom.CATALOG:
+                return "form"
             # Smoke Ball is also in pokeball_chances. Match dispatch_use.
             if name in getattr(bag, "escape_items", {}):
                 return "escape"
@@ -3158,13 +3171,24 @@ class AnkimonItemsWeb(QDialog):
                 return "ev"
         return "other"
 
+    @staticmethod
+    def _items_csv_row(name):
+        """The items.csv row for an item, or None.
+
+        Item names come from sprite filenames, two of which are capitalized
+        (Black-Augurite, Peat-Block), so the lookup folds the name exactly as
+        utils.get_item_price does. A raw match here would sell them for 0.
+        """
+        folded = normalize_item_identifier(name)
+        return load_items_cost_index().get(folded) if folded else None
+
     def _lookup_price(self, name):
-        entry = self._items_csv.get(name)
-        return entry["cost"] if entry else 0
+        row = self._items_csv_row(name)
+        return (self._coerce_int(row.get("cost")) or 0) if row else 0
 
     def _lookup_description(self, name):
-        entry = self._items_csv.get(name)
-        if not entry:
+        row = self._items_csv_row(name)
+        if not row:
             return None
         try:
             settings = self.shop_manager.settings_obj
@@ -3175,29 +3199,7 @@ class AnkimonItemsWeb(QDialog):
             lang = 9
         if lang == 14:  # es_latam → fall back to es per legacy behaviour
             lang = 7
-        return self._descriptions.get((entry["id"], lang))
-
-    @property
-    def _items_csv(self):
-        """{identifier: {"id": int, "cost": int}} — items.csv loaded once."""
-        cached = getattr(self, "_items_csv_cache", None)
-        if cached is not None:
-            return cached
-        index = {}
-        try:
-            with open(csv_file_items_cost, mode="r", newline="", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    try:
-                        index[row["identifier"]] = {
-                            "id": int(row["id"]),
-                            "cost": int(row["cost"]),
-                        }
-                    except (KeyError, ValueError):
-                        continue
-        except OSError:
-            pass
-        self._items_csv_cache = index
-        return index
+        return self._descriptions.get((self._coerce_int(row.get("id")), lang))
 
     @property
     def _descriptions(self):
@@ -3244,7 +3246,7 @@ class AnkimonItemsWeb(QDialog):
         price = int(item.get("price") or 0)
         cash = int(self.shop_manager.get_callback("trainer.cash") or 0)
 
-        if (is_tm or item_name.lower() == "shiny-charm") and item.get(
+        if (is_tm or item_name.lower() in ONE_TIME_ITEMS) and item.get(
             "owned_quantity", 0
         ) > 0:
             return {"ok": False, "message": f"{ui_name} is already owned."}
@@ -3258,7 +3260,7 @@ class AnkimonItemsWeb(QDialog):
             self.shop_manager.set_callback("trainer.cash", cash)
             return {"ok": False, "message": f"Purchase failed: {e}"}
 
-        return {"ok": True, "message": f"Bought {ui_name} for {price}¥"}
+        return {"ok": True, "message": f"Bought {ui_name} for {price:,}¥"}
 
     def handle_reroll(self):
         sm = self.shop_manager
@@ -3298,7 +3300,7 @@ class AnkimonItemsWeb(QDialog):
         except Exception as e:
             return {"ok": False, "message": f"Reroll failed: {e}"}
 
-        return {"ok": True, "message": f"Rerolled stock for {cost}¥"}
+        return {"ok": True, "message": f"Rerolled stock for {cost:,}¥"}
 
     def handle_use(self, item_name):
         item = self._find_serialized(item_name)
@@ -3344,15 +3346,18 @@ class AnkimonItemsWeb(QDialog):
           for repeated opens with non-evolution items.
         """
         # Determine if we need specific eligibility data
-        is_evo_item = False
+        is_evo_item = is_form_item = False
         if item_name:
             # We assume non-TM here; if it was a TM, useItemOnPokemon wouldn't be called.
-            is_evo_item = self._categorize(item_name, False) == "evolution"
+            category = self._categorize(item_name, False)
+            is_evo_item = category == "evolution"
+            is_form_item = category == "form"
+        is_picky = is_evo_item or is_form_item
 
         cached = getattr(self, "_pokemon_choices_cache", None)
         # If not an evolution item, we can safely return the base cache (if it exists).
         # This keeps the "Give Item" picker snappy even with 10k+ Pokémon.
-        if not is_evo_item and cached is not None:
+        if not is_picky and cached is not None:
             return cached
 
         try:
@@ -3373,7 +3378,9 @@ class AnkimonItemsWeb(QDialog):
             main_individual_id = getattr(bag.main_pokemon, "individual_id", None)
 
         pokedex_data = _load_pokedex_cache()
+        from ..functions import rotom
         from ..functions.pokedex_functions import (
+            add_form_to_name,
             get_pretty_name_for_name,
             resolve_display_name,
             search_pokedex_by_id,
@@ -3430,7 +3437,7 @@ class AnkimonItemsWeb(QDialog):
                     "id": individual_id,
                     "p": pokedex_id or 0,
                     "b": base_id or 0,
-                    "n": species_name,
+                    "n": add_form_to_name(species_name, pokedex_id),
                     "l": int(level) if level is not None else None,
                     "cp": calculate_cp_from_dict(data),
                 }
@@ -3440,7 +3447,7 @@ class AnkimonItemsWeb(QDialog):
                     entry["m"] = 1
                 if held_item:
                     entry["h"] = held_item
-                if display_name != species_name:
+                if display_name not in (species_name, entry["n"]):
                     entry["nk"] = display_name
                 # Keep both internal and formatted English names searchable
                 # without displaying autogenerated nicknames as custom names.
@@ -3453,6 +3460,9 @@ class AnkimonItemsWeb(QDialog):
                         seen_names.add(alias.casefold())
                 if aliases:
                     entry["a"] = " ".join(aliases)
+
+                if is_form_item and pokedex_id in rotom.DEVICES:
+                    entry["e"] = 1
 
                 # Evolution eligibility (Optimized inline to avoid file I/O)
                 if is_evo_item and item_name and p_details:
@@ -3468,17 +3478,7 @@ class AnkimonItemsWeb(QDialog):
                     evo_list = p_details.get("evos")
                     if evo_list:
                         for target_evo_name in evo_list:
-                            normalized_target = (
-                                target_evo_name.lower()
-                                .replace(" ", "")
-                                .replace("-", "")
-                                .replace("'", "")
-                                .replace(".", "")
-                                .replace(":", "")
-                            )
-                            target_data = pokedex_data.get(
-                                normalized_target
-                            ) or pokedex_data.get(target_evo_name.lower())
+                            target_data = evolution_target(pokedex_data, target_evo_name)
 
                             if target_data and target_data.get("evoType") in (
                                 "useItem",
@@ -3499,30 +3499,7 @@ class AnkimonItemsWeb(QDialog):
                                 # applying the item directly. Omitting it hid every one of
                                 # them from this picker, which shop.js filters to e === 1.
                                 #
-                                # Normalize both sides by stripping spaces, hyphens and
-                                # apostrophes so pokedex.json display names (e.g.
-                                # "King's Rock") match items.csv identifiers (e.g.
-                                # "kings-rock"), which drop the apostrophe. This is a
-                                # LOOSER fold than pokedex_functions.normalize_item_identifier:
-                                # it also strips hyphens (so "up-grade" and "upgrade" meet)
-                                # but does no NFKD or U+2019 folding. Deliberately separate —
-                                # it matches pokedex.json evoItem names, not items.csv keys —
-                                # so do not "unify" the two without checking both call sites.
-                                required_item = (
-                                    (target_data.get("evoItem") or "")
-                                    .lower()
-                                    .replace(" ", "")
-                                    .replace("-", "")
-                                    .replace("'", "")
-                                )
-                                normalized_item_name = (
-                                    (item_name or "")
-                                    .lower()
-                                    .replace(" ", "")
-                                    .replace("-", "")
-                                    .replace("'", "")
-                                )
-                                if required_item == normalized_item_name:
+                                if evolution_item_matches(target_data, item_name):
                                     # Region ranks targets in check_evolution_by_item.
                                     # It never disqualifies the source Pokémon, even
                                     # for a target tagged Hisui like Kleavor (#1005).
@@ -3550,7 +3527,7 @@ class AnkimonItemsWeb(QDialog):
         )
         result = {"choices": choices}
         # Update the base cache if this was a non-evolution run.
-        if not is_evo_item:
+        if not is_picky:
             self._pokemon_choices_cache = result
         return result
 
@@ -3580,6 +3557,8 @@ class AnkimonItemsWeb(QDialog):
         # so invalidate up front regardless of which path runs.
         self._invalidate_pokemon_cache()
         try:
+            if item.get("category") == "form":
+                return bag.change_rotom(individual_id)
             if item.get("category") == "evolution":
                 # Check_Evo_Item needs the pre-evo's pokedex id to match
                 # against the evolution table. Pull it from the proven

@@ -46,6 +46,7 @@ from ..functions.pokedex_functions import (
     get_pokemon_descriptions,
     get_all_pokemon_moves,
     get_pretty_name_for_name,
+    get_unnamed_form,
     find_details_move,
     search_pokedex,
     search_pokedex_by_id,
@@ -155,6 +156,10 @@ def PokemonCollectionDetailsSplit(
             # With the two above, decides what a Wurmple, Dunsparce or Tandemaus
             # evolves into.
             "iv": iv,
+            # Tyrogue compares its Attack and Defense, which EVs raise.
+            "ev": ev,
+            # Rockruff with Own Tempo.
+            "ability": ability,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
@@ -308,6 +313,9 @@ def PokemonCollectionDetailsSplit(
         description_formated = "\n".join(result)
         description_txt = f"Description: \n {description_formated}"
         lvl = f" Level: {level}"
+        form = get_unnamed_form(id)
+        if form:
+            lvl = f" Form: {form}\n{lvl}"
         from ..localized_text import ability_name, ability_description, nature_name
 
         ability_local = ability_name(ability, ability.capitalize()) if ability else ""
@@ -627,8 +635,8 @@ def PokemonCollectionDetailsSplit(
                 evolve_text = translator.translate(
                     "evolve_now_button",
                     evo_name=readiness["evo_name"] or "the next form",
-                )
-                evolve_now_button = QPushButton(evolve_text.upper())
+                ).upper()
+                evolve_now_button = QPushButton(evolve_text)
                 evolve_now_button.setCursor(Qt.CursorShape.PointingHandCursor)
                 evolve_now_button.setObjectName("evolveNowButton")
 
@@ -664,6 +672,16 @@ def PokemonCollectionDetailsSplit(
                 qconnect(
                     evolve_now_button.clicked,
                     lambda: trigger_evo_callback(readiness["method"]),
+                )
+                # "Evolve into Midnight Lycanroc!" needs two lines.
+                from ..pyobj.pc_box import fit_text_to_slot  # It imports this module.
+
+                evolve_now_button.ensurePolished()
+                metrics = evolve_now_button.fontMetrics()
+                evolve_text = fit_text_to_slot(evolve_text, metrics, 200, max_lines=3)
+                evolve_now_button.setText(evolve_text)
+                evolve_now_button.setFixedHeight(
+                    40 + evolve_text.count("\n") * metrics.lineSpacing()
                 )
                 TopR_layout_Box.addWidget(evolve_now_button)
                 if readiness.get("item_status_text"):
@@ -1517,10 +1535,10 @@ def remember_attack(
     offered_attacks = list(pokemon_data["attacks"])
     attacks = list(offered_attacks)
     if new_attack:
-        msg = f"Your {pokemon_data['name'].capitalize()} can learn a new attack !"
+        msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} can learn a new attack !"
         if len(attacks) < 4:
             attacks.append(new_attack)
-            msg += f"\n Your {pokemon_data['name'].capitalize()} has learned {new_attack} !"
+            msg += f"\n Your {get_pretty_name_for_name(pokemon_data['name'])} has learned {new_attack} !"
             logger.log_and_showinfo("info", f"{msg}")
         else:
             parent = parent_window if parent_window is not None else mw
@@ -1593,13 +1611,13 @@ def forget_attack(
     if attack_to_forget in attacks:
         if len(attacks) > 1:
             attacks.remove(attack_to_forget)
-            msg = f"Your {pokemon_data['name'].capitalize()} forgot {attack_to_forget}."
+            msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} forgot {attack_to_forget}."
             logger.log_and_showinfo("info", f"{msg}")
         else:
-            msg = f"Your {pokemon_data['name'].capitalize()} only knows this move, you can't forget it!"
+            msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} only knows this move, you can't forget it!"
             logger.log_and_showinfo("info", f"{msg}")
     else:
-        msg = f"Your {pokemon_data['name'].capitalize()} does not know {attack_to_forget}."
+        msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} does not know {attack_to_forget}."
         logger.log_and_showinfo("info", f"{msg}")
 
     pokemon_data["attacks"] = attacks
@@ -1701,7 +1719,7 @@ def rename_pkmn(
             db.save_pokemon(pokemon)
             logger.log_and_showinfo(
                 "info",
-                f"Your {pkmn_name.capitalize()} has been renamed to {nickname}!",
+                f"Your {get_pretty_name_for_name(pkmn_name)} has been renamed to {nickname}!",
             )
             refresh_callback()
         else:
@@ -1719,7 +1737,7 @@ def PokemonFree(
     reply = QMessageBox.question(
         None,
         "Confirm Release",
-        f"Are you sure you want to release {name}?",
+        f"Are you sure you want to release {get_pretty_name_for_name(name)}?",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No,
     )
@@ -1773,6 +1791,8 @@ def PokemonFree(
 
     # Delete from database
     db.delete_pokemon(individual_id)
-    logger.log_and_showinfo("info", f"{name.capitalize()} has been let free.")
+    logger.log_and_showinfo(
+        "info", f"{get_pretty_name_for_name(name)} has been let free."
+    )
 
     refresh_callback()

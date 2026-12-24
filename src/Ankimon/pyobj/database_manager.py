@@ -2243,16 +2243,20 @@ class AnkimonDB:
 
         # You passed all the checks. Full steam ahead!
         # Replace the row in-place
-        cursor.execute(
-            """
-            UPDATE captured_pokemon
-            SET individual_id = ?, is_main = ?, data = ?
-            WHERE individual_id = ?
-            """,
-            (new_individual_id, is_main, obfuscated_data, old_individual_id),
-        )
-
-        conn.commit()
+        try:
+            cursor.execute(
+                """
+                UPDATE captured_pokemon
+                SET individual_id = ?, is_main = ?, data = ?
+                WHERE individual_id = ?
+                """,
+                (new_individual_id, is_main, obfuscated_data, old_individual_id),
+            )
+            conn.commit()
+        except Exception:
+            # A swap left pending would be saved by the next unrelated commit.
+            conn.rollback()
+            raise
         self._clear_reviewer_ownership_cache()
         replaced = cursor.rowcount > 0
         # Trades acquire the incoming species just like a catch. Record it now

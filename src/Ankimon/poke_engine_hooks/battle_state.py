@@ -18,8 +18,8 @@ from .patches.abilities import (
     _refresh_booster_energy,
     clear_abandoned_strong_weather,
 )
+from .ability_rules.suppression import effective_ability, keeps_off
 from .patches.items import _apply_entry_item
-from .patches.conditions import _ability_after_gas
 
 COMPANION_SWITCH = 2
 
@@ -204,7 +204,20 @@ def _apply_switch_in_effects(mutator, *, both_enter):
             not both_enter and state.user.active.ability == "neutralizinggas"
         ):
             _apply_entry_item(mutator, other, side)
+    _cure_what_abilities_keep_off(state)
     _refresh_booster_energy(mutator)
+
+
+def _cure_what_abilities_keep_off(state):
+    """Take off what landed on an Immunity or Limber holder under Neutralizing Gas,
+    once the gas has left with its holder."""
+    for side, foe in ((state.user, state.opponent), (state.opponent, state.user)):
+        ability = effective_ability(side.active, foe.active)
+        if keeps_off(ability, side.active.status):
+            side.active.status = None
+        for volatile in list(side.active.volatile_status):
+            if keeps_off(ability, volatile):
+                side.active.volatile_status.remove(volatile)
 
 
 def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_changes=None):
@@ -248,6 +261,7 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         # Mobile sync reuses a companion for its next fight without the old state.
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
         player.volatile_status.discard("curse")
+        player.volatile_status.discard("flashfire")
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         wild.volatile_status.discard("curse")
         if state is not None:
@@ -470,7 +484,7 @@ def switch_out_ability(state, pokemon, reset):
     """Use the battler's current ability without changing its saved ability."""
     if not _continues_battle(state, pokemon, reset):
         return pokemon.ability
-    return _ability_after_gas(state.user.active, state.opponent.active)
+    return effective_ability(state.user.active, state.opponent.active)
 
 
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):

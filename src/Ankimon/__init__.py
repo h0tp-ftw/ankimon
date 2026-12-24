@@ -57,6 +57,7 @@ def _start_ankimon(*, profile_open=False):
         # loop runs, and stop before any database-dependent hooks are registered.
         QTimer.singleShot(0, lambda message=str(error): aqt.utils.showWarning(message))
         if profile_open:
+            start_failed(mw)
             return
         raise AbortAddonImport() from error
 
@@ -102,7 +103,8 @@ def _start_ankimon(*, profile_open=False):
 
     # --- Web exports for reviewer UI ---
     mw.addonManager.setWebExports(
-        __name__, r"(web|user_files)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)"
+        __name__,
+        r"(web|user_files|addon_sprites/pokemon)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)",
     )
 
     def on_webview_will_set_content(web_content: WebContent, context) -> None:
@@ -369,6 +371,9 @@ def _start_ankimon(*, profile_open=False):
                     # deduplicates submissions for the same profile context.
                     if not getattr(services, "_is_reloading", False):
                         backup_manager.schedule_profile_backup_tasks()
+                except Exception:
+                    start_failed(mw)
+                    raise
                 finally:
                     clear_startup_lifecycle_flags()
 
@@ -400,6 +405,7 @@ def _start_ankimon(*, profile_open=False):
                 )
 
             call_when_anki_idle(show_failure, "startup failure", profile_bound=False)
+            start_failed(mw)
 
         try:
             run_query(
@@ -425,11 +431,27 @@ def _start_ankimon(*, profile_open=False):
         check_updates()
         for callback in profile_callbacks:
             callback()
+        repeat_skipped_check(mw)
 
     # Start the background boot last, once every module-scope hook is registered.
     start_asynchronous_startup()
 
 
+from .ankiweb_updates import (
+    leave_out_of_anki_updates,
+    repeat_skipped_check,
+    start_failed,
+)
 from .pyobj.sync_startup import start_after_sync
 
-start_after_sync(mw, gui_hooks, user_path, _start_ankimon)
+
+def _start(**kwargs):
+    try:
+        _start_ankimon(**kwargs)
+    except Exception:
+        start_failed(mw)
+        raise
+
+
+start_after_sync(mw, gui_hooks, user_path, _start)
+leave_out_of_anki_updates(mw.addonManager, mw.addonManager.addonFromModule(__name__))

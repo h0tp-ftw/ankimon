@@ -38,6 +38,14 @@ Enable each generation you want to encounter:
 - `misc.gen8` [true/false]
 - `misc.gen9` [true/false]
 
+### Learning moves
+
+By default, Ankimon fills empty slots and asks which moves to keep once a Pokémon knows four. Turn on **Training → XP and rewards → Auto Move Replacement** (`battle.auto_move_replacement`) to let Ankimon decide on level-up and evolution, including XP Share and mobile reviews.
+
+Ankimon compares the current moves with newly offered moves. It weighs what each move does in an Ankimon battle, accuracy, Attack and Special Attack, same-type bonuses and coverage against different types. It favors moves needed for evolution and keeps the current set on a tie. Eevee never picks up a Fairy move this way, because that would rule out Espeon and Umbreon.
+
+Automatic choices can replace moves you taught manually. A message names the forgotten move. To teach an available move yourself, open the **Pokémon PC**, select the Pokémon and click the move you want to replace. Turning the setting on also settles move choices from mobile reviews that were still waiting.
+
 ### Level cap
 
 `misc.remove_level_cap` [true/false] (default: false): Allow Pokémon to level beyond 100.
@@ -173,8 +181,8 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_pokemon_gender` [true/false]: Gender symbol (♂/♀) next to the name. Genderless Pokémon show nothing.
 - `gui.hud_pokemon_lvl` [true/false]: Level.
 - `gui.hud_pokemon_name` [true/false]: Pokémon names.
-- `gui.hud_enemy_shiny_indicator` [true/false]: A star for shiny wild Pokémon.
-- `gui.hud_player_shiny_indicator` [true/false]: A star for your shiny main Pokémon.
+- `gui.hud_enemy_shiny_indicator` [true/false]: The name of a shiny wild Pokémon in gold. A star if names or Styling are off.
+- `gui.hud_player_shiny_indicator` [true/false]: The name of your shiny main Pokémon in gold. A star if names or Styling are off.
 
 **Player Status** (`gui.hud_player_status_badge`) and **Enemy Status** (`gui.hud_enemy_status_badge`) [true/false] (default: true): Show conditions such as Burned, and a faint, above your Pokémon and above the wild one. With Styling on, stat boosts always show beside them. With Styling off, these settings also show that Pokémon's stat multipliers and supported conditions such as `*ASLEEP` or `*BADLY POISONED` beside its details. Your Pokémon's conditions then need at least one visible detail: ID, generation, level, or name. Automatic battle hides the plain FAINTED line, but conditions can still appear. If you had turned off the earlier **Status** setting (`gui.hud_status_badge`), both start turned off.
 
@@ -192,6 +200,7 @@ Enable an element to show it; disable it to hide it.
 
 - `misc.YouShallNotPass_Ankimon_News` [true/false]: Hide the update patch notes popup at startup when set to `true`.
 - `misc.ssh` [true/false] (default: true): Allow automatic update checks and changelog downloads at startup. This setting is labelled **Allow Background Checks** (formerly **SSH Access**). Disable it if these checks cause connection errors, such as on restricted networks. Restart Anki after changing it. Sprite update checks run independently and remain enabled.
+- `misc.ankiweb_updates` [true/false] (default: false): Let Anki offer new versions of Ankimon from AnkiWeb, in its own pop-up and in **Tools → Add-ons → Check for Updates**. While it is off, Ankimon tells you about new versions itself, through its [Update Manager](https://github.com/h0tp-ftw/ankimon/blob/main/docs/update_manager.md), and Anki only offers one if Ankimon fails to start. This setting is labelled **AnkiWeb updates**.
 
 ## Language
 

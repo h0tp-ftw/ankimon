@@ -16,6 +16,7 @@ GROUPS = [
             "Color Theme",
             {"heading": "When Anki opens"},
             "Allow Background Checks",
+            "Allow AnkiWeb Updates",
             "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
             {"heading": "Advanced"},
@@ -139,6 +140,8 @@ GROUPS = [
                         ],
                     },
                     "Remove Level Cap",
+                    {"heading": "Moves"},
+                    "Auto Move Replacement",
                     {"heading": "Cash"},
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
@@ -179,13 +182,13 @@ GROUPS = [
                                 ("gui.hud_pokemon_id", "Pokémon ID"),
                                 ("gui.hud_pokemon_gen", "Pokémon Gen"),
                                 ("gui.hud_pokemon_gender", "Pokémon Gender"),
-                                ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
+                                ("gui.hud_pokemon_lvl", "Pokémon Level"),
                                 ("gui.hud_pokemon_name", "Pokémon Name"),
                                 ("gui.hud_player_status_badge", "Player Status"),
                                 ("gui.hud_enemy_status_badge", "Enemy Status"),
                                 ("gui.hud_owned_indicator", "Pokéball Icon"),
-                                ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
-                                ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
+                                ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Name"),
+                                ("gui.hud_player_shiny_indicator", "Player Shiny Name"),
                                 ("gui.reviewer_text_message_box", "Battle Log"),
                                 ("gui.battle_log_moves", "Moves"),
                                 ("gui.battle_log_effects", "Effects"),
@@ -304,7 +307,7 @@ GROUPS = [
                                 "value": "auto",
                                 "label": "Auto-resolve",
                                 "description": (
-                                    "Finish pending battles after sync.\n"
+                                    "Finish pending battles after sync, unless you paused a replay.\n"
                                     "With paired desktops, open Mobile & Web Reviews to finish battles."
                                 ),
                             },
@@ -586,11 +589,11 @@ def validate_and_clamp(config, original=None):
             if new_amt > max_allowed:
                 new_amt = max_allowed
                 adjustments.append(
-                    f"Reward Amount capped at {new_amt}¥ (100:1 ratio limit)."
+                    f"Reward Amount capped at {new_amt:,}¥ (100:1 ratio limit)."
                 )
             elif new_amt != amt:
                 adjustments.append(
-                    f"Reward Amount adjusted to {new_amt}¥ (range 10–2000)."
+                    f"Reward Amount adjusted to {new_amt:,}¥ (range 10–2,000)."
                 )
             config["trainer.cash_reward_amount"] = new_amt
 

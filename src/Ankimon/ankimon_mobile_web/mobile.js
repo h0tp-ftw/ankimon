@@ -35,6 +35,9 @@ const MOBILE_I18N = {
         rare_near: 'Something rare is close…!',
         choice_help: 'Catch it, or defeat it for {xp} XP.',
         saved: 'Saved to your game.',
+        unfinished: 'Wild {enemy} is still standing, but you’re out of reviews!',
+        unfinished_help: 'Your reviews stay in the queue. Review more on your phone or AnkiWeb, then sync.',
+        unfinished_switch: 'Your reviews stay in the queue. Review more on your phone, or choose another attacker.',
     },
     jp: {
         wild_appeared: '野生の{enemy}が現れた！',
@@ -53,6 +56,9 @@ const MOBILE_I18N = {
         rare_near: '珍しいポケモンの気配がする…！',
         choice_help: '捕まえるか、たおして経験値{xp}を手に入れよう。',
         saved: 'ゲームに保存しました。',
+        unfinished: '野生の{enemy}はまだ倒れていない！でも復習カードが足りない…',
+        unfinished_help: '復習はそのまま残ります。スマホやAnkiWebで復習してから同期しよう。',
+        unfinished_switch: '復習はそのまま残ります。スマホでもっと復習するか、別のポケモンを選ぼう。',
     },
     sp: {
         wild_appeared: '¡Un {enemy} salvaje apareció!',
@@ -71,6 +77,9 @@ const MOBILE_I18N = {
         rare_near: '¡Algo muy raro se acerca…!',
         choice_help: 'Atrápalo o derrótalo para ganar {xp} XP.',
         saved: 'Guardado en tu partida.',
+        unfinished: '¡El {enemy} salvaje sigue en pie, pero no quedan repasos!',
+        unfinished_help: 'Tus repasos siguen en la cola. Repasa más en el móvil o en AnkiWeb y sincroniza.',
+        unfinished_switch: 'Tus repasos siguen en la cola. Repasa más en el móvil o elige a otro atacante.',
     },
 };
 MOBILE_I18N.es_latam = MOBILE_I18N.sp;
@@ -480,7 +489,7 @@ function renderTeam(team, onHold) {
     if (grid.dataset.team !== key) {
         grid.dataset.team = key;
         grid.replaceChildren(...team.map(member => {
-            const tile = memberTile('team', member, `Lv.${member.level}`);
+            const tile = memberTile('team', member, `Lv ${member.level}`);
             tile.classList.add('px-switch');
             tile.dataset.icon = 'poke-ball';
             tile.dataset.off = 'Your team can’t change while rewards are paused.';
@@ -494,10 +503,9 @@ function renderTeam(team, onHold) {
         const tile = grid.children[i];
         tile.disabled = onHold;
         tile.setAttribute('aria-pressed', !member.inactive);
-        const name = member.name.replaceAll('|', '/');
-        tile.dataset.help = member.inactive
-            ? `${name} will sit out.|${nobody ? 'With nobody picked, your main Pokémon battles alone.' : 'Press to bring it back.'}`
-            : `${name} will battle.|Press to let it sit out.`;
+        tile.sentence = [pokemonName(member.name, member.shiny), member.inactive ? ' will sit out.' : ' will battle.'];
+        tile.dataset.help = !member.inactive ? '|Press to let it sit out.'
+            : nobody ? '|With nobody picked, your main Pokémon battles alone.' : '|Press to bring it back.';
     });
 }
 
@@ -592,7 +600,7 @@ function runChunkedResolve(totalReviews) {
 
     function updateProgress(proc, total, encs) {
         const percent = Math.min(100, Math.round(proc * 100 / (total || 1)));
-        byId('resolve-progress-text').textContent = `${Number(proc).toLocaleString()} of ${Number(total).toLocaleString()} (${percent}%)`;
+        byId('resolve-progress-text').textContent = `${Number(proc).toLocaleString()}/${Number(total).toLocaleString()}`;
         byId('resolve-progress-encounters').textContent = Number(encs || 0).toLocaleString();
         setLevel(byId('resolve-progress-bar'), percent);
     }
@@ -765,17 +773,18 @@ function loadNextBattle() {
     });
 }
 
-const strong = (name, shiny) => `<strong${shiny ? ' class="px-shiny"' : ''}>${escapeHtml(name)}</strong>`;
-
 // A shiny Pokémon's name is in foil. Only screen readers get the word.
-function setPokemonName(label, name, shiny) {
-    if (!shiny) {
-        label.textContent = name;
-        return;
-    }
+const strong = (name, shiny) => (shiny ? `<strong class="px-shiny"><span class="sr-only">Shiny </span>${escapeHtml(name)}</strong>` : `<strong>${escapeHtml(name)}</strong>`);
+
+function pokemonName(name, shiny) {
+    if (!shiny) return name || '';
     const foil = make('span', 'px-shiny');
     foil.append(make('span', 'sr-only', 'Shiny '), name);
-    label.replaceChildren(foil);
+    return foil;
+}
+
+function setPokemonName(label, name, shiny) {
+    label.replaceChildren(pokemonName(name, shiny));
 }
 
 // The colors, their limits and the mirrored number are those of the reviewer's HUD.
@@ -817,12 +826,12 @@ function renderReplayBattle(result) {
     setPokemonName(
         document.getElementById('replay-enemy-name'), result.enemy_name || '???', result.enemy_shiny
     );
-    document.getElementById('replay-enemy-level').textContent = `Lv.${result.enemy_level}`;
+    document.getElementById('replay-enemy-level').textContent = `Lv ${result.enemy_level}`;
 
     setPokemonName(
         document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny
     );
-    document.getElementById('replay-player-level').textContent = `Lv.${result.companion_level}`;
+    document.getElementById('replay-player-level').textContent = `Lv ${result.companion_level}`;
 
     // Render the compact selector
     renderReplayTeamSelector(result.companion_id);
@@ -851,6 +860,17 @@ function renderReplayBattle(result) {
         if (idx >= turns.length) {
             const catchBtn = document.getElementById('replay-catch-btn');
             const defeatBtn = document.getElementById('replay-defeat-btn');
+            if (result.unfinished) {
+                // The reviews ran out before anyone fainted. There is nothing to
+                // save yet, so they stay in the queue for when there are more.
+                const others = document.querySelectorAll('.replay-member-card').length > 1;
+                Menu.narrate(
+                    mt('unfinished', { enemy: strong(result.enemy_name, result.enemy_shiny) }),
+                    mt(others ? 'unfinished_switch' : 'unfinished_help')
+                );
+                Menu.follow(document.querySelector('.command.pause .px-name'));
+                return;
+            }
             if (replayCompanionFainted(result)) {
                 // Companion fainted while the enemy is still standing — the battle
                 // was lost, so there is nothing to catch. Only allow acknowledging.
@@ -1120,12 +1140,12 @@ function renderReplayTeamSelector(activeCompanionId) {
     // Only build team selector DOM cards once
     if (container.children.length === 0) {
         team.forEach(member => {
-            const card = memberTile('replay-member', member, member.inactive ? 'Not in Team' : `Lv.${member.level}`);
+            const card = memberTile('replay-member', member, member.inactive ? 'Not in Team' : `Lv ${member.level}`);
             card.classList.toggle('inactive', Boolean(member.inactive));
             card.dataset.individualId = member.individual_id;
 
             card.onclick = function() {
-                if (card.classList.contains('active-selected')) return;
+                if (card.classList.contains('chosen')) return;
                 // Never swap the battle while its outcome is being saved.
                 if (_replayCommit) return;
 
@@ -1160,7 +1180,7 @@ function renderReplayTeamSelector(activeCompanionId) {
             ? (_replayCompanionOverride === indId)
             : (activeCompanionId === indId);
 
-        card.classList.toggle('active-selected', isSelected);
+        card.classList.toggle('chosen', isSelected);
         card.setAttribute('aria-pressed', isSelected);
     });
 }

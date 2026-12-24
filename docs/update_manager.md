@@ -25,6 +25,14 @@ the tabs never changes it, and changing it never installs anything. You can pick
 Pre-release there once you have switched to it. **Pause for a week** hides that
 news.
 
+## Updates from AnkiWeb
+
+Anki doesn't offer Ankimon in its own add-on updates, because AnkiWeb can have an
+older version than the one you installed here. To get Stable versions that way too,
+turn on **Settings → General → AnkiWeb updates**. Anki looks for them once a day, or
+when you choose **Tools → Add-ons → Check for Updates**. If you ever unticked Ankimon
+in Anki's list, tick it there again.
+
 ## Switch from Experimental to Stable
 
 1. Under **Releases**, set **Notify me about** to **Stable**. You can stop here to

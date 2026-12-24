@@ -94,6 +94,26 @@ def test_every_part_is_documented_and_shown():
         assert not unknown, f"{name} uses parts that pixel-ui.css lacks: {unknown}"
 
 
+def test_every_modifier_is_documented_and_shown():
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    modifiers = set(re.findall(r"\.px-[a-z]+(?::is\()?\.(?!px)([a-z]+)", css))
+    assert {"primary", "chosen", "framed", "used"} <= modifiers
+    for name in modifiers - {"over"}:  # pixel-menu.js adds that one by itself.
+        assert f"`{name}`" in GUIDE, f"describe {name} in docs/design-system.md"
+        assert re.search(rf'class="px-[^"]*\b{name}\b', EXAMPLES) or (
+            name == "light" and "' light'" in EXAMPLES
+        ), f"show {name} in docs/design-system/index.html"
+
+
+@pytest.mark.parametrize("name", [*SCREENS, "pixel-shell"])
+def test_a_line_follows_its_corners(name):
+    """Stepped corners cut an inset shadow open. ``--box`` draws a line that is whole."""
+    sheet = LAYOUTS.get(name, f"{name}.css")
+    layout = next(WEB.rglob(sheet)).read_text(encoding="utf-8")
+    broken = re.findall(r"box-shadow:\s*inset 0 0 0 \d+px[^;]*", layout)
+    assert not broken, f"use background: var(--box) in {name}: {broken}"
+
+
 @pytest.mark.parametrize("name", SCREENS)
 def test_screens_use_the_shared_stylesheet(name):
     page, _script, layout = SCREENS[name]
@@ -150,6 +170,7 @@ def test_corners_are_stepped_and_nothing_loads_from_the_internet():
     parts = (WEB / "ankimon_manager_web" / "update_manager").rglob("*.css")
     layouts.update({path.name: path.read_text(encoding="utf-8") for path in parts})
     layouts |= {"nav-switcher.css": MENU_CSS, "pixel-shell.css": SHELL_CSS}
+    layouts |= {f"{name}.html": files[0] for name, files in SCREENS.items()}
     for name, text in {"pixel-ui.css": CSS, **layouts}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
         assert not radii, f"{name} rounds a corner: {radii}"

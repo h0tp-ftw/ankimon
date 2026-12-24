@@ -288,7 +288,12 @@ def details(qapp, tmp_path):
     tr.Translator = Translator
     sys.modules["Ankimon.pyobj.translator"] = tr
 
+    pc = types.ModuleType("Ankimon.pyobj.pc_box")
+    pc.fit_text_to_slot = lambda text, *args, **kwargs: text
+    sys.modules["Ankimon.pyobj.pc_box"] = pc
+
     pf = types.ModuleType("Ankimon.functions.pokedex_functions")
+    pf.get_unnamed_form = lambda pokemon_id: ""
     pf.get_pokemon_diff_lang_name = lambda pid, lang: "Pikachu"
     pf.get_pokemon_descriptions = lambda pid, lang: "A mouse Pokemon."
     pf.get_all_pokemon_moves = lambda name, level: ["tackle", "thunderbolt"]
@@ -733,6 +738,7 @@ def test_split_forwards_nature_to_evolution_readiness(details, monkeypatch, natu
     assert len(seen) == 1
     assert seen[0]["nature"] == nature
     assert seen[0]["iv"] == _details_kwargs()["iv"]
+    assert seen[0]["ev"] == _details_kwargs()["ev"]
     if nature is None:
         assert any("Nature: Serious" in t for t in _labels(header))
 

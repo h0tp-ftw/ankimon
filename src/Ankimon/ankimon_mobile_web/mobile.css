@@ -5,10 +5,6 @@
 /* Tiles hang out by their padding, so that names line up with headings. */
 :root { --tile-pad: 10px; }
 
-/* Two sections need a smaller sidebar than the eight in Settings. */
-:root { --sidebar-width: 208px; }
-.sidebar { padding: 0 12px; }
-
 #app { width: var(--page-width); margin-inline: auto; padding: 12px 0; }
 .top-bar .page-title { flex: 1; }
 .top-bar .px-button { flex: none; }
@@ -139,6 +135,7 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+:is(.team-name, .replay-member-name, .name) .px-shiny { display: block; overflow: hidden; text-overflow: ellipsis; }  /* Its dots are gold too. */
 .team-name, .replay-member-name { font-size: 0.94rem; font-weight: 500; }
 .team-card[aria-pressed="true"] .team-name { color: var(--text-bright); }
 
@@ -197,7 +194,7 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
 .enemy-side .plate-line { flex-direction: row-reverse; }
 .enemy-side .hp-text { margin: 0 auto 0 0; text-align: left; }
 .enemy-side .px-meter::before { margin-left: auto; }
-#replay-enemy-tier { order: 2; font-size: 0.88rem; font-weight: 600; color: var(--value); }
+#replay-enemy-tier { order: 2; font-size: 0.88rem; font-weight: 600; color: var(--text-bright); }
 #replay-enemy-tier:empty { display: none; }
 /* The HP goes under the name when a tier is there too, and in a narrow window. */
 .plate-line:has(#replay-enemy-tier:not(:empty))::before { content: ""; order: 1; flex-basis: 100%; }
@@ -263,10 +260,10 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
     text-align: left;
 }
 .replay-member-sprite { grid-row: 1 / 3; width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; }
-.replay-member-card.active-selected { background: var(--tile-on, #22405f); color: var(--text-bright); }
+.replay-member-card.chosen { color: var(--text-bright); }
 .replay-member-card.inactive .replay-member-sprite { opacity: 0.45; }
-.active-selected .replay-member-line { font-size: 0; }
-.active-selected .replay-member-line::after { content: "In battle"; font-size: 0.8rem; color: var(--text-main); }
+.chosen .replay-member-line { font-size: 0; }
+.chosen .replay-member-line::after { content: "In battle"; font-size: 0.8rem; color: var(--text-main); }
 .ankimon-sprites-hidden .replay-member-card { grid-template-columns: minmax(0, 1fr); }
 .ankimon-sprites-hidden .replay-member-sprite { display: none; }
 .ankimon-sprites-hidden .team-card { grid-template-rows: 0 auto auto; }
@@ -276,7 +273,8 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
 .battle-menu { flex: none; display: flex; gap: 10px; width: var(--page-width); margin: 12px auto 26px; }
 .battle-menu .page-help { flex: 1; width: auto; margin: 0; }
 #narration-text strong { font-weight: 600; }
-#narration-text b { font-weight: 600; color: var(--value); }
+#narration-text b { font-weight: 600; }
+#narration-text b + b { margin-left: 8px; }
 #commands:not([hidden]) { display: flex; width: 236px; }
 #commands > div { flex: 1; display: flex; flex-direction: column; min-height: 96px; }
 body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-box { display: none; }
@@ -297,7 +295,9 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 /* One at a time: a pop-up waits out of sight while another asks something. */
 .modal-overlay[open]:has(~ .modal-overlay[open]) { visibility: hidden; }
 .modal { display: flex; flex-direction: column; width: min(520px, 100%); max-height: 100%; padding: 14px 20px 16px; line-height: 1.55; }
-.modal h3 { margin-bottom: 10px; font-size: 1.25rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+.modal h3 { margin-bottom: 10px; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+.modal-head h3 { margin: 0; }
 .modal p { white-space: pre-line; overflow-wrap: anywhere; }
 .modal .note { margin-top: 12px; font-size: 0.92rem; }
 .modal h3 + .note { margin-top: 0; }
@@ -333,13 +333,12 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 #history-table { width: calc(100% + 20px); margin-inline: -10px; }
 #history-table thead { position: sticky; top: 0; z-index: 1; }
 #history-table .name { width: 22%; }
-#history-table tbody tr:hover { background: var(--table-head, #1b2532); }
 #history-table .number { color: var(--text-bright); white-space: nowrap; }
 #history-table td:is(.level, .none, .when) { color: var(--text-muted); }
 #history-table td.level { padding-right: 24px; }
 #history-table th.level { padding-right: 18px; }
-.outcome-badge { min-height: 0; font-weight: 600; color: var(--text-main); }
-.badge-caught { color: var(--value); }
+.outcome-badge { min-height: 0; font-weight: 600; line-height: inherit; color: var(--text-main); }
+.badge-caught { color: var(--hp); }
 .badge-lost { color: var(--danger); }
 .outcome-badge.px-name { scroll-margin-block: 50px 10px; }  /* Clear of the headings */
 .current .outcome-badge.px-name { font-weight: 600; }
@@ -367,7 +366,6 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     #entrance-list .px-row { min-height: 28px; padding: 0; }
     #entrance-list :is(.px-name, .px-switch) { min-height: 26px; height: 26px; }
     #entrance-list .px-section { margin: 8px 0 2px; }
-    #entrances-modal .modal-foot { margin-top: 12px; }
     .battle-menu { margin-block: 5px 12px; }
     .command .px-name { min-height: 27px; }
     #commands .replay-controls { --line-height: 29px; }
@@ -394,7 +392,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 }
 
 @media (max-width: 950px) {
-    :root { --tile-pad: 6px; --sidebar-width: 192px; }
+    :root { --tile-pad: 6px; }
     .pending-layout { column-gap: 34px; }
     .replay-member-card { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
     .replay-member-sprite { grid-row: auto; }
@@ -441,12 +439,12 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .command .px-name { font-size: 0.94rem; }
     .battle-plate { padding: 10px 13px 12px; width: 62%; }
     .plate-line::before { content: ""; order: 1; flex-basis: 100%; }
-    .replay-member-line { font-size: 0.72rem; white-space: nowrap; }
+    .replay-member-line { font-size: 0.75rem; white-space: nowrap; }
     .replay-member-sprite { width: 34px; height: 34px; }
     /* The dialogue box still gives the Trainer XP. */
     #history-table .trainer-xp { display: none; }
     .top-bar { gap: 8px; }
-    .modal { padding: 8px 8px 6px; }
+    .modal { padding: 12px 16px; }
     #history-table :is(th, td) { padding-inline: 4px; }
     #history-table { width: calc(100% + 8px); margin-inline: -4px; }
     .current .outcome-badge.px-name.px-name::before { left: -13px; }

@@ -193,6 +193,21 @@ def test_auto_mode_resolves_via_bridge(wired):
     )
 
 
+def test_auto_mode_leaves_a_paused_replay_to_the_player(wired, monkeypatch):
+    """#1306: one new phone review finished every battle the player had paused."""
+    from Ankimon.functions import mobile_sync
+
+    db, build, tooltip, mock_bridge = wired
+    monkeypatch.setattr(mobile_sync, "replay_in_progress", lambda save: save is db)
+    build([1, 2, 3], resolution_mode="auto")()
+    assert db.get_pending_mobile_count() == 3
+    assert not mock_bridge.resolveAll.called
+    tooltip.assert_called_with(
+        "⚔ Mobile/web reviews synced: 3 in Normal! Auto-resolve is waiting for the "
+        "replay you paused. Finish it in Ankimon → Mobile & Web Reviews."
+    )
+
+
 def test_paired_detection_waits_for_media_and_respects_peer_ledger(wired):
     db, build, tooltip, bridge = wired
     sync = MagicMock()

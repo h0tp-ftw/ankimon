@@ -246,7 +246,7 @@ def _check_settings_menu(page, settings):
     assert _wait_until(lambda: _run_javascript(page, f"Boolean({eevee})"))
     picked = _run_javascript(page, wishlist)
     assert picked == ["Remove Pikachu (#25)", "Add"], picked
-    _run_javascript(page, "document.querySelector('.wishlist-modal-close').click()")
+    _run_javascript(page, "document.querySelector('.wishlist-modal-header button').click()")
     _run_javascript(page, "document.getElementById('discard-btn').click()")
 
 
@@ -335,6 +335,28 @@ def _check_settings_hud_picture(page):
         "grouped": 20,
         "after": True,
         "total": 19,  # Styling has no place of its own.
+    }, result
+    # A shiny Pokémon's name loses its gold there, but it doesn't disappear.
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const marks = key => Array.from(document.querySelectorAll(`.hud-picture i[data-part="gui.${key}"]`));
+            const [mark] = marks('hud_player_shiny_indicator');
+            const look = () => [mark.classList.contains('off'), getComputedStyle(mark).backdropFilter.startsWith('grayscale(1)')];
+            const over = marks('hud_pokemon_name').some(name => name.style.cssText === mark.style.cssText);
+            const before = look();
+            document.querySelector('.setting-chip[data-key="gui.hud_player_shiny_indicator"]').click();
+            const off = look();
+            document.querySelector('#discard-btn').click();
+            return {over, before, off};
+        })()
+        """,
+    )
+    assert result == {
+        "over": True,
+        "before": [False, False],
+        "off": [False, True],
     }, result
     # Battle Log stands for the moves and the effects, and both need it.
     result = _run_javascript(
@@ -556,7 +578,7 @@ def _check_settings_search(page):
                 return Array.from(document.querySelectorAll('.setting-row:not(.hidden)'), row => row.dataset.key);
             };
             const queries = ['how do I mute the game?', 'volmue', 'earn more money', 'use on iphone',
-                'the popup covers my card', 'Battle Log Position', 'qqqq'];
+                'the popup covers my card', 'learn new moves automatically', 'Battle Log Position', 'qqqq'];
             const found = Object.fromEntries(queries.map(query => [query, find(query)]));
             find('');
             return found;
@@ -569,6 +591,7 @@ def _check_settings_search(page):
         "earn more money": "trainer.cash_reward_amount",
         "use on iphone": "mobile.enabled",
         "the popup covers my card": "gui.battle_log_position",
+        "learn new moves automatically": "battle.auto_move_replacement",
     }
     for query, key in expected.items():
         assert key in found[query] and len(found[query]) <= 6, (query, found[query])
@@ -766,6 +789,41 @@ def _check_reviewer_buttons(page, settings):
     native.close()
 
 
+def _check_move_replacement(page, settings):
+    """Save the opt-in through the web switch and check the native setting."""
+    from Ankimon.singletons import get_settings_window
+
+    key = "battle.auto_move_replacement"
+    assert settings.get(key) is False
+    switched = _run_javascript(
+        page,
+        """
+        (() => {
+            const search = document.getElementById('settings-search');
+            search.value = 'Move Replacement';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            const row = document.querySelector('[data-key="battle.auto_move_replacement"]');
+            if (!row?.getClientRects().length) return null;
+            const toggle = row.querySelector('.setting-toggle');
+            const initial = toggle.getAttribute('aria-checked');
+            row.querySelector('.setting-label').click();
+            const switched = toggle.getAttribute('aria-checked');
+            document.getElementById('save-btn').click();
+            return [initial, switched];
+        })()
+        """,
+    )
+    assert switched == ["false", "true"], switched
+    assert _wait_for_saved(page)
+    assert settings.load_config()[key] is True
+    native = get_settings_window()
+    native.show_window()
+    native.search_bar.setText("Move Replacement")
+    assert native.input_widgets[key].button(1).isVisible()
+    assert native.input_widgets[key].checkedId() == 1
+    native.close()
+
+
 def _check_mobile_companion_names(window, db):
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
     from harness.fixtures import build_pokemon
@@ -793,7 +851,7 @@ def _check_mobile_companion_names(window, db):
             return {{
                 grid: names('.team-name'),
                 picker: names('.replay-member-name'),
-                selected: names('.active-selected .replay-member-name'),
+                selected: names('.chosen .replay-member-name'),
             }};
         }})()
     """,
@@ -899,6 +957,10 @@ def _check_ankidex(window, settings):
     )
     assert fossil["mark"] == "Fossil" and fossil["tab"] == "catch", fossil
     assert "Helix Fossil" in fossil["item"] and fossil["tile"] == "fossil", fossil
+    halves = run(
+        "selectPokemon(882); document.getElementById('source-item').textContent"
+    )
+    assert "Fossilized Fish" in halves and "Fossilized Drake" in halves, halves
     run("selectPokemon(3); document.querySelector('[data-tab=\"catch\"]').click(); 1")
 
     # For a caught one, the tab says whether another can appear.
@@ -929,6 +991,32 @@ def _check_ankidex(window, settings):
         """
     )
     assert lines == ["144", "145", "146"], lines
+
+    # The name of a shiny is in foil on the map, in the details and in the dialogue
+    # box. The dots of one that is too long are part of the foil.
+    foil = run(
+        """
+        (() => {
+            const { owned, shinies } = state.collection;
+            const isNew = !owned.has(144);
+            owned.add(144);
+            shinies.add(144);
+            renderDiscoveryMap();
+            selectPokemon(144);
+            showHelp(null);
+            const looks = ['.discovery-node[data-id="144"] .name', '#det-name', '#dialogue-text'].map(place => {
+                const name = document.querySelector(place + ' .px-shiny');
+                return [name.textContent, getComputedStyle(name).color, name.firstChild.offsetWidth];
+            });
+            if (isNew) owned.delete(144);
+            shinies.delete(144);
+            renderDiscoveryMap();
+            closeDetails();
+            return looks;
+        })()
+        """
+    )
+    assert foil == [["Shiny Articuno", "rgba(0, 0, 0, 0)", 1]] * 3, foil
 
     # A rare sighting awards its secret badges once, and nothing else can be earned.
     def record(kind):
@@ -1195,6 +1283,7 @@ def main() -> int:
     _check_settings_arrow_keys(page, session.services)
     _check_auto_catch_scope(page, session.services.settings)
     _check_reviewer_buttons(page, session.services.settings)
+    _check_move_replacement(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     _check_menu_navigation(window)
     _check_ankidex(window, session.services.settings)

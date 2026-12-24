@@ -14,6 +14,7 @@
     "battle.auto_catch_wishlist": [25, 133],
     "battle.cards_per_round": 2,
     "battle.daily_average": 100,
+    "battle.auto_move_replacement": false,
 
     "controls.pokemon_buttons": "on",
     "controls.shortcut_labels": "hide_reviewer",
@@ -85,6 +86,7 @@
     "misc.leaderboard": false,
     "misc.language": 9,
     "misc.ssh": true,
+    "misc.ankiweb_updates": false,
     "misc.YouShallNotPass_Ankimon_News": false,
     "misc.discord_rich_presence": false,
     "misc.discord_rich_presence_text": 1,

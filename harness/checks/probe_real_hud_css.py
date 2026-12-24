@@ -136,13 +136,13 @@ SWITCHES = {
     "gui.hud_pokemon_id": ("#name-display #", "#myname-display #"),
     "gui.hud_pokemon_gen": ("#name-display Gen", "#myname-display Gen"),
     "gui.hud_pokemon_gender": ("#name-display ♂", "#myname-display ♀"),
-    "gui.hud_pokemon_lvl": ("#name-display Lv.", "#myname-display Lv."),
+    "gui.hud_pokemon_lvl": ("#name-display Lv", "#myname-display Lv"),
     "gui.hud_pokemon_name": ("#name-display b", "#myname-display b"),
     "gui.hud_enemy_status_badge": ("#pokestatus",),
     "gui.hud_player_status_badge": ("#mypokestatus",),
     "gui.hud_owned_indicator": ("#owned-indicator-badge",),
-    "gui.hud_enemy_shiny_indicator": ("#name-display svg",),
-    "gui.hud_player_shiny_indicator": ("#myname-display svg",),
+    "gui.hud_enemy_shiny_indicator": ("#name-display shiny",),
+    "gui.hud_player_shiny_indicator": ("#myname-display shiny",),
 }
 
 # Every part of the HUD, and what the lines hold, in CSS pixels.
@@ -159,7 +159,7 @@ MEASURE = """
         ...box(el), id: el.id, kind: el.classList[0],
         side: el.closest('.side') ? el.closest('.side').id : 'xp',
         text: el.textContent.trim(),
-        inside: [...el.querySelectorAll('*')].filter(child => !child.closest('svg') && getComputedStyle(child).display !== 'contents')
+        inside: [...el.querySelectorAll('*')].filter(child => !child.closest('svg, b *') && getComputedStyle(child).display !== 'contents')
             .map(box),
     }));
     const style = selector => {
@@ -375,8 +375,9 @@ def _check_switches(hud):
                 const el = window.testHudRoot.querySelector(element);
                 if (!el) return false;
                 if (!text) return el.getBoundingClientRect().width > 0;
-                return ['b', 'svg'].includes(text)
-                    ? Boolean(el.querySelector(text)) : el.textContent.includes(text);
+                // A gold name, or a star when names are hidden
+                const part = {b: 'b', shiny: '.foil, svg'}[text];
+                return part ? Boolean(el.querySelector(part)) : el.textContent.includes(text);
             }))(%s)"""
             % json.dumps(everything),
         )
@@ -599,6 +600,55 @@ def _check_card_colors(hud):
     )
     _run_javascript(hud.page, "document.body.classList.remove('dark-type')")
     _run_javascript(hud.page, body % before)
+
+
+def _check_shiny_names(hud):
+    """A shiny Pokémon's name is in gold foil on the card's own color, and a star only
+    stands in for a name that is hidden."""
+    from Ankimon.pixel_theme import colors
+
+    look = """(() => {
+        const root = window.testHudRoot;
+        return ['#myname-display', '#name-display'].map(id => {
+            const line = root.querySelector(id), foil = line.querySelector('.foil');
+            const style = foil && getComputedStyle(foil), word = line.querySelector('.sr-only');
+            return {stars: line.querySelectorAll('svg').length, foil: foil && {
+                clip: style.webkitBackgroundClip, color: style.color,
+                gold: style.getPropertyValue('--shiny').trim(),
+                behind: getComputedStyle(foil.parentNode).backgroundColor,
+                word: [word.textContent, word.offsetWidth],
+                time: foil.getAnimations().map(glint => glint.startTime)}};
+        });
+    })()"""
+    body = "document.body.style.background = %r; window.__ankimonHud.hpChanges([], [])"
+    before = _run_javascript(hud.page, "document.body.style.background")
+    hud.resize(840)
+    for card, dark in (("rgb(255, 255, 255)", False), ("rgb(20, 20, 20)", True)):
+        _run_javascript(hud.page, body % card)
+        hud.draw(show_mainpkmn_in_reviewer=1)
+        for side in _run_javascript(hud.page, look):
+            foil = side["foil"]
+            assert side["stars"] == 0 and foil, (card, side)
+            # Drawing the HUD again doesn't start the glint over.
+            assert foil.pop("time") in ([], [0]), (card, side)
+            assert foil == {
+                "clip": "text",
+                "color": "rgba(0, 0, 0, 0)",
+                "gold": colors(dark)["shiny"],
+                "behind": card,
+                "word": ["Shiny ", 1],
+            }, (card, foil)
+    _run_javascript(hud.page, body % before)
+    for off, expected in (
+        ({"hud_player_shiny_indicator": False}, [(0, False), (0, True)]),
+        ({"hud_enemy_shiny_indicator": False}, [(0, True), (0, False)]),
+        ({"hud_pokemon_name": False}, [(1, False), (1, False)]),
+    ):
+        hud.draw(**off)
+        sides = _run_javascript(hud.page, look)
+        found = [(side["stars"], bool(side["foil"])) for side in sides]
+        assert found == expected, (off, found)
+        hud.draw(**dict.fromkeys(off, True))
 
 
 def _check_bar_heights(hud):
@@ -1056,6 +1106,7 @@ def main():
     _check_bar_heights(hud)
     _check_hp_changes(hud)
     _check_card_colors(hud)
+    _check_shiny_names(hud)
     _run_javascript(page, "window.__ankimonHud.clear()")
     assert _run_javascript(page, "window.__ankimonHud.battleLogPlace(220, 90)") == [
         0,

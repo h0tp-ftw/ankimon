@@ -55,6 +55,19 @@
     function fill(element, text) {
         if (element.textContent !== text) element.textContent = text;
     }
+    // A text can have a Pokémon's name in it. The mark on both sides of a shiny one says
+    // what goes in foil. Only screen readers get the word.
+    const MARK = '\uE000';
+    const nameOf = pokemon => (pokemon.s ? MARK + pokemon.n + MARK : pokemon.n);
+    function fillName(element, text) {
+        const [before, name, after] = text.split(MARK);
+        if (!name) return fill(element, text);
+        if (element.textContent === `${before}Shiny ${name}${after}`) return;
+        const foil = node('span', 'px-shiny');
+        node('span', 'sr-only', foil, 'Shiny ');
+        foil.append(name);
+        element.replaceChildren(before, foil, after);
+    }
 
     // What the dialogue box says about an element.
     function describe(element, text, detail = '', icon = '') {
@@ -64,7 +77,7 @@
 
     // ---------------- Trainer and stats ----------------
     const STATS = {
-        cash: {icon: 'nugget', value: d => `${number(d.cash)} ¥`, help: 'Spend it in the Mart.'},
+        cash: {icon: 'nugget', value: d => `${number(d.cash)}¥`, help: 'Spend it in the Mart.'},
         total: {icon: 'rare-candy', value: d => number(d.total_xp), help: 'All the trainer XP you have earned.'},
         caught: {icon: 'poke-ball', value: d => number(d.caught), help: 'Pokémon you own now.'},
         dex: {icon: 'wide-lens', value: d => number(d.dex_seen), help: 'Different species you have caught.', detail: 'Pokémon you released still count.'},
@@ -101,8 +114,8 @@
 
         const {xp, next, level} = progress(data);
         const percent = next > 0 ? Math.min(100, Math.round((xp / next) * 100)) : 0;
-        fill(part('level'), `Level ${level}`);
-        fill(part('xp'), next > 0 ? `${number(xp)} / ${number(next)} XP` : `${number(xp)} XP`);
+        fill(part('level'), `Lv ${level}`);
+        fill(part('xp'), next > 0 ? `${number(xp)}/${number(next)} XP` : `${number(xp)} XP`);
         const bar = part('xp-bar');
         bar.style.setProperty('--level', `${percent}%`);
         bar.setAttribute('aria-valuenow', percent);
@@ -162,22 +175,24 @@
         if (src) picture(src, element);
         else node('span', 'slot', element);
         const text = node('span', 'label', element);
-        node('b', name.length <= 10 ? 'short' : '', text, name);  // "Nidoran-F" stays on one line.
+        const label = node('b', '', text);
+        fillName(label, name);
+        label.classList.toggle('short', name.replaceAll(MARK, '').length <= 10);  // "Nidoran-F" stays on one line.
         if (note) node('small', '', text, note);
         return element;
     }
     const spriteOf = pokemon => pokemon.sprite || `${SPRITES}/front_default/0.png`;
     const badgeSprite = badge => `${SPRITES}/badges/${Number(badge.id)}.png`;
-    const levelOf = pokemon => `Lv ${pokemon.l}${pokemon.s ? ' · Shiny' : ''}`;
+    const levelOf = pokemon => `Lv ${pokemon.l}`;
 
     function pokemonTile(pokemon, key, action = false) {
-        const element = tile('mon', key, {src: spriteOf(pokemon), name: pokemon.n, note: levelOf(pokemon), action});
-        return describe(element, `${pokemon.n}, Level ${pokemon.l}${pokemon.s ? ', shiny' : ''}.`, '', spriteOf(pokemon));
+        const [src, name] = [spriteOf(pokemon), nameOf(pokemon)];
+        return describe(tile('mon', key, {src, name, note: levelOf(pokemon), action}), `${name}, ${levelOf(pokemon)}.`, '', src);
     }
 
     function renderTeam(data) {
         const team = (data.team || []).slice(0, TEAM_SIZE);
-        fill(part('team-count'), `${team.length} of ${TEAM_SIZE}`);
+        fill(part('team-count'), `${team.length}/${TEAM_SIZE}`);
         const slots = Array.from({length: TEAM_SIZE}, (_, index) => team[index] || null);
         renderList(part('team'), slots, (pokemon, index) => {
             if (!pokemon) {
@@ -203,7 +218,7 @@
         });
         const [latest] = recent;
         if (latest && isNew(latest) && !state.renaming) {
-            notice(`You caught ${latest.n}!`, `Level ${latest.l}${latest.s ? ', and it is shiny' : ''}.`, spriteOf(latest));
+            notice(`You caught ${nameOf(latest)}!`, `It is ${levelOf(latest)}.`, spriteOf(latest));
         }
         state.recent = new Set(recent.map(pokemon => pokemon.id));
     }
@@ -211,7 +226,7 @@
     // The Pokémon beside the trainer
     const FRIENDS = {
         favorite: {note: () => 'Favorite', help: () => 'Your main Pokémon.', none: 'Your main Pokémon shows up here.'},
-        highest: {note: p => `Highest level: ${p.l}`, help: p => `Your highest-level Pokémon, at Level ${p.l}.`, none: 'Your highest-level Pokémon shows up here.'},
+        highest: {note: p => `Highest level: ${p.l}`, help: p => `Your highest-level Pokémon, at ${levelOf(p)}.`, none: 'Your highest-level Pokémon shows up here.'},
         friendship: {note: () => 'Best friend', help: p => `Your closest friend. Friendship: ${number(p.fr)}.`, none: 'The Pokémon that likes you most shows up here.'},
     };
     function renderFriends(data) {
@@ -219,7 +234,7 @@
             const pokemon = data[key]?.n ? data[key] : null;
             renderList($(`[data-mon="${key}"]`), [pokemon], () => {
                 const about = pokemon
-                    ? {src: spriteOf(pokemon), name: pokemon.n, note: friend.note(pokemon)}
+                    ? {src: spriteOf(pokemon), name: nameOf(pokemon), note: friend.note(pokemon)}
                     : {name: 'None yet', note: friend.note({l: 0}).split(':')[0]};
                 return describe(tile('mon', key, about), pokemon ? friend.help(pokemon) : friend.none, '', pokemon ? spriteOf(pokemon) : itemSprite('poke-ball'));
             });
@@ -235,7 +250,7 @@
             const element = tile('badge', `badge:${badge.id}`, {src, name: badge.name});
             return describe(element, badge.name, badge.unlocked ? 'You earned this badge.' : 'You have not earned this badge yet.', src);
         };
-        fill(part('badge-count'), `${earned.length} of ${badges.length} earned`);
+        fill(part('badge-count'), `${earned.length}/${badges.length} earned`);
         const cursor = state.cursor?.matches('.badge') ? state.cursor : null;
         const focused = cursor === document.activeElement;
         for (const [name, group] of [['earned', earned], ['unearned', others]]) {
@@ -265,7 +280,7 @@
 
     // ---------------- Dialogue box ----------------
     function say(text, detail = '', icon = '', isError = false) {
-        fill($('#help-text'), text);
+        fillName($('#help-text'), text);
         fill($('#help-detail'), detail);
         $('#profile-help').classList.toggle('error', isError);
         const image = $('#profile-help img');
@@ -289,12 +304,12 @@
             return;
         }
         const {xp, next, level} = progress(state.data);
-        const goal = next > 0 ? `${number(Math.max(0, next - xp))} XP to Level ${level + 1}.` : 'Win a battle to reach Level 1.';
+        const goal = next > 0 ? `${number(Math.max(0, next - xp))} XP to Lv ${level + 1}.` : 'Win a battle to reach Lv 1.';
         say(goal, 'Point at anything to learn more about it.', itemSprite('water-gem'));
     }
 
     // Show a result for a moment, then go back to explaining.
-    function notice(text, detail, icon, isError, time = isError ? 5000 : 2800) {
+    function notice(text, detail, icon, {isError = false, time = isError ? 5000 : 2800} = {}) {
         clearTimeout(state.noticeTimer);
         say(text, detail, icon, isError);
         state.noticeTimer = setTimeout(() => {
@@ -385,7 +400,7 @@
             render();
         }
         if (result?.ok) notice(thanks, '', state.data.sprite_url);
-        else notice(result?.message || 'That could not be saved.', 'Nothing has changed.', '', true);
+        else notice(result?.message || 'That could not be saved.', 'Nothing has changed.', '', {isError: true});
     }
 
     // Enter saves the name. Escape or a click elsewhere keeps the old one, so a
@@ -456,7 +471,7 @@
         button.textContent = 'Export card';
         state.exporting = false;
         if (!result?.ok) {
-            notice(result?.message || 'The card could not be made. Please try again.', '', '', true);
+            notice(result?.message || 'The card could not be made. Please try again.', '', '', {isError: true});
             return;
         }
         gloat = (gloat + 1) % GLOATS.length;
@@ -466,7 +481,7 @@
         if (result.new_badge) detail = `New badge: ${result.new_badge}!`;
         if (!result.saved) detail = 'It could not be saved to your Pictures.';
         if (!result.copied) detail = 'It could not be copied. Look in the Ankimon folder.';
-        notice(`${done} ${GLOATS[gloat]}`, detail, badgeSprite({id: SHOW_OFF_BADGE}), false, 7000);
+        notice(`${done} ${GLOATS[gloat]}`, detail, badgeSprite({id: SHOW_OFF_BADGE}), {time: 7000});
     }
 
     // Gives up if Anki does not answer, so that the button never stays busy.
@@ -482,7 +497,7 @@
         return {
             name: data.name || 'Trainer',
             league: data.league || 'Unranked',
-            level: `Level ${level}`,
+            level: `Lv ${level}`,
             xp: part('xp').textContent,
             percent: next > 0 ? Math.min(100, (xp / next) * 100) : 0,
             stats: $$('.stats div').map(stat => [stat.querySelector('dd').textContent, stat.querySelector('dt').textContent]),
@@ -490,11 +505,12 @@
             partner: data.favorite?.sprite,
             team: (data.team || []).slice(0, TEAM_SIZE).map(pokemon => ({
                 name: pokemon.n,
+                shiny: !!pokemon.s,
                 note: levelOf(pokemon),
                 src: spriteOf(pokemon),
             })),
             badges: earned.map(badgeSprite),
-            badgeCount: `${earned.length} of ${badges.length} badges`,
+            badgeCount: `${earned.length}/${badges.length} badges`,
         };
     }
 
@@ -562,6 +578,7 @@
                 && words.every(word => element.words.includes(word));
             element.classList.toggle('hidden', !matches);
             element.tabIndex = -1;
+            element.classList.toggle('chosen', url === state.data.sprite_url);
             element.setAttribute('aria-pressed', String(url === state.data.sprite_url));
         }
         const shown = shownSprites();
@@ -639,8 +656,9 @@
 
     function pressArrowInChooser(key, target) {
         if (target.matches('#sprite-search')) {
-            return key === 'ArrowDown' && focusOn(spriteTiles.find(element => element.tabIndex === 0));
+            return key === 'ArrowDown' ? focusOn(spriteTiles.find(element => element.tabIndex === 0)) : key === 'ArrowUp' && focusOn($('#sprite-cancel'));
         }
+        if (target.matches('#sprite-cancel')) return key === 'ArrowDown' && focusOn($('#sprite-search'));
         if (!target.matches('.sprite')) return false;
         return focusOn(closest(target, key, shownSprites()) || (key === 'ArrowUp' ? $('#sprite-search') : target));
     }

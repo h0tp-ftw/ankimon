@@ -57,6 +57,8 @@
     </tr>
     <tr>
       <td align="center" valign="top" width="20%"><a href="https://github.com/AlbertY123"><img src="https://github.com/AlbertY123.png?s=80" width="80px;" alt="AlbertY123"/><br /><sub><b>AlbertY123</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=AlbertY123" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/loaff123"><img src="https://github.com/loaff123.png?s=80" width="80px;" alt="loaff123"/><br /><sub><b>loaff123</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=loaff123" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/vuloc080611"><img src="https://github.com/vuloc080611.png?s=80" width="80px;" alt="vuloc080611"/><br /><sub><b>vuloc080611</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=vuloc080611" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>

@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "battle.ignore_learning_cards": False,
     "battle.heal_on_swap": False,
     "battle.hp_regeneration": True,
+    "battle.auto_move_replacement": False,
     "evolution.friendship_time_enabled": True,
     "evolution.count_missed_move_uses": False,
     "evolution.day_start_hour": 6,
@@ -109,6 +110,8 @@ DEFAULT_CONFIG = {
     "misc.remove_level_cap": False,
     "misc.language": 9,
     "misc.ssh": True,
+    # Whether Anki may offer Ankimon updates from AnkiWeb (ankiweb_updates.py).
+    "misc.ankiweb_updates": False,
     "misc.leaderboard": False,
     "misc.YouShallNotPass_Ankimon_News": False,
     "misc.show_tip_on_startup": True,  # Added default for Tip of the Day
@@ -537,7 +540,20 @@ class Settings:
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
+            self._settle_waiting_moves()
         return persisted
+
+    def _settle_waiting_moves(self):
+        """Let Auto Move Replacement decide about mobile offers that still wait.
+
+        Left until after the next replay, the change would block that replay's
+        Undo. This does nothing if no offers are waiting.
+        """
+        if services.db is None or not self.config.get("battle.auto_move_replacement"):
+            return
+        from ..functions.mobile_moves import schedule_mobile_moves
+
+        schedule_mobile_moves(services.db)
 
     def _save_legacy_obf_if_present(self) -> bool:
         """Mirror self.config into a legacy config.obf, only if one still exists

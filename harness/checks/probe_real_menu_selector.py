@@ -5,6 +5,8 @@ checks that:
 
 * each screen shows the same title and the same eight places at 1180 x 720,
   840 x 590 and 420 x 640, and neither they nor the menu's frame are cut off;
+* the title has the same room at both ends, and its sparkle touches nothing;
+* the title is in the same place on every screen, unless the sidebar is folded;
 * there is one cursor for the mouse and the keys. It starts on the current
   place and stays in view, also on the title;
 * Escape, Tab, a click on the dimmed page and the current place close the menu
@@ -153,6 +155,7 @@ def main() -> int:
     assert db.queue_mobile_battles([{"id": 1, **review}, {"id": 2, **review}]) == 2
 
     titles = set()
+    spots = {}
     for screen in [*PLACES, "history"]:
         # Battle History belongs to Mobile & Web Reviews.
         here = "mobile" if screen == "history" else screen
@@ -184,6 +187,34 @@ def main() -> int:
                 })()
                 """)
             )
+            room = js("""
+                (() => {
+                    const title = document.getElementById('nav-trigger');
+                    const box = part => title.querySelector(part).getBoundingClientRect();
+                    const words = document.createRange();
+                    words.selectNodeContents(title.querySelector('h1'));
+                    const name = words.getBoundingClientRect(), picture = box('.app-logo');
+                    const mark = box('.px-alert'), arrow = box('.nav-chevron');
+                    const {left, right} = title.getBoundingClientRect();
+                    return {
+                        // Update Manager hides its picture when the sprites are missing.
+                        ends: [(picture.width ? picture : name).left - left, right - arrow.right],
+                        mark: [mark.left - name.right, arrow.left - mark.right],
+                        spot: [left, right, title.getBoundingClientRect().top].map(Math.round),
+                    };
+                })()
+            """)
+            assert abs(room["ends"][0] - room["ends"][1]) < 1, (screen, size, room)
+            assert min(room["mark"]) >= 8, (screen, size, "the title is cramped", room)
+            if size[0] > 760:
+                spot = spots.setdefault(size, room["spot"])
+                assert room["spot"] == spot, (
+                    screen,
+                    size,
+                    "the title moves",
+                    spot,
+                    room,
+                )
             if shots:
                 directory = pathlib.Path(shots)
                 directory.mkdir(parents=True, exist_ok=True)
@@ -367,7 +398,7 @@ def main() -> int:
             name.dispatchEvent(new Event('input', {bubbles: true}));
         })()
     """)
-    for answer, lands_on in (("Stay", "settings"), ("Discard & Leave", "items")):
+    for answer, lands_on in (("Stay", "settings"), ("Discard", "items")):
         open_menu()
         press(Qt.Key.Key_Home)
         expect("Home", focus="items")

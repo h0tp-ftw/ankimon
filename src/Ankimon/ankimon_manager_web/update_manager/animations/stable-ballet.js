@@ -643,7 +643,8 @@
 	}
 	// The page has the new number at once. Copies of the old lines stay until the wave is there.
 	const hold = () => [version, from].map((real) => {
-		const copy = Object.assign(document.createElement('p'), { className: `${real.className} ballet-copy`, ariaHidden: 'true', textContent: real.textContent });
+		const copy = Object.assign(document.createElement('p'), { className: `${real.className} ballet-copy`, ariaHidden: 'true' });
+		copy.append(...real.cloneNode(true).childNodes);
 		real.classList.add('ballet-held');
 		real.after(copy);
 		return copy;
@@ -729,8 +730,12 @@
 		scene.dim = max(0, min(1, scene.dim + (scene.act > 6 && since > (scene.act === 8 ? 1 : BOW) ? dt / 1.3 : -dt * 2)));
 		if (dt || !scene.berths) swim(dt, scene.act, since);
 		const dim = round(scene.dim * 8) / 8;
+		// The pool has the corners of the panel.
+		const steps = [[0, 8], [4, 8], [4, 4], [8, 4], [8, 0]];
+		const corners = [...steps, ...[...steps].reverse().map(([x, y]) => [wide - x, y]), ...steps.map(([x, y]) => [wide - x, tall - y]), ...[...steps].reverse().map(([x, y]) => [x, tall - y])];
+		const clipPath = `polygon(${corners.map((spot) => `${spot.join('px ')}px`)})`;
 		[[scene.floor, drawFloor, C.bleach ? 0.6 : 0.78], [scene.water, drawPool, 0.16]].forEach(([page, paint, dark]) => {
-			Object.assign(page.canvas.style, { left: `${left - box.left}px`, top: `${top - box.top}px`, clipPath: `inset(0 ${2 * w - wide}px ${2 * h - tall}px 0)` });
+			Object.assign(page.canvas.style, { left: `${left - box.left}px`, top: `${top - box.top}px`, clipPath });
 			open(page, w, h);
 			paint(since);
 			close(dim * dark);

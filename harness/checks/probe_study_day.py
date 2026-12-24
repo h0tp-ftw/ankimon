@@ -20,7 +20,7 @@ def main():
     d = Driver(
         clock_start=datetime(2026, 6, 16, 23, 59),
         first_encounter=False,
-        seed={"main": {"species": "Pikachu", "level": 25}},
+        seed={"main": {"species": "Pikachu", "level": 25, "moves": ["thunderbolt"]}},
         settings_overrides={
             "trainer.cash": 500,
             "trainer.cash_reward_interval": 1,
@@ -49,7 +49,8 @@ def main():
 
     # Exercise a nonempty preview and a real bulk commit against the same save.
     player = s.main_pokemon
-    wild = _species_data({"species": "Snorlax", "level": 80, "moves": ["splash"]})
+    # Weak enough to faint in one round, because only a finished battle can be saved.
+    wild = _species_data({"species": "Magikarp", "level": 1, "moves": ["splash"]})
 
     def preview_cash():
         review_day = mobile_sync.capture_mobile_review_day(db, s.tracker)
@@ -76,9 +77,11 @@ def main():
         )
 
     def preview_replay():
-        return mobile_sync.resolve_next(
+        battle = mobile_sync.resolve_next(
             player.individual_id, db, settings, None, None, player
         )["current_pending_outcome"]
+        assert not battle["unfinished"]
+        return battle
 
     queue(1)
     with patch.object(mobile_sync, "_generate_encounter", return_value=wild):

@@ -141,6 +141,104 @@ class MainLevelUpMoveset(unittest.TestCase):
         save.assert_called_once()
         self.assertEqual(learned_messages(events), [])
 
+    def test_auto_move_replacement_picks_the_best_four_and_announces_only_those(self):
+        for count in (3, 4):
+            with self.subTest(count=count):
+                moves = ["tackle", "growl", "vinewhip", "leechseed"][:count]
+                self.boot("Bulbasaur", 14, moves)
+                self.driver.set_setting("battle.auto_move_replacement", True)
+                events = self.defeat()
+                # Kept moves stay in their slots, and new ones fill the others
+                # in the order they were offered.
+                expected = (
+                    ["tackle", "poisonpowder", "vinewhip", "sleeppowder"]
+                    if count == 3
+                    else ["tackle", "sleeppowder", "vinewhip", "leechseed"]
+                )
+                self.assertEqual(self.asked, [])
+                self.assertEqual(self.saved()["level"], 15)
+                self.assertEqual(self.saved()["attacks"], expected)
+                self.assertEqual(self.main.attacks, expected)
+                names = "Poison Powder, Sleep Powder" if count == 3 else "Sleep Powder"
+                self.assertEqual(
+                    learned_messages(events),
+                    [f"Your Bulbasaur forgot Growl and learned {names}!"],
+                )
+
+    def test_a_move_that_a_later_reward_replaced_is_not_announced(self):
+        from Ankimon.functions import encounter_functions
+        from Ankimon.functions.pokemon_functions import find_experience_for_level
+
+        self.boot("Charmander", 7, ["scratch", "dragonclaw", "ember"])
+        self.driver.set_setting("battle.auto_move_replacement", True)
+
+        def cost(start, end):
+            levels = range(start, end)
+            rate = self.main.growth_rate
+            return sum(int(find_experience_for_level(rate, n, False)) for n in levels)
+
+        # Two rewards that a busy save kept back. The first fills the free slot
+        # with Smokescreen and the second replaces it.
+        key = (str(self.db.db_path), self.main.individual_id)
+        encounter_functions._unsaved_defeat_rewards[key] = [
+            (1, {}, None),
+            (cost(8, 40) + 1, {}, None),
+        ]
+        events = self.defeat()
+        attacks = self.saved()["attacks"]
+        self.assertNotIn("smokescreen", attacks)
+        self.assertEqual(self.main.attacks, attacks)
+        (message,) = learned_messages(events)
+        self.assertNotIn("Smokescreen", message)
+
+    def test_an_unreadable_moveset_is_kept_without_a_prompt(self):
+        for auto in (False, True):
+            with self.subTest(auto=auto):
+                self.boot("Bulbasaur", 14, ["tackle"])
+                self.driver.set_setting("battle.auto_move_replacement", auto)
+                with self.db.pokemon_reward_transaction(
+                    self.main.individual_id
+                ) as record:
+                    record["attacks"] = "[unreadable"
+                events = self.defeat()
+                self.assertEqual(self.asked, [])
+                self.assertEqual(self.saved()["level"], 15)
+                self.assertEqual(self.saved()["attacks"], "[unreadable")
+                self.assertEqual(learned_messages(events), [])
+
+    def test_eevee_can_still_become_espeon_or_umbreon(self):
+        moves = ["covet", "growl", "tackle", "quickattack"]
+        for known in (moves, moves[:3]):
+            with self.subTest(known=known):
+                self.boot("Eevee", 14, known)
+                self.driver.set_setting("battle.auto_move_replacement", True)
+                self.defeat()
+                self.assertEqual(self.asked, [])
+                self.assertEqual(self.saved()["level"], 15)
+                self.assertEqual(self.saved()["attacks"], known)
+
+    def test_auto_move_replacement_can_keep_all_four(self):
+        moves = ["flamethrower", "dragonclaw", "brickbreak", "rockslide"]
+        self.boot("Charmander", 7, moves)
+        self.driver.set_setting("battle.auto_move_replacement", True)
+        events = self.defeat()
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.saved()["attacks"], moves)
+        self.assertEqual(self.main.attacks, moves)
+        self.assertEqual(learned_messages(events), [])
+
+    def test_auto_move_replacement_learns_mimic_before_bonsly_evolves(self):
+        self.boot("Bonsly", 15, ["copycat", "faketears", "flail", "rockthrow"])
+        self.driver.set_setting("battle.auto_move_replacement", True)
+        events = self.defeat()
+        self.assertEqual(self.asked, [])
+        self.assertIn("mimic", self.saved()["attacks"])
+        self.assertEqual(self.main.attacks, self.saved()["attacks"])
+        self.assertEqual(
+            [e["evo_id"] for e in events if e["type"] == "evolution_offered"],
+            [185],
+        )
+
     def test_declining_keeps_the_moves_and_the_level(self):
         self.boot("Charmander", 7, ["scratch", "ember", "growl", "leer"])
         before = self.saved()

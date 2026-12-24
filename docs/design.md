@@ -40,11 +40,20 @@ control: `nav-switcher.js` holds the list and builds the menu, and
 `nav-switcher.css` lays it out with pixel UI parts. The places sit two across
 under the title, in the same stepped frame as the dialogue box, over the dimmed
 page. Left and right visit every place, and up and down stay in the column. A
-page only holds the title:
+page holds the title and hands over its bridge with `wireNavSwitcher(nav)`:
 
 ```html
 <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
+    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu"
+            aria-controls="nav-menu" aria-expanded="false">
+        <img src="../user_files/sprites/items/max-potion.png" class="app-logo icon-item-sprite" alt="">
+        <h1>Items</h1>
+    </button>
+</div>
 ```
+
+Keep the title to one short word, such as **Updates** for the Update Manager. The
+narrowest sidebar must fit it on one line with the sparkle and the arrow.
 
 To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
 `shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
@@ -58,10 +67,9 @@ checks the menu on every screen in a real browser.
 
 ## Settings
 
-Settings is the reference for the pixel UI. Its sections and titled blocks live
-in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
-`pixel-shell.css` holds the layout that Settings, Items and Mobile & Web Reviews
-share.
+Settings is the reference for rows, tabs and the dialogue box. Its sections and titled
+blocks live in `GROUPS` in `settings_schema.py`. `pixel-shell.css` holds the layout that
+Settings, Items, Mobile & Web Reviews and Battle History share.
 
 In **Shortcuts**, the number row holds the battle actions. An action without a key, or
 on a key that isn't in the row, waits below it. **Flee** and **Items** turn into Defeat
@@ -215,6 +223,9 @@ Each row shows when a backup was made, its lead Pokémon, trainer, cash and
 collection. The save being played sits beside the list, so the player can compare
 them. A row's name and detail come from `pair()` in `backup_manager.js`.
 
+- Ankimon keeps the newest five automatic backups, however old they are. Developer
+  mode also keeps any from the last 14 days. A backup made by hand stays until the
+  player deletes it, and doesn't count towards the five.
 - **Restore** shows the backup flowing into the current save, and stays open while
   Ankimon prepares it.
 - **Delete** is red, shows only the backup it removes and can't be undone.
@@ -266,6 +277,8 @@ Catch, Defeat and Pause & Save during a replay.
 
 - Show the review counts that Python sends. One battle can use several rounds of
   reviews, so the page can't work out how many are left.
+- Catch and Defeat appear only when a Pokémon has fainted. If the reviews run out
+  first, the battle isn't saved and its reviews stay in the queue.
 - The line under a title is a `px-bar` of its data: the grades, catches out
   of all encounters, and one part for each team member.
 - Hard and Easy are hidden when none wait and Anki's log has none in 30 days.
@@ -279,7 +292,9 @@ Catch, Defeat and Pause & Save during a replay.
   Settings (`mobile.automatic_battle`, `mobile.auto_catch_rare`). They follow
   Settings until the player changes them here, and never change it.
 - `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
-  pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
+  pages. Give an element `data-help="Sentence.|Detail."` to have it explained. A
+  sentence with a Pokémon's name goes in its `sentence` property instead, as a list of
+  text and elements, so that the name of a shiny one is in foil there too.
 - A rare wild Pokémon gets an entrance in a replay (`rare.js`). `entrance_for`
   decides who gets one. It plays once for each
   encounter. A click on the scene or Escape skips it, and reduced motion shows
@@ -310,9 +325,6 @@ Catch, Defeat and Pause & Save during a replay.
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in
 Settings → General. See [light mode](design-system.md#light-mode) for the rules.
-Screens still on the older styles look the same as before in dark mode. When a
-rule there needs a color, write `var(--name, <dark value>)` and give `--name` a
-light value in [`theme.css`](../src/Ankimon/ankimon_items_web/theme.css).
 
 The window's own title bar takes the page color too. It stays native, so each
 system decides how much [`title_bar.py`](../src/Ankimon/ankimon_items_web/title_bar.py)
@@ -352,7 +364,7 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
 - Lists have no scroll bar. A cut-off row shows that there are more.
 - A caught Pokémon is in full color and the others are silhouettes, so nothing
   else marks it. When sprites are hidden, a blue Poké Ball does. A shiny shows
-  its shiny sprite and a white star.
+  its shiny sprite, and its name is in gold foil, in the dialogue box too.
 - In the list, chains hold every Pokémon that the player can't catch: they have to
   catch others first, it only comes from events, or it isn't in the game yet. Without
   sprites, a gray lock says so. The map also locks a Pokémon from a generation that is
@@ -417,6 +429,8 @@ the styles.
   short card, and keeps a long one's text from running through the HUD.
 - The card decides between light and dark text, not Anki's theme: a note type or
   another add-on can have white cards in dark mode.
+- The name of a shiny Pokémon is in the gold foil of `px-shiny`, which the HUD's styles
+  repeat. A star only stands in for it while names are hidden or **Styling** is off.
 - Clicks go through the HUD to the card.
 - **Styling** off is plain text without a style sheet, apart from the text color in
   dark mode.
@@ -457,7 +471,7 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
   Let the bar grow or shrink when longer shortcuts wrap or are hidden.
-- By default, **Shortcut Labels** hides reviewer keys and shows the item row
+- By default, **Shortcut labels** hides reviewer keys and shows the item row
   and paging keys. Hiding a label leaves the shortcut active. Describe each
   mode in Settings, including button names and actions moved to **More**.
 - A queued Flee has a check mark and the blue of the item box's main button. The button
@@ -520,7 +534,7 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Automatic battle | [One-encounter override in More](screenshots/reviewer-battle-actions/more-menu.png) |
 | Narrow window | [Long shortcuts wrapping below the grading buttons](screenshots/reviewer-battle-actions/wrapped-shortcuts.png) |
 | Button settings | [Setting descriptions](screenshots/reviewer-battle-actions/button-settings.png) · [Three modes](screenshots/reviewer-battle-actions/button-modes.png) · [Legacy](screenshots/reviewer-battle-actions/buttons-legacy.png) · [Disabled](screenshots/reviewer-battle-actions/buttons-disabled.png) |
-| Key labels | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
+| Key labels | [Shortcut labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
 | Items | [Row and page keys visible](screenshots/reviewer-battle-actions/battle-items.png) · [Keys hidden](screenshots/reviewer-battle-actions/hidden-item-keys.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
