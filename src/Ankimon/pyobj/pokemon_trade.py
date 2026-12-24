@@ -1862,17 +1862,8 @@ class PokemonTrade:
         self.open_trade_window()
 
     def _match_main_pokemon(self, pokemon):
-        return (
-            pokemon["name"] == self.name
-            and pokemon["id"] == self.id
-            and pokemon["level"] == self.level
-            and pokemon["ability"] == self.ability
-            and pokemon["iv"] == self.iv
-            and pokemon["ev"] == self.ev
-            and pokemon["gender"] == self.gender
-            and pokemon["attacks"] == self.attacks
-            and pokemon["shiny"] == self.shiny
-        )
+        # Not by level, EVs or moves: a battle changes them while the PC is open.
+        return str(pokemon.get("individual_id")) == str(self.individual_id)
 
     def open_trade_window(self):
         parent = self.parent_window if self.parent_window is not None else mw
