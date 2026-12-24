@@ -450,6 +450,8 @@ def fixed_cp(monkeypatch):
     """Provide this test's CP seam without patching a shared module mock."""
     business = types.ModuleType("Ankimon.business")
     business.calculate_cp_from_dict = lambda data: 10
+    business.lucky_egg_experience = lambda exp, held_item: exp
+    business.win_experience = lambda base_experience, level, half_xp=False: 1
     monkeypatch.setitem(sys.modules, "Ankimon.business", business)
     monkeypatch.setattr(sys.modules["Ankimon"], "business", business, raising=False)
 
@@ -1342,6 +1344,71 @@ def test_a_bulk_run_counts_each_companions_own_uses(friendship_companion, monkey
     assert db.get_pokemon("FIRST")["evo_condition"] == first.evo_condition == 5
     assert db.get_pokemon("SECOND")["evo_condition"] == 8
     assert second.evo_condition == 7  # not the live main: only its record changes
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["replay", "bulk"])
+@pytest.mark.parametrize(
+    ("mode", "eggs", "shown", "fighter_xp", "holder_xp"),
+    [
+        # Only the Pokémon that fought can boost the win, not the live main.
+        (None, {"MAIN"}, 50, 50, 0),
+        (None, {"FIGHTER"}, 75, 75, 0),
+        # XP Share splits first; then each egg boosts its own holder's share,
+        # as in a desktop battle.
+        ("classic", {"FIGHTER"}, 75, 37, 25),
+        ("classic", {"HOLDER"}, 50, 25, 37),
+        ("oras", {"FIGHTER"}, 75, 75, 50),
+        ("oras", {"HOLDER"}, 50, 50, 75),
+    ],
+)
+def test_mobile_lucky_egg_boosts_only_its_own_holder(
+    friendship_companion, monkeypatch, bulk, mode, eggs, shown, fighter_xp, holder_xp,
+):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main, fighter, _holder = (
+        state.create(
+            individual_id=name,
+            active=name == "MAIN",
+            held_item="lucky-egg" if name in eggs else None,
+        )
+        for name in ("MAIN", "FIGHTER", "HOLDER")
+    )
+    db.save_team([{"individual_id": "FIGHTER"}, {"individual_id": "HOLDER"}])
+    _queue(db, 1)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    monkeypatch.setattr(
+        state.sync,
+        "select_best_companion",
+        lambda team, enemy: next(c for c in team if c.individual_id == "FIGHTER"),
+    )
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "battle.automatic_battle": 2,
+        "trainer.xp_share": "HOLDER" if mode == "classic" else None,
+        "trainer.xp_share_mode": mode or "classic",
+    })
+
+    estimate = state.sync.estimate_pending_battles(
+        [{"id": 500, "ease": 3}], main, settings, None, None, db, day_cutoff=1
+    )
+    if bulk:
+        result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+    else:
+        pending = _preview(state, "FIGHTER", main, settings)
+        result = state.sync.commit_replay_outcome(
+            "defeat", pending, db, settings, None, main
+        )
+
+    assert result.get("success"), result
+    assert estimate["xp"] == result["xp_gained"] == shown
+    row, = db.get_mobile_history()
+    assert row["xp_gained"] == shown
+    assert db.get_pokemon("FIGHTER")["xp"] == fighter_xp
+    assert db.get_pokemon("HOLDER")["xp"] == holder_xp
+    assert db.get_pokemon("MAIN")["xp"] == 0
 
 
 def test_a_preview_resolved_by_a_bulk_run_is_stale(friendship_companion, monkeypatch):

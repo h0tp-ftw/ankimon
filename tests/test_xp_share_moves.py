@@ -43,6 +43,7 @@ def xp_share(tmp_path, monkeypatch):
         monkeypatch.setenv("ANKIMON_USER_PATH", str(tmp_path))
 
         trainer = importlib.import_module("Ankimon.functions.trainer_functions")
+        functions = importlib.import_module("Ankimon.functions.pokemon_functions")
         database = importlib.import_module("Ankimon.pyobj.database_manager")
         logger = Mock()
         ui = Mock()
@@ -80,7 +81,7 @@ def xp_share(tmp_path, monkeypatch):
             # The level-up loop advances while exp exceeds the current level's
             # requirement, so +1 guarantees the final level is crossed.
             needed = sum(
-                int(trainer.find_experience_for_level(species["growth_rate"], lvl, False))
+                int(functions.find_experience_for_level(species["growth_rate"], lvl, False))
                 for lvl in range(start, target)
             )
             return needed + 1

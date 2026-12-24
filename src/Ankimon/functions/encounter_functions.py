@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import random
 import sqlite3
@@ -60,7 +59,7 @@ from ..utils import (
     play_effect_sound,
     scale_ev_spread_to_level,
 )
-from ..business import calc_experience, calculate_cp_from_dict
+from ..business import calculate_cp_from_dict, lucky_egg_experience, win_experience
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
 from .encounter_persistence import save_current_encounter
@@ -1937,13 +1936,7 @@ def kill_pokemon(
         if not same_battle_context():
             return
 
-    # Calculate experience based on whether moves are chosen manually
-    exp = calc_experience(enemy_pokemon.base_experience, enemy_pokemon.level)
-    if half_xp:
-        exp *= 0.5
-
-    # Ensure exp is at least 1 and round up if it's a decimal
-    exp = max(1, math.ceil(exp))
+    exp = win_experience(enemy_pokemon.base_experience, enemy_pokemon.level, half_xp)
 
     # Handle XP share logic. "oras" mode applies to the whole active team
     # automatically (no holder to pick), so it must run even when
@@ -1983,7 +1976,7 @@ def kill_pokemon(
     msg = ""
 
     if main_pokemon.held_item == "lucky-egg":
-        exp = int(exp * 1.5)
+        exp = lucky_egg_experience(exp, "lucky-egg")
         msg += f"{_disp_name(main_pokemon)}'s Lucky Egg boosts its XP gained!\n"
 
     logger.log("info", msg)

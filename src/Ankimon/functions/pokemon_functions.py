@@ -74,6 +74,32 @@ def calculate_max_hp_wildpokemon(enemy_pokemon):
     wild_pk_max_hp = enemy_pokemon.calculate_max_hp()
     return wild_pk_max_hp
 
+# One reward raises a Pokémon by at most this many levels.
+MAX_LEVELS_PER_REWARD = 10
+
+
+def add_experience(growth_rate, level, xp, gained, remove_level_cap):
+    """Add ``gained`` XP and level up; return ``(level, xp, stopped)``.
+
+    A level needs more XP than its threshold, not just as much. At the level
+    cap nothing is added. ``stopped`` says that MAX_LEVELS_PER_REWARD cut the
+    reward short, just before the next level.
+    """
+    if not remove_level_cap and level >= 100:
+        return level, xp, False
+    xp += gained
+    last_level = level + MAX_LEVELS_PER_REWARD
+    while remove_level_cap or level < 100:
+        needed = int(find_experience_for_level(growth_rate, level, remove_level_cap))
+        if xp <= needed:
+            break
+        if level >= last_level:
+            return level, max(0, needed - 1), True
+        level += 1
+        xp -= needed
+    return level, xp, False
+
+
 def find_experience_for_level(group_growth_rate, level, remove_levelcap=True):
     """
     Find experience required to reach a certain level for a Pokémon with a given growth rate.

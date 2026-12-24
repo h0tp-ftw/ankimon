@@ -1592,7 +1592,7 @@ def _run_mobile_battles_impl(
             active_max_level = 5
 
         from ..pyobj.pokemon_obj import PokemonObject
-        from ..business import calc_experience
+        from ..business import lucky_egg_experience, win_experience
 
         first_review = all_unresolved[0]
         encounter_idx = _encounter_count(db, cards_per_round, resolved_count)
@@ -1688,19 +1688,9 @@ def _run_mobile_battles_impl(
         hp_lost = 0
         accumulated_evs = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
 
-        # Read multiplier/boosts settings
-        xp_multiplier = 1.0
-        choose_moves_penalty = 1.0
-        if settings_obj:
-            xp_multiplier = settings_obj.get("battle.xp_multiplier", 1.0)
-            if settings_obj.get("controls.allow_to_choose_moves", False):
-                choose_moves_penalty = 0.5
-        lucky_egg_boost = 1.0
-        if (
-            main_pokemon_clone
-            and getattr(main_pokemon_clone, "held_item", None) == "lucky-egg"
-        ):
-            lucky_egg_boost = 1.5
+        half_xp = bool(
+            settings_obj and settings_obj.get("controls.allow_to_choose_moves", False)
+        )
 
         chunk_idx = 0
         while chunk_idx < len(all_unresolved):
@@ -1751,23 +1741,19 @@ def _run_mobile_battles_impl(
         unfinished = comp_hp_after > 0 and enemy_hp_after > 0
 
         # Calculate rewards
-        battle_xp = 0
+        earned_xp = 0  # before XP Share and any Lucky Egg
+        battle_xp = 0  # shown to the player
         total_trainer_xp = 0
         gained_cash = 0
         if enemy_hp_after <= 0:
-            exp = calc_experience(
-                current_enemy_pokemon.base_experience, current_enemy_pokemon.level
+            earned_xp = win_experience(
+                current_enemy_pokemon.base_experience,
+                current_enemy_pokemon.level,
+                half_xp,
             )
-            try:
-                exp = max(
-                    1,
-                    math.ceil(
-                        exp * choose_moves_penalty * lucky_egg_boost * xp_multiplier
-                    ),
-                )
-            except TypeError:
-                exp = 100
-            battle_xp = exp
+            battle_xp = lucky_egg_experience(
+                earned_xp, getattr(main_pokemon_clone, "held_item", None)
+            )
 
             total_trainer_xp = _trainer_xp_for_tier(
                 current_enemy_pokemon.tier, settings_obj
@@ -1835,7 +1821,7 @@ def _run_mobile_battles_impl(
         current_pending_outcome = {
             "enemy_pokemon": current_enemy_pokemon,
             "battle_xp": battle_xp,
-            "total_xp": battle_xp,
+            "total_xp": earned_xp,
             "accumulated_evs": accumulated_evs,
             "total_trainer_xp": total_trainer_xp,
             **companion_details,
@@ -1901,19 +1887,12 @@ def _run_mobile_battles_impl(
 
     wishlist = []
     auto_catch_starter = True
-    xp_multiplier = 1.0
-    choose_moves_penalty = 1.0
+    half_xp = False
 
     if settings_obj:
         wishlist = settings_obj.get("battle.auto_catch_wishlist", [])
         auto_catch_starter = settings_obj.get("battle.auto_catch_starter", True)
-        xp_multiplier = settings_obj.get("battle.xp_multiplier", 1.0)
-        if settings_obj.get("controls.allow_to_choose_moves", False):
-            choose_moves_penalty = 0.5
-
-    lucky_egg_boost = 1.0
-    if main_pokemon and getattr(main_pokemon, "held_item", None) == "lucky-egg":
-        lucky_egg_boost = 1.5
+        half_xp = bool(settings_obj.get("controls.allow_to_choose_moves", False))
 
     from ..services import services
     from ..utils import load_collected_pokemon_ids
@@ -1923,7 +1902,11 @@ def _run_mobile_battles_impl(
         save_caught_pokemon,
     )
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
-    from ..business import calc_experience, calculate_cp_from_dict
+    from ..business import (
+        calculate_cp_from_dict,
+        lucky_egg_experience,
+        win_experience,
+    )
     from ..pyobj.pokemon_obj import PokemonObject
 
     # Encounter unlocks always use permanent history. Snapshot the PC only
@@ -1995,6 +1978,7 @@ def _run_mobile_battles_impl(
     engine_state = None
 
     history_entries_to_add = []
+    companion_xp = {}  # companion id -> XP before XP Share and any Lucky Egg
 
     def remember(outcome, xp=0):
         nonlocal current_battle_cash
@@ -2252,22 +2236,17 @@ def _run_mobile_battles_impl(
                         else:
                             caught_pokemon.append(pkmn_info)
                     else:
-                        exp = calc_experience(
+                        earned_xp = win_experience(
                             current_enemy_pokemon.base_experience,
                             current_enemy_pokemon.level,
+                            half_xp,
                         )
-                        try:
-                            exp = max(
-                                1,
-                                math.ceil(
-                                    exp
-                                    * choose_moves_penalty
-                                    * lucky_egg_boost
-                                    * xp_multiplier
-                                ),
-                            )
-                        except TypeError:
-                            exp = 100
+                        cid = getattr(main_pokemon_clone, "individual_id", None)
+                        if cid:
+                            companion_xp[cid] = companion_xp.get(cid, 0) + earned_xp
+                        exp = lucky_egg_experience(
+                            earned_xp, getattr(main_pokemon_clone, "held_item", None)
+                        )
                         pkmn_info["xp"] = exp
                         total_xp += exp
                         if not commit:
@@ -2304,7 +2283,6 @@ def _run_mobile_battles_impl(
         ):
             raise RuntimeError("Could not save mobile battle history.")
 
-        companion_xp = {}
         companion_evs = {}
         companion_battle_count = {}
         last_defeated = {}
@@ -2312,8 +2290,7 @@ def _run_mobile_battles_impl(
             cid = entry.get("companion_id")
             if not cid:
                 continue
-            xp_g = entry.get("xp_gained", 0)
-            companion_xp[cid] = companion_xp.get(cid, 0) + xp_g
+            companion_xp.setdefault(cid, 0)
 
             if entry.get("outcome") == "defeated":
                 last_defeated[cid] = entry.get("enemy_id")
@@ -2455,19 +2432,12 @@ def _run_mobile_battles_impl(
                 extra_defeated = extra_encounters * defeated_ratio
                 extra_caught_count = int(extra_encounters * caught_ratio)
 
-                est_exp = calc_experience(130, active_max_level)
-                try:
-                    est_exp = max(
-                        1,
-                        math.ceil(
-                            est_exp
-                            * choose_moves_penalty
-                            * lucky_egg_boost
-                            * xp_multiplier
-                        ),
-                    )
-                except TypeError:
-                    est_exp = 100
+                # Which companion would fight is unknown, so average their eggs.
+                est_exp = win_experience(130, active_max_level, half_xp)
+                est_exp = sum(
+                    lucky_egg_experience(est_exp, getattr(c, "held_item", None))
+                    for c in team_clones
+                ) / len(team_clones)
                 total_xp += int(extra_defeated * est_exp)
             else:
                 encounters_count = resolved_encounters
@@ -2938,6 +2908,8 @@ def _attribute_xp_and_evs_to_companion(
 ) -> None:
     """Atomically reward the current recipient, then publish UI/live updates.
 
+    ``xp_gained`` is its share before any Lucky Egg; its own egg boosts it here.
+
     Inside a caller's transaction pass ``after_commit`` (a list): the live
     Pokémon is then refreshed from the committed record by a callback the
     caller runs once its transaction commits, never before.
@@ -2948,6 +2920,7 @@ def _attribute_xp_and_evs_to_companion(
         return
     from ..services import services
     from .. import utils
+    from ..business import lucky_egg_experience
     from .auto_move_replacement import auto_move_replacement_enabled, saved_moves
     from .burmy import mark_cloak_as_caught, show_cloak_in_pc
     from .drawing_utils import show_message
@@ -2970,7 +2943,7 @@ def _attribute_xp_and_evs_to_companion(
         moves_before = saved_moves(pokemon)
         messages, learned, pending = _calculate_mobile_reward(
             pokemon,
-            xp_gained,
+            lucky_egg_experience(xp_gained, pokemon.get("held_item")),
             ev_yield_gained,
             settings_obj,
             battles_fought,
@@ -3092,7 +3065,8 @@ def _calculate_mobile_reward(
     from .burmy import change_cloak
     from .pokedex_functions import saved_pokemon_name
     from .pokemon_functions import (
-        find_experience_for_level,
+        MAX_LEVELS_PER_REWARD,
+        add_experience,
         get_levelup_move_for_pokemon,
     )
     from .auto_move_replacement import (
@@ -3120,49 +3094,26 @@ def _calculate_mobile_reward(
     xp = int(pkmndata.get("xp", 0))
     remove_cap = settings_obj.get("misc.remove_level_cap") if settings_obj else False
 
-    experience_req = int(find_experience_for_level(growth_rate, level, remove_cap))
-    if remove_cap:
-        xp += xp_gained
-        level_cap = None
-    elif level < 100:
-        xp += xp_gained
-        level_cap = 100
-    else:
-        # At (or, with the cap switched back on, above) the cap: nothing to add.
-        level_cap = 100
-
     messages, learned, pending = [], [], []
     offered = []
 
-    levels_gained = 0
-    # level-ups
-    while int(find_experience_for_level(growth_rate, level, remove_cap)) < xp and (
-        level_cap is None or level < level_cap
-    ):
-        if levels_gained >= 10:
-            messages.append(
-                (
-                    "error",
-                    f"Mobile sync level-up loop exceeded safety cap of 10 for {pkmndata.get('name')}",
-                )
-            )
-            next_level_cost = int(
-                find_experience_for_level(growth_rate, level, remove_cap)
-            )
-            xp = max(0, next_level_cost - 1)
-            break
-        levels_gained += 1
-        level += 1
-        msg = f"Your {saved_pokemon_name(pkmndata)} is now level {level} !"
-
-        messages.append(("level", msg))
-
-        xp = int(max(0, xp - int(experience_req)))
-        experience_req = int(find_experience_for_level(growth_rate, level, remove_cap))
-
+    old_level = level
+    level, xp, stopped = add_experience(growth_rate, level, xp, xp_gained, remove_cap)
+    levels_gained = level - old_level
+    for reached in range(old_level + 1, level + 1):
+        messages.append(
+            ("level", f"Your {saved_pokemon_name(pkmndata)} is now level {reached} !")
+        )
         # Compare all moves earned by a multi-level reward together.
         name_lower = pkmndata.get("name", "").lower()
-        offered.extend(get_levelup_move_for_pokemon(name_lower, level) or ())
+        offered.extend(get_levelup_move_for_pokemon(name_lower, reached) or ())
+    if stopped:
+        messages.append(
+            (
+                "error",
+                f"Mobile sync level-up loop exceeded safety cap of {MAX_LEVELS_PER_REWARD} for {pkmndata.get('name')}",
+            )
+        )
 
     pkmndata["level"] = level
     pkmndata["xp"] = xp
