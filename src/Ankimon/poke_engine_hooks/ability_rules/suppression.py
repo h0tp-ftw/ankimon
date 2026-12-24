@@ -461,17 +461,11 @@ def _damage(original):
     return calculate
 
 
-def _by_side(state, side):
-    """``side``'s active Pokémon and the one facing it."""
-    if side is state.user:
-        return state.user.active, state.opponent.active
-    return state.opponent.active, state.user.active
-
-
 def _speed(original):
     def get_effective_speed(state, side):
-        pokemon, foe = _by_side(state, side)
-        with weatherless(state), show_engine(pokemon, foe, attacking=False, items=True):
+        # Outside a move the view treats both battlers alike.
+        battlers = state.user.active, state.opponent.active
+        with weatherless(state), show_engine(*battlers, attacking=False, items=True):
             return original(state, side)
 
     return get_effective_speed

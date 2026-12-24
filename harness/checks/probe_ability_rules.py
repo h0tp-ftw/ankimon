@@ -1038,6 +1038,19 @@ class Rules(unittest.TestCase):
         self.assertTrue(self.moves_first(mon(item="choicescarf", speed=70), mon()))
         self.assertFalse(self.moves_first(mon(item="choicescarf", ability="klutz", speed=70), mon()))
 
+    def test_what_is_switched_off_changes_no_speed_for_the_foe_either(self):
+        for name, foe, weather in (
+            ("Klutz with a Choice Scarf", mon(ability="klutz", item="choicescarf", speed=70), None),
+            ("Swift Swim under gas", mon(ability="swiftswim", speed=60), constants.RAIN),
+        ):
+            with self.subTest(switched_off=name):
+                user = mon(ability=GAS if foe.ability == "swiftswim" else None, hp=1)
+                turn = self.turn(user, foe, "tackle", "tackle", weather)
+                self.assertLess(max(self.hp(turn, FOE)), H, "the user strikes first")
+                foe.ability = None if foe.ability == "klutz" else "swiftswim"
+                turn = self.turn(mon(hp=1), foe, "tackle", "tackle", weather)
+                self.assertEqual(self.hp(turn, FOE), {H}, "and not where it works")
+
     def test_an_ability_shield_keeps_an_entry_ability_working_under_gas(self):
         for item, wanted in (("abilityshield", constants.RAIN), (None, None)):
             with self.subTest(item=item):
