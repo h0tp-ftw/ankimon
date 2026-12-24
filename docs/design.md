@@ -40,10 +40,16 @@ control: `nav-switcher.js` holds the list and builds the menu, and
 `nav-switcher.css` lays it out with pixel UI parts. The places sit two across
 under the title, in the same stepped frame as the dialogue box, over the dimmed
 page. Left and right visit every place, and up and down stay in the column. A
-page only holds the title:
+page holds the title and hands over its bridge with `wireNavSwitcher(nav)`:
 
 ```html
 <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
+    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu"
+            aria-controls="nav-menu" aria-expanded="false">
+        <img src="../user_files/sprites/items/max-potion.png" class="app-logo icon-item-sprite" alt="">
+        <h1>Items</h1>
+    </button>
+</div>
 ```
 
 Keep the title to one short word, such as **Updates** for the Update Manager. The
@@ -61,10 +67,9 @@ checks the menu on every screen in a real browser.
 
 ## Settings
 
-Settings is the reference for the pixel UI. Its sections and titled blocks live
-in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
-`pixel-shell.css` holds the layout that Settings, Items and Mobile & Web Reviews
-share.
+Settings is the reference for rows, tabs and the dialogue box. Its sections and titled
+blocks live in `GROUPS` in `settings_schema.py`. `pixel-shell.css` holds the layout that
+Settings, Items, Mobile & Web Reviews and Battle History share.
 
 In **Shortcuts**, the number row holds the battle actions. An action without a key, or
 on a key that isn't in the row, waits below it. **Flee** and **Items** turn into Defeat
@@ -318,9 +323,6 @@ Catch, Defeat and Pause & Save during a replay.
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in
 Settings → General. See [light mode](design-system.md#light-mode) for the rules.
-Screens still on the older styles look the same as before in dark mode. When a
-rule there needs a color, write `var(--name, <dark value>)` and give `--name` a
-light value in [`theme.css`](../src/Ankimon/ankimon_items_web/theme.css).
 
 The window's own title bar takes the page color too. It stays native, so each
 system decides how much [`title_bar.py`](../src/Ankimon/ankimon_items_web/title_bar.py)
@@ -465,7 +467,7 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
   Let the bar grow or shrink when longer shortcuts wrap or are hidden.
-- By default, **Shortcut Labels** hides reviewer keys and shows the item row
+- By default, **Shortcut labels** hides reviewer keys and shows the item row
   and paging keys. Hiding a label leaves the shortcut active. Describe each
   mode in Settings, including button names and actions moved to **More**.
 - A queued Flee has a check mark and the blue of the item box's main button. The button
@@ -528,7 +530,7 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Automatic battle | [One-encounter override in More](screenshots/reviewer-battle-actions/more-menu.png) |
 | Narrow window | [Long shortcuts wrapping below the grading buttons](screenshots/reviewer-battle-actions/wrapped-shortcuts.png) |
 | Button settings | [Setting descriptions](screenshots/reviewer-battle-actions/button-settings.png) · [Three modes](screenshots/reviewer-battle-actions/button-modes.png) · [Legacy](screenshots/reviewer-battle-actions/buttons-legacy.png) · [Disabled](screenshots/reviewer-battle-actions/buttons-disabled.png) |
-| Key labels | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
+| Key labels | [Shortcut labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
 | Items | [Row and page keys visible](screenshots/reviewer-battle-actions/battle-items.png) · [Keys hidden](screenshots/reviewer-battle-actions/hidden-item-keys.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |

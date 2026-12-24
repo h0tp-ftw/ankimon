@@ -235,7 +235,7 @@ def main():
         (Qt.Key.Key_Left, "backup-date px-name"),
         (Qt.Key.Key_Left, "px-button primarymanual-backup-btn"),
         (Qt.Key.Key_Right, "backup-date px-name"),
-        (Qt.Key.Key_Up, "px-button jaggedopen-folder-btn"),
+        (Qt.Key.Key_Up, "px-buttonopen-folder-btn"),
         (Qt.Key.Key_Down, "backup-date px-name"),
     ):
         press(key)

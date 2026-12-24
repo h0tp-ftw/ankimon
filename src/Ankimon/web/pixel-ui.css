@@ -131,7 +131,6 @@
     --menu-current-to: #d3e6fc;
     --tile-hover: #e3eefb;
     --tile-on: #c9def7;
-    --tick: #7d4e00;          /* On --tile-on, where the cursor gold is too light */
     --key: #ffffff;
     --key-line: #a3b1c0;
     --key-shade: #d3dbe4;
@@ -174,8 +173,12 @@
 :where(.pixel-ui) select option { background: var(--bg-card); color: var(--text-bright); }
 :where(.pixel-ui) :focus-visible { outline: 2px solid var(--cursor); outline-offset: 2px; }
 
-/* Stepped corners. Small parts lose one step from each corner and draw their
-   line inside with box-shadow, so that the line can change color. */
+/* Stepped corners. A part loses one step from each corner. Switches and bars have
+   2px steps, a tag and a badge 3px, and everything that is pressed or filled in 4px.
+
+   --box draws a frame whose line follows the steps: --plate over --line. Use it as
+   the `background`. It needs no second element, so a text field can have it too. A
+   box-shadow would leave a gap in every corner that is deeper than its line. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
 .px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
     --step: 2px;
@@ -187,6 +190,10 @@
         100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%,
         var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step))
     );
+    --box:
+        linear-gradient(var(--plate, var(--bg-darker)) 0 0) center / calc(100% - 2 * var(--thick, 2px)) calc(100% - 2 * var(--thick, 2px) - 2 * var(--step)) no-repeat,
+        linear-gradient(var(--plate, var(--bg-darker)) 0 0) center / calc(100% - 2 * var(--thick, 2px) - 2 * var(--step)) calc(100% - 2 * var(--thick, 2px)) no-repeat,
+        var(--line);
 }
 
 /* Large frame: the dialogue box, pop-ups and menus. The class is doubled to win
@@ -199,11 +206,11 @@
     box-shadow: none;
 }
 
-/* Two steps on each corner, like the large frame. The part itself is the line, so
-   that the line follows the steps, and a plate covers the inside. A button works the
-   same way, with one larger step. */
-.px-panel, .px-button.jagged, .px-key {
-    --step: 3px;
+/* Two steps on each corner, like the large frame. The part itself is the line, and a
+   plate covers the inside, so it can hold a gradient. A button works the same way,
+   with one step. */
+.px-panel, .px-key {
+    --step: 4px;
     --deep: calc(2 * var(--step));
     position: relative;
     isolation: isolate;
@@ -220,10 +227,11 @@
 
 /* Panel: a quiet plate behind one block of a page, such as a team or a set of
    stats. Its line is clear but darker and thinner than the dialogue box's. */
-.px-panel { --step: 4px; --plate: var(--bg-card); padding: 10px 22px; }
+.px-panel { --plate: var(--bg-card); padding: 10px 22px; }
 
 /* Fields and buttons */
-.px-field { background-color: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
+.px-field { --step: 4px; --plate: var(--bg-darker); background: var(--box); }
+kbd.px-field { --step: 2px; }  /* A key hint inside a search box */
 :is(.px-field, .px-button):hover { --line: var(--line-hover); }
 :is(.px-field, .px-button):focus-visible, .px-field:focus-within { --line: var(--cursor); outline: none; }
 .px-field[aria-invalid="true"] { --line: var(--danger); }
@@ -259,7 +267,6 @@
     cursor: default;
     color: var(--text-disabled, #8c9bad);
 }
-.px-button.jagged { padding-inline: 16px; }
 
 /* Dropdown: a px-select button and a px-menu inside a px-box. The cursor follows
    the focus, so focus the choice under the mouse. A `select` would open the system's
@@ -278,14 +285,12 @@
 .px-select::after {
     content: "";
     flex: none;
-    width: 7px;
-    height: 7px;
-    margin-top: -4px;
-    border: solid var(--text-muted);
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
+    width: 10px;
+    height: 6px;
+    background: var(--arrow, var(--switch-off, #8797ad));
+    clip-path: polygon(0 0, 10px 0, 10px 2px, 8px 2px, 8px 4px, 6px 4px, 6px 6px, 4px 6px, 4px 4px, 2px 4px, 2px 2px, 0 2px);
 }
-.px-select[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(225deg); }
+.px-select[aria-expanded="true"]::after { transform: scaleY(-1); }
 .px-menu button {
     position: relative;
     display: block;
@@ -303,17 +308,17 @@
 .px-menu button:focus { outline: none; color: var(--text-active, white); }
 .px-menu button[aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
 .px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-/* It counts as one class, so that a page can still change it. */
+/* The same arrow for a `select`, which can't have a second element. It counts as one
+   class, so that a page can still change it. */
 .pixel-ui select:not(:where(.px-stepper select)) {
-    --chevron: linear-gradient(var(--arrow, var(--switch-off, #8797ad)) 0 0);
+    --ink: linear-gradient(var(--arrow, var(--switch-off, #8797ad)) 0 0);
+    --triangle: var(--ink) right 11px top calc(50% - 2px) / 10px 2px no-repeat, var(--ink) right 13px top 50% / 6px 2px no-repeat, var(--ink) right 15px top calc(50% + 2px) / 2px 2px no-repeat;
     appearance: none;
     padding-right: 30px;
     text-overflow: ellipsis;
-    background-image: var(--chevron), var(--chevron), var(--chevron);
-    background-position: right 11px top calc(50% - 2px), right 13px top 50%, right 15px top calc(50% + 2px);
-    background-size: 10px 2px, 6px 2px, 2px 2px;
-    background-repeat: no-repeat;
+    background: var(--triangle);
 }
+.pixel-ui select.px-field:not(:where(.px-stepper select)) { background: var(--triangle), var(--box); }
 select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 
 /* Link. Add `out` if it opens the browser: a pixel arrow says so. */
@@ -347,6 +352,7 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
    line follows the larger steps, and a plate covers the inside. */
 .px-tag {
     --step: 3px;
+    display: inline-block;
     position: relative;
     isolation: isolate;
     padding: 2px 8px 3px;
@@ -592,6 +598,9 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 }
 @keyframes shiny-glint { 0%, 55% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 
+/* Words for screen readers only */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. In a
    row only `current` shows it, or the focus would leave a second one behind. */
 .current .px-name::before, .px-name:not(.px-row *):focus-visible::before, .px-nav:is(:focus-visible, .current)::before, .px-menu button:focus::before {
@@ -619,12 +628,14 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     line-height: 22px;
     text-align: left;
     color: var(--text-nav, #bbc6d4);
+    --step: 4px;
 }
 .px-nav img { width: 21px; height: 21px; object-fit: contain; }
 .px-nav:hover { background: var(--bg-card); color: var(--text-bright); }
 .px-nav[aria-current="true"] {
-    background: var(--nav-current, #14283f);
-    box-shadow: inset 0 0 0 2px var(--selection-line);
+    --plate: var(--nav-current, #14283f);
+    --line: var(--selection-line);
+    background: var(--box);
     font-weight: 600;
     color: var(--value);
 }
@@ -640,7 +651,6 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-places::before, .px-places::after { content: ""; position: fixed; inset: 0; z-index: -1; }
 .px-places::before { background: var(--menu-dim, rgba(11, 25, 46, 0.72)); }
 .px-places::after { --frame: var(--menu-frame); position: absolute; }
-.px-places .px-nav { box-shadow: none; }
 .px-places .px-nav, .px-places .px-nav:hover { background: none; }
 .px-places .px-nav[aria-current="true"] { background: linear-gradient(to right, var(--menu-current-from, #1d4676), var(--menu-current-to, #17385f)); }
 
@@ -649,15 +659,17 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-tab[aria-current="true"] { font-weight: 600; color: var(--value); box-shadow: inset 0 -3px 0 var(--accent-blue); }
 .px-tab:focus-visible { outline: none; color: var(--text-active, white); box-shadow: inset 0 -3px 0 var(--cursor); }
 
-/* Tile: one item in a small list or grid. Only tiles get a filled highlight.
-   Mark the selected one with aria-current. */
-.px-tile:is(:hover, :focus-visible, [aria-current="true"]) { background: var(--selection); }
-.px-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+/* Tile: one item in a small list or grid. Only tiles get a filled highlight. Mark the
+   one that is open with aria-current, and what the player picked with `chosen`. The
+   gold frame is for the keyboard. */
+.px-tile { --step: 4px; --plate: var(--selection); }
+.px-tile:is(:hover, :focus-visible, [aria-current="true"], .chosen) { background: var(--plate); }
+.px-tile.chosen { --plate: var(--tile-on, #22405f); }
+.px-tile.px-tile:focus-visible { --line: var(--cursor); outline: none; background: var(--box); }
 
 /* Keycap: a face with a darker lip below it. `used` has something on it. `taken` can't
    be changed, so it has no line and no lip. */
 .px-key {
-    --step: 4px;
     --line: var(--key-line, #3b495c);
     --face: var(--key, #1a2431);
     --lip: var(--key-shade, #111a25);

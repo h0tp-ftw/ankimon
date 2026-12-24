@@ -12,7 +12,6 @@ body { margin: 0; overflow: hidden; background: var(--bg-dark); color: var(--tex
 input { user-select: text; }
 .hidden { display: none !important; }
 ::-webkit-scrollbar { display: none; }  /* Qt does not know scrollbar-width yet. */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 #page, main { display: flex; flex-direction: column; }
 #page { height: 100vh; }
@@ -42,7 +41,7 @@ main { flex: 1; min-height: 0; }
 .slot { --line: var(--line-soft, #232e3b); --plate: var(--bg-card); display: flex; align-items: center; gap: 24px; position: relative; padding: 6px 22px 6px 20px; text-align: left; }
 /* The tiles and the two boxes under them have the corners of a px-button: the part
    itself is the line, and a plate with the same steps covers the inside. */
-.slot.px-tile, .fact .dropdown { --step: 4px; position: relative; isolation: isolate; background: var(--line); box-shadow: none; }
+.slot.px-tile.px-tile, .fact .dropdown { --step: 4px; position: relative; isolation: isolate; background: var(--line); box-shadow: none; }
 :is(.slot, .fact .dropdown)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
 .slot:is(.current, [aria-expanded="true"]) { --plate: var(--selection); --line: var(--selection-line); }
 .slot:focus-visible { --line: var(--cursor); }
@@ -70,7 +69,7 @@ main { flex: 1; min-height: 0; }
 .fact .px-switch[aria-checked="true"] { color: var(--value); }
 .fact :is(.dropdown, .px-field, .px-button) { height: 56px; }  /* The tallest picture stays clear of the frame. */
 .dropdown { position: relative; width: 122px; }
-.dropdown select { padding-right: 38px; background-image: none; }  /* It has its own arrow. */
+.dropdown select.px-field { padding-right: 38px; background: var(--box); }  /* It has its own arrow. */
 .fact select.px-field { background: none; box-shadow: none; }
 .fact .dropdown:has(:focus-visible) { --line: var(--cursor); }
 #xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
@@ -211,7 +210,6 @@ main { flex: 1; min-height: 0; }
 .foes { flex: none; padding-block: 14px 18px; }
 .foe { padding: var(--gap); }
 .foe .px-type { display: block; text-align: center; }
-.foe[aria-checked="true"] { background: var(--tile-on, #22405f); }
 .rocks { display: flex; justify-content: center; gap: 3px; height: 22px; margin-top: 7px; }
 .rocks i { width: 10px; height: 2px; margin-top: 10px; background: var(--text-muted); }
 .rocks [data-height="3"] { height: 7px; margin-top: 5px; background: var(--text-bright); }
@@ -283,7 +281,6 @@ main { flex: 1; min-height: 0; }
 .pick .numbers { gap: 10px; font-size: 0.84rem; }
 .pick .types { justify-content: center; }
 .pick .px-tag { position: absolute; top: 7px; right: 7px; }
-.pick.chosen { background: var(--tile-on, #22405f); }
 .pick[aria-disabled="true"] { cursor: default; }
 .pick[aria-disabled="true"] > :not(.px-tag) { opacity: 0.45; }
 .note { grid-column: 1 / -1; padding: 12px; text-align: center; color: var(--text-muted); }
@@ -306,14 +303,16 @@ main { flex: 1; min-height: 0; }
     padding: 12px 22px;
     font-size: 0.88rem;
     font-weight: 600;
-    background: var(--bg-card);
-    box-shadow: inset 0 0 0 2px var(--accent-blue);
+    --step: 4px;
+    --plate: var(--bg-card);
+    --line: var(--accent-blue);
+    background: var(--box);
     color: var(--text-bright);
     transform: translateX(-50%);
     visibility: hidden;
 }
 .toast.visible { visibility: visible; }
-.toast.error { box-shadow: inset 0 0 0 2px var(--danger); }
+.toast.error { --line: var(--danger); }
 
 /* Room for sprites at twice their size */
 @media (min-width: 1400px) and (min-height: 860px) {

@@ -562,6 +562,7 @@
                 && words.every(word => element.words.includes(word));
             element.classList.toggle('hidden', !matches);
             element.tabIndex = -1;
+            element.classList.toggle('chosen', url === state.data.sprite_url);
             element.setAttribute('aria-pressed', String(url === state.data.sprite_url));
         }
         const shown = shownSprites();
