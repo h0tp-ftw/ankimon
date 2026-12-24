@@ -670,6 +670,9 @@ class Rules(unittest.TestCase):
                 turn = self.turn(taunted, holder, move)
                 status = move in ("willowisp", "whirlwind")
                 self.assertEqual(self.seen(turn, FOE, read), {nothing if status else gained}, "its user was taunted")
+                # Full paralysis: only the outcomes where the move is used count.
+                turn = self.turn(mon(speed=200, status="par"), holder, move)
+                self.assertEqual({read(self.active(s, FOE)): round(p, 2) for p, s in turn}, {gained: 0.75, nothing: 0.25})
         flying = self.holder("windrider")
         flying.volatile_status.add("fly")
         turn = self.turn(mon(speed=200), flying, "gust")
