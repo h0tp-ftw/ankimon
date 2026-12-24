@@ -232,6 +232,7 @@ def save_fossil_pokemon(pokemon_id):
     stats = search_pokedex(name, "baseStats")
     if not isinstance(stats, dict):
         raise ValueError(f"Missing base stats for fossil Pokemon '{name}'")
+    base_stats = dict(stats)
     abilities = search_pokedex(name, "abilities")
     if not isinstance(abilities, dict):
         abilities = {}
@@ -249,11 +250,12 @@ def save_fossil_pokemon(pokemon_id):
     type = search_pokedex(name, "types")
     if not isinstance(type, list):
         type = []
+    else:
+        type = list(type)
     growth_rate = get_growth_rate(id)
-    base_experience = search_pokedex(name.lower(), "actual_id")
+    base_experience = get_base_experience(id)
     level = 5
     attacks = get_random_moves_for_pokemon(name, level)
-    #stats["xp"] = 0
     ev = {
         "hp": 0,
         "atk": 0,
@@ -270,7 +272,6 @@ def save_fossil_pokemon(pokemon_id):
         "spd": random.randint(0, 31),
         "spe": random.randint(0, 31)
     }
-    stats["xp"] = 0
     caught_pokemon = {
         "name": name,
         "nickname": name,
@@ -281,14 +282,14 @@ def save_fossil_pokemon(pokemon_id):
         "type": type,
         # Keep legacy "stats" key AND add canonical "base_stats" so both
         # dict-shape readers (caught vs to_dict) work.
-        "stats": stats,
-        "base_stats": stats,
+        "stats": dict(base_stats),
+        "base_stats": dict(base_stats),
         "ev": ev,
         "iv": iv,
         "attacks": attacks,
         "base_experience": base_experience,
         "current_hp": calculate_hp(
-            safe_int(stats.get("hp", 0)),
+            safe_int(base_stats.get("hp", 0)),
             level,
             ev,
             iv,
