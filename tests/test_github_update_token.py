@@ -225,6 +225,11 @@ class _Keychain:
         self.answers = []  # What macOS returns when it asks for the password.
         self.freed = 0
 
+    def SecKeychainGetStatus(self, where, state):
+        assert where is None
+        state._obj.value = 2 if self.locked else 3  # Readable, and unlocked
+        return 0
+
     def SecKeychainLock(self, where):
         assert where is None
         self.locked, self.stuck = True, False
@@ -239,7 +244,8 @@ class _Keychain:
 
     def SecKeychainAddGenericPassword(self, _where, _sn, _service, _n, account, *rest):
         size, raw, _item = rest
-        if self.locked or self.stuck:
+        assert not self.locked, "macOS would ask for the password by itself"
+        if self.stuck:
             return -25293
         if account in self.entries:
             return -25299
@@ -320,18 +326,48 @@ def test_locked_keychain_then_unlocked(keychain):
     assert len(keychain.entries) == 1
 
 
-@pytest.mark.parametrize("state", ["locked", "stuck"])
-def test_unlocking_saves_the_token_that_was_refused(keychain, state):
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [("locked", "Keychain locked"), ("stuck", "Keychain error -25293")],
+)
+def test_unlocking_saves_the_token_that_was_refused(keychain, state, reason):
     api.change_token("original")
     setattr(keychain, state, True)
     api.change_token(TOKEN)
-    assert api.access.status()["reason"] == "Keychain error -25293"
+    assert api.access.status() == {"state": "session", "reason": reason}
+    api.access.observe(TOKEN, response().headers)
     keychain.answers = [0]
-    assert api.unlock_and_save() == ""
+    api.unlock_and_save()
     assert keychain.answers == []  # The password was asked for, and only once.
-    assert api.access.status() == {"state": "saved"}
+    assert api.access.status() == {
+        "state": "saved",
+        "remaining": 4940,
+        "limit": 5000,
+        "reset": 1800000000,
+    }
     assert api.UpdateToken(api.access.marker).current() == TOKEN
     assert len(keychain.entries) == 1
+
+
+def test_updates_do_not_wait_while_macos_asks_for_the_password(keychain, monkeypatch):
+    keychain.locked = True
+    api.change_token(TOKEN)
+    asking, answered = threading.Event(), threading.Event()
+
+    def ask(*_args):
+        asking.set()
+        assert answered.wait(5)
+        return -128
+
+    monkeypatch.setattr(keychain, "SecKeychainUnlock", ask)
+    with ThreadPoolExecutor(2) as workers:
+        unlocking = workers.submit(api.unlock_and_save)
+        try:
+            assert asking.wait(2)
+            assert workers.submit(api.access.current).result(timeout=2) == TOKEN
+        finally:
+            answered.set()
+        unlocking.result()
 
 
 def test_an_open_keychain_is_neither_locked_nor_asks(keychain, monkeypatch):
@@ -339,7 +375,7 @@ def test_an_open_keychain_is_neither_locked_nor_asks(keychain, monkeypatch):
     api.change_token(TOKEN)
     keychain.locked = False  # Opened somewhere else in the meantime.
     monkeypatch.setattr(keychain, "SecKeychainLock", Mock())
-    assert api.unlock_and_save() == ""
+    api.unlock_and_save()
     assert api.access.status() == {"state": "saved"}
     keychain.SecKeychainLock.assert_not_called()
 
@@ -350,7 +386,7 @@ def test_a_cancelled_password_is_asked_for_once_and_keeps_the_token(
     keychain.locked = True
     api.change_token(TOKEN)
     keychain.answers = [-128]
-    assert api.unlock_and_save() == ""
+    api.unlock_and_save()
     status = {"state": "session", "reason": "Keychain error -128"}
     assert api.access.status() == status
     assert api.access.current() == TOKEN
@@ -358,7 +394,7 @@ def test_a_cancelled_password_is_asked_for_once_and_keeps_the_token(
     keychain.locked = False
     monkeypatch.setattr(keychain, "SecKeychainLock", Mock())
     monkeypatch.setattr(keychain, "SecKeychainAddGenericPassword", lambda *_: -128)
-    assert api.unlock_and_save() == ""
+    api.unlock_and_save()
     assert api.access.status() == status
     keychain.SecKeychainLock.assert_not_called()
 
@@ -368,7 +404,7 @@ def test_unlocking_does_nothing_without_a_refused_token(token, monkeypatch):
     api.change_token(token)
     monkeypatch.setattr(api, "unlock_keychain", Mock())
     before = api.access.status()
-    assert api.unlock_and_save() == ""
+    api.unlock_and_save()
     assert api.access.status() == before
     api.unlock_keychain.assert_not_called()
 
@@ -538,18 +574,20 @@ def test_bridge_refreshes_after_success_only_and_never_echoes_token(monkeypatch)
     assert bridge.loadData.call_count == 1
 
 
-def test_bridge_unlocks_and_never_echoes_what_went_wrong(monkeypatch):
+def test_bridge_unlocks_while_the_lists_load_and_never_echoes_an_error(monkeypatch):
     monkeypatch.setattr(web, "QueryOp", _QueryOp)
     bridge = web.UpdateManagerBridge(window=None)
     bridge._send = Mock()
     bridge.loadData = Mock()
-    monkeypatch.setattr(api.access, "unlock", Mock())
-    bridge.unlockKeychain()
-    bridge._send.assert_called_with("onGitHubTokenChanged", {"error": ""})
-    monkeypatch.setattr(api.access, "unlock", Mock(side_effect=ValueError(TOKEN)))
-    bridge.unlockKeychain()
-    bridge._send.assert_called_with("onGitHubTokenChanged", {"error": "storage"})
+    bridge._active_operations.add("developer")
+    for unlock in (Mock(), Mock(side_effect=ValueError(TOKEN))):
+        monkeypatch.setattr(api.access, "unlock", unlock)
+        bridge.unlockKeychain()
+        unlock.assert_called_once_with()
+        bridge._send.assert_called_with("onKeychainAnswer", {})
     assert TOKEN not in repr(bridge._send.call_args_list)
+    bridge.loadData.assert_not_called()
+    assert bridge._active_operations == {"developer"}
 
 
 def test_reopening_during_verification_does_not_race_the_refresh(monkeypatch):

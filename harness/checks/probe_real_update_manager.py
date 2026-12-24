@@ -471,43 +471,145 @@ def main():
         assert js("document.querySelector('#github-token').value") == ""
         click('[data-tab="developer"]')
 
-        # Only when the Mac refuses its keychain does the page offer to unlock it.
-        unlock = "#github-keychain-unlock"
-        for reason, offered in (
-            ("Secret Service error 1", False),
-            ("Keychain error -25293", True),
-        ):
-            js("window.onGitHubAccess({ state: 'anonymous' })")
-            assert text("#github-token-feedback") == "" and not shown(unlock)
-            status = {"state": "session", "reason": reason}
-            js(f"window.onGitHubAccess({json.dumps(status)})")
-            assert reason.split()[-1] in text("#github-token-feedback")
-            assert shown(unlock) == offered
-        fits("token refused")
-        capture("token-refused")
-        with patch.object(
-            web.UpdateManagerBridge,
-            "_change_token",
-            lambda bridge, _change: bridge._send(
-                "onGitHubTokenChanged", {"error": "busy"}
+        # A Mac whose keychain is locked: the page asks before macOS does.
+        api_module = web.github_api
+        keep, refusal, entries = "#github-token-keep", [], {}
+
+        def credential(account, value=None):
+            if value and refusal:
+                raise refusal[0]
+            if value:
+                entries[account] = value
+            return entries.pop(account, "") if value == "" else entries.get(account, "")
+
+        def unlock_keychain(lock_first=False):
+            if refusal and refusal[-1].code:
+                raise refusal[-1]
+            refusal.clear()
+
+        def save_token():
+            js("""(() => {
+                const field = document.querySelector('#github-token');
+                field.value = 'example';
+                field.dispatchEvent(new Event('input'));
+            })()""")
+            wait("!document.querySelector('#github-token-save').disabled")
+            click("#github-token-save")
+
+        closed = "document.querySelector('#update-modal').classList.contains('hidden')"
+        focused = "document.activeElement.id"
+        with (
+            patch.object(api_module, "credential", credential),
+            patch.object(api_module, "unlock_keychain", unlock_keychain),
+            patch.object(
+                api_module,
+                "change_token",
+                lambda token: api_module.access.replace(token) or "",
             ),
         ):
-            click(unlock)
-            click("#modal-confirm")
-            wait("document.querySelector('#toast').textContent.startsWith('Wait')")
-        assert "-25293" in text("#github-token-feedback") and shown(unlock)
-        click(unlock)
-        fits_modal("unlock keychain")
-        capture("unlock-keychain")
-        with patch.object(
-            web.github_api, "unlock_and_save", return_value="storage"
-        ) as opened:
-            click("#modal-confirm")
-            assert _wait_until(lambda: opened.called)
+            # Another system's store has nothing to unlock.
+            refusal[:] = [api_module.StoreError("Secret Service error 1")]
+            save_token()
             wait(
-                "document.querySelector('#github-token-feedback').matches('.is-error')"
+                "document.querySelector('#github-token-feedback').textContent.includes('error 1')"
             )
-        assert not shown(unlock)  # Another message took its place.
+            assert js(closed) and not shown(keep)
+
+            refusal[:] = [api_module.StoreError("Keychain locked")]
+            save_token()
+            wait("!" + closed)
+            assert text("#modal-title") == "How long should Ankimon keep it?"
+            assert js(focused) == "keep-forever"
+            for width, height in SIZES:
+                window.resize(width, height)
+                wait(f"innerWidth === {width}")
+                assert js("""['.update-modal-card', '#keep-until-restart'].every((part) => {
+                    const box = document.querySelector(part).getBoundingClientRect();
+                    return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+                })"""), ("keep token", width, height)
+            window.resize(1180, 720)
+            wait("innerWidth === 1180")
+            capture("keep-token")
+            for key_name, row in (
+                ("ArrowDown", "until-restart"),
+                ("ArrowUp", "forever"),
+            ):
+                press(key_name)
+                assert js(focused) == f"keep-{row}"
+                assert (
+                    js("document.querySelector('#modal-message .current button').id")
+                    == f"keep-{row}"
+                )
+
+            # Cancelled, refused for another reason, closed, and asked again.
+            for number, answer in (
+                (-128, "Your keychain is still locked"),
+                (-25308, "-25308"),
+            ):
+                refusal[1:] = [
+                    api_module.StoreError(f"Keychain error {number}", number)
+                ]
+                click("#keep-forever")
+                wait(
+                    f"document.querySelector('#keep-note').textContent.includes({json.dumps(answer)})"
+                )
+                assert js(focused) == "keep-forever"
+            capture("keep-token-refused")
+            press("Escape")
+            assert js(closed)
+            assert text("#github-token-feedback") == "Saved until Anki restarts."
+            fits("token until restart")
+            capture("token-until-restart")
+            click(keep)
+            stays, refused = "Your keychain stays locked", "Your Mac refused to save it"
+            assert text("#keep-until-restart small") == refused
+            click("#keep-until-restart")
+            assert js(closed) and shown(keep)
+            assert api_module.access.current() == "example" and not entries
+
+            refusal[1:] = []
+            click(keep)
+            click("#keep-forever")
+            wait(closed)
+            wait(
+                "document.querySelector('#github-token-state').textContent === 'Saved'"
+            )
+            assert list(entries.values()) == ["example"]
+            assert text("#toast") == "GitHub token saved"
+            assert js(focused) == "token-row"
+            assert not js("document.querySelector('#github-access').open")
+
+            # What the pop-up says depends on why the keychain did not take it.
+            for reason, first, second in (
+                ("Keychain locked", "Your Mac asks for your keychain password", stays),
+                (
+                    "Keychain error -128",
+                    "Your Mac asks for your keychain password",
+                    stays,
+                ),
+                (
+                    "Keychain error -25293",
+                    "Your Mac locks your keychain, then asks for its password",
+                    refused,
+                ),
+            ):
+                js("window.onGitHubAccess({ state: 'anonymous' })")
+                status = {"state": "session", "reason": reason}
+                js(f"window.onGitHubAccess({json.dumps(status)})")
+                click(keep)
+                assert text("#keep-note") == first, reason
+                assert text("#keep-until-restart small") == second, reason
+                press("Escape")
+            js("window.onGitHubAccess({ state: 'saved' })")
+            js("document.querySelector('#github-access').open = true")
+            wait("!document.querySelector('#github-token-remove').disabled")
+            click("#github-token-remove")
+            click("#modal-confirm")
+            wait(
+                "document.querySelector('#github-token-state').textContent === 'Not set'"
+            )
+            assert not entries and not shown(keep)
+        wait("!document.querySelector('#source-target-trigger').disabled")
         choose("pr", "1111")
         click("#developer-install-btn")
         assert (

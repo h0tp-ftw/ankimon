@@ -50,6 +50,12 @@ def _security():
     return ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
 
 
+def _locked(security):
+    state = ctypes.c_uint32()
+    known = security.SecKeychainGetStatus(None, ctypes.byref(state)) == 0
+    return known and not state.value & 1  # kSecUnlockStateStatus
+
+
 def _check(status):
     if status:
         raise StoreError(f"Keychain error {status}", status)
@@ -61,6 +67,10 @@ def _keychain(account, value):
     account = account.encode()
     key = (None, len(service), service, len(account), account)
     if value:
+        if _locked(security):
+            # macOS would ask for the password without a word about why. The
+            # page explains it first, and then calls unlock_keychain.
+            raise StoreError("Keychain locked")
         # Never change an entry that exists. macOS would accept that, but keep
         # the entry for the program that made it, so after a move to another
         # build of Anki the new token could not be read either.

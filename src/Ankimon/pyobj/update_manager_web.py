@@ -260,17 +260,10 @@ class UpdateManagerBridge(QObject):
 
     @pyqtSlot(str)
     def setGitHubToken(self, token):
-        self._change_token(lambda: github_api.change_token(token))
-
-    @pyqtSlot()
-    def unlockKeychain(self):
-        self._change_token(github_api.unlock_and_save)
-
-    def _change_token(self, change):
         def worker(_col):
             # A credential error must never reach the generic traceback dialog.
             try:
-                return change()
+                return github_api.change_token(token)
             except Exception:
                 return "storage"
 
@@ -283,6 +276,17 @@ class UpdateManagerBridge(QObject):
             done("busy")
             return
         self._start_query("github-token", worker, done, lambda _: done("storage"))
+
+    @pyqtSlot()
+    def unlockKeychain(self):
+        # The token in use stays the same, so this neither waits for the lists
+        # that load after a save nor loads them again.
+        def done(_result):
+            self._send("onKeychainAnswer", {})
+
+        self._start_query(
+            "keychain", lambda _col: github_api.unlock_and_save(), done, done
+        )
 
     @pyqtSlot(str, result=bool)
     def openGitHubTarget(self, target):

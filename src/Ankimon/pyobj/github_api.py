@@ -210,6 +210,10 @@ class UpdateToken:
     def current(self):
         # Called from network workers only. Never open a password store for
         # installations that haven't opted in, or prompt once per API call.
+        # A known token needs no lock: macOS may be asking for a password.
+        token = self._token
+        if token is not None:
+            return token
         with self._lock:
             if self._token is not None:
                 return self._token
@@ -245,7 +249,13 @@ class UpdateToken:
         """Open the Mac's keychain, then save the token that it refused."""
         with self._lock:
             if self._status["state"] == "session":
+                before = self._status
                 self._save(self._token, self._account(), self._unlock_and_store)
+                # Still the same token, so GitHub's count for it still holds.
+                quota = {
+                    key: before[key] for key in before.keys() - {"state", "reason"}
+                }
+                self._status = {**quota, **self._status}
 
     def _save(self, token, saved, store):
         try:
@@ -389,13 +399,11 @@ def change_token(value):
 
 
 def unlock_and_save():
-    """Like ``change_token``, for the token that is in use but not saved."""
+    """Save the token that is in use. ``access.status()`` tells how it went."""
     try:
         access.unlock()
     except Exception as error:
         _why("save", error)
-        return "storage"
-    return ""
 
 
 def sent_with(request):

@@ -96,16 +96,16 @@
 	function accessWarning({ state, reason = '' }) {
 		const why = reason && ` (${reason})`;
 		return {
-			session: keychainRefused({ state, reason })
-				? `Could not save the token due to macOS Keychain limitations (${reason.replace('Keychain ', '')}). It will only be saved until Anki restarts. To save it permanently, unlock your login keychain.`
+			session: keychainRefused({ state, reason }) ? 'Saved until Anki restarts.'
 				: `Could not save the token${why}. It will only be saved until Anki restarts.`,
 			rejected: 'GitHub rejected the token. Ankimon works without it until you replace it.',
 			unavailable: `Could not read the saved token${why}. Restart Anki to try again, or replace it.`,
 		}[state];
 	}
 
+	// "Keychain locked", or "Keychain error" and its number. Only a Mac has one.
 	function keychainRefused({ state, reason = '' }) {
-		return state === 'session' && reason.startsWith('Keychain error');
+		return state === 'session' && reason.startsWith('Keychain');
 	}
 
 	const byId = (id) => document.getElementById(id);
@@ -414,7 +414,7 @@
 		tokenInput.readOnly = busyOperations.has('github-token');  // Disabling it would drop the focus.
 		byId('github-token-save').disabled = busy || !tokenInput.value.trim();
 		byId('github-token-remove').disabled = busy;
-		byId('github-keychain-unlock').disabled = busy;
+		byId('github-token-keep').disabled = busyOperations.has('keychain') || busyOperations.has('github-token');
 		byId('git-pull-btn').disabled = busy || !gitPullAllowed;
 		all('.dialogue-actions button').forEach((button) => { button.disabled = busy && button.id !== 'token-offer-btn'; });
 	}
@@ -616,6 +616,7 @@
 		document.addEventListener('keydown', onKey);
 		modalSession = {
 			opener,
+			close,
 			detach: () => document.removeEventListener('keydown', onKey),
 		};
 		if (appContainer) appContainer.setAttribute('inert', '');
@@ -628,14 +629,14 @@
 	}
 
 	// ---------- GitHub token ----------
-	function tokenFeedback(message, isError = false, canUnlock = false) {
+	function tokenFeedback(message, isError = false, canKeep = false) {
 		setText('github-token-feedback', message || '');
-		setVisible(byId('github-keychain-unlock'), canUnlock);
+		setVisible(byId('github-token-keep'), canKeep);
 		byId('github-token-feedback').classList.toggle('is-error', isError);
 		tokenInput.setAttribute('aria-invalid', String(isError));
 	}
 
-	let unlocking = false;
+	let savingToken = false;
 
 	function showAccessWarning() {
 		tokenFeedback(accessWarning(access), false, keychainRefused(access));
@@ -680,14 +681,10 @@
 			storage: 'Could not update the token. Check your system password manager.',
 			busy: 'Wait for the current update check to finish, then try again.',
 		};
-		const retryUnlock = unlocking && error === 'busy';
-		unlocking = false;
-		if (retryUnlock) {
-			// The keychain error stays, as its button is what to try again.
-			showToast(messages.busy, true);
-			showAccessWarning();
-			return;
-		}
+		// Only right after a save, and never over something else.
+		const ask = savingToken && !error && keychainRefused(access)
+			&& section === 'developer' && !modalSession && !document.hidden;
+		savingToken = false;
 		if (error) {
 			accessPanel.open = true;
 			tokenFeedback(messages[error], true);
@@ -700,8 +697,10 @@
 			accessPanel.open = false;
 			if (accessPanel.contains(document.activeElement)) accessPanel.querySelector('summary').focus();
 		}
-		showToast(state === 'anonymous' ? 'Token removed' :
-			state === 'session' ? 'Token active for this session' : 'GitHub token saved');
+		if (!ask) {
+			showToast(state === 'anonymous' ? 'Token removed' :
+				state === 'session' ? 'Token active for this session' : 'GitHub token saved');
+		}
 		developerData = null;
 		developerLoading = true;
 		if (prLookupFailure) {
@@ -710,6 +709,67 @@
 		}
 		if (spriteCheck.status === 'rate_limited') spriteCheck = { status: '' };
 		renderPage();
+		if (ask) askToKeepToken();
+	};
+
+	// A Mac did not save the token. Ask before macOS wants a password, so that it is
+	// clear why, and show in the same pop-up how it went.
+	let keepSession = null;
+
+	function askToKeepToken() {
+		const template = byId('step-keep-token');
+		showModal(template.title, template.content.cloneNode(true), '', null, { showCancel: false, step: 'keep-token' });
+		const session = keepSession = modalSession;
+		const modal = byId('update-modal');
+		const choices = [byId('keep-forever'), byId('keep-until-restart')];
+		describeSession();
+		// Open, but it refuses: only locking and unlocking it helps, for every app.
+		if (access.reason === 'Keychain error -25293') setText('keep-note', 'Your Mac locks your keychain, then asks for its password');
+		choices.forEach((choice) => {
+			choice.addEventListener('focus', () => choices.forEach((other) => {
+				other.parentElement.classList.toggle('current', other === choice);
+			}));
+			choice.addEventListener('mouseenter', () => choice.focus());
+		});
+		choices[0].addEventListener('click', () => {
+			waitForKeychain(true, 'Waiting for your Mac');
+			bridge.unlockKeychain();
+		});
+		choices[1].addEventListener('click', session.close);
+		modal.addEventListener('click', function outside(event) {
+			if (modalSession !== session) modal.removeEventListener('click', outside);
+			else if (event.target === modal) session.close();
+		});
+	}
+
+	function describeSession() {
+		const locked = ['Keychain locked', 'Keychain error -128'].includes(access.reason);  // -128 is Cancel.
+		byId('keep-until-restart').querySelector('small').textContent = locked ? 'Your keychain stays locked' : 'Your Mac refused to save it';
+	}
+
+	function waitForKeychain(waiting, note) {
+		byId('keep-forever').disabled = byId('keep-until-restart').disabled = waiting;
+		setText('keep-note', note);
+	}
+
+	window.onKeychainAnswer = () => {
+		const asking = Boolean(modalSession) && modalSession === keepSession;
+		if (access.state === 'session') {
+			if (!asking) return;
+			waitForKeychain(false, access.reason === 'Keychain error -128' ? 'Your keychain is still locked'
+				: `Your Mac did not save it (${access.reason})`);
+			describeSession();
+			byId('keep-forever').focus();
+			return;
+		}
+		if (asking) modalSession.close();
+		showAccessWarning();
+		if (access.state !== 'saved') return;
+		// The link that opened the pop-up is gone, so the row takes the focus.
+		const takeFocus = asking || accessPanel.contains(document.activeElement);
+		accessPanel.open = false;
+		if (takeFocus) accessPanel.querySelector('summary').focus();
+		showToast('GitHub token saved');
 	};
 
 	function clearTokenInput() {
@@ -741,6 +801,7 @@
 	});
 	byId('github-token-save').addEventListener('click', () => {
 		if (!bridge || !tokenInput.value.trim()) return;
+		savingToken = true;
 		bridge.setGitHubToken(tokenInput.value);
 		clearTokenInput();
 		tokenInput.focus();
@@ -755,15 +816,8 @@
 		});
 	});
 
-	byId('github-keychain-unlock').addEventListener('click', () => {
-		if (!bridge) return;
-		showModal('Unlock your keychain?', 'macOS may ask for your login keychain password, which Ankimon never sees. If you don’t enter it, the keychain can stay locked for other apps too.', 'Unlock', () => {
-			clearTokenInput();
-			tokenInput.focus();
-			unlocking = true;
-			bridge.unlockKeychain();
-			tokenFeedback('Waiting for macOS to unlock the keychain');
-		});
+	byId('github-token-keep').addEventListener('click', () => {
+		if (bridge) askToKeepToken();
 	});
 
 	// ---------- Pickers ----------
