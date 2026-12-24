@@ -536,11 +536,17 @@ class _Drop:
     bundled here and the event is dispatched through :meth:`send`.
     """
 
-    def __init__(self, pc_box, individual_id, source, kind="drop"):
-        """Build the event for a Pokémon drag that started at ``source``."""
+    def __init__(self, pc_box, individual_id, source, kind="drop", origin="same window"):
+        """Build the event for a Pokémon drag that started at ``source``.
+
+        ``origin`` is the widget Qt reports as the drag's start, ``None`` for
+        another program; by default it is a slot in the window of the target.
+        """
         from PyQt6.QtCore import Qt, QPoint, QPointF
         from PyQt6.QtGui import QDragEnterEvent, QDropEvent
 
+        self.slot_class = pc_box.PokemonSlotButton
+        self.origin = origin
         self.mime = pc_box.encode_drag_payload(individual_id, source)
         if kind == "enter":
             self.event = QDragEnterEvent(
@@ -563,6 +569,10 @@ class _Drop:
         """Dispatch to the matching handler and return whether it was accepted."""
         from PyQt6.QtGui import QDragEnterEvent
 
+        if self.origin == "same window":
+            self.origin = self.slot_class("", widget.window())
+        # Qt only knows a source while a real drag runs.
+        self.event.source = lambda: self.origin
         if isinstance(self.event, QDragEnterEvent):
             widget.dragEnterEvent(self.event)
         else:
@@ -640,6 +650,54 @@ def test_box_slot_and_grid_take_party_members_only(pc_box):
     assert not _Drop(pc_box, "x", "box").send(area)
     assert _Drop(pc_box, "member", "party").send(area)
     assert area_got == [("member", "party")]
+
+
+def test_drags_from_elsewhere_are_refused(pc_box):
+    """Our mime data from another program or another window never lands."""
+    box_slot = pc_box.PokemonSlotButton("")
+    party_slot = pc_box.PartySlotButton(0)
+    area = pc_box.BoxDropArea()
+    other_window = pc_box.PokemonSlotButton("")
+    for origin in (None, other_window):
+        for kind in ("enter", "drop"):
+            for target in (box_slot, party_slot, area):
+                got = []
+                target.pokemonDropped.connect(lambda *drop: got.append(drop))
+                assert not _Drop(pc_box, "member", "party", kind, origin).send(target)
+                assert got == []
+
+
+def test_keyboard_opens_the_action_menu_once(pc_box):
+    """The menu key works like a right click; the mouse's own event adds nothing."""
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtGui import QContextMenuEvent
+
+    slot = pc_box.PokemonSlotButton("")
+    opened = []
+    slot.rightClicked.connect(lambda: opened.append(True))
+    slot.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(1, 1)))
+    assert opened == []
+    slot.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(1, 1)))
+    assert opened == [True]
+
+
+def test_reopened_window_shows_a_level_gained_while_hidden(pc_box, monkeypatch):
+    """Same ids and count, new level: the column is repainted, and only then."""
+    stored = [_member("m1", level=25)]
+    monkeypatch.setattr(pc_box, "get_team_ids", lambda db, strict=False: ["m1"])
+    monkeypatch.setattr(pc_box, "load_party", lambda *a, **k: [dict(m) for m in stored])
+    host = types.SimpleNamespace(
+        _party_members=[_member("m1", level=25)],
+        logger=mock.MagicMock(),
+        refresh_party_panel=mock.MagicMock(),
+    )
+    host._load_party_state = types.MethodType(pc_box.PokemonPC._load_party_state, host)
+    pc_box.PokemonPC._refresh_party_records(host)
+    host.refresh_party_panel.assert_not_called()
+    stored[0]["level"] = 26
+    pc_box.PokemonPC._refresh_party_records(host)
+    host.refresh_party_panel.assert_called_once_with()
+    assert host._party_members[0]["level"] == 26
 
 
 def test_drop_handlers_route_to_place_move_and_remove(pc_box, monkeypatch):

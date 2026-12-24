@@ -80,16 +80,40 @@ class PixelFontLabel(QLabel):
             # The size PKMN Western is drawn at beside Early GameBoy
             # elsewhere for the same requested size.
             bracket_font = load_custom_font(font_size, 1)
-            self._runs = []
-            for run in _split_brackets(text):
-                is_bracket = run in _EARLY_GAMEBOY_BRACKETS
-                self._runs.append((run, bracket_font if is_bracket else font))
-            self._measure()
+            self._full_text = text
+            self._fonts = (font, bracket_font)
+            self._set_runs(text)
+            # The size to ask for, also while a shortened text is shown.
+            self._full_width = self._width
         else:
             font.setUnderline(underline)
         self.setFont(font)
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setText(text)
+
+    def _set_runs(self, text):
+        """Paint `text` from now on, each bracket in PKMN Western."""
+        font, bracket_font = self._fonts
+        self._runs = [
+            (run, bracket_font if run in _EARLY_GAMEBOY_BRACKETS else font)
+            for run in _split_brackets(text)
+        ]
+        self._measure()
+
+    def resizeEvent(self, event):
+        """Shorten a self-painted text that is wider than the label.
+
+        It is one line and cannot wrap, so it would lose both ends."""
+        super().resizeEvent(event)
+        if self._runs is None:
+            return
+        room = self.contentsRect().width() - 2 * self.margin()
+        self._set_runs(self._full_text)
+        kept = len(self._full_text)
+        while self._width > room and kept > 1:
+            kept -= 1
+            self._set_runs(self._full_text[:kept].rstrip() + "...")
+        self.update()
 
     def _measure(self):
         """Work out the runs' advances, the line's ascent and descent, and
@@ -128,7 +152,7 @@ class PixelFontLabel(QLabel):
             return super().sizeHint()
         margins = self.contentsMargins()
         return QSize(
-            math.ceil(self._width)
+            math.ceil(self._full_width)
             + 2 * self.margin()
             + margins.left()
             + margins.right(),

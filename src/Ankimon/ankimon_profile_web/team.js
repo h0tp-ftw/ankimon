@@ -204,7 +204,12 @@
         state.xpShare = state.saved.xpShare;
         render();
         // What the page started from is not what is stored any more.
-        if (reload) bridge?.getTeam?.().then(load);
+        if (!reload) return;
+        const { team, xpShare, saved } = state;
+        bridge?.getTeam?.().then((data) => {
+            // An edit made while the answer was on its way stays, and so does the notice.
+            if (state.team === team && state.xpShare === xpShare && state.saved === saved) load(data);
+        });
     }
 
     // One save at a time. An edit made while it runs stays marked as unsaved.

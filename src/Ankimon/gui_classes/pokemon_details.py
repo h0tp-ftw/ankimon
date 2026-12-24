@@ -1,3 +1,4 @@
+import html
 import math
 from typing import Any, Callable, Optional
 import re
@@ -388,6 +389,9 @@ def PokemonCollectionDetailsSplit(
         if name_label._runs is None:  # a self-painted label is always one line
             name_label.setWordWrap(True)
         name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        # The panel can be too narrow for the whole name. The tag makes Qt read
+        # the escaped nickname as HTML, so its own characters show as typed.
+        name_label.setToolTip(f"<span>{html.escape(display_full_name)}</span>")
         description_label = QLabel(description_txt)
         description_label.setWordWrap(True)
         description_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

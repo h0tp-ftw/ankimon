@@ -37,6 +37,7 @@ from PyQt6.QtGui import (
     QFont,
     QAction,
     QCloseEvent,
+    QContextMenuEvent,
     QResizeEvent,
     QDrag,
 )
@@ -777,6 +778,28 @@ def decode_drag_payload(mime) -> Optional[tuple[str, str]]:
 _AFTER_DRAG_CALLBACKS = []
 
 
+def dragged_within_window(event, target) -> bool:
+    """Whether a drag started at a slot of the window it is over.
+
+    The mime data alone could come from another program, or from the Pokémon PC
+    of another profile, and must not change this party.
+
+    Parameters
+    ----------
+    event : QDragEnterEvent or QDragMoveEvent or QDropEvent
+        The drag event. Its source is ``None`` when the drag began outside Anki.
+    target : QWidget
+        Widget that is asked to take the drop.
+
+    Returns
+    -------
+    bool
+        True only for a drag between two parts of the same window.
+    """
+    source = event.source()
+    return isinstance(source, PokemonSlotButton) and source.window() is target.window()
+
+
 class PokemonSlotButton(QPushButton):
     """A box-grid slot: click for details, right-click for actions, drag to move.
 
@@ -925,6 +948,21 @@ class PokemonSlotButton(QPushButton):
             self.rightClicked.emit()
         super().mouseReleaseEvent(event)
 
+    def contextMenuEvent(self, event):
+        """Open the action menu from the keyboard (menu key or Shift+F10).
+
+        Parameters
+        ----------
+        event : QContextMenuEvent
+            Event delivered by Qt. One from the mouse is left alone, because
+            :meth:`mouseReleaseEvent` already reports the right click.
+        """
+        if event.reason() == QContextMenuEvent.Reason.Keyboard:
+            event.accept()
+            self.rightClicked.emit()
+        else:
+            super().contextMenuEvent(event)
+
     def _set_drop_highlight(self, on: bool):
         """Show or clear the drop-target border without losing the normal sheet.
 
@@ -961,7 +999,7 @@ class PokemonSlotButton(QPushButton):
             slot does not take.
         """
         payload = decode_drag_payload(event.mimeData())
-        if payload is None:
+        if payload is None or not dragged_within_window(event, self):
             return None
         ind_id, source = payload
         if ind_id == self._individual_id or not self.accepts_drop_from(source):
@@ -1104,7 +1142,7 @@ class BoxDropArea(QWidget):
         payload = decode_drag_payload(event.mimeData())
         if payload is None or payload[1] != "party":
             return None
-        return payload
+        return payload if dragged_within_window(event, self) else None
 
     def dragEnterEvent(self, event):
         """Accept a party member being dragged over the boxes.
@@ -1720,6 +1758,7 @@ class PokemonPC(QDialog):
             and not self._is_grid_outdated
             and self._team_is_current()
         ):
+            self._refresh_party_records()
             return
 
         if self._is_grid_outdated:
@@ -1737,6 +1776,18 @@ class PokemonPC(QDialog):
             self.refresh_gui()
         else:
             self._is_grid_outdated = True
+
+    def _refresh_party_records(self):
+        """Read the party again and repaint its column when a record changed.
+
+        A member can gain levels while the window is hidden, for example from
+        XP Share. That changes neither the team ids nor the Pokémon count, so
+        the box grid can stay as it is.
+        """
+        shown = self._party_members
+        self._load_party_state()
+        if self._party_load_failed or self._party_members != shown:
+            self.refresh_party_panel()
 
     def _team_is_current(self) -> bool:
         """Whether the team table still matches what the window last rendered.

@@ -161,8 +161,21 @@ def main() -> int:
     until(saving=False, outdated=True)
     assert team() == base + [second, third], team()
 
-    # 4. Reload takes the stored team and clears the notice.
+    # 4. An edit made while Reload waits for its answer is kept, and stays outdated.
     assert text("#discard-btn") == "Reload"
+    _run_javascript(page, (
+        "(() => { document.getElementById('discard-btn').click();"
+        " document.querySelector('#slot-0').click();"
+        " [...document.querySelectorAll('#menu button')]"
+        ".find((b) => b.textContent.includes('Remove')).click(); })(); true"
+    ))
+    settle = time.monotonic() + 1
+    _wait_until(lambda: time.monotonic() > settle)
+    state = _team_state(page)
+    assert state["changes"] > 0 and state["outdated"] is True, state
+    assert state["team"] == draft["team"], state
+
+    # Reload takes the stored team and clears the notice.
     _click(page, "#discard-btn")
     until(team=team(), changes=0, outdated=False)
     assert text("#team-notice") == ""

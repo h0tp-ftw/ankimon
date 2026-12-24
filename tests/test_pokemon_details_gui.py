@@ -1083,3 +1083,27 @@ def test_pokemon_free_keeps_unrelated_xp_share(details):
 
     assert settings.sets == []
     assert db.deleted == ["uuid-1"]
+
+
+def test_long_bracketed_name_is_shortened_to_fit(details, tmp_path):
+    """A name painted as one line gets dots instead of losing both of its ends."""
+    (tmp_path / "pkmn_w.ttf").touch()
+    text = "A Very Long Nickname For One (Pikachu)"
+    label = details.PixelFontLabel(text, 30, 9)
+    full = label.sizeHint()
+
+    def shown():
+        """The text that is painted now."""
+        return "".join(run for run, _font in label._runs)
+
+    label.resize(full.width() + 5, full.height())
+    label.grab()  # delivers the resize
+    assert shown() == text
+    label.resize(full.width() // 2, full.height())
+    label.grab()
+    assert shown().endswith("...") and text.startswith(shown()[:-3])
+    assert label._width <= label.contentsRect().width()
+    assert label.sizeHint() == full  # it keeps asking for the whole name
+    label.resize(full.width() + 5, full.height())
+    label.grab()
+    assert shown() == text
