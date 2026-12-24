@@ -58,6 +58,10 @@ def test_every_cure_is_in_the_catalogue_with_a_price():
     with open(path, newline="", encoding="utf-8") as file:
         cost = {row["identifier"]: int(row["cost"]) for row in csv.DictReader(file)}
     assert all(cost[name] > 0 for name in STATUS_CURE_ITEMS)
+    # Every item is equally likely in the shop, so only the price sets a berry that
+    # cures anything apart from one that cures a single condition.
+    assert cost["pecha-berry"] < cost["antidote"] < cost["lum-berry"]
+    assert cost["lum-berry"] < cost["full-heal"]
 
 
 def test_cures_work_from_the_bag_and_other_berries_stay_unavailable():
