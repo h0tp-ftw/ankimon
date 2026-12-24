@@ -187,11 +187,11 @@ may play in, and a turn counts in all of them. Code jokes stay in Developer, and
 shows only its own, like [the Darumaka that won't tip
 over](screenshots/update-manager/tumbler.png). The save keeps count in the
 `update_animations` table, which lists every animation, where it may play, how often it
-has played and when. It stays on that computer.
+has played and when. It stays on that computer. A turn counts once the player has seen an
+install end well, so after a failure the same animation comes again.
 
-A player's first install in a section always shows its flagship, from
-`_OPENING_ANIMATIONS`. The other sections keep a flagship that has not played yet for
-last, so that it is still new:
+A player's first install in a section shows its flagship, from `_OPENING_ANIMATIONS`. No
+other section shows it before that, so it is still new:
 
 | Section | Flagship |
 | --- | --- |
@@ -220,7 +220,8 @@ every change: the view, the phase, the percentage and what is on offer. When its
 gone, it puts the page back and forgets what it was doing, as the player can come back
 to it at any point of the install. In another section than its own, `view` still names
 its own view, and `section` says where it really is. Nothing waits for an animation, it
-takes no clicks, and it is still under `prefers-reduced-motion`.
+takes no clicks, and it is still under `prefers-reduced-motion`. Only where it covers the
+page it has to catch them, so that nobody presses what they can't see. A click then ends it.
 `probe_real_update_manager` plays every one of them.
 
 **Steps before a pre-release.** Three playful steps say what a pre-release is

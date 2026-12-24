@@ -106,7 +106,7 @@ _ANIMATIONS = {
 }
 _ANIMATION_SECTIONS = ("stable", "experimental", "pre-release", "sprites", "developer")
 # The flagship of every section: what a player sees at the very first install there.
-# The other sections keep it for last, so that it is still new.
+# No other section shows it before that, so it is still new.
 _OPENING_ANIMATIONS = {
     "stable": "stable-teddiursa",
     "experimental": "stable-barn",
@@ -846,16 +846,7 @@ class UpdateManagerBridge(QObject):
             except Exception as error:
                 # An animation is never worth an error message to the player.
                 self._log_error(f"Could not read the update animations: {error}")
-                self._animations = {
-                    section: random.choice(
-                        [
-                            name
-                            for name, places in _ANIMATIONS.items()
-                            if section in places
-                        ]
-                    )
-                    for section in _ANIMATION_SECTIONS
-                }
+                self._animations = dict(_OPENING_ANIMATIONS)
         return self._animations
 
     @pyqtSlot(str)

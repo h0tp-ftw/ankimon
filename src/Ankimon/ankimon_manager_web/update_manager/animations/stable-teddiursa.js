@@ -56,6 +56,7 @@
 	const box = document.getElementById('update-dialogue');
 	// One canvas behind the page, and one in front of it that swallows the page for the ending.
 	const [backdrop, curtain] = ['polestar', 'polestar polestar-curtain'].map((className) => Object.assign(document.createElement('canvas'), { className, ariaHidden: 'true' }));
+	curtain.addEventListener('click', () => { if (began !== null) began = min(began, performance.now() - DRY - 200); });  // On to where the page comes back
 	const lut = new Uint32Array(3 * LEVELS);
 	const renew = () => { layout(); draw(); };
 	const resized = new ResizeObserver(renew);
@@ -765,7 +766,7 @@
 	const [RESTING, HANGING, WAVING, PALM] = [
 		'M42 63C34 65 27 72 24 80C22 87 26 92 32 92C35 96 43 95 45 91C48 88 45 84 40 82C41 78 45 74 50 71',
 		'M66 59C75 61 82 69 86 78C89 83 91 88 89 92C87 97 78 98 75 94C72 91 73 87 75 85C74 79 70 75 64 72',
-		'M76 66C80 65 86 63 88 60C84 55 86 47 91 45C93 42 97 42 99 44C104 43 108 47 107 53C107 58 104 61 101 62C100 71 94 78 84 80L79 80',
+		'M80 65C84 64 87 62.5 88 60C84 55 86 47 91 45C93 42 97 42 99 44C104 43 108 47 107 53C107 58 104 61 101 62C100 71 94 78 84 80L79 80',
 		'M92 54C92 50 100 49 101 53C102 58 93 59 92 54Z',
 	];
 	// The shadow keeps to his right, away from the gem.
@@ -799,6 +800,8 @@
 			shade('arm', 2.5, 0, 'shade');
 			ink(HANGING, [0.6, 1.6, 2.6, 1.6, 2.8, 1.6, 0.8]);
 		}
+		const raised = (run) => group([78, 78], { turn: (1 - wave) * 0.8 + (wave > 0.5 ? sin(wave * 40) * 0.06 : 0), size: [0.86 + wave * 0.14, 0.86 + wave * 0.14], move: [wave * 3 - 3, 0] }, run);
+		if (wave) raised(() => fill('M64 74L74 67.4L80 65L86 63L86 79L64 81Z', 'fur'));  // His side has no outline where the arm begins. His chin is in front of it.
 		const [turn, down] = leans(head);
 		group([56, 66], { turn, move: [0, down] }, () => {
 			const ear = (part, dark) => group([32, 26], { turn: perk * 0.14 }, () => {
@@ -843,13 +846,12 @@
 				ink('M56 52L56 56.5', [1.4, 1.4]);
 			});
 		});
-		if (wave) fill('M71 71.5L77 69.2L80 67.2L85 67L87 76L71 76Z', 'fur');  // His side has no outline where the arm begins.
-		if (wave) group([78, 78], { turn: (1 - wave) * 0.8 + (wave > 0.5 ? sin(wave * 40) * 0.06 : 0), size: [0.86 + wave * 0.14, 0.86 + wave * 0.14], move: [wave * 3 - 3, 0] }, () => {
+		if (wave) raised(() => {
 			if (wave > 0.7) fill('M78 66C83 65 87 63 89 58L93 54L82 60Z', 'ink');  // No sky shines through between his chin and his arm.
 			fill(WAVING, 'fur', { part: 'arm' });
 			fill(PALM, 'pad', { inside: 'arm' });
 			[[91, 49.5], [95.5, 47], [100.5, 48.5]].forEach(([x, y]) => fill(oval(x, y, 1.4, 1.3), 'pad', { inside: 'arm' }));
-			ink(WAVING.replace('L79 80', ''), [0, 1.8, 1.8, 2.8, 1.6, 2.8, 2.4, 2, 0.2]);
+			ink(WAVING.replace('L79 80', ''), [1.2, 1.8, 1.8, 2.8, 1.6, 2.8, 2.4, 2, 0.2]);
 		});
 	}
 	// His picture in a pose. Drawing it takes a while, so the last ones are kept.
