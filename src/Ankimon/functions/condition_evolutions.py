@@ -182,12 +182,14 @@ def add_hp_lost(lost, hp_left, battle_info) -> int:
     """The HP lost in this battle after one more turn; a faint starts over."""
     if hp_left <= 0:
         return 0
-    # Pain Split heals with negative damage, which gives none back.
-    return lost + sum(
-        int(inst[2])
-        for inst in battle_info.get("instructions") or ()
-        if inst[0:2] == ["damage", "user"] and inst[2] > 0
-    )
+    for inst in battle_info.get("instructions") or ():
+        # Life Orb, Rough Skin and others take HP as negative healing, and Pain
+        # Split heals with negative damage. Healing gives none back.
+        if inst[0:2] == ["damage", "user"]:
+            lost += max(0, int(inst[2]))
+        elif inst[0:2] == ["heal", "user"]:
+            lost += max(0, -int(inst[2]))
+    return lost
 
 
 def record_hp_lost(pokemon, lost) -> bool:

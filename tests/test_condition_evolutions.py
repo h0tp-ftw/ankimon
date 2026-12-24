@@ -351,3 +351,20 @@ def test_galarian_yamask_must_lose_enough_hp_in_one_battle(db):
     assert db.get_pokemon("yamask")["evo_condition"] == 1
     assert not ce.record_hp_lost(yamask, 60)  # already due
     assert not ce.record_hp_lost(_stantler(), 200)
+
+
+@pytest.mark.parametrize(
+    "instructions, lost",
+    [
+        ([["damage", "user", 20], ["damage", "opponent", 30]], 20),
+        # Life Orb, Rough Skin, Iron Barbs and Belly Drum take HP this way.
+        ([["damage", "user", 20], ["heal", "user", -13]], 33),
+        ([["heal", "opponent", -13]], 0),
+        # Healing gives none back, also when Pain Split does it.
+        ([["damage", "user", 20], ["heal", "user", 8], ["damage", "user", -8]], 20),
+    ],
+)
+def test_every_way_to_lose_hp_counts(instructions, lost):
+    battle_info = {"instructions": instructions}
+    assert ce.add_hp_lost(5, 1, battle_info) == 5 + lost
+    assert ce.add_hp_lost(5, 0, battle_info) == 0  # it fainted

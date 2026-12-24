@@ -21,13 +21,16 @@ def fight(
     new_foe_every_hit=False,
     switch_every_hit=False,
     pain_split=False,
+    main=None,
+    foe=None,
+    grade="again",
 ):
     """Answer cards badly until ``stop``; the offers, and each hit with the HP left."""
     d = Driver(
-        seed={"main": {"id": YAMASK, "level": 60, "moves": ["Splash"]}},
+        seed={"main": {"id": YAMASK, "level": 60, "moves": ["Splash"], **(main or {})}},
         settings_overrides={"battle.cards_per_round": 1},
     )
-    foe = dict(species="Rattata", level=foe_level, moves=["Bite"])
+    foe = foe or dict(species="Rattata", level=foe_level, moves=["Bite"])
     d.set_enemy(**foe)
     from Ankimon import battle_loop
 
@@ -46,7 +49,7 @@ def fight(
         battle_loop.simulate_battle_with_poke_engine = simulate_with_pain_split
     hits, offers = [], []
     for _ in range(40):
-        for event in d.answer("again"):
+        for event in d.answer(grade):
             assert event["type"] != "error", event
             if event["type"] == "battle":
                 hits.append((event["dmg_to_user"], event["user_hp"]))
@@ -87,6 +90,16 @@ def main():
     # Healing with Pain Split takes nothing off the HP lost.
     offers, hits = fight(20, lambda hits: len(hits) >= 12, pain_split=True)
     assert offers, hits
+
+    # HP lost to its own Life Orb counts too: the foe never hits it.
+    offers, hits = fight(
+        100,
+        lambda hits: len(hits) >= 12,
+        main={"moves": ["Night Shade"], "held_item": "life-orb"},
+        foe=dict(species="Steelix", level=100, moves=["Splash"]),
+        grade="good",
+    )
+    assert not any(damage for damage, _ in hits) and offers, (offers, hits)
     print("probe_yamask_hp_loss: OK")
 
 
