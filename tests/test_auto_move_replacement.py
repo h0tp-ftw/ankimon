@@ -120,7 +120,6 @@ def test_automatic_choice_never_loses_the_last_attack_to_support(choose):
     [
         "suckerpunch",
         "counter",
-        "dragonrage",
         "futuresight",  # Does nothing until two turns later.
         "steelroller",  # Needs terrain.
         "poltergeist",  # Needs a foe with an item.
@@ -149,6 +148,13 @@ def test_move_that_costs_hp_is_never_taught(choose, move):
 def test_supported_fixed_and_variable_damage_can_replace_a_weaker_move(choose, move):
     moves = ["splash", "growl", "leer", "tackle"]
     assert choose(moves, [move]) == [move, *moves[1:]]
+
+
+def test_flat_damage_is_worth_less_at_a_high_level(choose):
+    moves = ["thunderbolt", "flashcannon", "triattack", "thunderwave"]
+    assert choose(moves, ["sonicboom"], name="Magneton", level=100) == moves
+    moves = ["ember", "growl", "leer", "tackle"]
+    assert "dragonrage" in choose(moves, ["dragonrage"], name="Charmander", level=10)
 
 
 def test_power_is_what_the_engine_deals(choose):

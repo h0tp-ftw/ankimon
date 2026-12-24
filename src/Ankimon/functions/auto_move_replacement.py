@@ -8,6 +8,8 @@ from ..localized_text import normalize_key
 from ..move_names import normalize_move_id
 
 MAX_MOVES = 4
+# HP these moves always take, whatever the level.
+FLAT_DAMAGE = {"dragonrage": 40, "sonicboom": 20}
 
 
 def auto_move_replacement_enabled(settings):
@@ -78,7 +80,7 @@ def _own_stats(pokemon, species):
     }
 
 
-def _strength(move, types, attack, special):
+def _strength(move, types, attack, special, level):
     """Approximate usable power per turn, plus a modest value for support."""
     accuracy = move["accuracy"]
     chance = 1.0 if accuracy is True else accuracy / 100
@@ -97,8 +99,9 @@ def _strength(move, types, attack, special):
     power = move["basePower"]
     if not power:
         # Fixed damage, such as Night Shade or Super Fang, depends on neither
-        # stats nor type. On average it lands about as hard as this.
-        return 80 * chance
+        # stats nor type. On average it lands about as hard as this. Flat damage
+        # doesn't grow with level as Night Shade's does, so it fades.
+        return 80 * chance * FLAT_DAMAGE.get(move["id"], level) / level
     offense = attack if move["category"] == "physical" else special
     power *= offense / max(attack, special, 1)
     if move["type"] in types:
@@ -128,6 +131,7 @@ def best_moves(pokemon, current, offered):
     stats = _own_stats(pokemon, species)
     attack = int(stats.get("atk") or 1)
     special = int(stats.get("spa") or 1)
+    level = int(pokemon.get("level") or 50)
     power, hits, elements = {}, {}, {}
     unknown = set()
     evolution_moves = set()
@@ -136,7 +140,7 @@ def best_moves(pokemon, current, offered):
     learning = move_learning_data(
         keys.values(),
         str(pokemon.get("name") or ""),
-        int(pokemon.get("level") or 50),
+        level,
         sorted(types),
         stats,
     )
@@ -164,7 +168,7 @@ def best_moves(pokemon, current, offered):
         if key in required:
             evolution_moves.add(name)
         elements[name] = move["type"]
-        power[name] = _strength(move, types, attack, special)
+        power[name] = _strength(move, types, attack, special, level)
         if matchups:
             hits[name] = tuple(power[name] * factor for factor in matchups)
             if not move["basePower"]:
