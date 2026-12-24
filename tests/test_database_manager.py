@@ -1428,11 +1428,12 @@ def test_the_opening_of_a_section_is_kept_for_its_first_install(temp_env):
     assert play("stable", 4)[-1] == "stable-two"
 
 
-def test_the_opening_of_another_section_comes_before_a_second_round(temp_env):
+def test_no_section_shows_the_opening_of_another_one_first(temp_env):
     db, _ = temp_env
     openings = {**OPENINGS, "experimental": "stable-two"}
-    played = _play(db, "stable", 4, openings=openings)
-    assert played == ["stable-one", "stable-three", "stable-two", "stable-one"]
+    played = _play(db, "stable", 5, openings=openings)
+    assert played == ["stable-one", "stable-three"] * 2 + ["stable-one"]
+    assert _play(db, "experimental", 1, openings=openings) == ["stable-two"]
 
 
 def _shipped_animations():
@@ -1463,9 +1464,9 @@ def test_the_first_install_in_a_section_shows_its_flagship(temp_env, busy):
         for name, places in animations.items()
         if busy in places and name not in others.values()
     ]
-    played = _play(db, busy, len(turns), animations, openings)
+    played = _play(db, busy, 2 * len(turns), animations, openings)
     assert played[0] == openings[busy]
-    assert sorted(played) == sorted(turns)
+    assert sorted(played) == sorted(turns * 2)
     upcoming = db.next_update_animations(animations, openings)
     assert {section: upcoming[section] for section in others} == others
 
