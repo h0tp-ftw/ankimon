@@ -10,7 +10,6 @@ stats rather than of species.
 Neither Neutralizing Gas nor Mold Breaker reaches this ability.
 """
 
-import functools
 from contextlib import ExitStack
 from contextvars import ContextVar
 
@@ -47,7 +46,6 @@ def in_meteor_form(pokemon):
     return pokemon.hp * 2 > pokemon.maxhp if began_up is None else began_up
 
 
-@functools.lru_cache(maxsize=64)
 def _form_stat(own_stat, own_base, other_base, level, ev, name, nature):
     """The stat of ``other_base``, with the same training as ``own_stat``.
 
