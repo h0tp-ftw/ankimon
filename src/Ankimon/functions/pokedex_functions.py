@@ -2332,12 +2332,10 @@ def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
     invalidate_shiny_charm_cache()
 
     if not silent:
-        from .drawing_utils import tooltipWithColour
+        from .drawing_utils import show_message
 
         try:
-            tooltipWithColour(
-                "Pokédex Complete! You received the Shiny Charm!", "#F7DC6F"
-            )
+            show_message("Pokédex Complete! You received the Shiny Charm!", "#F7DC6F")
         except Exception as e:
             # The charm is already granted; only the announcement failed.
             logger = services.logger

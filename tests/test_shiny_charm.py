@@ -142,7 +142,7 @@ def test_maybe_grant_shiny_charm_never_raises(monkeypatch):
     fake_db.get_item.side_effect = None
     fake_db.add_item.side_effect = None
     monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour",
+        "Ankimon.functions.drawing_utils.show_message",
         MagicMock(side_effect=RuntimeError("reviewer closed")),
     )
     assert pokedex_functions.maybe_grant_shiny_charm(fake_db) is True
@@ -221,9 +221,7 @@ def test_maybe_grant_shiny_charm_grants_and_notifies_when_complete(monkeypatch):
     fake_db.get_item.return_value = None
     monkeypatch.setattr(pokedex_functions, "is_pokedex_complete", lambda db: True)
     tooltip_mock = MagicMock()
-    monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour", tooltip_mock
-    )
+    monkeypatch.setattr("Ankimon.functions.drawing_utils.show_message", tooltip_mock)
 
     assert pokedex_functions.maybe_grant_shiny_charm(fake_db) is True
     fake_db.add_item.assert_called_once_with("shiny-charm", 1)
@@ -235,9 +233,7 @@ def test_maybe_grant_shiny_charm_silent_skips_tooltip(monkeypatch):
     fake_db.get_item.return_value = None
     monkeypatch.setattr(pokedex_functions, "is_pokedex_complete", lambda db: True)
     tooltip_mock = MagicMock()
-    monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour", tooltip_mock
-    )
+    monkeypatch.setattr("Ankimon.functions.drawing_utils.show_message", tooltip_mock)
 
     assert pokedex_functions.maybe_grant_shiny_charm(fake_db, silent=True) is True
     fake_db.add_item.assert_called_once_with("shiny-charm", 1)
@@ -304,9 +300,7 @@ def test_save_caught_pokemon_grants_shiny_charm_on_final_new_species(monkeypatch
     monkeypatch.setattr(pokedex_functions, "is_pokedex_complete", lambda db: True)
     monkeypatch.setattr(encounter_functions, "_in_bulk_resolve", lambda: False)
     tooltip_mock = MagicMock()
-    monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour", tooltip_mock
-    )
+    monkeypatch.setattr("Ankimon.functions.drawing_utils.show_message", tooltip_mock)
 
     encounter_functions.save_caught_pokemon(_make_enemy(25))
 

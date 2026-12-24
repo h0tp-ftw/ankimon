@@ -7,7 +7,11 @@ from anki.hooks import wrap
 from aqt.reviewer import Reviewer
 from aqt.utils import tr
 
-from .reviewer_notifications import first_times, reviewer_tooltip as tooltip
+from .reviewer_notifications import (
+    first_times,
+    reviewer_popups_muted,
+    reviewer_tooltip as tooltip,
+)
 from .services import services
 from .singletons import (
     enemy_pokemon,
@@ -34,6 +38,13 @@ _collected_pokemon_ids = set()
 # === TEAM CYCLING STATE ===
 _team_cycle_index = 0
 _team_cycle_pokemon_ids = []  # cache of the first N team member ids
+
+
+def _tell(message):
+    """Show a tooltip, unless the player turned pop-ups off. Onigiri puts its own
+    function in place of ``tooltip`` in this module, and that one doesn't ask."""
+    if not reviewer_popups_muted():
+        tooltip(message)
 
 
 def _team_cycle_count():
@@ -88,12 +99,12 @@ def cycle_team_pokemon():
 
         cycle_count = _team_cycle_count()
         if cycle_count <= 1:
-            tooltip("Team cycling is disabled (set rotation limit > 1 in Team Select)")
+            _tell("Team cycling is disabled (set rotation limit > 1 in Team Select)")
             return
 
         team_ids = get_team_pokemon_list()
         if not team_ids or len(team_ids) < 2:
-            tooltip("Not enough team members to cycle (need at least 2)")
+            _tell("Not enough team members to cycle (need at least 2)")
             return
 
         # Sync the cycle index to the active pokemon's slot so a swap made
@@ -112,7 +123,7 @@ def cycle_team_pokemon():
 
         pokemon_data = get_pokemon_from_collection(next_id)
         if not pokemon_data or not pokemon_data.get("id"):
-            tooltip("Invalid pokemon data")
+            _tell("Invalid pokemon data")
             return
         if str(active_id) == str(next_id):
             return
@@ -141,7 +152,7 @@ def cycle_team_pokemon():
             # mutating main_pokemon. Guard before touching main_pokemon.
             base_stats = search_pokedex(pokemon_name, "baseStats")
             if not isinstance(base_stats, dict) or "hp" not in base_stats:
-                tooltip(f"Error: base stats not found for {pokemon_name}")
+                _tell(f"Error: base stats not found for {pokemon_name}")
                 return
             pokemon_data["base_stats"] = base_stats
 
@@ -161,7 +172,7 @@ def cycle_team_pokemon():
                     outgoing_hp_for_swap(main_pokemon),
                     wait_ms=USER_ACTION_WAIT_MS,
                 ):
-                    tooltip("Could not save the active Pokémon; switch cancelled.")
+                    _tell("Could not save the active Pokémon; switch cancelled.")
                     return
 
             from .pyobj.pokemon_obj import bench_outgoing, with_session_status
@@ -181,7 +192,7 @@ def cycle_team_pokemon():
             # Starting a new clock here would drop the part of an HP this
             # Pokémon has already rested for.
             if not services.db.save_main_pokemon(incoming.to_dict()):
-                tooltip("Could not save the selected Pokémon; switch cancelled.")
+                _tell("Could not save the selected Pokémon; switch cancelled.")
                 return
             _cancel_main_faint_deferral()
             bench_outgoing(main_pokemon)
@@ -191,7 +202,7 @@ def cycle_team_pokemon():
             mark_swap_turn_lost()
         except Exception as e:
             print(f"Error updating pokemon: {e}")
-            tooltip(f"Error switching pokemon: {e}")
+            _tell(f"Error switching pokemon: {e}")
             return
 
         # Repaint immediately through the HUD's single repaint entry point.
@@ -233,14 +244,14 @@ def cycle_team_pokemon():
         # otherwise the same sentence appears twice at once, which is the
         # overlap show_in_ankimon_window() exists to remove.
         if not shown_in_window:
-            tooltip(switch_msg)
+            _tell(switch_msg)
 
     except Exception as e:
         print(f"Unexpected error: {e}")
         import traceback
 
         traceback.print_exc()
-        tooltip(f"Error: {str(e)}")
+        _tell(f"Error: {str(e)}")
 
 
 def set_collected_ids(ids):
@@ -256,7 +267,7 @@ def catch_shortcut_function():
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
-            tooltip("You only catch a pokemon once it's fainted!")
+            _tell("You only catch a pokemon once it's fainted!")
         else:
             # Auto-battle enabled - toggle override
             toggle_auto_battle_override("catch")
@@ -270,7 +281,7 @@ def defeat_shortcut_function():
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
-            tooltip("Wild pokemon has to be fainted to defeat it!")
+            _tell("Wild pokemon has to be fainted to defeat it!")
         else:
             # Auto-battle enabled - toggle override
             toggle_auto_battle_override("defeat")
@@ -286,7 +297,7 @@ def flee_menu_function():
     enemy = services.enemy_pokemon
     tracker = services.tracker
     if enemy.hp < 1:
-        tooltip(translate("flee_enemy_fainted"))
+        _tell(translate("flee_enemy_fainted"))
         return
     name = enemy.display_name or enemy.name
     if not tracker.flee_requested:
@@ -294,7 +305,7 @@ def flee_menu_function():
         from .localized_text import ability_name
 
         if traps_player(enemy, services.main_pokemon):
-            tooltip(
+            _tell(
                 translate(
                     "flee_trapped",
                     pokemon_name=name,
@@ -316,11 +327,11 @@ def _say_flee(message):
     if reviewing and _button_mode != "disabled" and not first_times("flee", 3):
         return
     if reviewing and services.settings.get("gui.reviewer_text_message_box"):
-        from .functions.drawing_utils import tooltipWithColour
+        from .functions.drawing_utils import show_message
 
-        tooltipWithColour(message, "#F0B27A")
+        show_message(message, "#F0B27A")
     else:
-        tooltip(message)
+        _tell(message)
 
 
 def team_cycle_shortcut_function():
@@ -339,7 +350,7 @@ def test_encounter_shortcut_function():
             reviewer_obj,
             update_hud=True,
         )
-        tooltip("New encounter triggered (Test Hotkey 0)")
+        _tell("New encounter triggered (Test Hotkey 0)")
 
 
 # The wrappers are installed once and read the latest settings on each call.

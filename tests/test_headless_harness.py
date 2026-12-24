@@ -170,8 +170,7 @@ d = Driver(
     first_encounter=False,
     settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 1},
 )
-from Ankimon import battle_loop
-from Ankimon.functions import drawing_utils, encounter_functions, trainer_functions
+from Ankimon.functions import drawing_utils
 
 original = drawing_utils.tooltipWithColour
 shown = []
@@ -185,8 +184,7 @@ def replacement(
         width=width, height=height, centered=centered,
     )
 
-for module in (drawing_utils, battle_loop, encounter_functions, trainer_functions):
-    module.tooltipWithColour = replacement
+drawing_utils.tooltipWithColour = replacement
 
 d.set_enemy(species="Magikarp", hp=1, moves=["splash"])
 events = d.answer("good")
@@ -210,6 +208,73 @@ print("HARNESS_RESULT:" + json.dumps({
     assert result["changes"]
     for text in result["changes"]:
         assert re.fullmatch(r"[+-]\d+ HP", text), text
+
+
+def test_an_add_on_that_replaces_the_tooltip_gets_only_what_is_on():
+    """Onigiri's function shows all that it gets. So a player who turned a part of the
+    battle text off in Ankimon still saw it in Onigiri's HUD."""
+    result = _subrun(
+        """
+import types
+from harness.driver import Driver
+
+d = Driver(
+    # Strong enough that nobody faints, which would be news of its own.
+    seed={"main": {"species": "Eevee", "level": 80, "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 0},
+)
+from Ankimon.functions import drawing_utils
+
+shown = []
+
+def replacement(msg, color, x=0):
+    shown.append((str(msg), x))
+    d.services.logger.log_and_showinfo("game", str(msg))
+
+drawing_utils.tooltipWithColour = replacement
+settings, seen = d.services.settings, {}
+# Pop-ups are only muted during a review.
+sys.modules["aqt"] = types.SimpleNamespace(mw=types.SimpleNamespace(state="review"))
+for name, off in {
+    "all on": (),
+    "moves": ["gui.battle_log_moves"],
+    "effects": ["gui.battle_log_effects"],
+    "both": ["gui.battle_log_moves", "gui.battle_log_effects"],
+    "battle log": ["gui.reviewer_text_message_box"],
+    "pop-ups": ["gui.show_reviewer_popups"],
+}.items():
+    for key in off:
+        settings.config[key] = False
+    d.set_enemy(species="Snorlax", level=40, moves=["tackle"])
+    shown.clear()
+    events = d.answer("again")
+    seen[name] = {
+        "turn": [msg for msg, x in shown if not x],
+        "changes": [msg for msg, x in shown if x],
+        "events": [str(e["message"]) for e in events if e["type"] == "tooltip"],
+        "log": [str(e["message"]) for e in events if e["type"] == "log"],
+        "errors": [str(e.get("exception")) for e in events if e["type"] == "error"],
+    }
+    for key in off:
+        settings.config[key] = True
+print("HARNESS_RESULT:" + json.dumps(seen))
+"""
+    )
+    assert not any(turn["errors"] for turn in result.values()), result
+    on = result["all on"]
+    assert "Eevee used Swift!" in "\n".join(on["turn"]) and on["changes"]
+    assert "used" not in "\n".join(result["moves"]["turn"])
+    assert result["moves"]["changes"]
+    assert "used" in "\n".join(result["effects"]["turn"])
+    assert result["effects"]["changes"] == []
+    for name in ("both", "battle log", "pop-ups"):
+        assert result[name]["turn"] == result[name]["changes"] == [], name
+        # Ankimon's own function got the whole turn, and that one only logs it.
+        assert "used" in "\n".join(result[name]["events"]), name
+    for name in ("all on", "moves", "effects"):
+        log = "\n".join(result[name]["log"])
+        assert log.count("Eevee used Swift!") == 1 == log.count("Multiplier"), name
 
 
 def test_victory_path_move_gate_sees_moves_learned_at_level_up():

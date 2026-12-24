@@ -347,3 +347,17 @@ def test_reviewer_button_visibility_after_rollback(isolated_env):
     writes = db.write_token()
     assert settings.load_config()[key] == "disabled"
     assert db.write_token() == writes
+
+
+def test_the_old_status_name_still_answers_for_onigiri(isolated_env):
+    """Onigiri's HUD has one status switch and reads the old name with a default of
+    True. So its badges stayed, whatever the player chose in Ankimon."""
+    settings, db = _boot(isolated_env)
+    assert settings.get(OLD_STATUS, True) is True
+    for player, enemy in ((False, True), (True, False), (False, False)):
+        settings.set("gui.hud_player_status_badge", player)
+        settings.set("gui.hud_enemy_status_badge", enemy)
+        assert settings.get(OLD_STATUS, True) is (player or enemy)
+    # It is only an answer. The old row must not come back, or it would be migrated.
+    assert OLD_STATUS not in settings.config
+    assert db.get_config_value(OLD_STATUS) is None

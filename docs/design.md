@@ -452,6 +452,9 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
   text moves. Without room there, it is the first line of the message. The text is
   "-5 HP" in every language: the HUD of the Onigiri add-on looks for exactly that.
+- Show a message with `show_message` in
+  [`drawing_utils.py`](../src/Ankimon/functions/drawing_utils.py). It leaves out what the
+  player turned off, also if Onigiri's HUD draws the text.
 - The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
   or without that Pokémon, they are full sentences, apart from the HP change.
 - A `BattleLine` in

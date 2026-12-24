@@ -146,6 +146,33 @@ def test_functions_that_add_ons_replace_keep_their_parameters():
         assert found == wanted, f"{module}: {name}({found}) must stay ({wanted})"
 
 
+def test_messages_go_through_ankimons_own_switches():
+    """Onigiri puts its own function in place of ``tooltipWithColour``, and of
+    ``tooltip`` in two modules. Those show all that they get, so ``show_message`` and
+    ``_tell`` leave out what the player turned off."""
+    bad = []
+    for path in _addon_files(".py"):
+        rel = path.relative_to(SRC).as_posix()
+        tree = _tree(path)
+        if rel != "functions/drawing_utils.py":
+            for node in ast.walk(tree):
+                names = [getattr(node, "id", None), getattr(node, "attr", None)]
+                if isinstance(node, ast.ImportFrom):
+                    names += [alias.name for alias in node.names]
+                if "tooltipWithColour" in names:
+                    bad.append(f"{rel}:{node.lineno} call show_message instead")
+        if rel in ("reviewer_ui.py", "functions/encounter_functions.py"):
+            allowed = {id(n) for n in ast.walk(_find_def(tree, "_tell"))}
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and getattr(node.func, "id", None) == "tooltip"
+                    and id(node) not in allowed
+                ):
+                    bad.append(f"{rel}:{node.lineno} call _tell instead")
+    assert not bad, "\n".join(bad)
+
+
 def _is_addon_module(name):
     """True for Ankimon or any of its modules outside the engine itself."""
     parts = name.split(".")

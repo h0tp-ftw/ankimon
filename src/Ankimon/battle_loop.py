@@ -24,7 +24,7 @@ from .functions.battle_functions import (
     BattleLog,
     battle_lines,
 )
-from .functions.drawing_utils import tooltipWithColour
+from .functions.drawing_utils import show_message
 from .utils import (
     safe_get_random_move,
     play_effect_sound,
@@ -712,7 +712,7 @@ def on_review_card(*args):
                 lines.insert(0, BattleLine(text, "user", headline=True))
 
             formatted_battle_log = BattleLog("\n".join(lines), lines)
-            tooltipWithColour(formatted_battle_log, color)
+            show_message(formatted_battle_log, color)
 
             # Observable turn outcome for the agent harness.
             events.emit(
@@ -949,9 +949,7 @@ def _show_hp_change(amount, x):
 
     Onigiri's HUD knows these messages by exactly this text, in every language."""
     if amount:  # Shedinja's Substitute costs a quarter of 1 HP.
-        tooltipWithColour(
-            f"{amount:+d} HP", "#68FA94" if amount > 0 else "#F06060", x=x
-        )
+        show_message(f"{amount:+d} HP", "#68FA94" if amount > 0 else "#F06060", x=x)
 
 
 def _trapped_from_fleeing():
@@ -967,7 +965,7 @@ def _trapped_from_fleeing():
         or str(enemy_pokemon.name).capitalize()
     )
     events.emit("flee_trapped", pokemon=enemy_pokemon.name, id=enemy_pokemon.id)
-    tooltipWithColour(
+    show_message(
         services.translator.translate(
             "flee_trapped",
             pokemon_name=name,
@@ -994,7 +992,7 @@ def _flee_from_battle():
         reviewer_obj,
         update_hud=True,
     )
-    tooltipWithColour(
+    show_message(
         services.translator.translate("flee_success", pokemon_name=name), "#5DADE2"
     )
 

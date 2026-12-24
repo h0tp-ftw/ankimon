@@ -50,7 +50,7 @@ def check_hp_changes(driver):
     turns_with_moves = 0
     with patch.object(
         battle_loop,
-        "tooltipWithColour",
+        "show_message",
         lambda message, color, x=0: shown.append((message, color, x)),
     ):
         for turn in range(100):

@@ -182,7 +182,7 @@ sys.modules["addon.functions.pokedex_functions"].get_pretty_name_for_name = (
 sys.modules["addon.functions.trainer_functions"].xp_share_gain_exp = lambda *args: None
 sys.modules["addon.functions.badges_functions"].check_for_badge = lambda *args: False
 sys.modules["addon.functions.badges_functions"].receive_badge = lambda *args: None
-sys.modules["addon.functions.drawing_utils"].tooltipWithColour = lambda *args: None
+sys.modules["addon.functions.drawing_utils"].show_message = lambda *args: None
 
 collected_ids_mock = set(range(1, 11000))
 sys.modules["addon.utils"].limit_ev_yield = lambda *args: None
