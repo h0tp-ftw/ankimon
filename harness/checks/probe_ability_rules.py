@@ -501,6 +501,14 @@ class Rules(unittest.TestCase):
                 turn = self.turn(mon(speed=200, ability=ability), self.holder("mirrorarmor"), "growl")
                 self.assertEqual((self.stage(turn, USER, ATK), self.stage(turn, FOE, ATK)), ({0}, {-1}))
 
+    def test_mirror_armor_has_no_one_to_send_memento_back_to(self):
+        turn = self.turn(mon(speed=200), self.holder("mirrorarmor"), "memento")
+        self.assertEqual(self.hp(turn, USER), {0})
+        for side in (USER, FOE):
+            self.assertEqual((self.stage(turn, side, ATK), self.stage(turn, side, SPA)), ({0}, {0}), side)
+        turn = self.turn(mon(speed=200), mon(speed=1), "memento")
+        self.assertEqual((self.stage(turn, FOE, ATK), self.stage(turn, FOE, SPA)), ({-2}, {-2}))
+
     def test_mirror_armor_reflection_misses_with_the_move(self):
         turn = self.turn(mon(speed=200), self.holder("mirrorarmor"), "screech")
         self.assertEqual(len(turn), 2, "the move still rolls its accuracy")
