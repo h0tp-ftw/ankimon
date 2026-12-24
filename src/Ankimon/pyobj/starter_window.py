@@ -369,7 +369,7 @@ class StarterWindow(QWidget):
         painter = QPainter(merged_pixmap)
         if sprites_shown(self.settings_obj):
             painter.drawPixmap(0, 0, pixmap_bckg)
-            painter.drawPixmap(125,10,image_pixmap)
+            painter.drawPixmap(125, 10, image_pixmap)
 
         # custom font
         custom_font = load_custom_font(32, int(self.settings_obj.get("misc.language")))
