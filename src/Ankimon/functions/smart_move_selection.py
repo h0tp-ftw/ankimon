@@ -140,6 +140,7 @@ def score_moves(
         review_blocks_ohko,
         substitute_absorbs_hit,
     )
+    from ..poke_engine_hooks.ability_rules.turns import disabled_move
     from ..poke_engine_hooks.patches.moves import _scale_review_damage
 
     attacks = list(getattr(main_pokemon, "attacks", None) or [])
@@ -150,6 +151,7 @@ def score_moves(
     enemy_move_id = normalize_name(enemy_move or "splash")
     if get_move(enemy_move_id) is None:
         enemy_move_id = "splash"
+    disabled = disabled_move(state.user.active)
 
     results = []
     for move_name in attacks:
@@ -158,7 +160,7 @@ def score_moves(
         if move_id in SELF_KO_MOVES:
             results.append((move_name, 0.0, True))  # treated like a status move
             continue
-        if move_dict is None:
+        if move_dict is None or move_id == disabled:
             results.append((move_name, -1.0, True))
             continue
 

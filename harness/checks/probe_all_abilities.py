@@ -779,8 +779,8 @@ class Abilities(unittest.TestCase):
     def test_what_a_switch_keeps(self):
         """Disguise stays broken and Palafin comes back a hero, until the next encounter."""
 
-        def saved(name, ability, individual):
-            engine = mon(ability, name=name)
+        def saved(name, ability, individual, **values):
+            engine = mon(ability, name=name, **values)
             return SimpleNamespace(
                 name=name,
                 gender="M",
@@ -805,6 +805,45 @@ class Abilities(unittest.TestCase):
         self.assertIn("disguise", st.user.active._ankimon_spent)
         st = prepare(palafin, foe, st, 1)
         self.assertLess(st.user.active.attack, 120)
+
+        # The broken Ice Face and the complete Zygarde last as well.
+        eiscue = saved("eiscue", "iceface", "e")
+        st = turn(prepare(eiscue, foe, None, 1), "splash", "tackle")[0][1]
+        st = prepare(mimikyu, foe, st, battle_state.COMPANION_SWITCH)
+        st = prepare(eiscue, foe, st, battle_state.COMPANION_SWITCH)
+        self.assertEqual(st.user.active._ankimon_form, "eiscuenoice")
+        zygarde = saved("zygarde", "powerconstruct", "z", hp=H // 2)
+        st = only(turn(prepare(zygarde, foe, None, 1)))
+        st = prepare(mimikyu, foe, st, battle_state.COMPANION_SWITCH)
+        st = prepare(zygarde, foe, st, battle_state.COMPANION_SWITCH)
+        self.assertEqual(st.user.active._ankimon_form, "zygardecomplete")
+        self.assertEqual(only(turn(st)).user.active.hp, H // 2)
+
+    def test_a_plate_equipped_in_battle_works_at_once(self):
+        st = enter(mon("multitype", name="arceus", types=["normal"]), mon())
+        st._ankimon_main_individual_id = "a"
+        arceus = SimpleNamespace(individual_id="a", held_item="flame-plate")
+        self.assertTrue(bridge.sync_active_pokemon_item(st, arceus))
+        self.assertEqual(st.user.active.types, ["fire"])
+
+    def test_smart_battle_leaves_out_a_disabled_move(self):
+        from Ankimon.functions.smart_move_selection import choose_best_move
+
+        def saved(individual, attacks):
+            return SimpleNamespace(
+                name="mew",
+                individual_id=individual,
+                attacks=attacks,
+                stats={},
+                to_poke_engine_Pokemon=mon,
+            )
+
+        main, foe = saved("m", ["hyperbeam", "tackle", "explosion"]), saved("w", [])
+        st = battle_state.prepare_battle_state(main, foe, None, 1)
+        self.assertEqual(choose_best_move(main, foe, live_state=st, mutator_full_reset=0), "hyperbeam")
+        st.user.active.volatile_status.add("disable")
+        st.user.active._ankimon_disabled = ("hyperbeam", 3)
+        self.assertEqual(choose_best_move(main, foe, live_state=st, mutator_full_reset=0), "tackle")
 
 
 if __name__ == "__main__":

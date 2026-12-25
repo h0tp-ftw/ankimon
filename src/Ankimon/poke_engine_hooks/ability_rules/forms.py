@@ -203,6 +203,28 @@ def _enters_as_school(state, side, entrant, other_side, foe):
     return [step] if step else None
 
 
+#: Forms that last until the encounter ends, also on the bench, by ability.
+LASTING = {"iceface": "eiscuenoice", "powerconstruct": "zygardecomplete"}
+
+
+def lasting(pokemon):
+    """The abilities whose form ``pokemon`` is still in when it comes back."""
+    form = trait(pokemon, "_ankimon_form")
+    return {ability for ability, kept in LASTING.items() if pokemon.hp > 0 and form == kept}
+
+
+def _enters_changed(state, side, entrant, other_side, foe):
+    """Ice Face, Power Construct: the holder comes back as it left. Hail or snow gives
+    Eiscue its face back."""
+    ability = entrant.ability
+    if ability not in trait(entrant, "_ankimon_spent") or (
+        ability == "iceface" and state.weather in constants.HAIL_OR_SNOW
+    ):
+        return None
+    step = _into(side, entrant, LASTING[ability])
+    return [step] if step else None
+
+
 def _enters_as_hero(state, side, entrant, other_side, foe):
     """Zero to Hero: Palafin is a hero once it has left the battle and come back."""
     if "zerotohero" not in trait(entrant, "_ankimon_spent") or entrant.id != "palafin":
@@ -230,6 +252,7 @@ def _aura_wheel(original):
 
 
 ENTRIES = {
+    **dict.fromkeys(LASTING, _enters_changed),
     "schooling": _enters_as_school,
     "terashift": _shifts,
     "zerotohero": _enters_as_hero,
