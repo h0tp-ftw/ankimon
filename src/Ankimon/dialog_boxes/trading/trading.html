@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Trade Pokémon</title>
+    <!-- The first paint already has the page color. -->
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.1">
+    <link rel="stylesheet" href="trading.css?v=20261225.1">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <!-- Drawn here, not loaded as pictures, so they stay when sprites are hidden. -->
+    <svg hidden aria-hidden="true">
+        <symbol id="icon-close" viewBox="0 0 7 7"><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h3v1h-3zM4 1h3v1h-3zM1 2h5v1h-5zM2 3h3v1h-3zM1 4h5v1h-5zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h2v1h-2zM5 6h2v1h-2z"/></symbol>
+    </svg>
+
+    <main class="trade">
+        <header class="trade-head">
+            <h1 class="trade-title">Trade Pokémon</h1>
+            <button id="close" class="icon-button px-notch" type="button" aria-label="Close"><svg><use href="#icon-close"/></svg></button>
+        </header>
+
+        <!-- Each Pokémon stands on its own stage, as in the Pokémon PC. -->
+        <div class="trade-stages">
+            <div class="trade-side">
+                <div id="your-stage" class="stage"><img id="your-sprite" alt=""></div>
+                <p class="trade-who">You send</p>
+                <p class="trade-name"><span id="your-shiny" class="sr-only" hidden>Shiny</span><b id="your-name"></b></p>
+            </div>
+            <div class="trade-swap"><span class="px-arrow solid" aria-hidden="true"></span></div>
+            <div class="trade-side">
+                <div id="their-stage" class="stage">
+                    <img id="their-sprite" alt="">
+                    <!-- A ball stands in for the Pokémon the code will bring.
+                     Its own colors, in both themes, like the window icon. -->
+                    <svg id="their-ball" class="pokeball" viewBox="0 0 11 11" aria-hidden="true">
+                        <rect x="3" y="0" width="5" height="1" fill="#10161d"/>
+                        <rect x="2" y="1" width="7" height="2" fill="#10161d"/>
+                        <rect x="1" y="2" width="9" height="7" fill="#10161d"/>
+                        <rect x="0" y="3" width="11" height="5" fill="#10161d"/>
+                        <rect x="1" y="8" width="9" height="1" fill="#10161d"/>
+                        <rect x="2" y="9" width="7" height="1" fill="#10161d"/>
+                        <rect x="3" y="10" width="5" height="1" fill="#10161d"/>
+                        <rect x="3" y="1" width="5" height="1" fill="#e8443c"/>
+                        <rect x="2" y="2" width="7" height="1" fill="#e8443c"/>
+                        <rect x="1" y="3" width="9" height="2" fill="#e8443c"/>
+                        <rect x="1" y="6" width="9" height="2" fill="#f6f8fa"/>
+                        <rect x="2" y="8" width="7" height="1" fill="#f6f8fa"/>
+                        <rect x="3" y="9" width="5" height="1" fill="#f6f8fa"/>
+                        <rect x="4" y="5" width="3" height="1" fill="#f6f8fa"/>
+                    </svg>
+                </div>
+                <p class="trade-who">You receive</p>
+                <p class="trade-name"><span id="their-shiny" class="sr-only" hidden>Shiny</span><b id="their-name"></b></p>
+            </div>
+        </div>
+
+        <!-- One explanation, and the line the page answers on (role=status). -->
+        <div class="px-box px-dialogue" role="status">
+            <img src="../../addon_files/pokeball.png" alt="">
+            <div><p id="dialogue-main">Swap this Pokémon with one from another player.</p><p id="dialogue-detail">Codes and passwords go through your own chat.</p></div>
+        </div>
+
+        <section id="code-step">
+            <div class="px-row" id="legacy-row">
+                <button id="legacy-name" class="px-name" type="button">Legacy mode</button>
+                <button id="legacy" class="px-switch" type="button" role="switch" aria-checked="false" aria-labelledby="legacy-name"><span>Off</span></button>
+            </div>
+            <h2 class="px-heading" id="your-code-label">Your trade code</h2>
+            <div class="copy-row">
+                <input id="your-code" class="px-field" type="text" readonly aria-labelledby="your-code-label">
+                <button id="copy-your" class="px-button" type="button">Copy</button>
+            </div>
+            <h2 class="px-heading" id="their-code-label"><label for="their-code">Their trade code</label></h2>
+            <input id="their-code" class="px-field" type="text" placeholder="Paste trade code here" autocomplete="off" spellcheck="false" aria-labelledby="their-code-label">
+            <div class="button-row">
+                <button id="generate" class="px-button primary" type="button">Generate trade passwords</button>
+            </div>
+        </section>
+
+        <section id="password-step" hidden>
+            <h2 class="px-heading" id="your-password-label">Your password</h2>
+            <div class="copy-row">
+                <input id="your-password" class="px-field" type="text" readonly aria-labelledby="your-password-label">
+                <button id="copy-your-password" class="px-button" type="button">Copy</button>
+            </div>
+            <h2 class="px-heading" id="their-password-label"><label for="their-password">Their password</label></h2>
+            <input id="their-password" class="px-field" type="text" placeholder="Enter the other person's password part" autocomplete="off" spellcheck="false" aria-labelledby="their-password-label">
+            <div class="button-row">
+                <button id="perform" class="px-button primary" type="button">Perform trade</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- Before something that can't be taken back -->
+    <dialog id="confirm" class="pop-up" aria-labelledby="confirm-title">
+        <div class="px-box">
+            <h3 id="confirm-title">Perform trade</h3>
+            <p id="confirm-text"></p>
+            <div class="button-row">
+                <button class="px-button" data-close type="button">Cancel</button>
+                <button id="confirm-ok" class="px-button primary" type="button">Trade</button>
+            </div>
+        </div>
+    </dialog>
+
+    <script src="trading.js?v=20261225.1"></script>
+</body>
+</html>

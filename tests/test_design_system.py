@@ -55,6 +55,13 @@ SCREENS = {
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
         ("pc", "ankimon_pc_web", "pc.html", "pc.js evolution.js", "pc.css"),
         (
+            "trading",
+            "dialog_boxes/trading",
+            "trading.html",
+            "trading.js",
+            "trading.css",
+        ),
+        (
             "mobile",
             "ankimon_mobile_web",
             "mobile.html",

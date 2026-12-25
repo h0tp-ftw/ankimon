@@ -132,7 +132,7 @@ class PcBridge(QObject):
         record, row = self._data.tradable(individual_id)
 
         def open_window():
-            from ..pyobj.pokemon_trade import PokemonTrade
+            from ..dialog_boxes.trading.trading import PokemonTrade
 
             # Its constructor returns when the player closes the window.
             PokemonTrade(

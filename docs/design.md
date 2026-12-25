@@ -376,6 +376,29 @@ moves goes through `change_moves` there. See also the
 PC [without sprites](screenshots/pc/no-sprites.png). `python -m harness.checks.probe_real_pc`
 plays through it in a real browser.
 
+## Trade
+
+The PC's **Trade** button opens the trade in its own small window
+(`dialog_boxes/trading/`), a web page like the PC's. `trading.py` holds the
+trade's mechanism — the codes, the passwords, the checks and the save — and
+`trading_bridge.py` shows it; the page only asks for the next step.
+
+- Each Pokémon stands on its own stage, as in the PC. What you send is gray,
+  because the window is about giving it away. Until their code says who comes
+  for it, a Poké Ball stands in; typing shows the Pokémon and its name, in
+  gold when it is shiny.
+- Your trade code is always on the page, with **Copy**. **Legacy mode** trades
+  with older versions of Ankimon, in the code format and the hashing they used.
+- **Generate trade passwords** checks both codes, then gives each side one half
+  of a shared password. Both halves together prove that both players offered
+  the same trade. Each side sends the other its half through their own chat.
+- **Perform trade** asks once. A saved trade says so and closes the window; a
+  refused one leaves everything as it was and can be tried again.
+- The Pokémon in battle can't be traded, and the window checks again before it
+  saves: a battle can change who is active while the window is open.
+
+`python -m harness.scenarios.trading` plays through it in a real browser.
+
 ## Mobile & Web Reviews
 
 **Waiting** is the queue. **If you auto-resolve now** is an estimate, under the
