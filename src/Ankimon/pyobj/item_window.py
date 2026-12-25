@@ -79,10 +79,6 @@ def _item_title(item_name: str) -> str:
     return item_name.replace("-", " ").title()
 
 
-# Marks a wild Pokémon that was caught but could not be replaced by the next one.
-_CAUGHT = object()
-
-
 class ItemWindow(QWidget):
     def __init__(
         self,
@@ -1139,8 +1135,7 @@ class ItemWindow(QWidget):
                 "The wild Pokémon has fainted. You can catch it without a Poké Ball."
             )
 
-        token = getattr(enemy, "_ankimon_encounter_token", None)
-        if token is _CAUGHT:
+        if enemy.already_caught:
             return refuse("You have already caught this Pokémon.")
 
         # Resolve imports before spending the ball, as for an escape item.
@@ -1156,7 +1151,6 @@ class ItemWindow(QWidget):
         chance = self.catch_chance(item_name)
 
         item = services.db.get_item(item_name)
-        owned = services.db.get_pokemon_count()
         if not item or not self._consume_one(item_name):
             return refuse(f"You have no {_item_title(item_name)} left.")
 
@@ -1177,7 +1171,7 @@ class ItemWindow(QWidget):
         except Exception as exc:
             # A badge or the PC grid can fail after the save. Giving the ball back
             # then would let the player catch the same Pokémon twice.
-            if services.db.get_pokemon_count() <= owned:
+            if not enemy.already_caught:
                 tracker.caught = 0  # Or the next catch would count as a repeat.
                 self._return_item(item, item_name, "catch the Pokémon", exc)
                 return {
@@ -1193,8 +1187,6 @@ class ItemWindow(QWidget):
             new_pokemon(enemy, test_window, tracker, reviewer_obj, update_hud=True)
         except Exception as exc:
             self.logger.log("error", f"Error after catching {name}: {exc}")
-            if getattr(enemy, "_ankimon_encounter_token", None) is token:
-                enemy._ankimon_encounter_token = _CAUGHT  # Don't catch it twice.
         try:
             run_catch_hooks()
         except Exception as exc:

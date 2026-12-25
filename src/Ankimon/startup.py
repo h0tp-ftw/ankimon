@@ -437,6 +437,7 @@ def _apply_first_enemy(enemy_info):
         nature=nature,
         battle_status=battle_status,
         battle_rounds=0,
+        already_caught=False,
         battle_stats=battle_stats,
         tier=tier,
         ev_yield=ev_yield,

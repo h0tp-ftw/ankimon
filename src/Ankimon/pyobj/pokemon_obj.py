@@ -341,6 +341,7 @@ class PokemonObject:
         # Battle and status
         self.battle_status = self._normalize_battle_status(battle_status)
         self.battle_rounds = 0  # Rounds fought against this wild Pokémon
+        self.already_caught = False  # Saved, but not replaced by a new one yet
         self.position = (
             tuple(position) if isinstance(position, (list, tuple)) else (0, 0)
         )
@@ -753,6 +754,7 @@ class PokemonObject:
             "mega",
             "special_form",
             "battle_rounds",
+            "already_caught",
         }
     )
 

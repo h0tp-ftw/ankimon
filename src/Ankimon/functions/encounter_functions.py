@@ -1429,6 +1429,7 @@ def new_pokemon(
         "nature": nature,
         "battle_status": battle_status,
         "battle_rounds": 0,
+        "already_caught": False,
         "battle_stats": battle_stats,
         "stat_stages": {
             "atk": 0,
@@ -2112,6 +2113,16 @@ def save_caught_pokemon(
     # Save to database (replaces JSON file I/O for performance)
     save_success = db.save_pokemon(caught_pokemon)
 
+    if save_success and enemy_pokemon is services.enemy_pokemon:
+        # Until another wild Pokemon replaces it, also after a restart, it must
+        # not be caught again. Saved before the rewards below, which can fail.
+        enemy_pokemon.already_caught = True
+        try:
+            save_current_encounter(db, enemy_pokemon)
+        except Exception as e:
+            if services.logger is not None:
+                services.logger.log("error", f"Could not mark the catch as done: {e}")
+
     if save_success and is_new_dex_entry:
         maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
 
@@ -2144,7 +2155,8 @@ def catch_pokemon(
     achievements: Union[dict, None] = None,
 ):
     ankimon_tracker_obj.caught += 1
-    if ankimon_tracker_obj.caught > 1:
+    already_caught = getattr(enemy_pokemon, "already_caught", False) is True
+    if already_caught or ankimon_tracker_obj.caught > 1:
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
             show_battle_info(
                 logger, translator.translate("already_caught_pokemon")

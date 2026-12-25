@@ -757,6 +757,25 @@ def test_toxel_evolves_by_nature_on_level_up():
     assert result["xp_share_modest"] == [10184]
 
 
+def test_only_finished_rounds_count_for_poke_balls():
+    """A round the engine could not fight keeps the Quick Ball's first-round bonus."""
+    result = _subrun(
+        "from unittest.mock import patch\n"
+        "from harness.driver import Driver\n"
+        "d = Driver(settings_overrides={'battle.cards_per_round': 1})\n"
+        "import Ankimon.battle_loop as loop\n"
+        "d.set_enemy(species='Snorlax', level=60)\n"
+        "enemy = d.services.enemy_pokemon\n"
+        "with patch.object(loop, 'simulate_battle_with_poke_engine',\n"
+        "                  return_value=None):\n"
+        "    d.answer('good')\n"
+        "failed = enemy.battle_rounds\n"
+        "d.answer('good')\n"
+        f"print({_MARKER!r} + json.dumps([failed, enemy.battle_rounds]))"
+    )
+    assert result == [0, 1]
+
+
 def test_constant_decides_evolution_on_both_paths():
     """The level-up prompt and "Evolve now" offer an individual the same form."""
     result = _subrun(
@@ -809,4 +828,5 @@ if __name__ == "__main__":
     test_victory_path_still_consults_the_store_when_there_is_no_main_record()
     test_toxel_evolves_by_nature_on_level_up()
     test_constant_decides_evolution_on_both_paths()
+    test_only_finished_rounds_count_for_poke_balls()
     print("headless harness tests: OK")

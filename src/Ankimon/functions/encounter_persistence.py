@@ -63,6 +63,7 @@ _FIELDS = (
     "nature",
     "battle_status",
     "battle_rounds",
+    "already_caught",
     "tier",
     "ev_yield",
     "shiny",
@@ -224,6 +225,7 @@ def load_current_encounter(db) -> Optional[dict]:
     # Older saves have no count, and must not inherit the previous enemy's.
     rounds = data.get("battle_rounds")
     encounter["battle_rounds"] = rounds if _is_int(rounds) and rounds >= 0 else 0
+    encounter["already_caught"] = data.get("already_caught") is True
     # A wild Pokemon saved before pokedex.json corrected its form's ability
     # (#1145) would otherwise fight with, and be caught with, the old one.
     # Best effort: failing to check must never cost the player the encounter.

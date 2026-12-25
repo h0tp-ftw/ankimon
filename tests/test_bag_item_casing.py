@@ -533,7 +533,20 @@ def _check_poke_balls(driver, bag, db):
     with patch.object(bag.logger, "log_and_showinfo"):
         assert not throw(0)["ok"]
     assert (db.get_pokemon_count(), left()) == (total + 2, balls - 3)
-    encounter_functions.new_pokemon(wild, None, services.tracker, None)
+    # Nor with the Catch key once it faints, even after a restart.
+    from Ankimon.functions import encounter_persistence
+
+    saved = encounter_persistence.load_current_encounter(db)
+    assert saved["already_caught"] is True
+    wild.already_caught = False
+    encounter_persistence.apply_saved_encounter(wild, saved)
+    services.tracker.caught = 0
+    wild.hp = wild.current_hp = 0
+    hook_registry.CatchPokemonHook(set())
+    assert db.get_pokemon_count() == total + 2
+    # The next one can be caught again.
+    assert wild.hp > 0 and wild.already_caught is False
+    assert encounter_persistence.load_current_encounter(db)["already_caught"] is False
     total, balls = total + 1, balls - 1
 
     # After a faint the catch is free, so the ball stays in the bag.
