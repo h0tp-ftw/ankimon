@@ -1435,7 +1435,6 @@ def new_pokemon(
         "battle_status": battle_status,
         "battle_rounds": 0,
         "already_caught": False,
-        "ball_missed": False,
         "battle_stats": battle_stats,
         "stat_stages": {
             "atk": 0,

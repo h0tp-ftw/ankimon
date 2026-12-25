@@ -64,7 +64,6 @@ _FIELDS = (
     "battle_status",
     "battle_rounds",
     "already_caught",
-    "ball_missed",
     "ball_thrown",
     "tier",
     "ev_yield",
@@ -244,7 +243,6 @@ def load_current_encounter(db) -> Optional[dict]:
     rounds = data.get("battle_rounds")
     encounter["battle_rounds"] = rounds if _is_int(rounds) and rounds >= 0 else 0
     encounter["already_caught"] = False
-    encounter["ball_missed"] = data.get("ball_missed") is True
     encounter["ball_thrown"] = data.get("ball_thrown") is True
     # A wild Pokemon saved before pokedex.json corrected its form's ability
     # (#1145) would otherwise fight with, and be caught with, the old one.

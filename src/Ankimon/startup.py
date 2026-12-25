@@ -438,7 +438,6 @@ def _apply_first_enemy(enemy_info):
         battle_status=battle_status,
         battle_rounds=0,
         already_caught=False,
-        ball_missed=False,
         ball_thrown=False,
         battle_stats=battle_stats,
         tier=tier,

@@ -45,7 +45,6 @@
   "battle_item_ball_wait": "Next turn",
   "ball_wait": "You can throw one ball each turn. Answer more cards first.",
   "ball_missed": "{pokemon_name} broke free!",
-  "ball_fetched": "{pokemon_name} broke free! {main_name} fetched the {ball}.",
   "battle_item_use": "Use",
   "battle_item_again_equip": "Press again to equip",
   "battle_item_again_use": "Press again to use",

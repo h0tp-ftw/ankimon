@@ -72,7 +72,6 @@ from ..functions.item_usage import (
 )
 from ..localized_text import item_name as localized_item_name
 from ..move_names import format_move_name
-from ..poke_engine_hooks.patches.abilities import fetches_ball
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
@@ -1175,7 +1174,7 @@ class ItemWindow(QWidget):
 
         Each battle turn allows one throw, as in the games. A ``quiet`` one leaves
         the message to the caller. Returns {ok, message, caught}. A throw that misses is still ``ok``: it
-        used up the ball, unless Ball Fetch brought it back.
+        used up the ball.
         """
 
         def refuse(message):
@@ -1207,12 +1206,10 @@ class ItemWindow(QWidget):
             return {"ok": False, "caught": False, "message": "", "new_chance": chance}
 
         if random.random() * 100 >= chance:
-            main = self.main_pokemon
-            fetched = not enemy.ball_missed and fetches_ball(main, enemy)
             try:
                 saved = services.db.save_ball_miss(
-                    dict(encounter_to_dict(enemy), ball_missed=True, ball_thrown=True),
-                    spend_item=None if fetched else item_name,
+                    dict(encounter_to_dict(enemy), ball_thrown=True),
+                    spend_item=item_name,
                 )
             except Exception as exc:
                 self.logger.log("error", f"Could not save the missed throw: {exc}")
@@ -1221,16 +1218,8 @@ class ItemWindow(QWidget):
                 )
             if not saved:
                 return refuse(f"You have no {_shown_name(item_name)} left.")
-            enemy.ball_missed = enemy.ball_thrown = True
-            if fetched:
-                message = translate(
-                    "ball_fetched",
-                    pokemon_name=name,
-                    main_name=main.display_name or get_pretty_name_for_name(main.name),
-                    ball=localized_item_name(item_name, _item_title(item_name)),
-                )
-            else:
-                message = translate("ball_missed", pokemon_name=name)
+            enemy.ball_thrown = True
+            message = translate("ball_missed", pokemon_name=name)
             self._report_item_use(message, quiet)
             return {"ok": True, "message": message, "caught": False}
 

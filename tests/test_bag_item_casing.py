@@ -57,7 +57,7 @@ def _exercise_bag(profile):
     _check_dusk_ball_at_dawn(driver, db)
     _check_poke_balls(driver, bag, db)
     _check_one_ball_each_turn(driver, bag, db)
-    _check_ball_fetch(driver, bag, db)
+    _check_a_miss_that_is_not_saved(driver, bag, db)
     _check_escape_items(driver, bag, db)
     _check_the_bag_says_it_once(driver, bag, db)
 
@@ -494,12 +494,12 @@ def _check_dusk_ball_at_dawn(driver, db):
         with patch.object(item_window.random, "random", return_value=0.75) as roll:
             picker.use.click()
             roll.assert_not_called()
-            assert db.get_item("dusk-ball")["quantity"] == 1 and not wild.ball_missed
+            assert db.get_item("dusk-ball")["quantity"] == 1 and not wild.ball_thrown
             assert "14% catch" in tooltip.call_args.args[0]
 
             select_ball("14% catch").use.click()
             roll.assert_called_once()
-            assert db.get_item("dusk-ball") is None and wild.ball_missed
+            assert db.get_item("dusk-ball") is None and wild.ball_thrown
 
 
 def _fail_encounter_write(db):
@@ -729,71 +729,35 @@ def _check_one_ball_each_turn(driver, bag, db):
     assert_no_throw_left()
 
 
-def _check_ball_fetch(driver, bag, db):
-    """Yamper brings back the first ball that misses in each battle."""
+def _check_a_miss_that_is_not_saved(driver, bag, db):
+    """It costs neither the ball nor the turn, and the next throw works."""
     from Ankimon.functions import encounter_persistence
     from Ankimon.pyobj import item_window
     from harness.fixtures import set_enemy
 
-    services = driver.services
-    main, wild = services.main_pokemon, services.enemy_pokemon
-    before = main.ability, main.held_item, main.hp
-    main.hp = main.max_hp
-
-    # A failed snapshot must neither charge the ball nor use up Ball Fetch.
-    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
-    main.ability, wild.ability = "ball-fetch", "Keen Eye"
+    wild = driver.services.enemy_pokemon
+    set_enemy(driver.services, driver.events, {"species": "Snorlax", "level": 9})
     assert encounter_persistence.save_current_encounter(db, wild)
     saved = encounter_persistence.load_current_encounter(db)
-    assert db.add_item("poke-ball", 1)
+    assert db.add_item("poke-ball", 2)
     stock = db.get_item("poke-ball")["quantity"]
     with (
         patch.object(item_window.random, "random", return_value=0.999),
-        patch.object(bag.logger, "log_and_showinfo"),
         patch.object(bag, "_report_item_use") as report,
     ):
-        main.held_item = "leftovers"
-        with patch.object(db, "_spend_item", return_value=False):
-            assert not bag.dispatch_use("poke-ball", from_reviewer=True)["ok"]
-        assert (
-            not wild.ball_missed
-            and encounter_persistence.load_current_encounter(db) == saved
-        )
-        for held in ("leftovers", None):
-            main.held_item = held
-            with _fail_encounter_write(db):
+        for failure in (
+            patch.object(db, "_spend_item", return_value=False),
+            _fail_encounter_write(db),
+        ):
+            with failure:
                 assert not bag.dispatch_use("poke-ball", from_reviewer=True)["ok"]
             assert db.get_item("poke-ball")["quantity"] == stock
-            assert not wild.ball_missed
+            assert not wild.ball_thrown
             assert encounter_persistence.load_current_encounter(db) == saved
         report.assert_not_called()
-
-    def spent(ability="ball-fetch", held=None, foe="Keen Eye", new=True):
-        if new:
-            set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
-        main.ability, main.held_item, wild.ability = ability, held, foe
-        wild.ball_thrown = False
-        db.add_item("poke-ball", 1)
-        had = db.get_item("poke-ball")["quantity"]
-        with patch.object(item_window.random, "random", return_value=0.999):
-            result = bag.dispatch_use("poke-ball", from_reviewer=True)
-        assert result["ok"] and not result["caught"], result
-        left = (db.get_item("poke-ball") or {"quantity": 0})["quantity"]
-        assert ("fetched" in result["message"]) is (left == had)
-        return had - left
-
-    assert spent(new=False) == 0  # A retry can still fetch the first miss
-    assert spent(new=False) == 1  # Only the first one
-    saved = encounter_persistence.load_current_encounter(db)
-    assert saved["ball_missed"] is True
-    assert spent("Ball Fetch") == 0  # A new battle
-    assert spent(held="leftovers") == 1
-    assert spent(new=False) == 1  # The first miss has gone
-    assert spent("Rattled") == 1
-    assert spent(foe="Neutralizing Gas") == 1
-
-    main.ability, main.held_item, main.hp = before
-    set_enemy(services, driver.events, {"species": "Pidgey"})
+        assert bag.dispatch_use("poke-ball", from_reviewer=True)["ok"]
+    assert wild.ball_thrown and db.get_item("poke-ball")["quantity"] == stock - 1
+    set_enemy(driver.services, driver.events, {"species": "Pidgey"})
 
 
 def _check_escape_items(driver, bag, db):

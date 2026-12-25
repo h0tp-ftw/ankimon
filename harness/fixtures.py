@@ -220,7 +220,6 @@ def set_enemy(services, events, spec):
         **data,
         battle_rounds=0,
         already_caught=False,
-        ball_missed=False,
         ball_thrown=False,
     )
     max_hp = ep.calculate_max_hp()

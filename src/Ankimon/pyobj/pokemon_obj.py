@@ -342,7 +342,6 @@ class PokemonObject:
         self.battle_status = self._normalize_battle_status(battle_status)
         self.battle_rounds = 0  # Rounds fought against this wild Pokémon
         self.already_caught = False  # Saved, but not replaced by a new one yet
-        self.ball_missed = False  # A Poké Ball has failed to catch this wild Pokémon
         # A throw takes this turn. The next wild Pokémon inherits it, or catching
         # one after another would need no reviews. Only a battle turn clears it.
         self.ball_thrown = False
@@ -759,7 +758,6 @@ class PokemonObject:
             "special_form",
             "battle_rounds",
             "already_caught",
-            "ball_missed",
             "ball_thrown",
         }
     )
