@@ -6,8 +6,17 @@
 
     const $ = id => document.getElementById(id);
     const popUp = $('gift-dialog');
-    const text = $('gift-text');
     const picture = $('gift-picture');
+    const boxes = Array.from({length: 12}, (_, i) => {
+        const box = document.createElement('input');
+        box.className = 'px-field';
+        box.autocomplete = 'off';
+        box.spellcheck = false;
+        box.setAttribute('aria-label', `Character ${i + 1} of 12`);
+        if (i === 4 || i === 8) $('gift-code').append(document.createElement('i'));
+        $('gift-code').append(box);
+        return box;
+    });
     // The buttons that show now
     const buttons = () => Array.from(popUp.querySelectorAll(popUp.dataset.step === 'open' ? '#gift-opened button' : '#gift-form button'));
     // profile.js connects it once the page has its channel.
@@ -17,20 +26,47 @@
     function setStep(step, status = '') {
         popUp.dataset.step = step;
         $('gift-status').textContent = status;
-        text.readOnly = step === 'busy';
+        for (const box of boxes) box.readOnly = step === 'busy';
         for (const button of buttons()) button.disabled = step === 'busy';
     }
 
-    // The next paste replaces what is there.
+    // As in K7QM-2XPD-9RTA
+    const codeInBoxes = () => boxes.map((box, i) => (i === 4 || i === 8 ? '-' : '') + box.value).join('');
+
+    // No code has a U.
+    const charactersIn = text => text.normalize('NFKC').toUpperCase().replace(/[^0-9A-TV-Z]/g, '');
+
+    // One character in each box from `at` on, over what is there
+    function fill(text, at = 0) {
+        for (const character of charactersIn(text)) {
+            if (at < 12) boxes[at++].value = character;
+        }
+        boxes[Math.min(at, 11)].focus();
+    }
+
+    // What is typed or pasted in a box: a part of a code, or a text with a whole one in it
+    async function enter(text, at) {
+        $('gift-status').textContent = '';
+        if (text.length < 14 && charactersIn(text).length < 12) {
+            fill(text, at);
+            return;
+        }
+        const code = await (await bridge).findCode(text);
+        if (popUp.dataset.step !== 'closed') return;
+        if (code) fill(code);
+        else askForCode('There is no gift code in this text.');
+    }
+
+    // It starts at the first empty box. In a full row, the next code replaces the old one.
     function askForCode(problem) {
         setStep('closed', problem);
-        text.focus();
-        text.select();
+        (boxes.find(box => !box.value) || boxes[0]).focus();
     }
 
     // The opened side is only hidden, and a long note would keep the box tall.
     function startOver() {
-        text.value = $('gift-from').textContent = $('gift-note').textContent = '';
+        for (const box of boxes) box.value = '';
+        $('gift-from').textContent = $('gift-note').textContent = '';
         askForCode();
     }
 
@@ -39,11 +75,11 @@
         if (popUp.dataset.step === 'busy') return;
         if (popUp.dataset.step === 'open') startOver();
         else askForCode($('gift-status').textContent);
-        const before = text.value;
+        const before = codeInBoxes();
         const code = await (await bridge).codeInClipboard();
         // A newly copied code replaces what is left from the last time.
-        if (!code || before.includes(code) || text.value !== before || popUp.dataset.step !== 'closed') return;
-        text.value = code;
+        if (!code || code === before || codeInBoxes() !== before || popUp.dataset.step !== 'closed') return;
+        fill(code);
         askForCode();
     };
 
@@ -92,27 +128,57 @@
     function onKeyDown(event) {
         const {key, target} = event;
         if (!popUp.open || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-        const row = buttons();
+        const at = boxes.indexOf(target);
+        const row = at < 0 ? buttons() : boxes;
         const side = {ArrowLeft: -1, ArrowRight: 1}[key];
         if (key === 'Escape') window.closeGift();
         else if (key === 'Enter' && event.repeat) { /* Holding Enter acts once. */ }
         else if (key === 'Enter' && target === popUp) window.closeGift();
-        else if (key === 'Enter' && target === text) $('gift-form').requestSubmit();
-        else if (target === text && !(key === 'ArrowDown' && text.selectionEnd === text.value.length)) return;
-        else if (key === 'ArrowDown') row.at(-1).focus();
-        else if (key === 'ArrowUp') text.focus();
+        else if (key === 'Enter' && at >= 0) $('gift-form').requestSubmit();
+        else if (key === 'Backspace' && at >= 0) erase(boxes[at].value ? at : Math.max(at - 1, 0));
+        else if (key === 'Delete' && at >= 0) erase(at);
+        else if (key === 'ArrowDown') buttons().at(-1).focus();
+        else if (key === 'ArrowUp') (at < 0 ? boxes.find(box => !box.value) || boxes[11] : target).focus();
         else if (side) row[row.indexOf(target) + side]?.focus();
         else return;
         event.preventDefault();
     }
 
+    function erase(at) {
+        if (boxes[at].readOnly) return;
+        $('gift-status').textContent = boxes[at].value = '';
+        boxes[at].focus();
+    }
+
     $('gift-form').addEventListener('submit', async event => {
         event.preventDefault();
         if (popUp.dataset.step !== 'closed') return;
+        if (!boxes.every(box => box.value)) {
+            askForCode();
+            return;
+        }
         setStep('busy', 'Asking the gift server…');
-        (await bridge).openGift(text.value);
+        (await bridge).openGift(codeInBoxes());
     });
-    text.addEventListener('input', () => { $('gift-status').textContent = ''; });
+    // The page makes every change itself, so that a box never has two characters. Undo does
+    // nothing. Only an input method writes in the box, until it is done.
+    let before = '';
+    $('gift-code').addEventListener('beforeinput', event => {
+        if (event.isComposing) return;
+        event.preventDefault();
+        const at = boxes.indexOf(event.target);
+        if (event.data) enter(event.data, at);
+        else if (event.inputType.startsWith('delete')) erase(at);
+    });
+    $('gift-code').addEventListener('compositionstart', ({target}) => { before = target.value; });
+    $('gift-code').addEventListener('compositionend', ({data, target}) => {
+        target.value = before;
+        enter(data, boxes.indexOf(target));
+    });
+    // A click between two boxes leaves the cursor where it is.
+    popUp.addEventListener('mousedown', event => {
+        if (popUp.dataset.step !== 'open' && !event.target.closest('input, button')) event.preventDefault();
+    });
     picture.addEventListener('load', reveal);
     picture.addEventListener('error', reveal);
     $('gift-again').addEventListener('click', startOver);

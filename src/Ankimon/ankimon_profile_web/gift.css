@@ -10,7 +10,7 @@
     background: var(--scrim, rgba(8, 10, 12, 0.8));
 }
 #gift-dialog[open] { display: grid; place-items: center; }
-#gift-dialog > .px-box { display: grid; width: min(100%, 340px); max-height: 100%; padding: 8px 12px 10px; overflow: auto; scrollbar-width: none; }
+#gift-dialog > .px-box { display: grid; width: min(100%, 428px); max-height: 100%; padding: 8px 12px 10px; overflow: auto; scrollbar-width: none; }
 #gift-dialog h2 { grid-area: 1 / 1; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
 #gift-dialog .button-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: auto; }
 
@@ -18,9 +18,14 @@
 #gift-form, #gift-opened { grid-area: 2 / 1; display: flex; flex-direction: column; min-width: 0; }
 [data-step="open"] :is(#gift-title, #gift-form), #gift-dialog:not([data-step="open"]) #gift-opened { visibility: hidden; }
 
-#gift-text { display: block; width: 100%; height: 58px; margin: 10px 0 0; padding: 7px 11px; border: 0; font: inherit; line-height: 22px; color: var(--text-bright); resize: none; scrollbar-width: none; user-select: text; -webkit-user-select: text; }
-/* It always has the focus, so the gold frame would say nothing. The caret shows it. */
-#gift-text:focus-visible { --line: var(--line-hover); }
+/* 12 boxes, with a dash after every fourth. The gold frame is the cursor. */
+#gift-code { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 12px; }
+#gift-code input { flex: 0 1 26px; min-width: 0; height: 38px; padding: 0; font: inherit; font-size: 1.12rem; font-weight: 700; text-align: center; caret-color: transparent; }
+#gift-code i { flex: 0 0 8px; height: 2px; background: var(--line); }
+@media (max-width: 390px) {
+    #gift-code { gap: 2px; }
+    #gift-code input { font-size: 0.85rem; }
+}
 #gift-dialog:focus { outline: none; }
 #gift-status { min-height: 40px; margin-block: 6px; font-size: 0.88rem; line-height: 20px; }
 [data-step="closed"] #gift-status { color: var(--danger); }

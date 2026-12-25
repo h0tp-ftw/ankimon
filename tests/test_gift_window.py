@@ -191,7 +191,7 @@ def test_what_stops_it_before_the_server_is_asked(gifts):
     with mobile_sync_guard():
         gifts.bridge.openGift(MESSAGE)
     problems = [answer["problem"] for answer in gifts.window.answers]
-    assert problems == [gift_codes.PROBLEMS[key] for key in ("no_code", "busy")]
+    assert problems == [gift_codes.PROBLEMS[key] for key in ("unknown", "busy")]
     assert not gifts.server.requests
 
 
@@ -271,6 +271,15 @@ def test_another_error_is_reported(gifts, monkeypatch, step):
     assert str(error) == "disk full" and "same code again" in message
     gifts.bridge.openGift(MESSAGE)
     assert gifts.finish()["name"] == "Pichu"
+
+
+@pytest.mark.parametrize(
+    "text, code",
+    [(MESSAGE, "K7QM-2XPD-9RTA"), ("k7qm2xpd9rta", "K7QM-2XPD-9RTA"), ("hello there", "")],
+)
+def test_the_code_in_a_pasted_text_is_found(gifts, text, code):
+    assert gifts.bridge.findCode(text) == code
+    assert not gifts.server.requests
 
 
 def test_a_copied_code_is_only_filled_in(gifts, monkeypatch):

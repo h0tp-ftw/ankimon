@@ -9,9 +9,10 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * a catch, XP, cash and a badge reach the open page, even during a rename;
 * the name of a shiny Pokémon is in foil, in its tile and in the dialogue box;
 * Export card copies and saves a picture and awards its badge once;
-* the desktop menu opens a gift code: a copied code is filled in and not sent, a problem
-  keeps the text, Enter opens the present, its note stays plain text and fits, and it
-  closes with the window unless the server still has to answer;
+* the desktop menu opens a gift code: a copied code is filled in and not sent, each box
+  takes one character, a pasted message fills them all, a problem keeps the code, Enter
+  opens the present, its note stays plain text and fits, and it closes with the window
+  unless the server still has to answer;
 * long names never push a panel or a name past its edge, at five window widths;
 * Manage opens Team, and the arrow keys reach every part at three window sizes;
 * the desktop menu opens the trainer card, the sprite chooser and the badges.
@@ -102,6 +103,11 @@ class ProfilePage:
             else:
                 QTest.keyClick(target, key)
         # The page gets the keys a moment later, so wait() for what they do.
+        self.js("0")
+
+    def paste(self, text):
+        QApplication.clipboard().setText(text)
+        self.page.triggerAction(self.page.WebAction.Paste)
         self.js("0")
 
     def hold_enter(self):
@@ -326,31 +332,52 @@ def _check_gift_code(profile, session):
         "from": "<b>Oura",
     }
     menu = {action.text(): action for action in menu_buttons.profile_menu.actions()}
-    text, status = "#gift-text", "document.getElementById('gift-status').textContent"
+    status = "document.getElementById('gift-status').textContent"
     step = "document.getElementById('gift-dialog').dataset.step"
     is_open = "document.getElementById('gift-dialog').open"
-    in_field = "document.activeElement.id === 'gift-text'"
-    value = f"document.querySelector('{text}').value"
+    boxes = "[...document.querySelectorAll('#gift-code input')]"
+    value = f"{boxes}.map(box => box.value || '_').join('')"
+    at = f"{boxes}.indexOf(document.activeElement)"
     before = session.services.db.get_pokemon_count()
 
     QApplication.clipboard().setText("Your gift code is `K7QM-2XPD-9RTA`.")
     with patch.object(gift_bridge, "request_gift") as request:
         menu["Use a Gift Code"].trigger()
-        profile.wait(f"{is_open} && {in_field}", "the pop-up did not open")
-        profile.wait(f"{value} === 'K7QM-2XPD-9RTA'", "the copied code is not there")
+        profile.wait(f"{is_open} && {at} === 0", "the pop-up did not open")
+        profile.wait(f"{value} === 'K7QM2XPD9RTA'", "the copied code is not there")
+        # Typing goes over what is there. A dash is no character of a code, nor is a U.
+        profile.press("bu-b")
+        profile.wait(f"{value} === 'BBQM2XPD9RTA' && {at} === 2", "typing failed")
+        # Backspace empties a box, and from an empty one it goes back.
+        profile.press(Qt.Key.Key_Backspace)
+        profile.wait(f"{value} === 'BB_M2XPD9RTA' && {at} === 2", "nothing erased")
+        profile.press(Qt.Key.Key_Backspace, Qt.Key.Key_Left)
+        profile.wait(f"{value} === 'B__M2XPD9RTA' && {at} === 0", "did not go back")
+        profile.press(Qt.Key.Key_Return)
+        profile.wait(f"{at} === 1", "Enter did not go to the first empty box")
+        assert profile.js(f"{step} === 'closed' && {status} === ''"), "half a code was sent"
+        # Down goes to the buttons, and Up back to the first empty box.
+        profile.press(Qt.Key.Key_Right, Qt.Key.Key_Down)
+        profile.wait("document.activeElement.textContent === 'Open'", "no way to Open")
+        profile.press(Qt.Key.Key_Up, Qt.Key.Key_Left, Qt.Key.Key_Delete)
+        profile.wait(f"{value} === '___M2XPD9RTA' && {at} === 0", "Delete failed")
+        # A part of a code, and Undo, which must not put two characters in a box
+        profile.paste("K7QM-2XPD-9RT")
+        profile.wait(f"{value} === 'K7QM2XPD9RTA' && {at} === 11", "no part of a code")
+        profile.press("z")
+        profile.page.triggerAction(profile.page.WebAction.Undo)
+        profile.press("bb", Qt.Key.Key_Backspace)
+        profile.wait(f"{value} === 'K7QM2XPD9RT_'", "a box has two characters")
+        profile.paste("Thanks for all your help!")
+        profile.wait(f"{status}.startsWith('There is no gift code')", "no problem")
+        assert profile.js(value) == "K7QM2XPD9RT_"
         request.assert_not_called()
-        # What is there is selected, so that typing replaces it.
-        profile.press("no code", Qt.Key.Key_Return)
-        profile.wait(f"{status} === {json.dumps(PROBLEMS['no_code'])}", "no problem")
-        request.assert_not_called()
-    assert profile.js(value) == "no code"
-    # The arrow keys belong to the text, not to the page under the pop-up.
-    profile.press(Qt.Key.Key_Left)
-    profile.wait(f"document.querySelector('{text}').selectionEnd === 0", "no arrow keys")
-    profile.js(f"document.querySelector('{text}').select()")
 
     # Without a connection. The code stays for the next try.
-    profile.press("K7QM 2XPD 9RTA", Qt.Key.Key_Return)
+    profile.paste("Hi @bob,\nyour gift code is\n`K7QM-2XPD-9RTA`.\nHave fun!")
+    profile.wait(f"{value} === 'K7QM2XPD9RTA' && {at} === 11", "the message is not read")
+    assert profile.js(status) == ""
+    profile.press(Qt.Key.Key_Return)
     profile.wait(f"{status} === {json.dumps(PROBLEMS['offline'])}", "not offline")
     with patch.object(gift_bridge, "request_gift", return_value=gift):
         profile.press(Qt.Key.Key_Return)
@@ -369,7 +396,7 @@ def _check_gift_code(profile, session):
     assert profile.js(is_open), "holding Enter closed the gift"
 
     profile.press(Qt.Key.Key_Right, Qt.Key.Key_Return)
-    profile.wait(f"{step} === 'closed' && {in_field}", "no place for another code")
+    profile.wait(f"{step} === 'closed' && {at} === 0", "no place for another code")
     # While the server answers, Escape neither closes the pop-up nor the window, and the
     # pop-up is still there after somebody closed the window.
     with patch.object(gift_bridge, "run_query") as query:
@@ -384,7 +411,7 @@ def _check_gift_code(profile, session):
         refuse = query.call_args.args[2]
         refuse(gift_bridge.GiftProblem("choose"))
     profile.wait(f"{status} === {json.dumps(PROBLEMS['choose'])}", "no answer")
-    assert profile.js(value) == "K7QM-2XPD-9RTA"
+    assert profile.js(value) == "K7QM2XPD9RTA"
     profile.press(Qt.Key.Key_Escape)
     profile.wait(f"!{is_open}", "Escape did not close the pop-up")
     assert profile.window.isVisible(), "Escape closed the window"
@@ -392,7 +419,7 @@ def _check_gift_code(profile, session):
     # The code that failed is still there, but the player has copied another one.
     QApplication.clipboard().setText("Your gift code is `BBBB-1111-AAAA`.")
     menu["Use a Gift Code"].trigger()
-    profile.wait(f"{is_open} && {value} === 'BBBB-1111-AAAA'", "the old code is there")
+    profile.wait(f"{is_open} && {value} === 'BBBB1111AAAA'", "the old code is there")
     assert profile.js(status) == ""
     profile.window.close()
     profile.window.show()
@@ -413,6 +440,7 @@ def _check_gift_code(profile, session):
     note_style = "getComputedStyle(document.getElementById('gift-note')).fontStyle"
     assert profile.js(note_style) == "normal", "Chinese is slanted"
     profile.press(Qt.Key.Key_Escape)
+    profile.wait(f"!{is_open}", "Escape did not close the present")
     menu["Use a Gift Code"].trigger()
     profile.wait(f"{is_open} && {step} === 'closed'", "no place for another code")
     assert profile.js(f"{box}.offsetHeight") == height

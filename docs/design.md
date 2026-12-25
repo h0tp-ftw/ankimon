@@ -115,6 +115,9 @@ sprites](screenshots/profile/no-sprites.png).
   is made to be shared. `card_export.py` hands the page its pictures as data URLs, because a
   canvas that has used a local file can't be read back.
 - **Use a Gift Code** in the menu opens a pop-up here (`gift.js` and `gift_bridge.py`).
+  It has a box for each of the 12 characters, and typing goes from one to the next. A code
+  or the whole Discord message, pasted in any of them, fills them all. A copied code is
+  there from the start.
   What comes out has a `gift_id` and the name of the giver, `gift_from`, in its record for
   good (`_carry_locks_and_gift` in `database_manager.py`). Its name is in `px-gift` purple
   wherever that of a shiny one is gold. It can't be traded, which only `why_not_traded` in

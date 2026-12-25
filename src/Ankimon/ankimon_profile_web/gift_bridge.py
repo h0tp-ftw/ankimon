@@ -31,12 +31,16 @@ class GiftBridge(QObject):
         self._busy = False
         self._opened = None  # The code of the last gift
 
+    @pyqtSlot(str, result=str)
+    def findCode(self, text):
+        """The code in what a player pasted, which can be the whole message, or ""."""
+        code = read_code(text)
+        return f"{code[:4]}-{code[4:8]}-{code[8:]}" if code else ""
+
     @pyqtSlot(result=str)
     def codeInClipboard(self):
-        code = read_code(QApplication.clipboard().text())
-        if code in (None, self._opened):
-            return ""
-        return f"{code[:4]}-{code[4:8]}-{code[8:]}"
+        code = self.findCode(QApplication.clipboard().text())
+        return "" if code.replace("-", "") == self._opened else code
 
     @pyqtSlot(str)
     def openGift(self, text):
@@ -46,7 +50,7 @@ class GiftBridge(QObject):
         try:
             code = read_code(text)
             if code is None:
-                raise GiftProblem("no_code")
+                raise GiftProblem("unknown")
             claim, save = claim_id(code), services.db.identity_token()
             run_query(
                 lambda: request_gift(code, claim),

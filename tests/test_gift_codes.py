@@ -19,6 +19,7 @@ from Ankimon.business import pokemon_cp_is_stale
 from Ankimon.events import events
 from Ankimon.functions import gift_codes
 from Ankimon.functions.collection_repair import DEFAULT_VALUES
+from Ankimon.functions.encounter_data import GMAX
 from Ankimon.functions.gift_codes import (
     GiftProblem,
     build_gift_pokemon,
@@ -385,9 +386,9 @@ def test_offline(monkeypatch):
 
 # ---------------- The Pokémon ----------------
 def test_every_species_is_like_a_caught_one():
-    """1025 species, at both ends of the levels."""
+    """1025 species and the Gigantamax forms, at both ends of the levels."""
     stats = {"hp", "atk", "def", "spa", "spd", "spe"}
-    for species in range(1, 1026):
+    for species in (*range(1, 1026), *GMAX):
         level, shiny = (1, True) if species % 2 else (100, False)
         mon = build_gift_pokemon(gift(species, level, shiny))
         name = mon["name"]
@@ -402,6 +403,7 @@ def test_every_species_is_like_a_caught_one():
         # The sweep at the next start has nothing to repair.
         assert not DEFAULT_VALUES.keys() - mon.keys() and not pokemon_cp_is_stale(mon)
         assert repair_pokemon_tier(mon) is None, name
+        assert (mon["tier"] == "Gmax") == (species in GMAX), name
         assert mon["current_hp"] == PokemonObject.from_dict(mon).max_hp, name
         json.dumps(mon)
 
@@ -431,6 +433,7 @@ def test_a_gift_has_the_fields_of_a_caught_pokemon(db):
         {"pokemon": None},
         {"pokemon": {"id": 0, "level": 5, "shiny": False}},
         {"pokemon": {"id": 1026, "level": 5, "shiny": False}},
+        {"pokemon": {"id": 10033, "level": 5, "shiny": False}},  # A Mega Evolution
         {"pokemon": {"id": 10033, "level": 5, "shiny": False}},
         {"pokemon": {"id": True, "level": 5, "shiny": False}},
         {"pokemon": {"id": "25", "level": 5, "shiny": False}},

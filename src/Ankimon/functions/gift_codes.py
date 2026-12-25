@@ -30,7 +30,7 @@ from ..events import events
 from ..pyobj.pokemon_obj import PokemonObject
 from ..services import services
 from ..utils import get_tier_by_id
-from .encounter_data import ALL_NATURES
+from .encounter_data import ALL_NATURES, GMAX
 from .learnset_retrieval import get_random_moves_for_pokemon
 from .mobile_sync import MobileSyncBusy, mobile_sync_guard
 from .pokedex_functions import (
@@ -47,7 +47,6 @@ GIFT_SERVER_URL = "https://ankimon-gifts.ankimon.workers.dev"
 
 PROBLEMS = {
     "not_set_up": "Gifts aren't ready yet.",
-    "no_code": "There is no gift code in this text. A code looks like K7QM-2XPD-9RTA.",
     "offline": "The gift server can't be reached. Check your connection and try again.",
     "server": "The gift server has a problem. Try again later.",
     "unknown": "There is no gift with this code. Check it and try again.",
@@ -210,7 +209,9 @@ def _checked_gift(gift):
     if not isinstance(gift_id, str) or not _GIFT_ID.fullmatch(gift_id):
         raise ValueError("The gift has no usable id.")
     # type() and not isinstance(), because True is an int.
-    if type(species) is not int or not 1 <= species <= max(gen_ids.values()):
+    if type(species) is not int or not (
+        1 <= species <= max(gen_ids.values()) or species in GMAX
+    ):
         raise ValueError("The gift has an unknown species.")
     if type(level) is not int or not 1 <= level <= 100 or type(shiny) is not bool:
         raise ValueError("The gift has a wrong level or shiny value.")
@@ -266,7 +267,7 @@ def build_gift_pokemon(gift):
         attacks=get_random_moves_for_pokemon(name, gift["pokemon"]["level"]),
         growth_rate=get_growth_rate(species),
         base_experience=get_base_experience(species),
-        tier=get_tier_by_id(species) or "Normal",
+        tier="Gmax" if species in GMAX else get_tier_by_id(species) or "Normal",
         captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     )
     # An Ankimon from before gifts can lose both. AnkimonDB puts them back at its start.
