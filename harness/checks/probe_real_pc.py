@@ -1597,6 +1597,29 @@ def trade(pc):
     pc.says("#toast.visible", "The gift ID is copied.")
     assert QApplication.clipboard().text() == "probe"
     pc.focused("gift-id")
+    # Its note has a tab, which other Pokémon and a gift without a note don't have.
+    assert "Note" not in pc.all("#panel-tabs .px-tab")
+    db, note = pc.services.db, "<b>Thanks</b> for the sync bug!"
+    db.execute(
+        "INSERT INTO pokemon_history (individual_id, data) VALUES ('gift-claim:probe', ?)",
+        (db._obfuscate({"individual_id": "gift-claim:probe", "gift_note": note}),),
+    )
+    db._get_connection().commit()
+    pc.window.refresh_live_screen()
+    pc.says('#panel-tabs [data-tab="note"]:not(.hidden)', "Note")
+    pc.read("document.querySelector('#panel-tabs [data-tab=about]').focus()")
+    pc.press(Key.Key_Right)
+    pc.focused("Note")
+    pc.says("#panel .entry", f"{note}From {HTML_NAME}")
+    tabs = "(t => t.scrollWidth - t.clientWidth)(document.querySelector('#panel-tabs'))"
+    for size in ((1102, 720), *SIZES[1:], SIZES[0]):
+        pc.window.resize(*size)
+        pc.until(lambda: pc.read("[innerWidth, innerHeight].join()"), "%d,%d" % size, "the size")
+        assert pc.read(tabs) <= 0, f"the tabs don't fit at {size}"
+    pc.open("filler-16")
+    pc.says('#panel-tabs [aria-current="true"]', "Moves")
+    assert "Note" not in pc.all("#panel-tabs .px-tab")
+    pc.open("filler-15")
     pc.click("#panel-tabs .px-tab", "Moves")
     pc.click("#release")
     pc.says("#confirm-title .px-gift", name)

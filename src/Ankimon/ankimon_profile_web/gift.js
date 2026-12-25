@@ -51,8 +51,9 @@
             fill(text, at);
             return;
         }
+        const before = codeInBoxes();
         const code = await (await bridge).findCode(text);
-        if (popUp.dataset.step !== 'closed') return;
+        if (popUp.dataset.step !== 'closed' || codeInBoxes() !== before) return;  // Changed since
         if (code) fill(code);
         else askForCode('There is no gift code in this text.');
     }

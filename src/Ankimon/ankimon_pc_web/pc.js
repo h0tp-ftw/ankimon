@@ -416,12 +416,18 @@
         if (wanted === id) setDetails(details);
     }
 
+    // Not all have an evolution, or a note from who gave them.
+    function hasTab(mon, tab) {
+        if (tab === 'evolution') return Boolean(mon.evolution);
+        return tab !== 'note' || Boolean(mon.gift?.note);
+    }
+
     function setDetails(details) {
         const other = details.id !== state.details?.id;
         // A pop-up is about the last one. Without one, it came from a right click.
         if (other && state.details) closePopUps();
         state.details = details;
-        if (state.tab === 'evolution' && !details.evolution) state.tab = 'moves';
+        if (!hasTab(details, state.tab)) state.tab = 'moves';
         paintPanel();
         if (other) $('panel-body').scrollTop = 0;
         showPanel(true);
@@ -506,11 +512,10 @@
         const {evolution} = mon;
         for (const tab of document.querySelectorAll('[data-tab]')) {
             tab.setAttribute('aria-current', String(tab.dataset.tab === state.tab));
-            if (tab.dataset.tab !== 'evolution') continue;
-            tab.classList.toggle('hidden', !evolution);
-            tab.querySelector('.px-alert').hidden = !evolution?.ready_id;
+            tab.classList.toggle('hidden', !hasTab(mon, tab.dataset.tab));
         }
-        $('panel-body').replaceChildren(...{moves: movesTab, stats: statsTab, evolution: evolutionTab, about: aboutTab}[state.tab](mon));
+        $('panel-tabs').querySelector('.px-alert').hidden = !evolution?.ready_id;
+        $('panel-body').replaceChildren(...{moves: movesTab, stats: statsTab, evolution: evolutionTab, about: aboutTab, note: noteTab}[state.tab](mon));
         fitChart();
         fitEntry();
         fitEvolutions();
@@ -678,9 +683,15 @@
             gift && el('div', {class: 'gift-id', 'data-tip': 'The ID of this gift. Copy it to show that the gift is real.'},
                 el('dt', {class: 'sr-only', text: 'Gift ID'}),
                 el('dd', {}, el('button', {'data-act': 'copy-gift-id', 'data-key': 'gift-id', text: gift.id})))),
-            mon.text && el('p', {class: `entry px-book${/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(mon.text) ? ' upright' : ''}`, text: mon.text}),
+            mon.text && entry(mon.text),
         ].filter(Boolean);
     }
+
+    // Set like a line from a book. Its font has no Chinese, Japanese or Korean.
+    const entry = (text, ...more) => el('p', {class: `entry px-book${/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(text) ? ' upright' : ''}`}, text, ...more);
+
+    // What the giver wrote. The present shows it only once.
+    const noteTab = ({gift}) => [entry(gift.note, gift.from ? el('small', {text: `From ${gift.from}`}) : '')];
 
     const dateOf = (saved) => new Date(saved.replace(' ', 'T'));
 

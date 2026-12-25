@@ -229,8 +229,12 @@ def test_a_gift_is_marked_and_kept(pc):
     marks = {mon["id"]: (mon.get("s"), mon.get("g")) for mon in pc.ask()["pokemon"]}
     assert marks == {"pikachu": (None, 1), "eevee": (1, 1), "snorlax": (None, None)}
     for key, gift, why in (
-        ("pikachu", {"id": "one", "from": "Oura"}, "This was a gift from Oura, so"),
-        ("eevee", {"id": "two", "from": ""}, "This was a gift, so"),
+        (
+            "pikachu",
+            {"id": "one", "from": "Oura", "note": ""},
+            "This was a gift from Oura, so",
+        ),
+        ("eevee", {"id": "two", "from": "", "note": ""}, "This was a gift, so"),
     ):
         mon = pc.details(key)
         assert (mon["gift"], mon["kept"]) == (gift, f"{why} it can't be traded.")

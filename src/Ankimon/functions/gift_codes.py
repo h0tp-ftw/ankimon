@@ -281,11 +281,12 @@ def save_gift(gift, *, expected_db_identity=None):
     the claim belongs to that save, and the player can have switched to another one.
     """
     db = services.db
+    gift = _checked_gift(gift)
     pokemon = build_gift_pokemon(gift)
     with _saving():
         if expected_db_identity not in (None, db.identity_token()):
             raise GiftProblem("save_changed")
-        if not db.save_gift_pokemon(pokemon, gift["id"]):
+        if not db.save_gift_pokemon(pokemon, gift["id"], gift["note"]):
             raise GiftProblem("opened")
     maybe_grant_shiny_charm(db)
     events.emit(

@@ -378,6 +378,9 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The **About** tab ends with the entry from the Ankidex, set like a line from a book. For
   a gift it says who gave it, not when it was caught, with the gift's ID in small print
   under that. A click copies the ID, so that the giver can check it for a forgery.
+- A gift that came with a note has a **Note** tab with it, in the font of the entry. It is
+  only in the row of `pokemon_history` that says that the gift was opened
+  (`get_gift_note`), so it needs nothing from the code that saves a Pokémon.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
   **Trade** for a gift.
 

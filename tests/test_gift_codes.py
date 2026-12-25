@@ -513,6 +513,22 @@ def test_a_gift_stays_one_whatever_is_saved(db, open_save, save):
     assert not MARKS & db.get_pokemon("abc").keys()
 
 
+def test_the_note_of_a_gift_is_kept_for_the_pc(db, open_save):
+    opened = save_gift(gift())["individual_id"]
+    save_gift({**gift(gift_id="another"), "note": None})
+    db = open_save(db.db_path)
+    details = PcData()._details(opened)["gift"]
+    assert details == {"id": gift()["id"], "from": "Oura", "note": gift()["note"]}
+    assert db.get_gift_note("another") == db.get_gift_note("unknown") == ""
+    # From before notes were saved, or not a text
+    for row in ({}, {"gift_note": ["<b>"]}, "nothing"):
+        db.execute(
+            "UPDATE pokemon_history SET data = ? WHERE individual_id = 'gift-claim:another'",
+            (db._obfuscate(row),),
+        )
+        assert db.get_gift_note("another") == "", row
+
+
 def test_an_older_ankimon_does_not_take_the_mark_away(db, open_save):
     """It drops what it doesn't know from the active Pokémon."""
     opened = save_gift(gift())["individual_id"]

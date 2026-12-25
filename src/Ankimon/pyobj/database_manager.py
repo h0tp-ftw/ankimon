@@ -2009,7 +2009,9 @@ class AnkimonDB:
 
         return True
 
-    def save_gift_pokemon(self, pokemon_data: Dict[str, Any], gift_id: str) -> bool:
+    def save_gift_pokemon(
+        self, pokemon_data: Dict[str, Any], gift_id: str, note: str = ""
+    ) -> bool:
         """Save the Pokemon of a gift, and that the gift was opened, in one transaction.
 
         Return False, and add nothing, if this save opened the gift before. That stays
@@ -2017,12 +2019,14 @@ class AnkimonDB:
         because AnkiSync refuses a save with a new user_data key. A release writes a row
         with the Pokemon's own id, so this one has another. Without a species "id" it
         doesn't count as a released Pokemon in the Ankidex.
+        The ``note`` of the giver is only in this row. get_gift_note() reads it.
         """
         claim_id = f"gift-claim:{gift_id}"
         claim = {
             "individual_id": claim_id,
             "gift_pokemon": pokemon_data["individual_id"],
             "gift_from": pokemon_data.get("gift_from", ""),
+            "gift_note": note,
             "opened_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         with self.lease_connection() as conn:
@@ -2040,6 +2044,16 @@ class AnkimonDB:
             except BaseException:
                 conn.rollback()
                 raise
+
+    def get_gift_note(self, gift_id: str) -> str:
+        """What the giver wrote with a gift that this save opened, or ""."""
+        row = self.execute(
+            "SELECT data FROM pokemon_history WHERE individual_id = ?",
+            (f"gift-claim:{gift_id}",),
+        ).fetchone()
+        claim = self._deobfuscate(row["data"]) if row else None
+        note = claim.get("gift_note") if isinstance(claim, dict) else None
+        return note if isinstance(note, str) else ""
 
     @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):

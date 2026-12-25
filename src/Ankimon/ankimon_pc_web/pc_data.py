@@ -578,6 +578,7 @@ class PcData:
             "gift": {
                 "id": str(record["gift_id"]),
                 "from": giver_name(record.get("gift_from")),
+                "note": services.db.get_gift_note(record["gift_id"]),
             }
             if entry.gift
             else None,

@@ -206,6 +206,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 #pc-xp p { margin-top: 5px; }
 
 #panel-tabs { display: flex; gap: 20px; margin-top: 14px; }
+/* All five don't fit in a narrow panel with the usual gap. */
+#panel #panel-tabs:not(:has(.hidden)) { justify-content: space-between; gap: 7px; max-width: 294px; }
 #panel-tabs .px-tab { position: relative; padding-bottom: 11px; }
 #panel-tabs .px-alert { position: absolute; top: -7px; left: calc(100% - 4px); transform: scale(0.8); }
 /* The cursor needs room to the left of the names. */
@@ -286,7 +288,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .facts .gift-id button { cursor: pointer; font-weight: 450; color: var(--value); }
 /* In the middle of what the facts leave free */
 #panel-body:has(.entry) { display: flex; flex-direction: column; }
-.entry { margin-block: auto; padding-top: 12px; }
+.entry { margin-block: auto; padding-top: 12px; overflow-wrap: anywhere; }
+.entry small { display: block; margin-top: 8px; font: 0.85rem/1.3 "Pixel UI", sans-serif; color: var(--text-muted); }  /* Who wrote it */
 #panel .entry.long { font-size: 0.92rem; line-height: 17px; }  /* It would not fit (pc.js). */
 
 /* Commands for one Pokémon, and tips */

@@ -368,6 +368,14 @@ def _check_gift_code(profile, session):
         profile.page.triggerAction(profile.page.WebAction.Undo)
         profile.press("bb", Qt.Key.Key_Backspace)
         profile.wait(f"{value} === 'K7QM2XPD9RT_'", "a box has two characters")
+        # What is typed right after a paste stays, although the code is found later.
+        profile.js(
+            "['Code: BBBB-1111-AAAA', 'z'].forEach(data => document.activeElement.dispatchEvent("
+            "new InputEvent('beforeinput', {data, bubbles: true, cancelable: true})))"
+        )
+        profile.press(Qt.Key.Key_Left)
+        assert profile.js(value) == "K7QM2XPD9RTZ", "the paste undid a newer change"
+        profile.press(Qt.Key.Key_Right, Qt.Key.Key_Backspace)
         profile.paste("Thanks for all your help!")
         profile.wait(f"{status}.startsWith('There is no gift code')", "no problem")
         assert profile.js(value) == "K7QM2XPD9RT_"
