@@ -1601,6 +1601,31 @@ def test_new_engine_is_checked_against_target_manifest(
         assert ok and (addon / "poke_engine/objects.py").read_bytes() == b"new"
 
 
+@pytest.mark.parametrize("changed_pin", [False, True])
+def test_truncated_manifest_cannot_remove_a_working_module(
+    engine_update, monkeypatch, changed_pin
+):
+    addon, archive, engine_zip = engine_update
+    before = _file_contents(addon)
+    sha = "8" * 40 if changed_pin else um.DEFAULT_SUBMODULE_SHA
+    monkeypatch.setattr(um, "_fetch_submodule_sha", lambda _: sha)
+    hashes = um.engine_install.engine_manifest()["files"].copy()
+    del hashes["constants.py"]
+    with zipfile.ZipFile(archive, "a") as target:
+        target.writestr(
+            "ankimon-main/src/Ankimon/" + um.engine_install.MANIFEST,
+            json.dumps({"commit": sha, "files": hashes}),
+        )
+    if changed_pin:
+        with zipfile.ZipFile(engine_zip, "w") as package:
+            for name in um.engine_install.REQUIRED:
+                package.writestr("engine/" + name, name.encode())
+    ok, message, stamp = um.apply_update(str(archive))
+    assert not ok and stamp is None
+    assert ("constants.py" if changed_pin else "manifest") in message
+    assert _file_contents(addon) == before and not _backups(addon)
+
+
 def test_target_engine_may_drop_a_file_this_version_needs(engine_update, monkeypatch):
     addon, archive, engine_zip = engine_update
     sha = "8" * 40
