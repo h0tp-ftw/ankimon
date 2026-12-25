@@ -473,7 +473,10 @@ def test_backup_uses_active_database_at_custom_path(
 ):
     """A same-named default save must never stand in for the active profile."""
     bm, _, _, _ = mock_env
-    custom_dir = tmp_path / "profile with spaces #?"
+    # `?` cannot appear in a Windows file name, so only other platforms can
+    # exercise it; `#` and the spaces stay legal everywhere.
+    name = "profile with spaces #?" if os.name != "nt" else "profile with spaces #"
+    custom_dir = tmp_path / name
     custom_dir.mkdir()
     active = AnkimonDB(MockLogger(), db_path=custom_dir / filename)
     active.set_config_value("trainer.cash", 76543)
@@ -3075,6 +3078,9 @@ def test_overlapping_same_second_backups_keep_shutdown_snapshot(
     assert not list(bm.backups_path.glob(".backup_*"))
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 @pytest.mark.parametrize("filename", ["ankimon.db", "ankimonDEV.db", "profile-save.db"])
 def test_incomplete_linked_migration_keeps_usable_original_listed(
     mock_env, tmp_path, filename
