@@ -486,6 +486,19 @@ def _run(directory):
             wait("!document.querySelector('#use-btn').disabled")
             assert [row[1] for row in odds()] == ["95%", "92%", "61%"] and text("#det-note") == ""
             assert js("document.querySelector('[aria-current=\"true\"].item-tile').dataset.itemName") == "great-ball"
+            # With many kinds it shows the best five, and always the picked one.
+            for name in ("master-ball", "quick-ball", "net-ball", "heal-ball"):
+                db.add_item(name, 1)
+            window.update_ui_data()
+            wait(f"!!document.querySelector({json.dumps(tile('heal-ball'))})")
+            click(tile("heal-ball"))
+            assert len(odds()) == 5 and odds()[4][0] == "Heal Ball" and odds()[4][3], odds()
+            assert "Master Ball" not in [row[0] for row in odds()]
+            screenshot("balls")
+            for name in ("master-ball", "quick-ball", "net-ball", "heal-ball"):
+                db.consume_item(name)
+            window.update_ui_data()
+            click(tile("great-ball"))
             # A throw from the reviewer's list counts here too, also under the shop.
             with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
                 assert window.item_window.dispatch_use("great-ball", from_reviewer=True)["ok"]
