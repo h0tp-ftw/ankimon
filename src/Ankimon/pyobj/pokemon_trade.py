@@ -57,6 +57,7 @@ def _local_species_name(internal_name, pokedex_id):
     return fallback
 
 
+from ..const import GIFT_IS_KEPT
 from ..services import services
 from ..events import events
 from ..background_ops import call_when_anki_idle, run_in_background
@@ -1849,16 +1850,20 @@ class PokemonTrade:
             return []
 
     def check_and_trade(self):
-        if not self._refuse_main_pokemon():
+        if not self._refuse_main_or_gift():
             self.open_trade_window()
 
-    def _refuse_main_pokemon(self):
-        if not any(map(self._match_main_pokemon, self.load_pokemon_data())):
+    def _refuse_main_or_gift(self):
+        if any(map(self._match_main_pokemon, self.load_pokemon_data())):
+            reason = (
+                "You can't trade your Main Pokémon!\n"
+                "Please pick a different Main Pokémon."
+            )
+        elif (services.db.get_pokemon(self.individual_id) or {}).get("gift_id"):
+            reason = GIFT_IS_KEPT
+        else:
             return False
-        self.logger.log_and_showinfo(
-            "warning",
-            "You can't trade your Main Pokémon!\nPlease pick a different Main Pokémon.",
-        )
+        self.logger.log_and_showinfo("warning", reason)
         return True
 
     def _match_main_pokemon(self, pokemon):
@@ -2571,7 +2576,7 @@ class PokemonTrade:
         If the trade was not saved, say so and leave everything as it was.
         """
         # It can have become the main Pokémon while this window was open.
-        if self._refuse_main_pokemon():
+        if self._refuse_main_or_gift():
             return
         try:
             with mobile_sync_guard():

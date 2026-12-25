@@ -1,0 +1,61 @@
+/* The pop-up on Profile that opens a gift code. Its words and pictures are in profile.html. */
+#gift-dialog {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    max-height: none;
+    padding: 12px;
+    border: 0;
+    color: inherit;
+    background: var(--scrim, rgba(8, 10, 12, 0.8));
+}
+#gift-dialog[open] { display: grid; place-items: center; }
+#gift-dialog > .px-box { display: grid; width: min(100%, 340px); max-height: 100%; padding: 8px 12px 10px; overflow: auto; scrollbar-width: none; }
+#gift-dialog h2 { grid-area: 1 / 1; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+#gift-dialog .button-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: auto; }
+
+/* Both sides have the same place, so the box keeps its size when the gift opens. */
+#gift-form, #gift-opened { grid-area: 2 / 1; display: flex; flex-direction: column; min-width: 0; }
+[data-step="open"] :is(#gift-title, #gift-form), #gift-dialog:not([data-step="open"]) #gift-opened { visibility: hidden; }
+
+#gift-text { display: block; width: 100%; height: 58px; margin: 10px 0 0; padding: 7px 11px; border: 0; font: inherit; line-height: 22px; color: var(--text-bright); resize: none; scrollbar-width: none; user-select: text; -webkit-user-select: text; }
+/* It always has the focus, so the gold frame would say nothing. The caret shows it. */
+#gift-text:focus-visible { --line: var(--line-hover); }
+#gift-dialog:focus { outline: none; }
+#gift-status { min-height: 40px; margin-block: 6px; font-size: 0.88rem; line-height: 20px; }
+[data-step="closed"] #gift-status { color: var(--danger); }
+
+#gift-opened { text-align: center; }
+#gift-opened h3 { margin-top: 4px; font-size: 1.12rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+#gift-level { margin-left: 5px; font-size: 0.94rem; font-weight: 500; color: var(--text-muted); }
+#gift-note { margin-top: 4px; font-size: 0.94rem; overflow-wrap: anywhere; }
+#gift-note:empty { display: none; }
+#gift-note ~ p { margin-block: 4px 10px; font-size: 0.88rem; }
+
+/* The present. It shares its place with the title, which is above it while it is closed. */
+#present { grid-area: 1 / 1; position: relative; justify-self: center; width: 96px; height: 104px; }
+#present > * { position: absolute; }
+#present svg { left: 8px; bottom: 5px; width: 80px; height: 66px; shape-rendering: crispEdges; }
+/* gift.js puts the Pokémon in the middle of the present. --rim is how far its picture goes
+   down behind the front, and --sunk how far it has to go down to be out of sight. */
+#present img { width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
+#present .ball { --rim: 5px; --sunk: 32px; left: 30px; bottom: 36px; width: 36px; height: 36px; }
+#present i { inset: 0 -20px 25px; background: conic-gradient(from -45deg at 50% 100%, transparent 0 12deg, var(--reward) 0 20deg, transparent 0 32deg, var(--reward) 0 40deg, transparent 0 50deg, var(--reward) 0 58deg, transparent 0 70deg, var(--reward) 0 78deg, transparent 0); opacity: 0; }
+#gift-dialog:not([data-step="open"]) :is(img, .ball), [data-step="open"] .lid { visibility: hidden; }
+/* Without its sprite, the Pokémon stays in its ball. */
+body:not(.ankimon-sprites-hidden) #present:not(.no-sprite) .ball, .no-sprite img { display: none; }
+
+/* Too low for the picture and the buttons */
+@media (max-height: 340px) { #present { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-step="busy"] #present svg { animation: gift-shake 0.4s step-end infinite; }
+    [data-step="open"] .lid { animation: gift-lid 0.56s steps(7) both; }
+    [data-step="open"] :is(img, .ball) { animation: gift-rise 0.64s steps(16) 0.24s backwards; }
+    [data-step="open"] #present i { animation: gift-light 1.2s steps(6) 0.16s; }
+}
+@keyframes gift-shake { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+@keyframes gift-lid { from { visibility: visible; } 99% { visibility: visible; opacity: 1; } to { visibility: hidden; transform: translate(42px, -42px); opacity: 0; } }
+/* Nothing shows below the edge of the present, or a wide Pokémon would stick out of its sides. */
+@keyframes gift-rise { from { transform: translateY(var(--sunk)); clip-path: inset(0 0 calc(var(--sunk) + var(--rim))); } to { transform: none; clip-path: inset(0 0 var(--rim)); } }
+@keyframes gift-light { 30% { opacity: 0.32; } }

@@ -6,8 +6,9 @@
     <title>Ankimon Profile</title>
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261225.3">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261225.4">
     <link rel="stylesheet" href="profile.css?v=20261224.3">
+    <link rel="stylesheet" href="gift.css?v=20261225">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -129,9 +130,42 @@
         </div>
     </div>
 
+    <!-- Ankimon > Profile > Use a Gift Code. See gift.js. -->
+    <dialog id="gift-dialog" aria-labelledby="gift-title" data-step="closed" tabindex="-1">
+        <div class="px-box">
+            <h2 id="gift-title">Use a gift code</h2>
+            <div id="present" aria-hidden="true">
+                <i></i>
+                <svg class="inside" viewBox="0 0 80 66"><path fill="#3a1220" d="M9 22h62v1h-62zM9 23h1v11h-1zM70 23h1v11h-1z"/><path fill="#5e1a28" d="M10 25h60v9h-60z"/><path fill="#45111d" d="M10 23h60v2h-60z"/></svg>
+                <img id="gift-picture" alt="">
+                <svg class="ball" viewBox="0 0 36 36"><path fill="#3a1220" d="M14 0h8v1h-8zM11 1h4v1h-4zM21 1h4v1h-4zM9 2h2v1h-2zM25 2h2v1h-2zM7 3h2v1h-2zM27 3h2v1h-2zM6 4h2v1h-2zM28 4h2v1h-2zM5 5h2v1h-2zM29 5h2v1h-2zM4 6h2v1h-2zM30 6h2v1h-2zM3 7h2v1h-2zM31 7h2v1h-2zM3 8h1v1h-1zM32 8h1v1h-1zM2 9h1v2h-1zM33 9h1v2h-1zM1 11h1v4h-1zM34 11h1v4h-1zM17 12h2v2h-2zM15 13h2v2h-2zM19 13h2v2h-2zM0 14h1v8h-1zM14 14h1v3h-1zM21 14h1v3h-1zM35 14h1v8h-1zM13 15h1v6h-1zM22 15h1v6h-1zM1 17h12v2h-12zM23 17h12v2h-12zM14 19h1v3h-1zM21 19h1v3h-1zM1 21h1v4h-1zM15 21h2v2h-2zM19 21h2v2h-2zM34 21h1v4h-1zM17 22h2v2h-2zM2 25h1v2h-1zM33 25h1v2h-1zM3 27h1v2h-1zM32 27h1v2h-1zM4 28h1v2h-1zM31 28h1v2h-1zM5 29h1v2h-1zM30 29h1v2h-1zM6 30h1v2h-1zM29 30h1v2h-1zM7 31h1v2h-1zM28 31h1v2h-1zM8 32h1v1h-1zM27 32h1v1h-1zM9 33h2v1h-2zM25 33h2v1h-2zM11 34h4v1h-4zM21 34h4v1h-4zM14 35h8v1h-8z"/><path fill="#d8434e" d="M15 1h6v11h-6zM11 2h4v4h-4zM21 2h4v12h-4zM9 3h2v3h-2zM25 3h2v14h-2zM8 4h1v3h-1zM27 4h1v13h-1zM7 5h1v12h-1zM28 5h1v12h-1zM6 6h1v11h-1zM13 6h2v1h-2zM29 6h1v11h-1zM5 7h1v10h-1zM14 7h1v7h-1zM30 7h1v10h-1zM4 8h1v9h-1zM31 8h1v9h-1zM3 9h1v8h-1zM2 11h1v6h-1zM8 11h1v6h-1zM13 11h1v4h-1zM9 12h4v5h-4zM15 12h2v1h-2zM19 12h2v1h-2zM22 14h3v1h-3zM1 15h1v2h-1zM23 15h2v2h-2z"/><path fill="#ef7078" d="M9 6h4v6h-4zM8 7h1v4h-1zM13 7h1v4h-1z"/><path fill="#ab2d3d" d="M32 9h1v8h-1zM33 11h1v6h-1zM34 15h1v2h-1z"/><path fill="#cdc3b2" d="M17 14h2v1h-2zM15 15h2v1h-2zM19 15h2v1h-2zM15 16h1v1h-1zM20 16h1v1h-1zM14 17h1v2h-1zM21 17h1v2h-1zM15 19h1v2h-1zM20 19h1v2h-1zM31 19h4v2h-4zM16 20h1v1h-1zM19 20h1v1h-1zM17 21h2v1h-2zM30 21h4v4h-4zM29 23h1v7h-1zM28 24h1v7h-1zM30 25h3v2h-3zM27 26h1v6h-1zM26 27h1v6h-1zM30 27h2v1h-2zM24 28h2v5h-2zM30 28h1v1h-1zM23 29h1v5h-1zM21 30h2v4h-2zM18 31h3v4h-3zM9 32h9v1h-9zM11 33h7v1h-7zM24 33h1v1h-1zM15 34h3v1h-3z"/><path fill="#f8f4ea" d="M17 15h2v6h-2zM16 16h1v4h-1zM19 16h1v4h-1zM15 17h1v2h-1zM20 17h1v2h-1zM1 19h12v2h-12zM23 19h8v2h-8zM2 21h12v4h-12zM22 21h8v2h-8zM14 22h1v10h-1zM21 22h1v8h-1zM15 23h2v9h-2zM19 23h2v8h-2zM22 23h7v1h-7zM17 24h2v7h-2zM22 24h6v2h-6zM3 25h11v2h-11zM22 26h5v1h-5zM4 27h10v1h-10zM22 27h4v1h-4zM5 28h9v1h-9zM22 28h2v1h-2zM6 29h8v1h-8zM22 29h1v1h-1zM7 30h7v1h-7zM8 31h6v1h-6zM17 31h1v1h-1z"/></svg>
+                <svg class="front" viewBox="0 0 80 66"><path fill="#3a1220" d="M10 30h60v1h-60zM9 31h1v34h-1zM70 31h1v34h-1zM10 65h60v1h-60z"/><path fill="#d8434e" d="M12 33h22v30h-22zM46 33h22v30h-22z"/><path fill="#ef7078" d="M10 31h60v1h-60zM10 32h24v1h-24zM46 32h22v1h-22zM10 33h2v30h-2z"/><path fill="#ab2d3d" d="M34 32h1v33h-1zM45 32h1v33h-1zM68 32h2v33h-2zM10 63h24v2h-24zM46 63h22v2h-22z"/><path fill="#f8f4ea" d="M35 32h7v31h-7z"/><path fill="#cdc3b2" d="M42 32h3v33h-3zM35 63h7v2h-7z"/></svg>
+                <svg class="lid" viewBox="0 0 80 66"><path fill="#3a1220" d="M26 7h6v1h-6zM48 7h6v1h-6zM25 8h1v1h-1zM32 8h2v1h-2zM46 8h2v1h-2zM54 8h1v1h-1zM24 9h1v1h-1zM34 9h1v1h-1zM45 9h1v1h-1zM55 9h1v1h-1zM23 10h1v4h-1zM35 10h1v1h-1zM44 10h1v1h-1zM56 10h1v4h-1zM27 11h5v1h-5zM36 11h1v1h-1zM43 11h1v1h-1zM48 11h5v1h-5zM27 12h1v1h-1zM31 12h2v1h-2zM37 12h6v1h-6zM47 12h2v1h-2zM52 12h1v1h-1zM28 13h2v1h-2zM32 13h2v2h-2zM37 13h1v6h-1zM42 13h1v6h-1zM46 13h2v2h-2zM50 13h2v1h-2zM24 14h1v1h-1zM30 14h2v1h-2zM48 14h2v1h-2zM55 14h1v1h-1zM25 15h1v1h-1zM54 15h1v1h-1zM26 16h2v1h-2zM36 16h1v1h-1zM43 16h1v1h-1zM52 16h2v1h-2zM28 17h3v2h-3zM35 17h1v2h-1zM44 17h1v2h-1zM49 17h3v2h-3zM6 18h22v1h-22zM31 18h4v1h-4zM36 18h1v1h-1zM38 18h4v1h-4zM43 18h1v1h-1zM45 18h4v1h-4zM52 18h22v1h-22zM5 19h1v12h-1zM74 19h1v12h-1zM6 31h68v1h-68z"/><path fill="#d8434e" d="M8 21h26v8h-26zM46 21h26v8h-26z"/><path fill="#ef7078" d="M6 19h28v2h-28zM46 19h26v2h-26zM6 21h2v8h-2z"/><path fill="#ab2d3d" d="M34 19h1v12h-1zM45 19h1v12h-1zM72 19h2v12h-2zM6 29h28v2h-28zM46 29h26v2h-26z"/><path fill="#f8f4ea" d="M26 8h6v2h-6zM48 8h6v2h-6zM25 9h1v6h-1zM32 9h2v2h-2zM46 9h2v2h-2zM54 9h1v6h-1zM24 10h1v4h-1zM26 10h1v1h-1zM34 10h1v3h-1zM45 10h1v3h-1zM53 10h1v1h-1zM55 10h1v4h-1zM33 11h1v1h-1zM35 11h1v6h-1zM44 11h1v6h-1zM46 11h1v1h-1zM36 12h1v4h-1zM43 12h1v4h-1zM26 13h1v3h-1zM38 13h4v5h-4zM53 13h1v3h-1zM27 14h1v2h-1zM52 14h1v2h-1zM28 15h2v2h-2zM34 15h1v3h-1zM45 15h1v3h-1zM50 15h2v2h-2zM30 16h4v1h-4zM46 16h4v1h-4zM31 17h3v1h-3zM46 17h3v1h-3zM35 19h7v10h-7z"/><path fill="#cdc3b2" d="M27 10h5v1h-5zM48 10h5v1h-5zM26 11h1v2h-1zM32 11h1v1h-1zM47 11h1v1h-1zM53 11h1v2h-1zM33 12h1v1h-1zM46 12h1v1h-1zM27 13h1v1h-1zM34 13h1v2h-1zM45 13h1v2h-1zM52 13h1v1h-1zM28 14h2v1h-2zM50 14h2v1h-2zM30 15h4v1h-4zM46 15h4v1h-4zM36 17h1v1h-1zM43 17h1v1h-1zM42 19h3v12h-3zM35 29h7v2h-7z"/></svg>
+            </div>
+            <form id="gift-form">
+                <textarea id="gift-text" class="px-field" aria-label="Code or message" placeholder="Paste the code or the message" autocomplete="off" spellcheck="false"></textarea>
+                <p id="gift-status" role="status"></p>
+                <div class="button-row">
+                    <button type="button" class="px-button" data-close>Cancel</button>
+                    <button class="px-button primary">Open</button>
+                </div>
+            </form>
+            <div id="gift-opened" role="status">
+                <h3><span class="px-gift"><span id="gift-words" class="sr-only"></span><span id="gift-name"></span></span> <span id="gift-level"></span></h3>
+                <p id="gift-note" class="px-book"></p>
+                <p>It is in your Pokémon PC.</p>
+                <div class="button-row">
+                    <button type="button" class="px-button" id="gift-again">Use another code</button>
+                    <button type="button" class="px-button" data-close>Close</button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
     <script src="../web/pixel-menu.js?v=20261224"></script>
     <script src="../ankimon_items_web/nav-switcher.js?v=20261225"></script>
-    <script src="trainer-card.js?v=20261224.2"></script>
-    <script src="profile.js?v=20261224.2"></script>
+    <script src="trainer-card.js?v=20261225"></script>
+    <script src="gift.js?v=20261225"></script>
+    <script src="profile.js?v=20261225"></script>
 </body>
 </html>

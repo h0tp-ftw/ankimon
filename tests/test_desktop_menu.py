@@ -82,6 +82,7 @@ def _exercise_menu(profile, ready):
     assert ("Pokémon PC" in groups["Collection"]) == ready
     assert ("Flee from Wild Pokémon" in groups["Game"]) == ready
     assert ("Monthly Challenge" in groups["Profile"]) == ready
+    assert "Use a Gift Code" in groups["Profile"]
     assert "Verify and Repair Database" in groups["Tools"]
     assert "Download Resources" in groups["Tools"]
     assert groups["Tools"]["View Logs"].shortcut() == QKeySequence("Ctrl+Shift+L")
@@ -145,9 +146,13 @@ def _exercise_menu(profile, ready):
         name: Mock()
         for name in inspect.signature(menu_buttons.create_menu_actions).parameters
     }
-    with patch.dict(update_notice._waiting, {"version": True}):
+    with (
+        patch.dict(update_notice._waiting, {"version": True}),
+        patch.object(menu_buttons.gift_codes, "GIFT_SERVER_URL", ""),
+    ):
         menu_buttons.create_menu_actions(**parts | {"database_complete": False})
     assert "(1) Help" in _entries(mw.pokemenu)
+    assert "Use a Gift Code" not in _entries(menu_buttons.profile_menu)
 
 
 def _check_help_and_links(groups):
@@ -230,6 +235,8 @@ def _check_web_destinations(root, groups, singletons):
         groups["Profile"]["Trainer Card"].trigger()
         assert shell._pending_profile_action == "card"
         shell.push_screen_data.assert_called_once()
+        groups["Profile"]["Use a Gift Code"].trigger()
+        assert shell._pending_profile_action == "gift"
         if "Achievements" in groups["Profile"]:
             groups["Profile"]["Achievements"].trigger()
             assert shell._pending_profile_action == "badges"
@@ -237,7 +244,7 @@ def _check_web_destinations(root, groups, singletons):
             assert shell.current_screen == "items" and shell.pending_view == "owned"
             groups["Game"]["Item Shop"].trigger()
             assert shell.pending_view == "in_shop"
-            assert shell.push_screen_data.call_count == 3
+            assert shell.push_screen_data.call_count == 4
             groups["Collection"]["Pokémon PC"].trigger()
             assert shell.current_screen == "pc"
 

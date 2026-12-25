@@ -89,13 +89,18 @@
     // The name is always beside the picture, so the picture needs no text.
     const sprite = (m) => `<img class="sprite" src="${esc(spriteUrl(m))}" alt="" loading="lazy" ${spriteFallback(m)}>`;
     const itemIcon = (name) => `<img class="item" src="../user_files/sprites/items/${name}.png" alt="">`;
-    const nameOf = (m) => (m.s ? `<span class="px-shiny" data-tip="Shiny"><span class="sr-only">Shiny </span>${esc(m.n)}</span>` : esc(m.n));
-    // A sentence can have a name in it. The mark on both sides of a shiny one says what goes in foil.
-    const MARK = '\uE000';
-    const nameIn = (m) => (m.s ? MARK + m.n + MARK : m.n);
+    const nameOf = ({ n, s, g }) => {
+        const words = [s && 'Shiny', g && 'Gift'].filter(Boolean);
+        const look = words.map((word) => `px-${word.toLowerCase()}`).join(' ');
+        return look ? `<span class="${look}" data-tip="${words.join(' ')}"><span class="sr-only">${words.join(' ')} </span>${esc(n)}</span>` : esc(n);
+    };
+    // A sentence can have a name in it. The marks on both sides of a shiny one or a gift say what goes in foil.
+    const SHINY = '\uE000';
+    const GIFT = '\uE001';
+    const nameIn = ({ n, s, g }) => [s && SHINY, g && GIFT, n, s && SHINY, g && GIFT].filter(Boolean).join('');
     function say(box, text) {
-        const [before, name, after] = text.split(MARK);
-        const html = name ? esc(before) + nameOf({ n: name, s: 1 }) + esc(after) : esc(text);
+        const [before, name, after] = text.split(/[\uE000\uE001]+/);
+        const html = name ? esc(before) + nameOf({ n: name, s: text.includes(SHINY), g: text.includes(GIFT) }) + esc(after) : esc(text);
         if (box.said !== html) box.innerHTML = box.said = html;  // The same text again would start its glint over.
     }
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;

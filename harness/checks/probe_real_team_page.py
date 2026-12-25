@@ -45,7 +45,8 @@ def main() -> int:
     ids = {}
     for species, level in TEAM + BOX:
         pokemon = build_pokemon({"species": species, "level": level})
-        db.save_pokemon(pokemon.to_dict())
+        gift = {"gift_id": "probe"} if species == "snorlax" else {}
+        db.save_pokemon({**pokemon.to_dict(), **gift})
         ids[species] = str(pokemon.individual_id)
     db.set_main_pokemon(ids["eevee"])
     db.save_team([{"individual_id": ids[species]} for species, _ in TEAM])
@@ -189,13 +190,14 @@ def main() -> int:
     assert _wait_until(lambda: text("#team-count") == "4/6"), text("#team-count")
     names = [text(f"#slot-{slot} .px-name") for slot in range(6)]
     assert names == [
-        "Snorlax",
+        "Gift Snorlax",  # Only for screen readers. The name is purple.
         "Eevee",
         "Charizard",
         "Lapras",
         "Add Pokémon",
         "Add Pokémon",
     ], names
+    assert js("return document.querySelector('#slot-0 .px-gift').dataset.tip") == "Gift"
     assert "Pikachu" in text("#xp-share")
 
     # A refresh while a menu and the picker are open closes both.
@@ -218,6 +220,8 @@ def main() -> int:
         " [...fighter.querySelectorAll('.signs span')].map((s) => s.textContent).join())"
     )
     assert signs == ["", "", "Takes 4x", "Hits hard,Takes double"], signs
+    # Snorlax is a gift. The ground is darker then, because its name is purple.
+    assert js("return getComputedStyle(document.getElementById('stage')).getPropertyValue('--deep')") == "10%"
 
     # With sprites hidden, a Poké Ball stands in for each of the four.
     balls = (

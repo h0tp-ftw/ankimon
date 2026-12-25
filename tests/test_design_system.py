@@ -35,8 +35,8 @@ SCREENS = {
             "profile",
             "ankimon_profile_web",
             "profile.html",
-            "profile.js",
-            "profile.css",
+            "profile.js gift.js",
+            "profile.css gift.css",
         ),
         (
             "backup_manager",

@@ -166,6 +166,7 @@ def test_fallback_variables_exist():
         (SRC / "ankimon_items_web" / "items.css", set()),
         (SRC / "ankimon_items_web" / "pixel-shell.css", set()),
         (SRC / "ankimon_profile_web" / "profile.css", set()),
+        (SRC / "ankimon_profile_web" / "gift.css", set()),
         (
             SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
             set(),
@@ -239,6 +240,13 @@ def test_every_type_is_readable_on_its_own_color(theme, text):
         assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
 
 
+def _at_the_peak(color):
+    """The name of a gift when its pulse is brightest."""
+    return "#" + "".join(
+        f"{min(255, round(int(color[i : i + 2], 16) * 1.25)):02x}" for i in (1, 3, 5)
+    )
+
+
 def _card_colors(theme):
     """In the Pokémon PC. Its stylesheet has the dark ones, as the page falls back to them."""
     pc = (SRC / "ankimon_pc_web" / "pc.css").read_text("utf-8")
@@ -254,7 +262,7 @@ def test_a_favorite_is_readable_on_its_card(theme):
     """Also while the light crosses the card."""
     colors = _card_colors(theme)
     for surface in ("plate", "light"):
-        for text in ("text-bright", "text-main", "text-muted", "shiny"):
+        for text in ("text-bright", "text-main", "text-muted", "shiny", "favorite-gift"):
             found = _contrast(colors[f"--{text}"], colors[f"--favorite-{surface}"])
             assert found >= 4.5, f"{text} on {surface}: {found:.2f}"
     assert _contrast(colors["--favorite-line"], colors["--bg-dark"]) >= 3
@@ -263,18 +271,48 @@ def test_a_favorite_is_readable_on_its_card(theme):
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_the_best_friend_is_readable_on_its_card(theme):
-    """``gold`` is the name of a shiny one. The pink light crosses it in a moment, but the
-    teal one of a favorite can stand still."""
+    """``gold`` is the name of a shiny one, ``gift`` that of a gift. The pink light
+    crosses it in a moment, but the teal one of a favorite can stand still."""
     colors = _card_colors(theme)
     for surface, text, least in (
         *((surface, "ink", 4.5) for surface in ("plate", "light", "favorite")),
         ("plate", "gold", 4.5),
         ("light", "gold", 4),
         ("favorite", "gold", 4.5),
+        ("plate", "gift", 4.5),
+        ("light", "gift", 4),
+        ("favorite", "gift", 4.5),
     ):
         found = _contrast(colors[f"--friend-{text}"], colors[f"--friend-{surface}"])
         assert found >= least, f"{text} on {surface}: {found:.2f}"
+    peak = _at_the_peak(colors["--friend-gift"])
+    assert _contrast(peak, colors["--friend-plate"]) >= 4.5
     assert _contrast(colors["--friend-line"], colors["--bg-dark"]) >= 3
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_name_of_a_gift_is_readable_on_the_page(theme):
+    colors = _variables(PIXEL, ":root") | (PIXEL_LIGHT if theme == "light" else {})
+    for surface in ("bg-darker", "bg-dark", "bg-side", "bg-card"):
+        assert _contrast(colors["--gift"], colors[f"--{surface}"]) >= 4.5, surface
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_name_of_a_gift_is_readable_in_matchups(theme):
+    """The names are on the ground, which has some of the color of the wild type."""
+    team = (SRC / "ankimon_profile_web" / "team.css").read_text("utf-8")
+    share = int(re.search(r"#stage:has\(\.px-gift\) { --deep: (\d+)%; }", team)[1]) / 100
+    shared = _variables(PIXEL, ":root")
+    colors = shared | (PIXEL_LIGHT if theme == "light" else {})
+    types = {n: c for n, c in shared.items() if re.match("--type-(?!ink|paper)", n)}
+    assert len(types) == 18
+    for name, color in types.items():
+        ground = "#" + "".join(
+            f"{round(int(color[i : i + 2], 16) * share + int(colors['--bg-dark'][i : i + 2], 16) * (1 - share)):02x}"
+            for i in (1, 3, 5)
+        )
+        for gift in (colors["--gift"], _at_the_peak(colors["--gift"])):
+            assert _contrast(gift, ground) >= 4.5, name
 
 
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])

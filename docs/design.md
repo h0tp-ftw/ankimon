@@ -114,6 +114,10 @@ sprites](screenshots/profile/no-sprites.png).
   the window. It shows sprites even if the player hides them in Ankimon, because it
   is made to be shared. `card_export.py` hands the page its pictures as data URLs, because a
   canvas that has used a local file can't be read back.
+- **Use a Gift Code** in the menu opens a pop-up here (`gift.js` and `gift_bridge.py`).
+  What comes out has a `gift_id` in its record for good (`_carry_locks_and_gift` in
+  `database_manager.py`). Its name is in `px-gift` purple wherever that of a shiny one is
+  gold, and it can't be traded.
 - Badge names live in `addon_files/badges.json`. Keep them short, because a badge
   has little room on the page. Leave out the final "!", which the badge pop-up adds.
 
@@ -273,8 +277,9 @@ of commands on its tile, and an empty slot opens the picker.
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the
   same heights. The types run from the team's best arena to its worst. The names
-  are in the ground and what each Pokémon does there is below it. With sprites hidden,
-  the team stays in its Poké Balls.
+  are in the ground and what each Pokémon does there is below it. While a gift is on the
+  team, that ground has less of the color, so that a purple name can be read on it. With
+  sprites hidden, the team stays in its Poké Balls.
 - `openMenu` in `team.js` draws the commands and the lists of the dropdowns,
   because the system would draw its own list for a `<select>`.
 - There is no dialogue box. `data-tip` gives a control a tip, which holds the
@@ -320,8 +325,8 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The one Pokémon with the most friendship, the best friend, is on a bright pink card. If it
   is a favorite as well, the light on the pink is teal. A card that was half pink and half
   teal split its name. Without animations the teal light stands still in the middle of the
-  card. Words on the pink are white, or black in light mode, and a shiny name has a gold
-  that can be read on it.
+  card. Words on the pink are white, or black in light mode, and the name of a shiny one or
+  a gift has a gold or purple that can be read on it.
 - The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
   details it stands on ground in the color of its first type, as on Team.
 - While the details are open, they follow the arrow keys. A right click has the quick
@@ -357,11 +362,12 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   there.
 - **Disable animations** is below the filters and a little apart from them, as **Clear
   filters** leaves it alone. The page has still sprites then, and the sky, the sparks, the
-  light on the cards and the glint of shiny names stop, as with reduced motion. It is off
+  light on the cards and the glint and glow of names stop, as with reduced motion. It is off
   at first, is saved with the settings (`gui.pc_disable_animations`) and changes no other
   window.
 - The **About** tab ends with the entry from the Ankidex, set like a line from a book.
-- What can't be done to the Pokémon in battle is turned off, and a tip says why.
+- What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
+  **Trade** for a gift from a maintainer.
 
 The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
 moves goes through `change_moves` there. See also the
@@ -533,8 +539,10 @@ the styles.
   short card, and keeps a long one's text from running through the HUD.
 - The card decides between light and dark text, not Anki's theme: a note type or
   another add-on can have white cards in dark mode.
-- The name of a shiny Pokémon is in the gold foil of `px-shiny`, which the HUD's styles
-  repeat. A star only stands in for it while names are hidden or **Styling** is off.
+- The name of a shiny Pokémon is in the gold foil of `px-shiny`, and that of a gift in the
+  purple of `px-gift`. The HUD's styles repeat both, and its switch for the shiny name
+  turns off both. A star only stands in for the gold while names are hidden or **Styling**
+  is off.
 - Clicks go through the HUD to the card.
 - **Styling** off is plain text without a style sheet, apart from the text color in
   dark mode.

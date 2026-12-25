@@ -73,10 +73,10 @@ function makeElement(tag, className, text) {
     return element;
 }
 
-// A shiny Pokémon's name is in foil. Only screen readers get the word.
-function nameOf(name, shiny) {
-    const label = makeElement('span', shiny ? 'px-shiny' : '');
-    if (shiny) label.appendChild(makeElement('span', 'sr-only', 'Shiny '));
+// The name of a shiny Pokémon or a gift is in foil. Only screen readers get the words.
+function nameOf(name, shiny, gift) {
+    const label = makeElement('span', [shiny && 'px-shiny', gift && 'px-gift'].filter(Boolean).join(' '));
+    if (shiny || gift) label.appendChild(makeElement('span', 'sr-only', `${shiny ? 'Shiny ' : ''}${gift ? 'Gift ' : ''}`));
     label.appendChild(document.createTextNode(name));
     return label;
 }
@@ -112,7 +112,7 @@ function renderHistory(historyList) {
         const [, , story] = outcomeMeta || ['', '', '{us} met a wild {them}.'];
         // One pass, so a name that contains a placeholder is left alone.
         const sentence = story.split(/(\{us\}|\{them\})/).flatMap(part => (part === '{us}'
-            ? [nameOf(companion, entry.companion_shiny), ` (Lv ${companionLevel})`]
+            ? [nameOf(companion, entry.companion_shiny, entry.companion_gift), ` (Lv ${companionLevel})`]
             : part === '{them}' ? [nameOf(enemy, entry.enemy_shiny), ` (Lv ${enemyLevel})`] : part));
         const rewards = [[entry.xp_gained, ' XP'], [entry.trainer_xp_gained, ' Trainer XP'], [entry.cash_gained, '¥']]
             .map(([rawValue, unit]) => [positiveNumber(rawValue), unit]);
@@ -131,7 +131,7 @@ function renderHistory(historyList) {
         badge.role = 'group';
         badge.ariaLabel = `${sentence.map(part => part.textContent ?? part).join('')} ${detail}. ${formatTime(entry.timestamp)}`;
         cell('').appendChild(badge);
-        cell('name').appendChild(nameOf(companion, entry.companion_shiny));
+        cell('name').appendChild(nameOf(companion, entry.companion_shiny, entry.companion_gift));
         cell('number level', companionLevel);
         cell('name').appendChild(nameOf(enemy, entry.enemy_shiny));
         cell('number level', enemyLevel);

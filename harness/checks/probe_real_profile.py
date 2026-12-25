@@ -9,6 +9,8 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * a catch, XP, cash and a badge reach the open page, even during a rename;
 * the name of a shiny Pokémon is in foil, in its tile and in the dialogue box;
 * Export card copies and saves a picture and awards its badge once;
+* the desktop menu opens a gift code: a copied code is filled in and not sent, a problem
+  keeps the text, Enter opens the present, and its note stays plain text and fits;
 * long names never push a panel or a name past its edge, at five window widths;
 * Manage opens Team, and the arrow keys reach every part at three window sizes;
 * the desktop menu opens the trainer card, the sprite chooser and the badges.
@@ -32,7 +34,8 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 from PyQt6.QtWidgets import QApplication
@@ -98,6 +101,13 @@ class ProfilePage:
             else:
                 QTest.keyClick(target, key)
         # The page gets the keys a moment later, so wait() for what they do.
+        self.js("0")
+
+    def hold_enter(self):
+        """One of the repeats that the system sends while Enter is held."""
+        nothing = Qt.KeyboardModifier.NoModifier
+        event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, nothing, "\r", True)
+        QCoreApplication.sendEvent(self.view.focusProxy(), event)
         self.js("0")
 
     def open(self):
@@ -282,6 +292,106 @@ def _check_export(profile, session):
     profile.wait_for_text("#badge-summary", "2/21 earned")
 
 
+def _check_gift_code(profile, session):
+    """Open a gift with the keyboard alone. The harness is offline, so ask no server."""
+    from unittest.mock import patch
+
+    from Ankimon import menu_buttons
+    from Ankimon.ankimon_profile_web import gift_bridge
+    from Ankimon.functions.gift_codes import PROBLEMS
+
+    gift = {
+        "id": "probe",
+        "pokemon": {"id": 172, "level": 50, "shiny": True},
+        "note": HOSTILE,
+    }
+    menu = {action.text(): action for action in menu_buttons.profile_menu.actions()}
+    text, status = "#gift-text", "document.getElementById('gift-status').textContent"
+    step = "document.getElementById('gift-dialog').dataset.step"
+    is_open = "document.getElementById('gift-dialog').open"
+    in_field = "document.activeElement.id === 'gift-text'"
+    value = f"document.querySelector('{text}').value"
+    before = session.services.db.get_pokemon_count()
+
+    QApplication.clipboard().setText("Your gift code is `K7QM-2XPD-9RTA`.")
+    with patch.object(gift_bridge, "request_gift") as request:
+        menu["Use a Gift Code"].trigger()
+        profile.wait(f"{is_open} && {in_field}", "the pop-up did not open")
+        profile.wait(f"{value} === 'K7QM-2XPD-9RTA'", "the copied code is not there")
+        request.assert_not_called()
+        # What is there is selected, so that typing replaces it.
+        profile.press("no code", Qt.Key.Key_Return)
+        profile.wait(f"{status} === {json.dumps(PROBLEMS['no_code'])}", "no problem")
+        request.assert_not_called()
+    assert profile.js(value) == "no code"
+    # The arrow keys belong to the text, not to the page under the pop-up.
+    profile.press(Qt.Key.Key_Left)
+    profile.wait(f"document.querySelector('{text}').selectionEnd === 0", "no arrow keys")
+    profile.js(f"document.querySelector('{text}').select()")
+
+    # Without a connection. The code stays for the next try.
+    profile.press("K7QM 2XPD 9RTA", Qt.Key.Key_Return)
+    profile.wait(f"{status} === {json.dumps(PROBLEMS['offline'])}", "not offline")
+    with patch.object(gift_bridge, "request_gift", return_value=gift):
+        profile.press(Qt.Key.Key_Return)
+        profile.wait(f"{step} === 'open'", "the present did not open")
+    # Its name is purple, here and in the tile, and only screen readers get the words.
+    profile.wait_for_text("#gift-opened h3 .px-shiny.px-gift", "Shiny Gift Pichu")
+    profile.wait_for_text("[data-part=recent] .px-shiny.px-gift", "Shiny Gift Pichu")
+    # The words for screen readers don't make a short name long.
+    assert profile.js("document.querySelector('[data-part=recent] b.short .px-gift') !== null")
+    profile.wait_for_text("#gift-level", "Lv 50")
+    profile.wait_for_text("#gift-note", HOSTILE)
+    assert profile.js("!document.querySelector('img[src=x]') && !window.a")
+    assert session.services.db.get_pokemon_count() == before + 1
+    profile.hold_enter()
+    assert profile.js(is_open), "holding Enter closed the gift"
+
+    profile.press(Qt.Key.Key_Right, Qt.Key.Key_Return)
+    profile.wait(f"{step} === 'closed' && {in_field}", "no place for another code")
+    # While the server answers, Escape neither closes the pop-up nor the window.
+    with patch.object(gift_bridge, "run_query") as query:
+        profile.press("K7QM-2XPD-9RTA", Qt.Key.Key_Return, Qt.Key.Key_Return)
+        profile.wait(f"{step} === 'busy'", "nothing says that it asks the server")
+        profile.press(Qt.Key.Key_Escape)
+        assert profile.js(is_open) and profile.window.isVisible()
+        query.assert_called_once()
+        refuse = query.call_args.args[2]
+        refuse(gift_bridge.GiftProblem("used"))
+    profile.wait(f"{status} === {json.dumps(PROBLEMS['used'])}", "no answer")
+    profile.press(Qt.Key.Key_Escape)
+    profile.wait(f"!{is_open}", "Escape did not close the pop-up")
+    assert profile.window.isVisible(), "Escape closed the window"
+
+    # The code that failed is still there, but the player has copied another one.
+    QApplication.clipboard().setText("Your gift code is `BBBB-1111-AAAA`.")
+    menu["Use a Gift Code"].trigger()
+    profile.wait(f"{is_open} && {value} === 'BBBB-1111-AAAA'", "the old code is there")
+    assert profile.js(status) == ""
+
+    # The longest note fits in wide letters, and the form does not keep its height.
+    box = "document.querySelector('#gift-dialog > .px-box')"
+    size = profile.window.size()
+    profile.window.resize(840, 590)
+    profile.wait("innerWidth === 840", "the window has another size")
+    height = profile.js(f"{box}.offsetHeight")
+    answer = {"name": "Pichu", "level": 5, "shiny": False, "note": "漢" * 200}
+    profile.js(f"window.showGift({json.dumps(answer)})")
+    profile.wait(f"{step} === 'open'", "the present did not open")
+    assert profile.js(f"{box}.scrollHeight <= {box}.clientHeight"), "the note is cut off"
+    note_style = "getComputedStyle(document.getElementById('gift-note')).fontStyle"
+    assert profile.js(note_style) == "normal", "Chinese is slanted"
+    profile.press(Qt.Key.Key_Escape)
+    menu["Use a Gift Code"].trigger()
+    profile.wait(f"{is_open} && {step} === 'closed'", "no place for another code")
+    assert profile.js(f"{box}.offsetHeight") == height
+    profile.press(Qt.Key.Key_Escape)
+    profile.wait(f"!{is_open}", "Escape did not close the pop-up")
+    profile.window.resize(size)
+    errors = [event for event in session.events.drain() if event["type"] == "error"]
+    assert not errors, errors
+
+
 def _check_arrow_keys(profile, window):
     """Follow every arrow from every stop. Nothing may be out of reach or covered."""
     walk = """
@@ -413,6 +523,7 @@ def main() -> int:
 
     _check_live_updates(profile, session)
     _check_export(profile, session)
+    _check_gift_code(profile, session)
     _check_long_names(profile, window)
     _check_arrow_keys(profile, window)
     if len(sys.argv) > 1:

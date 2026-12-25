@@ -210,6 +210,23 @@ def test_history_add_get_clear_and_none_safety(mobile_db):
     assert db.get_mobile_history() == []
 
 
+def test_history_knows_a_gift_without_a_new_column(mobile_db):
+    """AnkiSync refuses a save with a column that the other computer doesn't have."""
+    from Ankimon.save_sync import _TABLES
+
+    db, _ = mobile_db
+    looks = [(False, False), (True, False), (False, True), (True, True)]
+    for time, (shiny, gift) in enumerate(looks):
+        db.add_mobile_history_entry({
+            "timestamp": -time, "outcome": "caught",
+            "companion_shiny": shiny, "companion_gift": gift,
+        })
+    rows = db.get_mobile_history()
+    assert [(r["companion_shiny"], r["companion_gift"]) for r in rows] == looks
+    columns = db.execute("PRAGMA table_info(mobile_battle_history)").fetchall()
+    assert [c[1] for c in columns] == _TABLES["mobile_battle_history"].split(",")
+
+
 def test_legacy_mobile_history_keeps_rows_after_upgrade(tmp_path):
     import sqlite3
 
@@ -943,11 +960,14 @@ def friendship_companion(tmp_path, monkeypatch):
             db.close()
 
 
+@pytest.mark.parametrize("gift", [False, True])
 @pytest.mark.parametrize("shiny", [False, True])
-def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny):
+def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny, gift):
     state = friendship_companion
     main = state.create(active=True, shiny=not shiny)
     selected = state.create(individual_id="OTHER", shiny=shiny)
+    if gift:
+        state.db.save_pokemon({**selected.to_dict(), "gift_id": "one"})
     state.db.save_team([{"individual_id": p.individual_id} for p in (main, selected)])
     state.db.queue_mobile_battles([{"id": 100, "cid": 10, "ease": 3, "time": 5000, "type": 1}])
     host = types.ModuleType("aqt")
@@ -963,12 +983,14 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     )
     assert replay["result"]["companion_id"] == selected.individual_id
     assert replay["result"]["companion_shiny"] is shiny
+    assert replay["result"]["companion_gift"] is gift
     result = state.sync.commit_replay_outcome(
         "defeat", replay["current_pending_outcome"], state.db, settings, None, main,
     )
     assert result.get("success"), result
     row, = state.db.get_mobile_history()
-    assert row["companion_shiny"] is shiny
+    assert (row["companion_shiny"], row["companion_gift"]) == (shiny, gift)
+    assert ("gift_id" in state.db.get_pokemon("OTHER")) is gift
     assert state.db.get_pending_mobile_count() == 0
 
 

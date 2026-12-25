@@ -477,7 +477,7 @@ function memberTile(prefix, member, line) {
     const image = tile.appendChild(make('img', `${prefix}-sprite`));
     image.alt = '';
     setSprite(image, member.sprite_path);
-    setPokemonName(tile.appendChild(make('span', `${prefix}-name`)), member.name, member.shiny);
+    setPokemonName(tile.appendChild(make('span', `${prefix}-name`)), member.name, member.shiny, member.gift);
     tile.appendChild(make('small', `${prefix}-line`, line));
     return tile;
 }
@@ -503,7 +503,7 @@ function renderTeam(team, onHold) {
         const tile = grid.children[i];
         tile.disabled = onHold;
         tile.setAttribute('aria-pressed', !member.inactive);
-        tile.sentence = [pokemonName(member.name, member.shiny), member.inactive ? ' will sit out.' : ' will battle.'];
+        tile.sentence = [pokemonName(member.name, member.shiny, member.gift), member.inactive ? ' will sit out.' : ' will battle.'];
         tile.dataset.help = !member.inactive ? '|Press to let it sit out.'
             : nobody ? '|With nobody picked, your main Pokémon battles alone.' : '|Press to bring it back.';
     });
@@ -773,18 +773,18 @@ function loadNextBattle() {
     });
 }
 
-// A shiny Pokémon's name is in foil. Only screen readers get the word.
-const strong = (name, shiny) => (shiny ? `<strong class="px-shiny"><span class="sr-only">Shiny </span>${escapeHtml(name)}</strong>` : `<strong>${escapeHtml(name)}</strong>`);
-
-function pokemonName(name, shiny) {
-    if (!shiny) return name || '';
-    const foil = make('span', 'px-shiny');
-    foil.append(make('span', 'sr-only', 'Shiny '), name);
+// The name of a shiny Pokémon or a gift is in foil. Only screen readers get the words.
+function pokemonName(name, shiny, gift, tag = 'span') {
+    if (!shiny && !gift) return name || '';
+    const foil = make(tag, [shiny && 'px-shiny', gift && 'px-gift'].filter(Boolean).join(' '));
+    foil.append(make('span', 'sr-only', `${shiny ? 'Shiny ' : ''}${gift ? 'Gift ' : ''}`), name);
     return foil;
 }
 
-function setPokemonName(label, name, shiny) {
-    label.replaceChildren(pokemonName(name, shiny));
+const strong = (name, shiny, gift) => pokemonName(name, shiny, gift, 'strong').outerHTML || `<strong>${escapeHtml(name)}</strong>`;
+
+function setPokemonName(label, name, shiny, gift) {
+    label.replaceChildren(pokemonName(name, shiny, gift));
 }
 
 // The colors, their limits and the mirrored number are those of the reviewer's HUD.
@@ -829,7 +829,7 @@ function renderReplayBattle(result) {
     document.getElementById('replay-enemy-level').textContent = `Lv ${result.enemy_level}`;
 
     setPokemonName(
-        document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny
+        document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny, result.companion_gift
     );
     document.getElementById('replay-player-level').textContent = `Lv ${result.companion_level}`;
 
@@ -885,7 +885,7 @@ function renderReplayBattle(result) {
                         defeatBtn.textContent = mt('btn_continue');
                     }
                 }
-                Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy: strong(result.enemy_name, result.enemy_shiny) }));
+                Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny, result.companion_gift), enemy: strong(result.enemy_name, result.enemy_shiny) }));
                 Menu.follow(defeatBtn);
                 return;
             }
@@ -913,7 +913,7 @@ function renderReplayBattle(result) {
         
         // 1. Player Attack
         playerCard.classList.add('attack-dash');
-        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny), move: strong(turn.user_attack) }));
+        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny, result.companion_gift), move: strong(turn.user_attack) }));
 
         const tPlayer = setTimeout(() => {
             playerCard.classList.remove('attack-dash');
@@ -1079,7 +1079,7 @@ function animateResolution(outcome, xp_gained, remaining) {
         enemySprite.classList.add('caught-fade');
     } else if (replayCompanionFainted(result)) {
         // The companion fainted — this encounter was lost, not a victory.
-        Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy }) + cash, mt('saved'));
+        Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny, result.companion_gift), enemy }) + cash, mt('saved'));
         const playerSprite = document.getElementById('replay-player-sprite');
         if (playerSprite) playerSprite.classList.add('fainted-fade');
     } else {

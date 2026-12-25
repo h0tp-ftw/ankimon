@@ -101,25 +101,28 @@
         return svg;
     }
 
-    function nameNodes(name, shiny) {
-        return shiny ? [el('span', {class: 'px-shiny'}, el('span', {class: 'sr-only', text: 'Shiny '}), name)] : [name];
+    // In foil if it is shiny or a gift from a maintainer
+    function nameNodes(name, shiny, gift) {
+        const words = [shiny && 'Shiny', gift && 'Gift'].filter(Boolean);
+        if (!words.length) return [name];
+        return [el('span', {class: words.map((word) => `px-${word.toLowerCase()}`).join(' ')}, el('span', {class: 'sr-only', text: `${words.join(' ')} `}), name)];
     }
 
-    // A sentence from Python in which `mon` has its gold name, and at the end the new one
+    // A sentence from Python in which `mon` has its name in foil, and at the end the new one
     // if it was renamed. A name can be a part of another word, which stays as it is.
     function sentence(text, mon, newName) {
-        if (!mon?.shiny) return [text];
+        if (!mon?.shiny && !mon?.gift) return [text];
         const nodes = [];
         const letter = /[\p{L}\p{N}]/u;
         let at = -1;
         do at = text.indexOf(mon.name, at + 1);
         while (at >= 0 && (letter.test(text[at - 1] || '') || letter.test(text[at + mon.name.length] || '')));
         if (at >= 0) {
-            nodes.push(text.slice(0, at), ...nameNodes(mon.name, true));
+            nodes.push(text.slice(0, at), ...nameNodes(mon.name, mon.shiny, mon.gift));
             text = text.slice(at + mon.name.length);
         }
         if (!newName || newName === mon.name || !text.endsWith(` ${newName}.`)) return [...nodes, text];
-        return [...nodes, text.slice(0, -newName.length - 1), ...nameNodes(newName, true), '.'];
+        return [...nodes, text.slice(0, -newName.length - 1), ...nameNodes(newName, mon.shiny, mon.gift), '.'];
     }
 
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
@@ -287,7 +290,7 @@
             mon.fav && el('span', {class: 'sr-only', text: 'Favorite'}),
             mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'),
         ].filter(Boolean));
-        name.replaceChildren(...nameNodes(mon.n, mon.s));
+        name.replaceChildren(...nameNodes(mon.n, mon.s, mon.g));
         // The number that the boxes are sorted by. A name or a date leaves room for the level.
         const {short = ''} = SORTS[state.query.sort];
         const level = el('span', {class: 'level'}, 'Lv ', el('b', {text: String(mon.l)}));
@@ -484,7 +487,7 @@
             mon.nickname && el('span', {text: mon.species}),
             el('span', {text: `No. ${mon.number}`}),
         ].filter(Boolean));
-        $('pc-name').replaceChildren(...nameNodes(mon.name, mon.shiny), ...(gender ? [el('span', {class: 'gender', role: 'img', 'aria-label': gender}, icon(gender.toLowerCase()))] : []));
+        $('pc-name').replaceChildren(...nameNodes(mon.name, mon.shiny, mon.gift), ...(gender ? [el('span', {class: 'gender', role: 'img', 'aria-label': gender}, icon(gender.toLowerCase()))] : []));
         $('pc-types').replaceChildren(...mon.types.map(({t, n}) => typeLabel(t, n)));
         $('favorite').setAttribute('aria-pressed', String(mon.favorite));
         $('favorite').dataset.tip = mon.favorite ? 'One of your favorites.' : 'Add it to your favorites.';
@@ -528,6 +531,12 @@
         for (const button of [$('trade'), $('release')]) {
             button.disabled = mon.main;
             button.dataset.tip = mon.main ? 'It is in battle. Make another Pokémon active first.' : '';
+        }
+        // The keyboard can still reach this one, and its tip.
+        $('trade').setAttribute('aria-disabled', mon.gift);
+        if (mon.gift) {
+            $('trade').disabled = false;
+            $('trade').dataset.tip = "This was a gift from a maintainer, so it can't be traded.";
         }
         if (focused) $('panel').querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
         // The button that had the focus can be gone or off now. The open tab takes over.
@@ -699,7 +708,7 @@
     async function release() {
         const mon = state.details;
         const text = mon.held ? `It leaves for good. Your bag gets its ${mon.held.n} back.` : 'It leaves for good.';
-        if (!await confirm(['Release ', ...nameNodes(mon.name, mon.shiny), '?'], [text], 'Release')) return;
+        if (!await confirm(['Release ', ...nameNodes(mon.name, mon.shiny, mon.gift), '?'], [text], 'Release')) return;
         const answer = await act(mon, 'release');
         if (!answer?.ok) return;
         select(null);
@@ -720,8 +729,8 @@
 
     function openRename() {
         renamed = state.details;
-        const {species, nickname, shiny} = renamed;
-        $('rename-title').replaceChildren('Rename ', ...nameNodes(species, shiny));
+        const {species, nickname, shiny, gift} = renamed;
+        $('rename-title').replaceChildren('Rename ', ...nameNodes(species, shiny, gift));
         $('nickname').value = nickname;
         $('nickname').placeholder = species;
         openPopUp($('rename-dialog'), $('nickname'));
@@ -771,7 +780,7 @@
         }
         const old = mon.moves[slot];
         state.moves = {mon, slot, old, ...choices, source: 'level', sort: 'n', up: true};
-        $('move-title').replaceChildren(...(old ? [`Replace ${old.n}`] : ['Teach ', ...nameNodes(mon.name, mon.shiny), ' a move']));
+        $('move-title').replaceChildren(...(old ? [`Replace ${old.n}`] : ['Teach ', ...nameNodes(mon.name, mon.shiny, mon.gift), ' a move']));
         $('move-search').value = '';
         $('forget-move').classList.toggle('hidden', !old);
         $('forget-move').disabled = mon.moves.length < 2;
@@ -817,7 +826,7 @@
     // The player can put most moves back from this list. Ask before one is lost for good.
     async function mayForget({mon, old, again}, action) {
         if (!old || again.includes(old.id)) return true;
-        return confirm([`Forget ${old.n}?`], [...nameNodes(mon.name, mon.shiny), ` can't learn ${old.n} again.`], action);
+        return confirm([`Forget ${old.n}?`], [...nameNodes(mon.name, mon.shiny, mon.gift), ` can't learn ${old.n} again.`], action);
     }
 
     async function teach(id) {
@@ -843,7 +852,7 @@
             return;
         }
         state.items = {mon, list: answer.items};
-        $('item-title').replaceChildren('Give ', ...nameNodes(mon.name, mon.shiny), ' an item');
+        $('item-title').replaceChildren('Give ', ...nameNodes(mon.name, mon.shiny, mon.gift), ' an item');
         $('item-search').value = '';
         $('take-item').classList.toggle('hidden', !mon.held);
         $('take-item').textContent = mon.held ? `Take back ${mon.held.n}` : '';
@@ -973,9 +982,9 @@
         if (!tipped?.isConnected) return tipFor(null);
         const box = $('tip');
         // The tip of a tile starts with the name if it has no room for that.
-        const shiny = tipped.querySelector('.name .px-shiny')?.lastChild.textContent;
+        const foil = tipped.querySelector('.name :is(.px-shiny, .px-gift)');
         const [first, ...rest] = tipped.dataset.tip.split('\n');
-        box.replaceChildren(...nameNodes(first, first === shiny), ...rest.map((line) => `\n${line}`));
+        box.replaceChildren(first === foil?.lastChild.textContent ? foil.cloneNode(true) : first, ...rest.map((line) => `\n${line}`));
         box.classList.remove('hidden');
         fitTip(box);
         const part = tipped.getBoundingClientRect();
@@ -1235,7 +1244,7 @@
         onClick('make-active', () => act(state.details, 'makeActive').then(refresh));
         onClick('held-item', () => openItems());
         onClick('rename', openRename);
-        onClick('trade', () => act(state.details, 'trade'));
+        onClick('trade', () => state.details.gift || act(state.details, 'trade'));
         onClick('release', release);
         $('pc-sprite').addEventListener('load', fitPortrait);
         addEventListener('resize', () => {

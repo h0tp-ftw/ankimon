@@ -55,16 +55,16 @@
     function fill(element, text) {
         if (element.textContent !== text) element.textContent = text;
     }
-    // A text can have a Pokémon's name in it. The mark on both sides of a shiny one says
-    // what goes in foil. Only screen readers get the word.
+    // A text can have a Pokémon's name in it. The marks around that of a shiny one or a
+    // gift say what goes in foil, after the words that only screen readers get.
     const MARK = '\uE000';
-    const nameOf = pokemon => (pokemon.s ? MARK + pokemon.n + MARK : pokemon.n);
+    const nameOf = ({n, s, g}) => (s || g ? ['', `${s ? 'Shiny ' : ''}${g ? 'Gift ' : ''}`, n, ''].join(MARK) : n);
     function fillName(element, text) {
-        const [before, name, after] = text.split(MARK);
+        const [before, words, name, after] = text.split(MARK);
         if (!name) return fill(element, text);
-        if (element.textContent === `${before}Shiny ${name}${after}`) return;
-        const foil = node('span', 'px-shiny');
-        node('span', 'sr-only', foil, 'Shiny ');
+        if (element.textContent === before + words + name + after) return;
+        const foil = node('span', words.trim().toLowerCase().replace(/\w+/g, 'px-$&'));
+        node('span', 'sr-only', foil, words);
         foil.append(name);
         element.replaceChildren(before, foil, after);
     }
@@ -177,7 +177,8 @@
         const text = node('span', 'label', element);
         const label = node('b', '', text);
         fillName(label, name);
-        label.classList.toggle('short', name.replaceAll(MARK, '').length <= 10);  // "Nidoran-F" stays on one line.
+        const [plain, , inFoil] = name.split(MARK);
+        label.classList.toggle('short', (inFoil || plain).length <= 10);  // "Nidoran-F" stays on one line.
         if (note) node('small', '', text, note);
         return element;
     }
@@ -217,7 +218,8 @@
             return element;
         });
         const [latest] = recent;
-        if (latest && isNew(latest) && !state.renaming) {
+        // An opened gift is not a catch, and its own pop-up shows it.
+        if (latest && isNew(latest) && !state.renaming && !$('dialog[open]')) {
             notice(`You caught ${nameOf(latest)}!`, `It is ${levelOf(latest)}.`, spriteOf(latest));
         }
         state.recent = new Set(recent.map(pokemon => pokemon.id));
@@ -506,6 +508,7 @@
             team: (data.team || []).slice(0, TEAM_SIZE).map(pokemon => ({
                 name: pokemon.n,
                 shiny: !!pokemon.s,
+                gift: !!pokemon.g,
                 note: levelOf(pokemon),
                 src: spriteOf(pokemon),
             })),
@@ -665,7 +668,7 @@
 
     function onKeyDown(event) {
         if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey
-            || !$('#nav-menu').classList.contains('hidden')) return;
+            || !$('#nav-menu').classList.contains('hidden') || $('dialog[open]')) return;
         const target = document.activeElement;
         const isArrow = event.key.startsWith('Arrow');
         if (event.repeat && target.matches('#export-card') && !isArrow) {
@@ -698,6 +701,10 @@
         // The desktop menu can ask for a part of the page, even while the chooser
         // is open. A normal refresh has no action and leaves the view alone.
         const {action} = state.data;
+        if (action === 'gift') {
+            closeChooser();
+            window.openGift();
+        } else if (action) window.closeGift();
         if (action === 'sprite') openChooser();
         if (action !== 'badges' && action !== 'card') return;
         closeChooser();
@@ -772,6 +779,7 @@
             trainer = channel.objects?.trainer;
             nav = channel.objects?.nav;
             window.trainer = trainer;
+            window.connectGift(channel.objects?.gift);
             window.nav = nav;
             // The menu shares this channel. See ankimon_items_web/nav-switcher.js.
             window.wireNavSwitcher?.(nav);

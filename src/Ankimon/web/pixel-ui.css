@@ -60,6 +60,10 @@
     --hp-half: #f0bd5b;
     --shiny: #ffd15c;         /* Foil of a shiny Pokémon's name, and the glint on it */
     --shiny-glint: #ffffff;
+    --gift: #b266ff;          /* Foil of a gift from a maintainer, its glint, and its glow */
+    --gift-glint: #ffffff;
+    --gift-gold: #ffce63;     /* The glint of a gift that is also shiny */
+    --gift-glow: #9a3dff;
     --favorite: #3fc9b4;      /* Bookmark of a favorite Pokémon. Its card in the PC is mixed from it. */
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
@@ -129,6 +133,11 @@
     --hp-half: #9a6700;
     --shiny: #835200;
     --shiny-glint: #3d2600;
+    --gift: #6a1fd0;
+    --gift-glint: #b98aff;
+    --gift-gold: #c98a00;
+    --gift-glow: #b98aff;
+    --gift-blur: 4px;
     --favorite: #0b7f72;
     --danger-fill: #fbdcdc;
     --line: #8a98a8;
@@ -159,12 +168,14 @@
     --favorite-line: #2d9186;
     --favorite-plate: #e9f3f2;
     --favorite-light: #c4e0dd;
+    --favorite-gift: #6a1fd0;
     --friend-line: #d1006c;
     --friend-plate: #ff78bd;
     --friend-light: #ffa6d4;
     --friend-favorite: #9be6dc;
     --friend-ink: #1b0410;
     --friend-gold: #4a2c00;
+    --friend-gift: #3d0a7c;
     --night: #080b12;         /* The scene behind a rare Pokémon is dark in both themes */
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
@@ -285,12 +296,13 @@ kbd.px-field { --step: 2px; }  /* A key hint inside a search box */
 .px-button.danger { color: var(--danger); }
 .px-button.danger:is(:hover, :focus-visible) { --plate: var(--danger-fill, #3a1a20); }
 .px-button.danger:hover:not(:focus-visible) { --line: var(--danger); }
-.px-button:disabled {
+.px-button:is(:disabled, [aria-disabled="true"]) {
     --line: var(--line-soft, #2a3543);
     --plate: var(--disabled, #131922);
     cursor: default;
     color: var(--text-disabled, #8c9bad);
 }
+.px-button[aria-disabled="true"]:focus-visible { --line: var(--cursor); }  /* The keyboard can reach this one. */
 
 /* Dropdown: a px-select button and a px-menu inside a px-box. The cursor follows
    the focus, so focus the choice under the mouse. A `select` would open the system's
@@ -652,17 +664,25 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 
 /* Shiny: the name of a shiny Pokémon, in gold foil with a glint that crosses it
    now and then. Say "Shiny" for screen readers too. */
-.px-shiny {
+.px-shiny, .px-gift {
     background: linear-gradient(105deg, var(--shiny) 0 44%, var(--shiny-glint) 0 50%, var(--shiny) 0 53%, var(--shiny-glint) 0 55%, var(--shiny) 0) 48% 0 / 300% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     font-weight: 700;
     color: transparent;
 }
+/* Gift: the name of a Pokémon from a maintainer, in the same foil in royal purple, with a
+   soft glow that comes and goes. A shiny one is also `px-shiny` and has a gold glint.
+   Without animations, only that one shows its glint: the other is too pale to stand still. */
+.px-gift { --shiny: var(--gift); --shiny-glint: var(--gift-glint); }
+.px-gift:not(.px-shiny) { background-position: 100% 0; }
+.px-gift.px-shiny { --shiny-glint: var(--gift-gold); }
 @media (prefers-reduced-motion: no-preference) {
     .px-shiny { animation: shiny-glint 5s steps(60) infinite; }
+    .px-gift { animation: shiny-glint 5s steps(60) infinite, gift-pulse 2.4s steps(12) infinite alternate; }
 }
 @keyframes shiny-glint { 0%, 55% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+@keyframes gift-pulse { to { filter: brightness(1.25) drop-shadow(0 0 var(--gift-blur, 5px) var(--gift-glow)); } }
 
 /* Book: a passage that is quoted, such as a Pokédex entry. Add `upright` to Japanese,
    Korean and Chinese, which are hard to read when they slant. */

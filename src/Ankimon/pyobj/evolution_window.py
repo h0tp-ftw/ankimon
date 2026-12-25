@@ -761,6 +761,7 @@ class EvoWindow(QWidget):
         # It has Nincada's moves. The change to take back is Ninjask's.
         change_moves(shedinja, attacks)
         shedinja.pop(LAST_CHANGE, None)
+        shedinja.pop("gift_id", None)  # Only Nincada was the gift.
         name = search_pokedex_by_id(SHEDINJA)
         base_stats = search_pokedex(name, "baseStats")
         shedinja.update(

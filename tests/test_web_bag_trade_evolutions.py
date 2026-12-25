@@ -399,6 +399,22 @@ def test_species_without_an_item_evolution_is_not_offered(shop_obj):
     assert "e" not in choices[pikachu["individual_id"]]
 
 
+def test_the_picker_knows_a_shiny_one_and_a_gift(shop_obj):
+    looks = {
+        "plain": {"shiny": False},
+        "shiny": {"shiny": True},
+        "gift": {"shiny": False, "gift_id": "one"},
+        "both": {"shiny": True, "gift_id": "two"},
+    }
+    mons = [
+        {**_pokemon("pikachu", 25), **look, "individual_id": key}
+        for key, look in looks.items()
+    ]
+    choices = _choices(shop_obj, mons, "protector")
+    found = {key: choice.keys() & {"s", "g"} for key, choice in choices.items()}
+    assert found == {"plain": set(), "shiny": {"s"}, "gift": {"g"}, "both": {"s", "g"}}
+
+
 @pytest.mark.parametrize("language,species_name", [(9, "Pikachu"), (1, "ピカチュウ")])
 def test_custom_nickname_keeps_a_separate_searchable_species(
     shop_obj, language, species_name

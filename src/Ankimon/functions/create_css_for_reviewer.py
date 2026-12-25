@@ -23,8 +23,16 @@ _COLORS = (
     "type-paper",
     "shiny",
     "shiny-glint",
+    "gift",
+    "gift-glint",
+    "gift-gold",
+    "gift-glow",
     *(f"status-{status}" for status in status_names),
 )
+
+
+# The card's color around the foil, which can't have a text-shadow
+_EDGES = "drop-shadow(0 0 1px var(--edge)) drop-shadow(0 0 2px var(--edge))"
 
 
 def _two_lines(layout=""):
@@ -44,8 +52,8 @@ def _two_lines(layout=""):
 
 
 _STYLED = f"""
-#ankimon-hud {{ {css_variables(False, _COLORS)} }}
-#ankimon-hud.night_mode {{ {css_variables(True, _COLORS)} }}
+#ankimon-hud {{ {css_variables(False, _COLORS)} --gift-blur: 4px; }}
+#ankimon-hud.night_mode {{ {css_variables(True, _COLORS)} --gift-blur: 5px; }}
 
 /* The text stands on the card itself. Behind it and around it is the card's color
    (--card, from ankimon_hud_portal.js), so that only shows on a picture or over the
@@ -103,11 +111,13 @@ _STYLED = f"""
 #ankimon-hud .info + .bar {{ margin-top: 4px; }}
 #ankimon-hud .wild .info {{ flex-direction: row-reverse; }}
 #ankimon-hud .name-line {{ display: flex; align-items: baseline; gap: 6px; max-width: 100%; }}
-#ankimon-hud .name-line b {{ overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 700; color: var(--text-bright); }}
+#ankimon-hud .name-line b {{ min-width: 0; overflow: clip; overflow-clip-margin: 8px; text-overflow: ellipsis; font-size: 16px; font-weight: 700; color: var(--text-bright); }}
 #ankimon-hud .name-line :is(svg, img) {{ flex: none; align-self: center; color: var(--text-bright); }}
-/* The name of a shiny Pokémon, in the gold foil of px-shiny. The foil is on the text
-   inside, because the name itself has the card's color behind it. */
-#ankimon-hud .name-line .shiny {{ color: var(--shiny); }}
+/* The name of a shiny Pokémon or a gift, in the foil of px-shiny and px-gift. The foil is
+   on the text inside, because the name itself has the card's color behind it. */
+#ankimon-hud .gift {{ --shiny: var(--gift); --shiny-glint: var(--gift-glint); }}
+#ankimon-hud .gift.shiny {{ --shiny-glint: var(--gift-gold); }}
+#ankimon-hud .name-line :is(.shiny, .gift) {{ color: var(--shiny); }}
 #ankimon-hud .foil {{
     background: linear-gradient(105deg, var(--shiny) 0 44%, var(--shiny-glint) 0 50%, var(--shiny) 0 53%,
                                 var(--shiny-glint) 0 55%, var(--shiny) 0) 48% 0 / 300% 100%;
@@ -116,11 +126,18 @@ _STYLED = f"""
     color: transparent;
     /* A text-shadow would lie over the foil. */
     text-shadow: none;
-    filter: drop-shadow(0 0 1px var(--edge)) drop-shadow(0 0 2px var(--edge)) !important;
+    filter: {_EDGES};
 }}
+#ankimon-hud .gift:not(.shiny) .foil {{ background-position: 100% 0; }}
 @media (prefers-reduced-motion: no-preference) {{
     /* The page's script turns off every other animation. */
     #ankimon-hud .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite !important; }}
+    #ankimon-hud .gift .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite,
+                                         ankimon-gift-pulse 2.4s steps(12) infinite alternate !important; }}
+}}
+@keyframes ankimon-gift-pulse {{
+    from {{ filter: brightness(1) drop-shadow(0 0 0 transparent) {_EDGES}; }}
+    to {{ filter: brightness(1.25) drop-shadow(0 0 var(--gift-blur) var(--gift-glow)) {_EDGES}; }}
 }}
 @keyframes ankimon-shiny-glint {{
     0%, 55% {{ background-position: 100% 0; }}

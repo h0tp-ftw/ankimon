@@ -1492,6 +1492,44 @@ def trade(pc):
     assert len(opened) == 1 and pc.name("filler-15").lower() in opened[0].lower(), opened
     assert pc.saved("filler-15") and pc.text("#pc-name") == pc.name("filler-15")
 
+    # A gift from a maintainer stays: the button is off and says why, also to the
+    # keyboard. Its name is purple.
+    pc.save("filler-15", gift_id="probe")
+    pc.window.refresh_live_screen()
+    name = pc.name("filler-15")
+    pc.says("#pc-name .px-gift:not(.px-shiny)", name)
+    assert pc.read("document.querySelector('#pc-name .sr-only').textContent") == "Gift "
+    pc.says('.mon[data-id="filler-15"] .px-gift', name)
+    assert pc.read("document.querySelector('#trade').ariaDisabled") == "true"
+    assert not pc.read("document.querySelector('#release').disabled")
+    why = "This was a gift from a maintainer, so it can't be traded."
+    pc.point("#trade")
+    pc.says("#tip", why)
+    pc.point("#pc-name")
+    pc.shows("#tip", False)
+    pc.read("document.querySelector('#rename').focus()")
+    pc.press(Key.Key_Right)
+    pc.focused("trade")
+    pc.says("#tip", why)
+    pc.shows("#tip")
+    QDialog.exec = lambda window: opened.append(window.windowTitle()) or 0
+    try:
+        pc.press(Key.Key_Return)
+        pc.click("#trade")
+        QTest.qWait(200)
+    finally:
+        QDialog.exec = stand_in
+    assert len(opened) == 1 and not pc.visible("#toast.visible"), opened
+    pc.click("#release")
+    pc.says("#confirm-title .px-gift", name)
+    pc.press(Key.Key_Escape)
+    pc.gone("#confirm")
+    pc.activate("filler-15")
+    assert pc.saved("filler-15")["gift_id"] == "probe"
+    assert pc.services.main_pokemon.gift_id == "probe"
+    pc.activate("active")
+    assert pc.services.main_pokemon.gift_id is None and "gift_id" not in pc.saved("active")
+
 
 # The name of each evolution, what it needs with a "+" for what is met, and its button
 ROUTES = """[...document.querySelectorAll('.evo')].map(row => [

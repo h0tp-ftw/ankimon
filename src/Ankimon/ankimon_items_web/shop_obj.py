@@ -132,6 +132,7 @@ from ..functions.item_usage import (
     is_berry_or_gem,
     is_unavailable_consumable,
 )
+from ..ankimon_profile_web.gift_bridge import GiftBridge
 from ..ankimon_profile_web.profile_data import ProfileData
 from .. import update_notice
 from ..services import services
@@ -1366,6 +1367,7 @@ class MobileBridge(QObject):
                                 "level": level,
                                 "sprite_path": sprite_path,
                                 "shiny": shiny,
+                                "gift": bool(pkmn.gift_id),
                                 "type": pkmn_type,
                                 "inactive": is_inactive,
                             }
@@ -2289,6 +2291,7 @@ class AnkimonItemsWeb(QDialog):
         self.dex_bridge = DexBridge(self)
         self.settings_bridge = SettingsBridge(self)
         self.trainer_bridge = TrainerBridge(self)
+        self.gift_bridge = GiftBridge(self)
         self.team_bridge = TeamBridge(self)
         self.pc_bridge = PcBridge(self)
         self._mobile_bridge = MobileBridge(self)
@@ -2303,6 +2306,7 @@ class AnkimonItemsWeb(QDialog):
             "dex": self.dex_bridge,
             "settings": self.settings_bridge,
             "trainer": self.trainer_bridge,
+            "gift": self.gift_bridge,
             "team": self.team_bridge,
             "pc": self.pc_bridge,
             "mobile": self._mobile_bridge,
@@ -2636,7 +2640,7 @@ class AnkimonItemsWeb(QDialog):
             self.webview_history.page().runJavaScript(js)
 
     def get_profile_payload(self):
-        """Profile data and the requested menu destination (card, sprite or badges)."""
+        """Profile data and what the menu asked for: card, sprite, gift or badges."""
         data = self.profile_data.get_profile_data()
         data["action"] = self._consume_profile_action()
         return data
@@ -2995,6 +2999,7 @@ class AnkimonItemsWeb(QDialog):
                             "name": _holder_name(pkm),
                             "individual_id": pkm.get("individual_id"),
                             "shiny": bool(pkm.get("shiny")),
+                            "gift": bool(pkm.get("gift_id")),
                         }
                     )
         except Exception as e:
@@ -3455,6 +3460,8 @@ class AnkimonItemsWeb(QDialog):
                 }
                 if shiny:
                     entry["s"] = 1
+                if data.get("gift_id"):
+                    entry["g"] = 1
                 if is_main:
                     entry["m"] = 1
                 if held_item:

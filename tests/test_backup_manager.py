@@ -224,6 +224,7 @@ def test_summary_identifies_the_lead_pokemon(mock_env):
     backup_dir.mkdir(parents=True)
     _seed_db(backup_dir / "ankimon.db", "Blue", 999)
     lead = {"name": "Pikachu", "level": 33, "id": 25, "shiny": True, "gender": "F"}
+    lead["gift_id"] = "one"  # Then its name is purple.
     with closing(sqlite3.connect(backup_dir / "ankimon.db")) as conn, conn:
         conn.execute(
             "INSERT INTO captured_pokemon (individual_id, data, is_main) VALUES (?, ?, 1)",

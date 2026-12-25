@@ -74,9 +74,11 @@ def test_profile_never_builds_html_from_a_string():
     ``harness.checks.probe_real_profile`` shows a hostile name in the real page.
     """
     source = PROFILE_JS.read_text(encoding="utf-8")
+    # The note of a gift comes from a server.
+    gift = PROFILE_JS.with_name("gift.js").read_text(encoding="utf-8")
 
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
-        assert sink not in source
+        assert sink not in source + gift
     assert "element.textContent = text" in source
 
 
