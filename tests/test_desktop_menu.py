@@ -201,7 +201,11 @@ def _check_help_and_links(groups):
         def exec(self):
             notes_windows.append(self)
 
+        def deleteLater(self):
+            pass
+
     with (
+        patch.object(update_windows, "_webengine_ready", lambda: True),
         patch.object(update_windows, "UpdateNotesWindow", FakeNotesWindow),
         patch.object(
             update_windows, "read_local_file", side_effect=[None, "# Release notes"]

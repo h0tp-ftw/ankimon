@@ -149,12 +149,13 @@ def _load_update_windows():
         sys.modules[theme_spec.name] = web_theme
         theme_spec.loader.exec_module(web_theme)
 
-        # The real utils module drags half the add-on in; only the two helpers
+        # The real utils module drags half the add-on in; only the helpers
         # the module imports need standing in (restore below keeps the lazy
         # runtime imports — e.g. clear_utils_caches — on the real module).
         utils = types.ModuleType("Ankimon.utils")
         utils.read_local_file = lambda path: ""
         utils.clear_utils_caches = lambda: None
+        utils.is_alive = lambda window: bool(getattr(window, "_test_alive", False))
         sys.modules["Ankimon.utils"] = utils
 
         services = types.ModuleType("Ankimon.services")
@@ -1255,6 +1256,8 @@ def test_release_prompt_snoozes_only_when_dismissed(
 
     windows = []
     catalog = _use_catalog(monkeypatch, locale)
+    monkeypatch.setattr(update_windows, "_webengine_ready", lambda: True)
+    monkeypatch.setattr(update_windows, "_PROMPT_WINDOW", None)
 
     real = update_windows.UpdateWindow
 
@@ -1349,6 +1352,8 @@ def test_update_now_installs_in_the_update_manager(monkeypatch, opens):
     menu._open_shell = Mock(side_effect=None if opens else RuntimeError("no web view"))
     monkeypatch.setitem(sys.modules, menu.__name__, menu)
     monkeypatch.setattr(sys.modules["Ankimon"], "menu_buttons", menu, raising=False)
+    monkeypatch.setattr(update_windows, "_webengine_ready", lambda: True)
+    monkeypatch.setattr(update_windows, "_PROMPT_WINDOW", None)
 
     real = update_windows.UpdateWindow
     windows = []
@@ -1459,6 +1464,8 @@ def test_release_prompt_formats_notes_with_the_markdown_renderer(monkeypatch):
 
     windows = []
     _use_catalog(monkeypatch, "en")
+    monkeypatch.setattr(update_windows, "_webengine_ready", lambda: True)
+    monkeypatch.setattr(update_windows, "_PROMPT_WINDOW", None)
 
     real = update_windows.UpdateWindow
 
@@ -1559,6 +1566,10 @@ def test_version_dialog_retries_until_updateinfos_has_notes(monkeypatch):
         def exec(self):
             shown.append(self)
 
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(update_windows, "_webengine_ready", lambda: True)
     monkeypatch.setattr(update_windows, "UpdateNotesWindow", FakeNotesWindow)
     monkeypatch.setattr(update_windows, "read_local_file", lambda path: "")
 
@@ -1578,6 +1589,7 @@ def test_version_dialog_retries_until_updateinfos_has_notes(monkeypatch):
 
 def test_notification_window_builds_the_web_window_only_when_shown(monkeypatch):
     shown = []
+    deleted = []
 
     class FakeNotesWindow:
         def __init__(self, title, html_content):
@@ -1586,6 +1598,10 @@ def test_notification_window_builds_the_web_window_only_when_shown(monkeypatch):
         def exec(self):
             pass
 
+        def deleteLater(self):
+            deleted.append(True)
+
+    monkeypatch.setattr(update_windows, "_webengine_ready", lambda: True)
     monkeypatch.setattr(update_windows, "UpdateNotesWindow", FakeNotesWindow)
 
     window = update_windows.UpdateNotificationWindow("<b>hi</b>")
@@ -1593,11 +1609,135 @@ def test_notification_window_builds_the_web_window_only_when_shown(monkeypatch):
 
     window.exec()
     assert shown == [("Ankimon Notifications", "<b>hi</b>")]
+    assert deleted == [True]  # A per-call window is released after its exec.
 
     # open() is the changelog-compatible alias, and is_markdown converts.
     window = update_windows.UpdateNotificationWindow("# x", is_markdown=True)
     window.open()
     assert shown[-1] == ("Ankimon Notifications", "<h1>x</h1>")
+
+
+def test_notes_without_webengine_fall_back_to_inert_plain_text(monkeypatch):
+    """A process that cannot render web content still delivers the notes,
+    through the plain dialog the web windows replaced."""
+    shown = []
+
+    class FakePlainWindow:
+        def __init__(self, title, html_content):
+            shown.append((title, html_content))
+
+        def exec(self):
+            pass
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(update_windows, "_webengine_ready", lambda: False)
+    monkeypatch.setattr(update_windows, "_PlainTextNotesWindow", FakePlainWindow)
+
+    update_windows.UpdateNotificationWindow(
+        "<p>notes</p><script>alert(1)</script>", is_markdown=False
+    ).exec()
+
+    # Delivered without the script, through the plain window.
+    assert shown == [("Ankimon Notifications", "<p>notes</p>")]
+
+
+def test_sanitizer_keeps_links_and_structure_but_drops_everything_executable():
+    dirty = (
+        '<h2>Title</h2><p onclick="pwn()">text &amp; more</p>'
+        '<a href="https://example.org/a" onmouseover="pwn()">a link</a>'
+        '<a href="javascript:pwn()" href="/relative">bad</a>'
+        "<script>alert(1)</script><img src=x onerror=pwn()>"
+        "<b>bold <i>inside</i></b>"
+    )
+    clean = update_windows._sanitize_notes_html(dirty)
+
+    assert "<h2>Title</h2>" in clean
+    assert "text &amp; more" in clean
+    assert '<a href="https://example.org/a">a link</a>' in clean
+    assert "<b>bold <i>inside</i></b>" in clean
+    assert "script" not in clean.replace("</script>", "")
+    assert "onmouseover" not in clean and "onclick" not in clean
+    assert "<img" not in clean and "javascript:" not in clean
+    assert 'href="/relative"' not in clean
+    assert clean.count("<a>") == 1  # The unsafe link keeps its text, loses its href.
+
+
+def test_prompt_window_is_reused_across_popups(monkeypatch):
+    """One window serves every pop-up: built once, re-set for the next."""
+    from unittest.mock import Mock
+
+    catalog = _use_catalog(monkeypatch, "en")
+    monkeypatch.setattr(update_windows, "_webengine_ready", lambda: True)
+
+    built = []
+
+    real = update_windows.UpdateWindow
+
+    class FakeWindow(real):
+        _test_alive = True
+
+        def __init__(
+            self,
+            branch_name,
+            remote_sha,
+            parent=None,
+            release=None,
+            commits=None,
+            channel=None,
+            notes_html="",
+        ):
+            built.append(self)
+            self.release = release
+            self.channel = channel
+            self.commits = commits
+            self._kind = "release" if release else "branch"
+            self._notes_html = notes_html
+            self._snooze_checked = False
+            self._notice_requested = False
+            self._update_started = False
+
+        def _setup_prompt(
+            self,
+            branch_name,
+            remote_sha,
+            release=None,
+            commits=None,
+            channel=None,
+            notes_html="",
+        ):
+            # The reuse path; the constructor path sets the same fields.
+            self.release = release
+            self.channel = channel
+            self.commits = commits
+            self._kind = "release" if release else "branch"
+            self._notes_html = notes_html
+            self._snooze_checked = False
+            self._notice_requested = False
+            self._update_started = False
+            self.reused = True
+
+        def exec(self):
+            pass
+
+    monkeypatch.setattr(update_windows, "UpdateWindow", FakeWindow)
+    monkeypatch.setattr(update_windows, "_PROMPT_WINDOW", None)
+    monkeypatch.setattr(update_windows, "QMessageBox", Mock())
+
+    first = {"name": "2.4", "zipball_url": "x"}
+    window = update_windows._prompt_window("2.4", "2.4", first, None, "stable", "")
+    assert built == [window] and getattr(window, "reused", False) is False
+
+    second = {"name": "2.5", "zipball_url": "x"}
+    window = update_windows._prompt_window("2.5", "2.5", second, None, "stable", "")
+    assert built == built[:1] and window.reused is True
+    assert window.release is second and window._notes_html == ""
+
+    # A dead cached window is rebuilt, not handed out.
+    update_windows._PROMPT_WINDOW._test_alive = False
+    window = update_windows._prompt_window("2.6", "2.6", None, [], None, "")
+    assert built == built[:1] + [window] and window.release is None
 
 
 def test_branch_completion_action_matches_outcome(monkeypatch):

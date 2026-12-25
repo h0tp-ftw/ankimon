@@ -19,11 +19,8 @@ from harness.real_driver import RealDriver
 
 def main():
     driver = RealDriver(first_encounter=False)
-    from Ankimon.dialog_boxes.update_and_version import (
-        update_and_version as ud,
-        update_manager as um,
-    )
-    from Ankimon.pyobj import sprite_updater
+    from Ankimon.dialog_boxes.update_and_version import update_and_version as ud
+    from Ankimon.pyobj import sprite_updater, update_manager as um
 
     app = driver.env.app
     queue = []

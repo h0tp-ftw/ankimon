@@ -33,6 +33,7 @@ import json
 import re
 import time
 from html import escape as _escape
+from html.parser import HTMLParser
 from pathlib import Path
 
 from aqt import mw
@@ -91,7 +92,7 @@ from ... import update_notice
 from ...resources import addon_ver, addon_dir, IS_EXPERIMENTAL_BUILD
 from ...services import services
 from ...ankimon_items_web import web_theme
-from ...utils import read_local_file
+from ...utils import is_alive, read_local_file
 
 try:
     from ...resources import icon_path
@@ -291,6 +292,183 @@ def _resolve_theme():
     return web_theme.resolve_theme(choice, theme_manager.night_mode)
 
 
+def _webengine_ready():
+    """True when a web view can be built right now.
+
+    Anki imports QtWebEngine before its application exists, so production is
+    always ready. A process that created its application without QtWebEngine
+    (some headless harness scenarios) can never import it afterwards; asking
+    here turns that hard failure into the plain-text fallback below.
+    """
+    try:
+        from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+class _NotesSanitizer(HTMLParser):
+    """Rebuild note HTML from an allowlist: structure and https links only.
+
+    The notes are release-page text shown in a script-enabled view, so every
+    attribute (event handlers, inline styles) and every executable or foreign
+    element goes. The page's own stylesheet provides the looks, and the page
+    only opens a link on a click of it.
+    """
+
+    ALLOWED = frozenset(
+        {
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "p",
+            "br",
+            "hr",
+            "b",
+            "strong",
+            "i",
+            "em",
+            "s",
+            "u",
+            "code",
+            "pre",
+            "ul",
+            "ol",
+            "li",
+            "blockquote",
+            "a",
+            "span",
+            "table",
+            "thead",
+            "tbody",
+            "tr",
+            "td",
+            "th",
+        }
+    )
+    DROPPED_WITH_CONTENT = frozenset(
+        {
+            "script",
+            "style",
+            "iframe",
+            "object",
+            "embed",
+            "noscript",
+            "svg",
+            "math",
+            "form",
+            "input",
+            "button",
+            "textarea",
+            "select",
+            "option",
+            "video",
+            "audio",
+            "canvas",
+            "template",
+            "frame",
+            "frameset",
+        }
+    )
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out = []
+        self._skips = 0
+        self._open = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if tag in self.DROPPED_WITH_CONTENT:
+            self._skips += 1
+            return
+        if self._skips:
+            return
+        if tag in ("br", "hr"):
+            self.out.append(f"<{tag}>")
+            return
+        if tag not in self.ALLOWED:
+            return  # Drop the tag; its text stays.
+        if tag == "a":
+            href = next(
+                (value for name, value in attrs if name.lower() == "href"), None
+            )
+            if isinstance(href, str) and href.lower().startswith("https://"):
+                self.out.append(f'<a href="{_escape(href, quote=True)}">')
+            else:
+                self.out.append("<a>")
+            self._open.append(tag)
+            return
+        self.out.append(f"<{tag}>")
+        self._open.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        tag = tag.lower()
+        if tag in self.DROPPED_WITH_CONTENT:
+            return  # Self-closing dropped tags hold no content.
+        if tag in ("br", "hr"):
+            self.out.append(f"<{tag}>")
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if self._skips:
+            if tag in self.DROPPED_WITH_CONTENT:
+                self._skips -= 1
+            return
+        if tag in self._open:
+            # Close back over anything left open inside, keeping the output
+            # well formed for the page.
+            while self._open:
+                open_tag = self._open.pop()
+                self.out.append(f"</{open_tag}>")
+                if open_tag == tag:
+                    break
+
+    def handle_data(self, data):
+        if not self._skips and data:
+            self.out.append(_escape(data))
+
+    def result(self):
+        while self._open:
+            self.out.append(f"</{self._open.pop()}>")
+        return "".join(self.out)
+
+
+def _sanitize_notes_html(html_content):
+    """Strip the notes a publisher controls down to inert, well-formed HTML."""
+    if not html_content:
+        return ""
+    sanitizer = _NotesSanitizer()
+    sanitizer.feed(html_content)
+    sanitizer.close()
+    return sanitizer.result()
+
+
+class _PlainTextNotesWindow(QDialog):
+    """Release notes as inert text, for when the web page can't render.
+
+    The same shape as the plain dialog these windows replaced, so every
+    environment that could show the old notice still gets it.
+    """
+
+    def __init__(self, title, html_content):
+        super().__init__()
+        set_window_icon(self)
+        self.setWindowTitle(title)
+        self.resize(600, 400)
+        layout = QVBoxLayout(self)
+        browser = QTextBrowser()
+        browser.setOpenExternalLinks(True)
+        browser.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        browser.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        browser.setHtml(html_content or "")
+        layout.addWidget(browser)
+
+
 def _make_console_page(profile, parent=None):
     """A QWebEnginePage that forwards the page's console to Ankimon's logger.
 
@@ -387,10 +565,11 @@ class _UpdateWebDialog(QDialog):
         set_window_icon(self)
 
         from PyQt6.QtWebChannel import QWebChannel
-        from PyQt6.QtWebEngineCore import QWebEngineScript
+        from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineScript
         from PyQt6.QtWebEngineWidgets import QWebEngineView
 
         self._page_ready = False
+        self._page_failed = False
         self._queued_sends = []
         self._theme_subscribed = False
 
@@ -475,6 +654,10 @@ class _UpdateWebDialog(QDialog):
 
     def _send(self, callback, payload):
         """Run a ``window.*`` handler on the page; queued until it has loaded."""
+        if self._page_failed:
+            # The page never rendered; a subclass's _on_page_failed already
+            # showed the content another way. Nothing to deliver.
+            return
         script = (
             f"if (typeof window[{json.dumps(callback)}] === 'function') "
             f"window[{json.dumps(callback)}]({json.dumps(payload)});"
@@ -497,11 +680,19 @@ class _UpdateWebDialog(QDialog):
 
     def _on_load_finished(self, ok):
         if not ok:
+            self._page_failed = True
+            self._on_page_failed()
             return
         self._page_ready = True
         queued, self._queued_sends = self._queued_sends, []
         for script in queued:
             self._run_script(script, "queued update window event")
+
+    def _on_page_failed(self):
+        """The page could not load. Subclasses deliver another way."""
+        logger = services.logger
+        if logger is not None:
+            logger.log("error", "The update window page failed to load.")
 
 
 class _WebLabel:
@@ -566,9 +757,9 @@ class UpdateWindow(_UpdateWebDialog):
     It opens like the sprite updater's dialog: the release notes (or the
     pending commit feed) with the snooze switch and the actions, while the
     progress bar waits hidden at the bottom of the same window. Update Now
-    swaps the actions for the status line and the meter and runs the download
-    and installation right there — the two-window prompt + progress flow of
-    the old Qt dialogs, folded into one window.
+    hands the install to the Update Manager, with its animation; this window
+    runs the download itself only when that screen can't open. One window is
+    reused for every pop-up — see ``_prompt_window``.
     """
 
     DOWNLOAD_PROGRESS_MAX = 40  # Download uses 0-40% of the total progress
@@ -586,6 +777,24 @@ class UpdateWindow(_UpdateWebDialog):
         notes_html: str = "",
     ):
         super().__init__(parent)
+        self.status_label = _WebLabel(self, "setUpdateStatus")
+        self.progress_bar = _WebProgress(self)
+        self.btn_close = _WebButton(self, "setCloseState")
+        self._page_retried = False
+        self._setup_prompt(
+            branch_name, remote_sha, release, commits, channel, notes_html
+        )
+
+    def _setup_prompt(
+        self,
+        branch_name: str,
+        remote_sha: str,
+        release: dict = None,
+        commits: list[dict] = None,
+        channel: str = None,
+        notes_html: str = "",
+    ):
+        """(Re)set everything a pop-up shows, so one window serves them all."""
         self.branch_name = branch_name
         self.remote_sha = remote_sha
         # When set (a fetch_releases dict with name/zipball_url), install that
@@ -601,10 +810,8 @@ class UpdateWindow(_UpdateWebDialog):
         self._update_started = False
         self._snooze_checked = False
         self._notice_requested = False
+        self._page_retried = False
 
-        self.status_label = _WebLabel(self, "setUpdateStatus")
-        self.progress_bar = _WebProgress(self)
-        self.btn_close = _WebButton(self, "setCloseState")
         self.btn_close.setText("Close")
         self.btn_close.setEnabled(False)
 
@@ -624,6 +831,24 @@ class UpdateWindow(_UpdateWebDialog):
                 self.resize(480, 300)
 
         self._send("showUpdatePrompt", self._prompt_payload())
+
+    def _on_page_failed(self):
+        """The page could not load: try once more, then say how to go on."""
+        if not self._page_retried:
+            self._page_retried = True
+            self._page_failed = False
+            self._load_page()
+            return
+        logger = services.logger
+        if logger is not None:
+            logger.log(
+                "error",
+                "The update prompt page failed to load twice; use "
+                "Ankimon -> Help -> Check for Updates.",
+            )
+        # Close without the prompt's dismiss logic: a load failure is not a
+        # decision to defer, so no snooze and no "check later" notice.
+        super().reject()
 
     # ------------------------------------------------------------------
     # The prompt (phase one: what's new, snooze, Later / Update Now)
@@ -955,18 +1180,47 @@ class UpdateNotesWindow(_UpdateWebDialog):
 
     def __init__(self, title, html_content, parent=None):
         super().__init__(parent)
+        self._notes_html = html_content or ""
         self.setWindowTitle(title)
         self.resize(600, 400)
-        self._send("showVersionNotes", {"title": title, "html": html_content or ""})
+        self._send("showVersionNotes", {"title": title, "html": self._notes_html})
+
+    def _on_page_failed(self):
+        """The page can't render: deliver the notes as inert plain text
+        instead, so the notification is never silently lost."""
+        logger = services.logger
+        if logger is not None:
+            logger.log(
+                "error",
+                "The release-notes page failed to load; showing plain text.",
+            )
+        self.accept()
+        window = _PlainTextNotesWindow(self.windowTitle(), self._notes_html)
+        window.exec()
+        window.deleteLater()
+
+
+def _notes_window(title, html_content):
+    """The notes window for right now: the pixel page, or inert plain text
+    when this process cannot render web content."""
+    if _webengine_ready():
+        window = UpdateNotesWindow(title, html_content)
+        window.exec()
+        window.deleteLater()
+    else:
+        window = _PlainTextNotesWindow(title, html_content)
+        window.exec()
+        window.deleteLater()
 
 
 class UpdateNotificationWindow:
     """The release-notes popup for the version that just changed.
 
     changelog.py constructs this when ``updateinfos.md`` differs from the
-    notes already shown. The web window itself is built when the notes are
+    notes already shown. The window itself is built when the notes are
     actually shown, so a profile that never pops them never boots the web
-    engine.
+    engine — and a process that cannot render web content gets the notes as
+    inert plain text, so the notification is never lost.
     """
 
     def __init__(self, content, is_markdown=False):
@@ -974,16 +1228,15 @@ class UpdateNotificationWindow:
             import markdown
 
             content = markdown.markdown(content)
-        self._notes_html = content
+        # The publisher of the notes controls this text; keep it inert.
+        self._notes_html = _sanitize_notes_html(content)
         self._window = None
 
     def open(self):
         self.exec()
 
     def exec(self):
-        if self._window is None:
-            self._window = UpdateNotesWindow("Ankimon Notifications", self._notes_html)
-        self._window.exec()
+        _notes_window("Ankimon Notifications", self._notes_html)
 
 
 class Version_Dialog:
@@ -1014,8 +1267,10 @@ class Version_Dialog:
                 self.notes_html = markdown.markdown(local_content)
                 self.loaded = True
         title = f"Ankimon {addon_ver}"
-        html_content = self.notes_html or f"<p>{_escape(title)}</p>"
-        UpdateNotesWindow(title, html_content).exec()
+        html_content = _sanitize_notes_html(
+            self.notes_html or f"<p>{_escape(title)}</p>"
+        )
+        _notes_window(title, html_content)
 
 
 def _install_in_update_manager(
@@ -1040,13 +1295,89 @@ def _install_in_update_manager(
         without_page()
 
 
+_PROMPT_WINDOW = None
+
+
+def _prompt_window(branch_name, remote_sha, release, commits, channel, notes_html):
+    """One reusable window for every pop-up.
+
+    Each window carries its own web view and private profile, so they are
+    built once and re-set for the next pop-up instead of piling up. Falls
+    back to a plain question box where web content cannot render (real Anki
+    always has it).
+    """
+    global _PROMPT_WINDOW
+
+    def plain_prompt(question, title):
+        answer = QMessageBox.question(
+            mw,
+            title,
+            question,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            _install_in_update_manager(
+                "release" if release else "branch",
+                release["name"] if release else branch_name,
+                release["name"] if release else remote_sha,
+                release,
+                lambda: None,
+            )
+        else:
+            from ...pyobj.update_manager import set_update_skip_until
+
+            set_update_skip_until(time.time() + 604800)
+            update_notice.set_waiting("version", False)
+
+    if not _webengine_ready():
+        translate = services.translator.translate
+        if release:
+            plain_prompt(
+                translate(
+                    "release_prompt_title",
+                    channel=channel or "",
+                    tag=release.get("name", "?"),
+                )
+                + "\n\n"
+                + translate("release_data_preserved"),
+                translate("release_update_available"),
+            )
+        else:
+            plain_prompt(
+                "A new update is available for your local "
+                f"{branch_name} branch.\n\n"
+                "Would you like to install the latest changes now?",
+                "Ankimon Update Available",
+            )
+        return None
+
+    window = _PROMPT_WINDOW
+    if window is None or not is_alive(window):
+        window = UpdateWindow(
+            branch_name,
+            remote_sha,
+            mw,
+            release=release,
+            commits=commits,
+            channel=channel,
+            notes_html=notes_html,
+        )
+        _PROMPT_WINDOW = window
+    else:
+        window._setup_prompt(
+            branch_name, remote_sha, release, commits, channel, notes_html
+        )
+    return window
+
+
 def show_branch_update_prompt(
     branch_name: str, remote_sha: str, commits: list[dict] = None
 ):
     """The branch poll's prompt: the pending commit feed with the snooze
     switch; Update Now installs in the Update Manager."""
-    dialog = UpdateWindow(branch_name, remote_sha, mw, commits=commits)
-    dialog.exec()
+    dialog = _prompt_window(branch_name, remote_sha, None, commits, None, "")
+    if dialog is not None:
+        dialog.exec()
 
 
 def show_release_update_prompt(channel: str, release: dict):
@@ -1072,10 +1403,9 @@ def show_release_update_prompt(channel: str, release: dict):
     notes = (release.get("body") or "").strip()
     notes_html = markdown_to_html(notes) if notes else ""
 
-    dialog = UpdateWindow(
-        tag, tag, mw, release=release, channel=channel, notes_html=notes_html
-    )
-    dialog.exec()
+    dialog = _prompt_window(tag, tag, release, None, channel, notes_html)
+    if dialog is not None:
+        dialog.exec()
 
 
 class UpdateDialog(QDialog):

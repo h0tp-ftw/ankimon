@@ -51,12 +51,13 @@ def main():
     from PyQt6.QtCore import QCoreApplication, QEvent, QThread, pyqtSignal
     from PyQt6.QtGui import QHideEvent
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QPushButton
 
     from Ankimon import singletons
+    from Ankimon.dialog_boxes.update_and_version import (
+        update_and_version as update_dialog,
+    )
     from Ankimon.pyobj import (
         sprite_updater,
-        update_dialog,
         update_manager as updater,
         update_manager_web as web,
     )
@@ -118,13 +119,11 @@ def main():
         return str(bundle)
 
     def press_update_now(dialog):
-        """What the player does in the pop-up, instead of waiting for a click."""
-        button = next(
-            button
-            for button in dialog.findChildren(QPushButton)
-            if "update" in button.text().lower()
-        )
-        button.click()
+        """What the player does in the pop-up, instead of waiting for a click.
+
+        The pop-up is the pixel page now; Update Now reaches the flow through
+        the same handler the page's button uses."""
+        dialog._on_update_now()
         return dialog.result()
 
     plain = []
@@ -199,9 +198,11 @@ def main():
 
     with (
         patch.object(QDialog, "exec", press_update_now),
+        # The plain-window fallback records itself; its download is not
+        # driven here, exactly like the pop-up's window in the flow above.
         patch.object(
-            update_dialog.BranchUpdateProgressDialog,
-            "exec",
+            update_dialog.UpdateWindow,
+            "_start_in_window",
             lambda self: plain.append(self),
         ),
         patch.object(web, "QueryOp", ThreadedQueryOp),

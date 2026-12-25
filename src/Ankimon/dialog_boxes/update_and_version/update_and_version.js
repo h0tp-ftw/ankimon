@@ -47,8 +47,17 @@
     }
 
     // The prompt: release notes or the commit feed, the snooze switch, and
-    // the two actions. Everything but the labels comes from Python.
+    // the two actions. Everything but the labels comes from Python. The
+    // footer is reset to the prompt state, because one window serves every
+    // pop-up and may arrive straight from an earlier update.
     window.showUpdatePrompt = (data = {}) => {
+        $('update-status').hidden = true;
+        $('update-meter-row').hidden = true;
+        $('update-close-row').hidden = true;
+        $('update-prompt-actions').hidden = false;
+        $('update-foot').hidden = false;
+        setSwitch($('update-snooze'), false);
+
         $('update-title').innerHTML = data.title_html || '';
         const intro = $('update-intro');
         intro.innerHTML = data.intro_html || '';
