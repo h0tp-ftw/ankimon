@@ -105,6 +105,7 @@ class FakeDB:
     def __init__(self, migrated=True, pokemon_count=3, user_data=None):
         self.migrated = migrated
         self.pokemon_count = pokemon_count
+        self.main_pokemon = {"name": "Pikachu"} if pokemon_count else None
         self.user_data = dict(user_data or {})
 
     def is_migrated(self):
@@ -112,6 +113,9 @@ class FakeDB:
 
     def get_pokemon_count(self):
         return self.pokemon_count
+
+    def get_main_pokemon(self):
+        return self.main_pokemon
 
     def get_user_data(self, key, default=None):
         return self.user_data.get(key, default)
@@ -402,7 +406,7 @@ def test_background_checks_do_no_ui_work_and_return_contract(startup_env):
     assert results["collected_pokemon_ids"] == {1, 4, 7}
     assert results["database_complete"] is True
     assert results["enemy_info"] == ENEMY_INFO
-    assert results["needs_starter"] is False  # pokemon_count > 0
+    assert results["needs_starter"] is False  # there is a main Pokemon
     assert results["needs_rating"] is False  # no badges
 
     # The aqt-free half must not have touched any UI collaborator.
@@ -499,9 +503,13 @@ def test_a_failing_tm_warm_cannot_fail_the_boot(startup_env, monkeypatch):
     )
 
 
-def test_background_checks_flag_starter_and_rating(startup_env):
+# A caught Pokemon does not become the main one, so a player who closed the
+# starter window can own some and still have nobody to battle with (#1316).
+@pytest.mark.parametrize("pokemon_count", [0, 3])
+def test_background_checks_flag_starter_and_rating(startup_env, pokemon_count):
     env = startup_env
-    env.db.pokemon_count = 0
+    env.db.pokemon_count = pokemon_count
+    env.db.main_pokemon = None
     env.badges = ["boulder", "cascade"]
 
     results = env.mod.run_startup_background_checks()
@@ -656,9 +664,16 @@ def test_successful_migration_refreshes_the_shared_main(
 ):
     env = startup_env
     env.db.migrated = False
+    env.db.pokemon_count, env.db.main_pokemon = 0, None
     results = env.mod.run_startup_background_checks()
+
+    def migrate(*args):
+        env.db.pokemon_count = 3
+        env.db.main_pokemon = None if released else {"name": "Pikachu"}
+        return True
+
     dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
-    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: True)
+    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", migrate)
     refreshed = []
     placeholder = SimpleNamespace(to_dict=lambda: {"level": 5})
     env.main_pokemon.update_stats = lambda **fields: vars(env.main_pokemon).update(
@@ -680,6 +695,7 @@ def test_successful_migration_refreshes_the_shared_main(
     env.mod.run_startup_ui_callbacks(results)
     assert refreshed == [env.main_pokemon]
     assert env.main_pokemon.level == (5 if released else 32)
+    assert bool(env.starter_window.calls) is released
 
 
 @pytest.mark.parametrize("problem", [None, OSError("disk full")])
@@ -724,6 +740,7 @@ def test_cancelled_migration_does_not_start_a_new_save(startup_env, monkeypatch)
     env = startup_env
     env.db.migrated = False
     env.db.pokemon_count = 0
+    env.db.main_pokemon = None
     results = env.mod.run_startup_background_checks()
     dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
     monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: False)
