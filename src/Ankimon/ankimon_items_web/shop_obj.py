@@ -3188,9 +3188,7 @@ class AnkimonItemsWeb(QDialog):
                 name
             ):
                 return "heal"
-            if name in encounter_data.FOSSIL_HALVES or name in getattr(
-                bag, "fossil_pokemon", {}
-            ):
+            if name in encounter_data.FOSSIL_HALVES or name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
             if name == rotom.CATALOG:
                 return "form"
@@ -3512,9 +3510,7 @@ class AnkimonItemsWeb(QDialog):
                     evo_list = p_details.get("evos")
                     if evo_list:
                         for target_evo_name in evo_list:
-                            target_data = evolution_target(
-                                pokedex_data, target_evo_name
-                            )
+                            target_data = evolution_target(pokedex_data, target_evo_name)
 
                             if target_data and target_data.get("evoType") in (
                                 "useItem",

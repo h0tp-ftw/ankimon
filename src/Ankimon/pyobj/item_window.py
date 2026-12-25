@@ -547,10 +547,7 @@ class ItemWindow(QWidget):
             if not saved or saved.get("individual_id") != main.individual_id:
                 return False
             old = saved.get("held_item") or ""
-            if (
-                old != (main.held_item or "")
-                or old.lower() == (item_name or "").lower()
-            ):
+            if old != (main.held_item or "") or old.lower() == (item_name or "").lower():
                 return False
             returned = None
             if old:
@@ -1571,13 +1568,11 @@ class ItemWindow(QWidget):
                 )
             elif granted > 0:
                 self.logger.log_and_showinfo(
-                    "info",
-                    f"{get_pretty_name_for_name(main.name)}'s stats rose! (+{granted} EV)",
+                    "info", f"{get_pretty_name_for_name(main.name)}'s stats rose! (+{granted} EV)"
                 )
             else:
                 self.logger.log_and_showinfo(
-                    "info",
-                    f"It won't have any effect on {get_pretty_name_for_name(main.name)}.",
+                    "info", f"It won't have any effect on {get_pretty_name_for_name(main.name)}."
                 )
         except Exception as exc:
             self.logger.log(

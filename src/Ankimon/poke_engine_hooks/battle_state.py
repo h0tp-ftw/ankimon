@@ -91,7 +91,9 @@ def diff_states(state_before, state_after, path="", changes=None):
         all_keys = set(state_before.keys()) | set(state_after.keys())
         for key in all_keys:
             new_path = f"{path}.{key}" if path else str(key)
-            diff_states(state_before.get(key), state_after.get(key), new_path, changes)
+            diff_states(
+                state_before.get(key), state_after.get(key), new_path, changes
+            )
         return changes
 
     if type(state_before) != type(state_after):
