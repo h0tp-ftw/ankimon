@@ -188,6 +188,8 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
 .plate-name { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
 .plate-name strong { font-weight: 600; color: var(--text-bright); }
 .plate-name > span { flex: none; font-size: 0.88rem; color: var(--text-muted); }
+.plate-name > .gender:empty { display: none; }
+.gender svg { width: 11px; height: 11px; fill: currentColor; shape-rendering: crispEdges; }
 .hp-text { order: 2; margin-left: auto; font-size: 0.94rem; font-weight: 700; text-align: right; color: var(--text-bright); }
 /* Room for the full HP, so that the plate keeps its size when the number gets shorter. */
 .hp-text::after { content: attr(data-full); display: block; height: 0; visibility: hidden; }

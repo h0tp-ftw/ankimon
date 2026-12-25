@@ -9,11 +9,15 @@
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261227.1">
-    <link rel="stylesheet" href="mobile.css?v=20261226">
+    <link rel="stylesheet" href="mobile.css?v=20261226.1">
     <link rel="stylesheet" href="wreck.css?v=20261222">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
 </head>
 <body class="dark-mode shell-mode pixel-ui mobile-reviews-page">
+    <svg class="hidden" aria-hidden="true">
+        <symbol id="icon-male" viewBox="0 0 11 11"><path d="M6 0h5v1h-5zM9 1h2v1h-2zM8 2h1v1h-1zM10 2h1v1h-1zM7 3h1v1h-1zM10 3h1v1h-1zM2 4h4v1h-4zM7 4h1v1h-1zM1 5h2v1h-2zM5 5h3v1h-3zM0 6h2v1h-2zM6 6h2v1h-2zM0 7h1v1h-1zM7 7h1v1h-1zM0 8h2v1h-2zM6 8h2v1h-2zM1 9h2v1h-2zM5 9h2v1h-2zM2 10h4v1h-4z"/></symbol>
+        <symbol id="icon-female" viewBox="0 0 11 11"><path d="M3 0h5v1h-5zM2 1h2v1h-2zM7 1h2v1h-2zM2 2h1v1h-1zM8 2h1v1h-1zM2 3h1v1h-1zM8 3h1v1h-1zM2 4h2v1h-2zM7 4h2v1h-2zM3 5h5v1h-5zM5 6h1v1h-1zM5 7h1v1h-1zM3 8h5v1h-5zM5 9h1v1h-1zM5 10h1v1h-1z"/></symbol>
+    </svg>
     <div class="app-container">
         <aside class="sidebar">
             <div class="sidebar-header">
@@ -136,7 +140,7 @@
                             <div class="battle-side enemy-side">
                                 <div class="battle-plate px-panel" role="group" aria-label="Wild Pokémon">
                                     <div class="plate-line">
-                                        <div class="plate-name"><strong id="replay-enemy-name"></strong> <span id="replay-enemy-level"></span></div>
+                                        <div class="plate-name"><strong id="replay-enemy-name"></strong> <span id="replay-enemy-gender" class="gender"></span> <span id="replay-enemy-level"></span></div>
                                         <span id="replay-enemy-tier"></span>
                                         <b id="replay-enemy-hp-text" class="hp-text"></b>
                                     </div>
@@ -151,7 +155,7 @@
                                 <div class="sprite-stage"><img id="replay-player-sprite" alt=""></div>
                                 <div class="battle-plate px-panel" role="group" aria-label="Your Pokémon">
                                     <div class="plate-line">
-                                        <div class="plate-name"><strong id="replay-player-name"></strong> <span id="replay-player-level"></span></div>
+                                        <div class="plate-name"><strong id="replay-player-name"></strong> <span id="replay-player-gender" class="gender"></span> <span id="replay-player-level"></span></div>
                                         <b id="replay-player-hp-text" class="hp-text"></b>
                                     </div>
                                     <div id="replay-player-hp" class="px-meter hp" role="meter" aria-label="Your Pokémon HP"></div>
@@ -272,7 +276,7 @@
     <script src="wreck-shiny.js?v=20261222"></script>
     <script src="wreck-mythical.js?v=20261222"></script>
     <script src="rare.js?v=20261224.2"></script>
-    <script src="mobile.js?v=20261227"></script>
+    <script src="mobile.js?v=20261227.1"></script>
     <script src="entrances.js?v=20261222"></script>
 </body>
 </html>

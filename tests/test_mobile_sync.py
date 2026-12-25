@@ -976,7 +976,7 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     host.mw = None
     monkeypatch.setitem(sys.modules, "aqt", host)
     encounter = main.to_dict()
-    encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
+    encounter.update(base_experience=7, battle_status="fighting", ev_yield={}, gender="F")
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
     _bash_turns(monkeypatch, state, lambda turn: False, win_on=1)
     settings = _Settings({"battle.cards_per_round": 1})
@@ -986,6 +986,8 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     assert replay["result"]["companion_id"] == selected.individual_id
     assert replay["result"]["companion_shiny"] is shiny
     assert replay["result"]["companion_gift"] is gift
+    assert replay["result"]["companion_gender"] == "♂"
+    assert replay["result"]["enemy_gender"] == "♀"
     if not known:  # The active Pokemon stands in for a companion without a name.
         replay["current_pending_outcome"]["companion_name"] = ""
     result = state.sync.commit_replay_outcome(
