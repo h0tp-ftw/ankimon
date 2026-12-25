@@ -252,6 +252,7 @@ none of these has the right meaning.
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, only through `px-shiny` |
+| `--favorite` | A favorite Pokémon: its bookmark, and its card in the Pokémon PC |
 | `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
 | `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |
 | `--status-brn` and the other 8 | A Pokémon's condition, in its box in the reviewer. The text on them is `--type-ink`, or `--type-paper` on the dark ones |
