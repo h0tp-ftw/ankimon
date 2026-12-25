@@ -193,14 +193,38 @@ def _make_evo_window(evo_mod):
     return win
 
 
+def _parse_rgb_channels(color_val: str):
+    if color_val == "white":
+        return (255, 255, 255)
+    hex_match = re.fullmatch(r"#([0-9a-f]{3}|[0-9a-f]{6})", color_val)
+    if hex_match:
+        h = hex_match.group(1)
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        return tuple(int(h[i : i + 2], 16) for i in (0, 2, 4))
+    rgb_match = re.fullmatch(
+        r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", color_val
+    )
+    if rgb_match:
+        return tuple(int(c) for c in rgb_match.groups())
+    return None
+
+
 def _assert_has_light_text_color(stylesheet: str):
     assert "background-color" in stylesheet, f"Missing background-color: {stylesheet!r}"
     match = re.search(r"(?:^|[;\s])color\s*:\s*([^;]+)", stylesheet, re.IGNORECASE)
     assert match is not None, f"Dark stylesheet missing explicit text color: {stylesheet!r}"
     color_val = match.group(1).strip().lower()
-    assert color_val in {"#f0f0f0", "#ffffff", "white", "rgb(240,240,240)", "rgb(255,255,255)"} or color_val.startswith("#f") or color_val.startswith("#e"), (
+    channels = _parse_rgb_channels(color_val)
+    assert channels is not None and all(200 <= c <= 255 for c in channels), (
         f"Expected light text color, got {color_val!r} in {stylesheet!r}"
     )
+
+
+@pytest.mark.parametrize("bad_color", ["#f00000", "#e00000", "#111111", "rgb(255, 0, 0)"])
+def test_assert_has_light_text_color_rejects_non_light_colors(bad_color):
+    with pytest.raises(AssertionError):
+        _assert_has_light_text_color(f"background-color: rgb(44,44,44); color: {bad_color};")
 
 
 def test_evo_complete_and_prompt_set_light_text_color_on_window_and_buttons():
