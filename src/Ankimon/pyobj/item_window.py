@@ -1119,8 +1119,9 @@ class ItemWindow(QWidget):
         else:
             self.logger.log_and_showinfo("info", message)
 
-    def catch_chance(self, item_name: str) -> float:
-        """Percent chance that this ball catches the current wild Pokémon now."""
+    def catch_chance(self, item_name: str, *, at_one_hp: bool = False) -> float:
+        """Percent chance that this ball catches the current wild Pokémon now, or
+        once it is down to 1 HP. That takes a round, which ends a Quick Ball's bonus."""
         enemy = self.enemy_pokemon
         ball = item_name.lower()
         caught = False
@@ -1132,12 +1133,12 @@ class ItemWindow(QWidget):
         return catch_chance(
             ball,
             rate=get_capture_rate(enemy.id),
-            hp=enemy.hp,
+            hp=1 if at_one_hp else enemy.hp,
             max_hp=enemy.max_hp,
             status=enemy.battle_status,
             types=enemy.type,
             level=enemy.level,
-            turns=enemy.battle_rounds,
+            turns=max(1, enemy.battle_rounds) if at_one_hp else enemy.battle_rounds,
             night=get_time_of_day() == "night",
             caught=caught,
         )
@@ -1155,11 +1156,27 @@ class ItemWindow(QWidget):
             return "You have already caught this Pokémon."
         return translate("ball_wait") if enemy.ball_thrown else ""
 
-    def throw_state(self, item_name: str) -> dict:
-        """What the web Bag shows for a ball: the chance, or why it has to wait."""
-        why = self._why_no_throw()
-        chance = "" if why else f"{chance_text(self.catch_chance(item_name))}%"
-        return {"use_disabled": bool(why), "use_note": why, "catch_chance": chance}
+    def throw_state(self) -> dict:
+        """What the web Bag shows for its balls: why none can be thrown now, the wild
+        Pokémon, and the chance of each ball now and once the Pokémon has 1 HP."""
+        enemy = self.enemy_pokemon
+        state = {"why": self._why_no_throw(), "wild": None, "balls": {}}
+        if not has_live_encounter(services.db, enemy) or enemy.hp < 1:
+            return state
+        state["wild"] = {
+            "id": enemy.id,
+            "name": enemy.display_name or get_pretty_name_for_name(enemy.name),
+            "shiny": bool(enemy.shiny),
+        }
+        for ball in self.poke_balls:
+            now = self.catch_chance(ball)
+            most = max(now, self.catch_chance(ball, at_one_hp=True))
+            state["balls"][ball] = {
+                "now": round(now, 1),
+                "most": round(most, 1),
+                "text": f"{chance_text(now)}%",
+            }
+        return state
 
     @changes_encounter
     def Handle_Pokeball(

@@ -50,6 +50,8 @@
         last: null,            // the item picked last, where the keyboard goes on
         busy: false,           // an action is waiting for Python
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
+        balls: new Map(),      // item name -> its row in the catch odds
+        intro: null,           // the outline of the bars is being explained. null until Python was asked
         picker: {
             item: null,
             taking: false,         // taking the item back instead of giving it
@@ -98,10 +100,11 @@
     };
 
     // The battle went on while this page was open.
-    window.refreshBalls = function (balls, owned) {
-        for (const item of state.data?.items || []) {
-            const ball = balls[item.name.toLowerCase()];
-            if (ball) Object.assign(item, ball, {owned_quantity: owned[item.name] || 0});
+    window.refreshBalls = function (throwing, owned) {
+        if (!state.data) return;
+        state.data.throw = throwing;
+        for (const item of state.data.items) {
+            if (item.category === 'pokeball') item.owned_quantity = owned[item.name] || 0;
         }
         render();
     };
@@ -208,7 +211,7 @@
     // An action can remove the tile or turn off the button that has the focus.
     // Never move on to another item: a second press would use that one instead.
     function keepFocus(focused, item) {
-        if (!focused.matches('.item-tile, #det-actions button, #reroll-btn, #categories .px-nav')) return;
+        if (!focused.matches('.item-tile, #det-actions button, #ball-list button, #reroll-btn, #categories .px-nav')) return;
         if (focused.isConnected && !focused.disabled && focused.getClientRects().length) {
             focused.focus({preventScroll: true});
         } else if (!focusOn(state.tiles.get(item?.name))) {
@@ -300,6 +303,7 @@
         const top = tile?.getBoundingClientRect().top;
         state.last = name ?? state.selected;
         state.selected = name;
+        if (state.intro) state.intro = false;  // It has been seen.
         render();
         if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
         document.body.classList.add('tiles-moved');
@@ -315,7 +319,9 @@
         $('det-kind').textContent = kind(item);
         $('det-description').textContent = item.description;
         paintStats(item);
+        paintOdds(item);
 
+        const wait = item.category === 'pokeball' ? state.data.throw?.why : '';  // Why no ball can be thrown now
         const owned = item.owned_quantity;
         const {cash} = state.data;
         const complete = isComplete(item);
@@ -327,16 +333,16 @@
         $('det-balance').classList.toggle('short', short);
 
         $('use-btn').classList.toggle('hidden', !owned || item.is_tm || isCharm(item));
-        paintButton($('use-btn'), item.unavailable_label ? item.unavailable_label
+        paintButton($('use-btn'), item.use_disabled ? item.unavailable_label
             : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
-            : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled);
+            : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled && !wait);
 
         const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
         paintButton($('take-btn'), 'Take back', '×' + held.length, true);
         if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny);
 
-        $('det-note').textContent = !owned ? '' : item.use_note ? item.use_note
+        $('det-note').textContent = !owned ? '' : wait ? wait
             : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
             : isCharm(item) ? 'It works on its own in your bag.' : '';
 
@@ -364,12 +370,83 @@
             ['Power', item.move_power],
             ['Accuracy', item.move_accuracy],
             ['PP', item.move_pp],
-        ].filter(([, value]) => value) : item.catch_chance ? [['Chance to catch', item.catch_chance]] : [];
+        ].filter(([, value]) => value) : [];
         $('det-stats').replaceChildren(...stats.map(([name, value]) => {
             const row = element('div');
             row.append(element('dt', '', name), element('dd', '', value));
             return row;
         }));
+    }
+
+    // ---------- Catch odds ----------
+    const BALLS_SHOWN = 5;
+    const isMaster = (item) => item.name.toLowerCase() === 'master-ball';
+
+    // The best balls that the player owns, and always the one that is picked. A Master
+    // Ball comes last, or it would look like the one to throw at everything.
+    function ballsToCompare(picked) {
+        const now = (item) => state.data.throw.balls[item.name.toLowerCase()].now;
+        const balls = state.data.items
+            .filter((item) => item.category === 'pokeball' && (item.owned_quantity > 0 || item === picked))
+            .sort((a, b) => isMaster(a) - isMaster(b) || now(b) - now(a));
+        const shown = balls.slice(0, BALLS_SHOWN);
+        if (!shown.includes(picked)) shown[BALLS_SHOWN - 1] = picked;
+        return shown;
+    }
+
+    function paintOdds(item) {
+        const wild = item.category === 'pokeball' && state.data.throw?.wild;
+        $('catch-odds').classList.toggle('hidden', !wild);
+        if (!wild) return;
+        setSprite($('wild-sprite'), ...(wild.shiny ? ['shiny/', ''] : ['']).map((folder) => pokemonSprite(wild.id, folder)));
+        setPokemonName($('wild-name'), wild.name, wild.shiny);
+        const rows = ballsToCompare(item).map((ball) => paintBall(ball, ball === item));
+        const list = $('ball-list');
+        if (rows.length !== list.childElementCount || rows.some((row, i) => row !== list.children[i])) list.replaceChildren(...rows);
+
+        $('odds-intro').classList.toggle('hidden', !state.intro);
+        $('catch-odds').classList.toggle('intro', !!state.intro);
+        if (state.intro !== null) return;
+        state.intro = false;
+        bridge?.isFirstCatchOdds((isFirst) => {
+            state.intro = isFirst;
+            render();
+        });
+    }
+
+    function paintBall(ball, isPicked) {
+        let row = state.balls.get(ball.name);
+        if (!row) {
+            row = element('button', 'px-tile');
+            const middle = element('span');
+            middle.append(element('span', 'ball-name'), element('span', 'px-meter reach'));
+            row.append(element('img'), middle, element('b'));
+            row.children[0].alt = '';
+            row.addEventListener('click', () => pickBall(ball.name));
+            state.balls.set(ball.name, row);
+        }
+        const {now, most, text} = state.data.throw.balls[ball.name.toLowerCase()];
+        const [image, middle, figure] = row.children;
+        setSprite(image, ball.image_url);
+        middle.children[0].textContent = ball.ui_name;
+        const meter = middle.children[1].style;
+        meter.setProperty('--level', now + '%');
+        meter.setProperty('--reach', most + '%');
+        meter.setProperty('--fill', now >= 75 ? 'var(--hp)' : now >= 35 ? 'var(--hp-half)' : 'var(--line-hover)');
+        figure.textContent = text;
+        row.classList.toggle('chosen', isPicked);
+        row.setAttribute('aria-pressed', String(isPicked));
+        row.setAttribute('aria-label', `${ball.ui_name}, ${text}, ${Math.round(most)}% at 1 HP`);
+        return row;
+    }
+
+    // The ball can be hidden by the open list, category or search.
+    function pickBall(name) {
+        if (!matches(itemNamed(name), state.view, state.category)) {
+            setSearch('');
+            openList('owned', 'all');
+        }
+        select(name);
     }
 
     // ---------- Actions ----------
@@ -389,6 +466,7 @@
 
     function onUse() {
         const item = itemNamed(state.selected);
+        if (state.intro) state.intro = false;  // It has been seen.
         // These need a Pokémon. The rest act on the active or the wild one.
         if (isPicky(item) || item.category === 'other') openPicker(item);
         else request('useItem', item.name);
@@ -597,6 +675,7 @@
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
     const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
     const actionButtons = () => Array.from(document.querySelectorAll('#det-actions button:enabled:not(.hidden)'));
+    const ballRows = () => $('catch-odds').classList.contains('hidden') ? [] : $('ball-list').children;
     const focusMainAction = () => focusOn(actionButtons().find((button) => button.matches('.primary')));
 
     // The lists and categories are on the left, search is above, tiles are in the
@@ -614,7 +693,7 @@
                 setSearch('');
                 return focusOn(search);
             }
-            if ($('det-actions').contains(target)) return focusTile();
+            if (target.matches('#det-actions *, #ball-list *')) return focusTile();
             if (!currentTile()) return false;  // The window closes.
             target.blur();
             select(null);
@@ -647,7 +726,7 @@
                 || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) || focusOn($('close-panel')) : vertical ? focusOn(search) : focusCategory());
         }
         if ($('item-panel').contains(target)) {
-            return focusOn(neighbor(target, [$('close-panel'), ...actionButtons()], key)) || (step < 0 && focusTile());
+            return focusOn(neighbor(target, [$('close-panel'), ...ballRows(), ...actionButtons()], key)) || (step < 0 && focusTile());
         }
         return target === document.body && focusTile();
     }

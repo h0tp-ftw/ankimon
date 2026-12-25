@@ -441,8 +441,16 @@ def _run(directory):
             settle()
         assert owned("potion") == 1 and main.hp > 1
 
-        # A Poké Ball: the panel says how likely the catch is, or why it has to wait,
-        # and follows the battle while the page is open.
+        # Poké Balls: the panel compares the ones in the bag, says why a throw has to
+        # wait, and follows the battle while the page is open.
+        def odds():
+            """Name, chance and outline of each row, and the picked one."""
+            return js(
+                "[...document.querySelectorAll('#catch-odds:not(.hidden) #ball-list button')].map(r =>"
+                " [r.querySelector('.ball-name').textContent, r.querySelector('b').textContent,"
+                " r.querySelector('.reach').style.getPropertyValue('--reach'), r.classList.contains('chosen')])"
+            )
+
         from harness.fixtures import set_enemy
 
         wild = set_enemy(driver.services, driver.events, {"species": "Magikarp", "level": 5})
@@ -451,20 +459,32 @@ def _run(directory):
             window.update_ui_data()
             wait(f"!!document.querySelector({json.dumps(tile('great-ball'))})")
             click(tile("great-ball"))
-            assert text("#det-stats") == "Chance to catch87%"
+            assert text("#wild p") == "Chance to catch Magikarp"
+            assert odds() == [
+                ["Ultra Ball", "95%", "95%", False], ["Great Ball", "87%", "92%", True],
+                ["Poke Ball", "43%", "73.6%", False],
+            ], odds()
+            # The outline is explained once, until the player goes on.
+            wait("document.querySelector('#odds-intro').getClientRects().length > 0")
+            click("#ball-list button:last-child")
+            assert text("#det-name") == "Poke Ball" and odds()[2][3]
+            assert not js("document.querySelector('#odds-intro').getClientRects().length")
+            press(Qt.Key.Key_Up)
+            press(Qt.Key.Key_Return)
+            assert text("#det-name") == "Great Ball" and odds()[1][3]
             assert text("#use-btn") == "Throw at wild Pokémon ×3"
             screenshot("ball")
             with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
                 click("#use-btn")
                 wait("document.querySelector('#use-btn').disabled")
             assert text("#toast") == "Magikarp broke free!"
-            assert text("#det-stats") == "" and owned("great-ball") == 2
+            assert odds()[1][1] == "87%" and owned("great-ball") == 2
             assert "one ball each turn" in text("#det-note")
             screenshot("ball-wait")
             wild.ball_thrown, wild.hp = False, wild.max_hp // 2  # As after a battle turn
             driver.services.reviewer.refresh_hud()
             wait("!document.querySelector('#use-btn').disabled")
-            assert text("#det-stats") == "Chance to catch92%" and text("#det-note") == ""
+            assert [row[1] for row in odds()] == ["95%", "92%", "61%"] and text("#det-note") == ""
             assert js("document.querySelector('[aria-current=\"true\"].item-tile').dataset.itemName") == "great-ball"
             # A throw from the reviewer's list counts here too, also under the shop.
             with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):

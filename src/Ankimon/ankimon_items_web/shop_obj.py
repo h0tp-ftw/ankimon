@@ -136,6 +136,7 @@ from ..ankimon_profile_web.profile_data import ProfileData
 from .. import update_notice
 from ..services import services
 from ..study_day import study_day_key
+from ..reviewer_notifications import first_times
 from ..pyobj.ankimon_shop import ALWAYS_IN_STOCK
 from ..events import events
 from . import web_theme
@@ -479,6 +480,11 @@ class ItemsBridge(QObject):
     @pyqtSlot(bool, result="QVariant")
     def setSkipRerollConfirm(self, skip):
         return self._w.handle_set_skip_reroll_confirm(bool(skip))
+
+    @pyqtSlot(result=bool)
+    def isFirstCatchOdds(self):
+        """True once on each computer, to explain the outline of the bars."""
+        return first_times("catch-odds", 1)
 
     @pyqtSlot(str, result="QVariant")
     def useItem(self, item_name):
@@ -2694,12 +2700,10 @@ class AnkimonItemsWeb(QDialog):
             or SCREEN_ITEMS not in self.ready_screens
         ):
             return
-        bag = self.item_window
-        balls = {name: bag.throw_state(name) for name in bag.poke_balls}
         owned = {row["item_name"]: row["quantity"] for row in services.db.get_all_items()}
         self.webview_items.page().runJavaScript(
-            "if (window.refreshBalls) "
-            f"window.refreshBalls({json.dumps(balls)}, {json.dumps(owned)});"
+            "if (window.refreshBalls) window.refreshBalls("
+            f"{json.dumps(self.item_window.throw_state())}, {json.dumps(owned)});"
         )
 
     def show_waiting_updates(self):
@@ -3065,6 +3069,7 @@ class AnkimonItemsWeb(QDialog):
             "reroll_cost": int(sm.daily_items_reroll_cost or 0),
             "skip_reroll_confirm": self._get_skip_reroll_today(today),
             "items": items,
+            "throw": self.item_window.throw_state() if self.item_window else None,
             # pokemon_choices intentionally NOT included — for players with
             # 10k+ captures the payload is multiple MB. JS lazy-fetches via
             # bridge.getPokemonChoices() on first picker open + caches.
@@ -3166,8 +3171,6 @@ class AnkimonItemsWeb(QDialog):
             # The flavor text quotes the classic flat amount; healing items
             # scale with max HP here. The summary is in English, so other
             # languages keep the flavor text too.
-            if entry["category"] == "pokeball":
-                entry.update(self.item_window.throw_state(name))
             heal_summary = heal_item_summary(name.lower())
             if heal_summary and _lang_code() == "en":
                 entry["description"] = heal_summary

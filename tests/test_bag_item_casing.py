@@ -781,7 +781,6 @@ def _check_the_bag_says_it_once(driver, bag, db):
     wild = services.enemy_pokemon
     db.add_item("great-ball", 9)
     db.add_item("poke-toy", 1)
-    turned_off = {"use_disabled": True, "catch_chance": ""}
 
     def use(item, roll=0.999):
         with (
@@ -797,21 +796,28 @@ def _check_the_bag_says_it_once(driver, bag, db):
     # Also with the pop-up for each catch and defeat turned on
     services.settings.set("gui.pop_up_dialog_message_on_defeat", True)
     set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
-    state = bag.throw_state("great-ball")
-    assert state == {"use_disabled": False, "use_note": "", "catch_chance": "27%"}
+    state = bag.throw_state()
+    assert state["why"] == "" and state["wild"]["name"] == "Snorlax"
+    great = state["balls"]["great-ball"]
+    assert (great["now"], great["text"]) == (27.1, "27%") and 46 < great["most"] < 47
+    # Getting it down to 1 HP takes a round, and then a Quick Ball is no better.
+    assert state["balls"]["quick-ball"] == {"now": 98, "most": 98, "text": "98%"}
+    wild.battle_rounds = 1
+    assert bag.throw_state()["balls"]["quick-ball"]["most"] < 25
+    wild.battle_rounds = 0
     assert use("great-ball") == "Snorlax broke free!"
-    state = bag.throw_state("great-ball")
-    assert state == dict(turned_off, use_note=use("great-ball"))
-    assert "one ball each turn" in state["use_note"]
+    state = bag.throw_state()  # The odds stay, for the next turn.
+    assert "one ball each turn" in state["why"] and state["why"] == use("great-ball")
+    assert state["balls"]["great-ball"]["text"] == "27%"
     wild.ball_thrown = False  # As after a battle turn
     assert "Snorlax" in use("great-ball", roll=0)
 
     set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
     assert use("poke-toy") == "Got away safely from Snorlax!"
     wild.ball_thrown, wild.hp = False, 0
-    state = bag.throw_state("great-ball")
-    assert state == dict(turned_off, use_note=use("great-ball"))
-    assert "fainted" in state["use_note"]
+    state = bag.throw_state()
+    assert "fainted" in state["why"] and state["why"] == use("great-ball")
+    assert state["wild"] is None and not state["balls"]
     services.settings.set("gui.pop_up_dialog_message_on_defeat", False)
 
     # The reviewer has no such message: a catch is shown there, and so is a failure.
