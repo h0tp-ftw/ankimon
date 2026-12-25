@@ -55,16 +55,24 @@ def check(saved: pathlib.Path) -> int:
         return _run_javascript(window.web_view.page(), script)
 
     def wait_for(window, script, message):
+        last_error = None
+
         def ready():
+            nonlocal last_error
             try:
                 return bool(js(window, script))
-            except AssertionError:
+            except AssertionError as exc:
+                last_error = exc
                 return False
 
-        assert _wait_until(ready), (
-            message,
-            js(window, "document.body?.innerText"),
-        )
+        if not _wait_until(ready):
+            try:
+                body = js(window, "document.body?.innerText")
+            except AssertionError as exc:
+                body = f"<js failed: {exc}>"
+            raise AssertionError(
+                (message, body, str(last_error) if last_error else None)
+            )
 
     def saved_text():
         return saved.read_text(encoding="utf-8")
@@ -76,7 +84,7 @@ def check(saved: pathlib.Path) -> int:
         window.show()
         window.activateWindow()
         text = "1 of" if copy == whole else "Downloading the guide"
-        wait_for(window, f"document.body?.innerText.includes('{text}')", text)
+        wait_for(window, f"document.body?.innerText?.includes('{text}')", text)
         return window
 
     def answer(reply):

@@ -87,6 +87,7 @@ jobs:
   tier2_webengine:
     name: Tier 2 WebEngine — Settings, backups + reviewer HUD
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
