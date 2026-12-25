@@ -51,7 +51,7 @@ from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
 from ..functions import rotom
 from ..functions.poke_balls import POKE_BALLS, catch_chance
 from ..functions.pokemon_functions import save_fossil_pokemon
-from ..functions.encounter_persistence import changes_encounter
+from ..functions.encounter_persistence import changes_encounter, save_current_encounter
 from ..functions.ev_items import (
     VITAMINS,
     WINGS,
@@ -66,7 +66,9 @@ from ..functions.item_usage import (
     is_non_holdable,
     is_unavailable_in_picker,
 )
+from ..localized_text import item_name as localized_item_name
 from ..move_names import format_move_name
+from ..poke_engine_hooks.patches.abilities import fetches_ball
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
@@ -1119,7 +1121,7 @@ class ItemWindow(QWidget):
         """Throw a ball at the wild Pokémon, which doesn't have to faint first.
 
         Returns {ok, message, caught}. A throw that misses is still ``ok``: it
-        used up the ball.
+        used up the ball, unless Ball Fetch brought it back.
         """
 
         def refuse(message):
@@ -1138,6 +1140,9 @@ class ItemWindow(QWidget):
         if enemy.already_caught:
             return refuse("You have already caught this Pokémon.")
 
+        if not self._in_stock(item_name):
+            return refuse(f"You have no {_item_title(item_name)} left.")
+
         # Resolve imports before spending the ball, as for an escape item.
         from .. import reviewer_ui
         from ..functions.encounter_functions import catch_pokemon, new_pokemon
@@ -1150,16 +1155,32 @@ class ItemWindow(QWidget):
         name = enemy.display_name or get_pretty_name_for_name(enemy.name)
         chance = self.catch_chance(item_name)
 
-        item = services.db.get_item(item_name)
-        if not item or not self._consume_one(item_name):
-            return refuse(f"You have no {_item_title(item_name)} left.")
-
         if random.random() * 100 >= chance:
-            message = translate("ball_missed", pokemon_name=name)
+            main = self.main_pokemon
+            fetched = not enemy.ball_missed and fetches_ball(main, enemy)
+            if not fetched and not self._consume_one(item_name):
+                return refuse(f"You have no {_item_title(item_name)} left.")
+            enemy.ball_missed = True
+            try:
+                # Or a restart would let Ball Fetch bring back another one.
+                save_current_encounter(services.db, enemy)
+            except Exception as exc:
+                self.logger.log("error", f"Could not save the missed throw: {exc}")
+            if fetched:
+                message = translate(
+                    "ball_fetched",
+                    pokemon_name=name,
+                    main_name=main.display_name or get_pretty_name_for_name(main.name),
+                    ball=localized_item_name(item_name, _item_title(item_name)),
+                )
+            else:
+                message = translate("ball_missed", pokemon_name=name)
             self._report_item_use(message, from_reviewer)
             return {"ok": True, "message": message, "caught": False}
 
+        error = None
         try:
+            # The ball is paid in the same commit that saves the Pokémon.
             catch_pokemon(
                 enemy,
                 tracker,
@@ -1167,30 +1188,27 @@ class ItemWindow(QWidget):
                 "",
                 reviewer_ui._collected_pokemon_ids,
                 self.achievements,
+                spend_item=item_name,
             )
         except Exception as exc:
-            # A badge or the PC grid can fail after the save. Giving the ball back
-            # then would let the player catch the same Pokémon twice.
-            if not enemy.already_caught:
-                tracker.caught = 0  # Or the next catch would count as a repeat.
-                self._return_item(item, item_name, "catch the Pokémon", exc)
-                return {
-                    "ok": False,
-                    "message": f"Could not catch {name}.",
-                    "caught": False,
-                }
-            self.logger.log("error", f"Error after saving {name}: {exc}")
+            error = exc
+        if not enemy.already_caught:
+            tracker.caught = 0  # Or the next catch would count as a repeat.
+            self.logger.log("error", f"Could not catch {name}: {error}")
+            message = f"Could not catch {name}. No ball was used. Please try again."
+            services.ui.warn(message)
+            return {"ok": False, "message": message, "caught": False}
+        if error is not None:
+            # A badge or the PC grid can fail after the save. It is still caught.
+            self.logger.log("error", f"Error after saving {name}: {error}")
 
-        # It is caught from here on, so nothing below may give the ball back.
         self.main_pokemon.reset_bonuses()
         try:
             new_pokemon(enemy, test_window, tracker, reviewer_obj, update_hud=True)
         except Exception as exc:
+            # If this one is still here, the next battle round replaces it.
             self.logger.log("error", f"Error after catching {name}: {exc}")
-        try:
-            run_catch_hooks()
-        except Exception as exc:
-            self.logger.log("error", f"A catch hook failed: {exc}")
+        run_catch_hooks()
         message = translate("caught_wild_pokemon", enemy_pokemon_name=name)
         # catch_pokemon has already shown its own pop-up if that setting is on.
         shown = self.settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True
@@ -1210,6 +1228,21 @@ class ItemWindow(QWidget):
         except Exception as exc:
             self.logger.log("error", f"Could not refresh the item bag: {exc}")
 
+    def _in_stock(self, item_name: str) -> bool:
+        """Whether the bag holds one. A malformed row counts as none."""
+        try:
+            item = services.db.get_item(item_name)
+            quantity = int((item or {}).get("quantity") or 0)
+        except (TypeError, ValueError, AttributeError) as exc:
+            self.logger.log("error", f"Could not read {item_name} from the bag: {exc}")
+            return False
+        if quantity <= 0:
+            self.logger.log(
+                "warning", f"No {item_name} left in the bag; nothing consumed."
+            )
+            return False
+        return True
+
     def _consume_one(self, item_name: str) -> bool:
         """Spend one ``item_name`` from the bag. Returns True if one was spent.
 
@@ -1228,17 +1261,7 @@ class ItemWindow(QWidget):
         malformed row ("quantity": "lots") out of the write path, which SQL
         would otherwise happily compare and decrement.
         """
-        try:
-            item = services.db.get_item(item_name)
-            quantity = int((item or {}).get("quantity") or 0)
-        except (TypeError, ValueError, AttributeError) as exc:
-            self.logger.log("error", f"Could not read {item_name} from the bag: {exc}")
-            return False
-
-        if quantity <= 0:
-            self.logger.log(
-                "warning", f"No {item_name} left in the bag; nothing consumed."
-            )
+        if not self._in_stock(item_name):
             return False
 
         if not services.db.consume_item(item_name):

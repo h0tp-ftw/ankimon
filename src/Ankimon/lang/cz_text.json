@@ -42,6 +42,7 @@
   "battle_item_escape": "Ihned utéct",
   "battle_item_ball": "Šance chycení {chance} %",
   "ball_missed": "{pokemon_name} se osvobodil!",
+  "ball_fetched": "{pokemon_name} se osvobodil! {main_name} přináší zpět {ball}.",
   "battle_item_use": "Použít",
   "battle_item_again_equip": "Znovu: dát",
   "battle_item_again_use": "Znovu: použít",

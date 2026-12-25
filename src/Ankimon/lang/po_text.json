@@ -42,6 +42,7 @@
   "battle_item_escape": "Fugir agora",
   "battle_item_ball": "Captura: {chance}%",
   "ball_missed": "{pokemon_name} se soltou!",
+  "ball_fetched": "{pokemon_name} se soltou! {main_name} trouxe de volta a {ball}!",
   "battle_item_use": "Usar",
   "battle_item_again_equip": "De novo para equipar",
   "battle_item_again_use": "De novo para usar",

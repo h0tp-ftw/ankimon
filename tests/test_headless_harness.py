@@ -776,6 +776,22 @@ def test_only_finished_rounds_count_for_poke_balls():
     assert result == [0, 1]
 
 
+def test_a_caught_pokemon_is_replaced_instead_of_fought():
+    """If no new one could be made after the catch, the next round tries again."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(settings_overrides={'battle.cards_per_round': 1})\n"
+        "d.set_enemy(species='Snorlax', level=60)\n"
+        "enemy = d.services.enemy_pokemon\n"
+        "enemy.already_caught = True\n"
+        "names = [e['type'] for e in d.answer('good')]\n"
+        f"print({_MARKER!r} + json.dumps("
+        "[enemy.already_caught, enemy.battle_rounds, 'encounter' in names, "
+        "'battle' in names, 'error' in names]))"
+    )
+    assert result == [False, 0, True, False, False]
+
+
 def test_constant_decides_evolution_on_both_paths():
     """The level-up prompt and "Evolve now" offer an individual the same form."""
     result = _subrun(
@@ -829,4 +845,5 @@ if __name__ == "__main__":
     test_toxel_evolves_by_nature_on_level_up()
     test_constant_decides_evolution_on_both_paths()
     test_only_finished_rounds_count_for_poke_balls()
+    test_a_caught_pokemon_is_replaced_instead_of_fought()
     print("headless harness tests: OK")

@@ -64,6 +64,7 @@ _FIELDS = (
     "battle_status",
     "battle_rounds",
     "already_caught",
+    "ball_missed",
     "tier",
     "ev_yield",
     "shiny",
@@ -158,11 +159,14 @@ _BASE_STATS = ("hp", "atk", "def", "spa", "spd", "spe")
 
 
 def load_current_encounter(db) -> Optional[dict]:
-    """The stored encounter, or None if there is none or it is malformed."""
+    """The stored encounter, or None if there is none, or it is over or malformed."""
     if db is None:
         return None
     data = db.get_user_data(ENCOUNTER_KEY, None)
     if not isinstance(data, dict):
+        return None
+    # Its catch is saved, so that battle is over: the caller rolls a new one.
+    if data.get("already_caught") is True:
         return None
     if not isinstance(data.get("name"), str) or not data["name"]:
         return None
@@ -225,7 +229,8 @@ def load_current_encounter(db) -> Optional[dict]:
     # Older saves have no count, and must not inherit the previous enemy's.
     rounds = data.get("battle_rounds")
     encounter["battle_rounds"] = rounds if _is_int(rounds) and rounds >= 0 else 0
-    encounter["already_caught"] = data.get("already_caught") is True
+    encounter["already_caught"] = False
+    encounter["ball_missed"] = data.get("ball_missed") is True
     # A wild Pokemon saved before pokedex.json corrected its form's ability
     # (#1145) would otherwise fight with, and be caught with, the old one.
     # Best effort: failing to check must never cost the player the encounter.

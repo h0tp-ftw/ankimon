@@ -65,7 +65,12 @@ from ..utils import (
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
-from .encounter_persistence import save_current_encounter
+from .encounter_persistence import (
+    ENCOUNTER_KEY,
+    encounter_to_dict,
+    mark_encounter_active,
+    save_current_encounter,
+)
 from .spinda import SPINDA_ID
 from .spinda_sprites import schedule_cleanup
 from . import burmy, encounter_data
@@ -1430,6 +1435,7 @@ def new_pokemon(
         "battle_status": battle_status,
         "battle_rounds": 0,
         "already_caught": False,
+        "ball_missed": False,
         "battle_stats": battle_stats,
         "stat_stages": {
             "atk": 0,
@@ -1932,6 +1938,9 @@ def kill_pokemon(
     achievements: dict,
     trainer_card: Union[TrainerCard, None] = None,
 ):
+    if getattr(enemy_pokemon, "already_caught", False) is True:
+        return  # A Pokémon that joined the collection gives no rewards as well.
+
     origin_db = services.db
     origin_identity = origin_db.identity_token()
     origin_main_id = main_pokemon.individual_id
@@ -2035,7 +2044,12 @@ def save_caught_pokemon(
     enemy_pokemon: PokemonObject,
     nickname: Union[str, None] = None,
     achievements: Union[dict, None] = None,
+    spend_item: Union[str, None] = None,
 ):
+    """Add the wild Pokémon to the collection.
+
+    ``spend_item`` is the ball that caught it. It is paid in the same commit.
+    """
     global _shiny_charm_catch_scan_save
     # Create a dictionary to store the Pokémon's data
     # add all new values like hp as max_hp, evolution_data, description and growth rate
@@ -2111,17 +2125,20 @@ def save_caught_pokemon(
         is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
 
     # Save to database (replaces JSON file I/O for performance)
-    save_success = db.save_pokemon(caught_pokemon)
-
-    if save_success and enemy_pokemon is services.enemy_pokemon:
+    extra = {}
+    is_live_enemy = enemy_pokemon is services.enemy_pokemon
+    if is_live_enemy:
         # Until another wild Pokemon replaces it, also after a restart, it must
-        # not be caught again. Saved before the rewards below, which can fail.
+        # not be caught again. One commit, so that stopping Anki can't split them.
+        encounter = dict(encounter_to_dict(enemy_pokemon), already_caught=True)
+        extra["user_data"] = {ENCOUNTER_KEY: encounter}
+    if spend_item is not None:
+        extra["spend_item"] = spend_item
+    save_success = db.save_pokemon(caught_pokemon, **extra)
+
+    if save_success and is_live_enemy:
         enemy_pokemon.already_caught = True
-        try:
-            save_current_encounter(db, enemy_pokemon)
-        except Exception as e:
-            if services.logger is not None:
-                services.logger.log("error", f"Could not mark the catch as done: {e}")
+        mark_encounter_active(db)
 
     if save_success and is_new_dex_entry:
         maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
@@ -2153,6 +2170,7 @@ def catch_pokemon(
     nickname: Union[str, None] = None,
     collected_pokemon_ids: Union[set, None] = None,
     achievements: Union[dict, None] = None,
+    spend_item: Union[str, None] = None,
 ):
     ankimon_tracker_obj.caught += 1
     already_caught = getattr(enemy_pokemon, "already_caught", False) is True
@@ -2167,7 +2185,8 @@ def catch_pokemon(
     if not nickname:
         nickname = get_pretty_name_for_name(enemy_pokemon.name)
     try:
-        save_caught_pokemon(enemy_pokemon, nickname, achievements)
+        extra = {} if spend_item is None else {"spend_item": spend_item}
+        save_caught_pokemon(enemy_pokemon, nickname, achievements, **extra)
     except Exception:
         # It was not saved, so the player must be able to catch it again.
         ankimon_tracker_obj.caught -= 1

@@ -79,15 +79,30 @@ def test_battle_rounds_survive_a_restart(saved, loaded):
     assert load_current_encounter(db)["battle_rounds"] == loaded
 
 
-@pytest.mark.parametrize(
-    "saved, loaded", [(True, True), (False, False), (None, False), ("yes", False)]
-)
-def test_a_finished_catch_survives_a_restart(saved, loaded):
+@pytest.mark.parametrize("saved", [False, None, "yes"])
+def test_an_uncaught_encounter_is_resumed(saved):
     db = FakeDB()
     enemy = Enemy()
     enemy.already_caught = saved
     save_current_encounter(db, enemy)
-    assert load_current_encounter(db)["already_caught"] is loaded
+    assert load_current_encounter(db)["already_caught"] is False
+
+
+def test_a_caught_encounter_is_not_resumed():
+    db = FakeDB()
+    enemy = Enemy()
+    enemy.already_caught = True
+    save_current_encounter(db, enemy)
+    assert load_current_encounter(db) is None
+
+
+@pytest.mark.parametrize("saved, loaded", [(True, True), (None, False), ("yes", False)])
+def test_a_missed_ball_survives_a_restart(saved, loaded):
+    db = FakeDB()
+    enemy = Enemy()
+    enemy.ball_missed = saved
+    save_current_encounter(db, enemy)
+    assert load_current_encounter(db)["ball_missed"] is loaded
 
 
 def test_nothing_saved_for_missing_db_or_enemy():

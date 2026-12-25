@@ -511,7 +511,13 @@ def on_review_card(*args):
         true_dmg_from_enemy_move = 0
 
         round_due = ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round()
-        if round_due and enemy_pokemon.hp < 1:
+        if round_due and getattr(enemy_pokemon, "already_caught", False) is True:
+            # It was caught, but the next wild Pokemon could not be made then.
+            # Try again instead of fighting one that is in the collection.
+            ankimon_tracker_obj.cards_battle_round = 0
+            _next_wild_pokemon()
+            encounter_replaced = True
+        elif round_due and enemy_pokemon.hp < 1:
             # The wild Pokemon waits for Catch or Defeat. No round is fought until
             # then, or poison and burns would go on hurting the player's Pokemon.
             # A queued flee does nothing here: the choice ends this battle.
@@ -984,14 +990,7 @@ def _trapped_from_fleeing():
     return True
 
 
-def _flee_from_battle():
-    """End the wild battle without exp or capture and roll a new encounter."""
-    fled_from = enemy_pokemon.name
-    name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
-    ankimon_tracker_obj.general_card_count_for_battle = 0
-    events.emit(
-        "flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level
-    )
+def _next_wild_pokemon():
     test_window = services.test_window
     new_pokemon(
         enemy_pokemon,
@@ -1000,6 +999,17 @@ def _flee_from_battle():
         reviewer_obj,
         update_hud=True,
     )
+
+
+def _flee_from_battle():
+    """End the wild battle without exp or capture and roll a new encounter."""
+    fled_from = enemy_pokemon.name
+    name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
+    ankimon_tracker_obj.general_card_count_for_battle = 0
+    events.emit(
+        "flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level
+    )
+    _next_wild_pokemon()
     show_message(
         services.translator.translate("flee_success", pokemon_name=name), "#5DADE2"
     )

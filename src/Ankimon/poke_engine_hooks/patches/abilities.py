@@ -780,6 +780,19 @@ def held_item_works(holder, foe):
     )
 
 
+def fetches_ball(main, foe):
+    """Whether Ball Fetch (Yamper) brings back a Poké Ball that missed ``foe``.
+
+    The caller checks that it is the first one to miss in this battle.
+    """
+    return (
+        getattr(main, "hp", 0) > 0
+        and not getattr(main, "held_item", None)
+        and _ability_id(getattr(main, "ability", None)) == "ballfetch"
+        and _ability_id(getattr(foe, "ability", None)) != "neutralizinggas"
+    )
+
+
 def traps_player(enemy, main):
     """Whether a wild Shadow Tag holder stops the player's Pokémon from fleeing (Mega Gengar).
 

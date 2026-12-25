@@ -216,7 +216,7 @@ def set_enemy(services, events, spec):
     """
     data = _species_data(spec)
     ep = services.enemy_pokemon
-    ep.update_stats(**data, battle_rounds=0, already_caught=False)
+    ep.update_stats(**data, battle_rounds=0, already_caught=False, ball_missed=False)
     max_hp = ep.calculate_max_hp()
     ep.max_hp = max_hp
     ep.hp = int(spec.get("hp", max_hp))

@@ -42,6 +42,7 @@
   "battle_item_escape": "Sofort fliehen",
   "battle_item_ball": "Fangchance {chance} %",
   "ball_missed": "{pokemon_name} hat sich befreit!",
+  "ball_fetched": "{pokemon_name} hat sich befreit! {main_name} hat den Ball zurückgebracht: {ball}.",
   "battle_item_use": "Einsetzen",
   "battle_item_again_equip": "Nochmal: geben",
   "battle_item_again_use": "Nochmal: einsetzen",

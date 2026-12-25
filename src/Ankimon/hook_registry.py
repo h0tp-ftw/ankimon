@@ -28,11 +28,18 @@ def add_defeat_pokemon_hook(func):
     defeat_pokemon_hooks.append(func)
 
 
+def _run_hooks(hooks):
+    # A hook can change its public bucket while it runs. Iterate a snapshot
+    # so later hooks still run, as they do when one fails.
+    for hook in list(hooks):
+        try:
+            hook()
+        except Exception as exc:
+            logger.log("error", f"The hook {hook!r} failed: {exc}")
+
+
 def run_catch_hooks():
-    # A hook can change this public bucket while it runs. Iterate a snapshot
-    # so later hooks still receive the completed catch.
-    for hook in list(catch_pokemon_hooks):
-        hook()
+    _run_hooks(catch_pokemon_hooks)
 
 
 @changes_encounter
@@ -82,6 +89,4 @@ def DefeatPokemonHook():
             reviewer_obj,
             update_hud=True,
         )
-    # See run_catch_hooks: external hooks may mutate this bucket.
-    for hook in list(defeat_pokemon_hooks):
-        hook()
+    _run_hooks(defeat_pokemon_hooks)
