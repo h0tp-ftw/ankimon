@@ -464,11 +464,25 @@ def _run(directory):
                 ["Ultra Ball", "95%", "95%", False], ["Great Ball", "87%", "92%", True],
                 ["Poke Ball", "43%", "73.6%", False],
             ], odds()
-            # The outline is explained once, until the player goes on.
-            wait("document.querySelector('#odds-intro').getClientRects().length > 0")
+            # The first time, an arrow points at the hollow part of a bar. It covers the
+            # Throw button, so a click or Enter on it only closes it.
+            intro = "document.querySelector('#odds-intro').getClientRects().length > 0"
+            wait(intro)
+            screenshot("ball-intro")
+            assert js(
+                "(() => { const arrow = document.querySelector('#odds-intro svg').getBoundingClientRect();"
+                " const bar = document.querySelector('#ball-list button:last-child .reach').getBoundingClientRect();"
+                " const at = (arrow.x + arrow.width / 2 - bar.x) / bar.width * 100;"
+                " const p = document.querySelector('#odds-intro p').getBoundingClientRect();"
+                " return at > 43 && at < 73 && arrow.y >= bar.bottom && p.right <= innerWidth && p.bottom <= innerHeight; })()"
+            )
+            click("#odds-intro p")
+            settle()
+            assert not js(intro) and owned("great-ball") == 3
+            js("document.querySelector('#use-btn').blur()")
             click("#ball-list button:last-child")
             assert text("#det-name") == "Poke Ball" and odds()[2][3]
-            assert not js("document.querySelector('#odds-intro').getClientRects().length")
+            assert not js(intro)
             press(Qt.Key.Key_Up)
             press(Qt.Key.Key_Return)
             assert text("#det-name") == "Great Ball" and odds()[1][3]

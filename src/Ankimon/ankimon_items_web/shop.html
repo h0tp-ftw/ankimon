@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226">
     <link rel="stylesheet" href="pixel-shell.css?v=20261224.1">
-    <link rel="stylesheet" href="items.css?v=20261225.1">
+    <link rel="stylesheet" href="items.css?v=20261226">
     <link rel="stylesheet" href="nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -75,7 +75,6 @@
             <div id="catch-odds" class="hidden">
                 <div id="wild"><img id="wild-sprite" alt=""><p>Chance to catch <b id="wild-name"></b></p></div>
                 <div id="ball-list"></div>
-                <p id="odds-intro" class="hidden" role="status">The outline is your chance at 1 HP.</p>
             </div>
             <div id="det-actions">
                 <div id="buy-box">
@@ -93,6 +92,12 @@
     </div>
 
     <div id="toast" class="shop-toast px-notch" role="status"></div>
+
+    <!-- Over the catch odds, the first time only. shop.js puts it at an outline. -->
+    <div id="odds-intro" class="hidden" role="status">
+        <svg viewBox="0 0 11 11" aria-hidden="true"><path d="M5 0h1v1h-1zM4 1h3v1h-3zM3 2h5v1h-5zM2 3h7v1h-7zM1 4h9v1h-9zM0 5h11v1h-11zM4 6h3v5h-3z"/></svg>
+        <p class="px-box">The outline is your chance at 1 HP.</p>
+    </div>
 
     <dialog id="confirm-modal" class="pop-up" aria-labelledby="confirm-title">
         <div class="px-box">
@@ -126,6 +131,6 @@
 
     <script src="../web/pixel-menu.js?v=20261224"></script>
     <script src="nav-switcher.js?v=20261225"></script>
-    <script src="shop.js?v=20261225.1"></script>
+    <script src="shop.js?v=20261226"></script>
 </body>
 </html>

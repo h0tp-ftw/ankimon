@@ -303,7 +303,6 @@
         const top = tile?.getBoundingClientRect().top;
         state.last = name ?? state.selected;
         state.selected = name;
-        if (state.intro) state.intro = false;  // It has been seen.
         render();
         if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
         document.body.classList.add('tiles-moved');
@@ -313,6 +312,7 @@
     function explain(item) {
         const inShop = state.view === 'in_shop';
         $('item-panel').classList.toggle('hidden', !item);
+        if (state.intro && item?.category !== 'pokeball') endIntro();
         if (!item) return;
         setSprite($('det-sprite'), item.image_url || '');
         $('det-name').textContent = item.ui_name || item.name;
@@ -397,21 +397,54 @@
     function paintOdds(item) {
         const wild = item.category === 'pokeball' && state.data.throw?.wild;
         $('catch-odds').classList.toggle('hidden', !wild);
-        if (!wild) return;
+        if (!wild) return state.intro && endIntro();
         setSprite($('wild-sprite'), ...(wild.shiny ? ['shiny/', ''] : ['']).map((folder) => pokemonSprite(wild.id, folder)));
         setPokemonName($('wild-name'), wild.name, wild.shiny);
         const rows = ballsToCompare(item).map((ball) => paintBall(ball, ball === item));
         const list = $('ball-list');
         if (rows.length !== list.childElementCount || rows.some((row, i) => row !== list.children[i])) list.replaceChildren(...rows);
 
-        $('odds-intro').classList.toggle('hidden', !state.intro);
-        $('catch-odds').classList.toggle('intro', !!state.intro);
-        if (state.intro !== null) return;
+        if (state.intro) placeIntro();
+        if (state.intro !== null || !widestOutline()) return;
         state.intro = false;
         bridge?.isFirstCatchOdds((isFirst) => {
-            state.intro = isFirst;
-            render();
+            state.intro = isFirst && !!widestOutline();
+            $('catch-odds').classList.toggle('intro', state.intro);
+            $('odds-intro').classList.toggle('hidden', !state.intro);
+            if (state.intro) placeIntro();
         });
+    }
+
+    // The bar that shows best what an outline is. None if every ball is near its best.
+    function widestOutline() {
+        const bars = Array.from(ballRows(), (row) => {
+            const bar = row.querySelector('.reach');
+            const [from, to] = ['--level', '--reach'].map((name) => parseFloat(bar.style.getPropertyValue(name)));
+            return {bar, from, to};
+        });
+        return bars.filter(({from, to}) => to - from > 5).sort((a, b) => (b.to - b.from) - (a.to - a.from))[0];
+    }
+
+    // Its arrow points at the middle of the hollow part, from above if there is no room below.
+    function placeIntro() {
+        const example = widestOutline();
+        if (!example) return endIntro();
+        const intro = $('odds-intro');
+        const box = example.bar.getBoundingClientRect();
+        const point = box.left + box.width * (example.from + example.to) / 200;
+        const {offsetWidth: width, offsetHeight: height} = intro;
+        const left = Math.round(Math.max(8, Math.min(point - width / 2, innerWidth - width - 8)));
+        const above = box.bottom + height + 10 > innerHeight;
+        intro.classList.toggle('above', above);
+        intro.style.left = left + 'px';
+        intro.style.top = Math.round(above ? box.top - height - 8 : box.bottom + 4) + 'px';
+        intro.style.setProperty('--arrow', Math.round(point - left) + 'px');
+    }
+
+    function endIntro() {
+        state.intro = false;
+        $('catch-odds').classList.remove('intro');
+        $('odds-intro').classList.add('hidden');
     }
 
     function paintBall(ball, isPicked) {
@@ -466,7 +499,6 @@
 
     function onUse() {
         const item = itemNamed(state.selected);
-        if (state.intro) state.intro = false;  // It has been seen.
         // These need a Pokémon. The rest act on the active or the wild one.
         if (isPicky(item) || item.category === 'other') openPicker(item);
         else request('useItem', item.name);
@@ -748,6 +780,14 @@
         const {key} = event;
         const target = document.activeElement;
         if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (state.intro && !event.repeat) {
+            endIntro();
+            // It covers the buttons, so these keys only close it.
+            if (key === 'Enter' || key === ' ' || key === 'Escape') {
+                event.preventDefault();
+                return;
+            }
+        }
         // Holding Enter must not buy, use or reroll again and again.
         if (event.repeat && (key === 'Enter' || key === ' ') && target.matches('button')) {
             event.preventDefault();
@@ -841,6 +881,9 @@
             select(null);
         });
         document.addEventListener('pointermove', () => document.body.classList.remove('tiles-moved'));
+        // A press on the intro itself doesn't reach the button under it.
+        document.addEventListener('pointerdown', () => state.intro && endIntro(), true);
+        for (const type of ['resize', 'scroll']) window.addEventListener(type, () => state.intro && placeIntro(), true);
         $('buy-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);
             request('buy', item.name, item.is_tm);

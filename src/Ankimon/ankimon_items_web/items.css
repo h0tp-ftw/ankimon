@@ -95,12 +95,19 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #ball-list b { font-weight: 600; color: var(--text-bright); text-align: right; font-variant-numeric: tabular-nums; }
 .ankimon-sprites-hidden :is(#wild, #ball-list) img { display: none; }
 .ankimon-sprites-hidden #ball-list button { grid-template-columns: minmax(0, 1fr) 2.9em; }
-#odds-intro { margin-top: 8px; font-size: 0.94rem; color: var(--text-bright); }
 
-/* The first time, each bar goes up to its outline and back. */
+/* The first time, a callout points at an outline, and each bar goes up to its own and back. */
+#odds-intro { position: fixed; z-index: 5; display: flex; flex-direction: column; width: 272px; cursor: pointer; }
+#odds-intro.hidden { display: none; }
+#odds-intro svg { width: 33px; height: 33px; margin: 0 0 4px calc(var(--arrow) - 16.5px); fill: var(--text-bright); shape-rendering: crispEdges; }
+#odds-intro p { padding: 10px 16px 12px; font-size: 1.3rem; font-weight: 650; line-height: 1.3; color: var(--text-bright); text-align: center; text-wrap: balance; }
+#odds-intro.above { flex-direction: column-reverse; }
+#odds-intro.above svg { margin-block: 4px 0; transform: scaleY(-1); }
 @keyframes reach { 0%, 12% { --filled: var(--level); } 42%, 68% { --filled: var(--reach); } 100% { --filled: var(--level); } }
+@keyframes point { 50% { translate: 0 6px; } }
 @media (prefers-reduced-motion: no-preference) {
     #catch-odds.intro .px-meter { animation: reach 3.4s steps(8) 0.5s 2; }
+    #odds-intro svg { animation: point 1.6s steps(1) infinite; }
 }
 
 #det-actions { display: grid; gap: 10px; }
