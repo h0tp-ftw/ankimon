@@ -99,7 +99,8 @@ def _make_shell_stub(shop_obj, *, defer_close=False, profile_page=None, has_prof
     shell = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
     shell.addon_dir = _SRC / "Ankimon"
     shell.update_bridge = SimpleNamespace(
-        defer_close_for_sprite_update=lambda: defer_close
+        defer_close_for_sprite_update=lambda: defer_close,
+        forget_prompt=lambda: None,
     )
     shell.webview_backup = _FakeWebView(backup_page)
     shell.webview_profile = _FakeWebView(profile_page) if has_profile_view else None
