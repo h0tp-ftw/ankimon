@@ -294,7 +294,8 @@ def test_the_best_friend_is_readable_on_its_card(theme):
 def test_the_name_of_a_gift_is_readable_on_the_page(theme):
     colors = _variables(PIXEL, ":root") | (PIXEL_LIGHT if theme == "light" else {})
     for surface in ("bg-darker", "bg-dark", "bg-side", "bg-card"):
-        assert _contrast(colors["--gift"], colors[f"--{surface}"]) >= 4.5, surface
+        for name in ("gift", "gift-glint", "gift-gold"):
+            assert _contrast(colors[f"--{name}"], colors[f"--{surface}"]) >= 4.5, surface
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])

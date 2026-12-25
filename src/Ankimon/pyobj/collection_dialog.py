@@ -200,6 +200,7 @@ def MainPokemon(
         friendship=pokemon_data.get("friendship", 0),
         evo_condition=pokemon_data.get("evo_condition"),
         gift_id=pokemon_data.get("gift_id"),
+        gift_from=pokemon_data.get("gift_from"),
         pokemon_defeated=pokemon_data.get("pokemon_defeated", 0),
         everstone=pokemon_data.get("everstone", False),
         evolution_rejected=pokemon_data.get("evolution_rejected", False),

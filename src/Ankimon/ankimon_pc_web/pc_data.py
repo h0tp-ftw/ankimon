@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..business import calculate_cp_from_dict
-from ..const import GIFT_IS_KEPT, gen_ids
+from ..const import gen_ids
 from ..events import events
 from ..ankidex.ankidex_data import caught_and_seen
 from ..functions.auto_move_replacement import auto_move_replacement_enabled
@@ -32,6 +32,7 @@ from ..functions.friendship_evolution import (
     get_time_of_day,
     is_evening,
 )
+from ..functions.gift_codes import giver_name, why_not_traded
 from ..functions.item_usage import (
     BAG_ONLY_ITEMS,
     UNIMPLEMENTED_ABILITY_ITEMS,
@@ -574,7 +575,13 @@ class PcData:
             "species": species,
             "number": f"{entry.number:03}",
             "shiny": entry.shiny,
-            "gift": entry.gift,
+            "gift": {
+                "id": str(record["gift_id"]),
+                "from": giver_name(record.get("gift_from")),
+            }
+            if entry.gift
+            else None,
+            "kept": why_not_traded(record),
             "gender": gender if gender in ("M", "F") else "N",
             "types": [{"t": t, "n": type_name(t, t)} for t in entry.types],
             **self._own_sprite(record, entry),
@@ -935,9 +942,9 @@ class PcData:
 
     def tradable(self, individual_id):
         """The record of a Pokémon that may be traded, and its row for ``traded``."""
-        record, entry = self._not_in_battle(individual_id, "trade")
-        if entry.gift:
-            raise Refused(GIFT_IS_KEPT)
+        record, _ = self._not_in_battle(individual_id, "trade")
+        if kept := why_not_traded(record):
+            raise Refused(kept)
         row = next(self._rows([individual_id]))[0]
         return record, row
 

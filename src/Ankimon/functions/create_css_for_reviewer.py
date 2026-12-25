@@ -128,7 +128,6 @@ _STYLED = f"""
     text-shadow: none;
     filter: {_EDGES};
 }}
-#ankimon-hud .gift:not(.shiny) .foil {{ background-position: 100% 0; }}
 @media (prefers-reduced-motion: no-preference) {{
     /* The page's script turns off every other animation. */
     #ankimon-hud .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite !important; }}

@@ -30,7 +30,7 @@
 
     // The opened side is only hidden, and a long note would keep the box tall.
     function startOver() {
-        text.value = $('gift-note').textContent = '';
+        text.value = $('gift-from').textContent = $('gift-note').textContent = '';
         askForCode();
     }
 
@@ -52,8 +52,8 @@
         if (popUp.dataset.step !== 'busy') popUp.close();
     };
 
-    // The note and the name are only ever set as text.
-    window.showGift = function ({problem, name, level, shiny, sprite, art, note}) {
+    // The note and the names are only ever set as text.
+    window.showGift = function ({problem, name, level, shiny, sprite, art, note, from}) {
         if (!name) {
             askForCode(problem);
             return;
@@ -62,6 +62,7 @@
         $('gift-name').textContent = name;
         $('gift-name').parentElement.classList.toggle('px-shiny', shiny);
         $('gift-level').textContent = `Lv ${level}`;
+        $('gift-from').textContent = from ? `From ${from}` : '';
         $('gift-note').textContent = note;
         $('gift-note').classList.toggle('upright', /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(note));
         place(...(art || [0, 0, 96, 96, 96, 96]));

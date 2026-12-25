@@ -23,9 +23,11 @@ from Ankimon.functions.gift_codes import (
     GiftProblem,
     build_gift_pokemon,
     claim_id,
+    giver_name,
     read_code,
     request_gift,
     save_gift,
+    why_not_traded,
 )
 from Ankimon.functions.item_evolution import save_item_evolution
 from Ankimon.functions.mobile_sync import mobile_sync_guard
@@ -52,6 +54,7 @@ def gift(species=172, level=5, shiny=False, gift_id="3f2c9a10-0000-4000-8000-000
         "id": gift_id,
         "pokemon": {"id": species, "level": level, "shiny": shiny},
         "note": "Thanks for the sync bug!",
+        "from": "Oura",
     }
 
 
@@ -261,11 +264,13 @@ def test_a_gift_arrives(server):
     [
         (404, {"error": "unknown"}, "unknown"),
         (409, {"error": "used"}, "used"),
+        (409, {"error": "choose"}, "choose"),
         (410, {"error": "expired"}, "expired"),
         (410, {"error": "cancelled"}, "cancelled"),
         (400, {"error": "bad_request"}, "server"),
         (404, b"<h1>Not found</h1>", "server"),
         (404, {"error": ["unknown"]}, "server"),
+        (404, {"error": "choose"}, "server"),
         (500, {"error": "used"}, "server"),
         (200, b"", "server"),
         (200, b"\xff\xfe", "server"),
@@ -279,6 +284,34 @@ def test_a_gift_arrives(server):
 def test_every_refusal_has_a_reason(server, status, body, expected):
     server.replies = [(status, body)]
     assert reason(request_gift, CODE, CLAIM) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("Oura", "Oura"),
+        ("  Zoë & 小春 <3 ", "Zoë & 小春 <3"),
+        ("Ou\u202era\u2066\u200f\n\x1b\u2028", "Oura"),
+        ("\u202e" * 40 + "x" * 40, "x" * 32),
+        ("\ud800Oura", "Oura"),
+        ("\u200b", ""),
+        ("\u3164 \u2800\ufe0f", ""),  # Seen as a blank
+        ("\u2764\ufe0f", "\u2764\ufe0f"),
+        ("", ""),
+        (None, ""),
+        (["Oura"], ""),
+    ],
+)
+def test_the_name_of_the_giver_is_plain_text(server, name, shown):
+    server.replies = [(200, {"gift": dict(gift(), **{"from": name})})]
+    assert request_gift(CODE, CLAIM)["from"] == giver_name(name) == shown
+
+
+def test_a_gift_can_come_without_a_giver(server):
+    sent = gift()
+    del sent["from"]
+    server.replies = [(200, {"gift": sent})]
+    assert request_gift(CODE, CLAIM) == {**sent, "from": ""}
 
 
 def test_a_redirect_is_not_followed(server):
@@ -366,7 +399,7 @@ def test_a_gift_has_the_fields_of_a_caught_pokemon(db):
     opened = save_gift(gift())
     saved = db.get_pokemon(opened["individual_id"])
     assert saved == opened and saved["individual_id"] != caught["individual_id"]
-    assert saved.keys() - caught.keys() == {"gift_id"}
+    assert saved.keys() - caught.keys() == {"gift_id", "gift_from"}
     assert not caught.keys() - saved.keys()
     for key in caught:
         assert type(saved[key]) is type(caught[key]), key
@@ -407,9 +440,12 @@ def test_the_server_decides_nothing_else(db):
 
 
 # ---------------- It stays a gift ----------------
+MARKS = {"gift_id", "gift_from"}
+
+
 def _without_mark(record, **fields):
     """The record as code writes it that has never heard of gifts."""
-    return {key: record[key] for key in record if key != "gift_id"} | fields
+    return {key: record[key] for key in record if key not in MARKS} | fields
 
 
 def _use_item(db, mon):
@@ -453,25 +489,59 @@ def test_a_gift_stays_one_whatever_is_saved(db, open_save, save):
     save(db, before)
     db = open_save(db.db_path)  # With the repairs of the next start
     after = db.get_pokemon(opened["individual_id"])
-    assert after["gift_id"] == gift()["id"]
+    assert (after["gift_id"], after["gift_from"]) == (gift()["id"], "Oura")
     assert after != before or db.get_main_pokemon() == after
-    assert "gift_id" not in db.get_pokemon("abc")
+    assert not MARKS & db.get_pokemon("abc").keys()
+
+
+def test_an_older_ankimon_does_not_take_the_mark_away(db, open_save):
+    """It drops what it doesn't know from the active Pokémon."""
+    opened = save_gift(gift())["individual_id"]
+    released = save_gift(gift(gift_id="another"))["individual_id"]
+    before = db.get_pokemon(opened)
+    PcData()._release(released)
+    db.execute(
+        "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+        (db._obfuscate(_without_mark(before)), opened),
+    )
+    db._get_connection().commit()
+    assert not MARKS & db.get_pokemon(opened).keys()
+    db = open_save(db.db_path)
+    assert db.get_pokemon(opened) == before
+    assert not MARKS & db.get_pokemon("abc").keys() and db.get_pokemon_count() == 2
 
 
 def test_the_active_pokemon_does_not_pass_the_mark_on(db, monkeypatch):
     """One object stands for whichever Pokémon is active."""
     monkeypatch.setattr(db, "is_migrated", lambda: True)
-    opened, mark = save_gift(gift())["individual_id"], gift()["id"]
+    opened, mark = save_gift(gift())["individual_id"], (gift()["id"], "Oura")
     active, _empty = update_main_pokemon()
-    for individual_id, mark in ((opened, mark), ("abc", None), (opened, mark)):
+    for individual_id, mark in ((opened, mark), ("abc", (None, None)), (opened, mark)):
         db.set_main_pokemon(individual_id)
         update_main_pokemon(active)
-        assert active.gift_id == mark
+        assert (active.gift_id, active.gift_from) == mark
         active.update_stats(xp=3)  # A battle changes the same Pokémon.
         active.update_stats(**active.to_dict())  # So does a vitamin.
-        assert active.gift_id == mark
+        assert (active.gift_id, active.gift_from) == mark
         save_main_pokemon(active)
-    assert "gift_id" not in db.get_pokemon("abc")
+    assert not MARKS & db.get_pokemon("abc").keys()
+
+
+@pytest.mark.parametrize(
+    ("pokemon", "why"),
+    [
+        ({}, ""),
+        ({"gift_from": "Oura"}, ""),
+        ({"gift_id": "one"}, "This was a gift, so it can't be traded."),
+        ({"gift_id": "one", "gift_from": {}}, "This was a gift, so it can't be traded."),
+        (
+            {"gift_id": "one", "gift_from": "Oura\u202e"},
+            "This was a gift from Oura, so it can't be traded.",
+        ),
+    ],
+)
+def test_a_gift_is_not_traded(pokemon, why):
+    assert why_not_traded(pokemon) == why
 
 
 # ---------------- Saving it once ----------------

@@ -672,10 +672,8 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     color: transparent;
 }
 /* Gift: the name of a Pokémon from a maintainer, in the same foil in royal purple, with a
-   soft glow that comes and goes. A shiny one is also `px-shiny` and has a gold glint.
-   Without animations, only that one shows its glint: the other is too pale to stand still. */
+   soft glow that comes and goes. A shiny one is also `px-shiny` and has a gold glint. */
 .px-gift { --shiny: var(--gift); --shiny-glint: var(--gift-glint); }
-.px-gift:not(.px-shiny) { background-position: 100% 0; }
 .px-gift.px-shiny { --shiny-glint: var(--gift-gold); }
 @media (prefers-reduced-motion: no-preference) {
     .px-shiny { animation: shiny-glint 5s steps(60) infinite; }

@@ -101,7 +101,7 @@
         return svg;
     }
 
-    // In foil if it is shiny or a gift from a maintainer
+    // In foil if it is shiny or a gift
     function nameNodes(name, shiny, gift) {
         const words = [shiny && 'Shiny', gift && 'Gift'].filter(Boolean);
         if (!words.length) return [name];
@@ -533,10 +533,10 @@
             button.dataset.tip = mon.main ? 'It is in battle. Make another Pokémon active first.' : '';
         }
         // The keyboard can still reach this one, and its tip.
-        $('trade').setAttribute('aria-disabled', mon.gift);
-        if (mon.gift) {
+        $('trade').setAttribute('aria-disabled', Boolean(mon.kept));
+        if (mon.kept) {
             $('trade').disabled = false;
-            $('trade').dataset.tip = "This was a gift from a maintainer, so it can't be traded.";
+            $('trade').dataset.tip = mon.kept;
         }
         if (focused) $('panel').querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
         // The button that had the focus can be gone or off now. The open tab takes over.
@@ -658,19 +658,25 @@
     }
 
     function aboutTab(mon) {
-        const {ability, nature} = mon;
+        const {ability, nature, gift} = mon;
+        const date = mon.caught && !Number.isNaN(+dateOf(mon.caught)) && dateOf(mon.caught).toLocaleDateString('en-US', {dateStyle: 'long'});
         // A value with a tip is a button, so that the keyboard can reach it.
         const facts = [
             ['Nature', nature.n],
             ['Ability', ability.n, ability.text],
             ['Friendship', number(mon.friendship.now)],
             ['Defeated', number(mon.defeated)],
-            ['Caught', ago(mon.caught), mon.caught && !Number.isNaN(+dateOf(mon.caught)) && `Caught on ${dateOf(mon.caught).toLocaleDateString('en-US', {dateStyle: 'long'})}.`],
+            gift ? [gift.from ? 'Gift from' : 'Gift', gift.from || ago(mon.caught), date && `Opened on ${date}.`]
+                : ['Caught', ago(mon.caught), date && `Caught on ${date}.`],
         ];
         return [
             el('dl', {class: 'facts'}, ...facts.map(([name, value, tip]) => el('div', {'data-tip': tip || undefined},
                 el('dt', {text: name}),
-                el('dd', {}, tip ? el('button', {'data-key': `fact-${name}`, 'aria-label': `${value}. ${tip}`, text: value}) : value)))),
+                el('dd', {}, tip ? el('button', {'data-key': `fact-${name}`, 'aria-label': `${value}. ${tip}`, text: value}) : value))),
+            // In small print, right under who gave it
+            gift && el('div', {class: 'gift-id', 'data-tip': 'The ID of this gift. Copy it to show that the gift is real.'},
+                el('dt', {class: 'sr-only', text: 'Gift ID'}),
+                el('dd', {}, el('button', {'data-act': 'copy-gift-id', 'data-key': 'gift-id', text: gift.id})))),
             mon.text && el('p', {class: `entry px-book${/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(mon.text) ? ' upright' : ''}`, text: mon.text}),
         ].filter(Boolean);
     }
@@ -951,6 +957,7 @@
         'take-back': () => act(state.details, 'takeBack', expected(state.details)),
         evolve: () => act(state.details, 'evolve'),
         region: () => call('openActiveRegion'),
+        'copy-gift-id': () => act(state.details, 'copyGiftId'),
         chart: (_, target) => turnChart(target.closest('.previous') ? -1 : 1),
     };
 
@@ -1244,7 +1251,7 @@
         onClick('make-active', () => act(state.details, 'makeActive').then(refresh));
         onClick('held-item', () => openItems());
         onClick('rename', openRename);
-        onClick('trade', () => state.details.gift || act(state.details, 'trade'));
+        onClick('trade', () => state.details.kept || act(state.details, 'trade'));
         onClick('release', release);
         $('pc-sprite').addEventListener('load', fitPortrait);
         addEventListener('resize', () => {

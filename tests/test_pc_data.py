@@ -9,7 +9,6 @@ import pytest
 
 from Ankimon.ankimon_pc_web import pc_data
 from Ankimon.business import calculate_cp_from_dict
-from Ankimon.const import GIFT_IS_KEPT
 from Ankimon.events import events
 from Ankimon.functions import friendship_evolution
 from Ankimon.functions.pokedex_functions import search_pokedex
@@ -223,20 +222,21 @@ def test_the_other_filters(pc):
     assert pc.ids(favorite=True) == pc.ids(shiny=True) == ["charizard"]
 
 
-def test_a_gift_from_a_maintainer_is_marked_and_kept(pc):
-    pc.add("pikachu", gift_id="one")
+def test_a_gift_is_marked_and_kept(pc):
+    pc.add("pikachu", gift_id="one", gift_from="Oura")
     pc.add("eevee", gift_id="two", shiny=True)
     pc.add("snorlax")
     marks = {mon["id"]: (mon.get("s"), mon.get("g")) for mon in pc.ask()["pokemon"]}
     assert marks == {"pikachu": (None, 1), "eevee": (1, 1), "snorlax": (None, None)}
-    assert pc.details("pikachu")["gift"] is True
-    assert pc.details("snorlax")["gift"] is False
-    with pytest.raises(pc_data.Refused, match=GIFT_IS_KEPT):
-        pc.tradable("pikachu")
+    for key, gift, why in (
+        ("pikachu", {"id": "one", "from": "Oura"}, "This was a gift from Oura, so"),
+        ("eevee", {"id": "two", "from": ""}, "This was a gift, so"),
+    ):
+        mon = pc.details(key)
+        assert (mon["gift"], mon["kept"]) == (gift, f"{why} it can't be traded.")
+        with pytest.raises(pc_data.Refused, match=mon["kept"]):
+            pc.tradable(key)
     assert pc.tradable("snorlax")
-    # The page says the same beside its button.
-    page = Path(pc_data.__file__).with_name("pc.js").read_text(encoding="utf-8")
-    assert f'"{GIFT_IS_KEPT}"' in page
     assert pc.rename("pikachu", "Buzz")["ok"] and pc.release("pikachu")["ok"]
 
 
@@ -406,7 +406,8 @@ def test_details(pc, settings, at):
         "species": "Charizard",
         "number": "006",
         "shiny": True,
-        "gift": False,
+        "gift": None,
+        "kept": "",
         "gender": "M",
         "types": [{"t": "Fire", "n": "Fire"}, {"t": "Flying", "n": "Flying"}],
         "level": 38,

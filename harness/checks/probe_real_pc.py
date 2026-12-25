@@ -35,6 +35,7 @@ from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+from PyQt6.QtWidgets import QApplication
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
@@ -1492,9 +1493,9 @@ def trade(pc):
     assert len(opened) == 1 and pc.name("filler-15").lower() in opened[0].lower(), opened
     assert pc.saved("filler-15") and pc.text("#pc-name") == pc.name("filler-15")
 
-    # A gift from a maintainer stays: the button is off and says why, also to the
-    # keyboard. Its name is purple.
-    pc.save("filler-15", gift_id="probe")
+    # A gift stays: the button is off and says why, also to the keyboard. Its name is
+    # purple, and the name of the giver is plain text.
+    pc.save("filler-15", gift_id="probe", gift_from=HTML_NAME)
     pc.window.refresh_live_screen()
     name = pc.name("filler-15")
     pc.says("#pc-name .px-gift:not(.px-shiny)", name)
@@ -1502,7 +1503,7 @@ def trade(pc):
     pc.says('.mon[data-id="filler-15"] .px-gift', name)
     assert pc.read("document.querySelector('#trade').ariaDisabled") == "true"
     assert not pc.read("document.querySelector('#release').disabled")
-    why = "This was a gift from a maintainer, so it can't be traded."
+    why = f"This was a gift from {HTML_NAME}, so it can't be traded."
     pc.point("#trade")
     pc.says("#tip", why)
     pc.point("#pc-name")
@@ -1520,15 +1521,28 @@ def trade(pc):
     finally:
         QDialog.exec = stand_in
     assert len(opened) == 1 and not pc.visible("#toast.visible"), opened
+    # Who gave it is in the place of when it was caught. Its ID can be copied.
+    pc.click("#panel-tabs .px-tab", "About")
+    facts = dict(zip(pc.all(".facts dt"), pc.all(".facts dd")))
+    assert "Caught" not in facts and facts["Gift from"] == HTML_NAME, facts
+    assert facts["Gift ID"] == "probe"
+    QApplication.clipboard().clear()
+    pc.read("document.querySelector('.gift-id button').focus()")
+    pc.press(Key.Key_Return)
+    pc.says("#toast.visible", "The gift ID is copied.")
+    assert QApplication.clipboard().text() == "probe"
+    pc.focused("gift-id")
+    pc.click("#panel-tabs .px-tab", "Moves")
     pc.click("#release")
     pc.says("#confirm-title .px-gift", name)
     pc.press(Key.Key_Escape)
     pc.gone("#confirm")
     pc.activate("filler-15")
-    assert pc.saved("filler-15")["gift_id"] == "probe"
-    assert pc.services.main_pokemon.gift_id == "probe"
+    saved, main = pc.saved("filler-15"), pc.services.main_pokemon
+    assert (saved["gift_id"], saved["gift_from"]) == ("probe", HTML_NAME)
+    assert (main.gift_id, main.gift_from) == ("probe", HTML_NAME)
     pc.activate("active")
-    assert pc.services.main_pokemon.gift_id is None and "gift_id" not in pc.saved("active")
+    assert main.gift_id is main.gift_from is None and "gift_id" not in pc.saved("active")
 
 
 # The name of each evolution, what it needs with a "+" for what is met, and its button

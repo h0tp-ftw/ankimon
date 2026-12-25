@@ -57,12 +57,12 @@ def _local_species_name(internal_name, pokedex_id):
     return fallback
 
 
-from ..const import GIFT_IS_KEPT
 from ..services import services
 from ..events import events
 from ..background_ops import call_when_anki_idle, run_in_background
 import os
 from ..functions.collection_repair import add_missing_fields
+from ..functions.gift_codes import why_not_traded
 from ..functions.gui_functions import set_window_icon
 from .animation import Animation
 from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
@@ -1859,12 +1859,13 @@ class PokemonTrade:
                 "You can't trade your Main Pokémon!\n"
                 "Please pick a different Main Pokémon."
             )
-        elif (services.db.get_pokemon(self.individual_id) or {}).get("gift_id"):
-            reason = GIFT_IS_KEPT
         else:
-            return False
-        self.logger.log_and_showinfo("warning", reason)
-        return True
+            reason = why_not_traded(services.db.get_pokemon(self.individual_id) or {})
+            if Qt.mightBeRichText(reason):  # The message box would show a name as HTML.
+                reason = f"<p>{escape(reason)}</p>"
+        if reason:
+            self.logger.log_and_showinfo("warning", reason)
+        return bool(reason)
 
     def _match_main_pokemon(self, pokemon):
         # Not by level, EVs or moves: a battle changes them while the PC is open.

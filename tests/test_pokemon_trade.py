@@ -193,17 +193,24 @@ def test_the_main_pokemon_is_refused_however_old_the_window_is(trade):
     assert not trade.window.trade_window.isVisible()
 
 
-def test_a_gift_from_a_maintainer_is_refused_however_old_the_window_is(trade):
-    from Ankimon.const import GIFT_IS_KEPT
+@pytest.mark.parametrize("name", ["Oura & co", "<b>Oura</b> & co", "&lt;3 Oura"])
+def test_a_gift_is_refused_however_old_the_window_is(trade, name):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QTextDocumentFragment
 
-    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), "gift_id": "one"})
+    gift = {"gift_id": "one", "gift_from": name}
+    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), **gift})
     trade.window.password_button.click()
-    assert trade.messages == [GIFT_IS_KEPT]
+    (why,) = trade.messages
+    shown = why  # As in the message box
+    if Qt.mightBeRichText(why):
+        shown = QTextDocumentFragment.fromHtml(why).toPlainText()
+    assert shown == f"This was a gift from {name}, so it can't be traded."
     assert_nothing_changed(trade)
 
     trade.window.trade_window.close()
     trade.window.check_and_trade()
-    assert trade.messages == [GIFT_IS_KEPT] * 2
+    assert trade.messages == [why] * 2
     assert not trade.window.trade_window.isVisible()
 
 

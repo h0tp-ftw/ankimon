@@ -29,6 +29,7 @@ GIFT = {
     "id": "one",
     "pokemon": {"id": 172, "level": 50, "shiny": True},
     "note": "<b>Thanks</b>",
+    "from": "Oura",
 }
 
 
@@ -154,6 +155,7 @@ def test_a_gift_is_asked_for_once_and_shown(gifts):
         "level": 50,
         "shiny": True,
         "note": "<b>Thanks</b>",
+        "from": "Oura",
     }
     assert [mon["id"] for mon in gifts.db.get_all_pokemon()] == [172]
     gifts.notice.assert_not_called()
@@ -168,6 +170,7 @@ def test_a_gift_is_asked_for_once_and_shown(gifts):
     [
         ((404, {"error": "unknown"}), "unknown"),
         ((409, {"error": "used"}), "used"),
+        ((409, {"error": "choose"}), "choose"),
         ((410, {"error": "expired"}), "expired"),
         ((410, {"error": "cancelled"}), "cancelled"),
         ((500, {}), "server"),

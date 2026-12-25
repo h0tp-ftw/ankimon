@@ -115,9 +115,11 @@ sprites](screenshots/profile/no-sprites.png).
   is made to be shared. `card_export.py` hands the page its pictures as data URLs, because a
   canvas that has used a local file can't be read back.
 - **Use a Gift Code** in the menu opens a pop-up here (`gift.js` and `gift_bridge.py`).
-  What comes out has a `gift_id` in its record for good (`_carry_locks_and_gift` in
-  `database_manager.py`). Its name is in `px-gift` purple wherever that of a shiny one is
-  gold, and it can't be traded.
+  What comes out has a `gift_id` and the name of the giver, `gift_from`, in its record for
+  good (`_carry_locks_and_gift` in `database_manager.py`). Its name is in `px-gift` purple
+  wherever that of a shiny one is gold. It can't be traded, which only `why_not_traded` in
+  `gift_codes.py` decides. The pop-up closes with the window like the sprite chooser, but
+  not while the server answers.
 - Badge names live in `addon_files/badges.json`. Keep them short, because a badge
   has little room on the page. Leave out the final "!", which the badge pop-up adds.
 
@@ -365,9 +367,11 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   light on the cards and the glint and glow of names stop, as with reduced motion. It is off
   at first, is saved with the settings (`gui.pc_disable_animations`) and changes no other
   window.
-- The **About** tab ends with the entry from the Ankidex, set like a line from a book.
+- The **About** tab ends with the entry from the Ankidex, set like a line from a book. For
+  a gift it says who gave it, not when it was caught, with the gift's ID in small print
+  under that. A click copies the ID, so that the giver can check it for a forgery.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
-  **Trade** for a gift from a maintainer.
+  **Trade** for a gift.
 
 The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
 moves goes through `change_moves` there. See also the

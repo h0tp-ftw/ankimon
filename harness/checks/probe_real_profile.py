@@ -10,7 +10,8 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * the name of a shiny Pokémon is in foil, in its tile and in the dialogue box;
 * Export card copies and saves a picture and awards its badge once;
 * the desktop menu opens a gift code: a copied code is filled in and not sent, a problem
-  keeps the text, Enter opens the present, and its note stays plain text and fits;
+  keeps the text, Enter opens the present, its note stays plain text and fits, and it
+  closes with the window unless the server still has to answer;
 * long names never push a panel or a name past its edge, at five window widths;
 * Manage opens Team, and the arrow keys reach every part at three window sizes;
 * the desktop menu opens the trainer card, the sprite chooser and the badges.
@@ -322,6 +323,7 @@ def _check_gift_code(profile, session):
         "id": "probe",
         "pokemon": {"id": 172, "level": 50, "shiny": True},
         "note": HOSTILE,
+        "from": "<b>Oura",
     }
     menu = {action.text(): action for action in menu_buttons.profile_menu.actions()}
     text, status = "#gift-text", "document.getElementById('gift-status').textContent"
@@ -359,6 +361,7 @@ def _check_gift_code(profile, session):
     # The words for screen readers don't make a short name long.
     assert profile.js("document.querySelector('[data-part=recent] b.short .px-gift') !== null")
     profile.wait_for_text("#gift-level", "Lv 50")
+    profile.wait_for_text("#gift-from", "From <b>Oura")
     profile.wait_for_text("#gift-note", HOSTILE)
     assert profile.js("!document.querySelector('img[src=x]') && !window.a")
     assert session.services.db.get_pokemon_count() == before + 1
@@ -367,16 +370,21 @@ def _check_gift_code(profile, session):
 
     profile.press(Qt.Key.Key_Right, Qt.Key.Key_Return)
     profile.wait(f"{step} === 'closed' && {in_field}", "no place for another code")
-    # While the server answers, Escape neither closes the pop-up nor the window.
+    # While the server answers, Escape neither closes the pop-up nor the window, and the
+    # pop-up is still there after somebody closed the window.
     with patch.object(gift_bridge, "run_query") as query:
         profile.press("K7QM-2XPD-9RTA", Qt.Key.Key_Return, Qt.Key.Key_Return)
         profile.wait(f"{step} === 'busy'", "nothing says that it asks the server")
         profile.press(Qt.Key.Key_Escape)
         assert profile.js(is_open) and profile.window.isVisible()
+        profile.window.close()
+        profile.window.show()
+        assert profile.js(is_open), "the pop-up did not wait for the server"
         query.assert_called_once()
         refuse = query.call_args.args[2]
-        refuse(gift_bridge.GiftProblem("used"))
-    profile.wait(f"{status} === {json.dumps(PROBLEMS['used'])}", "no answer")
+        refuse(gift_bridge.GiftProblem("choose"))
+    profile.wait(f"{status} === {json.dumps(PROBLEMS['choose'])}", "no answer")
+    assert profile.js(value) == "K7QM-2XPD-9RTA"
     profile.press(Qt.Key.Key_Escape)
     profile.wait(f"!{is_open}", "Escape did not close the pop-up")
     assert profile.window.isVisible(), "Escape closed the window"
@@ -386,6 +394,11 @@ def _check_gift_code(profile, session):
     menu["Use a Gift Code"].trigger()
     profile.wait(f"{is_open} && {value} === 'BBBB-1111-AAAA'", "the old code is there")
     assert profile.js(status) == ""
+    profile.window.close()
+    profile.window.show()
+    profile.wait(f"!{is_open}", "the pop-up survived closing the window")
+    menu["Use a Gift Code"].trigger()
+    profile.wait(is_open, "the pop-up did not open again")
 
     # The longest note fits in wide letters, and the form does not keep its height.
     box = "document.querySelector('#gift-dialog > .px-box')"
@@ -393,7 +406,7 @@ def _check_gift_code(profile, session):
     profile.window.resize(840, 590)
     profile.wait("innerWidth === 840", "the window has another size")
     height = profile.js(f"{box}.offsetHeight")
-    answer = {"name": "Pichu", "level": 5, "shiny": False, "note": "漢" * 200}
+    answer = {"name": "Pichu", "level": 5, "shiny": False, "note": "漢" * 200, "from": "漢" * 32}
     profile.js(f"window.showGift({json.dumps(answer)})")
     profile.wait(f"{step} === 'open'", "the present did not open")
     assert profile.js(f"{box}.scrollHeight <= {box}.clientHeight"), "the note is cut off"

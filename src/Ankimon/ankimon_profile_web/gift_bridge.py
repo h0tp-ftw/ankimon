@@ -66,6 +66,7 @@ class GiftBridge(QObject):
                 "level": pokemon["level"],
                 "shiny": pokemon["shiny"],
                 "note": gift["note"],
+                "from": gift["from"],
                 **self._picture(pokemon),
             }
         except Exception as error:

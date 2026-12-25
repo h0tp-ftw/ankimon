@@ -1710,6 +1710,37 @@ class AnkimonDB:
         except Exception as e:
             self._log("error", f"Failed to refresh species abilities on startup: {e}")
 
+        try:
+            self._restore_gift_marks()
+        except Exception as e:
+            self._log("error", f"Failed to restore the marks of gifts on startup: {e}")
+
+    def _restore_gift_marks(self):
+        """Mark the Pokemon of a gift again if an older Ankimon saved it without that.
+
+        Versions from before gifts drop the mark of the active Pokemon. The save can have
+        been in one after a downgrade, or on another computer that shares it.
+        """
+        conn = self._get_connection()
+        claims = conn.execute(
+            "SELECT data FROM pokemon_history WHERE individual_id GLOB 'gift-claim:*'"
+        ).fetchall()
+        for claim in (self._deobfuscate(row["data"]) for row in claims):
+            row = conn.execute(
+                "SELECT data FROM captured_pokemon WHERE individual_id = ?",
+                (claim["gift_pokemon"],),
+            ).fetchone()
+            pokemon = self._deobfuscate(row["data"]) if row else None
+            if not isinstance(pokemon, dict) or pokemon.get("gift_id"):
+                continue
+            pokemon["gift_id"] = claim["individual_id"].removeprefix("gift-claim:")
+            pokemon["gift_from"] = claim.get("gift_from", "")
+            conn.execute(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+                (self._obfuscate(pokemon), claim["gift_pokemon"]),
+            )
+            conn.commit()
+
     def _refresh_species_abilities(self):
         """Give each stored Pokemon the ability its form must have (#1145).
 
@@ -1894,11 +1925,11 @@ class AnkimonDB:
         return pokemon_data
 
     def _carry_locks_and_gift(self, cursor, pokemon_data):
-        """Keep the saved move locks, undo data and ``gift_id`` when a record lacks them.
+        """Keep the saved move locks, undo data and gift when a record lacks them.
 
-        ``gift_id`` marks a Pokemon from a maintainer, which can't be traded. Runs first
-        of the carries: write intent is taken before the read, so no lock set by another
-        writer can slip in between.
+        ``gift_id`` marks a Pokemon from a gift code, and ``gift_from`` names who gave
+        it. Runs first of the carries: write intent is taken before the read, so no lock
+        set by another writer can slip in between.
         """
         from ..functions.move_locks import carry
 
@@ -1911,9 +1942,8 @@ class AnkimonDB:
         stored = self._deobfuscate(row["data"]) if row else None
         if not isinstance(stored, dict):
             return pokemon_data
-        if stored.get("gift_id"):
-            pokemon_data = dict(pokemon_data, gift_id=stored["gift_id"])
-        return carry(stored, pokemon_data)
+        gift = {key: stored[key] for key in ("gift_id", "gift_from") if stored.get(key)}
+        return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(
         self, pokemon_data: Dict[str, Any], *, accept_monthly_challenge=False
@@ -1992,6 +2022,7 @@ class AnkimonDB:
         claim = {
             "individual_id": claim_id,
             "gift_pokemon": pokemon_data["individual_id"],
+            "gift_from": pokemon_data.get("gift_from", ""),
             "opened_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         with self.lease_connection() as conn:
@@ -4158,7 +4189,8 @@ class AnkimonDB:
                             str(_clean_val(entry.get("companion_name"), "")),
                             _clean_val(entry.get("companion_level"), 0),
                             # 2 is a gift from a maintainer and 3 a shiny one. AnkiSync
-                            # refuses a save with a column that it doesn't know.
+                            # refuses a save with a column that it doesn't know. An
+                            # Ankimon from before gifts shows both as shiny.
                             bool(entry.get("companion_shiny"))
                             + 2 * bool(entry.get("companion_gift")),
                             str(_clean_val(entry.get("outcome"), "")),

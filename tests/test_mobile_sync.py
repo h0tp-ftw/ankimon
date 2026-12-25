@@ -960,11 +960,13 @@ def friendship_companion(tmp_path, monkeypatch):
             db.close()
 
 
+@pytest.mark.parametrize("known", [True, False])
 @pytest.mark.parametrize("gift", [False, True])
 @pytest.mark.parametrize("shiny", [False, True])
-def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny, gift):
+def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny, gift, known):
     state = friendship_companion
     main = state.create(active=True, shiny=not shiny)
+    main.gift_id = None if gift else "two"
     selected = state.create(individual_id="OTHER", shiny=shiny)
     if gift:
         state.db.save_pokemon({**selected.to_dict(), "gift_id": "one"})
@@ -984,12 +986,15 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     assert replay["result"]["companion_id"] == selected.individual_id
     assert replay["result"]["companion_shiny"] is shiny
     assert replay["result"]["companion_gift"] is gift
+    if not known:  # The active Pokemon stands in for a companion without a name.
+        replay["current_pending_outcome"]["companion_name"] = ""
     result = state.sync.commit_replay_outcome(
         "defeat", replay["current_pending_outcome"], state.db, settings, None, main,
     )
     assert result.get("success"), result
     row, = state.db.get_mobile_history()
-    assert (row["companion_shiny"], row["companion_gift"]) == (shiny, gift)
+    look = (shiny, gift) if known else (not shiny, not gift)
+    assert (row["companion_shiny"], row["companion_gift"]) == look
     assert ("gift_id" in state.db.get_pokemon("OTHER")) is gift
     assert state.db.get_pending_mobile_count() == 0
 

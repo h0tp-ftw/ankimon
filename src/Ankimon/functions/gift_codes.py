@@ -52,6 +52,7 @@ PROBLEMS = {
     "server": "The gift server has a problem. Try again later.",
     "unknown": "There is no gift with this code. Check it and try again.",
     "used": "This gift has already been opened.",
+    "choose": "Choose your Pokémon first. The link is in your Discord message.",
     "expired": "This code has expired. Ask for a new one.",
     "cancelled": "This gift was taken back.",
     "opened": "You have already opened this gift.",
@@ -59,7 +60,13 @@ PROBLEMS = {
     "save_changed": "Your save changed in the meantime. Enter the code again.",
 }
 
-_REFUSALS = ((404, "unknown"), (409, "used"), (410, "expired"), (410, "cancelled"))
+_REFUSALS = (
+    (404, "unknown"),
+    (409, "used"),
+    (409, "choose"),
+    (410, "expired"),
+    (410, "cancelled"),
+)
 _MAX_REPLY = 8 * 1024
 _MAX_SECONDS = 20
 
@@ -74,6 +81,8 @@ _CODE = re.compile(
 _BEFORE = re.compile(r"code\W*(?:is\W*)?$", re.IGNORECASE)
 _MISREAD = str.maketrans("OIL", "011")
 _GIFT_ID = re.compile("[0-9A-Za-z-]{1,64}")
+# Letters and a symbol that look like a space
+_BLANK = "\u115f\u1160\u2800\u3164\uffa0"
 
 # 15 digits, which JavaScript can still hold: the settings page gets every setting.
 _SMALLEST_TRAINER_ID = 10**14
@@ -204,7 +213,31 @@ def _checked_gift(gift):
         "id": gift_id,
         "pokemon": {"id": species, "level": level, "shiny": shiny},
         "note": note[:200] if isinstance(note, str) else "",
+        "from": giver_name(gift.get("from")),
     }
+
+
+def giver_name(name):
+    """Who a gift is from, in at most 32 characters, or "". Show it as text, never as HTML."""
+    if not isinstance(name, str):
+        return ""
+    # Controls, line ends, and what is invisible or turns the direction of the text
+    hidden = ("Cc", "Cf", "Cs", "Zl", "Zp")
+    seen = "".join(c for c in name if unicodedata.category(c) not in hidden)
+    seen = seen.strip()[:32].rstrip()
+    blank = all(c in _BLANK or unicodedata.category(c)[0] in "MZ" for c in seen)
+    return "" if blank else seen
+
+
+def why_not_traded(pokemon):
+    """Why the player can't trade the Pokémon with this record, or "" if they can.
+
+    Only this decides it for the PC and the trade window. Both also refuse the one in battle.
+    """
+    if not pokemon.get("gift_id"):
+        return ""
+    name = giver_name(pokemon.get("gift_from"))
+    return f"This was a gift{f' from {name}' if name else ''}, so it can't be traded."
 
 
 def build_gift_pokemon(gift):
@@ -231,8 +264,8 @@ def build_gift_pokemon(gift):
         tier=get_tier_by_id(species) or "Normal",
         captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     )
-    # Every version ignores a field that it doesn't know.
-    return {**pokemon.to_dict(), "gift_id": gift["id"]}
+    # An Ankimon from before gifts can lose both. AnkimonDB puts them back at its start.
+    return {**pokemon.to_dict(), "gift_id": gift["id"], "gift_from": gift["from"]}
 
 
 def save_gift(gift, *, expected_db_identity=None):

@@ -415,6 +415,41 @@ def test_the_picker_knows_a_shiny_one_and_a_gift(shop_obj):
     assert found == {"plain": set(), "shiny": {"s"}, "gift": {"g"}, "both": {"s", "g"}}
 
 
+def test_the_bag_and_the_mobile_team_know_a_gift(shop_obj):
+    from Ankimon.functions.gift_codes import build_gift_pokemon
+
+    look = {"id": 25, "level": 5, "shiny": False}
+    gift = {**build_gift_pokemon({"id": "one", "pokemon": look}), "held_item": "leftovers"}
+    mons = {
+        "caught": {**gift, "individual_id": "caught", "gift_id": None},
+        "gift": {**gift, "individual_id": "gift"},
+    }
+    services = _stub_services([])
+    services.db = types.SimpleNamespace(
+        get_all_pokemon=lambda: list(mons.values()),
+        get_all_items=lambda: [],
+        get_team=lambda: [{"individual_id": key} for key in mons],
+        get_pokemon=mons.get,
+    )
+    host = types.SimpleNamespace(
+        shop_manager=types.SimpleNamespace(
+            get_daily_items=lambda _today: [],
+            get_daily_tms=lambda _today: [],
+            get_callback=lambda _key: 0,
+            daily_items_reroll_cost=0,
+        ),
+        _serialize_item=lambda **item: item,
+        _get_skip_reroll_today=lambda _today: False,
+    )
+    with patch.object(shop_obj, "services", services):
+        (item,) = shop_obj.AnkimonItemsWeb.get_inventory_data(host)["items"]
+        team = shop_obj.MobileBridge.getTeamStatus(None)
+    assert "error" not in team, team
+    for shown in (item["equipped_instances"], team["team"]):
+        gifts = {mon["individual_id"]: mon["gift"] for mon in shown}
+        assert gifts == {"caught": False, "gift": True}
+
+
 @pytest.mark.parametrize("language,species_name", [(9, "Pikachu"), (1, "ピカチュウ")])
 def test_custom_nickname_keeps_a_separate_searchable_species(
     shop_obj, language, species_name

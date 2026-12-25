@@ -27,9 +27,6 @@ status_names = {
     "fainted": "Fainted",
 }
 
-# Why a Pokémon with a "gift_id" has no trade code. pc.js says it too.
-GIFT_IS_KEPT = "This was a gift from a maintainer, so it can't be traded."
-
 # Get the profile folder. Guarded so const imports headless (no Anki): the
 # profile name is only meaningful inside Anki, and is None in the agent harness.
 from pathlib import Path
