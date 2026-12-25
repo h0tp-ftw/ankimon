@@ -88,14 +88,14 @@
 		box?.remove();
 		box = null;
 	}
-	// The player can hide the sprites at any time. The other one is as far as this one was.
-	const restyle = new MutationObserver(() => {
-		if (plain === (hidden() || missing())) return;
+	// The player can hide the sprites at any time, and they can come late. The other one is
+	// as far as this one was.
+	const choose = () => {
+		if (box && plain === (hidden() || missing())) return;
 		clear();
 		animate(latest);
-	});
-
-	const loaded = () => { if (!box) animate(latest); };
+	};
+	const restyle = new MutationObserver(choose);
 
 	function animate(state) {
 		const before = latest;
@@ -105,7 +105,7 @@
 			clear();
 			return;
 		}
-		pictures ||= [0, 1].map((look) => Object.assign(new Image(), { onload: loaded, onerror: loaded, src: sprite(look) }));
+		pictures ||= [0, 1].map((look) => Object.assign(new Image(), { onload: choose, onerror: choose, src: sprite(look) }));
 		if (phase === 'loading' || !(hidden() || pictures.every((image) => image.complete))) return;
 		const opened = !box;
 		if (opened) {

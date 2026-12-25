@@ -1574,9 +1574,8 @@
 		if (section === 'developer' && !developerData && !developerLoading) loadDeveloperData();
 		// A Git checkout has to be clean first, so there the player goes on from here.
 		if (updateData.git_clone) return;
-		const [source, target, text] = type === 'release' ? [type, name, `Installing ${name}`]
-			: preRelease ? [type, name, 'Updating the pre-release'] : ['installed', 'current', `Updating branch ${name}`];
-		startInstall(source, target, text);
+		// By its name, so that it is what the pop-up said.
+		startInstall(type, name, type === 'release' ? `Installing ${name}` : `Updating ${preRelease ? 'the pre-release' : `branch ${name}`}`);
 	}
 
 	function installedExternalSource() {

@@ -102,7 +102,11 @@
 		if (orb) orb.src = blamed();
 		SUSPECTS.filter(({ element }) => scene.contains(element)).forEach((suspect) => {
 			dress(suspect);
-			if (suspect.how) pose(suspect, suspect.how);
+			if (!suspect.how) return;
+			// Only the looks are new. Who was cleared stays cleared.
+			const { className } = suspect.element;
+			pose(suspect, suspect.how);
+			suspect.element.className = className;
 		});
 	}
 	function dress({ element, body, image }) {
