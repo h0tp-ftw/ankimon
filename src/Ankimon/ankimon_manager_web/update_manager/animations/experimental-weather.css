@@ -4,12 +4,13 @@
 .forecast {
 	position: absolute;
 	z-index: -1;
-	top: 2px;
 	width: 72px;
 	overflow: hidden;
 	transform-origin: 100% 0;
 	pointer-events: none;
 }
+.forecast.over ~ .side-name { margin-top: 16px; }  /* A long name goes down a little for the scene over it. */
+@media (max-width: 535px) { .forecast ~ .side-name { margin-right: 78px; } }  /* A very long one ends before it. */
 .forecast > * { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .cloud { fill: var(--line-hover); }
 .cloud .lit { fill: var(--text-main); }
@@ -27,6 +28,10 @@
 .castform img { position: absolute; bottom: -24px; left: -11px; width: 96px; height: 96px; image-rendering: pixelated; }
 .castform img:not(:last-child) { visibility: hidden; }
 .ankimon-sprites-hidden .castform { display: none; }
+/* Without Castform the sun waits behind the cloud. */
+.forecast .sun { display: none; z-index: -1; left: 18px; fill: var(--type-electric); }
+:is(.ankimon-sprites-hidden .castform, .castform:empty) + .sun { display: block; }
+:is(.ankimon-sprites-hidden .castform, .castform:empty) ~ .rain { z-index: -2; }
 
 @media (prefers-reduced-motion: no-preference) {
 	/* It falls three pixels at a time. */

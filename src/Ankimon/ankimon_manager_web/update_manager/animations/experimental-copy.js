@@ -1,6 +1,7 @@
 // Experimental: Ditto copies the new version number. It looks at the right panel and
 // leaves the number behind in the left one, a letter for every part of the install that
 // is through. It becomes the last letter itself, but only when everything worked.
+// Without sprites a crayon does all that, and gets shorter instead.
 (() => {
 	'use strict';
 	const rows = (map) => map.trim().split(/\s+/);
@@ -30,6 +31,33 @@
 		.sss#####mmm######ssss.
 		sssss###m###m####ssssss
 		sssssssssssssssssssssss`);
+	// The crayons in their place: # wax, p paper, d dark. Each is as wide as the Ditto it stands for.
+	const LOOKS = [...BLOBS, ASLEEP, PUDDLE];
+	const CRAYONS = [`
+		......pdd####.....
+		.....pppdd##dd....
+		....pppppdddd.....
+		...pppppppdd......
+		..ddppppppp.......
+		..#ddppppp........
+		.###ddppp.........
+		.####ddp..........
+		.####dd...........
+		#####.............
+		##................`,
+	`...pd####.... ..dppd##d.... ..#dppddd.... .###dppd.....
+		.####dp...... .####dd...... #####........ ##...........`,
+	'...###... ..####d.. .#####d.. .####dd.. ####d.... ##.......', `
+		...dpppppppppd###.
+		.##dpppppppppd####
+		###dpppppppppd####
+		.##dpppppppppddddd
+		...dpppppppppdddd.`, `
+		...dppp.........ppd###.
+		.##dpppp......ppppd####
+		###dppp..#.....pppd####
+		.##dpppp....#.ppppddddd
+		...dppp........pppdddd.`].map(rows);
 	const LAST = rows('#######. ##e##e## ######## ###..... #######. ##mmm##. #######. ###..... ######## #######.');
 	// The other letters: a base-32 digit for the pixels of each row.
 	const FONT = {
@@ -63,8 +91,10 @@
 	}
 
 	function show(map) {
-		Object.entries({ body: '#hem', shine: 'h', face: 'em', shade: 's' })
-			.forEach(([name, marks]) => part(name).setAttribute('d', draw(map, marks, -map[0].length)));
+		const paint = (look, parts) => Object.entries(parts)
+			.forEach(([name, marks]) => part(name).setAttribute('d', draw(look, marks, -map[0].length)));
+		paint(map, { body: '#hem', shine: 'h', face: 'em', shade: 's' });
+		paint(CRAYONS[LOOKS.indexOf(map)] || [], { wax: '#pd', paper: 'p', dark: 'd' });
 		ditto.dataset.width = map[0].length;
 	}
 
@@ -129,7 +159,7 @@
 	function collapse() {
 		[...part('word').children].forEach((piece) => { piece.style.transform = down(12).transform; move(piece, [down(0), {}], 480, 12); });
 		show(PUDDLE);
-		move(part('blob'), [down(-4), down(0)], 320, 4);
+		['blob', 'crayon'].forEach((name) => move(part(name), [down(-4), down(0)], 320, 4));
 	}
 
 	function stop() {
@@ -138,14 +168,15 @@
 		shaping = null;
 	}
 
-	// The installed version stays readable: without room for both, Ditto steps aside.
+	// The installed version stays readable: without room for both, Ditto goes up beside the heading.
 	function fit() {
 		const name = document.getElementById('installed-version');
+		delete ditto.dataset.above;
 		const text = document.createRange();
 		text.selectNodeContents(name);
 		const cell = Math.floor((name.clientWidth - text.getBoundingClientRect().width - 12) / (sum(letters) + LAST[0].length));
-		ditto.style.setProperty('--cell', `${Math.min(3, cell)}px`);
-		ditto.style.display = cell < 2 ? 'none' : '';
+		ditto.style.setProperty('--cell', `${Math.max(2, Math.min(3, cell))}px`);
+		if (cell < 2) ditto.dataset.above = '';
 	}
 	const resized = new ResizeObserver(fit);
 
@@ -165,9 +196,10 @@
 			const installed = document.getElementById('installed-version');
 			installed.insertAdjacentHTML('afterend', `<svg class="ditto" viewBox="-64 0 64 12" shape-rendering="crispEdges" aria-hidden="true">
 				<g class="ditto-word"></g><g class="ditto-blob"><g class="ditto-head"><path class="ditto-body"/><path class="ditto-shine"/><path
-				class="ditto-face"/></g><path class="ditto-shade"/></g></svg>`);
+				class="ditto-face"/></g><path class="ditto-shade"/></g><g class="ditto-crayon"><path class="ditto-wax"/><path
+				class="ditto-paper"/><path class="ditto-dark"/></g></svg>`);
 			ditto = installed.nextElementSibling;
-			resized.observe(installed);
+			resized.observe(document.getElementById('update-dialogue'));  // As wide as the page, and never changed by this
 		}
 		if (opened || before.name !== offer.name) letters = [...offer.name.toUpperCase().replace(/E$/, '')].map(letter);
 		fit();
@@ -181,8 +213,8 @@
 		}
 		if (['idle', 'same'].includes(phase)) {
 			// It comes up once, and notices when something else is chosen.
-			if (opened) move(part('blob'), [down(12), down(0)], 360, 6);
-			else if (changed || before.name !== offer.name) move(part('head'), [down(0), down(2), down(0)], 300, 2);
+			if (opened) ['blob', 'crayon'].forEach((name) => move(part(name), [down(12), down(0)], 360, 6));
+			else if (changed || before.name !== offer.name) ['head', 'crayon'].forEach((name) => move(part(name), [down(0), down(2), down(0)], 300, 2));
 		} else if (phase === 'installing') {
 			progress = Math.min(letters.length, (percent || 0) / 100 * (letters.length + 1));
 			copy(opened);

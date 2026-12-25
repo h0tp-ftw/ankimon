@@ -103,6 +103,28 @@ def test_state_snapshot_and_single_answer():
     assert not result["has_error"], "answering produced an error"
 
 
+def test_the_wild_types_follow_a_change_in_battle():
+    """Protean gives the wild Pokemon the type of its move. The next one has its own."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(seed={'main': {'species': 'Snorlax', 'level': 80, 'moves': ['splash']}},\n"
+        "           settings_overrides={'battle.cards_per_round': 1})\n"
+        "from Ankimon.battle_loop import _state\n"
+        "from Ankimon.poke_engine_hooks import current_wild_types\n"
+        "wild = d.services.enemy_pokemon\n"
+        "types = lambda: [t.lower() for t in current_wild_types(_state.new_state, wild)]\n"
+        "d.set_enemy(species='Greninja', level=20, ability='Protean', moves=['icebeam'])\n"
+        "seen = [types()]\n"
+        "d.answer('again')\n"
+        "seen += [types(), [t.lower() for t in wild.type]]\n"
+        "d.set_enemy(species='Golem', level=20, moves=['splash'])\n"
+        "print(%r + json.dumps(seen + [types()]))" % _MARKER
+    )
+    # Its own types stay as they are: they go into the collection with it.
+    own = ["water", "dark"]
+    assert result == [own, ["ice"], own, ["rock", "ground"]]
+
+
 def test_auto_battle_mode_cycles():
     result = _subrun(
         "from harness.scenarios import auto_battle\n"

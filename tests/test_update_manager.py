@@ -10,6 +10,7 @@ order-independent. (Removing the need for this kind of global stubbing is exactl
 what the services-registry refactor targets.)
 """
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -22,6 +23,7 @@ import types
 import urllib.error
 import zipfile
 from email.message import Message
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -1030,7 +1032,7 @@ def test_resolve_build_mtime_does_not_repeat_a_failed_lookup(monkeypatch):
 # --- apply_update end to end ---------------------------------------------------
 
 
-def _staged_install(tmp_path, monkeypatch):
+def _staged_install(tmp_path, monkeypatch, *, mock_engine=True):
     """Set apply_update up to run past the git-clone guard against a temp dir."""
     addon = tmp_path / "addon"
     addon.mkdir()
@@ -1048,7 +1050,8 @@ def _staged_install(tmp_path, monkeypatch):
     monkeypatch.setattr(um, "is_git_clone", lambda: False)
     monkeypatch.setattr(um, "_get_gitignore_patterns", lambda: [])
     monkeypatch.setattr(um, "_fetch_submodule_sha", lambda _ref: None)
-    monkeypatch.setattr(um, "_download_and_extract_submodule", lambda *a, **k: None)
+    if mock_engine:
+        monkeypatch.setattr(um, "_engine_files", lambda *a, **k: nullcontext({}))
     monkeypatch.setattr(um, "save_update_state", lambda *a, **k: None)
     monkeypatch.setattr(um, "get_meta_json_path", lambda: addon / "meta.json")
     monkeypatch.setattr(um, "fetch_ref_date", lambda _ref: None)  # no network
@@ -1443,24 +1446,258 @@ def test_backup_cleanup_failure_preserves_install_result(
     assert (addon / "new.py").exists() is not rollback
 
 
+@pytest.fixture
+def engine_update(tmp_path, monkeypatch):
+    """A real pair of GitHub-format ZIPs, with a small pinned engine."""
+    addon, archive = _staged_install(tmp_path, monkeypatch, mock_engine=False)
+    engine = addon / "poke_engine"
+    hashes = {}
+    for name in um.engine_install.REQUIRED:
+        path = engine / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+        hashes[name] = hashlib.sha256(name.encode()).hexdigest()
+    pin = {"commit": um.DEFAULT_SUBMODULE_SHA, "files": hashes}
+    read = um.engine_install.engine_manifest
+    monkeypatch.setattr(
+        um.engine_install,
+        "engine_manifest",
+        lambda data=None: pin if data is None else read(data),
+    )
+    (addon / "user_files").mkdir()
+    (addon / "user_files/ankimon.db").write_bytes(b"save")
+    (addon / "user_files/update_state.json").write_bytes(b'{"commit_sha":"old"}')
+    with zipfile.ZipFile(archive, "a") as package:
+        package.writestr("ankimon-main/src/Ankimon/poke_engine/", b"")
+    engine_zip = tmp_path / "engine.zip"
+
+    def download(url, progress_cb):
+        assert (addon / "old.py").exists() and not (addon / "new.py").exists()
+        assert (engine / "constants.py").exists()
+        assert not _backups(addon)
+        progress_cb(1, 2)
+        progress_cb(2, 2)
+        return str(engine_zip)
+
+    monkeypatch.setattr(um, "_download_zip_to_temp", download)
+    yield addon, archive, engine_zip
+    assert not archive.exists() and not engine_zip.exists()
+    assert (addon / "user_files/ankimon.db").read_bytes() == b"save"
+
+
+def test_matching_engine_is_never_removed_or_downloaded(engine_update, monkeypatch):
+    addon, archive, _ = engine_update
+
+    def unexpected_download(*args, **kwargs):
+        pytest.fail("downloaded an engine we already have")
+
+    monkeypatch.setattr(um, "_download_zip_to_temp", unexpected_download)
+    refused = _lock(monkeypatch, "constants.py")
+    snapshot = _file_contents(addon / "poke_engine")
+
+    def status(message):
+        if message == "Installing new files...":
+            assert _file_contents(addon / "poke_engine") == snapshot
+
+    ok, message, _ = um.apply_update(str(archive), status_cb=status)
+    assert ok, message
+    assert not refused and _file_contents(addon / "poke_engine") == snapshot
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "interrupted",
+        "offline",
+        "not a zip",
+        "incomplete",
+        "damaged",
+        "wrong commit",
+        "unsafe path",
+    ],
+)
+def test_engine_failure_leaves_live_install_untouched(
+    engine_update, monkeypatch, fault
+):
+    addon, archive, engine_zip = engine_update
+    if fault == "interrupted":
+        # Even a healthy installation used to lose its entire engine here.
+        monkeypatch.setattr(um, "_fetch_submodule_sha", lambda ref: "9" * 40)
+    else:
+        # Same revision does not guarantee a complete local installation.
+        (addon / "poke_engine/objects.py").unlink()
+    before = _file_contents(addon)
+    if fault == "interrupted":
+
+        def interrupt(*args, **kwargs):
+            raise SystemExit("Anki quit during the engine download")
+
+        monkeypatch.setattr(um, "_download_zip_to_temp", interrupt)
+    elif fault == "offline":
+        monkeypatch.setattr(um, "_download_zip_to_temp", lambda *args, **kwargs: None)
+    elif fault == "not a zip":
+        engine_zip.write_bytes(b"bad archive")
+    else:
+        with zipfile.ZipFile(engine_zip, "w") as package:
+            if fault == "wrong commit":
+                package.comment = b"9" * 40
+            for name in um.engine_install.REQUIRED:
+                if fault == "incomplete" and name == "constants.py":
+                    continue
+                bad = fault == "damaged" and name == "objects.py"
+                package.writestr(
+                    "engine-123/" + name, b"damaged" if bad else name.encode()
+                )
+            if fault == "unsafe path":
+                package.writestr("engine-123/../new.py", b"bad")
+    status = []
+    if fault == "interrupted":
+        with pytest.raises(SystemExit):
+            um.apply_update(str(archive), status_cb=status.append)
+    else:
+        ok, message, stamp = um.apply_update(
+            str(archive), "release", "2.8.0", status_cb=status.append
+        )
+        assert not ok and stamp is None
+        assert "before addon files were changed" in message
+    assert (
+        "Removing old addon code..." not in status
+        and "__PROGRESS__100|100" not in status
+    )
+    assert _file_contents(addon) == before and not _backups(addon)
+
+
+@pytest.mark.parametrize("error", ["stale manifest", "bad contents", None])
+def test_new_engine_is_checked_against_target_manifest(
+    engine_update, monkeypatch, error
+):
+    addon, archive, engine_zip = engine_update
+    before = _file_contents(addon)
+    sha = "8" * 40
+    hashes = um.engine_install.engine_manifest()["files"].copy()
+    hashes["objects.py"] = hashlib.sha256(b"new").hexdigest()
+    monkeypatch.setattr(um, "_fetch_submodule_sha", lambda _: sha)
+    with zipfile.ZipFile(archive, "a") as target:
+        target.writestr(
+            "ankimon-main/src/Ankimon/" + um.engine_install.MANIFEST,
+            json.dumps(
+                {
+                    "commit": "7" * 40 if error == "stale manifest" else sha,
+                    "files": hashes,
+                }
+            ),
+        )
+    if error != "stale manifest":
+        with zipfile.ZipFile(engine_zip, "w") as package:
+            package.comment = sha.encode()
+            for name in hashes:
+                data = b"new" if name == "objects.py" and not error else name.encode()
+                package.writestr("engine/" + name, data)
+    ok, message, _ = um.apply_update(str(archive))
+    if error:
+        assert not ok and "before addon files were changed" in message
+        assert _file_contents(addon) == before and not _backups(addon)
+    else:
+        assert ok and (addon / "poke_engine/objects.py").read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("changed_pin", [False, True])
+def test_truncated_manifest_cannot_remove_a_working_module(
+    engine_update, monkeypatch, changed_pin
+):
+    addon, archive, engine_zip = engine_update
+    before = _file_contents(addon)
+    sha = "8" * 40 if changed_pin else um.DEFAULT_SUBMODULE_SHA
+    monkeypatch.setattr(um, "_fetch_submodule_sha", lambda _: sha)
+    hashes = um.engine_install.engine_manifest()["files"].copy()
+    del hashes["constants.py"]
+    with zipfile.ZipFile(archive, "a") as target:
+        target.writestr(
+            "ankimon-main/src/Ankimon/" + um.engine_install.MANIFEST,
+            json.dumps({"commit": sha, "files": hashes}),
+        )
+    if changed_pin:
+        with zipfile.ZipFile(engine_zip, "w") as package:
+            for name in um.engine_install.REQUIRED:
+                package.writestr("engine/" + name, name.encode())
+    ok, message, stamp = um.apply_update(str(archive))
+    assert not ok and stamp is None
+    assert ("constants.py" if changed_pin else "manifest") in message
+    assert _file_contents(addon) == before and not _backups(addon)
+
+
+def test_target_engine_may_drop_a_file_this_version_needs(engine_update, monkeypatch):
+    addon, archive, engine_zip = engine_update
+    sha = "8" * 40
+    hashes = um.engine_install.engine_manifest()["files"].copy()
+    del hashes["data/parse_smogon_stats.py"]
+    hashes["objects.py"] = hashlib.sha256(b"new").hexdigest()
+    monkeypatch.setattr(um, "_fetch_submodule_sha", lambda _: sha)
+    with zipfile.ZipFile(archive, "a") as target:
+        target.writestr(
+            "ankimon-main/src/Ankimon/" + um.engine_install.MANIFEST,
+            json.dumps({"commit": sha, "files": hashes}),
+        )
+    with zipfile.ZipFile(engine_zip, "w") as package:
+        for name in hashes:
+            data = b"new" if name == "objects.py" else name.encode()
+            package.writestr("engine/" + name, data)
+    ok, message, _ = um.apply_update(str(archive))
+    assert ok, message
+    assert not (addon / "poke_engine/data/parse_smogon_stats.py").exists()
+    assert (addon / "poke_engine/objects.py").read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("changed_pin", [False, True])
+def test_engine_repair_and_version_change_keep_unchanged_files(
+    engine_update, monkeypatch, changed_pin
+):
+    addon, archive, engine_zip = engine_update
+    engine = addon / "poke_engine"
+    if changed_pin:
+        monkeypatch.setattr(um, "_fetch_submodule_sha", lambda ref: "9" * 40)
+    else:
+        (engine / "objects.py").write_bytes(b"corrupt")
+    expected = b"new" if changed_pin else b"objects.py"
+    with zipfile.ZipFile(engine_zip, "w") as package:
+        for name in um.engine_install.REQUIRED:
+            package.writestr(
+                "engine-123/" + name,
+                expected if name == "objects.py" else name.encode(),
+            )
+    refused = _lock(monkeypatch, "constants.py")
+    status = []
+    ok, message, _ = um.apply_update(str(archive), status_cb=status.append)
+    assert ok, message
+    assert not refused and (engine / "objects.py").read_bytes() == expected
+    assert not (addon / "old.py").exists() and (addon / "new.py").exists()
+    progress = [
+        int(msg.removeprefix("__PROGRESS__").split("|")[0])
+        for msg in status
+        if msg.startswith("__PROGRESS__")
+    ]
+    assert progress == sorted(progress) and progress[-2] < progress[-1] == 100
+
+
 @pytest.mark.parametrize(
     "fault", ["partial engine file", "final callback", "cleanup blocked"]
 )
 def test_rollback_removes_only_files_installed_by_this_attempt(
     tmp_path, monkeypatch, fault
 ):
-    extract = um._download_and_extract_submodule
-    addon, archive = _staged_install(tmp_path, monkeypatch)
+    addon, archive = _staged_install(tmp_path, monkeypatch, mock_engine=False)
     engine = addon / "poke_engine"
     engine.mkdir()
     (engine / "old.py").write_bytes(b"old engine")
     (engine / "personal.log").write_bytes(b"preserve me")
     engine_zip = tmp_path / "engine.zip"
     with zipfile.ZipFile(engine_zip, "w") as package:
+        for name in um.engine_install.REQUIRED:
+            package.writestr("engine-123/" + name, b"engine")
         package.writestr("engine-123/new/module.py", b"engine")
         package.writestr("engine-123/personal.log", b"replacement")
     monkeypatch.setattr(um, "_get_gitignore_patterns", lambda: ["*.log"])
-    monkeypatch.setattr(um, "_download_and_extract_submodule", extract)
+    monkeypatch.setattr(um, "_fetch_submodule_sha", lambda _: "c" * 40)
     monkeypatch.setattr(um, "_download_zip_to_temp", lambda *a, **k: str(engine_zip))
 
     new_module = engine / "new" / "module.py"

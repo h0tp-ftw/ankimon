@@ -463,6 +463,7 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
+                            "Show Enemy Type",
                             "Show Player Status",
                             "Show Enemy Status",
                             "Status Style",

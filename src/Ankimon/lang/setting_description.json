@@ -66,6 +66,7 @@
     "gui.hud_pokemon_gender": "Shows ♂ or ♀. Genderless Pokémon show nothing.",
     "gui.hud_pokemon_lvl": "The level of each Pokémon.",
     "gui.hud_pokemon_name": "The name of each Pokémon.",
+    "gui.hud_enemy_type": "The types of the wild Pokémon, such as Fire.",
     "gui.hud_player_status_badge": "Conditions of your Pokémon, such as Burned.",
     "gui.hud_enemy_status_badge": "Conditions of the wild Pokémon, such as Burned.",
     "gui.hud_status_style": "How conditions such as Burned look during reviews. Needs Styling.",

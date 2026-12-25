@@ -12,6 +12,7 @@ three window sizes that docs/design-system.md asks for.
 import json
 import os
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -228,7 +229,7 @@ def main():
         patch.object(updater, "_download_branch_zip", return_value=None) as branch,
         patch.object(updater, "_fetch_gitignore_patterns", return_value=[]),
         patch.object(updater, "_fetch_submodule_sha", return_value=None),
-        patch.object(updater, "_download_and_extract_submodule"),
+        patch.object(updater, "_engine_files", return_value=nullcontext({})),
         patch.object(updater, "stamp_addon_mod"),
         patch.object(
             sprite_updater, "update_sprites_with_version", return_value=True

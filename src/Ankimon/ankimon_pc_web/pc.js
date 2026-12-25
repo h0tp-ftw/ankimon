@@ -37,8 +37,6 @@
     const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, shiny: false, holding: false};
 
     const MARKS = {
-        fav: ['favorite', 'One of your favorites.'],
-        bff: ['heart', 'Your best friend: nobody has more friendship.'],
         ready: ['ready', 'Ready to evolve.'],
         day: ['day', 'Ready to evolve during the day.'],
         evening: ['evening', 'Ready to evolve in the evening.'],
@@ -271,19 +269,24 @@
     function buildTile(slot) {
         const image = el('img', {alt: '', decoding: 'sync'});
         return el('button', {class: 'mon px-tile', 'data-slot': String(slot), tabindex: '-1'},
-            el('span', {class: 'marks'}), el('span', {class: 'picture'}, image), el('span', {class: 'marks'}),
+            el('span', {class: 'picture'}, image), el('span', {class: 'marks'}),
             el('span', {class: 'name'}), el('span', {class: 'numbers'}));
     }
 
     function paintTile(tile, mon) {
-        const [left, picture, right, name, numbers] = tile.children;
+        const [picture, marks, name, numbers] = tile.children;
         tile.classList.toggle('vacant', !mon);
+        tile.classList.toggle('favorite', Boolean(mon?.fav));
+        tile.classList.toggle('friend', Boolean(mon?.bff));
         tile.disabled = !mon;
         tile.dataset.id = mon?.id || '';
         if (!mon) return;
         setSprite(picture.firstElementChild, mon.sprite);
-        left.replaceChildren(...[mon.bff && mark('bff', 'bff'), mon.fav && mark('fav', 'fav')].filter(Boolean));
-        right.replaceChildren(...[mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait')].filter(Boolean));
+        marks.replaceChildren(...[
+            mon.bff && el('span', {class: 'sr-only', text: 'Best friend'}),
+            mon.fav && el('span', {class: 'sr-only', text: 'Favorite'}),
+            mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'),
+        ].filter(Boolean));
         name.replaceChildren(...nameNodes(mon.n, mon.s));
         // The number that the boxes are sorted by. A name or a date leaves room for the level.
         const {short = ''} = SORTS[state.query.sort];
@@ -294,12 +297,20 @@
     // Center what the eye sees. Sprites have an empty edge, and `art` says where the
     // Pokémon is in its picture. One that is too large for its tile is made smaller.
     function fitTiles() {
+        const columns = getComputedStyle($('box')).getPropertyValue('--columns');
         for (const tile of tiles()) {
+            // The light on the cards passes over the box from its upper left corner.
+            const {slot} = tile.dataset;
+            tile.style.setProperty('--wave', (slot % columns) + Math.floor(slot / columns));
             const [name, picture] = [tile.querySelector('.name'), tile.querySelector('.picture')];
-            tile.dataset.tip = name.scrollWidth > name.clientWidth ? state.page.pokemon[tile.dataset.slot]?.n || '' : '';
+            const mon = state.page.pokemon[slot];
+            tile.dataset.tip = [
+                name.scrollWidth > name.clientWidth && mon?.n,
+                mon?.bff && 'Your best friend: nobody has more friendship.',
+            ].filter(Boolean).join('\n');
             const {clientWidth: width, clientHeight: height} = picture;
             if (!height) continue;  // Sprites are hidden.
-            const [x, y, w, h, fullWidth, fullHeight] = state.page.pokemon[tile.dataset.slot]?.art || [0, 0, 96, 96, 96, 96];
+            const [x, y, w, h, fullWidth, fullHeight] = mon?.art || [0, 0, 96, 96, 96, 96];
             const scale = Math.min(1, (width - 8) / w, height / h);
             const {style} = tile.querySelector('img');
             style.width = `${fullWidth * scale}px`;
@@ -339,6 +350,10 @@
         grid.classList.toggle('hidden', !page.shown);
         $('empty').classList.toggle('hidden', page.shown > 0);  // It takes half of the room.
         fitTiles();
+        // One clock for all, also for a Pokémon that has just become a favorite.
+        for (const light of grid.getAnimations({subtree: true})) {
+            if (light.animationName === 'card-light') light.startTime = 0;
+        }
         $('empty').firstElementChild.textContent = page.total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
         $('empty').lastElementChild.classList.toggle('hidden', !page.total);
         // The focus was on a slot that is empty now.
@@ -957,8 +972,10 @@
     function openTip() {
         if (!tipped?.isConnected) return tipFor(null);
         const box = $('tip');
-        // The tip of a tile is the name that it has no room for.
-        box.replaceChildren(...nameNodes(tipped.dataset.tip, Boolean(tipped.querySelector('.name .px-shiny'))));
+        // The tip of a tile starts with the name if it has no room for that.
+        const shiny = tipped.querySelector('.name .px-shiny')?.lastChild.textContent;
+        const [first, ...rest] = tipped.dataset.tip.split('\n');
+        box.replaceChildren(...nameNodes(first, first === shiny), ...rest.map((line) => `\n${line}`));
         box.classList.remove('hidden');
         fitTip(box);
         const part = tipped.getBoundingClientRect();

@@ -20,6 +20,9 @@ the list.
 
 ## Choose what you hear about
 
+When a new version is out, a pop-up tells you after you open your profile. **Update
+Now** opens the Update Manager and installs it right away.
+
 **Notify me about** decides which updates Ankimon tells you about. Looking through
 the tabs never changes it, and changing it never installs anything. You can pick
 Pre-release there once you have switched to it. **Pause for a week** hides that
@@ -32,6 +35,20 @@ older version than the one you installed here. To get Stable versions that way t
 turn on **Settings → General → AnkiWeb updates**. Anki looks for them once a day, or
 when you choose **Tools → Add-ons → Check for Updates**. If you ever unticked Ankimon
 in Anki's list, tick it there again.
+
+## If Ankimon cannot start after an update
+
+If the error mentions a missing `poke_engine`, **keep Ankimon installed**. Anki’s
+**Check for Updates** looks for a newer upload on AnkiWeb and can miss a damaged
+installation.
+
+1. In **Tools → Add-ons**, select Ankimon and choose **View Files**. Quit Anki and
+   copy the entire `user_files` folder somewhere outside the add-on as a backup.
+2. Download **Ankimon.ankiaddon** for your version from
+   [Ankimon releases](https://github.com/h0tp-ftw/ankimon/releases). The source
+   ZIP leaves out the battle engine.
+3. Reopen Anki, choose **Tools → Add-ons → Install from file**, select the
+   downloaded file, then restart Anki. This replaces the code and keeps your save.
 
 ## Switch from Experimental to Stable
 
