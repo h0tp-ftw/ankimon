@@ -25,8 +25,12 @@ def _git(repo, *args, day=1):
 
 
 @pytest.fixture
-def previous_tag(tmp_path):
+def previous_tag(tmp_path, monkeypatch):
     """Tag a new repository with `tags`, oldest first, and ask the script."""
+    # Git sets GIT_DIR for hooks in a linked worktree. It wins over `cwd`, so the
+    # commits and tags below would land in the developer's own repository.
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
 
     def ask(version, tags):
         _git(tmp_path, "init", "--quiet")
@@ -59,6 +63,7 @@ def previous_tag(tmp_path):
         ("v2.8.0", ["2.03", "2.8.0-E"], "2.03"),
         # Its own tag exists by the time the workflow asks for the link.
         ("2.8.0", ["2.03", "2.8.0-E", "2.8.0"], "2.03"),
+        ("v2.8.0", ["2.03", "2.8.0-E", "2.8.0"], "2.03"),
         # The newest stable release counts, not the first one.
         ("2.9.0", ["2.03", "2.8.0", "2.9.0-E"], "2.8.0"),
         # An experimental release follows the newest release of either channel.
@@ -74,9 +79,11 @@ def test_changelog_starts_from(previous_tag, version, tags, expected):
     assert previous_tag(version, tags) == f"{expected}\n"
 
 
-@pytest.mark.parametrize("name", ["release.yml", "main.yml"])
-def test_workflows_link_the_same_range_as_the_changelog(name):
+@pytest.mark.parametrize(
+    ("name", "version"), [("release.yml", "$VERSION"), ("main.yml", "$CURRENT_TAG")]
+)
+def test_workflows_link_the_same_range_as_the_changelog(name, version):
     workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
 
-    assert "--print-previous-tag)" in workflow
+    assert f'--version "{version}" --print-previous-tag)' in workflow
     assert "for-each-ref" not in workflow
