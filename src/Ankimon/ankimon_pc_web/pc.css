@@ -93,6 +93,24 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     padding: 5px 1px 6px;
     text-align: center;
 }
+/* A favorite is on a card. Now and then a light crosses it, as on a foil card. */
+.mon.favorite { --line: var(--favorite-line, #319588); background: var(--box); }
+.mon.favorite:not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) { --plate: var(--favorite-plate, #142a2d); }
+.mon.favorite::after {
+    content: "";
+    position: absolute;
+    z-index: -1;  /* Behind the Pokémon and its name */
+    inset: 2px;
+    clip-path: inherit;
+    background: var(--favorite-light, #1b4341);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='282' height='512' shape-rendering='crispEdges'%3E%3Cdefs%3E%3Cpath id='a' d='M254 0h18v4h-18zM278 0h4v4h-4z'/%3E%3Cg id='b'%3E%3Cuse href='%23a'/%3E%3Cuse href='%23a' x='-2' y='4'/%3E%3C/g%3E%3Cg id='c'%3E%3Cuse href='%23b'/%3E%3Cuse href='%23b' x='-4' y='8'/%3E%3C/g%3E%3Cg id='d'%3E%3Cuse href='%23c'/%3E%3Cuse href='%23c' x='-8' y='16'/%3E%3C/g%3E%3Cg id='e'%3E%3Cuse href='%23d'/%3E%3Cuse href='%23d' x='-16' y='32'/%3E%3C/g%3E%3Cg id='f'%3E%3Cuse href='%23e'/%3E%3Cuse href='%23e' x='-32' y='64'/%3E%3C/g%3E%3Cg id='g'%3E%3Cuse href='%23f'/%3E%3Cuse href='%23f' x='-64' y='128'/%3E%3C/g%3E%3Cg id='h'%3E%3Cuse href='%23g'/%3E%3Cuse href='%23g' x='-128' y='256'/%3E%3C/g%3E%3C/defs%3E%3Cuse href='%23h'/%3E%3C/svg%3E") -284px 0 no-repeat;
+}
+/* It goes on out of sight, so that all cards stay in step (paintBox). */
+.mon.favorite:is(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"])::after { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+    .mon.favorite::after { animation: card-light 7s steps(142) calc(var(--wave) * 0.12s) infinite; }
+}
+@keyframes card-light { 46%, 100% { -webkit-mask-position: 284px 0; } }  /* Past the widest tile, 4px at a time */
 .mon[aria-current="true"] { --line: var(--selection-line); background: var(--box); }
 .mon[aria-expanded="true"] { background: var(--plate); }  /* Its commands are open. */
 .mon.vacant { visibility: hidden; }
@@ -106,9 +124,9 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 /* In the upper corners of the picture, with an outline where a big Pokémon reaches them */
 .marks { --outline: var(--bg-dark); position: absolute; z-index: 1; top: 7px; left: max(6px, 50% - 58px); display: grid; gap: 5px; }
 .picture + .marks { right: max(6px, 50% - 58px); left: auto; }
+.mon.favorite .marks { --outline: var(--favorite-plate, #142a2d); }
 .mon:hover .marks, .mon:is(:focus-visible, [aria-current="true"], [aria-expanded="true"]) .marks { --outline: var(--selection); }
 .marks svg { display: block; width: 13px; height: 13px; filter: drop-shadow(2px 0 0 var(--outline)) drop-shadow(-2px 0 0 var(--outline)) drop-shadow(0 2px 0 var(--outline)) drop-shadow(0 -2px 0 var(--outline)); }
-.marks .fav { color: var(--accent-blue); }
 .marks .bff { color: var(--type-psychic); }
 .marks .ready { color: var(--reward); }
 .marks .wait { color: var(--text-muted); }
@@ -134,7 +152,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .icon-button:last-child { margin-right: -10px; }
 .icon-button:hover { background: var(--bg-card); color: var(--text-bright); }
 .icon-button:focus-visible { --plate: var(--bg-side); --line: var(--cursor); outline: none; background: var(--box); }
-.icon-button[aria-pressed="true"] { color: var(--accent-blue); }
+.icon-button[aria-pressed="true"] { color: var(--favorite); }
 .icon-button svg { width: 14px; height: 14px; }
 
 /* It stands on ground in the color of its first type, as on Team. */
@@ -307,6 +325,9 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .ankimon-sprites-hidden #box .mon .numbers .level { display: inline; }
 .ankimon-sprites-hidden .marks { top: calc(50% + 10px); left: max(2px, 50% - 50px); }  /* On the line of the last number */
 .ankimon-sprites-hidden .picture + .marks { right: max(2px, 50% - 50px); left: auto; }
+/* Clear of the line of the card, and on a narrow tile of the number too */
+.ankimon-sprites-hidden .favorite .marks { --edge: max(4px, min(7px, 50% - 44px), 50% - 50px); left: var(--edge); }
+.ankimon-sprites-hidden .favorite .picture + .marks { right: var(--edge); left: auto; }
 .ankimon-sprites-hidden .item { grid-template-columns: minmax(0, 1fr) auto; min-height: 42px; padding-left: 12px; }
 
 /* As many columns as twelve letters leave room for */

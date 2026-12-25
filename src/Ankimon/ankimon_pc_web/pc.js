@@ -37,7 +37,6 @@
     const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, shiny: false, holding: false};
 
     const MARKS = {
-        fav: ['favorite', 'One of your favorites.'],
         bff: ['heart', 'Your best friend: nobody has more friendship.'],
         ready: ['ready', 'Ready to evolve.'],
         day: ['day', 'Ready to evolve during the day.'],
@@ -278,11 +277,12 @@
     function paintTile(tile, mon) {
         const [left, picture, right, name, numbers] = tile.children;
         tile.classList.toggle('vacant', !mon);
+        tile.classList.toggle('favorite', Boolean(mon?.fav));
         tile.disabled = !mon;
         tile.dataset.id = mon?.id || '';
         if (!mon) return;
         setSprite(picture.firstElementChild, mon.sprite);
-        left.replaceChildren(...[mon.bff && mark('bff', 'bff'), mon.fav && mark('fav', 'fav')].filter(Boolean));
+        left.replaceChildren(...[mon.bff && mark('bff', 'bff'), mon.fav && el('span', {class: 'sr-only', text: 'Favorite'})].filter(Boolean));
         right.replaceChildren(...[mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait')].filter(Boolean));
         name.replaceChildren(...nameNodes(mon.n, mon.s));
         // The number that the boxes are sorted by. A name or a date leaves room for the level.
@@ -294,7 +294,11 @@
     // Center what the eye sees. Sprites have an empty edge, and `art` says where the
     // Pokémon is in its picture. One that is too large for its tile is made smaller.
     function fitTiles() {
+        const columns = getComputedStyle($('box')).getPropertyValue('--columns');
         for (const tile of tiles()) {
+            // The light on the cards passes over the box from its upper left corner.
+            const {slot} = tile.dataset;
+            tile.style.setProperty('--wave', (slot % columns) + Math.floor(slot / columns));
             const [name, picture] = [tile.querySelector('.name'), tile.querySelector('.picture')];
             tile.dataset.tip = name.scrollWidth > name.clientWidth ? state.page.pokemon[tile.dataset.slot]?.n || '' : '';
             const {clientWidth: width, clientHeight: height} = picture;
@@ -339,6 +343,10 @@
         grid.classList.toggle('hidden', !page.shown);
         $('empty').classList.toggle('hidden', page.shown > 0);  // It takes half of the room.
         fitTiles();
+        // One clock for all, also for a Pokémon that has just become a favorite.
+        for (const light of grid.getAnimations({subtree: true})) {
+            if (light.animationName === 'card-light') light.startTime = 0;
+        }
         $('empty').firstElementChild.textContent = page.total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
         $('empty').lastElementChild.classList.toggle('hidden', !page.total);
         // The focus was on a slot that is empty now.

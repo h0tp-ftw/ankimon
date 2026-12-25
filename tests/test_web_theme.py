@@ -239,6 +239,22 @@ def test_every_type_is_readable_on_its_own_color(theme, text):
         assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_a_favorite_is_readable_on_its_card(theme):
+    """In the Pokémon PC, also while the light crosses the card."""
+    pc = (SRC / "ankimon_pc_web" / "pc.css").read_text("utf-8")
+    colors = _variables(PIXEL, ":root")
+    colors.update(re.findall(r"var\((--favorite-\w+), (#\w{6})\)", pc))
+    if theme == "light":
+        colors.update(PIXEL_LIGHT)
+    for surface in ("plate", "light"):
+        for text in ("text-bright", "text-main", "text-muted", "shiny"):
+            found = _contrast(colors[f"--{text}"], colors[f"--favorite-{surface}"])
+            assert found >= 4.5, f"{text} on {surface}: {found:.2f}"
+    assert _contrast(colors["--favorite-line"], colors["--bg-dark"]) >= 3
+    assert _contrast(colors["--favorite"], colors["--bg-side"]) >= 3
+
+
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])
 def test_pixel_ui_is_readable_in_light_mode(surface):
     background = PIXEL_LIGHT[f"--{surface}"]
