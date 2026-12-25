@@ -654,6 +654,7 @@ def test_mart_charges_for_items_with_capitalized_sprite_names(
     w.shop_manager.settings_obj = None
     w.shop_manager.get_daily_items = lambda day: [{"name": name}]
     w.shop_manager.get_daily_tms = lambda day: []
+    w.shop_manager.stock_left = lambda day: {}
     db = MagicMock()
     db.get_all_items.return_value = []
     db.get_all_pokemon.return_value = []

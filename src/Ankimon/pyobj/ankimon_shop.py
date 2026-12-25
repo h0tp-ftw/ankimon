@@ -17,12 +17,24 @@ from ..resources import pokemon_tm_learnset_path
 # run (the agent harness) aborted outright on the QWidget construction.
 _DAILY_ITEMS_POOL = None
 
+# Sold every day beside the random stock, and how many of each. In the random stock
+# alone, a cure would hardly ever be there on the day that a player needs it.
+DAILY_LIMITS = {
+    "antidote": 3,
+    "burn-heal": 3,
+    "ice-heal": 3,
+    "awakening": 3,
+    "paralyze-heal": 3,
+}
+
 
 def get_daily_items_pool():
     """Return the daily-shop item pool, building it once on first call."""
     global _DAILY_ITEMS_POOL
     if _DAILY_ITEMS_POOL is None:
-        _DAILY_ITEMS_POOL = daily_item_list() or []
+        _DAILY_ITEMS_POOL = [
+            i for i in daily_item_list() or [] if i["name"] not in DAILY_LIMITS
+        ]
     return _DAILY_ITEMS_POOL
 
 
@@ -54,6 +66,38 @@ class PokemonShopManager:
         # 3 base slots + 1 for every 5 levels
         slots = 3 + (trainer_level // 5)
         return slots
+
+    def bought_today(self, today):
+        """How many of each everyday item the player bought today.
+
+        It is saved with the stock, so it follows the save to other devices.
+        """
+        shop_data = services.db.get_user_data("todays_shop") or {}
+        bought = shop_data.get("bought")
+        if shop_data.get("date") != today or not isinstance(bought, dict):
+            return {}
+        # A damaged count must not keep the whole Items screen from opening.
+        return {k: n for k, n in bought.items() if isinstance(n, int) and n > 0}
+
+    def stock_left(self, today):
+        """How many of each everyday item the shop still has today."""
+        bought = self.bought_today(today)
+        return {
+            name: max(0, limit - bought.get(name, 0))
+            for name, limit in DAILY_LIMITS.items()
+        }
+
+    def count_purchase(self, name):
+        """Take one everyday item out of today's stock."""
+        today = study_day_key()
+        bought = self.bought_today(today)
+        bought[name] = bought.get(name, 0) + 1
+        shop_data = services.db.get_user_data("todays_shop") or {}
+        if shop_data.get("date") != today:
+            shop_data = {}  # Yesterday's
+        services.db.set_user_data(
+            "todays_shop", {**shop_data, "date": today, "bought": bought}
+        )
 
     def get_daily_items(self, today=None):
         """Generate daily items based on the current date."""

@@ -133,6 +133,10 @@ and tiles.
   main action comes first: **Buy** in the shop, and the item's use in the bag. In a
   narrow window the panel opens under the list.
 - The lists scroll without a bar.
+- The shop has a cure for each lasting condition every day, with a daily limit
+  (`DAILY_LIMITS` in `ankimon_shop.py`). They come first, under **Every day**, and the
+  random stock is under **Only today**. A tile says how many are left, or **Sold out**.
+  A reroll doesn't refill them.
 - Put a number on the button it belongs to: the price on **Buy**, how many you
   have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
   in fragments beside it.

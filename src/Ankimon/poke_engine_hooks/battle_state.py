@@ -389,6 +389,20 @@ def clear_active_pokemon_status(state, main_pokemon):
     return True
 
 
+def clear_active_pokemon_confusion(state, main_pokemon):
+    """End the confusion in this individual's ongoing battle, if any."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    state.user.active.volatile_status.discard(constants.CONFUSION)
+    return True
+
+
 def sync_active_pokemon_stats(state, main_pokemon):
     """Apply committed training to this individual's ongoing battle in place.
 

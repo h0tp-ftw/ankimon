@@ -127,9 +127,10 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
+from ..functions.status_cures import cures_status, item_key, status_cure_summary
 from ..functions.item_usage import (
     ONE_TIME_ITEMS,
-    is_berry_or_gem,
+    is_unavailable_berry_or_gem,
     is_unavailable_consumable,
 )
 from ..ankimon_profile_web.profile_data import ProfileData
@@ -2974,10 +2975,11 @@ class AnkimonItemsWeb(QDialog):
         sm.todays_daily_items = raw_items
         sm.todays_daily_tms = raw_tms
 
+        left = sm.stock_left(today)
         shop_index = {}
-        for entry in raw_items:
+        for entry in [*({"name": name} for name in left), *raw_items]:
             # Stock cached before the restriction can still contain gems.
-            if is_berry_or_gem(entry["name"]):
+            if is_unavailable_berry_or_gem(entry["name"]):
                 continue
             shop_index[entry["name"]] = {
                 "price": int(self._lookup_price(entry["name"]) or 0),
@@ -3058,12 +3060,15 @@ class AnkimonItemsWeb(QDialog):
                     equipped_instances=equipped_by_map.get(name, []),
                 )
             )
+            if name in left:
+                items[-1]["left"] = left[name]
 
         return {
             "cash": int(sm.get_callback("trainer.cash") or 0),
             "reroll_cost": int(sm.daily_items_reroll_cost or 0),
             "skip_reroll_confirm": self._get_skip_reroll_today(today),
             "items": items,
+            "every_day": list(left),
             # pokemon_choices intentionally NOT included — for players with
             # 10k+ captures the payload is multiple MB. JS lazy-fetches via
             # bridge.getPokemonChoices() on first picker open + caches.
@@ -3166,7 +3171,10 @@ class AnkimonItemsWeb(QDialog):
             # scale with max HP here. The summary is in English, so other
             # languages keep the flavor text too.
             heal_summary = heal_item_summary(name.lower())
-            if heal_summary and _lang_code() == "en":
+            cure_summary = status_cure_summary(name)  # In every language
+            if cure_summary:
+                entry["description"] = cure_summary
+            elif heal_summary and _lang_code() == "en":
                 entry["description"] = heal_summary
             elif heal_summary:
                 entry["description"] = f"{entry['description']} {heal_summary}".strip()
@@ -3183,7 +3191,9 @@ class AnkimonItemsWeb(QDialog):
         name = name.lower()
         bag = self.item_window
         if bag is not None:
-            if name in getattr(bag, "hp_heal_items", {}):
+            if item_key(name) in getattr(bag, "hp_heal_items", {}) or cures_status(
+                name
+            ):
                 return "heal"
             if name in encounter_data.FOSSIL_HALVES or name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
@@ -3279,10 +3289,14 @@ class AnkimonItemsWeb(QDialog):
             "owned_quantity", 0
         ) > 0:
             return {"ok": False, "message": f"{ui_name} is already owned."}
+        if item.get("left") == 0:
+            return {"ok": False, "message": f"{ui_name} is sold out until tomorrow."}
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
 
         try:
+            if "left" in item:
+                self.shop_manager.count_purchase(item_name)
             self.shop_manager.set_callback("trainer.cash", int(cash - price))
             give_item(item_name, item.get("item_type") if is_tm else None)
         except Exception as e:
@@ -3314,13 +3328,16 @@ class AnkimonItemsWeb(QDialog):
         new_items = random.sample(daily_items_pool, num_items)
         new_tms = random.sample(tm_pool, num_tms)
 
+        today = study_day_key()
         try:
             services.db.set_user_data(
                 "todays_shop",
                 {
                     "items": new_items,
                     "technical_machines": new_tms,
-                    "date": study_day_key(),
+                    "date": today,
+                    # Or a reroll would refill what is sold out.
+                    "bought": sm.bought_today(today),
                 },
             )
             sm.todays_daily_items = new_items
