@@ -411,7 +411,9 @@
             state.intro = isFirst && !!widestOutline();
             $('catch-odds').classList.toggle('intro', state.intro);
             $('odds-intro').classList.toggle('hidden', !state.intro);
-            if (state.intro) placeIntro();
+            if (!state.intro) return;
+            widestOutline().bar.scrollIntoView({block: 'nearest'});
+            placeIntro();
         });
     }
 
@@ -431,10 +433,12 @@
         if (!example) return endIntro();
         const intro = $('odds-intro');
         const box = example.bar.getBoundingClientRect();
-        const point = box.left + box.width * (example.from + example.to) / 200;
         const {offsetWidth: width, offsetHeight: height} = intro;
-        const left = Math.round(Math.max(8, Math.min(point - width / 2, innerWidth - width - 8)));
         const above = box.bottom + height + 10 > innerHeight;
+        // From above it goes further right, or it would cover the name over the bar.
+        const share = example.from + (example.to - example.from) * (above ? 0.85 : 0.5);
+        const point = box.left + box.width * share / 100;
+        const left = Math.round(Math.max(8, Math.min(point - width / 2, innerWidth - width - 8)));
         intro.classList.toggle('above', above);
         intro.style.left = left + 'px';
         intro.style.top = Math.round(above ? box.top - height - 8 : box.bottom + 4) + 'px';
@@ -881,8 +885,9 @@
             select(null);
         });
         document.addEventListener('pointermove', () => document.body.classList.remove('tiles-moved'));
-        // A press on the intro itself doesn't reach the button under it.
-        document.addEventListener('pointerdown', () => state.intro && endIntro(), true);
+        // A press on the intro itself doesn't reach the button under it. The second half
+        // of the double click that picked the ball doesn't count.
+        document.addEventListener('mousedown', (e) => state.intro && e.detail < 2 && endIntro(), true);
         for (const type of ['resize', 'scroll']) window.addEventListener(type, () => state.intro && placeIntro(), true);
         $('buy-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);

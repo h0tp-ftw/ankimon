@@ -458,7 +458,7 @@ def _run(directory):
             db.add_item("great-ball", 3)
             window.update_ui_data()
             wait(f"!!document.querySelector({json.dumps(tile('great-ball'))})")
-            click(tile("great-ball"))
+            double_click(tile("great-ball"))  # The second half must not close the intro.
             assert text("#wild p") == "Chance to catch Magikarp"
             assert odds() == [
                 ["Ultra Ball", "95%", "95%", False], ["Great Ball", "87%", "92%", True],
@@ -509,6 +509,18 @@ def _run(directory):
             assert len(odds()) == 5 and odds()[4][0] == "Heal Ball" and odds()[4][3], odds()
             assert "Master Ball" not in [row[0] for row in odds()]
             screenshot("balls")
+            # The Throw button stays in view in a small window, whatever the list needs.
+            size = window.size()
+            for width, height in ((840, 640), (420, 640)):
+                window.resize(width, height)
+                wait(f"innerWidth === {width} && innerHeight <= {height}")
+                screenshot(f"balls-{width}")
+                assert js(
+                    "(() => { const b = document.querySelector('#use-btn').getBoundingClientRect();"
+                    " return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight; })()"
+                ), f"Throw is out of view at {width}x{height}"
+            window.resize(size)
+            wait(f"innerWidth === {size.width()}")
             for name in ("master-ball", "quick-ball", "net-ball", "heal-ball"):
                 db.consume_item(name)
             window.update_ui_data()

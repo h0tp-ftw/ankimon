@@ -96,6 +96,9 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .ankimon-sprites-hidden :is(#wild, #ball-list) img { display: none; }
 .ankimon-sprites-hidden #ball-list button { grid-template-columns: minmax(0, 1fr) 2.9em; }
 
+/* In a small window the button comes first, and the list is what runs on below. */
+@media (max-width: 760px), (max-height: 700px) { #catch-odds { order: 1; } }
+
 /* The first time, a callout points at an outline, and each bar goes up to its own and back. */
 #odds-intro { position: fixed; z-index: 5; display: flex; flex-direction: column; width: 272px; cursor: pointer; }
 #odds-intro.hidden { display: none; }
