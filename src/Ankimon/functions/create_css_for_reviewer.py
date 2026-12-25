@@ -7,7 +7,7 @@ is the ``night_mode`` class on ``#ankimon-hud`` itself.
 """
 
 from ..const import status_names
-from ..pixel_theme import FONT_STACK, NOTCH, colors, css_variables
+from ..pixel_theme import FONT_STACK, NOTCH, TYPES, colors, css_variables
 
 _COLORS = (
     "bg-card",
@@ -28,6 +28,7 @@ _COLORS = (
     "gift-gold",
     "gift-glow",
     *(f"status-{status}" for status in status_names),
+    *(f"word-{name}" for name in TYPES),
 )
 
 
@@ -82,7 +83,7 @@ _STYLED = f"""
     --card: initial;
 }}
 
-#ankimon-hud :is(.name-line > *, .value, .change, .status, .boost, .label) {{
+#ankimon-hud :is(.name-line > *, .value, .change, .types, .status, .boost, .label) {{
     background: var(--card);
     box-shadow: 0 0 0 3px var(--card);
 }}
@@ -157,8 +158,12 @@ _STYLED = f"""
 #ankimon-hud .change i {{ font-style: normal; color: var(--danger); }}
 #ankimon-hud .change .up {{ color: var(--hp); }}
 
-/* A condition and the boosts, as one line of text beside the sprite */
+/* The wild one's types, a condition and the boosts, as one line of text beside the
+   sprite. The types come first, as they are always there: nothing moves them. Two long
+   ones wrap, or they would squeeze the sprite in a narrow window. */
 #ankimon-hud .state {{ display: flex; flex: 1; flex-wrap: wrap-reverse; align-items: baseline; gap: 4px 10px; margin-bottom: 5px; }}
+#ankimon-hud .types {{ display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 7px; font-weight: 700; }}
+#ankimon-hud .types span {{ color: var(--type); }}
 /* The condition in a box of its own color, with a darker line around it. The line and
    the color are two shapes, so that the line also goes around the stepped corners. */
 #ankimon-hud .status.box {{

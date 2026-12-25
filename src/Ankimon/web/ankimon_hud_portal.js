@@ -100,7 +100,7 @@
       battleLogPlace: (width, height) => {
         const left = (innerWidth - width) / 2;
         const range = document.createRange();
-        const parts = [...hudRoot.querySelectorAll(".stats, .status, .boost, .sprite, .xp, .Ankimon")]
+        const parts = [...hudRoot.querySelectorAll(".stats, .types, .status, .boost, .sprite, .xp, .Ankimon")]
           .map((part) => {
             if (!part.matches(".Ankimon")) return part.getBoundingClientRect();
             // A line of plain text is as wide as the card, so measure its words.

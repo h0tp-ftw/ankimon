@@ -220,9 +220,20 @@ def _cure_what_abilities_keep_off(state):
                 side.active.volatile_status.remove(volatile)
 
 
+def _enemy_key(enemy_pokemon):
+    return (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+
+
+def current_wild_types(state, enemy_pokemon):
+    """The types of the wild Pokemon now, which Protean and Libero change."""
+    if getattr(state, "_ankimon_enemy_key", None) == _enemy_key(enemy_pokemon):
+        return state.opponent.active.types
+    return enemy_pokemon.type
+
+
 def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_changes=None):
     """Prepare a new encounter, a companion switch, or an ordinary review turn."""
-    enemy_key = (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+    enemy_key = _enemy_key(enemy_pokemon)
     same_encounter = (
         state is not None
         and reset in (0, COMPANION_SWITCH)
