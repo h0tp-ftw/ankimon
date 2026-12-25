@@ -9,6 +9,7 @@ always happens; the rich Qt dialog is only built when a Qt runtime is present.
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import json
@@ -34,6 +35,7 @@ try:
     )
     from PyQt6.QtGui import QPixmap, QImage
     from PyQt6.QtCore import Qt
+    from PyQt6 import sip
 
     _HAVE_QT = True
 except Exception:  # pragma: no cover - exercised only headless
@@ -43,6 +45,9 @@ except Exception:  # pragma: no cover - exercised only headless
 addon_dir = Path(__file__).parents[1]
 pyobj_path = addon_dir / "pyobj"
 manifest_path = addon_dir / "manifest.json"
+
+# The window is always dark, so a link must not take its color from Anki's theme.
+LINK_COLOR = "#a6dcef"
 
 
 def _logger():
@@ -74,22 +79,42 @@ def get_environment_info() -> str:
 
 
 def set_image_from_url(label: "QLabel", url: str, width: int = 140) -> None:
-    """Load and display an image from URL in a QLabel."""
-    try:
+    """Load an image from URL in the background and display it in a QLabel."""
+
+    def download():
         response = requests.get(url, timeout=5)
         response.raise_for_status()
-        image = QImage()
-        image.loadFromData(response.content)
-        pixmap = QPixmap.fromImage(image)
-        if not pixmap.isNull():
-            pixmap = pixmap.scaledToWidth(
-                width, Qt.TransformationMode.SmoothTransformation
-            )
-            label.setPixmap(pixmap)
-            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-        else:
+        return response.content
+
+    def show(future):
+        if sip.isdeleted(label):  # The window was closed before the image arrived.
+            return
+        try:
+            image = QImage()
+            image.loadFromData(future.result())
+            pixmap = QPixmap.fromImage(image)
+            if not pixmap.isNull():
+                pixmap = pixmap.scaledToWidth(
+                    width, Qt.TransformationMode.SmoothTransformation
+                )
+                label.setPixmap(pixmap)
+                label.setAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+                )
+            else:
+                label.setText("Image failed to load")
+        except Exception:
             label.setText("Image failed to load")
+
+    # As wide as the image from the start, so that the window keeps its width.
+    label.setFixedWidth(width)
+    label.setWordWrap(True)
+    try:
+        from ..background_ops import run_in_background
+
+        run_in_background(download, show)
     except Exception:
+        # Early in start-up Anki may have no task manager. Open without the image.
         label.setText("Image failed to load")
 
 
@@ -123,18 +148,30 @@ def load_error_images(json_path: Path) -> Dict[str, str]:
         return default_image
 
 
+def _display_text(text: str) -> str:
+    """Prepare plain text for the window: shorten, allow wrapping, escape."""
+    shown = "\n".join(text[:500].split("\n")[:12])
+    if shown != text:
+        shown += "…"
+    # A line can break at a zero-width space: after the separators in a path, and
+    # inside a very long word, which Qt does not wrap.
+    shown = re.sub(r"(?<=\w)([\\/=(]+)", "\\1\u200b", shown)
+    shown = re.sub(r"([^\s\u200b]{40})", "\\1\u200b", shown)
+    return html.escape(shown)
+
+
 def create_error_label(message: str, exception: Exception) -> "QLabel":
     """Create error label with just the message and exception (no environment info)."""
-    html = (
+    label = QLabel(
         f"<span style='font-size:32px; color:#ffcc00; vertical-align:middle;'>&#9888;</span> "
-        f"<span style='font-size:15px; font-weight:600; vertical-align:middle;'>{message}</span><br>"
-        f"<pre style='font-size:12px; margin-top:6px; color:#a0a0a0;'>"
-        f"{str(exception)}"
+        f"<span style='font-size:15px; font-weight:600; vertical-align:middle;'>{_display_text(message)}</span><br>"
+        f"<pre style='font-size:12px; margin-top:6px; color:#a0a0a0; white-space:pre-wrap;'>"
+        f"{_display_text(str(exception))}"
         "</pre>"
     )
-    label = QLabel(html)
     label.setTextFormat(Qt.TextFormat.RichText)
     label.setWordWrap(True)
+    label.setMinimumWidth(420)
     return label
 
 
@@ -143,7 +180,9 @@ def create_credit_label(chosen_image: Dict[str, str]) -> "Optional[QLabel]":
     if not chosen_image.get("credit") or not chosen_image.get("url"):
         return None
 
-    label = QLabel(f'<a href="{chosen_image["url"]}">{chosen_image["credit"]}</a>')
+    label = QLabel(
+        f'<a href="{chosen_image["url"]}" style="color:{LINK_COLOR}">{chosen_image["credit"]}</a>'
+    )
     label.setTextFormat(Qt.TextFormat.RichText)
     label.setOpenExternalLinks(True)
     label.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -179,8 +218,8 @@ def build_dialog_ui(
     from ..functions.url_functions import BUG_REPORT_URL
 
     links = (
-        '<a href="https://discord.gg/rGNywfX436"><b>Report on Discord</b></a> | '
-        f'<a href="{BUG_REPORT_URL}">Report on GitHub</a>'
+        f'<a href="https://discord.gg/rGNywfX436" style="color:{LINK_COLOR}"><b>Report on Discord</b></a> | '
+        f'<a href="{BUG_REPORT_URL}" style="color:{LINK_COLOR}">Report on GitHub</a>'
     )
     links_label = QLabel(links)
     links_label.setTextFormat(Qt.TextFormat.RichText)
@@ -364,17 +403,16 @@ def show_warning_with_traceback(
         if _mw is not None:
             _mw.app.clipboard().setText(full_debug)
 
-        # Update dialog to show copy confirmation (without env_info)
-        dialog.findChild(QLabel).setText(
-            f"<span style='font-size:32px; color:#ffcc00; vertical-align:middle;'>&#9888;</span> "
-            f"<span style='font-size:15px; font-weight:600; vertical-align:middle;'>{message}</span><br>"
-            f"<pre style='font-size:12px; margin-top:6px; color:#a0a0a0;'>{str(exception)}</pre>"
-            "<br><span style='color:#43d675; font-size:12px;'>Debug info copied!</span>"
-        )
+        # The button says it, because a low screen may have no room for another line.
+        copy_button.setText("Debug info copied!")
 
     copy_button.clicked.connect(copy_debug_info)
     ok_button.clicked.connect(dialog.accept)
 
     # Finalize and show dialog
     dialog.adjustSize()
+    # adjustSize() stops at two thirds of the screen, which can cut off the text.
+    needed = dialog.heightForWidth(dialog.width())
+    room = dialog.screen().availableGeometry().height() * 9 // 10
+    dialog.resize(dialog.width(), min(needed, room))
     dialog.exec()
