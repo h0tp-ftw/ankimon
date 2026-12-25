@@ -342,3 +342,31 @@ def test_stat_labels_word_wrap_inside_scroll_area_and_size_capped(
     win._apply_initial_size()
     assert win.window.width() <= win._FALLBACK_WIDTH
     assert win.window.height() <= win._FALLBACK_HEIGHT
+
+
+@pytest.mark.parametrize("use_toggle", [True, False], ids=["toggle", "show"])
+def test_reopen_shows_current_stats_before_first_tick(tracker_env, use_toggle):
+    tracker = _FakeTracker()
+    win = tracker_env.make_window(tracker)
+    win.toggle_window()
+    timer = win.timer
+    label = win.stats_labels["main_pokemon_level"]
+    assert label.text() == "Level: 50"
+
+    if use_toggle:
+        win.toggle_window()
+    else:
+        win.window.hide()
+    assert not timer.isActive()
+    tracker.main_pokemon._stats["level"] = 51
+    tracker_env.theme_manager.night_mode = True
+    reads = tracker_env.theme_manager.reads
+
+    if use_toggle:
+        win.toggle_window()
+    else:
+        win.window.show()
+    assert label.text() == "Level: 51"
+    assert "color: white;" in label.styleSheet()
+    assert tracker_env.theme_manager.reads == reads + 1
+    assert win.timer is timer and timer.isActive()

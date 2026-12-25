@@ -34,7 +34,11 @@ class _TrackerWidget(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._tracker_window.start_real_time_updates()
+        tracker = self._tracker_window
+        # create_gui() already filled the labels for the first show.
+        if tracker.timer is not None:
+            tracker.update_stats()
+        tracker.start_real_time_updates()
 
     def hideEvent(self, event):
         self._tracker_window.stop_real_time_updates()
