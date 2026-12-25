@@ -1405,6 +1405,11 @@ def _target_engine(archive, prefix, ref):
     pin = engine_install.engine_manifest(manifest)
     if sha and pin["commit"] != sha:
         raise ValueError("The update's battle engine manifest is out of date.")
+    # A new engine can retire modules. An unchanged Git commit cannot.
+    if pin["commit"] == DEFAULT_SUBMODULE_SHA and not engine_install.REQUIRED.issubset(
+        pin["files"]
+    ):
+        raise ValueError("The update's battle engine manifest is incomplete.")
     return pin["commit"], pin["files"]
 
 
@@ -1630,8 +1635,11 @@ def apply_update(
             log("Checking the battle engine...")
             sub_sha, hashes = _target_engine(zf, src_prefix, ref)
             code_files = _collect_code_files(gitignore_patterns)
+            # For a different revision, verify the full archive even if every
+            # file listed in a truncated manifest already exists locally.
             if (
-                hashes
+                sub_sha == DEFAULT_SUBMODULE_SHA
+                and hashes
                 and all("poke_engine/" + name in code_files for name in hashes)
                 and engine_install.matches_engine(addon_dir / "poke_engine", hashes)
             ):
