@@ -498,6 +498,13 @@ class ItemsBridge(QObject):
         self._w.push_screen_data()
         return result
 
+    @pyqtSlot(str, int, result="QVariant")
+    def setWishlistGoal(self, item_name, goal):
+        """How many of a wished item the player wants. 0 is no goal."""
+        result = self._w.handle_wishlist_goal(item_name, goal)
+        self._w.push_screen_data()
+        return result
+
     # In-shell Pokémon picker — replaces the legacy QInputDialog flow for
     # evolution items + held items. JS calls getPokemonChoices() to populate
     # the modal, then useItemOnPokemon() with the chosen individual_id.
@@ -2948,6 +2955,7 @@ class AnkimonItemsWeb(QDialog):
                 "skip_reroll_confirm": False,
                 "items": [],
                 "item_wishlist": [],
+                "wishlist_goals": {},
             }
 
         # Use one day for the entire inventory, even across a rollover.
@@ -3043,13 +3051,17 @@ class AnkimonItemsWeb(QDialog):
             )
 
         # The Item Wishlist: what is on it, and which of these items it takes.
-        from ..functions.item_wishlist import item_pool as _wishlist_pool
+        from ..functions.item_wishlist import goals, item_pool as _wishlist_pool
 
         saved_wishlist = self._wishlist_setting_ids()
         wishlist_pool = set(_wishlist_pool())
         for entry in items:
             entry["wishable"] = (
                 entry["name"] in wishlist_pool or entry["name"] in saved_wishlist
+            )
+            # The player can only have one of the others.
+            entry["takes_goal"] = (
+                not entry["is_tm"] and entry["name"].lower() not in ONE_TIME_ITEMS
             )
 
         return {
@@ -3058,6 +3070,7 @@ class AnkimonItemsWeb(QDialog):
             "skip_reroll_confirm": self._get_skip_reroll_today(today),
             "items": items,
             "item_wishlist": saved_wishlist,
+            "wishlist_goals": goals(),
             # pokemon_choices intentionally NOT included — for players with
             # 10k+ captures the payload is multiple MB. JS lazy-fetches via
             # bridge.getPokemonChoices() on first picker open + caches.
@@ -3276,6 +3289,9 @@ class AnkimonItemsWeb(QDialog):
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
 
+        from ..functions.item_wishlist import goals, is_wished
+
+        goal = goals().get(item_name)
         try:
             self.shop_manager.set_callback("trainer.cash", int(cash - price))
             give_item(item_name, item.get("item_type") if is_tm else None)
@@ -3283,7 +3299,12 @@ class AnkimonItemsWeb(QDialog):
             self.shop_manager.set_callback("trainer.cash", cash)
             return {"ok": False, "message": f"Purchase failed: {e}"}
 
-        return {"ok": True, "message": f"Bought {ui_name} for {price:,}¥"}
+        message = f"Bought {ui_name} for {price:,}¥"
+        if goal and is_wished(item_name):
+            message += f", you have {item.get('owned_quantity', 0) + 1} now out of {goal}"
+        elif goal:
+            message += ", you have reached your goal"
+        return {"ok": True, "message": message}
 
     def handle_reroll(self):
         sm = self.shop_manager
@@ -3348,7 +3369,7 @@ class AnkimonItemsWeb(QDialog):
         ``{"ok": True, "on": <membership after the toggle>}`` so the page can
         paint the button's next state.
         """
-        from ..functions.item_wishlist import SETTING_KEY, clean_wishlist, item_pool
+        from ..functions.item_wishlist import SETTING_KEY, clean_wishlist, forget_old_goals
 
         settings_obj = (
             self.shop_manager.settings_obj if self.shop_manager is not None else None
@@ -3366,7 +3387,21 @@ class AnkimonItemsWeb(QDialog):
         )
         if updated != saved:
             settings_obj.set(SETTING_KEY, updated)
+            forget_old_goals()
         return {"ok": True, "on": name in updated}
+
+    def handle_wishlist_goal(self, item_name, goal):
+        """Save how many of a wished item the player wants. 0 is no goal."""
+        from ..functions.item_wishlist import MAX_GOAL, is_wished, owned_count, set_goal
+
+        if not is_wished(item_name):
+            return {"ok": False, "message": "Add it to your wishlist first."}
+        goal = max(0, min(int(goal), MAX_GOAL))
+        owned = owned_count(item_name)
+        if goal and goal <= owned:
+            return {"ok": False, "message": f"You already have {owned}. Pick a higher goal."}
+        set_goal(item_name, goal)
+        return {"ok": True}
 
     def handle_use(self, item_name):
         item = self._find_serialized(item_name)
@@ -4039,6 +4074,9 @@ class AnkimonItemsWeb(QDialog):
                             "Save failed: the settings did not reach the disk."
                         ),
                     }
+                from ..functions.item_wishlist import forget_old_goals
+
+                forget_old_goals()
             else:
                 final_config = original_config
         except Exception as e:

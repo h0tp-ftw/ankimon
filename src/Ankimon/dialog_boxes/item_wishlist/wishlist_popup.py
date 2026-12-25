@@ -6,8 +6,9 @@ and up to two buttons. Python sends the content with
 :class:`WishlistPopupBridge`. The window loads its page once and stays hidden
 between uses, so a second pop-up is immediate.
 
-It follows the web shell's look: the theme chosen in Settings, a title bar in
-the page's color, and sprites that respect "Show sprites across Ankimon".
+It follows the web shell's look: the theme chosen in Settings, and sprites that
+respect "Show sprites across Ankimon". The window has no system frame or
+background, so only the page's stepped box shows.
 """
 
 import json
@@ -21,18 +22,21 @@ from PyQt6.QtWebChannel import QWebChannel
 
 from ...ankimon_items_web import web_theme
 from ...ankimon_items_web.channel_policy import register_screen_bridges
-from ...ankimon_items_web.title_bar import paint_title_bar
 from ...functions.gui_functions import set_window_icon
-from ...functions.item_wishlist import POPUP_TITLE, describe, mark_shop_checked_today
+from ...functions.item_wishlist import (
+    POPUP_TITLE,
+    describe,
+    mark_shop_asked_today,
+    mark_shop_checked_today,
+)
 from ...resources import addon_dir
 from ...services import services
 from ...utils import is_alive
 
 SCREEN = "wishlist_popup"
 PAGE = addon_dir / "dialog_boxes" / "item_wishlist" / "wishlist_popup.html"
-# The page's box is 440 wide (wishlist_popup.css), inside 12 of body padding.
-_POPUP_WIDTH = 464
-_BODY_PADDING = 12
+# The page's box is 440 wide (wishlist_popup.css) and fills the window.
+_POPUP_WIDTH = 440
 _THEME_HANDLER_RECORD = "_wishlist_popup_theme_handler"
 _PROFILE_HANDLER_RECORD = "_wishlist_popup_profile_handler"
 
@@ -84,6 +88,12 @@ class WishlistPopup(QDialog):
         super().__init__(mw)
         set_window_icon(self)
         self.setWindowTitle("Ankimon")
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint  # Or its corners look square.
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         # Leave room on a narrow screen.
         screen = self.screen()
         available = screen.availableGeometry() if screen is not None else None
@@ -92,6 +102,8 @@ class WishlistPopup(QDialog):
         self.profile = QWebEngineProfile()
         self.view = QWebEngineView()
         self.view.setPage(QWebEnginePage(self.profile, self.view))
+        # The corners of the box stay see-through.
+        self.view.page().setBackgroundColor(QColor(0, 0, 0, 0))
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -104,7 +116,6 @@ class WishlistPopup(QDialog):
 
         self._ready = False  # The page has loaded and can take content.
         self._payload = None
-        self._theme = None
         # Bumped when a profile closes. Page-load and JavaScript callbacks
         # left over from that profile must not open its alert again.
         self._session = 0
@@ -115,7 +126,10 @@ class WishlistPopup(QDialog):
         self._subscribe(
             gui_hooks.profile_will_close, self._on_profile_close, _PROFILE_HANDLER_RECORD
         )
-        self._apply_theme()
+        # The page of a hidden window is 0 pixels wide and reports a height that is
+        # far too tall. Until it has loaded, the window is laid out but not drawn.
+        self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        self.show()
         self.view.load(QUrl.fromLocalFile(PAGE.as_posix()))
 
     def _subscribe(self, hook, handler, record):
@@ -139,29 +153,10 @@ class WishlistPopup(QDialog):
         )
         return web_theme.resolve_theme(choice, theme_manager.night_mode)
 
-    def _apply_theme(self):
-        theme = self._current_theme()
-        if theme == self._theme:
-            return
-        self._theme = theme
-        # Paint the window in the page's color from its first frame.
-        self.view.page().setBackgroundColor(QColor(web_theme.WINDOW_BACKGROUND[theme]))
-        self._paint_title_bar()
-
     def _on_theme_change(self):
-        self._apply_theme()
         # The page takes its theme with the content, so send the content again.
         if self._payload is not None and self.isVisible():
             self.show_content(self._payload)
-
-    def _paint_title_bar(self):
-        # Without a native window, winId() would create one too early.
-        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
-            paint_title_bar(self, self._theme)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._paint_title_bar()
 
     def _on_profile_close(self):
         """The profile is closing: hide, and revoke anything still pending.
@@ -180,9 +175,6 @@ class WishlistPopup(QDialog):
         comes back: the notice is not out yet, and the caller may ask again.
         True means the page has the content and will open the window.
         """
-        # The window is reused, so a notice may be the first to see a theme
-        # picked since the last one.
-        self._apply_theme()
         self._payload = payload
         if not self._ready:
             return False
@@ -190,7 +182,7 @@ class WishlistPopup(QDialog):
         script = (
             "window.showWishlistPopup(%s), "
             "Math.ceil(document.getElementById('wishlist-popup').getBoundingClientRect().height)"
-        ) % json.dumps({**payload, "theme": self._theme})
+        ) % json.dumps({**payload, "theme": self._current_theme()})
         # The page reports the pop-up's height as the script's value, so the
         # window opens at the right size and never shows an empty box first.
         self.view.page().runJavaScript(
@@ -202,12 +194,16 @@ class WishlistPopup(QDialog):
         if session != self._session:
             return  # A profile closed since this notice was handed over.
         if isinstance(height, (int, float)):
-            self.setFixedHeight(int(height) + 2 * _BODY_PADDING)
+            self.setFixedHeight(int(height))
+        if self._payload is not None and self._payload["shop_button"]:
+            mark_shop_asked_today()
         self.show()
         self.raise_()
         self.activateWindow()
 
     def _on_load_finished(self, ok):
+        self.hide()
+        self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
         if not ok:
             return
         self._ready = True

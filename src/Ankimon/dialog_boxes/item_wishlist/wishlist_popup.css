@@ -10,9 +10,7 @@ body {
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
     margin: 0;
-    padding: 12px;
-    color: var(--text-main);
-    background: var(--bg-dark);
+    color: var(--text-main);  /* No background: the window shows only the box. */
 }
 
 /* A picture beside the words, and the buttons under both. */

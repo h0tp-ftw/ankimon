@@ -60,7 +60,7 @@ from .functions.condition_evolutions import (
     record_move_use,
     tracked_move,
 )
-from .functions.item_wishlist import is_wished, received_message
+from .functions.item_wishlist import received_detail, received_message, wished_items
 from .pyobj.error_handler import show_warning_with_traceback
 
 # Shared game state used as bare module globals below. core.bind_runtime_globals()
@@ -427,6 +427,7 @@ def on_review_card(*args):
             show_item_popup = reviewer_popups and settings_obj.get(
                 "gui.pop_up_dialog_message_on_item", True
             )
+            wishes = wished_items()  # An item that reaches its goal leaves the list.
             try:
                 item_name = random_item()
             except Exception as exc:
@@ -447,7 +448,7 @@ def on_review_card(*args):
                 and settings_obj.get(
                     "gui.pop_up_dialog_message_wishlist_override", True
                 )
-                and is_wished(item_name)
+                and item_name in wishes
             ):
                 # Presentation only: the reward is already granted, and the
                 # rest of the review (badge, cash) is still due whether the
@@ -455,7 +456,7 @@ def on_review_card(*args):
                 try:
                     services.ui.show_wishlist_popup(
                         received_message(item_name),
-                        detail="It was on your Item Wishlist.",
+                        detail=received_detail(item_name),
                         items=[item_name],
                     )
                 except Exception as exc:

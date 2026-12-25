@@ -635,10 +635,14 @@ def give_item(item_name: str, item_type: Optional[str] = None):
     existing = db.get_item(item_name)
     if existing:
         db.update_item_quantity(item_name, 1)
-        return
+    else:
+        extra_data = {"type": item_type} if item_type else None
+        db.add_item(item_name, 1, extra_data)
 
-    extra_data = {"type": item_type} if item_type else None
-    db.add_item(item_name, 1, extra_data)
+    # Lazy import: utils <-> item_wishlist import cycle.
+    from .functions.item_wishlist import drop_reached_goal
+
+    drop_reached_goal(item_name)
 
 
 # Function to return a cost of an item

@@ -8,7 +8,10 @@ something kept from running, such as a review with pop-ups muted, is tried
 again later that day.
 
 A wished item can also arrive as a review reward. battle_loop asks
-:func:`is_wished` and :func:`received_message` for that pop-up.
+:func:`received_message` for that pop-up.
+
+A wish can have a goal: how many the player wants in the bag. The item leaves
+the wishlist when it is reached (:func:`drop_reached_goal`).
 
 Everything here runs without Anki. The shop itself only exists inside Anki
 (``singletons.shop_manager``); :func:`notify_shop_wishlist` takes it as an
@@ -27,6 +30,9 @@ SETTING_KEY = "gui.item_wishlist"
 POPUP_TITLE = "Wish comes true!"
 # user_data key: the study day the shop was last checked for wished items.
 _CHECKED_DAY_KEY = "wishlist_shop_checked_day"
+# user_data key: {item: how many of it the player wants in the bag}.
+_GOALS_KEY = "item_wishlist_goals"
+MAX_GOAL = 999
 # services attribute that holds the rollover timer. The registry outlives an
 # add-on reload, so the next load can find and stop the timer it left behind.
 _TIMER_RECORD = "_item_wishlist_rollover_timer"
@@ -54,6 +60,62 @@ def wished_items() -> list[str]:
 
 def is_wished(item_id) -> bool:
     return isinstance(item_id, str) and item_id in wished_items()
+
+
+def goals() -> dict[str, int]:
+    """The goals of the wished items that have one."""
+    saved = services.db.get_user_data(_GOALS_KEY) if services.db is not None else None
+    if not isinstance(saved, dict):
+        return {}
+    return {
+        item: saved[item]
+        for item in wished_items()
+        if type(saved.get(item)) is int and 0 < saved[item] <= MAX_GOAL
+    }
+
+
+def set_goal(item_id: str, goal: int) -> None:
+    """Save the goal of a wished item. 0 removes it."""
+    current = goals()
+    current.pop(item_id, None)
+    if goal:
+        current[item_id] = goal
+    services.db.set_user_data(_GOALS_KEY, current)
+
+
+def forget_old_goals() -> None:
+    """Drop the goals of items that left the wishlist, so that a new wish for
+    one starts without a goal."""
+    if services.db is None:
+        return
+    saved = services.db.get_user_data(_GOALS_KEY)
+    if isinstance(saved, dict) and saved != goals():
+        services.db.set_user_data(_GOALS_KEY, goals())
+
+
+def owned_count(item_id: str) -> int:
+    """How many of an item are in the bag, as the Items screen counts them."""
+    row = services.db.get_item(item_id) if services.db is not None else None
+    return int((row or {}).get("quantity") or 0)
+
+
+def drop_reached_goal(item_id: str) -> None:
+    """Take an item off the wishlist once the bag holds its goal.
+
+    ``give_item`` calls this after every item. The player already has the item,
+    so a failure here is logged and never undoes the gift.
+    """
+    try:
+        goal = goals().get(item_id)
+        if goal is None or owned_count(item_id) < goal:
+            return
+        services.settings.set(
+            SETTING_KEY, [item for item in wished_items() if item != item_id]
+        )
+        forget_old_goals()
+        events.emit("wishlist_goal", item=item_id, goal=goal)
+    except Exception as exc:
+        _log_error(f"Could not check the Item Wishlist goal of {item_id}: {exc}")
 
 
 def item_sprites_installed() -> bool:
@@ -192,7 +254,11 @@ def shop_message(found: list[str]) -> tuple[str, str]:
     else:
         listed = names[0]
         verb = "is"
-    return f"{listed} {verb} in today's shop.", "Gone when the shop changes tomorrow."
+    these = "This" if len(names) == 1 else "These"
+    return (
+        f"{listed} {verb} in today's shop.",
+        f"{these} will disappear when the shop refreshes.",
+    )
 
 
 def received_message(item_id: str) -> str:
@@ -200,6 +266,13 @@ def received_message(item_id: str) -> str:
     greeting = random.choice(_RECEIVED_GREETINGS)
     quality = random.choice(_RECEIVED_QUALITIES)
     return f"{greeting}, you received a {quality} {display_name(item_id)}!"
+
+
+def received_detail(item_id: str) -> str:
+    """The pop-up's second line. The gift may have been the last one wished for."""
+    if is_wished(item_id):
+        return "It was on your Item Wishlist."
+    return "You reached your goal, so it's off your Item Wishlist."
 
 
 def _shop_manager():
@@ -220,6 +293,16 @@ def _asked_today() -> bool:
     """Whether this session already showed today's notice. False when the save
     cannot say."""
     return getattr(services, _ASKED_RECORD, None) == study_day_key()
+
+
+def mark_shop_asked_today() -> None:
+    """Remember that this session has shown today's notice.
+
+    The pop-up calls this when it opens. Its page is still loading when the first
+    notice of a session arrives, so :func:`notify_shop_wishlist` cannot tell that it
+    was shown, and would show it again ten minutes later.
+    """
+    setattr(services, _ASKED_RECORD, study_day_key())
 
 
 def mark_shop_checked_today() -> bool:
@@ -285,7 +368,7 @@ def notify_shop_wishlist(shop_manager=None) -> list[str]:
             # The notice is in the player's hands now. Not the day's check:
             # "Visit shop" settles it, "Remind me later" defers it, and a
             # restart asks again either way until then.
-            setattr(services, _ASKED_RECORD, today)
+            mark_shop_asked_today()
         elif delivered:
             db.set_user_data(_CHECKED_DAY_KEY, today)
     except Exception as exc:

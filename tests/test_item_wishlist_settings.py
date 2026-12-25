@@ -165,6 +165,48 @@ def test_the_items_screen_toggles_a_wish(shop_obj, monkeypatch):
     assert settings.values["gui.item_wishlist"] == []
 
 
+def test_a_goal_is_higher_than_what_the_bag_holds(shop_obj, monkeypatch):
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
+    saved = {}
+    monkeypatch.setattr(wishlist, "is_wished", lambda item: item == "potion")
+    monkeypatch.setattr(wishlist, "owned_count", lambda item: 3)
+    monkeypatch.setattr(wishlist, "set_goal", saved.__setitem__)
+
+    assert host.handle_wishlist_goal("ether", 10)["ok"] is False  # Not a wish.
+    assert host.handle_wishlist_goal("potion", 3)["ok"] is False
+    assert saved == {}
+    assert host.handle_wishlist_goal("potion", 10) == {"ok": True}
+    assert saved == {"potion": 10}
+    assert host.handle_wishlist_goal("potion", 0) == {"ok": True}  # No goal.
+    assert saved == {"potion": 0}
+
+
+def test_buying_a_wished_item_says_how_far_its_goal_is(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
+    bag, wishes, goals = {"potion": 3}, ["potion"], {"potion": 5}
+
+    def give_item(name, item_type=None):
+        bag[name] += 1
+        if bag[name] >= goals.get(name, 999):
+            wishes.remove(name)
+
+    monkeypatch.setattr(shop_obj, "give_item", give_item)
+    monkeypatch.setattr(wishlist, "goals", lambda: dict(goals))
+    monkeypatch.setattr(wishlist, "is_wished", lambda name: name in wishes)
+    host.shop_manager = SimpleNamespace(get_callback=lambda key: 9999, set_callback=lambda key, value: None)
+    host._find_serialized = lambda name: {
+        "in_shop": True, "ui_name": "Potion", "price": 20, "owned_quantity": bag["potion"]}
+
+    assert host.handle_buy("potion", False)["message"] == "Bought Potion for 20¥, you have 4 now out of 5"
+    assert host.handle_buy("potion", False)["message"] == "Bought Potion for 20¥, you have reached your goal"
+    goals.clear()
+    assert host.handle_buy("potion", False)["message"] == "Bought Potion for 20¥"
+
+
 def test_the_bridge_exposes_exactly_the_two_picker_calls():
     bridge = (Path(__file__).parent.parent / "src" / "Ankimon" / "ankimon_items_web" / "shop_obj.py").read_text(
         encoding="utf-8"

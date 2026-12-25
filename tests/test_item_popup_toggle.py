@@ -85,13 +85,14 @@ def _scenario(
     wishlist=None,
     forced_item=None,
     failing_presenter=False,
+    goal=None,
 ):
     """Run the item-reward scenario with the popup enabled or disabled.
 
     ``forced_item`` makes the reward that item every time, so a wish can be
     made to come true. ``wishlist`` is the scenario's Item Wishlist.
     ``failing_presenter`` swaps in a wishlist presenter that raises, to prove
-    the battle loop contains the failure.
+    the battle loop contains the failure. ``goal`` is the goal of ``forced_item``.
     """
     force = (
         "from Ankimon import battle_loop, utils\n"
@@ -139,6 +140,7 @@ def _scenario(
         + "spy = _SpyWindow()\n"
         + "d.services.test_window = spy\n"
         + "before = {i['item_name']: i.get('quantity', 0) for i in d.services.db.get_all_items()}\n"
+        + ("d.services.db.set_user_data('item_wishlist_goals', %r)\n" % {forced_item: goal} if goal else "")
         # Arm the trigger so the very next answered card fires the item branch.
         + "battle_loop._state.item_receive_value = 1\n"
         + "events = d.answer('good')\n"
@@ -158,6 +160,7 @@ def _scenario(
         + "    'granted_qty': granted_qty,\n"
         + "    'wishlist_popups': popups,\n"
         + "    'badge_6': badge6,\n"
+        + "    'wishlist': d.services.settings.get('gui.item_wishlist'),\n"
         + "    'errors': len(errs),\n"
         + "    'first_error': (errs[0].get('exception') if errs else None),\n"
         + "}))"
@@ -218,6 +221,16 @@ def test_wishlisted_item_pops_up_while_the_item_pop_up_is_off():
     assert "Potion" in popup["message"]
     assert popup["items"] == ["potion"]
     assert popup["shop_button"] is False
+
+
+def test_the_gift_that_reaches_a_goal_still_pops_up():
+    """It leaves the wishlist before the pop-up, which must not cost the player
+    the news of it."""
+    r = _scenario(popup_enabled=False, wishlist=["potion", "ether"], forced_item="potion", goal=1)
+    assert r["errors"] == 0, "item branch raised: %s" % r["first_error"]
+    assert r["wishlist"] == ["ether"]
+    (popup,) = r["wishlist_popups"]
+    assert "off your Item Wishlist" in popup["detail"]
 
 
 def test_item_not_on_the_wishlist_stays_quiet():

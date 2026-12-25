@@ -21,6 +21,9 @@ class _Database:
     def get_all_items(self):
         return [dict(row) for row in self.rows]
 
+    def get_item(self, name):
+        return next((dict(row) for row in self.rows if row["item_name"] == name), None)
+
     def get_user_data(self, key, default=None):
         return self.user_data.get(key, default)
 
@@ -34,6 +37,9 @@ class _Settings:
 
     def get(self, key, default=None):
         return self.values.get(key, default)
+
+    def set(self, key, value):
+        self.values[key] = value
 
 
 class _Shop:
@@ -134,7 +140,59 @@ def test_shop_message_names_up_to_two_items_and_counts_the_rest(wishlist):
     assert wishlist.shop_message(["potion", "moon-stone"])[0] == f"{one} and {two} are in today's shop."
     many = wishlist.shop_message(["potion", "moon-stone", "linking-cord", "ether"])
     assert many[0] == f"{one} and 3 more are in today's shop."
-    assert all("tomorrow" in detail for detail in (many[1],))
+    assert many[1] == "These will disappear when the shop refreshes."
+    assert wishlist.shop_message(["potion"])[1] == "This will disappear when the shop refreshes."
+
+
+def _wish(module, *items, **bag):
+    module.services.settings = _Settings(items)
+    module.services.db = _Database([{"item_name": name, "quantity": count} for name, count in bag.items()])
+
+
+def test_an_item_leaves_the_wishlist_when_the_bag_holds_its_goal(wishlist):
+    _wish(wishlist, "potion", "ether", potion=9)
+    wishlist.set_goal("potion", 10)
+
+    wishlist.drop_reached_goal("potion")
+    assert wishlist.wished_items() == ["potion", "ether"]  # Nine of ten.
+    assert wishlist.received_detail("potion") == "It was on your Item Wishlist."
+
+    wishlist.services.db.rows[0]["quantity"] = 10
+    wishlist.drop_reached_goal("potion")
+    assert wishlist.wished_items() == ["ether"]
+    assert wishlist.goals() == {}
+    assert "off your Item Wishlist" in wishlist.received_detail("potion")
+
+
+def test_a_wish_without_a_goal_stays(wishlist):
+    _wish(wishlist, "potion", potion=500)
+    wishlist.drop_reached_goal("potion")
+    assert wishlist.wished_items() == ["potion"]
+
+
+def test_a_new_wish_does_not_get_the_goal_of_an_old_one(wishlist):
+    _wish(wishlist, "potion", "ether")
+    wishlist.set_goal("potion", 10)
+    wishlist.set_goal("ether", 5)
+    wishlist.services.settings.set("gui.item_wishlist", ["ether"])
+    wishlist.forget_old_goals()
+    wishlist.services.settings.set("gui.item_wishlist", ["ether", "potion"])
+    assert wishlist.goals() == {"ether": 5}
+
+
+@pytest.mark.parametrize("saved", [None, "", [], {"potion": "10"}, {"potion": -1}, {"potion": True}, {"potion": 10**9}])
+def test_a_goal_the_game_cannot_use_is_no_goal(wishlist, saved):
+    _wish(wishlist, "potion", potion=3)
+    wishlist.services.db.set_user_data("item_wishlist_goals", saved)
+    assert wishlist.goals() == {}
+
+
+def test_a_failing_goal_check_never_undoes_the_gift(wishlist):
+    _wish(wishlist, "potion", potion=10)
+    wishlist.set_goal("potion", 10)
+    del wishlist.services.db.rows  # The save cannot say how many there are.
+    wishlist.drop_reached_goal("potion")
+    assert wishlist.wished_items() == ["potion"]
 
 
 def test_received_message_names_the_item(wishlist):
@@ -275,6 +333,28 @@ def test_an_undelivered_notice_is_not_the_days_check(wishlist, monkeypatch):
     finally:
         events.drain()  # Leave nothing for the next test's buffer.
         events.disable()
+
+
+def test_a_notice_that_opens_late_is_not_shown_again(wishlist, schedule, monkeypatch):
+    """The first notice of a session opens once its page has loaded, after the check
+    is over. The retry ten minutes later must not show it a second time."""
+    from types import SimpleNamespace
+
+    from Ankimon.services import services
+
+    _install(wishlist, "potion")
+    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+    monkeypatch.setattr(wishlist, "_shop_manager", lambda: _Shop(items=["potion"]))
+    services.settings.values["gui.item_wishlist"] = ["potion"]
+    shown = []
+    services.ui = SimpleNamespace(show_wishlist_popup=lambda message, **_: shown.append(message))
+
+    wishlist._check_shop(wishlist._RETRIES)
+    wishlist.mark_shop_asked_today()  # The window opens.
+    wishlist._check_shop(wishlist._RETRIES - 1)
+
+    assert len(shown) == 1
+    assert schedule[-1] == ("next day",)
 
 
 def test_remind_me_later_asks_again_on_the_next_restart(wishlist, monkeypatch):
