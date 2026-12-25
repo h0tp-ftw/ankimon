@@ -586,6 +586,7 @@ class ItemWindow(QWidget):
         item_type: Optional[str] = None,
         *,
         from_reviewer: bool = False,
+        expected_chance: Optional[float] = None,
     ) -> dict:
         """Invoke the right use-action for an item without requiring the bag UI
         to be visible. Returns {ok, message} for callers that want to surface
@@ -593,7 +594,7 @@ class ItemWindow(QWidget):
 
         The reviewer can heal, escape, throw a ball or equip the current
         companion without another dialog. Other bag entry points keep their
-        prompts and popups.
+        prompts and popups. A reviewer throw must match the odds the player saw.
         """
         name = (item_name or "").lower()
         if item_type == "TM":
@@ -659,7 +660,11 @@ class ItemWindow(QWidget):
                     return {"ok": True, "message": f"Escaped using {name}."}
                 return {"ok": False, "message": f"Could not escape using {name}."}
             if name in self.poke_balls:
-                return self.Handle_Pokeball(item_name, from_reviewer=from_reviewer)
+                return self.Handle_Pokeball(
+                    item_name,
+                    from_reviewer=from_reviewer,
+                    expected_chance=expected_chance,
+                )
             if name in self.evolution_items:
                 self._prompt_and_check_evo_item(item_name)
                 return {"ok": True, "message": ""}
@@ -1123,7 +1128,13 @@ class ItemWindow(QWidget):
         )
 
     @changes_encounter
-    def Handle_Pokeball(self, item_name: str, *, from_reviewer: bool = False) -> dict:
+    def Handle_Pokeball(
+        self,
+        item_name: str,
+        *,
+        from_reviewer: bool = False,
+        expected_chance: Optional[float] = None,
+    ) -> dict:
         """Throw a ball at the wild Pokémon, which doesn't have to faint first.
 
         Returns {ok, message, caught}. A throw that misses is still ``ok``: it
@@ -1160,6 +1171,10 @@ class ItemWindow(QWidget):
         translate = services.translator.translate
         name = enemy.display_name or get_pretty_name_for_name(enemy.name)
         chance = self.catch_chance(item_name)
+        # A Dusk Ball can lose its bonus while the picker is open, even if
+        # neither combatant changed. Let the player choose again before rolling.
+        if expected_chance is not None and chance != expected_chance:
+            return {"ok": False, "caught": False, "message": "", "new_chance": chance}
 
         if random.random() * 100 >= chance:
             main = self.main_pokemon

@@ -770,7 +770,16 @@ class BattleItemsDialog(PixelDialog):
         if choice.action == "equipped":
             done = self.bag.unequip_for_battle()
         else:
-            result = self.bag.dispatch_use(choice.key, from_reviewer=True)
+            result = self.bag.dispatch_use(
+                choice.key,
+                from_reviewer=True,
+                expected_chance=choice.chance if choice.action == "ball" else None,
+            )
+            if "new_chance" in result:
+                failed = self.tr_text("battle_item_failed", item=choice.label)
+                updated = self._effect(choice._replace(chance=result["new_chance"]))
+                reviewer_tooltip(f"{failed} {updated}")
+                return
             done = result["ok"]
             if done and choice.action == "ball":
                 # A catch has shown its own message already.

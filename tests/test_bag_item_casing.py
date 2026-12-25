@@ -54,6 +54,7 @@ def _exercise_bag(profile):
     _check_rotom_catalog(driver, bag, db)
     _check_held_item(driver.services.main_pokemon, bag, db)
     _check_battle_equipment(driver, bag, db)
+    _check_dusk_ball_at_dawn(driver, db)
     _check_poke_balls(driver, bag, db)
     _check_ball_fetch(driver, bag, db)
     _check_escape_items(driver, bag, db)
@@ -461,6 +462,42 @@ def _check_battle_equipment(driver, bag, db):
     prepare_battle_state(main, wild, state, COMPANION_SWITCH)
     assert state.user.active.item == "everstone"
     assert db.get_item("Flame-Plate")["quantity"] == 2
+
+
+def _check_dusk_ball_at_dawn(driver, db):
+    """An open picker must not spend a Dusk Ball at silently reduced odds."""
+    from Ankimon.functions.encounter_persistence import save_current_encounter
+    from Ankimon.pyobj import battle_items, item_window
+    from harness.fixtures import set_enemy
+
+    ui = driver.services.ui
+    wild = set_enemy(driver.services, driver.events, {"species": "Pidgey", "level": 9})
+    assert save_current_encounter(db, wild)
+    assert db.add_item("dusk-ball", 1)
+
+    def select_ball(expected):
+        ui.show_battle_items()
+        picker = ui._battle_items
+        picker.search.setText("dusk-ball")
+        assert picker.items.currentItem().text(3) == expected
+        return picker
+
+    with (
+        patch.object(driver.aqt.mw, "state", "review", create=True),
+        patch.object(item_window, "get_time_of_day", return_value="night") as clock,
+        patch.object(battle_items, "reviewer_tooltip") as tooltip,
+    ):
+        picker = select_ball("100% catch")
+        clock.return_value = "day"
+        with patch.object(item_window.random, "random", return_value=0.75) as roll:
+            picker.use.click()
+            roll.assert_not_called()
+            assert db.get_item("dusk-ball")["quantity"] == 1 and not wild.ball_missed
+            assert "33% catch" in tooltip.call_args.args[0]
+
+            select_ball("33% catch").use.click()
+            roll.assert_called_once()
+            assert db.get_item("dusk-ball") is None and wild.ball_missed
 
 
 def _check_poke_balls(driver, bag, db):
