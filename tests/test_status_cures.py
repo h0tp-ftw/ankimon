@@ -64,6 +64,23 @@ def test_every_cure_is_in_the_catalogue_with_a_price():
     assert cost["lum-berry"] < cost["full-heal"]
 
 
+def test_cures_can_be_bought_and_found(monkeypatch, tmp_path):
+    import Ankimon.utils as utils
+
+    # What the downloaded sprite pack has. It lacks the five bundled treats.
+    for name in STATUS_CURE_ITEMS.keys() - set(utils._BUNDLED_TREATS):
+        (tmp_path / f"{name}.png").touch()
+    (tmp_path / "oran-berry.png").touch()
+    monkeypatch.setattr(utils, "items_path", tmp_path)
+    monkeypatch.setattr(utils, "_random_item_cache", None)
+    monkeypatch.setattr(utils, "give_item", lambda name: None)
+
+    sold = {item["name"] for item in utils.daily_item_list()}
+    assert STATUS_CURE_ITEMS.keys() <= sold and "oran-berry" not in sold
+    utils.random_item()
+    assert STATUS_CURE_ITEMS.keys() <= set(utils._random_item_cache)
+
+
 def test_cures_work_from_the_bag_and_other_berries_stay_unavailable():
     for name in ("lum-berry", "Lum Berry", "antidote"):
         assert not is_unavailable_in_picker(name)
