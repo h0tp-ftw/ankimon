@@ -76,3 +76,29 @@ def test_connectivity_rejects_unsupported_urls(monkeypatch):
     )
 
     assert not utils.test_online_connectivity("file:///tmp/update.txt")
+
+
+def test_a_download_does_not_wait_forever(monkeypatch):
+    """Without a timeout, a stalled connection never gives up (#1326)."""
+    import Ankimon.utils as utils
+
+    timeouts = []
+
+    def get(url, timeout=None):
+        timeouts.append(timeout)
+        return _Response(404)
+
+    monkeypatch.setattr(utils.requests, "get", get)
+
+    assert utils.read_github_file("https://example.com/file") is None
+    assert timeouts == [(5, 10)]
+
+
+def test_a_copy_that_was_cut_off_counts_as_missing(tmp_path):
+    """Otherwise the window that would download it again can't open."""
+    import Ankimon.utils as utils
+
+    copy = tmp_path / "HelpInfos.html"
+    copy.write_bytes("Pokémon".encode()[:4])
+
+    assert utils.read_local_file(copy) is None

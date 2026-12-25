@@ -79,7 +79,6 @@ fainted_sound_path = addon_dir / "addon_sprites" / "sounds" / "Fainted.mp3"
 json_file_structure = addon_dir / "addon_files" / "folder_structure.json"
 
 #move ui paths
-type_icon_path_resources = addon_dir / "addon_sprites" / "Types"
 
 team_pokemon_path = user_path / "team.json"
 

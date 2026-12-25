@@ -41,9 +41,7 @@ def mobile(friendship_companion, monkeypatch):
     monkeypatch.setattr(s.services.ui, "choose_moveset", s.choose)
     s.told = []
     trainer = importlib.import_module("Ankimon.functions.trainer_functions")
-    monkeypatch.setattr(
-        trainer, "tooltipWithColour", lambda text, *_: s.told.append(text)
-    )
+    monkeypatch.setattr(trainer, "show_message", lambda text, *_: s.told.append(text))
     s.idle = []
 
     def record_idle(callback, *a, **kw):
@@ -60,8 +58,12 @@ def mobile(friendship_companion, monkeypatch):
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["replay", "resolve-all"])
 @pytest.mark.parametrize("auto", [False, True], ids=["manual", "auto"])
-def test_mobile_move_choice_and_undo(mobile, monkeypatch, bulk, auto):
+@pytest.mark.parametrize("locked", [[], ["tailwhip"], MOVES], ids=len)
+def test_mobile_move_choice_and_undo(mobile, monkeypatch, bulk, auto, locked):
     s = mobile
+    if locked:
+        _lock(s, locked)
+    before = s.db.get_main_pokemon()
     _queue(s.db, 1)
     _encounter(monkeypatch, s, s.main)
     _bash_turns(monkeypatch, s, lambda turn: True, win_on=1)
@@ -95,8 +97,13 @@ def test_mobile_move_choice_and_undo(mobile, monkeypatch, bulk, auto):
     s.choose.assert_not_called()
     if auto:
         assert not s.idle
-        expected = ["thundershock", "growl", "thunder", "quickattack"]
-        assert s.told == ["Your Pikachu forgot Tail Whip and learned Thunder!"]
+        # Four locks leave nothing to choose, so the offers count as declined.
+        forgotten = {0: "tailwhip", 1: "growl"}.get(len(locked))
+        expected = ["thunder" if move == forgotten else move for move in MOVES]
+        name = "Growl" if locked else "Tail Whip"
+        assert s.told == (
+            [f"Your Pikachu forgot {name} and learned Thunder!"] if forgotten else []
+        )
     else:
         assert not s.told
         assert s.main.attacks == MOVES
@@ -104,15 +111,34 @@ def test_mobile_move_choice_and_undo(mobile, monkeypatch, bulk, auto):
         show()
         s.choose.assert_called_once_with("Pikachu", MOVES, ["thunder", "agility"])
         expected = ["thundershock", "thunder", "tailwhip", "quickattack"]
-    assert s.db.get_main_pokemon()["attacks"] == s.main.attacks == expected
+    saved = s.db.get_main_pokemon()
+    assert saved["attacks"] == s.main.attacks == expected
     assert not s.db.get_pending_mobile_moves()
+    if auto and expected != MOVES:
+        assert saved["last_auto_moves"] == {"before": MOVES, "after": expected}
+    else:
+        assert "last_auto_moves" not in saved
+    # A lock ends only with a move that the player gave up.
+    assert saved.get("locked_moves", []) == sorted(set(locked) & set(expected))
 
     undo = importlib.import_module("Ankimon.functions.mobile_undo")
     assert undo.undo(s.db, undo.latest(s.db)["id"]) == 1
-    assert s.db.get_main_pokemon()["attacks"] == s.main.attacks == MOVES
-    assert s.db.get_main_pokemon()["level"] == s.main.level == 50
+    assert s.db.get_main_pokemon() == before
+    assert s.main.attacks == MOVES and s.main.level == 50
     assert not s.db.get_pending_mobile_moves()
     assert s.db.get_pending_mobile_count() == 1
+
+
+def _lock(s, moves):
+    with s.db.pokemon_reward_transaction(s.main.individual_id) as saved:
+        saved["locked_moves"] = sorted(moves)
+
+
+def _take_back(saved):
+    from Ankimon.functions.move_locks import take_back
+
+    assert take_back(saved)
+    return saved
 
 
 def _reward(s):
@@ -181,6 +207,7 @@ def test_mobile_reward_fills_vacant_slots_without_prompting(mobile):
         saved["attacks"] = MOVES[:2]
     _reward(s)
     assert s.db.get_main_pokemon()["attacks"] == [*MOVES[:2], "thunder", "agility"]
+    assert "last_auto_moves" not in s.db.get_main_pokemon()  # The setting is off.
     assert not s.db.get_pending_mobile_moves()
     s.choose.assert_not_called()
 
@@ -226,6 +253,10 @@ def test_a_pokemon_rewarded_twice_in_a_batch_is_announced_once(mobile, monkeypat
     assert saved["level"] == 52 and "spark" not in saved["attacks"]
     (message,) = s.told
     assert "Spark" not in message and "Thunderbolt" in message
+    # Take back is about the whole batch too.
+    assert saved["last_auto_moves"] == {"before": MOVES, "after": saved["attacks"]}
+    assert _take_back(saved)["attacks"] == MOVES
+    assert s.db._get_connection()._moves_before_rewards is None
 
 
 @pytest.mark.parametrize("auto", [False, True])
@@ -284,6 +315,29 @@ def test_auto_move_replacement_settles_already_queued_choices(mobile):
         == s.main.attacks
         == ["thundershock", "growl", "thunder", "quickattack"]
     )
+
+
+@pytest.mark.parametrize("locked", [["tailwhip"], MOVES], ids=len)
+def test_a_waiting_offer_cannot_replace_a_locked_move(mobile, locked):
+    s = mobile
+    _reward(s)
+    _lock(s, locked)
+    s.services.settings.set("battle.auto_move_replacement", True)
+    _offer(s)
+    s.choose.assert_not_called()
+    assert not s.db.get_pending_mobile_moves()
+    saved = s.db.get_main_pokemon()
+    assert saved["locked_moves"] == sorted(locked)
+    if locked == MOVES:
+        assert saved["attacks"] == s.main.attacks == MOVES
+        assert "last_auto_moves" not in saved and not s.told
+        return
+    expected = ["thundershock", "thunder", "tailwhip", "quickattack"]
+    assert saved["attacks"] == s.main.attacks == expected
+    assert saved["last_auto_moves"] == {"before": MOVES, "after": expected}
+    returned = _take_back(saved)
+    assert returned["attacks"] == MOVES
+    assert returned["locked_moves"] == ["growl", "tailwhip"]
 
 
 @pytest.mark.parametrize("auto", [False, True])

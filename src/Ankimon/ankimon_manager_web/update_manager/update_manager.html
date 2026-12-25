@@ -7,10 +7,10 @@
 	<style>html { background: var(--bg-dark, #0d1117); }</style>
 	<link rel="stylesheet" href="../../ankimon_items_web/shop.css?v=20261222">
 	<link rel="stylesheet" href="../../ankimon_items_web/theme.css?v=20261222">
-	<link rel="stylesheet" href="../../web/pixel-ui.css?v=20261224.1">
-	<link rel="stylesheet" href="update_manager.css?v=20261224.2">
+	<link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.3">
+	<link rel="stylesheet" href="update_manager.css?v=20261225.1">
 	<link rel="stylesheet" href="pre_release_steps.css?v=20261224.2">
-	<link rel="stylesheet" href="../../ankimon_items_web/nav-switcher.css?v=20261224">
+	<link rel="stylesheet" href="../../ankimon_items_web/nav-switcher.css?v=20261224.1">
 	<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="dark-mode pixel-ui">
@@ -215,6 +215,7 @@
 					<section id="recent-changes" class="group hidden" data-views="pre-release current" hidden>
 						<h3 id="branch-updates-title" class="px-heading"></h3>
 						<ul id="recent-commits" class="commit-list"></ul>
+						<p id="recent-limit" class="commit-limit hidden"></p>
 					</section>
 					<section class="group" data-views="source current" hidden>
 						<h3 class="px-heading">Access and safety</h3>
@@ -230,7 +231,10 @@
 								<button id="github-token-save" class="px-button" type="button" disabled>Save</button>
 								<button id="github-token-remove" class="px-button hidden" type="button">Remove</button>
 								<button id="github-token-create" class="px-link out" type="button">Create token</button>
-								<p id="github-token-feedback" role="status"></p>
+								<div class="token-after">
+									<p id="github-token-feedback" role="status"></p>
+									<button id="github-token-keep" class="px-link hidden" type="button">Keep it permanently</button>
+								</div>
 							</div>
 						</details>
 						<div id="warning-row" class="px-row">
@@ -326,10 +330,18 @@
 			<path class="shine" d="M1 0h2v1h-2zM3 2h9v1h-9z"/>
 		</svg>
 	</template>
+	<template id="step-keep-token" title="How long should Ankimon keep it?">
+		<div class="px-row current">
+			<button id="keep-forever" class="px-name" type="button">Permanently<small id="keep-note" role="status">Your Mac asks for your keychain password</small></button>
+		</div>
+		<div class="px-row">
+			<button id="keep-until-restart" class="px-name" type="button">Until Anki restarts<small>Your keychain stays locked</small></button>
+		</div>
+	</template>
 	<div id="toast" class="shop-toast px-notch" role="status"></div>
-	<script src="../../ankimon_items_web/nav-switcher.js?v=20261223.9"></script>
-	<script src="../../web/pixel-menu.js?v=20261223"></script>
+	<script src="../../ankimon_items_web/nav-switcher.js?v=20261225"></script>
+	<script src="../../web/pixel-menu.js?v=20261224"></script>
 	<script src="pre_release_steps.js?v=20261223"></script>
-	<script src="update_manager.js?v=20261224.2"></script>
+	<script src="update_manager.js?v=20261225.1"></script>
 </body>
 </html>

@@ -38,32 +38,6 @@ from .utils import (
 from .pyobj.error_handler import show_warning_with_traceback
 from .services import services
 from .functions.gui_functions import set_window_icon
-from .pyobj.animation import Animation
-
-
-class MovieSplashLabel(QLabel):
-    def __init__(self, gif_path, parent=None):
-        super().__init__(parent)
-        self.movie = Animation(gif_path, self)
-        self.movie.jumpToFrame(0)
-        self.setMovie(self.movie)
-        self.movie.frameChanged.connect(self.repaint)
-
-    def showEvent(self, event):
-        # During widget/interpreter teardown the QMovie's underlying C++ object can
-        # already be deleted when a show/hide event fires, which raises
-        # "wrapped C/C++ object of type QMovie has been deleted" and aborts on
-        # Anki shutdown. Guard both so a normal close is clean.
-        try:
-            self.movie.start()
-        except RuntimeError:
-            pass
-
-    def hideEvent(self, event):
-        try:
-            self.movie.stop()
-        except RuntimeError:
-            pass
 
 
 class UpdateNotificationWindow(QDialog):
@@ -174,7 +148,12 @@ class Version_Dialog(QDialog):
                 self.loaded = True
             else:
                 # Retry on the next open if the background fetch was still running.
-                self.text_browser.setPlainText(f"Ankimon {addon_ver}")
+                self.text_browser.setHtml(
+                    f"<p>Ankimon {addon_ver}</p>"
+                    "<p>No release notes downloaded yet. "
+                    '<a href="https://github.com/h0tp-ftw/ankimon/releases">'
+                    "Read them on GitHub</a></p>"
+                )
         self.exec()
 
 

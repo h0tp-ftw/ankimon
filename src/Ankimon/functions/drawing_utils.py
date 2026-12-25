@@ -22,6 +22,45 @@ except Exception:
     _HAVE_QT = False
 
 
+def _shown_part(msg, x):
+    """The text and lines of a message, without the moves or what came of them if the
+    player leaves those out. Only an HP change has an ``x``."""
+    settings = services.settings
+    lines = getattr(msg, "lines", None)
+    effects = settings.get("gui.battle_log_effects", True)
+    if lines is not None:
+        moves = settings.get("gui.battle_log_moves", True)
+        lines = [line for line in lines if (moves if line.move else effects)]
+        return "\n".join(lines), lines
+    return ("" if x and not effects else msg), None
+
+
+def show_message(msg, color, x=0):
+    """Show a message with ``tooltipWithColour``. Call this one, never that one.
+
+    Onigiri puts its own function in place of that one and shows all that it gets. So
+    what the player turned off in Ankimon's settings is taken out first."""
+    show = tooltipWithColour
+    if show is not _own_tooltip:
+        text, lines = _shown_part(msg, x)
+        if (
+            not text
+            or reviewer_popups_muted()
+            or not services.settings.get("gui.reviewer_text_message_box")
+        ):
+            show = _own_tooltip  # Shows nothing, but writes the log.
+        elif text != msg:
+            # The other function logs what it gets. The log has the rest, too.
+            if services.logger is not None:
+                hidden = [line for line in msg.lines if line not in lines]
+                services.logger.game_log("\n".join(hidden))
+            msg = type(msg)(text, lines)
+    if x:
+        show(msg, color, x=x)
+    else:
+        show(msg, color)
+
+
 def tooltipWithColour(
     msg,
     color,
@@ -55,16 +94,7 @@ def tooltipWithColour(
         settings.get("gui.reviewer_text_message_box_time") * 1000
     )  # time for pop up message
 
-    # The player can leave out the moves or what came of them. The log has it all.
-    text = msg
-    lines = getattr(msg, "lines", None)
-    effects = settings.get("gui.battle_log_effects", True)
-    if lines is not None:
-        moves = settings.get("gui.battle_log_moves", True)
-        lines = [line for line in lines if (moves if line.move else effects)]
-        text = "\n".join(lines)
-    elif x and not effects:
-        text = ""
+    text, lines = _shown_part(msg, x)  # The log has it all.
 
     if reviewer_text_message_box and parent is None and (text or lines is not None):
         # A turn without any lines still takes the last one's away.
@@ -137,6 +167,9 @@ def tooltipWithColour(
         logger = services.logger
         if logger is not None:
             logger.log_and_showinfo("game", msg)
+
+
+_own_tooltip = tooltipWithColour
 
 
 def show_in_ankimon_window(msg: str) -> bool:

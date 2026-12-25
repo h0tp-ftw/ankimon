@@ -146,10 +146,49 @@ def test_functions_that_add_ons_replace_keep_their_parameters():
         assert found == wanted, f"{module}: {name}({found}) must stay ({wanted})"
 
 
+def test_messages_go_through_ankimons_own_switches():
+    """Onigiri puts its own function in place of ``tooltipWithColour``, and of
+    ``tooltip`` in two modules. Those show all that they get, so ``show_message`` and
+    ``_tell`` leave out what the player turned off."""
+    bad = []
+    for path in _addon_files(".py"):
+        rel = path.relative_to(SRC).as_posix()
+        tree = _tree(path)
+        if rel != "functions/drawing_utils.py":
+            for node in ast.walk(tree):
+                names = [getattr(node, "id", None), getattr(node, "attr", None)]
+                if isinstance(node, ast.ImportFrom):
+                    names += [alias.name for alias in node.names]
+                if "tooltipWithColour" in names:
+                    bad.append(f"{rel}:{node.lineno} call show_message instead")
+        if rel in ("reviewer_ui.py", "functions/encounter_functions.py"):
+            allowed = {id(n) for n in ast.walk(_find_def(tree, "_tell"))}
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and getattr(node.func, "id", None) == "tooltip"
+                    and id(node) not in allowed
+                ):
+                    bad.append(f"{rel}:{node.lineno} call _tell instead")
+    assert not bad, "\n".join(bad)
+
+
 def _is_addon_module(name):
     """True for Ankimon or any of its modules outside the engine itself."""
     parts = name.split(".")
     return parts[0] == "Ankimon" and parts[1:2] != ["poke_engine"]
+
+
+def test_fonts_are_not_registered_by_path():
+    """Windows can't delete a font that Qt registered by path, so Ankimon could not
+    update itself. Use fonts.register_font()."""
+    bad = [
+        f"{path.relative_to(SRC)}:{node.lineno}"
+        for path in _addon_files(".py")
+        for node in ast.walk(_tree(path))
+        if isinstance(node, ast.Attribute) and node.attr == "addApplicationFont"
+    ]
+    assert not bad, "Use fonts.register_font() instead:\n" + "\n".join(bad)
 
 
 def test_poke_engine_imports_nothing_from_ankimon():

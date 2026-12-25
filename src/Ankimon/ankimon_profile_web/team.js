@@ -99,7 +99,7 @@
         if (box.said !== html) box.innerHTML = box.said = html;  // The same text again would start its glint over.
     }
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
-    const typeLabel = (type, label) => `<span class="px-type${DARK_TYPES.includes(type) ? ' light' : ''}" style="--type: ${typeColor(type)}">${esc(label || type)}</span>`;
+    const typeLabel = (type, label) => `<span class="px-type" style="--type: ${typeColor(type)}">${esc(label || type)}</span>`;
     const typeLabels = (m) => (m.types || []).map((type, i) => typeLabel(type, m.ti?.[i])).join('');
     const cpOf = (m) => (m.cp ? num(m.cp) : '—');
     const numbers = (m) => `<span class="numbers"><span>Lv <b>${esc(m.l)}</b></span> <span>CP <b>${cpOf(m)}</b></span></span>`;
@@ -112,7 +112,7 @@
         'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison',
         'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
-    const DARK_TYPES = ['Fighting', 'Poison', 'Ghost', 'Dragon', 'Dark'];  // Their labels need light text.
+    const DARK_TYPES = ['Fighting', 'Poison', 'Ghost', 'Dragon', 'Dark'];  // White is easier to read than black on these.
     const TYPE_FX = {
         Normal: { Rock: .5, Ghost: 0, Steel: .5 },
         Fire: { Fire: .5, Water: .5, Grass: 2, Ice: 2, Bug: 2, Rock: .5, Dragon: .5, Steel: 2 },
@@ -385,6 +385,7 @@
         const team = fighters().map((m) => matchup(m, foe));
         const signs = (all) => all.filter(Boolean).map((sign) => `<span>${sign}</span>`).join('');
         $('stage').style.setProperty('--type', typeColor(foe));
+        $('stage').style.setProperty('--on-type', `var(--type-${DARK_TYPES.includes(foe) ? 'paper' : 'ink'})`);
         $('wild').innerHTML = `
             <img class="sprite" src="${esc(spriteUrl({ p: WILD[foe] }, 'static'))}" alt="" ${spriteFallback({ p: WILD[foe] })}>
             ${typeLabel(foe)}

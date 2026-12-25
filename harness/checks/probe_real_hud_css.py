@@ -18,6 +18,7 @@ import uuid
 # Configures Chromium and imports WebEngine before creating QApplication.
 from harness.checks.probe_real_webengine import _run_javascript, _wait_until
 from harness.real_env import start_real_session
+from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineCore import QWebEnginePage, qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -509,6 +510,50 @@ def _check_surroundings(hud):
     hud.draw(hud_styling=True)
 
 
+def _check_hide_key(hud):
+    """8 hides and shows the HUD, except while the player types an answer (#1332)."""
+    hud.draw(hud_styling=True)
+    _run_javascript(
+        hud.page,
+        """document.body.insertAdjacentHTML('beforeend', `<div id="fields">
+            <input id="typeans"><textarea></textarea><select><option>8</select>
+            <div contenteditable>text</div><div id="host"></div>
+            <input type="checkbox"><input type="button" value="Hint">
+            <button>Show</button></div>`);
+        document.getElementById('host').attachShadow({mode: 'open'}).innerHTML =
+            '<input>';""",
+    )
+    hud.view.focusProxy().setFocus()
+
+    def toggles(target):
+        """Press 8 with the focus on ``target``. Returns whether the HUD changed."""
+        shown = "Boolean(document.getElementById('ankimon-hud-host'))"
+        before = _run_javascript(hud.page, shown)
+        _run_javascript(
+            hud.page,
+            f"""document.activeElement.blur(); {target}?.focus(); window.pressed = 0;
+            document.addEventListener('keyup', () => window.pressed++, {{once: true}});""",
+        )
+        QTest.keyClick(hud.view.focusProxy(), Qt.Key.Key_8)
+        assert _wait_until(lambda: _run_javascript(hud.page, "window.pressed") == 1)
+        return _run_javascript(hud.page, shown) != before
+
+    field = "document.querySelector('#fields {}')".format
+    for target in (
+        field("#typeans"),
+        field("textarea"),
+        field("select"),
+        field("[contenteditable]"),
+        field("#host") + ".shadowRoot.firstChild",
+    ):
+        assert not toggles(target), (target, "typing an 8 changed the HUD")
+    assert _run_javascript(hud.page, field("#typeans") + ".value") == "8"
+    buttons = ("[type=checkbox]", "[type=button]", "button")
+    for target in ("null", *map(field, buttons)):
+        assert toggles(target) and toggles(target), (target, "8 did nothing")
+    _run_javascript(hud.page, "document.getElementById('fields').remove()")
+
+
 def _check_hp_changes(hud):
     """What a Pokémon lost or gained stands beside its HP and moves nothing."""
     look = """(() => {
@@ -748,6 +793,136 @@ def _check_other_addons(page, view, visible_actions, live):
     settled(1401, 1)
 
 
+# What Onigiri 2.0.6 does to the bar: one row of 64px, and every cell centered.
+_ONIGIRI_HEIGHT = """<style>
+    :root { --onigiri-reviewer-bottom-bar-height: 64px }
+    html, body { height: var(--onigiri-reviewer-bottom-bar-height) !important;
+        max-height: var(--onigiri-reviewer-bottom-bar-height) !important;
+        margin: 0 !important; overflow: hidden !important }
+    #outer { min-height: 64px !important; max-height: 64px !important;
+        height: 64px !important; overflow: hidden !important }
+</style>"""
+_ONIGIRI_ROW = """<style>
+    #outer > table { width: 100% !important; height: 100% !important }
+    #outer > table tr { display: flex !important; width: 100% !important;
+        height: 100% !important; min-height: 100% !important;
+        align-items: center !important; justify-content: space-between !important }
+    #innertable > tbody > tr { padding: 6px 0 18px }
+    #outer > table td { display: flex !important; align-items: center !important;
+        height: 100% !important }
+    #outer > table td:first-child { flex: 1 !important;
+        justify-content: flex-start !important; padding-left: 10px !important }
+    #outer > table td:last-child { flex: 1 !important;
+        justify-content: flex-end !important; padding-right: 10px !important }
+    #outer button { height: 40px; box-sizing: border-box; min-width: 80px !important }
+</style>"""
+
+
+def _check_onigiri(page, view, reviewer):
+    """Onigiri holds the bar at one row, so the second one was cut off. It also put
+    Show Answer 5px below the other buttons."""
+    from types import SimpleNamespace
+
+    calls = []
+    # Its own height comes after ours while the page loads, and again later.
+    bar = SimpleNamespace(
+        hidden=False,
+        maximumHeight=lambda: view.height(),
+        setFixedHeight=lambda height: (
+            calls.append(height),
+            view.resize(view.width(), height),
+        ),
+        adjustHeightToFit=lambda: calls.append("fit"),
+    )
+    reviewer.bottom = SimpleNamespace(web=bar)
+    buttons = """[...document.querySelectorAll('button')]
+        .map(b => [b.innerText.trim(), b.getBoundingClientRect()])
+        .filter(([, r]) => r.width)
+        .map(([name, r]) => [name, Math.round(r.top + r.height / 2),
+            r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth])"""
+
+    def load(style, width):
+        loaded = []
+        view.loadFinished.connect(loaded.append)
+        view.resize(width, 64)
+        view.setHtml(
+            style + '<center id="outer"><table id="innertable" cellspacing="0" '
+            'cellpadding="0"><tr><td class="stat"><button>Edit</button></td>'
+            '<td id="middle"><table cellpadding="0"><tr>'
+            '<td class="stat2" style="padding-top: 10px">'
+            '<button style="width: 360px">Show Answer</button></td></tr></table></td>'
+            '<td class="stat"><button>More</button></td></tr></table></center>'
+            "<script>window.asked = [];"
+            "function pycmd(command) { asked.push(command); }</script>"
+            + reviewer._bottomHTML()
+        )
+        assert _wait_until(lambda: bool(loaded)) and loaded[-1]
+
+    def settle(height):
+        """Answer the page's requests, as Anki does, until the bar keeps this height."""
+        calls.clear()
+
+        def answered():
+            for command in _run_javascript(page, "asked.splice(0)"):
+                assert reviewer._linkHandler(command)
+            return _run_javascript(page, "innerHeight") == height
+
+        def kept():
+            # A view that is not on screen reports its old height for a moment.
+            return answered() and (QTest.qWait(150) or answered())
+
+        assert _wait_until(kept), (height, calls, _run_javascript(page, buttons))
+        assert len(calls) < 10, ("the bar must not go back and forth", calls)
+        return _run_javascript(page, buttons)
+
+    ours = {"Flee", "Items", "Cycle Team"}
+    try:
+        load(_ONIGIRI_HEIGHT + _ONIGIRI_ROW, 1000)
+        shown = settle(64)
+        assert {center for _, center, _ in shown} == {32}, shown
+        assert all(inside for *_, inside in shown) and len(shown) == 6, shown
+        for width in (800, 700):
+            view.resize(width, view.height())
+            shown = settle(112)
+            assert all(inside for *_, inside in shown) and len(shown) == 6, shown
+            assert {c for name, c, _ in shown if name not in ours} == {32}, shown
+            assert {c for name, c, _ in shown if name in ours} == {84}, shown
+        # Anki shrinks a hidden bar to 1px and measures the page to show it again.
+        view.resize(700, 1)
+        assert _wait_until(lambda: _run_javascript(page, "innerHeight") == 1)
+        assert _run_javascript(page, "document.documentElement.offsetHeight") == 112
+        # Onigiri sets its height again, and a new page starts narrow.
+        view.resize(700, 64)
+        settle(112)
+        load(_ONIGIRI_HEIGHT + _ONIGIRI_ROW, 700)
+        shown = settle(112)
+        assert all(inside for *_, inside in shown), shown
+        view.resize(1000, view.height())
+        settle(64)
+        # Without its button style, the cells are Anki's. Only the height is held.
+        load(_ONIGIRI_HEIGHT, 700)
+        assert _wait_until(
+            lambda: any(c.startswith("ankimon_resize:") for c in _asked(page))
+        )
+        assert not _run_javascript(
+            page, "document.documentElement.classList.contains('ankimon-onigiri-row')"
+        )
+        # A bar that Anki or Onigiri hides stays hidden.
+        calls.clear()
+        bar.hidden = True
+        assert reviewer._linkHandler("ankimon_resize:112")
+        bar.hidden, bar.maximumHeight = False, lambda: 0
+        assert reviewer._linkHandler("ankimon_resize:112") and calls == []
+        bar.maximumHeight = lambda: 64
+        assert reviewer._linkHandler("ankimon_resize") and calls == ["fit"]
+    finally:
+        del reviewer.bottom
+
+
+def _asked(page):
+    return _run_javascript(page, "asked")
+
+
 def _check_bottom_actions(session, view):
     """Anki keeps one bottom document while the HUD and encounter change."""
     from types import SimpleNamespace
@@ -919,6 +1094,7 @@ def _check_bottom_actions(session, view):
             assert current == normal
         assert visible_actions() == live
     _check_other_addons(page, view, visible_actions, live)
+    _check_onigiri(page, view, reviewer)
     assert not page.errors, page.errors
 
 
@@ -1105,6 +1281,7 @@ def main():
     _check_surroundings(hud)
     _check_bar_heights(hud)
     _check_hp_changes(hud)
+    _check_hide_key(hud)
     _check_card_colors(hud)
     _check_shiny_names(hud)
     _run_javascript(page, "window.__ankimonHud.clear()")

@@ -79,7 +79,7 @@ class TrainerCard:
         self.image_path = (
             f"{trainer_sprites_path}"
             + "/"
-            + settings_obj.get("trainer.sprite")
+            + str(settings_obj.get("trainer.sprite"))
             + ".png"
         )
         league = find_trainer_rank(

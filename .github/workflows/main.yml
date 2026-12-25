@@ -37,6 +37,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install git+https://github.com/glutanimate/anki-addon-builder.git@4039b5bb743773a18cb2911e6dd38fa1e3f65982
           python -m pip install pyqt5
+          python -m pip install -c requirements.txt requests==2.34.2
 
       - name: Setup git config
         run: |
@@ -98,13 +99,10 @@ jobs:
 
       - name: Get previous tag
         id: previoustag
+        env:
+          CURRENT_TAG: ${{ github.ref_name }}
         run: |
-          CURRENT_TAG="${{ github.ref_name }}"
-          # Get all tags sorted by creation date, find the one before current
-          PREV_TAG=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' refs/tags | \
-                     grep -E '^[0-9]+(\.[0-9]+)*(-[A-Z])?$' | \
-                     grep -v "^${CURRENT_TAG}$" | \
-                     head -1)
+          PREV_TAG=$(python scripts/prepare_release.py --version "$CURRENT_TAG" --print-previous-tag)
           if [ -z "$PREV_TAG" ]; then
             PREV_TAG="0.0.0"
           fi

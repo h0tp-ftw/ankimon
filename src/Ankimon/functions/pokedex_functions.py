@@ -23,7 +23,6 @@ import functools
 import json
 import re
 import math
-import random
 import unicodedata
 import csv
 from ..pyobj.error_handler import show_warning_with_traceback
@@ -902,39 +901,6 @@ def get_effort_values(actual_id: int) -> dict[str, int]:
         "special-defense": evs.get("special-defense", 0),
         "speed": evs.get("speed", 0),
     }
-
-
-def get_form_ids(first_species: int, last_species: int) -> set[int]:
-    """The ids of every form, 10000 and up, of the species in this range."""
-    return {
-        entry["actual_id"]
-        for entry in _load_pokedex_cache().values()
-        if safe_int(entry.get("actual_id")) >= 10000
-        and first_species <= safe_int(entry.get("species_id")) <= last_species
-    }
-
-
-def get_pokemon_descriptions(species_id, language):
-    """Get pokemon descriptions from cache. Returns a random description if multiple exist."""
-    language = _normalize_language_id(language)
-
-    # Load all descriptions into cache
-    all_descriptions = _load_pokemon_descriptions_csv()
-
-    # Get descriptions for this species and language
-    descriptions = all_descriptions.get((species_id, language), [])
-    if not descriptions and safe_int(species_id) >= 10000:
-        # Most forms have no text of their own, so they share their species' one.
-        base_id = safe_int(search_pokedex(search_pokedex_by_id(species_id), "species_id"))
-        descriptions = all_descriptions.get((base_id, language), [])
-
-    if descriptions:
-        if len(descriptions) > 1:
-            return random.choice(descriptions)
-        else:
-            return descriptions[0]
-    else:
-        return "Description not found."
 
 
 # Regional / alternate form names in every localized language. format_lore_name
@@ -2332,12 +2298,10 @@ def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
     invalidate_shiny_charm_cache()
 
     if not silent:
-        from .drawing_utils import tooltipWithColour
+        from .drawing_utils import show_message
 
         try:
-            tooltipWithColour(
-                "Pokédex Complete! You received the Shiny Charm!", "#F7DC6F"
-            )
+            show_message("Pokédex Complete! You received the Shiny Charm!", "#F7DC6F")
         except Exception as e:
             # The charm is already granted; only the announcement failed.
             logger = services.logger

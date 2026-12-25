@@ -10,7 +10,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional, Union
 
 from ..services import services
-from ..reviewer_notifications import show_battle_info, reviewer_tooltip as tooltip
+from ..reviewer_notifications import (
+    reviewer_popups_muted,
+    reviewer_tooltip as tooltip,
+    show_battle_info,
+)
 from ..events import events
 from ..functions.pokemon_functions import (
     find_experience_for_level,
@@ -38,19 +42,21 @@ from ..functions.friendship_evolution import (
     is_evening,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..functions.auto_move_replacement import saved_moves
+from ..functions.auto_move_replacement import (
+    auto_move_replacement_enabled,
+    saved_moves,
+)
 from ..functions.trainer_functions import (
     fit_new_moves,
     learned_moves_message,
     xp_share_gain_exp,
 )
 from ..functions.badges_functions import check_for_badge, receive_badge
-from ..functions.drawing_utils import tooltipWithColour
+from ..functions.drawing_utils import show_message
 from ..utils import (
     get_ev_spread,
     get_tier_by_id,
     has_tier,
-    is_alive,
     limit_ev_yield,
     load_collected_pokemon_ids,
     play_effect_sound,
@@ -87,10 +93,16 @@ trainer_card = None
 settings_obj = None
 translator = None
 ankimon_db = None
-pokemon_pc = None
 RARE_ENCOUNTER_TIERS = frozenset(
     {"Starter", "Ultra", "Gmax", "Legendary", "Mega", "Mythical", "Paradox"}
 )
+
+
+def _tell(message):
+    """Show a tooltip, unless the player turned pop-ups off. Onigiri puts its own
+    function in place of ``tooltip`` in this module, and that one doesn't ask."""
+    if not reviewer_popups_muted():
+        tooltip(message)
 
 
 def is_rare_encounter(pokemon) -> bool:
@@ -294,12 +306,12 @@ def toggle_auto_battle_override(
     # If the same action is already set, clear it (toggle off)
     if _auto_battle_override == action:
         _auto_battle_override = None
-        tooltip("Override removed: Auto-battle behavior restored")
+        _tell("Override removed: Auto-battle behavior restored")
     else:
         # Set the new override
         _auto_battle_override = action
         action_display = "Catch" if action == "catch" else "Defeat"
-        tooltip(f"Override set: Will {action_display} when fainted!")
+        _tell(f"Override set: Will {action_display} when fainted!")
 
     return _auto_battle_override
 
@@ -1275,6 +1287,13 @@ def generate_random_pokemon(
 
     ankimon_tracker_obj.pokemon_encounter = 0  # 0: Start of Battle: 1: Current Battle
     ankimon_tracker_obj.cards_battle_round = 0  # Amount of cards in this current battle
+    # Their answers belong to the last battle, not to the first round of this one.
+    ankimon_tracker_obj.multiplier_card_ratings_count = {
+        "again": 0,
+        "hard": 0,
+        "good": 0,
+        "easy": 0,
+    }
 
     return (
         name,
@@ -1465,7 +1484,7 @@ def new_pokemon(
             pass
         if not shown:
             try:
-                tooltip(smart_switch_msg)
+                _tell(smart_switch_msg)
             except Exception:
                 pass
 
@@ -1628,6 +1647,7 @@ def save_main_pokemon_progress(
                             1,
                             xp_share=False,
                             defeated_id=defeated_id,
+                            moves_before=moves_before,
                         )
                     )
                     notes += reward_notes
@@ -1660,7 +1680,7 @@ def save_main_pokemon_progress(
 
     def notify(msg, color="#6A4DAC"):
         if not in_bulk:
-            tooltipWithColour(msg, color)
+            show_message(msg, color)
             if popups:
                 show_battle_info(logger, msg)
 
@@ -1697,6 +1717,7 @@ def save_main_pokemon_progress(
     attacks = list(record.get("attacks") or [])
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
+    automatic = auto_move_replacement_enabled(services.settings)
     chosen = (
         fit_new_moves(
             logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
@@ -1706,7 +1727,12 @@ def save_main_pokemon_progress(
     )
     if chosen != attacks:
         updated = db.update_pokemon_attacks(
-            individual_id, record, chosen, expected_db_identity=save_identity
+            individual_id,
+            record,
+            chosen,
+            expected_db_identity=save_identity,
+            automatic=automatic,
+            before=moves_before,
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
@@ -1728,6 +1754,12 @@ def save_main_pokemon_progress(
             record = updated
             attacks = list(updated.get("attacks") or chosen)
             main_pokemon.attacks = list(attacks)
+            try:
+                from ..singletons import notify_stats_changed
+
+                notify_stats_changed()
+            except Exception:
+                pass  # An open Ankimon window shows the moves at its next refresh.
 
     # Compare with the moves known before the reward. The checklist or a later
     # reward can replace a move that had only just filled a free slot.
@@ -1780,23 +1812,29 @@ def save_main_pokemon_progress(
                     ),
                 )
 
-    experience_till_next_level = int(
-        find_experience_for_level(
-            main_pokemon.growth_rate,
-            main_pokemon.level,
-            settings_obj.get("misc.remove_level_cap"),
+    remove_level_cap = settings_obj.get("misc.remove_level_cap")
+    if remove_level_cap or main_pokemon.level < 100:
+        experience_till_next_level = int(
+            find_experience_for_level(
+                main_pokemon.growth_rate,
+                main_pokemon.level,
+                remove_level_cap,
+            )
         )
-    )
-    notify(
-        translator.translate(
+        message = translator.translate(
             "mainpokemon_gained_xp",
             main_pokemon_name=_disp_name(main_pokemon),
             exp=exp,
             experience_till_next_level=experience_till_next_level,
             main_pokemon_xp=main_pokemon.xp,
-        ),
-        "#a17cf7",
-    )
+        )
+    else:
+        # At the level cap no XP is added, so say only that the wild Pokémon was
+        # defeated. Nothing else tells the player about an automatic defeat (#1047).
+        message = translator.translate(
+            "defeated_wild_pokemon", enemy_pokemon_name=_disp_name(enemy_pokemon)
+        )
+    notify(message, "#a17cf7")
 
     # Skip the friendship-evolution offer when the evo window is dead/None
     # (F31 lazy singletons can leave services.evo_window None):
@@ -2115,9 +2153,14 @@ def catch_pokemon(
     # If we arrive here, this means that ankimon_tracker_obj.caught == 1
     if not nickname:
         nickname = get_pretty_name_for_name(enemy_pokemon.name)
+    try:
+        save_caught_pokemon(enemy_pokemon, nickname, achievements)
+    except Exception:
+        # It was not saved, so the player must be able to catch it again.
+        ankimon_tracker_obj.caught -= 1
+        raise
     if collected_pokemon_ids is not None:
         collected_pokemon_ids.add(enemy_pokemon.id)  # Update cache
-    save_caught_pokemon(enemy_pokemon, nickname, achievements)
     events.emit(
         "catch",
         pokemon=enemy_pokemon.name,
@@ -2148,15 +2191,12 @@ def catch_pokemon(
         # "A wild Y appeared!" before a single frame is painted, and the
         # manual path has already switched the window to the death view, which
         # show_in_ankimon_window() no-ops on.
-        tooltipWithColour(msg, color)
+        show_message(msg, color)
     except Exception as e:
         if logger is not None:
             show_warning_with_traceback(
                 exception=e, message="Error while catching Pokemon:"
             )  # Display a message when the Pokémon is caught
-
-    if is_alive(pokemon_pc):
-        pokemon_pc.refresh_pokemon_grid()
 
 
 def is_on_catch_wishlist(pokemon_id: int, wishlist) -> bool:
@@ -2423,7 +2463,7 @@ def handle_main_pokemon_faint(
         main_pokemon_name=get_pretty_name_for_name(main_pokemon.name),
         enemy_pokemon_name=get_pretty_name_for_name(enemy_pokemon.name),
     )
-    tooltipWithColour(msg, "#E12939")
+    show_message(msg, "#E12939")
     events.emit("faint", who="main", pokemon=main_pokemon.name)
     play_effect_sound(settings_obj, "Fainted")
 

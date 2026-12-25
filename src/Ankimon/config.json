@@ -30,6 +30,7 @@
     "gui.ankidex_type_colors": true,
     "gui.gif_in_collection": true,
     "gui.gif_mode_override": false,
+    "gui.pc_disable_animations": false,
     "gui.show_sprites_across_ankimon": true,
     "gui.hud_styling": true,
     "gui.item_wishlist": ["linking-cord"],

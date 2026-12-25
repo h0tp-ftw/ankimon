@@ -337,17 +337,22 @@ class ItemWindow(QWidget):
                     f"{item_name} was given to {get_pretty_name_for_name(target_pokemon_data.get('name'))}.",
                 )
                 self.renewWidgets()
-
-                # Refresh open PC Box window. Read services.pokemon_pc directly:
-                # `from ..singletons import pokemon_pc` lands in the lazy __getattr__
-                # factory and would force-construct a PC window the user never opened.
-                if is_alive(services.pokemon_pc):
-                    services.pokemon_pc.refresh_gui()
+                self._refresh_shell()
             else:
                 self.logger.log_and_showinfo("error", "Could not find Pokemon data.")
 
         except Exception as e:
             self.logger.log_and_showinfo("error", f"Error giving item: {e}")
+
+    @staticmethod
+    def _refresh_shell():
+        """Bring an open Ankimon screen, such as the Pokémon PC, up to date."""
+        try:
+            from ..singletons import notify_stats_changed
+
+            notify_stats_changed()
+        except Exception:
+            pass
 
     def ItemLabel(self, item_name: str, quantity: int, item_type: Optional[str]):
         item_frame = QVBoxLayout()  # itemframe
@@ -565,8 +570,6 @@ class ItemWindow(QWidget):
             )
             done = f"equipped {item_name}" if item_name else f"gave back {old}"
             self._report_item_use(f"{get_pretty_name_for_name(main.name)} {done}.", True)
-            if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
-                services.pokemon_pc.refresh_gui()
             notify_stats_changed()
             services.reviewer.refresh_hud()
         except Exception as exc:
@@ -874,8 +877,6 @@ class ItemWindow(QWidget):
                 pokemon=individual_id,
                 item=rotom.CATALOG,
             )
-            if is_alive(services.pokemon_pc):
-                services.pokemon_pc.refresh_gui()
             notify_stats_changed()
             if is_main and services.reviewer is not None:
                 services.reviewer.refresh_hud()
@@ -986,10 +987,7 @@ class ItemWindow(QWidget):
 
                 self.starter_window = get_starter_window()
             self.starter_window.display_fossil_pokemon(fossil_id, fossil_poke_name)
-            # Read services.pokemon_pc directly rather than importing pokemon_pc from
-            # singletons, which would force-construct a PC window the user never opened.
-            if is_alive(services.pokemon_pc):
-                services.pokemon_pc.refresh_pokemon_grid()
+            self._refresh_shell()
             return True
         except Exception as e:
             show_warning_with_traceback(
@@ -1554,8 +1552,6 @@ class ItemWindow(QWidget):
                 granted=max(0, granted),
                 removed=max(0, -granted),
             )
-            if is_alive(services.pokemon_pc):
-                services.pokemon_pc.refresh_gui()
             from ..singletons import notify_stats_changed
 
             notify_stats_changed()

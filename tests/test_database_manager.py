@@ -1,3 +1,4 @@
+import ast
 import os
 import sys
 import json
@@ -1384,10 +1385,10 @@ ANIMATIONS = {
 OPENINGS = {"stable": "stable-one"}
 
 
-def _play(db, section, turns, animations=ANIMATIONS):
+def _play(db, section, turns, animations=ANIMATIONS, openings=OPENINGS):
     played = []
     for _ in range(turns):
-        played.append(db.next_update_animations(animations, OPENINGS)[section])
+        played.append(db.next_update_animations(animations, openings)[section])
         db.record_update_animation(played[-1])
     return played
 
@@ -1410,6 +1411,64 @@ def test_a_turn_counts_in_every_section(temp_env):
     # The opening still comes first, and then what Experimental showed the longest ago.
     assert _play(db, "stable", 3) == ["stable-one", *shared]
     assert _play(db, "experimental", 1) == ["experimental-gem"]
+
+
+def test_the_opening_of_a_section_is_kept_for_its_first_install(temp_env):
+    db, _ = temp_env
+    animations = {**ANIMATIONS, "experimental-copy": ("experimental", "stable")}
+    # Stable may show both of them, and one is even its own.
+    openings = {**OPENINGS, "experimental": "stable-two"}
+
+    def play(section, turns):
+        return _play(db, section, turns, animations, openings)
+
+    assert play("stable", 3) == ["stable-one", "stable-three", "experimental-copy"]
+    assert play("experimental", 1) == ["stable-two"]
+    # It takes its turn everywhere from now on.
+    assert play("stable", 4)[-1] == "stable-two"
+
+
+def test_no_section_shows_the_opening_of_another_one_first(temp_env):
+    db, _ = temp_env
+    openings = {**OPENINGS, "experimental": "stable-two"}
+    played = _play(db, "stable", 5, openings=openings)
+    assert played == ["stable-one", "stable-three"] * 2 + ["stable-one"]
+    assert _play(db, "experimental", 1, openings=openings) == ["stable-two"]
+
+
+def _shipped_animations():
+    """_ANIMATIONS and _OPENING_ANIMATIONS, without the page's Qt imports."""
+    source = (_src / "Ankimon" / "pyobj" / "update_manager_web.py").read_text("utf-8")
+    tables = {
+        node.targets[0].id: node.value
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+    }
+    return [
+        ast.literal_eval(tables[name])
+        for name in ("_ANIMATIONS", "_OPENING_ANIMATIONS")
+    ]
+
+
+@pytest.mark.parametrize(
+    "busy", ["stable", "experimental", "pre-release", "sprites", "developer"]
+)
+def test_the_first_install_in_a_section_shows_its_flagship(temp_env, busy):
+    db, _ = temp_env
+    animations, openings = _shipped_animations()
+    assert db.next_update_animations(animations, openings) == openings
+    # However often a player installs in one section, the others keep theirs.
+    others = {section: name for section, name in openings.items() if section != busy}
+    turns = [
+        name
+        for name, places in animations.items()
+        if busy in places and name not in others.values()
+    ]
+    played = _play(db, busy, 2 * len(turns), animations, openings)
+    assert played[0] == openings[busy]
+    assert sorted(played) == sorted(turns * 2)
+    upcoming = db.next_update_animations(animations, openings)
+    assert {section: upcoming[section] for section in others} == others
 
 
 def test_update_animation_table_lists_the_unused_ones_too(temp_env):

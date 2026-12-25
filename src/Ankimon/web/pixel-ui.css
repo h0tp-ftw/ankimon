@@ -20,6 +20,19 @@
     font-weight: 100 900;
     font-display: swap;
 }
+/* Alegreya, for px-book */
+@font-face {
+    font-family: "Pixel UI Book";
+    src: url("fonts/alegreya-italic.woff2") format("woff2");
+    font-style: italic;
+    font-display: swap;
+}
+
+/* For the easter egg in Updates only. It loads where it is used. */
+@font-face {
+    font-family: "Pokemon GB";
+    src: url("assetts/PokemonGB.ttf");
+}
 
 :root {
     /* Surfaces, from the page up */
@@ -47,11 +60,12 @@
     --hp-half: #f0bd5b;
     --shiny: #ffd15c;         /* Foil of a shiny Pokémon's name, and the glint on it */
     --shiny-glint: #ffffff;
+    --favorite: #3fc9b4;      /* Bookmark of a favorite Pokémon. Its card in the PC is mixed from it. */
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
-    /* Pokémon types, for px-type and the links on the Discovery Map. Both themes
-       share them. */
+    /* Pokémon types, for the scene in Matchups and the links on the Discovery Map. Both
+       themes share them. A px-type has its own shade of the ones that need it. */
     --type-normal: #a8a77a; --type-fire: #ee8130; --type-water: #6390f0;
     --type-electric: #f7d02c; --type-grass: #7ac74c; --type-ice: #96d9d6;
     --type-fighting: #c22e28; --type-poison: #a33ea1; --type-ground: #e2bf65;
@@ -115,6 +129,7 @@
     --hp-half: #9a6700;
     --shiny: #835200;
     --shiny-glint: #3d2600;
+    --favorite: #0b7f72;
     --danger-fill: #fbdcdc;
     --line: #8a98a8;
     --line-hover: #4f6b8a;
@@ -141,6 +156,15 @@
     --scrim: rgba(31, 35, 40, 0.5);
     --band: #eaeef2;
     --table-head: #d9e1ea;
+    --favorite-line: #2d9186;
+    --favorite-plate: #e9f3f2;
+    --favorite-light: #c4e0dd;
+    --friend-line: #d1006c;
+    --friend-plate: #ff78bd;
+    --friend-light: #ffa6d4;
+    --friend-favorite: #9be6dc;
+    --friend-ink: #1b0410;
+    --friend-gold: #4a2c00;
     --night: #080b12;         /* The scene behind a rare Pokémon is dark in both themes */
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
@@ -180,7 +204,7 @@
    the `background`. It needs no second element, so a text field can have it too. A
    box-shadow would leave a gap in every corner that is deeper than its line. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
+.px-progress, .px-meter, .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -307,7 +331,13 @@ kbd.px-field { --step: 2px; }  /* A key hint inside a search box */
 .px-menu button[aria-selected="true"] { font-weight: 600; color: var(--value); }
 .px-menu button:focus { outline: none; color: var(--text-active, white); }
 .px-menu button[aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
-.px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.px-menu.over::-webkit-scrollbar { display: none; }  /* For older Qt versions */
+/* Its scroll bar, which pixel-menu.js moves. The browser's own is rounded and gray. */
+.px-menu .bar { position: sticky; z-index: 1; top: 0; float: right; width: 14px; height: 0; }
+.px-menu .bar i { position: absolute; top: var(--from); right: 0; width: 6px; height: var(--length); background: var(--line); }
+.px-menu .bar:is(:hover, .held) i { background: var(--line-hover); }
+.px-menu .bar ~ button { width: calc(100% - 14px); }
 /* The same arrow for a `select`, which can't have a second element. It counts as one
    class, so that a page can still change it. */
 .pixel-ui select:not(:where(.px-stepper select)) {
@@ -392,8 +422,8 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     81% { opacity: 1; clip-path: polygon(6px 4px, 8px 4px, 8px 6px, 10px 6px, 10px 8px, 8px 8px, 8px 10px, 6px 10px, 6px 8px, 4px 8px, 4px 6px, 6px 6px); }
 }
 
-/* Pokémon type. Set --type to one of the type colors. Dark types need `light`
-   so that the word stays readable. The same in both themes. */
+/* Pokémon type. Set --type to one of the type colors. The word is white on dark and
+   black on light, so a type on which it would be hard to read is deeper or paler here. */
 .px-type {
     display: inline-block;
     padding: 2px 9px 3px;
@@ -401,17 +431,28 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     font-weight: 650;
     line-height: 1.35;
     white-space: nowrap;
-    color: var(--type-ink);
+    color: var(--type-paper);
     background: var(--type);
     box-shadow: inset 0 -2px rgba(0, 0, 0, 0.28);
 }
-.px-type.light { color: var(--type-paper); }
+:root:not([data-theme="light"]) .px-type {
+    --type-normal: #6f6e48; --type-fire: #bf5601; --type-water: #436fd1;
+    --type-electric: #8c7404; --type-grass: #0b881a; --type-ice: #0e817f;
+    --type-ground: #8d5700; --type-flying: #8060ca; --type-psychic: #d5306a;
+    --type-bug: #647505; --type-rock: #6b5c01; --type-steel: #6d6d88;
+    --type-fairy: #a2527c;
+}
+:root[data-theme="light"] .px-type {
+    --type-fighting: #e85448; --type-poison: #c55fc2; --type-ghost: #967abc;
+    --type-dragon: #8770fe; --type-dark: #9c816f;
+    color: var(--type-ink);
+}
 
 /* Meter: how much of something is done. Set --level to the percentage. It says
    nothing by itself, so always put the number beside it. */
 .px-meter {
     display: block;
-    height: 6px;
+    height: 8px;
     background: linear-gradient(to right, var(--accent-blue) var(--level, 0%), var(--line-soft, #26303b) 0);
 }
 /* `framed` is a larger one with a line around it, for a value that moves while the
@@ -425,7 +466,7 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 }
 /* `hp` is health, and looks as it does in the reviewer: no frame, and what is gone is
    the same color, only faint. Add `half` from 50% and `low` from 25%. */
-.px-meter.hp { height: 8px; background: color-mix(in srgb, currentColor 25%, transparent); color: var(--hp-bar); }
+.px-meter.hp { background: color-mix(in srgb, currentColor 25%, transparent); color: var(--hp-bar); }
 .px-meter.half { color: var(--hp-bar-half); }
 .px-meter.low { color: var(--danger); }
 .px-meter:is(.framed, .hp)::before { content: ""; display: block; width: var(--level, 0%); height: 100%; background: currentColor; }
@@ -494,6 +535,17 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     transform: rotate(-45deg);
 }
 .px-arrow.previous::before { transform: rotate(135deg); }
+/* `solid` is a filled arrow, in the shape of the cursor. */
+.px-arrow.solid::before {
+    width: 9px;
+    height: 14px;
+    border: 0;
+    background: currentColor;
+    clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
+                       100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
+    transform: none;
+}
+.px-arrow.solid.previous::before { transform: scaleX(-1); }
 
 /* Slider. Set --level to the current percentage. */
 .px-slider {
@@ -584,6 +636,20 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-table .number { text-align: right; }
 .px-table .px-row { display: table-row; }
 
+/* Chart: the six stats as in the games. pixel-chart.js draws it. */
+.px-chart { position: relative; font-size: 0.84rem; color: var(--text-main); }
+.px-chart svg { display: block; }
+.px-chart :is(polygon, line, rect, path) { shape-rendering: crispEdges; }
+.px-chart .ring { fill: none; stroke: var(--line); stroke-width: 1; }
+.px-chart .shape { fill: var(--accent-blue); fill-opacity: 0.35; stroke: var(--accent-blue); stroke-width: 2; }
+.px-chart rect { fill: var(--text-bright); }
+.px-chart text { fill: currentColor; }
+.px-chart .value { font-weight: 650; font-variant-numeric: tabular-nums; fill: var(--text-bright); }
+.px-chart :is(.best, .up) { fill: var(--hp); }
+.px-chart .down { fill: var(--danger); }
+.px-chart .total { position: absolute; left: 0; line-height: 20px; }
+.px-chart .total b { margin-left: 7px; font-weight: 650; color: var(--text-bright); }
+
 /* Shiny: the name of a shiny Pokémon, in gold foil with a glint that crosses it
    now and then. Say "Shiny" for screen readers too. */
 .px-shiny {
@@ -597,6 +663,11 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     .px-shiny { animation: shiny-glint 5s steps(60) infinite; }
 }
 @keyframes shiny-glint { 0%, 55% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+
+/* Book: a passage that is quoted, such as a Pokédex entry. Add `upright` to Japanese,
+   Korean and Chinese, which are hard to read when they slant. */
+.px-book { font: italic 1.06rem/1.3 "Pixel UI Book", Georgia, serif; text-align: center; color: var(--text-bright); }
+.px-book.upright { font-family: Georgia, serif; font-style: normal; }
 
 /* Words for screen readers only */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -712,3 +783,51 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     .px-progress:indeterminate { background-size: 25% 8px, auto; animation: px-progress 1.2s steps(8) infinite alternate; }
 }
 @keyframes px-progress { to { background-position: 100% 50%, 0 0; } }
+
+/* ---- Pokémon that the player hasn't caught, and the links between Pokémon ---- */
+
+/* The picture inside is a silhouette. One that the player has met is lighter. */
+.px-silhouette img { filter: brightness(0) invert(var(--silhouette, 1)); opacity: 0.13; -webkit-user-drag: none; }
+.px-silhouette.seen img { opacity: 0.38; }
+
+/* A word that the player hasn't earned yet. pixel-dex.js draws the eight frames. */
+.px-unknown {
+    --pixel: 2px;
+    display: inline-block;
+    width: calc((var(--letters) * 6 - 1) * var(--pixel));
+    height: calc(7 * var(--pixel));
+    vertical-align: middle;
+    background: var(--text-muted);
+    -webkit-mask: var(--unknown-word) calc(var(--shift) * -6 * var(--pixel)) 0 / calc(96 * var(--pixel)) calc(56 * var(--pixel));
+    image-rendering: pixelated;
+}
+@keyframes px-unknown { to { -webkit-mask-position-y: calc(-56 * var(--pixel)); } }
+
+/* A link is dashed until what it stands for is done, then solid. */
+.px-path { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 8 8; stroke-dashoffset: var(--from); shape-rendering: crispEdges; }
+.px-path.active { stroke: var(--line-hover); stroke-width: 4; }
+.px-path.met { stroke: var(--selection-line); stroke-width: 4; stroke-dasharray: none; }
+.px-path.met.active { stroke: var(--accent-blue); }
+
+/* A pixel comet along a link that is done. The script sets its size and its start. */
+.px-spark { fill: none; stroke: var(--value); stroke-width: var(--width); shape-rendering: crispEdges; }
+.px-spark.active { stroke: var(--text-active, white); stroke-width: calc(var(--width) + 2px); }
+@keyframes px-spark {
+    from { stroke-dashoffset: var(--from); }
+    to { stroke-dashoffset: calc(var(--from) - var(--gap)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .px-unknown { animation: px-unknown 16s steps(8) infinite; }
+    .px-spark { animation: px-spark 4s steps(64) infinite; }
+    .px-spark.active { animation-duration: 3.2s; }
+}
+@media (prefers-reduced-motion: reduce) { .px-spark { display: none; } }
+
+/* In the colors of the types, unless the player wants them blue. An older Anki can't
+   mix colors and shows them at full strength. */
+.type-colors .px-path.met,
+.type-colors .px-spark:not(.active) { stroke: var(--type); }
+@supports (color: color-mix(in srgb, red, blue)) {
+    .type-colors .px-path.met:not(.active) { stroke: color-mix(in srgb, var(--type) 42%, var(--bg-dark)); }
+    .type-colors .px-spark:not(.active) { stroke: color-mix(in srgb, var(--type) 72%, var(--text-active, white)); }
+}

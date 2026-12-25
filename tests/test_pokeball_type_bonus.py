@@ -38,7 +38,6 @@ def item_window_mod():
         "PyQt6.QtCore",
         "Ankimon.pyobj.evolution_window",
         "Ankimon.pyobj.InfoLogger",
-        "Ankimon.pyobj.pc_box",
         "Ankimon.pyobj.pokemon_obj",
         "Ankimon.pyobj.settings",
         "Ankimon.pyobj.starter_window",

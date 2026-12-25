@@ -82,6 +82,7 @@ def _offer_recipient(db, identity, rows, same_save):
     pokemon_id = rows[0]["pokemon_id"]
     # A concurrent edit invalidates the offer. Try once with the new moveset,
     # then leave the choices pending if the record keeps changing.
+    automatic = auto_move_replacement_enabled(services.settings)
     for _ in range(2):
         with db.mobile_move_connection() as conn:
             if not same_save() or conn.in_transaction:
@@ -93,7 +94,11 @@ def _offer_recipient(db, identity, rows, same_save):
         if not same_save():
             return
         if not db.settle_mobile_moves(
-            rows, pokemon, attacks, expected_db_identity=identity
+            rows,
+            pokemon,
+            attacks,
+            expected_db_identity=identity,
+            automatic=automatic,
         ):
             continue
         if attacks is not None:
@@ -105,7 +110,13 @@ def _offer_recipient(db, identity, rows, same_save):
             ):
                 main.attacks = list(attacks)
             events.emit("moves_changed", individual_id=individual_id, attacks=attacks)
-            if auto_move_replacement_enabled(services.settings):
+            try:
+                from ..singletons import notify_stats_changed
+
+                notify_stats_changed()
+            except Exception:
+                pass  # An open Ankimon window shows the moves at its next refresh.
+            if automatic:
                 from .pokedex_functions import saved_pokemon_name
 
                 show_learned_moves(

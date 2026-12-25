@@ -182,7 +182,7 @@ sys.modules["addon.functions.pokedex_functions"].get_pretty_name_for_name = (
 sys.modules["addon.functions.trainer_functions"].xp_share_gain_exp = lambda *args: None
 sys.modules["addon.functions.badges_functions"].check_for_badge = lambda *args: False
 sys.modules["addon.functions.badges_functions"].receive_badge = lambda *args: None
-sys.modules["addon.functions.drawing_utils"].tooltipWithColour = lambda *args: None
+sys.modules["addon.functions.drawing_utils"].show_message = lambda *args: None
 
 collected_ids_mock = set(range(1, 11000))
 sys.modules["addon.utils"].limit_ev_yield = lambda *args: None
@@ -232,7 +232,6 @@ mock_settings = MockSettings()
 sys.modules["addon.singletons"].settings_obj = mock_settings
 sys.modules["addon.singletons"].translator = MockModule()
 sys.modules["addon.singletons"].ankimon_db = MockModule()
-sys.modules["addon.singletons"].pokemon_pc = MockModule()
 
 
 # encounter_functions now sits on main's service seam (`from ..services import
@@ -271,7 +270,6 @@ ef.trainer_card = sys.modules["addon.singletons"].trainer_card
 ef.settings_obj = mock_settings
 ef.translator = sys.modules["addon.singletons"].translator
 ef.ankimon_db = sys.modules["addon.singletons"].ankimon_db
-ef.pokemon_pc = sys.modules["addon.singletons"].pokemon_pc
 
 if BYPASS_PREREQUISITES:
     ef._meets_prerequisites = lambda pokemon_id, collected_ids: True

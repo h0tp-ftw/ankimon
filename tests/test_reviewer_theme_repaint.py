@@ -22,6 +22,8 @@ import types
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 _src = Path(__file__).parent.parent / "src"
 _orig_modules = {}
 
@@ -281,7 +283,6 @@ def test_hud_escapes_pokemon_display_data_but_preserves_generated_markup():
 import json  # noqa: E402
 import re  # noqa: E402
 
-import pytest  # noqa: E402
 
 
 def _last_hud_html(reviewer):
@@ -293,9 +294,16 @@ def _last_hud_html(reviewer):
     for call in reversed(reviewer.web.eval.call_args_list):
         js = str(call.args[0])
         start = js.find("})(")
-        if start != -1:
+        if start == -1:
+            continue
+        try:
             html, _ = json.JSONDecoder().raw_decode(js, start + len("})("))
-            return html
+        except json.JSONDecodeError:
+            # Every repaint is preceded by a shortcut-key listener — an IIFE
+            # closed by ``})();`` with no payload. When the cache skips the
+            # repaint, that listener is the only call left behind.
+            continue
+        return html
     raise AssertionError("no HUD repaint reached the webview")
 
 
@@ -365,6 +373,56 @@ def test_a_star_says_shiny_when_no_gold_name_can():
     plain = _shiny_html(styling=False)
     assert plain.count("⭐") == 2
     assert "foil" not in plain and "Lv 5" in plain
+
+
+def _xp_readout(mgr):
+    """The XP value and the bar's level (None without a bar), as painted."""
+    html = _painted(mgr)
+    value = re.search(r'id="xp-values"[^>]*>([^<]*)<', html).group(1)
+    bar = re.search(r'id="xp-bar" class="bar" style="--level: (\d+)%', html)
+    return value, bar and int(bar.group(1))
+
+
+def _level_100_manager(remove_level_cap=False):
+    _, mgr, _, _ = _manager()
+    mgr.main_pokemon.level = 100
+    mgr.main_pokemon.xp = 25
+    mgr.settings.values["misc.remove_level_cap"] = remove_level_cap
+    mgr.settings.values["gui.hud_xp_values"] = True
+    return mgr
+
+
+@pytest.mark.parametrize("styled", [True, False])
+@pytest.mark.parametrize("bar", [True, False])
+@pytest.mark.parametrize(
+    "level,remove_level_cap,capped",
+    [(100, False, True), (105, False, True), (99, False, False), (100, True, False)],
+)
+def test_xp_hud_shows_maxed_only_at_the_level_cap(
+    level, remove_level_cap, capped, bar, styled
+):
+    mgr = _level_100_manager(remove_level_cap)
+    mgr.main_pokemon.level = level
+    mgr.settings.values["gui.hud_xp_bar"] = bar
+    mgr.settings.values["gui.hud_styling"] = styled
+
+    usual = "25/100" if styled else "XP: 25/100"
+    percent = (100 if capped else 25) if bar and styled else None
+    assert _xp_readout(mgr) == ("All Maxed!" if capped else usual, percent)
+
+
+def test_toggling_remove_level_cap_repaints_a_level_100_hud():
+    """Nothing but the cap setting decides a level-100 Pokémon's XP readout,
+    so it has to reach the repaint cache key; otherwise the old readout and
+    bar stay on screen until HP or XP next happens to change."""
+    mgr = _level_100_manager()
+    for remove_level_cap, readout in (
+        (False, ("All Maxed!", 100)),
+        (True, ("25/100", 25)),
+        (False, ("All Maxed!", 100)),
+    ):
+        mgr.settings.values["misc.remove_level_cap"] = remove_level_cap
+        assert _xp_readout(mgr) == readout
 
 
 def test_gender_symbol_defaults_on_for_saves_without_the_key():

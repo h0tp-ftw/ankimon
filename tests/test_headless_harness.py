@@ -113,6 +113,50 @@ def test_auto_battle_mode_cycles():
     assert "error" not in result
 
 
+def test_each_round_uses_the_answers_given_in_it():
+    """The damage multiplier of a round comes from that round's cards only (#1315).
+
+    It had a countdown of its own. One more card before Defeat, or a new Cards
+    per Round, put the two out of step until Anki was restarted.
+    """
+    result = _subrun(
+        "import random\n"
+        "from harness.driver import Driver\n"
+        "random.seed(1315)\n"
+        "d = Driver(seed={'main': {'species': 'Snorlax', 'moves': ['splash']}},\n"
+        "           settings_overrides={'battle.cards_per_round': 2})\n"
+        "wild = {'species': 'Blissey', 'level': 100, 'moves': ['splash']}\n"
+        "answers = []\n"
+        "def rounds(*grades):\n"
+        "    found = []\n"
+        "    for grade in grades:\n"
+        "        answers.append(grade)\n"
+        "        for event in d.answer(grade):\n"
+        "            if event['type'] == 'battle':\n"
+        "                found.append([event['multiplier'], answers[:]])\n"
+        "                answers.clear()\n"
+        "    return found\n"
+        "d.set_enemy({**wild, 'hp': 0})\n"
+        "d.answer('easy')\n"
+        "d.defeat()\n"
+        "d.set_enemy(wild)\n"
+        "defeat = rounds(*['again', 'again', 'good', 'good'] * 2)\n"
+        "setting = rounds('again')\n"
+        "d.set_setting('battle.cards_per_round', 3)\n"
+        "setting += rounds('again', 'again', 'good', 'good', 'good')\n"
+        "d.set_setting('battle.cards_per_round', '2-4')\n"
+        "ranged = rounds(*random.choices(['again', 'hard', 'good', 'easy'], k=200))\n"
+        "print(%r + json.dumps([defeat, setting, ranged]))" % _MARKER
+    )
+    defeat, setting, ranged = result
+    assert defeat == [[0, ["again"] * 2], [1, ["good"] * 2]] * 2
+    assert setting == [[0, ["again"] * 3], [1, ["good"] * 3]]
+    assert {len(answers) for _, answers in ranged} == {2, 3, 4}
+    worth = {"again": 0, "hard": 0.5, "good": 1, "easy": 2}
+    for multiplier, answers in ranged:
+        assert multiplier == sum(worth[grade] for grade in answers) / len(answers)
+
+
 def test_battle_loop_survives_dead_windows():
     """F24: on_review_card's is_alive guards must skip a deleted (dead) window
     instead of raising 'wrapped C/C++ object of type X has been deleted'.
@@ -156,6 +200,80 @@ def test_battle_loop_survives_dead_windows():
     )
 
 
+def test_no_round_is_fought_while_catch_or_defeat_is_open():
+    """In manual mode a fainted wild Pokemon waits for Catch or Defeat (#1322).
+
+    Rounds went on until the choice was made, so a poisoned Pokemon lost HP in
+    each of them. Now the choice is only shown again. Automatic Battle turned on
+    in the meantime still settles it on the next round, without another attack.
+    """
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(seed={'main': {'species': 'Rattata', 'level': 60, 'moves': ['swift'],\n"
+        "                          'ability': 'Run Away'}}, first_encounter=False,\n"
+        "           settings_overrides={'battle.cards_per_round': 2, 'battle.automatic_battle': 0})\n"
+        "main, enemy = d.services.main_pokemon, d.services.enemy_pokemon\n"
+        "d.set_enemy(species='Magikarp', hp=1, moves=['splash'])\n"
+        "main.battle_status = 'psn'\n"
+        "def answer(cards):\n"
+        "    return [e['type'] for _ in range(cards) for e in d.answer('good')]\n"
+        "last_round = answer(2)\n"
+        "hp = [main.hp]\n"
+        "enemy_hp = enemy.hp\n"
+        "waiting = answer(6)\n"
+        "hp.append(main.hp)\n"
+        "d.set_setting('battle.automatic_battle', 2)\n"
+        "settled = answer(2)\n"
+        "print(%r + json.dumps({'last_round': last_round, 'enemy_hp': enemy_hp, 'hp': hp,\n"
+        "                       'waiting': waiting, 'settled': settled,\n"
+        "                       'next_round': answer(2)}))" % _MARKER
+    )
+    assert "battle" in result["last_round"] and result["enemy_hp"] == 0, result
+    assert result["hp"][0] == result["hp"][1], result
+    assert "battle" not in result["waiting"], result
+    assert result["waiting"].count("faint") == 3, result  # the choice, once a round
+    assert "encounter" in result["settled"], result
+    assert "battle" not in result["settled"], result
+    assert "battle" in result["next_round"], result
+    assert "error" not in sum(
+        (result[k] for k in ("last_round", "waiting", "settled", "next_round")), []
+    ), result
+
+
+def test_an_engine_error_is_shown_once():
+    """The round ended with a second error window about ``None``, which said nothing
+    about the real error (#1339)."""
+    result = _subrun(
+        """
+from harness.driver import Driver
+
+d = Driver(
+    seed={"main": {"species": "Eevee", "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1},
+)
+from Ankimon.poke_engine_hooks import battle
+
+prepare = battle.prepare_battle_state
+
+def fail(*args, **kwargs):
+    raise RuntimeError("the engine failed")
+
+d.set_enemy(species="Snorlax", moves=["splash"])
+battle.prepare_battle_state = fail
+failed = d.answer("good")
+battle.prepare_battle_state = prepare
+print("HARNESS_RESULT:" + json.dumps({
+    "errors": [str(e.get("exception")) for e in failed if e["type"] == "error"],
+    "next": [e["type"] for e in d.answer("good")],
+}))
+"""
+    )
+    assert len(result["errors"]) == 1, result["errors"]
+    assert "the engine failed" in result["errors"][0]
+    assert "battle" in result["next"] and "error" not in result["next"]
+
+
 def test_review_survives_an_add_on_that_replaces_the_tooltip():
     """#1289, #1290: Onigiri puts its own function in place of ``tooltipWithColour``,
     with the parameters that Ankimon's had when it was written. An argument that it
@@ -170,8 +288,7 @@ d = Driver(
     first_encounter=False,
     settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 1},
 )
-from Ankimon import battle_loop
-from Ankimon.functions import drawing_utils, encounter_functions, trainer_functions
+from Ankimon.functions import drawing_utils
 
 original = drawing_utils.tooltipWithColour
 shown = []
@@ -185,8 +302,7 @@ def replacement(
         width=width, height=height, centered=centered,
     )
 
-for module in (drawing_utils, battle_loop, encounter_functions, trainer_functions):
-    module.tooltipWithColour = replacement
+drawing_utils.tooltipWithColour = replacement
 
 d.set_enemy(species="Magikarp", hp=1, moves=["splash"])
 events = d.answer("good")
@@ -210,6 +326,73 @@ print("HARNESS_RESULT:" + json.dumps({
     assert result["changes"]
     for text in result["changes"]:
         assert re.fullmatch(r"[+-]\d+ HP", text), text
+
+
+def test_an_add_on_that_replaces_the_tooltip_gets_only_what_is_on():
+    """Onigiri's function shows all that it gets. So a player who turned a part of the
+    battle text off in Ankimon still saw it in Onigiri's HUD."""
+    result = _subrun(
+        """
+import types
+from harness.driver import Driver
+
+d = Driver(
+    # Strong enough that nobody faints, which would be news of its own.
+    seed={"main": {"species": "Eevee", "level": 80, "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 0},
+)
+from Ankimon.functions import drawing_utils
+
+shown = []
+
+def replacement(msg, color, x=0):
+    shown.append((str(msg), x))
+    d.services.logger.log_and_showinfo("game", str(msg))
+
+drawing_utils.tooltipWithColour = replacement
+settings, seen = d.services.settings, {}
+# Pop-ups are only muted during a review.
+sys.modules["aqt"] = types.SimpleNamespace(mw=types.SimpleNamespace(state="review"))
+for name, off in {
+    "all on": (),
+    "moves": ["gui.battle_log_moves"],
+    "effects": ["gui.battle_log_effects"],
+    "both": ["gui.battle_log_moves", "gui.battle_log_effects"],
+    "battle log": ["gui.reviewer_text_message_box"],
+    "pop-ups": ["gui.show_reviewer_popups"],
+}.items():
+    for key in off:
+        settings.config[key] = False
+    d.set_enemy(species="Snorlax", level=40, moves=["tackle"])
+    shown.clear()
+    events = d.answer("again")
+    seen[name] = {
+        "turn": [msg for msg, x in shown if not x],
+        "changes": [msg for msg, x in shown if x],
+        "events": [str(e["message"]) for e in events if e["type"] == "tooltip"],
+        "log": [str(e["message"]) for e in events if e["type"] == "log"],
+        "errors": [str(e.get("exception")) for e in events if e["type"] == "error"],
+    }
+    for key in off:
+        settings.config[key] = True
+print("HARNESS_RESULT:" + json.dumps(seen))
+"""
+    )
+    assert not any(turn["errors"] for turn in result.values()), result
+    on = result["all on"]
+    assert "Eevee used Swift!" in "\n".join(on["turn"]) and on["changes"]
+    assert "used" not in "\n".join(result["moves"]["turn"])
+    assert result["moves"]["changes"]
+    assert "used" in "\n".join(result["effects"]["turn"])
+    assert result["effects"]["changes"] == []
+    for name in ("both", "battle log", "pop-ups"):
+        assert result[name]["turn"] == result[name]["changes"] == [], name
+        # Ankimon's own function got the whole turn, and that one only logs it.
+        assert "used" in "\n".join(result[name]["events"]), name
+    for name in ("all on", "moves", "effects"):
+        log = "\n".join(result[name]["log"])
+        assert log.count("Eevee used Swift!") == 1 == log.count("Multiplier"), name
 
 
 def test_victory_path_move_gate_sees_moves_learned_at_level_up():
@@ -616,6 +799,8 @@ if __name__ == "__main__":
     test_state_snapshot_and_single_answer()
     test_auto_battle_mode_cycles()
     test_battle_loop_survives_dead_windows()
+    test_no_round_is_fought_while_catch_or_defeat_is_open()
+    test_an_engine_error_is_shown_once()
     test_victory_path_move_gate_sees_moves_learned_at_level_up()
     test_amulet_coin_doubles_cash_reward_interval()
     test_item_picker_suggests_cell_battery_from_an_empty_hand()

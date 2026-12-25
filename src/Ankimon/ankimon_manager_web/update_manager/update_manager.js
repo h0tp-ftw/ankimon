@@ -92,11 +92,26 @@
 	const SOURCE_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { ...DAY, hour: '2-digit', minute: '2-digit', hour12: false });
 	const requestCount = new Intl.NumberFormat().format;
 	const resetClock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
-	const accessWarnings = {
-		session: 'Secure storage is unavailable. This token will be forgotten when Anki quits.',
-		rejected: 'GitHub rejected the token. Ankimon works without it until you replace it.',
-		unavailable: 'Could not read the saved token. Ankimon works without it for now.',
-	};
+	const KEYCHAIN_LOCKED = ['Keychain locked', 'Keychain error -128'];  // -128 is Cancel.
+	// It is open and still refuses. Only locking and unlocking it helps, which affects
+	// every app, so say so first: Ankimon locks it only after this reason was shown.
+	const KEYCHAIN_REFUSED = 'Keychain error -25293';
+
+	// The reason names the password store and its error number, so a report says what went wrong.
+	function accessWarning({ state, reason = '' }) {
+		const why = reason && ` (${reason})`;
+		return {
+			session: keychainRefused({ state, reason }) ? 'Saved until Anki restarts.'
+				: `Could not save the token${why}. It will only be saved until Anki restarts.`,
+			rejected: 'GitHub rejected the token. Ankimon works without it until you replace it.',
+			unavailable: `Could not read the saved token${why}. Restart Anki to try again, or replace it.`,
+		}[state];
+	}
+
+	// Whether the keychain's password can help. After any other error macOS asks for none.
+	function keychainRefused({ state, reason }) {
+		return state === 'session' && [...KEYCHAIN_LOCKED, KEYCHAIN_REFUSED].includes(reason);
+	}
 
 	const byId = (id) => document.getElementById(id);
 	const all = (selector) => [...document.querySelectorAll(selector)];
@@ -254,11 +269,20 @@
 		const { name, section, play } = animation;
 		const open = ANIMATED[state.view] === section;
 		const home = Object.keys(ANIMATED).find((view) => name.startsWith(`${ANIMATED[view]}-`));
-		play({ ...state, section, view: name.startsWith(`${section}-`) ? state.view : open ? home : '' });
-		// It has its turn when it plays for an install, however often the player leaves and comes back.
-		if (state.phase !== 'installing' || operation.played || !open) return;
-		operation.played = true;
-		bridge.animationPlayed(name);
+		try {
+			play({ ...state, section, view: name.startsWith(`${section}-`) ? state.view : open ? home : '' });
+		} catch (error) {
+			// An animation never gets in the way of an update. The page stays still from here on.
+			animation.play = null;
+			console.error(error);
+			return;
+		}
+		// It has its turn when the player sees an install end well. After a failure, or when they were
+		// somewhere else, it is still new.
+		if (!operation) return;
+		if (operation.watched && open && state.phase === 'done') bridge.animationPlayed(name);
+		operation.watched = open && state.phase === 'installing';
+		operation.begun ||= operation.watched;
 	}
 
 	function animate(state) {
@@ -278,7 +302,10 @@
 				if (animation !== mine || !sheet) return;
 				sheet.disabled = false;
 				Object.assign(mine, { sheet, play: window.updateAnimations[name] });
-				playAnimation(JSON.parse(animatedState));
+				// An install that a pop-up started is quicker than these files. It has a beginning too.
+				const now = JSON.parse(animatedState);
+				if (now.phase === 'installing' && !operation.begun) playAnimation({ ...now, phase: 'idle', percent: null, detail: '' });
+				playAnimation(now);
 			});
 			return;
 		}
@@ -404,6 +431,7 @@
 		tokenInput.readOnly = busyOperations.has('github-token');  // Disabling it would drop the focus.
 		byId('github-token-save').disabled = busy || !tokenInput.value.trim();
 		byId('github-token-remove').disabled = busy;
+		byId('github-token-keep').disabled = busyOperations.has('keychain') || busyOperations.has('github-token');
 		byId('git-pull-btn').disabled = busy || !gitPullAllowed;
 		all('.dialogue-actions button').forEach((button) => { button.disabled = busy && button.id !== 'token-offer-btn'; });
 	}
@@ -605,6 +633,7 @@
 		document.addEventListener('keydown', onKey);
 		modalSession = {
 			opener,
+			close,
 			detach: () => document.removeEventListener('keydown', onKey),
 		};
 		if (appContainer) appContainer.setAttribute('inert', '');
@@ -617,10 +646,17 @@
 	}
 
 	// ---------- GitHub token ----------
-	function tokenFeedback(message, isError = false) {
+	function tokenFeedback(message, isError = false, canKeep = false) {
 		setText('github-token-feedback', message || '');
+		setVisible(byId('github-token-keep'), canKeep);
 		byId('github-token-feedback').classList.toggle('is-error', isError);
 		tokenInput.setAttribute('aria-invalid', String(isError));
+	}
+
+	let savingToken = false;
+
+	function showAccessWarning() {
+		tokenFeedback(accessWarning(access), false, keychainRefused(access));
 	}
 
 	function openTokenEditor() {
@@ -648,8 +684,8 @@
 			: 'Paste a personal access token';
 		setText('github-token-save', configured ? 'Replace' : 'Save');
 		if (previous !== state) {
-			tokenFeedback(accessWarnings[state]);
-			if (accessWarnings[state]) accessPanel.open = true;
+			showAccessWarning();
+			if (accessWarning(status)) accessPanel.open = true;
 		}
 	};
 
@@ -662,6 +698,10 @@
 			storage: 'Could not update the token. Check your system password manager.',
 			busy: 'Wait for the current update check to finish, then try again.',
 		};
+		// Only right after a save, and never over something else.
+		const ask = savingToken && !error && keychainRefused(access)
+			&& section === 'developer' && !modalSession && !document.hidden;
+		savingToken = false;
 		if (error) {
 			accessPanel.open = true;
 			tokenFeedback(messages[error], true);
@@ -669,13 +709,15 @@
 			return;
 		}
 		const { state } = access;
-		tokenFeedback(accessWarnings[state]);
+		showAccessWarning();
 		if (state !== 'session') {
 			accessPanel.open = false;
 			if (accessPanel.contains(document.activeElement)) accessPanel.querySelector('summary').focus();
 		}
-		showToast(state === 'anonymous' ? 'Token removed' :
-			state === 'session' ? 'Token active for this session' : 'GitHub token saved');
+		if (!ask) {
+			showToast(state === 'anonymous' ? 'Token removed' :
+				state === 'session' ? 'Token active for this session' : 'GitHub token saved');
+		}
 		developerData = null;
 		developerLoading = true;
 		if (prLookupFailure) {
@@ -684,6 +726,69 @@
 		}
 		if (spriteCheck.status === 'rate_limited') spriteCheck = { status: '' };
 		renderPage();
+		if (ask) askToKeepToken();
+	};
+
+	// A Mac did not save the token. Ask before macOS wants a password, so that it is
+	// clear why, and show in the same pop-up how it went.
+	let keepSession = null;
+
+	function askToKeepToken() {
+		const template = byId('step-keep-token');
+		showModal(template.title, template.content.cloneNode(true), '', null, { showCancel: false, step: 'keep-token' });
+		const session = keepSession = modalSession;
+		const modal = byId('update-modal');
+		const choices = [byId('keep-forever'), byId('keep-until-restart')];
+		describeSession();
+		if (access.reason === KEYCHAIN_REFUSED) setText('keep-note', 'Your Mac locks your keychain, then asks for its password');
+		choices.forEach((choice) => {
+			choice.addEventListener('focus', () => choices.forEach((other) => {
+				other.parentElement.classList.toggle('current', other === choice);
+			}));
+			choice.addEventListener('mouseenter', () => choice.focus());
+		});
+		choices[0].addEventListener('click', () => {
+			waitForKeychain(true, 'Waiting for your Mac');
+			bridge.unlockKeychain();
+		});
+		choices[1].addEventListener('click', session.close);
+		modal.addEventListener('click', function outside(event) {
+			if (modalSession !== session) modal.removeEventListener('click', outside);
+			else if (event.target === modal) session.close();
+		});
+	}
+
+	function describeSession() {
+		byId('keep-until-restart').querySelector('small').textContent = KEYCHAIN_LOCKED.includes(access.reason)
+			? 'Your keychain stays locked' : 'Your Mac refused to save it';
+	}
+
+	function waitForKeychain(waiting, note) {
+		byId('keep-forever').disabled = byId('keep-until-restart').disabled = waiting;
+		setText('keep-note', note);
+	}
+
+	window.onKeychainAnswer = () => {
+		const asking = Boolean(modalSession) && modalSession === keepSession;
+		showAccessWarning();
+		if (access.state === 'session') {
+			if (!asking) return;
+			waitForKeychain(false, KEYCHAIN_LOCKED.includes(access.reason) ? 'Your keychain is still locked'
+				: access.reason === KEYCHAIN_REFUSED ? 'Not saved (error -25293). To try again, your Mac locks your keychain and asks for its password'
+					: `Your Mac did not save it${access.reason ? ` (${access.reason})` : ''}`);
+			describeSession();
+			byId('keep-forever').focus();
+			return;
+		}
+		if (asking) modalSession.close();
+		if (access.state !== 'saved') return;
+		// The link that opened the pop-up is gone, so something else takes the focus.
+		const takeFocus = asking || accessPanel.contains(document.activeElement);
+		// Closing the editor would clear another token that is being entered.
+		const entering = Boolean(tokenInput.value);
+		if (!entering) accessPanel.open = false;
+		if (takeFocus) (entering ? tokenInput : accessPanel.querySelector('summary')).focus();
+		showToast('GitHub token saved');
 	};
 
 	function clearTokenInput() {
@@ -715,6 +820,7 @@
 	});
 	byId('github-token-save').addEventListener('click', () => {
 		if (!bridge || !tokenInput.value.trim()) return;
+		savingToken = true;
 		bridge.setGitHubToken(tokenInput.value);
 		clearTokenInput();
 		tokenInput.focus();
@@ -727,6 +833,10 @@
 			tokenInput.focus();
 			bridge.setGitHubToken('');
 		});
+	});
+
+	byId('github-token-keep').addEventListener('click', () => {
+		if (bridge) askToKeepToken();
 	});
 
 	// ---------- Pickers ----------
@@ -1120,6 +1230,9 @@
 		}));
 	}
 
+	// A long list makes the page slow. The message still counts every change.
+	const MOST_CHANGES_SHOWN = 15;
+
 	// The newest commit of main (Pre-release) or of the installed source.
 	function renderBranch(data) {
 		const state = data.state || {};
@@ -1158,7 +1271,9 @@
 			? commitLink(remoteSha, remoteSha.slice(0, 7), 'px-link out') : 'Not available');
 		setFacts('branch-changes', [label, changes]);
 		setText('branch-updates-title', inPreRelease ? 'Recent changes on main' : `Changes in ${label}`);
-		renderCommits(byId('recent-commits'), commits);
+		renderCommits(byId('recent-commits'), commits.slice(0, MOST_CHANGES_SHOWN));
+		setText('recent-limit', `This only shows the last ${MOST_CHANGES_SHOWN} to prevent a stack overflow.`);
+		setVisible(byId('recent-limit'), commits.length > MOST_CHANGES_SHOWN);
 		setVisible(byId('recent-changes'), commits.length > 0);
 
 		const update = { action: 'branch-update-btn', label: switchingToMain ? 'Switch to pre-release' : 'Update now' };
@@ -1440,6 +1555,29 @@
 		});
 	}
 
+	// "Update Now" in a pop-up outside this page was the question, so nothing is asked again.
+	// Python keeps it until the page is free, and forgets it when the window is closed.
+	function askForPrompted() {
+		if (bridge && updateData && !busyOperations.size) bridge.takePrompted(installPrompted);
+	}
+
+	function installPrompted(prompted) {
+		if (!prompted) return;
+		const { source_type: type, source_name: name } = prompted;
+		modalSession?.close();
+		const preRelease = type === 'branch' && name === 'main';
+		section = type === 'release' || preRelease ? 'releases' : 'developer';
+		if (section === 'developer') selectedDeveloperView = updateData.show_branch_views ? 'current' : 'source';
+		else selectedReleaseView = preRelease ? 'pre-release' : updateData.releases.find((entry) => entry.name === name).channel;
+		selectedRelease = type === 'release' ? name : '';
+		switchView();
+		if (section === 'developer' && !developerData && !developerLoading) loadDeveloperData();
+		// A Git checkout has to be clean first, so there the player goes on from here.
+		if (updateData.git_clone) return;
+		// By its name, so that it is what the pop-up said.
+		startInstall(type, name, type === 'release' ? `Installing ${name}` : `Updating ${preRelease ? 'the pre-release' : `branch ${name}`}`);
+	}
+
 	function installedExternalSource() {
 		if (!updateData) return null;
 		const source = sourceLinkTarget('installed');
@@ -1628,6 +1766,7 @@
 		if (!data.show_branch_views) selectedDeveloperView = 'source';
 		renderGit(data);
 		renderPage();
+		askForPrompted();
 	};
 
 	// Python looks for updates by itself. New sprites it found need no second check.
@@ -1694,6 +1833,7 @@
 		}
 		if (data.busy && data.kind === 'sprites-install') setOperation({ view: 'sprites', text: 'Updating sprites', percent: 0, installing: true });
 		renderDialogue();
+		askForPrompted();
 	};
 
 	window.onUpdateInstallStarted = () => {

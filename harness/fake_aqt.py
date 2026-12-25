@@ -5,7 +5,7 @@ This is the Tier-2 shim. Unlike the Tier-1 fakes (which replace Ankimon's own
 windows), this fakes only **Anki** — `mw`, `gui_hooks`, `aqt.qt`, `aqt.utils`,
 etc. — and uses **real PyQt6** underneath. So `import Ankimon` runs the real
 `__init__.py` -> `singletons.py` -> builds the real Qt windows (real widgets,
-real memory, real PC box). Nothing is drawn (QT_QPA_PLATFORM=offscreen), but
+real memory, real bag). Nothing is drawn (QT_QPA_PLATFORM=offscreen), but
 everything else is the genuine add-on, which is what makes real-Qt glitches /
 memory behaviour reproducible.
 
@@ -20,8 +20,9 @@ What's faked and why:
 - `aqt.qt` — a faithful re-export of real PyQt6 (+ qconnect, sip, WebEngine stubs).
 - `aqt.utils` — showInfo/tooltip/qconnect/tr/askUser + WebEngine stubs.
 - `anki.hooks` (addHook/wrap) + `anki.buildinfo.version`.
-- WebEngine classes are lightweight stubs so the 3 info windows import/construct
-  without pulling in Chromium (PyQt6-WebEngine). Everything else is real Qt.
+- WebEngine classes are lightweight stubs so the 3 info windows and the web shell
+  work without pulling in Chromium (PyQt6-WebEngine): their pages stay empty, but
+  the real bridges answer. Everything else is real Qt.
 """
 
 from __future__ import annotations
@@ -70,6 +71,8 @@ class _HookRegistry(ModuleType):
 # --- WebEngine stubs (avoid pulling in Chromium) ---------------------------
 
 def _make_webengine_stubs(QWidget):
+    from PyQt6.QtCore import QMetaObject, Qt, pyqtSignal, pyqtSlot
+
     class _StubWebEnginePage:
         class NavigationType:
             NavigationTypeLinkClicked = 0
@@ -80,18 +83,41 @@ def _make_webengine_stubs(QWidget):
         def acceptNavigationRequest(self, *a, **k):
             return True
 
+        def runJavaScript(self, _script, *callbacks):
+            # No script runs, but whoever waits for its answer must go on.
+            for callback in callbacks:
+                if callable(callback):
+                    callback(None)
+
         def __getattr__(self, _):
             return lambda *a, **k: None
 
+    class _StubScripts(list):
+        def find(self, _name):
+            return []
+
+        def insert(self, script):
+            self.append(script)
+
     class _StubWebEngineProfile:
         def __init__(self, *a, **k):
-            pass
+            self._scripts = _StubScripts()
+
+        def scripts(self):
+            return self._scripts
 
         def __getattr__(self, _):
             return lambda *a, **k: None
 
     class _StubWebEngineScript:
-        pass
+        class InjectionPoint:
+            DocumentCreation = 0
+
+        class ScriptWorldId:
+            ApplicationWorld = 1
+
+        def __getattr__(self, _):
+            return lambda *a, **k: None
 
     class _StubWebEngineSettings:
         class WebAttribute:
@@ -104,26 +130,45 @@ def _make_webengine_stubs(QWidget):
             pass
 
     class _StubWebEngineView(QWidget):
+        """A page that loads at once and stays empty.
+
+        So the web shell can be built, shown and driven through its bridges, and it
+        collects and sends the data of each screen as it does in Anki.
+        """
+
+        loadFinished = pyqtSignal(bool)
+
         def __init__(self, *a, **k):
             super().__init__()
+            self._page = _StubWebEnginePage()
 
         def settings(self):
             return _StubWebEngineSettings()
 
         def page(self):
-            return _StubWebEnginePage()
+            return self._page
 
-        def setPage(self, *a, **k):
-            pass
+        def setPage(self, page):
+            self._page = page
 
         def setHtml(self, *a, **k):
-            pass
+            self._load()
 
         def setUrl(self, *a, **k):
-            pass
+            self._load()
 
         def load(self, *a, **k):
-            pass
+            self._load()
+
+        def _load(self):
+            # Later, as in Chromium. Qt drops the call if the view is gone by then.
+            QMetaObject.invokeMethod(
+                self, "_finish_loading", Qt.ConnectionType.QueuedConnection
+            )
+
+        @pyqtSlot()
+        def _finish_loading(self):
+            self.loadFinished.emit(True)
 
         def __getattr__(self, name):
             # QWidget.__getattr__ isn't defined; this only fires for genuinely
@@ -428,6 +473,7 @@ def install(app, user_path, real_webengine=False):
     utils.qconnect = qconnect
     utils.downArrow = lambda *a, **k: ""
     utils.openLink = lambda *a, **k: None
+    utils.openFolder = lambda *a, **k: None
     utils.getText = lambda *a, **k: ("", 0)
     utils.QWebEngineView = web_view
     utils.QWebEnginePage = web_page

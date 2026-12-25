@@ -193,7 +193,14 @@ def _check_help_and_links(groups):
         ),
     ):
         groups["Help"]["Version & Release Notes"].trigger()
-        assert version.text_browser.toPlainText() == f"Ankimon {gui_entities.addon_ver}"
+        text = version.text_browser.toPlainText()
+        assert text.startswith(f"Ankimon {gui_entities.addon_ver}\n")
+        assert "No release notes downloaded yet" in text
+        assert (
+            'href="https://github.com/h0tp-ftw/ankimon/releases"'
+            in version.text_browser.toHtml()
+        )
+        assert version.text_browser.openExternalLinks()
         groups["Help"]["Version & Release Notes"].trigger()
         assert version.text_browser.toPlainText() == "Release notes"
 
@@ -231,6 +238,8 @@ def _check_web_destinations(root, groups, singletons):
             groups["Game"]["Item Shop"].trigger()
             assert shell.pending_view == "in_shop"
             assert shell.push_screen_data.call_count == 3
+            groups["Collection"]["Pokémon PC"].trigger()
+            assert shell.current_screen == "pc"
 
 
 if __name__ == "__main__":

@@ -9,9 +9,9 @@
 	height: calc(41 * var(--px));
 	pointer-events: none;
 }
-.sprout[data-room="small"] { --px: 1px; }
-.sprout:not(.ready), .sprout[data-room="none"] { visibility: hidden; }
-.ankimon-sprites-hidden .sprout { display: none; }
+.sprout:is([data-room="small"], [data-room="tight"]) { --px: 1px; }
+.side:has(> .sprout[data-room="tight"]) > :is(.side-name, .side-foot) { margin-right: 48px; }
+.sprout:not(.ready, .missing, .ankimon-sprites-hidden *) { visibility: hidden; }
 .sprout-hole { position: absolute; inset: 0; clip-path: inset(-50px 0 var(--px)); }
 .sprout-soil { position: absolute; bottom: 0; left: 0; width: 100%; height: calc(7 * var(--px)); }
 .sprout-soil path { fill: var(--type-dark); }
@@ -47,7 +47,7 @@
 /* It wriggles free, and opens its eyes only when it is out or has to hide again.
    An apple that was there already peeks once and goes on being an apple. */
 [data-phase="installing"] .sprout-apple { animation: sprout-wriggle 1.6s steps(1) infinite; }
-.sprout-apple::before, .sprout-apple::after { opacity: var(--closed, 1); animation: var(--eyes) steps(1); }
+.sprout-apple::before, .sprout-apple::after, .sprout-worm .lids { opacity: var(--closed, 1); animation: var(--eyes) steps(1); }
 :is([data-phase="done"], [data-phase="failed"]) .sprout-apple { --closed: 0; --eyes: sprout-blink 2.4s 3; }
 [data-phase="same"] .sprout-apple { --eyes: sprout-peek 3s; }
 @keyframes sprout-wriggle {
@@ -58,6 +58,29 @@
 @keyframes sprout-blink { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
 @keyframes sprout-peek { 0%, 75% { opacity: 1; } 35% { opacity: 0; } }
 
-@media (prefers-reduced-motion: reduce) { .sprout .sprout-apple, .sprout .sprout-apple::before, .sprout .sprout-apple::after { animation: none; } }
+/* The drawn one. Its worm waits inside until the apple is out or has to hide again. */
+.sprout-drawn { display: none; width: 100%; height: 100%; fill: var(--type-fighting); }
+:is(.missing, .ankimon-sprites-hidden .sprout) .sprout-drawn { display: block; }
+:is(.missing, .ankimon-sprites-hidden .sprout) .sprout-apple { background: none; }
+:is(.missing, .ankimon-sprites-hidden .sprout) .sprout-apple::before, :is(.missing, .ankimon-sprites-hidden .sprout) .sprout-apple::after { display: none; }
+.sprout-drawn .edge { filter: brightness(0.5); }
+.sprout-drawn .shade { filter: brightness(0.75); }
+.sprout-drawn .shine { fill: white; fill-opacity: 0.5; }
+.sprout-drawn .stem { fill: var(--type-dark); }
+.sprout-leaf { fill: var(--type-grass); }
+.sprout-worm { fill: color-mix(in srgb, var(--type-fire) 45%, white); transform: translateY(13px); transition: transform 0.52s steps(13) 0.6s; }
+.sprout-worm .ring { filter: brightness(0.85); }
+.sprout-worm .eyes { fill: var(--type-ink); }
+:is([data-phase="done"], [data-phase="failed"]) .sprout-worm { transform: none; }
+[data-phase="same"] .sprout-worm { animation: sprout-look 3s steps(1); }
+@keyframes sprout-look { 0%, 85% { transform: translateY(13px); } 20%, 75% { transform: none; } 15%, 80% { transform: translateY(6px); } }
+
+@media (prefers-reduced-motion: reduce) {
+	.sprout .sprout-apple, .sprout .sprout-apple::before, .sprout .sprout-apple::after, .sprout .sprout-worm, .sprout .lids { animation: none; transition: none; }
+}
 @media (max-width: 950px) { .sprout { right: 8px; } }
-@media (max-width: 535px) { .sprout { --px: 1px; right: 14px; } }
+@media (max-width: 535px) {
+	.sprout.sprout { --px: 1px; right: 14px; }
+	.side:has(> .sprout[data-room="tight"]) > .side-name { margin-right: 45px; }
+	.side:has(> .sprout[data-room="tight"]) > .side-foot { margin-right: 0; }  /* It is in the line above. */
+}

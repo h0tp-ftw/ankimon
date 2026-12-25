@@ -12,23 +12,6 @@ def get_image_as_base64(path):
         encoded_string = base64.b64encode(image_file.read()).decode('utf-8')
     return encoded_string
 
-def split_string_by_length(input_string, max_length):
-    current_length = 0
-    current_line = []
-
-    for word in input_string.split():
-        word_length = len(word)  # Change this to calculate length in pixels
-
-        if current_length + len(current_line) + word_length <= max_length:
-            current_line.append(word)
-            current_length += word_length
-        else:
-            yield ' '.join(current_line)
-            current_line = [word]
-            current_length = word_length
-
-    yield ' '.join(current_line)
-
 def split_japanese_string_by_length(input_string, max_length):
     max_length = 30
     current_length = 0
@@ -281,29 +264,6 @@ def format_compact_number(value) -> str:
     return f"{n:,}"  # unreachable for n >= 10,000, defensive fallback
 
 
-def cp_breakdown_tooltip(pokemon_dict: dict) -> str:
-    """Human-readable CP breakdown for Qt tooltips.
-
-    Shows the formula, this Pokemon's substituted values, and the CP
-    projected at level 100 (useful for planning evolutions/training).
-    Accepts either the caught-Pokemon dict shape ("stats" = base_stats)
-    or the to_dict shape ("base_stats" = bases).
-    """
-    base_stats = pokemon_dict.get("base_stats") or pokemon_dict.get("stats") or {}
-    iv = pokemon_dict.get("iv") or {}
-    ev = pokemon_dict.get("ev") or {}
-    level = int(pokemon_dict.get("level", 1) or 1)
-    attack, defense, stamina = pokemon_go_raw_stats(base_stats, iv, ev)
-    cpm = calculate_cpm(level)
-    cp_at_100 = calculate_pokemon_go_cp(attack, defense, stamina, 100)
-    return (
-        "CP = floor(Atk × √Def × √Sta × CPM² ÷ 10)\n"
-        f"    = floor({attack:.0f} × √{defense:.0f} × √{stamina:.0f}"
-        f" × {cpm:.4f}² ÷ 10)\n"
-        f"CP at Level 100: {cp_at_100:,}"
-    )
-
-
 def calculate_cp_from_dict(pokemon_dict):
     """Calculate Combat Power from a raw Pokemon dict using the
     Pokemon GO style formula.
@@ -317,11 +277,11 @@ def calculate_cp_from_dict(pokemon_dict):
     else:
         base_stats = pokemon_dict.get("stats", {})
 
-    # Coerce level the same way cp_breakdown_tooltip does: rows restored
-    # from JSON can carry it as a string, and calculate_cpm's max(level, 1)
-    # raises TypeError when comparing str/None against int. A level that is
-    # not a number at all is meaningless rather than merely mistyped, so it
-    # falls back to 1 instead of taking down every CP read on the row.
+    # Rows restored from JSON can carry the level as a string, and
+    # calculate_cpm's max(level, 1) raises TypeError when comparing str/None
+    # against int. A level that is not a number at all is meaningless rather
+    # than merely mistyped, so it falls back to 1 instead of taking down every
+    # CP read on the row.
     try:
         level = int(pokemon_dict.get("level", 1) or 1)
     except (TypeError, ValueError):
@@ -350,6 +310,22 @@ def pokemon_cp_is_stale(pokemon_dict: dict) -> bool:
         return pokemon_dict.get("cp") != calculate_cp_from_dict(pokemon_dict)
     except Exception:
         return True
+
+
+def update_saved_cp(pokemon_dict: dict) -> None:
+    """Make a saved Pokemon's ``cp`` match its level, EVs, IVs and base stats.
+
+    ``cp`` is saved beside the values it comes from, so whatever changes one of
+    them on a saved record has to call this before that record is written. A
+    record with unusable numbers keeps the ``cp`` it has: a number that is only
+    shown must not cost a Pokemon its reward.
+    """
+    try:
+        cp = calculate_cp_from_dict(pokemon_dict)
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return
+    pokemon_dict["cp"] = cp
+
 
 def bP_none_moves(move):
     target =  move.get("target", None)

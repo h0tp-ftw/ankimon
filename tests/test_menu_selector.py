@@ -1,4 +1,4 @@
-"""The title menu of the web shell: one list of places for all nine screens (#1216).
+"""The title menu of the web shell: one list of places for every screen (#1216).
 
 harness/checks/probe_real_menu_selector.py checks how it behaves in a browser.
 """
@@ -15,6 +15,7 @@ PAGES = {
     "items": "ankimon_items_web/shop.html",
     "ankidex": "ankidex/ankidex.html",
     "team": "ankimon_profile_web/team.html",
+    "pc": "ankimon_pc_web/pc.html",
     "profile": "ankimon_profile_web/profile.html",
     "settings": "ankimon_items_web/settings.html",
     "mobile": "ankimon_mobile_web/mobile.html",
@@ -70,4 +71,11 @@ def test_older_pages_keep_their_own_colors(screen, path):
 def test_pixel_font_does_not_replace_the_font_of_older_pages():
     pixel = (SRC / "web" / "pixel-ui.css").read_text("utf-8")
     faces = re.findall(r"@font-face \{[^}]*font-family: ([^;]+);", pixel)
-    assert faces == ['"Pixel UI"']
+    assert faces == ['"Pixel UI"', '"Pixel UI Book"', '"Pokemon GB"']
+    # The last one is for an easter egg in Updates, and for nothing else.
+    users = {
+        sheet.name
+        for sheet in SRC.rglob("*.css")
+        if '"Pokemon GB"' in sheet.read_text("utf-8")
+    }
+    assert users == {"pixel-ui.css", "update_manager.css"}

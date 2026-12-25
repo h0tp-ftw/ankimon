@@ -30,7 +30,7 @@ def _resolve_bundled_asset(addon, request_path):
 
 def run_proof(screenshots=None):
     """Prove real PC release retains the icon with a restricted media adapter."""
-    from PyQt6.QtCore import Qt, QUrl
+    from PyQt6.QtCore import QUrl
     from PyQt6.QtTest import QTest
     from PyQt6.QtWebEngineCore import (
         QWebEnginePage,
@@ -38,7 +38,6 @@ def run_proof(screenshots=None):
         qWebEngineChromiumVersion,
     )
     from PyQt6.QtWebEngineWidgets import QWebEngineView
-    from PyQt6.QtWidgets import QPushButton
 
     from harness.checks.probe_real_webengine import _run_javascript, _wait_until
     from harness.real_driver import RealDriver
@@ -93,7 +92,7 @@ def run_proof(screenshots=None):
                 },
             )
         from Ankimon.pyobj.reviewer_obj import Reviewer_Manager
-        from Ankimon.singletons import get_pokemon_pc
+        from Ankimon.singletons import get_items_window
         from harness.fixtures import build_pokemon, set_enemy
 
         services = driver.services
@@ -235,17 +234,25 @@ def run_proof(screenshots=None):
         # No explicit invalidation: exercise the real DB -> reviewer invalidation.
         check_icon(True, "saved catch updates an already rendered enemy")
 
-        pc = get_pokemon_pc()
+        pc = get_items_window()
+        pc.pending_pc_pokemon = pokemon["individual_id"]
+        pc.load_screen("pc")
         pc.show()
-        pc.refresh_pokemon_grid()
-        pc.show_pokemon_details({"individual_id": pokemon["individual_id"]})
-        buttons = [
-            b for b in pc.findChildren(QPushButton) if b.text() == "Release Pokémon"
-        ]
-        assert len(buttons) == 1, "real PC release button missing"
+        pc_page = pc.webview_pc.page()
+
+        def in_pc(script):
+            return _run_javascript(pc_page, script)
+
+        assert _wait_until(
+            lambda: in_pc("document.getElementById('pc-name').textContent === 'Pikachu'")
+        ), "the PC did not open the catch"
+        in_pc("document.getElementById('release').click()")
+        confirm = "document.getElementById('confirm-title').textContent"
+        assert _wait_until(lambda: in_pc(confirm) == "Release Pikachu?")
         save_screenshot("pc-before-release.png", pc)
-        QTest.mouseClick(buttons[0], Qt.MouseButton.LeftButton)
-        assert db.get_pokemon(pokemon["individual_id"]) is None, (
+        assert db.get_pokemon(pokemon["individual_id"]), "released without asking"
+        in_pc("document.getElementById('confirm-ok').click()")
+        assert _wait_until(lambda: db.get_pokemon(pokemon["individual_id"]) is None), (
             "PC release did not delete catch"
         )
         assert any(

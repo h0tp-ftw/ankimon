@@ -10,7 +10,8 @@ from .pokedex_functions import (
 from .friendship_evolution import check_friendship_evolution_for_pokemon
 from .learnset_retrieval import get_levelup_move_for_pokemon
 from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled, best_moves
-from .drawing_utils import tooltipWithColour
+from .move_locks import locked_move_ids
+from .drawing_utils import show_message
 from ..move_names import format_move_name, normalize_move_id
 from ..services import services
 
@@ -38,6 +39,9 @@ def auto_learn_moves(pokemon, attacks, new_attacks):
         if key not in known:
             offered.setdefault(key, move)
     if not offered:
+        return list(attacks)
+    if len(locked_move_ids({**pokemon, "attacks": list(attacks)})) >= MAX_MOVES:
+        # There is nothing to choose, so nobody is asked either.
         return list(attacks)
     if len(known) > MAX_MOVES:
         return None
@@ -142,6 +146,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     if not new_attacks:
         return
 
+    automatic = auto_move_replacement_enabled(services.settings)
     attacks = fit_new_moves(logger, display_name, attacks, new_attacks, pokemon=pokemon)
 
     if attacks == original_attacks:
@@ -158,19 +163,26 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
         expected_pokemon,
         attacks,
         expected_db_identity=db_identity,
+        automatic=automatic,
     )
     if updated is None:
         logger.log(
             "warning",
-            f"Skipping stale moveset choice for {display_name}; use Remember Attacks to teach the moves later.",
+            f"Skipping stale moveset choice for {display_name}; the Pokémon PC can teach the moves later.",
         )
         return
     pokemon.update(updated)
+    try:
+        from ..singletons import notify_stats_changed
+
+        notify_stats_changed()
+    except Exception:
+        pass  # An open Ankimon window shows the moves at its next refresh.
     msg = learned_moves_message(display_name, original_attacks, updated["attacks"])
     if msg:
         logger.log("info", msg)
         if not _in_bulk_resolve():
-            tooltipWithColour(msg, LEVEL_UP_COLOR)
+            show_message(msg, LEVEL_UP_COLOR)
 
 
 def learned_moves_message(display_name, before, after):
@@ -213,7 +225,7 @@ def show_learned_moves(*messages):
     if services.logger:
         for message in messages:
             services.logger.log("info", message)
-    tooltipWithColour("\n".join(messages), LEVEL_UP_COLOR)
+    show_message("\n".join(messages), LEVEL_UP_COLOR)
 
 
 def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
@@ -265,7 +277,7 @@ def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
     if new_attacks and not auto:
         if _in_bulk_resolve():
             # Never pop a dialog while replaying a bulk backlog; the moves are
-            # still reachable via Remember Attacks.
+            # still reachable in the Pokémon PC.
             logger.log(
                 "info",
                 f"[Bulk Resolve] Discarded learning new moves {new_attacks} on {display_name}.",
@@ -436,7 +448,7 @@ def _choose_moveset_or_keep(logger, display_name, attacks, new_attacks):
     if chosen is None:
         logger.log(
             "info",
-            f"{display_name} did not learn {new_attacks}; use Remember Attacks to teach them later.",
+            f"{display_name} did not learn {new_attacks}; the Pokémon PC can teach them later.",
         )
         return attacks
     applied = _apply_moveset_choice(attacks, new_attacks, chosen)
@@ -563,6 +575,8 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
     grants it to every other team member). Returns False if the Pokémon
     no longer exists (released/traded since it was selected/added to the
     team), True otherwise."""
+    from ..business import update_saved_cp
+
     db = services.db
     db_identity = db.identity_token()
     remove_level_cap = settings_obj.get("misc.remove_level_cap")
@@ -581,10 +595,19 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
         if pokemon is None:
             return False
         current_level = int(pokemon["level"])  # MODIFIED: Use local variable for level
-        if pokemon.get("held_item") == "lucky-egg":
-            exp = int(exp * 1.5)  # Multiply by 1.5 if pokemon holds lucky egg
-            msg += f"{pokemon['name']}'s Lucky Egg boosts its XP gained!\n"
-        current_xp = pokemon.get("xp") or pokemon.get("stats", {}).get("xp", 0)
+
+        def at_level_cap(level):
+            return not remove_level_cap and level >= 100
+
+        if at_level_cap(current_level):
+            # Freeze XP at the cap; the reward still earns friendship below.
+            exp = 0
+            current_xp = pokemon.get("xp") or pokemon.get("stats", {}).get("xp", 0)
+        else:
+            if pokemon.get("held_item") == "lucky-egg":
+                exp = int(exp * 1.5)  # Multiply by 1.5 if pokemon holds lucky egg
+                msg += f"{pokemon['name']}'s Lucky Egg boosts its XP gained!\n"
+            current_xp = pokemon.get("xp") or pokemon.get("stats", {}).get("xp", 0)
         growth_rate = pokemon[
             "growth_rate"
         ]  # MODIFIED: Use local variable for growth rate
@@ -595,52 +618,58 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
 
         levels_gained = 0
         logger.log("info", "Running XP share function")
-        if experience_needed > exp + current_xp:
-            pokemon["xp"] = current_xp + exp
-        else:
-            while exp + current_xp > experience_needed:
-                if remove_level_cap or current_level < 100:
-                    if levels_gained >= 10:
-                        logger.log(
-                            "error",
-                            f"XP Share level-up loop exceeded safety cap of 10 for {pokemon['name']}",
-                        )
-                        exp = max(0, experience_needed - 1)
+        if not at_level_cap(current_level):
+            if experience_needed > exp + current_xp:
+                pokemon["xp"] = current_xp + exp
+            else:
+                while exp + current_xp > experience_needed:
+                    if remove_level_cap or current_level < 100:
+                        if levels_gained >= 10:
+                            logger.log(
+                                "error",
+                                f"XP Share level-up loop exceeded safety cap of 10 for {pokemon['name']}",
+                            )
+                            exp = max(0, experience_needed - 1)
+                            current_xp = 0
+                            break
+                        levels_gained += 1
+                        current_level += 1
+                        exp = exp + current_xp - experience_needed
                         current_xp = 0
+                        experience_needed = int(
+                            find_experience_for_level(
+                                growth_rate, current_level, remove_level_cap
+                            )
+                        )  # MODIFIED: Recalculate needed XP
+                        msg += f"XP increased for {pokemon['name']} with level {current_level} and XP {exp}\n"
+                    else:
                         break
-                    levels_gained += 1
-                    current_level += 1
-                    exp = exp + current_xp - experience_needed
-                    current_xp = 0
-                    experience_needed = int(
-                        find_experience_for_level(
-                            growth_rate, current_level, remove_level_cap
-                        )
-                    )  # MODIFIED: Recalculate needed XP
-                    msg += f"XP increased for {pokemon['name']} with level {current_level} and XP {exp}\n"
-                else:
-                    break
-            pokemon["level"] = current_level
-            pokemon["xp"] = 0 if exp < 0 else exp
-            if levels_gained > 0:
-                # Levelling up fully heals the Pokemon to its new max HP.
-                # _derived_max_hp, not _pokemon_max_hp: the latter falls back
-                # to stats.hp, which legacy saves used for *base* HP.
-                new_max_hp = db._derived_max_hp(pokemon)
-                if new_max_hp is not None:
-                    pokemon["current_hp"] = int(new_max_hp)
-                    pokemon.pop("hp", None)
-                    if (
-                        str(pokemon.get("battle_status") or "").strip().lower()
-                        == "fainted"
-                    ):
-                        pokemon["battle_status"] = "fighting"
+                pokemon["level"] = current_level
+                # The loop folds current_xp into exp on its first pass only; an
+                # exact threshold hit runs it zero times, so the stored progress
+                # still has to be carried over here.
+                pokemon["xp"] = 0 if exp < 0 else exp + current_xp
+                if levels_gained > 0:
+                    # Levelling up fully heals the Pokemon to its new max HP.
+                    # _derived_max_hp, not _pokemon_max_hp: the latter falls back
+                    # to stats.hp, which legacy saves used for *base* HP.
+                    new_max_hp = db._derived_max_hp(pokemon)
+                    if new_max_hp is not None:
+                        pokemon["current_hp"] = int(new_max_hp)
+                        pokemon.pop("hp", None)
+                        if (
+                            str(pokemon.get("battle_status") or "").strip().lower()
+                            == "fainted"
+                        ):
+                            pokemon["battle_status"] = "fighting"
 
         # Passive XP Share earns less friendship than battling; neither is capped.
         friendship_gain = random.randint(1, 2)
         if pokemon.get("held_item") == "soothe-bell":
             friendship_gain = int(friendship_gain * 1.5)
         pokemon["friendship"] = pokemon.get("friendship", 0) + friendship_gain
+
+        update_saved_cp(pokemon)
 
     if levels_gained > 0:
         try:
@@ -761,18 +790,16 @@ def xp_share_gain_exp(
     if not xp_share_individual_id or xp_share_individual_id == main_pokemon_id:
         return exp
 
-    original_exp = int(exp * 0.5)
-    half_exp = int(exp * 0.5)
-
     if services.db.get_pokemon(xp_share_individual_id) is None:
         # The XP-Share target may have been released or traded away since it
         # was selected, leaving a dangling individual_id in settings. Clear
-        # the stale setting and return the already-computed half-exp so the
-        # main Pokémon still gets its share and the review continues normally.
+        # the stale setting. Nobody shares, so the active Pokémon gets it all.
         settings_obj.set("trainer.xp_share", None)
         logger.log("info", "XP Share target no longer exists; cleared the setting.")
-        return original_exp
+        return exp
 
+    original_exp = int(exp * 0.5)
+    half_exp = int(exp * 0.5)
     _grant_xp_to_pokemon(
         logger, settings_obj, evo_window, xp_share_individual_id, half_exp
     )

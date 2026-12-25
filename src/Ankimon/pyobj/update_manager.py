@@ -1,5 +1,6 @@
+from contextlib import ExitStack, contextmanager
 import fnmatch
-import io
+import hashlib
 import json
 import os
 import re
@@ -19,8 +20,14 @@ from typing import Optional
 from aqt import mw
 from aqt.operations import QueryOp
 
+from .. import engine_install
 from ..resources import addon_dir
-from ..save_import import _fsync_directory, _is_link
+from ..save_import import (
+    _fsync_directory,
+    _is_file_lock_error,
+    _is_link,
+    _retry_on_file_lock,
+)
 from . import github_api
 
 REPO_OWNER = "h0tp-ftw"
@@ -1319,6 +1326,12 @@ def _collect_code_files(gitignore_patterns: list[str]) -> dict[str, Path]:
     return code_files
 
 
+def _same_contents(archive: zipfile.ZipFile, name: str, path: Path) -> bool:
+    if archive.getinfo(name).file_size != path.stat().st_size:
+        return False
+    return archive.read(name) == path.read_bytes()
+
+
 def _copy_verified(source: Path, destination: Path, *, durable=False) -> None:
     """Copy a recovery file and check its bytes before relying on it."""
     shutil.copy2(source, destination)
@@ -1375,37 +1388,98 @@ def _fetch_submodule_sha(ref: str) -> Optional[str]:
     return None
 
 
-def _download_and_extract_submodule(
-    sha, install_member, status_cb=None, progress_cb=None
-):
-    """Write engine files through the same installer used for the main archive."""
-    if status_cb:
-        status_cb("Downloading poke_engine submodule package...")
+def _target_engine(archive, prefix, ref):
+    """Use the target's checksums, even when the engine changes between releases."""
+    sha = _fetch_submodule_sha(ref) or _archive_engine_sha(archive, prefix)
+    try:
+        manifest = archive.read(prefix + engine_install.MANIFEST)
+    except KeyError:
+        # A downgrade to an older release may still use the same engine.
+        sha = sha or DEFAULT_SUBMODULE_SHA
+        try:
+            pin = engine_install.engine_manifest()
+        except FileNotFoundError:
+            return sha, None
+        return sha, pin["files"] if pin["commit"] == sha else None
+
+    pin = engine_install.engine_manifest(manifest)
+    if sha and pin["commit"] != sha:
+        raise ValueError("The update's battle engine manifest is out of date.")
+    # A new engine can retire modules. An unchanged Git commit cannot.
+    if pin["commit"] == DEFAULT_SUBMODULE_SHA and not engine_install.REQUIRED.issubset(
+        pin["files"]
+    ):
+        raise ValueError("The update's battle engine manifest is incomplete.")
+    return pin["commit"], pin["files"]
+
+
+@contextmanager
+def _engine_files(sha, hashes, patterns, progress_cb):
+    """Keep a verified ZIP open until its files have been installed."""
     url = f"https://github.com/ArdentRoe/poke-engine/archive/{sha}.zip"
     zip_path = _download_zip_to_temp(url, progress_cb=progress_cb)
     if not zip_path:
-        raise OSError("Failed to download poke_engine submodule zip archive.")
+        raise OSError("Failed to download the battle engine (poke_engine).")
 
     try:
-        if status_cb:
-            status_cb("Extracting poke_engine submodule...")
         with zipfile.ZipFile(zip_path) as archive:
-            names = archive.namelist()
-            if not names:
-                raise ValueError("poke_engine submodule archive is empty.")
-            prefix = names[0].partition("/")[0] + "/"
-            installed = 0
-            for name in names:
-                if name.startswith(prefix) and not name.endswith("/"):
-                    rel = "poke_engine/" + name[len(prefix) :]
-                    installed += install_member(archive, name, rel)
-            if not installed:
-                raise ValueError("No engine files found in the submodule archive.")
+            commit = _archive_commit(archive)
+            if commit and commit != sha:
+                raise ValueError("The poke_engine archive has the wrong version.")
+            files = {}
+            root = None
+            for member in archive.infolist():
+                if member.is_dir():
+                    continue
+                folder, _, name = member.filename.partition("/")
+                rel = "poke_engine/" + name
+                engine_install.check_member_path(rel)
+                if not folder or (root and root != folder) or rel in files:
+                    raise ValueError("Invalid poke_engine archive layout.")
+                root = folder
+                if _should_preserve(rel, patterns):
+                    continue
+                # Read every member now to catch bad CRCs before removing any
+                # code. Older releases do not provide per-file checksums.
+                data = archive.read(member)
+                if hashes is None and not data and name in engine_install.REQUIRED:
+                    raise ValueError(f"Empty engine file: {rel}")
+                if (
+                    hashes is not None
+                    and hashes.get(name) != hashlib.sha256(data).hexdigest()
+                ):
+                    raise ValueError(f"Unexpected or damaged engine file: {rel}")
+                files[rel] = (archive, member.filename)
+            for name in hashes or engine_install.REQUIRED:
+                if "poke_engine/" + name not in files:
+                    raise ValueError(f"Missing engine file: poke_engine/{name}")
+            yield files
     finally:
         try:
             os.unlink(zip_path)
         except OSError:
             pass
+
+
+def _log_failed_update(message: str) -> None:
+    """Keep the reason. The window that shows it may already be closed."""
+    try:
+        from ..services import services
+
+        services.logger.log("error", message)
+    except Exception:
+        print(f"Ankimon Updater: {message}")
+
+
+def _locked_file_advice(error: BaseException) -> str:
+    """What a player can do when Windows would not let go of a file."""
+    if not _is_file_lock_error(error):
+        return ""
+    return (
+        ".\n\nAnki or another program may be using this file. To update anyway, download "
+        f"Ankimon.ankiaddon from https://github.com/{REPO_OWNER}/{REPO_NAME}/releases, "
+        "close Anki, and then open the downloaded file."
+    )
 
 
 def pause_sounds_for_update() -> None:
@@ -1467,14 +1541,11 @@ def apply_update(
                 status_cb(message)
 
     def submodule_progress(current: int, total: int):
-        """Map submodule download progress (0-100%) to the 97-99% range."""
         if total > 0:
-            percent = int((current / total) * 100)
-            # Scale: 97% + (percent * 2 / 100) gives 97-99%
-            scaled = 97 + int((percent * 2) / 100)
-            # Clamp to 99% max
-            scaled = min(scaled, 99)
-            send_progress(scaled, 100, f"Downloading submodule... {percent}%")
+            percent = min(100, current * 100 // total)
+            send_progress(
+                percent // 10, 100, f"Downloading battle engine... {percent}%"
+            )
 
     def cleanup():
         if os.path.exists(zip_path):
@@ -1514,27 +1585,19 @@ def apply_update(
         created_dirs.append(path)
 
     def install_member(archive, name, rel):
-        if (
-            any(part in ("", ".", "..") for part in rel.split("/"))
-            or "\\" in rel
-            or ":" in rel
-        ):
-            raise ValueError(f"Invalid path in update archive: {rel}")
-        if _should_preserve(rel, gitignore_patterns):
-            return False
         dest = addon_dir / rel
         ensure_install_dir(dest.parent)
-        with archive.open(name) as source, dest.open("xb") as target:
-            # Record even a half-written file if decompression or disk I/O fails.
-            installed_files.append(dest)
-            shutil.copyfileobj(source, target)
-        return True
+        with archive.open(name) as source:
+            with _retry_on_file_lock(lambda: dest.open("xb")) as target:
+                # Record even a half-written file if decompression or disk I/O fails.
+                installed_files.append(dest)
+                shutil.copyfileobj(source, target)
 
     try:
         log("Fetching latest .gitignore from main...")
         gitignore_patterns = _get_gitignore_patterns()
         log("Validating update archive...")
-        with zipfile.ZipFile(zip_path) as zf:
+        with zipfile.ZipFile(zip_path) as zf, ExitStack() as archives:
             names = zf.namelist()
             if not names:
                 return False, "ZIP archive is empty.", None
@@ -1547,7 +1610,6 @@ def apply_update(
             # be missing or already out of date.
             archive_commit = _archive_commit(zf)
             commit_sha = archive_commit or commit_sha
-            archive_engine_sha = _archive_engine_sha(zf, src_prefix)
 
             new_files = {}
             for name in names:
@@ -1560,21 +1622,57 @@ def apply_update(
                     rel_path, gitignore_patterns
                 ):
                     continue
-                new_files[rel_path] = name
+                engine_install.check_member_path(rel_path)
+                new_files[rel_path] = (zf, name)
 
             if not new_files:
                 return False, "No addon files found in the archive.", None
 
+            # Source ZIPs omit submodule contents. Resolve and validate the
+            # engine *before* touching the live install. A process exit during
+            # a second download cannot run the exception handler below (#1432).
+            ref = archive_commit or _extract_ref_from_prefix(src_prefix)
+            log("Checking the battle engine...")
+            sub_sha, hashes = _target_engine(zf, src_prefix, ref)
+            code_files = _collect_code_files(gitignore_patterns)
+            # For a different revision, verify the full archive even if every
+            # file listed in a truncated manifest already exists locally.
+            if (
+                sub_sha == DEFAULT_SUBMODULE_SHA
+                and hashes
+                and all("poke_engine/" + name in code_files for name in hashes)
+                and engine_install.matches_engine(addon_dir / "poke_engine", hashes)
+            ):
+                for name in hashes:
+                    del code_files["poke_engine/" + name]
+            else:
+                log("Downloading the battle engine...")
+                new_files.update(
+                    archives.enter_context(
+                        _engine_files(
+                            sub_sha, hashes, gitignore_patterns, submodule_progress
+                        )
+                    )
+                )
+            send_progress(10, 100, "Battle engine checked.")
+
+            # Leave a file alone if the new version has the same one. Windows can't
+            # delete a file that is in use, and one of them undoes the whole update.
+            for rel_path, (archive, zip_name) in list(new_files.items()):
+                if rel_path in code_files and _same_contents(
+                    archive, zip_name, code_files[rel_path]
+                ):
+                    del new_files[rel_path], code_files[rel_path]
+
             log(f"Archive validated: {len(new_files)} files to install.")
 
-            code_files = _collect_code_files(gitignore_patterns)
             originals = len(code_files)
             total_install = len(new_files)
             total_work = 2 * originals + total_install
 
-            # Back up, remove, then install. Reserve the last 5% for the engine.
+            # The engine check used 0–10%. Only a completed update gets 100%.
             def progress(done, message):
-                send_progress(95 * done // total_work, 100, message)
+                send_progress(10 + 89 * done // total_work, 100, message)
 
             log("Backing up current addon code...")
             backup_root = addon_dir / "user_files" / "update_backups"
@@ -1609,7 +1707,7 @@ def apply_update(
             log("Removing old addon code...")
             recovery_needed = True
             for removed, (rel, full_path) in enumerate(code_files.items(), 1):
-                full_path.unlink()
+                _retry_on_file_lock(full_path.unlink)
                 removed_files.append(rel)
                 if removed % 10 == 0 or removed == originals:
                     progress(
@@ -1622,37 +1720,20 @@ def apply_update(
             for rel_dir in code_dirs:
                 directory = addon_dir / rel_dir
                 if not any(directory.iterdir()):
-                    directory.rmdir()
+                    _retry_on_file_lock(directory.rmdir)
 
             log("Installing new files...")
-            installed = 0
-            for rel_path, zip_name in new_files.items():
-                installed += install_member(zf, zip_name, rel_path)
+            for installed, (rel_path, (archive, zip_name)) in enumerate(
+                new_files.items(), 1
+            ):
+                install_member(archive, zip_name, rel_path)
                 if installed % 5 == 0 or installed == total_install:
                     progress(
                         2 * originals + installed,
                         f"Installing {installed}/{total_install} files...",
                     )
 
-        # --- Download and install matching poke_engine submodule version ---
-        ref = archive_commit or _extract_ref_from_prefix(src_prefix)
-        log(f"Resolving poke_engine submodule for ref '{ref}'...")
-        send_progress(95, 100, "Resolving submodule...")
-        sub_sha = (
-            _fetch_submodule_sha(ref) or archive_engine_sha or DEFAULT_SUBMODULE_SHA
-        )
-
-        # Download submodule with byte-progress reporting (maps to 97-99%),
-        # reserving 100% for successful completion after extraction.
-        send_progress(97, 100, "Downloading submodule...")
-        _download_and_extract_submodule(
-            sub_sha,
-            install_member,
-            status_cb=status_cb,
-            progress_cb=submodule_progress,
-        )
-
-        log(f"Update complete. Installed {installed} files.")
+        log(f"Update complete. Installed {total_install} files.")
 
         # Resolve the timestamp in the worker. Only the caller's success
         # callback may publish it to Anki's main-thread-owned meta.json.
@@ -1696,12 +1777,16 @@ def apply_update(
                 pass
 
         if not recovery_needed:
-            return False, f"Update aborted before addon files were changed: {e}", None
+            message = f"Update aborted before addon files were changed: {e}"
+            _log_failed_update(message)
+            return False, message, None
 
         # --- Rollback ---
         recovery_log(f"Update failed: {e}. Restoring original code files...")
         rollback_count = 0
         restore_errors = []
+        # Wait for files in use, but not for each of them if they all are.
+        deadline = time.monotonic() + 15
         # Remove only paths this attempt created, youngest directories first.
         # An unrelated file appearing during the update is never swept away.
         for paths, remove in (
@@ -1710,7 +1795,7 @@ def apply_update(
         ):
             for path in reversed(paths):
                 try:
-                    remove(path)
+                    _retry_on_file_lock(lambda: remove(path), deadline)
                 except FileNotFoundError:
                     pass
                 except OSError as error:
@@ -1724,7 +1809,7 @@ def apply_update(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 if os.path.lexists(dest):
                     raise FileExistsError(f"Restore destination is occupied: {dest}")
-                _copy_verified(backup_path, dest)
+                _retry_on_file_lock(lambda: _copy_verified(backup_path, dest), deadline)
                 rollback_count += 1
             except Exception as restore_error:
                 restore_errors.append(f"{rel}: {restore_error}")
@@ -1732,18 +1817,20 @@ def apply_update(
 
         if restore_errors:
             recovery_log("Rollback incomplete: " + "; ".join(restore_errors))
-            return (
-                False,
+            message = (
                 f"Update failed: {e}. Rollback incomplete: "
                 f"{len(restore_errors)} file or directory operation(s) failed. "
                 f"First restore error: {restore_errors[0]}. "
                 f"Recovery backup retained at: {backup_dir}. "
-                "Keep this backup for manual recovery or reinstall Ankimon.",
-                None,
+                "Keep this backup for manual recovery or reinstall Ankimon."
             )
+            _log_failed_update(message)
+            return False, message, None
 
         recovery_needed = False
-        return False, f"Update failed; original code files were restored: {e}", None
+        message = f"Update failed; original code files were restored: {e}"
+        _log_failed_update(message)
+        return False, message + _locked_file_advice(e), None
     finally:
         if backup_dir is not None and not recovery_needed:
             try:
