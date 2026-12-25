@@ -1861,8 +1861,8 @@ class PokemonTrade:
             )
         else:
             reason = why_not_traded(services.db.get_pokemon(self.individual_id) or {})
-            if Qt.mightBeRichText(reason):  # The message box would show a name as HTML.
-                reason = f"<p>{escape(reason)}</p>"
+            if "<" in reason or "&" in reason:  # The message box could show it as HTML.
+                reason = f"<p>{escape(reason, quote=False)}</p>"
         if reason:
             self.logger.log_and_showinfo("warning", reason)
         return bool(reason)

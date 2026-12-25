@@ -312,9 +312,19 @@ def test_a_gift_is_readable_on_its_card(theme):
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_the_name_of_a_gift_is_readable_on_the_page(theme):
     colors = _variables(PIXEL, ":root") | (PIXEL_LIGHT if theme == "light" else {})
-    for surface in ("bg-darker", "bg-dark", "bg-side", "bg-card"):
+    for surface in ("bg-darker", "bg-dark", "bg-side", "bg-card", "selection"):
         for name in ("gift", "gift-glint", "gift-gold"):
             assert _contrast(colors[f"--{name}"], colors[f"--{surface}"]) >= 4.5, surface
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_name_of_a_gift_is_readable_on_a_chosen_tile(theme):
+    (rule,) = re.findall(r"\.px-tile\.chosen {([^}]*)}", PIXEL.read_text("utf-8"))
+    colors = dict(re.findall(r"var\((--[\w-]+), (#\w{6})\)", rule))
+    assert set(colors) == {"--tile-on", "--gift-on"}
+    if theme == "light":
+        colors = {name: PIXEL_LIGHT[name] for name in colors}
+    assert _contrast(colors["--gift-on"], colors["--tile-on"]) >= 4.5
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])

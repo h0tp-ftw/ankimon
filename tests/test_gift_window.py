@@ -244,6 +244,18 @@ def test_quitting_before_the_answer_arrives_loses_nothing(gifts):
     assert gifts.finish()["name"] == "Pichu"
 
 
+def test_a_gift_without_its_picture_is_still_open(gifts):
+    """It is saved by then, so the same code would be refused."""
+    def fail(_pokemon):
+        raise OSError("disk error")
+
+    gifts.window.profile_data._sprite_url = fail
+    gifts.bridge.openGift(MESSAGE)
+    assert gifts.finish()["name"] == "Pichu"
+    assert gifts.db.get_pokemon_count() == 1
+    services.ui.report_error.assert_not_called()
+
+
 @pytest.mark.parametrize("step", ["claim_id", "request_gift", "save_gift"])
 def test_another_error_is_reported(gifts, monkeypatch, step):
     def fail(*_args, **_kwargs):

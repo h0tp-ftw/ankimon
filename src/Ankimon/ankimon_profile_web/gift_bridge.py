@@ -59,30 +59,35 @@ class GiftBridge(QObject):
     def _save(self, gift, code, save):
         try:
             pokemon = save_gift(gift, expected_db_identity=save)
-            self._opened = code
-            name = _local_species_name(pokemon["name"], pokemon["id"])
-            answer = {
-                "name": name,
-                "level": pokemon["level"],
-                "shiny": pokemon["shiny"],
-                "note": gift["note"],
-                "from": gift["from"],
-                **self._picture(pokemon),
-            }
         except Exception as error:
             self._refuse(error)
-        else:
-            self._answer(answer, f"Your gift is open. {name} is in your Pokémon PC.")
+            return
+        self._opened = code
+        name = _local_species_name(pokemon["name"], pokemon["id"])
+        answer = {
+            "name": name,
+            "level": pokemon["level"],
+            "shiny": pokemon["shiny"],
+            "note": gift["note"],
+            "from": gift["from"],
+            **self._picture(pokemon),
+        }
+        self._answer(answer, f"Your gift is open. {name} is in your Pokémon PC.")
 
     def _picture(self, pokemon):
+        """Empty without a sprite, and if it fails: the gift is saved and has to be shown."""
         from ..ankimon_pc_web.pc_bridge import visible_part
 
-        sprite = self._w.profile_data._sprite_url(pokemon)
-        if not sprite:
+        try:
+            sprite = self._w.profile_data._sprite_url(pokemon)
+            if not sprite:
+                return {}
+            # Its address is relative to the page.
+            path = self._w.addon_dir / "ankimon_profile_web" / sprite
+            return {"sprite": sprite, "art": visible_part(str(path))}
+        except Exception as error:
+            services.logger.log("error", f"The picture of a gift can't be shown: {error}")
             return {}
-        # Its address is relative to the page.
-        path = self._w.addon_dir / "ankimon_profile_web" / sprite
-        return {"sprite": sprite, "art": visible_part(str(path))}
 
     def _refuse(self, error):
         if isinstance(error, GiftProblem):

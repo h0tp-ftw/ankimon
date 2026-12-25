@@ -36,7 +36,7 @@ from Ankimon.functions.update_main_pokemon import (
     save_main_pokemon,
     update_main_pokemon,
 )
-from Ankimon.pyobj.database_manager import AnkimonDB
+from Ankimon.pyobj.database_manager import AnkimonDB, ConnectionWrapper
 from Ankimon.pyobj.pokemon_obj import PokemonObject
 from Ankimon.pyobj.settings import Settings
 from Ankimon.save_sync import SyncStore
@@ -209,6 +209,22 @@ def test_no_claim_is_made_that_a_crash_could_lose(db, monkeypatch):
     with pytest.raises(sqlite3.OperationalError):
         claim_id(CODE)
     assert services.settings.get("trainer.id") == 0
+
+
+def test_a_number_that_was_not_saved_is_not_used_later(db, open_save, monkeypatch):
+    def locked(_self):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ConnectionWrapper, "_commit", locked)
+        with pytest.raises(sqlite3.OperationalError):
+            claim_id(CODE)
+    claim = claim_id(CODE)
+    with sqlite3.connect(db.db_path) as other:  # Only sees what is saved
+        saved = other.execute("SELECT value FROM config WHERE key = 'trainer.id'")
+        assert int(saved.fetchone()[0]) == services.settings.get("trainer.id")
+    open_save(db.db_path)
+    assert claim_id(CODE) == claim
 
 
 # ---------------- Asking the server ----------------

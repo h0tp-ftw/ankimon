@@ -142,7 +142,12 @@ def claim_id(code):
         if type(player) is not int or player < _SMALLEST_TRAINER_ID:
             player = _SMALLEST_TRAINER_ID + secrets.randbelow(9 * _SMALLEST_TRAINER_ID)
             # Not Settings.set(), which hides a failed write.
-            services.db.set_config_value("trainer.id", player)
+            with services.db.lease_connection() as conn:
+                try:
+                    services.db.set_config_value("trainer.id", player)
+                except Exception:
+                    conn.rollback()  # Or the next try finds a number that isn't saved.
+                    raise
         services.settings.config["trainer.id"] = player
     return hashlib.sha256(f"ankimon-gift:{player}:{code}".encode()).hexdigest()[:32]
 

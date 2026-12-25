@@ -193,18 +193,17 @@ def test_the_main_pokemon_is_refused_however_old_the_window_is(trade):
     assert not trade.window.trade_window.isVisible()
 
 
-@pytest.mark.parametrize("name", ["Oura & co", "<b>Oura</b> & co", "&lt;3 Oura"])
+@pytest.mark.parametrize("name", ["Oura", "Oura & co", "<b>Oura</b> & co", "&lt;3 Oura"])
 def test_a_gift_is_refused_however_old_the_window_is(trade, name):
-    from PyQt6.QtCore import Qt
     from PyQt6.QtGui import QTextDocumentFragment
 
     gift = {"gift_id": "one", "gift_from": name}
     trade.db.save_pokemon({**trade.db.get_pokemon("traded"), **gift})
     trade.window.password_button.click()
     (why,) = trade.messages
-    shown = why  # As in the message box
-    if Qt.mightBeRichText(why):
-        shown = QTextDocumentFragment.fromHtml(why).toPlainText()
+    # The message box reads it as HTML. Without need for that, the log has no tags.
+    assert why.startswith("<p>") is (name != "Oura")
+    shown = QTextDocumentFragment.fromHtml(why).toPlainText()
     assert shown == f"This was a gift from {name}, so it can't be traded."
     assert_nothing_changed(trade)
 

@@ -60,7 +60,7 @@
     --hp-half: #f0bd5b;
     --shiny: #ffd15c;         /* Foil of a shiny Pokémon's name, and the glint on it */
     --shiny-glint: #ffffff;
-    --gift: #b266ff;          /* Foil of a gift from a maintainer, its glint, and its glow */
+    --gift: #b66eff;          /* Foil of a gift from a maintainer, its glint, and its glow */
     --gift-glint: #ffffff;
     --gift-gold: #ffce63;     /* The glint of a gift that is also shiny */
     --gift-glow: #9a3dff;
@@ -174,6 +174,7 @@
     --friend-favorite: #9be6dc;
     --friend-ink: #1b0410;
     --friend-gold: #4a2c00;
+    --gift-on: #6a1fd0;
     --gift-line: #7a2fe0;
     --gift-plate: #e4d3ff;
     --gift-light: #f3eaff;
@@ -760,7 +761,7 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
    gold frame is for the keyboard. */
 .px-tile { --step: 4px; --plate: var(--selection); }
 .px-tile:is(:hover, :focus-visible, [aria-current="true"], .chosen) { background: var(--plate); }
-.px-tile.chosen { --plate: var(--tile-on, #22405f); }
+.px-tile.chosen { --plate: var(--tile-on, #22405f); --gift: var(--gift-on, #cc99ff); }
 .px-tile.px-tile:focus-visible { --line: var(--cursor); outline: none; background: var(--box); }
 
 /* Keycap: a face with a darker lip below it. `used` has something on it. `taken` can't
