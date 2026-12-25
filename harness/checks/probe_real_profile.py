@@ -199,6 +199,24 @@ def _check_sprite_chooser(profile, settings):
     profile.click("#sprite-cancel")
     profile.wait(closed, "Close did not close the chooser")
 
+    # After restoring a minimized window, WebEngine can omit focusout.
+    # Block it here so every platform exercises that case.
+    profile.click("[data-action=sprite]")
+    profile.js("document.getElementById('sprite-gen').focus()")
+    profile.press(Qt.Key.Key_Down)
+    profile.wait(menu_is_open, "the generation filter did not open")
+    profile.js("""
+        document.querySelector('#sprite-modal .px-menu').addEventListener(
+            'focusout', event => event.stopPropagation()
+        )
+    """)
+    assert profile.window.close()
+    profile.window.show()
+    profile.wait(closed, "the chooser survived closing the window")
+    assert not profile.js(menu_is_open), "a hidden filter would swallow the next click"
+    assert profile.js("!document.querySelector('#sprite-gen[aria-expanded]')")
+    assert profile.js("!document.querySelector('.app-container').inert")
+
     profile.click("[data-action=sprite]")
     profile.press("misty", Qt.Key.Key_Down)
     profile.wait(
