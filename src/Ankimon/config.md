@@ -174,6 +174,7 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_pokemon_gender` [true/false]: Gender symbol (♂/♀) next to the name. Genderless Pokémon show nothing.
 - `gui.hud_pokemon_lvl` [true/false]: Level.
 - `gui.hud_pokemon_name` [true/false]: Pokémon names.
+- `gui.hud_enemy_type` [true/false] (default: true): The wild Pokémon's types, such as Fire. They change if its type changes in battle, as with Protean.
 - `gui.hud_enemy_shiny_indicator` [true/false]: The name of a shiny wild Pokémon in gold. A star if names or Styling are off.
 - `gui.hud_player_shiny_indicator` [true/false]: The name of your shiny main Pokémon in gold. A star if names or Styling are off.
 

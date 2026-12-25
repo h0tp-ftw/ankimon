@@ -601,6 +601,86 @@ def test_nothing_says_that_the_wild_pokemon_is_battling():
 
 
 # ---------------------------------------------------------------------------
+# The wild Pokémon's types (gui.hud_enemy_type)
+# ---------------------------------------------------------------------------
+
+
+def _type_manager(*types):
+    _, mgr, _, _ = _manager()
+    mgr.settings.values["gui.show_mainpkmn_in_reviewer"] = 1
+    mgr.enemy_pokemon.type = list(types)
+    mgr.main_pokemon.type = ["Electric"]
+    return mgr
+
+
+def test_wild_types_stand_before_its_condition():
+    mgr = _type_manager("Fire", "Flying")
+    mgr.enemy_pokemon.battle_status = "psn"
+    assert (
+        '<div class="state"><span class="types">'
+        '<span style="--type: var(--word-fire)">Fire</span> '
+        '<span style="--type: var(--word-flying)">Flying</span></span> '
+        '<span id="pokestatus"'
+    ) in _painted(mgr)
+
+
+def test_plain_types_end_the_wild_ones_name_line():
+    mgr = _type_manager("Fire", "Flying")
+    mgr.settings.values["gui.hud_styling"] = False
+    html = _painted(mgr)
+    assert "Lv 5 Fire/Flying </div>" in html
+    assert "Electric" not in html
+
+
+@pytest.mark.parametrize("styled", [True, False])
+def test_the_type_switch_hides_the_types(styled):
+    mgr = _type_manager("Fire")
+    mgr.settings.values["gui.hud_styling"] = styled
+    html = _painted(mgr)
+    assert "Fire" in html and "Electric" not in html
+    mgr.settings.values["gui.hud_enemy_type"] = False
+    assert "Fire" not in _painted(mgr)
+
+
+# A save or an engine can hold types that the game doesn't have.
+@pytest.mark.parametrize("types", [None, "Fire", 7, [], [None], ["typeless"], ["<b>"]])
+def test_an_unknown_type_leaves_no_gap(types):
+    mgr = _type_manager()
+    mgr.enemy_pokemon.type = types
+    html = _painted(mgr)
+    assert 'class="types"' not in html and 'class="state"' not in html
+
+
+def test_a_type_that_changes_in_battle_repaints_the_hud(monkeypatch):
+    """The engine knows the types of now. The Pokémon keeps its own for the collection."""
+    mgr = _type_manager("Water", "Dark")
+    now = types.SimpleNamespace(new_state=None)
+    loop = types.SimpleNamespace(_state=now)
+    hooks = types.SimpleNamespace(
+        current_wild_types=lambda state, wild: state or wild.type
+    )
+    monkeypatch.setitem(sys.modules, "Ankimon.battle_loop", loop)
+    monkeypatch.setitem(sys.modules, "Ankimon.poke_engine_hooks", hooks)
+    assert "Water" in _painted(mgr)
+    now.new_state = ["ice"]
+    html = _painted(mgr)
+    assert "Ice" in html and "Water" not in html
+    assert mgr.enemy_pokemon.type == ["Water", "Dark"]
+
+
+def test_plain_types_alone_bring_no_boosts():
+    """Without a name line there are none, as in the styled HUD."""
+    mgr = _type_manager("Fire")
+    mgr.enemy_pokemon.to_engine_format = lambda: {"attack_boost": -1}
+    mgr.settings.values["gui.hud_styling"] = False
+    assert "atk" in _painted(mgr)
+    for part in ("id", "gen", "lvl", "name", "gender"):
+        mgr.settings.values[f"gui.hud_pokemon_{part}"] = False
+    html = _painted(mgr)
+    assert "Fire" in html and "atk" not in html
+
+
+# ---------------------------------------------------------------------------
 # HP and XP (styled HUD)
 # ---------------------------------------------------------------------------
 

@@ -258,7 +258,7 @@ none of these has the right meaning.
 | `--status-brn` and the other 8 | A Pokémon's condition, in its box in the reviewer. The text on them is `--type-ink`, or `--type-paper` on the dark ones |
 | `--line`, `--line-hover` | Frames of fields, buttons and panels. `--line-hover` is also the large frame |
 | `--tile-on` | A tile that the player has chosen, through `chosen` |
-| `--type-fire` and the other 17 | The Pokémon type, in a `px-type`, on a Discovery Map link or in the scene in Matchups. A `px-type` has its own shade of some of them |
+| `--type-fire` and the other 17 | The Pokémon type, in a `px-type`, on a Discovery Map link or in the scene in Matchups. A `px-type` has its own shade of some of them. In the reviewer, a type is a word in a shade that can be read on Anki's cards, which `pixel_theme.py` mixes from those |
 
 ### Light mode
 

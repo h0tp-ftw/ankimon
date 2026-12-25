@@ -13,6 +13,7 @@ from .battle_state import (
     COMPANION_SWITCH,
     _AnkimonEngineState,
     clear_active_pokemon_status,
+    current_wild_types,
     diff_states,
     locked_in_moves,
     pending_two_turn_moves,

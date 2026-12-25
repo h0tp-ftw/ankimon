@@ -139,6 +139,7 @@ SWITCHES = {
     "gui.hud_pokemon_gender": ("#name-display ♂", "#myname-display ♀"),
     "gui.hud_pokemon_lvl": ("#name-display Lv", "#myname-display Lv"),
     "gui.hud_pokemon_name": ("#name-display b", "#myname-display b"),
+    "gui.hud_enemy_type": (".types",),
     "gui.hud_enemy_status_badge": ("#pokestatus",),
     "gui.hud_player_status_badge": ("#mypokestatus",),
     "gui.hud_owned_indicator": ("#owned-indicator-badge",),
@@ -156,7 +157,7 @@ MEASURE = """
                 width: r.width, height: r.height};
     };
     const all = selector => [...root.querySelectorAll(selector)];
-    const parts = all('.stats, .status, .boost, .sprite, .xp').map(el => ({
+    const parts = all('.stats, .types, .status, .boost, .sprite, .xp').map(el => ({
         ...box(el), id: el.id, kind: el.classList[0],
         side: el.closest('.side') ? el.closest('.side').id : 'xp',
         text: el.textContent.trim(),
@@ -183,7 +184,7 @@ MEASURE = """
             xp: style('#xp-bar > div')?.backgroundColor,
             // No text has a box. What is behind it has the card's own color. The box of
             // a condition is drawn over that, see _check_conditions.
-            boxes: all('.stats, .info, .name-line, .name-line > *, .value, .status, .boost, .xp, .label')
+            boxes: all('.stats, .info, .name-line, .name-line > *, .value, .types, .status, .boost, .xp, .label')
                 .map(el => getComputedStyle(el).backgroundColor)
                 .filter(color => color !== 'rgba(0, 0, 0, 0)'
                     && color !== root.querySelector('#ankimon-hud').style.getPropertyValue('--card'))
@@ -326,6 +327,7 @@ def _check_everything_on(hud):
     stages["def"], stages["spd"] = -2, 3
     hud.main.nickname = "Sir Reginald the Extraordinary <b>&"
     hud.enemy.nickname = "Crabominable"
+    hud.enemy.type = ["Fighting", "Electric"]
     cases = 0
     for width, mode, dark, location, full in itertools.product(
         (420, 840, 1180), (0, 1, 2), (False, True), (1, 2), (False, True)
@@ -425,7 +427,9 @@ def _check_switches(hud):
 
 def _check_conditions(hud):
     """A condition is in a box of its own color, or text that looks like the boosts.
-    Both Pokémon have the same one, mirrored, and nothing else moves with the style."""
+    Both Pokémon have the same one, mirrored, and nothing else moves with the style.
+
+    The types are off here: the wild one's stand between its sprite and its condition."""
     from Ankimon.const import status_names
     from Ankimon.pixel_theme import colors
 
@@ -447,6 +451,7 @@ def _check_conditions(hud):
     palette = colors(True)
     ink = {False: _rgb(palette["type-ink"]), True: "rgb(255, 255, 255)"}
     hp = hud.enemy.hp, hud.main.hp
+    hud.settings.set("gui.hud_enemy_type", False)
     for dark, status in itertools.product((True, False), status_names):
         _set_theme(dark)
         for pokemon in (hud.main, hud.enemy):
@@ -481,8 +486,105 @@ def _check_conditions(hud):
         assert places[0] == places[1], (case, "the style moved something")
     hud.enemy.hp = hp[0]
     _set_theme(True)
-    hud.draw(hud_status_style="box")
+    hud.draw(hud_status_style="box", hud_enemy_type=True)
     return len(status_names)
+
+
+def _check_types_leave_room(hud):
+    """In a narrow window, long names wrap and the sprite keeps its size."""
+    language = hud.settings.get("misc.language")
+    hud.enemy.battle_status, hud.enemy.stat_stages = "fighting", {}
+    hud.resize(420)
+    # Fighting/Psychic in English, Dark/Ghost in Spanish, Ice/Bug in Italian
+    for number, types in (
+        (9, ["Fighting", "Psychic"]),
+        (7, ["Dark", "Ghost"]),
+        (8, ["Ice", "Bug"]),
+    ):
+        hud.settings.set("misc.language", number)
+        hud.enemy.type = types
+        for mode in (0, 1, 2):
+            sizes = []
+            for on in (True, False):
+                result = hud.draw(show_mainpkmn_in_reviewer=mode, hud_enemy_type=on)
+                _check_layout((number, types, mode, on), result)
+                sprite = next(p for p in result["parts"] if p["id"] == "PokeImage")
+                sizes.append(sprite["width"])
+            assert sizes == [96, 96], (types, mode, sizes)
+    hud.settings.set("misc.language", language)
+    hud.draw(hud_enemy_type=True)
+
+
+def _check_types_of_now(hud):
+    """Protean changes the type in the engine. The HUD has to show that one."""
+    from Ankimon.battle_loop import _state
+    from Ankimon.poke_engine_hooks import prepare_battle_state
+
+    shown = "[...window.testHudRoot.querySelectorAll('.types span')].map(el => el.innerText)"
+    before = _state.new_state
+    hud.enemy.type = ["Water", "Dark"]
+    _state.new_state = prepare_battle_state(hud.main, hud.enemy, None, 1)
+    hud.draw()
+    assert _run_javascript(hud.page, shown) == ["Water", "Dark"]
+    _state.new_state.opponent.active.types = ["ice"]
+    hud.draw()
+    assert _run_javascript(hud.page, shown) == ["Ice"]
+    assert hud.enemy.type == ["Water", "Dark"], "its own types go into the collection"
+    _state.new_state = before
+
+
+def _check_types(hud):
+    """The wild Pokémon's types are beside its sprite, each in its own color. A condition
+    and the boosts come and go beyond them, so the types stay where they are."""
+    from Ankimon.pixel_theme import TYPES, colors
+    from Ankimon.pyobj import reviewer_obj
+
+    # As large as the PNGs. The widest GIFs shrink for a condition in any case.
+    usual = reviewer_obj.sprite_html
+    reviewer_obj.sprite_html = lambda url, attributes: re.sub(
+        r'(width|height)=(%22|")\d+', r"\1=\g<2>96", usual(url, attributes)
+    )
+    look = """(() => {
+        const line = window.testHudRoot.querySelector('.types').getBoundingClientRect();
+        const names = [...window.testHudRoot.querySelectorAll('.types span')];
+        return {place: [line.left, line.top, line.right, line.bottom],
+            names: names.map(el => [el.innerText, getComputedStyle(el).color]),
+            count: window.testHudRoot.querySelectorAll('.types').length};
+    })()"""
+    own, status = hud.enemy.type, hud.enemy.battle_status
+    for width, mode in itertools.product((420, 840, 1180), (0, 1, 2)):
+        hud.resize(width)
+        case, places = (width, mode), []
+        hud.enemy.type = ["Fighting", "Electric"]
+        for status_now, stages in (("fighting", {}), ("brn", {}), ("brn", {"atk": -1})):
+            hud.enemy.battle_status, hud.enemy.stat_stages = status_now, stages
+            result = hud.draw(show_mainpkmn_in_reviewer=mode)
+            _check_layout((*case, status_now), result)
+            place = _run_javascript(hud.page, look)["place"]
+            sprite = next(p for p in result["parts"] if p["id"] == "PokeImage")
+            assert abs(sprite["left"] - place[2] - 10) < 0.5, (case, sprite, place)
+            places.append(place)
+        # The box of a condition is taller than text, which only shifts the line a little.
+        for place in places[1:]:
+            assert place[0::2] == places[0][0::2], (case, places)
+            assert abs(place[1] - places[0][1]) <= 6, (case, places)
+    _check_types_leave_room(hud)
+    _check_types_of_now(hud)
+    hud.resize(840)
+    for dark in (True, False):
+        _set_theme(dark)
+        for name in TYPES:
+            hud.enemy.type = [name.capitalize()]
+            hud.draw(show_mainpkmn_in_reviewer=1)
+            found = _run_javascript(hud.page, look)
+            color = _rgb(colors(dark)[f"word-{name}"])
+            assert found["names"] == [[name.capitalize(), color]], (dark, found)
+            assert found["count"] == 1, (dark, name, "only the wild one has them")
+    _set_theme(True)
+    hud.enemy.type, hud.enemy.battle_status = own, status
+    reviewer_obj.sprite_html = usual
+    hud.draw()
+    return len(TYPES)
 
 
 def _check_surroundings(hud):
@@ -1278,6 +1380,7 @@ def main():
         assert view.grab().save(sys.argv[1]), "could not save screenshot"
     switches = _check_switches(hud)
     conditions = _check_conditions(hud)
+    types = _check_types(hud)
     _check_surroundings(hud)
     _check_bar_heights(hud)
     _check_hp_changes(hud)
@@ -1294,7 +1397,7 @@ def main():
         f"PASS: Chromium {qWebEngineChromiumVersion()}, Styling off in both themes "
         f"and recovery, {cases} HUD viewport/layout/theme/XP cases, {full_cases} with "
         f"long names and every element, {switches} switches, {conditions} conditions in two "
-        "styles, 4 bar heights, live "
+        f"styles, {types} types, 4 bar heights, live "
         "battle buttons"
     )
     view.close()
