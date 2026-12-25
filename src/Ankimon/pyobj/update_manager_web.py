@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from aqt import mw
 from aqt.operations import QueryOp
-from PyQt6.QtCore import QObject, QUrl, Qt, pyqtSlot
+from PyQt6.QtCore import QObject, QTimer, QUrl, Qt, pyqtSlot
 from PyQt6.QtGui import QDesktopServices
 
 from .. import update_notice
@@ -34,6 +34,12 @@ _INSTALLS_BETWEEN_STEPS = 4
 
 # New sprites come with a new version, in the last part of the progress bar.
 _VERSION_SHARE = 0.9
+
+
+# How long the page may take to appear for an update that a pop-up started.
+_PAGE_WAIT_MS = 20_000
+# How long an animation may take to end. Nothing opens over it in the meantime.
+_ENDING_SECONDS = 12
 
 
 # Every animation of the Update Manager and the sections it may play in, the one it
@@ -203,6 +209,10 @@ class UpdateManagerBridge(QObject):
         self._git_clone = False
         self._loaded = None  # What the last loadData found, for _mark_version
         self._animations = None  # The one of every section, until Anki restarts
+        self._prompted = None  # What a pop-up outside the page asks to install
+        self._offered = None  # The release that it told the player about
+        self._ends_at = 0.0  # When the animation of the last install is over
+        services._update_on_screen = self._is_on_screen
         self._sprite_diff = None
         self._sprite_thread = None
         self._close_after_sprite_update = False
@@ -275,8 +285,9 @@ class UpdateManagerBridge(QObject):
 
         def done(error):
             self._send("onGitHubTokenChanged", {"error": error})
-            if not error:
-                self.loadData(refresh_developer=True)
+            # What a pop-up asked for in the meantime still waits for the data.
+            if not error or self._prompted:
+                self.loadData(refresh_developer=not error)
 
         if self._active_operations:
             done("busy")
@@ -356,6 +367,101 @@ class UpdateManagerBridge(QObject):
             if failure:
                 failure(error)
         return True
+
+    # ---------- "Update Now" in a pop-up outside the page ----------
+    def install_from_prompt(self, source_type, source_name, release, without_page):
+        """Install what the player chose in a pop-up, as soon as the page can.
+
+        It stays here until the page has loaded and is free, so that closing the
+        window still calls it off. ``without_page`` installs it if the page never
+        takes it: an update may be the very thing that repairs the page.
+        """
+        if "install" in self._active_operations:
+            return
+        prompted = self._prompted = {
+            "source_type": source_type,
+            "source_name": source_name,
+            "without_page": without_page,
+            "loaded": False,
+        }
+        self._offered = release or self._offered
+        self._wait_for_page(prompted)
+        # A page from earlier asks again. A new one does so by itself.
+        self._window.webview_update.page().runJavaScript(
+            "if (window.refreshUpdateManager) window.refreshUpdateManager();"
+        )
+
+    @pyqtSlot(result="QVariant")
+    def takePrompted(self):
+        """What the page has to install now, once."""
+        prompted = self._prompted
+        if not prompted or not prompted["loaded"]:
+            return None
+        self._prompted = None
+        return {key: prompted[key] for key in ("source_type", "source_name")}
+
+    def forget_prompt(self):
+        """The player closed the window before the install began."""
+        self._prompted = None
+
+    def _wait_for_page(self, prompted):
+        def check():
+            if self._prompted is not prompted:
+                return
+            sprites = self._sprite_thread
+            if self._active_operations or (sprites and sprites.isRunning()):
+                self._wait_for_page(prompted)  # The page is there, and busy.
+            else:
+                self._install_without_page()
+
+        QTimer.singleShot(_PAGE_WAIT_MS, check)
+
+    def _install_without_page(self):
+        prompted, self._prompted = self._prompted, None
+        if not prompted or "install" in self._active_operations:
+            return
+        self._log_error(
+            "The Update Manager did not load, so Ankimon updates without it."
+        )
+        self._active_operations.add("install")
+        try:
+            self._window.close()
+            prompted["without_page"]()
+        finally:
+            self._active_operations.discard("install")
+
+    def _is_seen(self):
+        """True if the page is in front of the player, and not closed or minimized."""
+        try:
+            return (
+                self._window.webview_update.isVisible()
+                and not self._window.isMinimized()
+            )
+        except RuntimeError:  # Qt has deleted the window.
+            return False
+
+    def _is_on_screen(self):
+        """True while the player watches an install, up to the end of its animation."""
+        running = bool(self._prompted) or "install" in self._active_operations
+        return self._is_seen() and (running or time.monotonic() < self._ends_at)
+
+    def _with_offered(self, releases):
+        """GitHub may not answer again, and what a pop-up offered is known already."""
+        offered = self._offered
+        if not offered or any(item["name"] == offered["name"] for item in releases):
+            return releases
+        return [offered, *releases]
+
+    def _tell_outside_page(self, success, message):
+        """Say how an install ended if the player can't see the page (#1342)."""
+        if self._is_seen():
+            return
+        if success:
+            services.ui.notify(
+                "info", "Ankimon was updated. Restart Anki to use the new version."
+            )
+        else:
+            services.ui.notify("warning", f"Ankimon could not be updated. {message}")
 
     @pyqtSlot(result="QVariant")
     def loadData(self, *, refresh_developer=False):
@@ -614,10 +720,12 @@ class UpdateManagerBridge(QObject):
                     f"Could not read the installed Ankimon version: {error}"
                 )
                 version = "unknown"
-            self._releases = data["releases"]
+            self._releases = self._with_offered(data["releases"])
             self._git_clone = data["git_clone"]
             self._active_branch = data["active_branch"]
             self._installed_pr = data.get("installed_pr")
+            if self._prompted:
+                self._prompted["loaded"] = True
             channel = updater.get_update_channel(
                 installed_version=version if version != "unknown" else None
             )
@@ -648,6 +756,7 @@ class UpdateManagerBridge(QObject):
             self._send("onUpdateLoadFailed", {"message": str(error)})
             if refresh_developer:
                 self.loadDeveloperData()
+            self._install_without_page()
 
         self._start_query("load", worker, done, failed)
         return {"pending": True}
@@ -1240,6 +1349,7 @@ class UpdateManagerBridge(QObject):
                 )
 
         def done(result):
+            self._ends_at = time.monotonic() + _ENDING_SECONDS
             success, message, messages, _pending_mod, sprites = result
             if not success:
                 updater.resume_sounds_after_update()
@@ -1260,13 +1370,16 @@ class UpdateManagerBridge(QObject):
             )
             if success:
                 self.loadData()
+            self._tell_outside_page(success, message)
 
         def failed(error):
+            self._ends_at = time.monotonic() + _ENDING_SECONDS
             updater.resume_sounds_after_update()
             self._send(
                 "onUpdateFinished",
                 {"success": False, "unexpected": True, "message": str(error)},
             )
+            self._tell_outside_page(False, error)
 
         if "install" in self._active_operations:
             return {

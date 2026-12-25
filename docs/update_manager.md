@@ -20,6 +20,9 @@ the list.
 
 ## Choose what you hear about
 
+When a new version is out, a pop-up tells you after you open your profile. **Update
+Now** opens the Update Manager and installs it right away.
+
 **Notify me about** decides which updates Ankimon tells you about. Looking through
 the tabs never changes it, and changing it never installs anything. You can pick
 Pre-release there once you have switched to it. **Pause for a week** hides that

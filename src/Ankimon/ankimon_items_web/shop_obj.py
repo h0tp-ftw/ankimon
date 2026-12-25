@@ -2832,6 +2832,7 @@ class AnkimonItemsWeb(QDialog):
         )
 
     def closeEvent(self, event):
+        self.update_bridge.forget_prompt()  # Before the close can be put off
         if self.update_bridge.defer_close_for_sprite_update():
             event.ignore()
             return
@@ -2842,6 +2843,8 @@ class AnkimonItemsWeb(QDialog):
         super().closeEvent(event)
 
     def hideEvent(self, event):
+        if not event.spontaneous():  # Minimized is still open.
+            self.update_bridge.forget_prompt()
         self._retire_backup_confirmation()
         self._save_geometry()
         super().hideEvent(event)

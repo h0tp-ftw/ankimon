@@ -1,10 +1,22 @@
 // Experimental brings the new things first, sometimes with a bug in them. So an
 // install grows an apple in the Installed panel, and the apple is an Applin.
+// Without its picture it is a drawn apple, and there is a worm in it.
 (() => {
 	'use strict';
 	// How far it is out of the ground, in pixels of its picture. The soil hides the lowest five.
 	const LEAVES = 11, HIDING = 18, RIPE = 39, OUT = 41;
 	const PICTURE = '../../user_files/sprites/front_default/840.png';
+	const LEAF = `<path class="edge" d="M3 0h3v1h2v1h1v1h1v1h1v2h1v4h1v2h-4v-1h-2v-1h-1v-1h-1v-1h-1v-1h-1v-3h-1v-3h1z"/>
+		<path d="M3 1h3v1h2v1h1v1h1v2h1v3h-1v-1h-1v-1h-1v-2h-1v-1h-1v-1h-1v1h1v2h1v1h1v1h1v1h1v1h1v-1h1v2h-3v-1h-2v-1h-1v-1h-1v-1h-1v-3h-1z"/>`;
+	const DRAWN = `<svg class="sprout-drawn" viewBox="0 0 27 39" shape-rendering="crispEdges">
+		<g class="sprout-leaf">${LEAF}<g transform="matrix(-1 0 0 1 27 0)">${LEAF}</g></g>
+		<g class="sprout-worm"><path class="edge" d="M12 1h3v1h1v1h1v4h-1v7h-5v-7h-1v-4h1v-1h1z"/><path d="M12 2h3v1h1v4h-1v7h-3v-7h-1v-4h1z"/>
+			<path class="ring" d="M12 8h3v1h-3zM12 11h3v1h-3z"/><path class="eyes" d="M12 4h1v2h-1zM14 4h1v2h-1z"/><path class="lids" d="M12 4h3v1h-3z"/></g>
+		<path class="edge" d="M5 12h6v1h5v-1h6v1h2v1h1v1h1v2h1v10h-1v3h-1v2h-1v2h-1v1h-1v1h-1v1h-1v1h-5v-1h-3v1h-5v-1h-1v-1h-1v-1h-1v-1h-1v-2h-1v-2h-1v-3h-1v-10h1v-2h1v-1h1v-1h2z"/>
+		<path class="shade" d="M5 13h17v1h2v1h1v2h1v10h-1v3h-1v2h-1v2h-1v1h-1v1h-1v1h-5v-1h-3v1h-5v-1h-1v-1h-1v-1h-1v-2h-1v-2h-1v-3h-1v-10h1v-2h1v-1h2z"/>
+		<path d="M5 13h5v1h1v1h5v-1h1v-1h5v2h1v1h1v4h1v4h-1v4h-1v1h-1v2h-1v1h-1v1h-2v1h-2v1h-8v-1h-3v-1h-1v-1h-1v-2h-1v-3h-1v-10h1v-2h1v-1h2z"/>
+		<path class="shine" d="M6 16h3v1h1v3h-1v1h-3v-1h-1v-3h1z"/><path class="stem" d="M12 9h1v1h1v4h-1v-4h-1z"/>
+	</svg>`;
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const byId = (id) => document.getElementById(id);
 	let plot = null;
@@ -30,24 +42,26 @@
 		const bed = document.createElement('div');
 		bed.className = 'sprout';
 		bed.setAttribute('aria-hidden', 'true');
-		bed.innerHTML = `<div class="sprout-hole"><i class="sprout-apple"></i></div>
+		bed.innerHTML = `<div class="sprout-hole"><i class="sprout-apple">${DRAWN}</i></div>
 			<svg class="sprout-soil" viewBox="0 0 39 7" shape-rendering="crispEdges">
 				<path d="M9 0h6v1h4v-1h7v1h5v1h3v1h2v1h2v1h1v2h-39v-2h1v-1h2v-1h2v-1h4z"/>
 				<path d="M9 1h6v1h4v-1h7v1h5v1h3v1h2v1h2v2h-37v-2h2v-1h2v-1h4z"/>
 				<path d="M8 4h2v1h-2zM16 3h1v1h-1zM22 5h3v1h-3zM29 4h2v1h-2zM13 5h1v1h-1z"/>
 			</svg>`;
-		// Without the picture nothing grows, and the arrow does its work alone.
 		const picture = new Image();
 		picture.onload = () => bed.classList.add('ready');
+		picture.onerror = () => bed.classList.add('missing');
 		picture.src = PICTURE;
 		plot = bed;
 		out = 0;
 		const panel = byId('installed-version').parentElement;
 		panel.append(bed);
-		watch(ResizeObserver, makeRoom, panel);
+		// The panel gets higher when the text makes room, so this watches what is only as wide.
+		watch(ResizeObserver, makeRoom, byId('update-dialogue'));
 	}
 
-	// A long version or date comes first: the apple gets smaller for it, or leaves.
+	// A long version or date comes first: the apple gets smaller for it. If the text is still
+	// in the way, it takes another line or ends earlier.
 	function makeRoom() {
 		const range = document.createRange();
 		const covers = (id) => {
@@ -56,7 +70,7 @@
 			const own = plot.getBoundingClientRect();
 			return text.right > own.left && text.bottom > own.top;
 		};
-		['big', 'small', 'none'].some((room) => {
+		['big', 'small', 'tight'].some((room) => {
 			plot.dataset.room = room;
 			return !['installed-version', 'installed-from'].some(covers);
 		});
