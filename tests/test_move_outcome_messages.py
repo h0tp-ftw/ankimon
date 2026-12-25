@@ -631,6 +631,14 @@ def test_an_idle_pokemon_does_not_use_its_move(message, reason, line):
     assert "Tackle" in text
 
 
+def test_an_idle_pokemon_was_not_stopped_by_its_paralysis(message):
+    text = "\n".join(
+        message({}, battle_status="par", acted={"user": False}, idle={"user": "attract"})
+    )
+    assert "Sandslash is immobilized by love!" in text
+    assert "can't move" not in text
+
+
 def _change(key, before, after):
     return {"key": key, "before": before, "after": after}
 

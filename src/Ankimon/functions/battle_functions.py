@@ -1004,10 +1004,12 @@ def battle_lines(
             outcome_msg = _move_outcome_message(
                 battle_info, side, target, translator, wild=wild
             )
+            idle = _IDLE_KEYS.get((battle_info.get("idle") or {}).get(side))
             before, announce, after = _side_status_lines(
                 pokemon,
                 status,
-                _turn_acted(battle_info, side, outcome_msg),
+                # What kept it idle has its own line; its paralysis did not stop it.
+                bool(idle) or _turn_acted(battle_info, side, outcome_msg),
                 translator,
                 _engine_ability(battle_info, side, pokemon),
             )
@@ -1018,7 +1020,6 @@ def battle_lines(
                 if text:
                     message_parts.append(BattleLine(text, side, **shown))
 
-            idle = _IDLE_KEYS.get((battle_info.get("idle") or {}).get(side))
             if idle:
                 say(before)
                 say(
