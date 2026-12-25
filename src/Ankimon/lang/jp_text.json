@@ -71,6 +71,7 @@
   "battle_item_bag": "バッグのみ",
   "battle_item_unavailable": "使用不可",
   "item_effect_unavailable": "このどうぐはまだAnkimonでは使えません。",
+  "item_only_from_bag": "バッグから使うどうぐです。持たせても効果はありません。",
   "battle_item_sp_atk": "とくこう",
   "battle_item_passive": "自動",
   "battle_item_used": "{item}を使った！",

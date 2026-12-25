@@ -71,6 +71,7 @@
   "battle_item_bag": "Solo en la mochila",
   "battle_item_unavailable": "No disponible",
   "item_effect_unavailable": "Todavía no puedes usar este objeto en Ankimon.",
+  "item_only_from_bag": "Solo funciona desde la mochila, no si lo lleva un Pokémon.",
   "battle_item_sp_atk": "At. Esp.",
   "battle_item_passive": "Pasivo",
   "battle_item_used": "Has usado {item}.",

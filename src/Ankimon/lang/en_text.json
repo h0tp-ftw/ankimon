@@ -72,6 +72,7 @@
   "battle_item_bag": "Bag only",
   "battle_item_unavailable": "Unavailable",
   "item_effect_unavailable": "You can’t use this item in Ankimon yet.",
+  "item_only_from_bag": "This only works from your bag, not while held.",
   "battle_item_sp_atk": "Sp. Atk",
   "battle_item_passive": "Passive",
   "battle_item_used": "Used {item}.",

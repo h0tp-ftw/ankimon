@@ -71,6 +71,7 @@
   "battle_item_bag": "Jen v batohu",
   "battle_item_unavailable": "Nedostupné",
   "item_effect_unavailable": "Tento předmět zatím v Ankimonu nelze použít.",
+  "item_only_from_bag": "Funguje jen z batohu, ne když ho Pokémon drží.",
   "battle_item_sp_atk": "Spec. útok",
   "battle_item_passive": "Pasivní",
   "battle_item_used": "Použitý předmět: {item}.",

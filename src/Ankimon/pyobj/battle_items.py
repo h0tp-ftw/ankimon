@@ -153,12 +153,11 @@ def _tm_move(key):
 
 def _describe(choice):
     key = choice.key
-    if choice.action == "unavailable" or (
-        # An older save can hold an item that only works from the bag.
-        choice.action == "equipped"
-        and (is_non_holdable(key) or is_unavailable_in_picker(key))
-    ):
+    held = choice.action == "equipped"
+    if choice.action == "unavailable" or (held and is_unavailable_in_picker(key)):
         return services.translator.translate("item_effect_unavailable")
+    if held and is_non_holdable(key):  # In an older save
+        return services.translator.translate("item_only_from_bag")
     if choice.action == "tm":
         return move_description(key, _tm_move(key).get("shortDesc", ""))
     if choice.action in ("heal", "cure"):

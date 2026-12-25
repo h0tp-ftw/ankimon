@@ -521,10 +521,15 @@ def _check_status_cures(driver, bag, db):
     assert shown.call_args.args == ("info", "Cures poison.")
     assert _describe(choice("Pecha Berry")) == "Cures poison."
 
-    # An older save can hold a berry, which does nothing there.
-    held = BattleItemChoice("lum-berry", "Lum Berry", 0, "equipped")
-    unavailable = driver.services.translator.translate("item_effect_unavailable")
-    assert _describe(held) == unavailable
+    # An older save can hold a cure, which does nothing there but works from the bag.
+    translate = driver.services.translator.translate
+    for name, text in (
+        ("lum-berry", "item_only_from_bag"),
+        ("antidote", "item_only_from_bag"),
+        ("oran-berry", "item_effect_unavailable"),
+    ):
+        held = BattleItemChoice(name, name, 0, "equipped")
+        assert _describe(held) == translate(text)
 
     # A Potion still leaves the status, and a fainted Pokémon can't use a cure.
     state = afflict("brn", hp=1)

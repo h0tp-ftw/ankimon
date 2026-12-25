@@ -71,6 +71,7 @@
   "battle_item_bag": "가방 전용",
   "battle_item_unavailable": "사용 불가",
   "item_effect_unavailable": "아직 Ankimon에서 이 도구를 사용할 수 없습니다.",
+  "item_only_from_bag": "가방에서만 사용할 수 있으며, 지니게 해도 효과가 없습니다.",
   "battle_item_sp_atk": "특수공격",
   "battle_item_passive": "자동",
   "battle_item_used": "{item} 사용 완료!",

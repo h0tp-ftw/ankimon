@@ -71,6 +71,7 @@
   "battle_item_bag": "仅限背包",
   "battle_item_unavailable": "不可用",
   "item_effect_unavailable": "暂时无法在 Ankimon 中使用这个道具。",
+  "item_only_from_bag": "只能从背包中使用，携带时没有效果。",
   "battle_item_sp_atk": "特攻",
   "battle_item_passive": "被动",
   "battle_item_used": "使用了{item}。",
