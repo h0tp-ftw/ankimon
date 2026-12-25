@@ -476,7 +476,9 @@ def _check_poke_balls(driver, bag, db):
     # No review screen here to paint the message on.
     services.settings.config["gui.reviewer_text_message_box"] = False
     services.main_pokemon.stat_stages["atk"] = 2
-    wild = set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+    wild = set_enemy(
+        services, driver.events, {"species": "Pidgey", "level": 9, "tier": "Normal"}
+    )
     token = wild._ankimon_encounter_token = object()
     db.add_item("poke-ball", 5)
 
@@ -526,6 +528,8 @@ def _check_poke_balls(driver, bag, db):
     assert (db.get_pokemon_count(), left()) == (total, balls - 1)
 
     # Paying, saving and marking the catch are one commit: all of it or nothing.
+    # Badge 17 belongs to the first successful Normal catch.
+    assert not db.get_badge("17") and not services.achievements.get("17")
     write = db._write_user_data
 
     def fail_marker(cursor, key, value):
@@ -543,12 +547,14 @@ def _check_poke_balls(driver, bag, db):
             assert not throw(0)["ok"]
     assert (db.get_pokemon_count(), left()) == (total, balls - 1)
     assert not wild.already_caught
+    assert not db.get_badge("17") and not services.achievements.get("17")
 
     wild.hp = wild.current_hp = 3
     before = {row["individual_id"] for row in db.get_all_pokemon()}
     result = throw(0.33)
     assert result["ok"] and result["caught"], result
     assert (db.get_pokemon_count(), left()) == (total + 1, balls - 2)
+    assert db.get_badge("17")["achieved"] and services.achievements["17"]
     (new,) = [r for r in db.get_all_pokemon() if r["individual_id"] not in before]
     assert (new["id"], new["level"]) == (16, 9) and new["current_hp"] > 3
     assert wild._ankimon_encounter_token is not token and wild.hp == wild.max_hp

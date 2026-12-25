@@ -2051,31 +2051,6 @@ def save_caught_pokemon(
     ``spend_item`` is the ball that caught it. It is paid in the same commit.
     """
     global _shiny_charm_catch_scan_save
-    # Create a dictionary to store the Pokémon's data
-    # add all new values like hp as max_hp, evolution_data, description and growth rate
-    if enemy_pokemon.tier is not None and achievements is not None:
-        if has_tier(enemy_pokemon.tier, "Normal"):
-            check = check_for_badge(achievements, 17)
-            if check is False:
-                achievements = receive_badge(17, achievements)
-        elif has_tier(enemy_pokemon.tier, "Baby"):
-            check = check_for_badge(achievements, 18)
-            if check is False:
-                achievements = receive_badge(18, achievements)
-        elif has_tier(enemy_pokemon.tier, "Ultra"):
-            check = check_for_badge(achievements, 8)
-            if check is False:
-                achievements = receive_badge(8, achievements)
-        elif has_tier(enemy_pokemon.tier, "Legendary"):
-            check = check_for_badge(achievements, 9)
-            if check is False:
-                achievements = receive_badge(9, achievements)
-        elif has_tier(enemy_pokemon.tier, "Mythical"):
-            check = check_for_badge(achievements, 10)
-            if check is False:
-                achievements = receive_badge(10, achievements)
-
-    # enemy_pokemon.stats["xp"] = 0
     enemy_pokemon.xp = 0
     # Use to_dict() so the caught record shares the canonical shape with
     # saved main Pokemon (includes base_stats, level-scaled stats, cp,
@@ -2117,12 +2092,10 @@ def save_caught_pokemon(
     save_identity = (
         db.identity_token() if callable(getattr(db, "identity_token", None)) else None
     )
-    first_catch_for_save = _shiny_charm_catch_scan_save != save_identity
-    _shiny_charm_catch_scan_save = save_identity
-    if first_catch_for_save:
-        is_new_dex_entry = True
-    else:
-        is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
+    check_dex = (
+        _shiny_charm_catch_scan_save != save_identity
+        or enemy_pokemon.id not in db.get_caught_ids()
+    )
 
     # Save to database (replaces JSON file I/O for performance)
     extra = {}
@@ -2140,14 +2113,26 @@ def save_caught_pokemon(
         enemy_pokemon.already_caught = True
         mark_encounter_active(db)
 
-    if save_success and is_new_dex_entry:
-        maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
-
-    # Only award Badge 7 ("First Pokemon Caught !") if the save was successful
+    # Badges persist independently. Wait for both the catch and any ball
+    # payment to succeed. A Pokémon with overlapping tiers earns the first match.
     if save_success and achievements is not None:
-        check = check_for_badge(achievements, 7)
-        if check is False:
-            achievements = receive_badge(7, achievements)
+        for tier, badge in (
+            ("Normal", 17),
+            ("Baby", 18),
+            ("Ultra", 8),
+            ("Legendary", 9),
+            ("Mythical", 10),
+        ):
+            if has_tier(enemy_pokemon.tier, tier):
+                if not check_for_badge(achievements, badge):
+                    achievements = receive_badge(badge, achievements)
+                break
+        if not check_for_badge(achievements, 7):  # First Pokémon caught
+            receive_badge(7, achievements)
+
+    if save_success and check_dex:
+        maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
+        _shiny_charm_catch_scan_save = save_identity
 
     if _in_bulk_resolve():
         # The mobile transaction publishes its own stats only after commit.
