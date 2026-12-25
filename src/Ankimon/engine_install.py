@@ -11,7 +11,9 @@ import tempfile
 from .save_import import _is_link
 
 MANIFEST = "data_files/poke_engine_manifest.json"
-# Also check these on older targets which did not ship a file manifest.
+# What this version loads. Also check these on older targets which did not ship a
+# file manifest. A target with its own manifest decides for itself. Leave out the
+# empty __init__.py files: an empty file here counts as damaged.
 REQUIRED = {
     "__init__.py",
     "constants.py",
@@ -29,6 +31,20 @@ REQUIRED = {
     "data/moves.json",
     "data/pokedex.json",
     "data/random_battle_sets.json",
+    "select_best_move.py",
+    "special_effects/abilities/before_move.py",
+    "special_effects/abilities/end_of_turn.py",
+    "special_effects/abilities/modify_attack_against.py",
+    "special_effects/abilities/modify_attack_being_used.py",
+    "special_effects/abilities/on_switch_in.py",
+    "special_effects/items/end_of_turn.py",
+    "special_effects/items/modify_attack_against.py",
+    "special_effects/items/modify_attack_being_used.py",
+    "special_effects/items/on_switch_in.py",
+    "special_effects/moves/after_move.py",
+    "special_effects/moves/modify_move.py",
+    "special_effects/moves/move_special_effect.py",
+    "switch_out_moves.py",
 }
 
 
@@ -48,6 +64,8 @@ def check_member_path(rel):
 
 def engine_manifest(data=None):
     # Startup uses only the running add-on's manifest, never a save or backup.
+    # Another version's engine may have dropped files that this one needs.
+    required = REQUIRED if data is None else {"__init__.py"}
     if data is None:
         data = (Path(__file__).parent / MANIFEST).read_bytes()
     pin = json.loads(data)
@@ -55,7 +73,7 @@ def engine_manifest(data=None):
     if (
         not re.fullmatch("[0-9a-f]{40}", pin["commit"])
         or not isinstance(hashes, dict)
-        or not REQUIRED.issubset(hashes)
+        or not required.issubset(hashes)
     ):
         raise ValueError("Invalid battle engine manifest.")
     for name, digest in hashes.items():
@@ -140,16 +158,23 @@ def _recover_engine(addon, engine):
     return False
 
 
+def _has_required(engine):
+    return all((engine / name).is_file() for name in REQUIRED)
+
+
 def ensure_engine(addon):
     """Do no network access or hashing at normal startup."""
     engine = addon / "poke_engine"
-    if all((engine / name).is_file() for name in REQUIRED):
+    if _has_required(engine):
         return
     try:
         if _recover_engine(addon, engine):
             return
     except (OSError, ValueError, KeyError, TypeError):
-        pass
+        # Windows may refuse to delete the temporary folder after the engine is
+        # already back. Verified files are published all at once, or not at all.
+        if _has_required(engine):
+            return
     raise MissingEngineError(
         "Ankimon’s battle engine is missing or incomplete. Keep Ankimon installed "
         "and back up its user_files folder. Download Ankimon.ankiaddon from "

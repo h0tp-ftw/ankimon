@@ -1437,7 +1437,7 @@ def _engine_files(sha, hashes, patterns, progress_cb):
                 # Read every member now to catch bad CRCs before removing any
                 # code. Older releases do not provide per-file checksums.
                 data = archive.read(member)
-                if not data and name in engine_install.REQUIRED:
+                if hashes is None and not data and name in engine_install.REQUIRED:
                     raise ValueError(f"Empty engine file: {rel}")
                 if (
                     hashes is not None

@@ -3,6 +3,9 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import zipfile
 
 import pytest
@@ -51,7 +54,7 @@ def test_shipped_engine_manifest_tracks_the_gitlink(monkeypatch):
 def test_invalid_manifest_is_rejected(fault):
     pin = engine.engine_manifest()
     if fault == "omitted":
-        del pin["files"]["constants.py"]
+        del pin["files"]["__init__.py"]
     elif fault == "path":
         pin["files"]["../other.py"] = "0" * 64
     elif fault == "checksum":
@@ -60,6 +63,46 @@ def test_invalid_manifest_is_rejected(fault):
         pin["commit"] = "main"
     with pytest.raises(ValueError):
         engine.engine_manifest(json.dumps(pin))
+
+
+def test_only_the_running_version_needs_our_required_files(tmp_path, monkeypatch):
+    pin = engine.engine_manifest()
+    del pin["files"]["data/parse_smogon_stats.py"]
+    data = json.dumps(pin)
+    assert engine.engine_manifest(data) == pin
+    shipped = tmp_path / engine.MANIFEST
+    shipped.parent.mkdir()
+    shipped.write_text(data)
+    monkeypatch.setattr(engine, "__file__", str(tmp_path / "engine_install.py"))
+    with pytest.raises(ValueError):
+        engine.engine_manifest()
+
+
+def test_required_covers_every_engine_module_loaded_at_startup():
+    # A fresh interpreter: other tests may have loaded more of the engine.
+    code = """
+import json, sys, types
+package = types.ModuleType("Ankimon")
+package.__path__ = [sys.argv[1]]
+sys.modules["Ankimon"] = package
+import Ankimon.poke_engine_hooks
+print(json.dumps([
+    module.__file__
+    for name, module in list(sys.modules.items())
+    if name.startswith("Ankimon.poke_engine.") and getattr(module, "__file__", None)
+]))
+"""
+    addon = ROOT / "src/Ankimon"
+    output = subprocess.check_output(
+        [sys.executable, "-c", code, str(addon)], text=True
+    )
+    files = [Path(name) for name in json.loads(output.splitlines()[-1])]
+    loaded = {
+        path.relative_to(addon / "poke_engine").as_posix()
+        for path in files
+        if path.stat().st_size
+    }
+    assert loaded and loaded <= engine.REQUIRED
 
 
 @pytest.fixture
@@ -147,6 +190,32 @@ def test_recovery_never_replaces_an_existing_file(tmp_path, backup):
         engine.ensure_engine(tmp_path)
     assert partial.read_bytes() == b"existing code"
     assert not (partial.parent / "objects.py").exists()
+
+
+def test_stopping_late_in_the_extraction_offers_repair(tmp_path, backup):
+    live = tmp_path / "poke_engine"
+    for name in engine.REQUIRED:
+        if not name.startswith("special_effects/"):
+            path = live / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+    with pytest.raises(engine.MissingEngineError, match="Install from file"):
+        engine.ensure_engine(tmp_path)
+
+
+def test_failed_cleanup_after_recovery_does_not_ask_for_a_repair(
+    tmp_path, backup, monkeypatch
+):
+    class Locked(tempfile.TemporaryDirectory):
+        def __exit__(self, *args):
+            super().__exit__(*args)
+            raise PermissionError("in use")
+
+    monkeypatch.setattr(engine.tempfile, "TemporaryDirectory", Locked)
+    engine.ensure_engine(tmp_path)
+    assert engine.matches_engine(
+        tmp_path / "poke_engine", engine.engine_manifest()["files"]
+    )
 
 
 def test_recovery_restores_old_directory_if_publish_fails(

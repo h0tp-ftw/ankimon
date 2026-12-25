@@ -1601,6 +1601,28 @@ def test_new_engine_is_checked_against_target_manifest(
         assert ok and (addon / "poke_engine/objects.py").read_bytes() == b"new"
 
 
+def test_target_engine_may_drop_a_file_this_version_needs(engine_update, monkeypatch):
+    addon, archive, engine_zip = engine_update
+    sha = "8" * 40
+    hashes = um.engine_install.engine_manifest()["files"].copy()
+    del hashes["data/parse_smogon_stats.py"]
+    hashes["objects.py"] = hashlib.sha256(b"new").hexdigest()
+    monkeypatch.setattr(um, "_fetch_submodule_sha", lambda _: sha)
+    with zipfile.ZipFile(archive, "a") as target:
+        target.writestr(
+            "ankimon-main/src/Ankimon/" + um.engine_install.MANIFEST,
+            json.dumps({"commit": sha, "files": hashes}),
+        )
+    with zipfile.ZipFile(engine_zip, "w") as package:
+        for name in hashes:
+            data = b"new" if name == "objects.py" else name.encode()
+            package.writestr("engine/" + name, data)
+    ok, message, _ = um.apply_update(str(archive))
+    assert ok, message
+    assert not (addon / "poke_engine/data/parse_smogon_stats.py").exists()
+    assert (addon / "poke_engine/objects.py").read_bytes() == b"new"
+
+
 @pytest.mark.parametrize("changed_pin", [False, True])
 def test_engine_repair_and_version_change_keep_unchanged_files(
     engine_update, monkeypatch, changed_pin
