@@ -119,7 +119,7 @@ def _battle_items(bag, main, enemy, battle=None):
                 action,
                 heal,
                 amount - heal,
-                cures=main.current_hp > 0 and bool(curable_statuses(key, main)),
+                cures=tuple(curable_statuses(key, main)) if main.current_hp > 0 else (),
             )
         )
 
@@ -687,6 +687,8 @@ class BattleItemsDialog(PixelDialog):
         action = choice.action
         if choice.cures and not choice.heal:
             return self.tr_text("battle_item_cure")
+        if action == "cure":
+            return ""  # There is nothing for it to cure now.
         if action == "heal":
             return self.tr_text("battle_item_heal", amount=choice.heal)
         if choice.match:

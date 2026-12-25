@@ -1,9 +1,11 @@
 """Exercise the native bag and shared item actions with case-sensitive SQLite keys."""
 
+from functools import partial
 import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -432,7 +434,7 @@ def _check_status_cures(driver, bag, db):
     from Ankimon.battle_loop import _state
     from Ankimon.poke_engine_hooks import prepare_battle_state
     from Ankimon.functions.battle_item_priority import BattleItemChoice
-    from Ankimon.pyobj.battle_items import _battle_items, _describe
+    from Ankimon.pyobj.battle_items import BattleItemsDialog, _battle_items, _describe
     from Ankimon.pyobj.pokemon_obj import bench_status, benched_status
     from Ankimon.utils import USELESS_ITEMS
     from harness.fixtures import set_enemy
@@ -475,6 +477,20 @@ def _check_status_cures(driver, bag, db):
     assert main.battle_status == "fighting" and state.user.active.status is None
     assert benched_status(main.individual_id) == "fighting"
     assert main.current_hp == main.max_hp
+
+    # A cure comes right after the best heal. Confusion does no harm, so a bigger
+    # stack of its cure isn't better.
+    assert db.add_item("persim-berry", 9)
+    afflict("brn", "confusion", hp=1)
+    rows = _battle_items(bag, main, wild)
+    assert [row.key for row in rows[:2]] == ["full-restore", "burn-heal"]
+    afflict("fighting", "confusion")
+    assert _battle_items(bag, main, wild)[0].key == "persim-berry"
+
+    # Only an item that would cure something now says so.
+    label = partial(BattleItemsDialog._effect, SimpleNamespace(tr_text=str))
+    assert label(choice("persim-berry")) == "battle_item_cure"
+    assert label(choice("burn-heal")) == ""
 
     # A failed write leaves the item and the status.
     state = afflict("tox")

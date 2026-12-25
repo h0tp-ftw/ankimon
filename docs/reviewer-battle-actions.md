@@ -37,7 +37,7 @@ The picker applies fixed rules each time it opens. Search keeps matches in the s
 | ![Moomoo Milk restores the missing 89 HP.](screenshots/reviewer-battle-actions/battle-items.png) | ![Super Potion restores 58 HP. Lucky Egg, Light Ball and Air Balloon are also near the top.](screenshots/reviewer-battle-actions/battle-counters.png) |
 
 - **Healing** favors the smallest heal that fills the bar, or the largest available heal if none can. Each row shows the HP you would recover. When you’re [missing just 4 HP](screenshots/reviewer-battle-actions/small-heal.png), a Potion can come first. At [full HP](screenshots/reviewer-battle-actions/full-hp.png), healing is disabled, except a Full Restore that would cure a status condition.
-- **Cures status** marks an item that cures a condition your Pokémon has now. The most specific one comes first. Other cures are dimmed.
+- **Cures status** marks an item that cures a condition your Pokémon has now. The most specific one is suggested first, and a cure for confusion alone last. Cures that wouldn’t help are dimmed.
 - **↑ Sp. Atk** means Choice Specs boost Special Attack. **↑ Iron Tail** gives an example of a move that would be stronger than it is with your current gear. Air Balloon shows **vs Earthquake** because Garchomp knows Earthquake. The picker doesn’t predict the next attack.
 - **HP/turn** marks gradual healing from items like Leftovers. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and defeating it could earn extra XP. **↑ Cash** marks gear that could increase the next review’s payout under the daily limit.

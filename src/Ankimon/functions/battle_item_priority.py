@@ -16,7 +16,7 @@ class BattleItemChoice(NamedTuple):
     heal: int = 0
     waste: int = 0
     match: Optional[BattleItemMatch] = None
-    cures: bool = False  # Whether it would cure a status condition now
+    cures: tuple = ()  # The status conditions that it would cure now
 
     @property
     def usable(self):
@@ -24,7 +24,7 @@ class BattleItemChoice(NamedTuple):
         return (
             self.action in ("escape", "equip", "equipped")
             or self.heal > 0
-            or self.cures
+            or bool(self.cures)
         )
 
     def heal_order(self):
@@ -33,8 +33,10 @@ class BattleItemChoice(NamedTuple):
         return (-self.heal, self.waste, -self.quantity, self.key.casefold(), self.key)
 
     def cure_order(self):
+        # Confusion costs nothing here and ends with the battle, so it comes last.
         # Keep a Full Restore for its HP, and a Full Heal for other conditions.
         return (
+            self.cures == ("confusion",),
             self.action == "heal",
             len(STATUS_CURE_ITEMS[item_key(self.key)]),
             -self.quantity,
