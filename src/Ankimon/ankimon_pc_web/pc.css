@@ -95,25 +95,34 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     padding: 5px 1px 6px;
     text-align: center;
 }
-/* A favorite is on a teal card and the best friend on a pink one. Now and then a light
-   crosses them, as on a foil card. If one Pokémon is both, the light on the pink is teal. */
+/* A favorite is on a teal card, the best friend on a pink one and a gift on a purple one.
+   Now and then a light crosses them, as on a foil card. If the best friend or a gift is
+   something else as well, it is a stripe in the color of that. A gift can have both. */
 .mon.favorite { --card-line: var(--favorite-line, #319588); --card: var(--favorite-plate, #142a2d); --card-light: var(--favorite-light, #1b4341); }
 .mon.friend { --card-line: var(--friend-line, #ff8ac8); --card: var(--friend-plate, #cf1173); --card-light: var(--friend-light, #dd1c80); }
 .mon.friend.favorite { --card-light: var(--friend-favorite, #0c7a6d); }
-.mon:is(.favorite, .friend) { --line: var(--card-line); background: var(--box); }
-.mon:is(.favorite, .friend):not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) { --plate: var(--card); --gift: var(--favorite-gift, #c98fff); }
-/* Words and marks that can be read on the pink */
+.mon.gift { --card-line: var(--gift-line, #9a4dff); --card: var(--gift-plate, #2b1059); --card-light: var(--gift-light, #41198a); }
+.mon.gift.favorite { --card-light: var(--gift-favorite, #0a5a50); }
+.mon.gift.friend { --card-light: var(--gift-friend, #8a0c4d); }
+.mon:is(.favorite, .friend, .gift) { --line: var(--card-line); background: var(--box); }
+.mon:is(.favorite, .friend, .gift):not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) { --plate: var(--card); }
+/* Words and marks that can be read on the pink and the purple */
 .mon.friend:not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) {
     --text-bright: var(--friend-ink, #ffffff);
     --text-main: var(--friend-ink, #ffffff);
     --text-muted: var(--friend-ink, #ffffff);
     --shiny: var(--friend-gold, #fff0b8);
-    --gift: var(--friend-gift, #f8ecff);
-    --gift-glint: var(--friend-ink, #ffffff);
-    --gift-gold: var(--friend-gold, #ffce63);
     --reward: var(--friend-gold, #fff0b8);
 }
-.mon:is(.favorite, .friend)::after {
+.mon.gift:not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) {
+    --text-bright: var(--gift-ink, #ffffff);
+    --text-main: var(--gift-ink, #ffffff);
+    --text-muted: var(--gift-ink, #ffffff);
+    --reward: var(--gift-mark, #fff0b8);
+    --gift: var(--gift-name, #d9b3ff);
+    --gift-gold: var(--gift-name-gold, #ffce63);
+}
+.mon:is(.favorite, .friend, .gift)::after, .mon.gift.friend.favorite::before {
     content: "";
     position: absolute;
     z-index: -1;  /* Behind the Pokémon and its name */
@@ -122,12 +131,17 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     background: var(--card-light);
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='282' height='512' shape-rendering='crispEdges'%3E%3Cdefs%3E%3Cpath id='a' d='M254 0h18v4h-18zM278 0h4v4h-4z'/%3E%3Cg id='b'%3E%3Cuse href='%23a'/%3E%3Cuse href='%23a' x='-2' y='4'/%3E%3C/g%3E%3Cg id='c'%3E%3Cuse href='%23b'/%3E%3Cuse href='%23b' x='-4' y='8'/%3E%3C/g%3E%3Cg id='d'%3E%3Cuse href='%23c'/%3E%3Cuse href='%23c' x='-8' y='16'/%3E%3C/g%3E%3Cg id='e'%3E%3Cuse href='%23d'/%3E%3Cuse href='%23d' x='-16' y='32'/%3E%3C/g%3E%3Cg id='f'%3E%3Cuse href='%23e'/%3E%3Cuse href='%23e' x='-32' y='64'/%3E%3C/g%3E%3Cg id='g'%3E%3Cuse href='%23f'/%3E%3Cuse href='%23f' x='-64' y='128'/%3E%3C/g%3E%3Cg id='h'%3E%3Cuse href='%23g'/%3E%3Cuse href='%23g' x='-128' y='256'/%3E%3C/g%3E%3C/defs%3E%3Cuse href='%23h'/%3E%3C/svg%3E") -284px 0 no-repeat;
 }
-/* It goes on out of sight, so that all cards stay in step (paintBox). */
-.mon:is(.favorite, .friend):is(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"])::after { visibility: hidden; }
-/* Without animations the teal one stands still in the middle, or it would look like any best friend. */
-.mon.friend.favorite::after { -webkit-mask-position: -190px 0; }
+.mon.gift.friend.favorite::before { background: var(--gift-favorite, #0a5a50); }
+/* They go on out of sight, so that all cards stay in step (paintBox). */
+.mon:is(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"])::after,
+.mon:is(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"])::before { visibility: hidden; }
+/* Without animations the stripes stand still in the middle, or nothing would tell these cards apart. */
+.mon.friend.favorite::after, .mon.gift:is(.favorite, .friend)::after { -webkit-mask-position: -190px 0; }
+.mon.gift.friend.favorite::after { -webkit-mask-position: -172px 0; }
+.mon.gift.friend.favorite::before { -webkit-mask-position: -208px 0; }
 @media (prefers-reduced-motion: no-preference) {
-    .mon:is(.favorite, .friend)::after { animation: card-light 7s steps(142) calc(var(--wave) * 0.12s) infinite backwards; }
+    .mon:is(.favorite, .friend, .gift)::after { animation: card-light 7s steps(142) calc(var(--wave) * 0.12s) infinite backwards; }
+    .mon.gift.friend.favorite::before { animation: card-light 7s steps(142) calc(var(--wave) * 0.12s + 0.2s) infinite backwards; }  /* 36px behind */
 }
 @keyframes card-light { 0% { -webkit-mask-position: -284px 0; } 46%, 100% { -webkit-mask-position: 284px 0; } }  /* Past the widest tile, 4px at a time */
 .mon[aria-current="true"] { --line: var(--selection-line); background: var(--box); }
@@ -345,7 +359,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .ankimon-sprites-hidden #box .mon .numbers .level { display: inline; }
 .ankimon-sprites-hidden .marks { top: calc(50% + 10px); right: max(2px, 50% - 50px); }  /* On the line of the last number */
 /* Clear of the line of the card, and on a narrow tile of the number too */
-.ankimon-sprites-hidden :is(.favorite, .friend) .marks { right: max(4px, min(7px, 50% - 44px), 50% - 50px); }
+.ankimon-sprites-hidden :is(.favorite, .friend, .gift) .marks { right: max(4px, min(7px, 50% - 44px), 50% - 50px); }
 .ankimon-sprites-hidden .item { grid-template-columns: minmax(0, 1fr) auto; min-height: 42px; padding-left: 12px; }
 
 /* As many columns as twelve letters leave room for */

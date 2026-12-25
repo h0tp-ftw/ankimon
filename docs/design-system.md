@@ -164,7 +164,7 @@ A corner is cut in steps, and its line follows them without a gap. Never use
   a price, a tick or anything else that can be selected. Only the name of a shiny
   Pokémon is gold too.
 - **Purple means "from a maintainer".** Only the name of a Pokémon from a gift code is
-  purple.
+  purple, and its card in the Pokémon PC.
 - **A row gets the gold arrow, a tile gets a blue fill.** Never both. A tile has a gold
   frame only while the keyboard is on it.
 - **A chosen tile has a brighter blue fill** and no tick.
@@ -254,7 +254,7 @@ none of these has the right meaning.
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, only through `px-shiny` |
-| `--gift`, `--gift-glint`, `--gift-gold`, `--gift-glow` | The name of a Pokémon from a maintainer, only through `px-gift`. The gold is the glint of a shiny one |
+| `--gift`, `--gift-glint`, `--gift-gold`, `--gift-glow` | The name of a Pokémon from a maintainer, only through `px-gift`. The gold is the glint of a shiny one. Its card in the Pokémon PC has its own shades, such as `--gift-plate` |
 | `--favorite` | A favorite Pokémon: its bookmark, and its card in the Pokémon PC |
 | `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
 | `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |

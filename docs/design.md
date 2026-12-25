@@ -327,8 +327,13 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The one Pokémon with the most friendship, the best friend, is on a bright pink card. If it
   is a favorite as well, the light on the pink is teal. A card that was half pink and half
   teal split its name. Without animations the teal light stands still in the middle of the
-  card. Words on the pink are white, or black in light mode, and the name of a shiny one or
-  a gift has a gold or purple that can be read on it.
+  card. Words on the pink are white, or black in light mode, and a shiny name has a gold
+  that can be read on it.
+- A gift from a maintainer is on a purple card, also if it is a favorite or the best friend.
+  Then a teal or a pink stripe crosses it instead of the lighter purple. If it is both,
+  there are two stripes, the teal one 36px behind the pink. Without animations the stripes
+  stand still in the middle, too. Words on the purple are white, or nearly black in light
+  mode, and the foil of the name has a purple that can be read on it.
 - The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
   details it stands on ground in the color of its first type, as on Team.
 - While the details are open, they follow the arrow keys. A right click has the quick

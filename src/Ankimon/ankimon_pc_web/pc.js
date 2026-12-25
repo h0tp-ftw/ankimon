@@ -281,6 +281,7 @@
         tile.classList.toggle('vacant', !mon);
         tile.classList.toggle('favorite', Boolean(mon?.fav));
         tile.classList.toggle('friend', Boolean(mon?.bff));
+        tile.classList.toggle('gift', Boolean(mon?.g));
         tile.disabled = !mon;
         tile.dataset.id = mon?.id || '';
         if (!mon) return;

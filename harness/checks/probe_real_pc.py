@@ -72,7 +72,8 @@ STARS = {
     "golbat": {"species": "golbat", "level": 36, "friendship": 160},
     "snorlax": {"species": "snorlax", "nickname": "Sir Naps-a-Lot", "level": 39,
                 "held_item": "leftovers", "moves": ["tackle", "lick", "yawn", "rest"]},
-    "lapras": {"species": "lapras", "level": 32, "moves": ["sing", "watergun", "mist"]},
+    "lapras": {"species": "lapras", "level": 32, "moves": ["sing", "watergun", "mist"],
+               "gift_id": "seeded", "gift_from": "Oura"},
     "crab": {"species": "crabominable", "level": 44},
     # The longest numbers: Lv 100 and a CP over 10,000
     "mewtwo": {"species": "mewtwo", "level": 100},
@@ -103,8 +104,8 @@ def seed(db):
               ("tyrogue", {"species": "tyrogue", "level": 20}), ("applin", {"species": "applin", "level": 12})]
     for n, (key, spec) in enumerate(specs):
         # The fixture doesn't know these.
-        extra = {name: spec.pop(name) for name in ("is_favorite", "pokemon_defeated", "everstone", "evo_condition")
-                 if name in spec}
+        extra = {name: spec.pop(name) for name in ("is_favorite", "pokemon_defeated", "everstone", "evo_condition",
+                                                   "gift_id", "gift_from") if name in spec}
         caught = now - timedelta(hours=5 * n + 3, minutes=10)
         record = build_pokemon({
             "gender": "M",
@@ -214,8 +215,8 @@ class Player:
             "   .filter(e => e.getClientRects().length).map(e => e.textContent.trim()),"
             " marks: [...tile.querySelectorAll('.marks > [role=\"img\"]')].map(e => e.ariaLabel),"
             # On a card, and said to be one. None if only one of the two is right.
-            " ...Object.fromEntries([['favorite', 'Favorite'], ['friend', 'Best friend']].map(([name, words]) => {"
-            "   const said = [...tile.querySelectorAll('.marks > .sr-only')].some(e => e.textContent === words);"
+            " ...Object.fromEntries([['favorite', 'Favorite'], ['friend', 'Best friend'], ['gift', 'Gift']].map(([name, words]) => {"
+            "   const said = [...tile.querySelectorAll('.sr-only')].some(e => e.textContent.includes(words));"
             "   return [name, tile.matches('.' + name) === said ? said : null]; }))}))"
         )
 
@@ -1282,13 +1283,13 @@ def items(pc):
 
 
 def favorite_cards(pc):
-    """Favorites and the best friend are on a card, and one light passes over all cards."""
+    """Favorites, the best friend and gifts are on a card, and one light passes over all cards."""
     def look(key, part=""):
         style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), {json.dumps(part)})"
         return pc.read(f"{style}.{'visibility' if part else 'background'}")
 
     def lights():
-        """Where each light starts, and how much later than the first tile's."""
+        """Each light, where it starts, and how much later than the first tile's."""
         return pc.read(
             "document.querySelector('#box').getAnimations({subtree: true})"
             ".filter(light => light.animationName === 'card-light')"
@@ -1296,18 +1297,23 @@ def favorite_cards(pc):
         )
 
     def in_step():
-        cards = [tile["id"] for tile in pc.tiles() if tile["favorite"] or tile["friend"]]
+        cards = {tile["id"]: [tile[kind] for kind in ("favorite", "friend", "gift")] for tile in pc.tiles()}
+        cards = {key: kinds for key, kinds in cards.items() if any(kinds)}
         columns = pc.read("Number(getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns'))")
         waves = {key: sum(divmod(pc.ids().index(key), columns)) for key in cards}
-        expected = {} if reduced else {key: (0, 120 * wave) for key, wave in waves.items()}
-        pc.until(lambda: {key: (start, round(delay)) for key, start, delay in lights()}, expected, "lights")
-        return cards
+        # A gift that is both others has a second light, 0.2 seconds behind the first.
+        expected = sorted((key, 0, 120 * wave + late) for key, wave in waves.items() if not reduced
+                          for late in ((0, 200) if all(cards[key]) else (0,)))
+        pc.until(lambda: sorted((key, start, round(delay)) for key, start, delay in lights()), expected, "lights")
+        return set(cards)
 
     reduced = pc.read("matchMedia('(prefers-reduced-motion: reduce)').matches")
     for tile in pc.tiles():
         assert tile["favorite"] is bool(pc.saved(tile["id"]).get("is_favorite")), tile
         assert tile["friend"] is (tile["id"] == "eevee"), tile
-    assert set(in_step()) == {"ember", "mew", "eevee"}
+        assert tile["gift"] is (tile["id"] == "lapras"), tile
+    cards = {"ember", "mew", "eevee", "lapras"}
+    assert in_step() == cards
     # An open favorite looks like any open tile.
     card, plain = look("ember"), look("mewtwo")
     assert card != plain and card == look("mew")
@@ -1328,14 +1334,18 @@ def favorite_cards(pc):
     pc.says("#pc-name", pc.name("mega"))
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], True, "card")
-    assert set(in_step()) == {"ember", "mew", "eevee", "mega"}
+    assert in_step() == cards | {"mega"}
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], False, "card")
     pc.click("#close-panel")
     # The best friend stays pink as a favorite. Only the light on it changes, to teal.
     def light(key):
-        style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), '::after')"
-        return pc.read(f"[{style}.backgroundColor, {style}.webkitMaskPosition]")
+        """The color, the place and the visibility of its light, and of the second one of a gift."""
+        return pc.read(
+            f"['::after', '::before'].map(part => getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), part))"
+            ".filter(light => light.content !== 'none')"
+            ".map(light => [light.backgroundColor, parseFloat(light.webkitMaskPosition), light.visibility])"
+        )
 
     def favor(key, on):
         pc.click(f'.mon[data-id="{key}"]')
@@ -1346,37 +1356,91 @@ def favorite_cards(pc):
         pc.point("#count")
         pc.js("document.activeElement.blur()")
 
-    pink, (pink_light, _) = look("eevee"), light("eevee")
+    def at_rest(key):
+        """Where its stripes stand still without animations. A plain light is out of sight there."""
+        moving = light(key)
+        pc.click("#still")
+        pc.until(lights, [], "lights")
+        still, (_, hidden, _) = light(key), light("mew")[0]
+        places = [place for _, place, _ in still]
+        assert hidden not in places and [(color, seen) for color, _, seen in still] == [(color, seen) for color, _, seen in moving]
+        pc.click("#still")
+        pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+        return places
+
+    pink, pink_light = look("eevee"), light("eevee")[0][0]
     favor("eevee", True)
     assert (look("eevee"), pc.tile("eevee")["friend"]) == (pink, True)
-    assert light("eevee")[0] not in (pink_light, light("mew")[0])
-    assert set(in_step()) == {"ember", "mew", "eevee"}
-    # Without animations it stands still where it can be seen.
-    pc.click("#still")
-    pc.until(lights, [], "lights")
-    assert light("eevee")[1] != light("mew")[1]
-    pc.click("#still")
-    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+    assert light("eevee")[0][0] not in (pink_light, light("mew")[0][0])
+    assert in_step() == cards
+    middle = at_rest("eevee")
     favor("eevee", False)
+
+    # A gift stays purple, and gets a stripe for each of the two.
+    def stripes():
+        colors, _places, seen = zip(*light("lapras"))
+        assert look("lapras") == purple and set(seen) == {"visible"}
+        return colors
+
+    def befriend(friendship):
+        pc.save("lapras", friendship=friendship)
+        pc.window.refresh_live_screen()
+        pc.until(lambda: pc.tile("lapras")["friend"], friendship > 230, "best friend")
+
+    def under_the_mouse(key):
+        pc.point(f'.mon[data-id="{key}"]')
+        style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'))"
+        return pc.read(f"['--plate', '--text-bright', '--gift', '--gift-gold', '--reward'].map(name => {style}.getPropertyValue(name))")
+
+    purple, friendship = look("lapras"), pc.saved("lapras")["friendship"]
+    assert purple not in (card, pink, plain)
+    own = stripes()
+    favor("lapras", True)
+    teal_stripe = stripes()
+    assert in_step() == cards and at_rest("lapras") == middle
+    befriend(999)
+    both = stripes()
+    assert in_step() == cards - {"eevee"}
+    # They are gone under the mouse and while it is open.
+    assert under_the_mouse("lapras") == under_the_mouse("mewtwo")
+    pc.point('.mon[data-id="lapras"]')
+    assert [seen for *_, seen in light("lapras")] == ["hidden", "hidden"]
+    pc.click('.mon[data-id="lapras"]')
+    pc.until(pc.chosen, "lapras", "chosen")
+    pc.point("#pc-name")
+    pc.js("document.activeElement.blur()")
+    assert (look("lapras"), [seen for *_, seen in light("lapras")]) == (chosen, ["hidden", "hidden"])
+    pc.click("#close-panel")
+    pc.point("#count")
+    pc.js("document.activeElement.blur()")
+    # Without animations they are as far apart as before.
+    first, second = at_rest("lapras")
+    assert first - second == 36 and [(first + second) / 2] == middle
+    favor("lapras", False)
+    pink_stripe = stripes()
+    assert in_step() == cards - {"eevee"} and at_rest("lapras") == middle
+    befriend(friendship)
+    assert stripes() == own and in_step() == cards
+    assert len({*own, *teal_stripe, *pink_stripe}) == 3 and both == pink_stripe + teal_stripe
     pc.click("#next-box")
     pc.says("#box-number", "2")
-    assert in_step() == []
+    assert in_step() == set()
     pc.click("#previous-box")
     pc.says("#box-number", "1")
-    assert set(in_step()) == {"ember", "mew", "eevee"}
+    assert in_step() == cards
     pc.click("#still")
     pc.until(lights, [], "lights")
     pc.click("#still")
     pc.until(lambda: pc.read("document.body.classList.contains('still')"), False, "switch")
     pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
-    assert set(in_step()) == {"ember", "mew", "eevee"}
+    assert in_step() == cards
     # Another number of columns, with room for as many Pokémon
     pc.window.resize(1300, 900)
     pc.until(pc.room, 60, "tiles")
     in_step()
     pc.window.resize(1500, 700)
     pc.until(lambda: pc.read("getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns').trim()"), "12", "columns")
-    assert pc.room() == 60 and set(in_step()) == {"ember", "mew", "eevee"}
+    assert pc.room() == 60 and in_step() == cards
 
 
 def favorite_and_name(pc):
@@ -1501,6 +1565,7 @@ def trade(pc):
     pc.says("#pc-name .px-gift:not(.px-shiny)", name)
     assert pc.read("document.querySelector('#pc-name .sr-only').textContent") == "Gift "
     pc.says('.mon[data-id="filler-15"] .px-gift', name)
+    assert pc.tile("filler-15")["gift"]
     assert pc.read("document.querySelector('#trade').ariaDisabled") == "true"
     assert not pc.read("document.querySelector('#release').disabled")
     why = f"This was a gift from {HTML_NAME}, so it can't be traded."
