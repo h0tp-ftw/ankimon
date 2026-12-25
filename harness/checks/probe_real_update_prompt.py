@@ -236,10 +236,10 @@ def main():
         # install begins, and still has its beginning.
         installed("main")
         js("""(() => {
-            window.states = [];
+            window.states = {};
             window.updateAnimations = new Proxy(window.updateAnimations, {
                 set(all, name, play) {
-                    all[name] = (state) => { states.push(state.phase); play(state); };
+                    all[name] = (state) => { (states[name] ||= []).push(state.phase); play(state); };
                     return true;
                 },
             });
@@ -258,12 +258,14 @@ def main():
             '[data-release-view="pre-release"]',
             "pre-release",
         )
-        assert js("states.slice(0, 2).join()") == "idle,installing"
+        name = window.update_bridge._animations["pre-release"]
+        mine = f"(states[{json.dumps(name)}] || [])"
+        assert js(f"{mine}.slice(0, 2).join()") == "idle,installing"
         js("document.querySelector('[data-tab=\"sprites\"]').click()")
-        js("states.length = 0")
+        js("states = {}")
         js("document.querySelector('[data-tab=\"releases\"]').click()")
-        assert _wait_until(lambda: js("states.length"))
-        assert js("states[0]") == "installing", "it goes on, and doesn't begin again"
+        assert _wait_until(lambda: js(f"{mine}.length"))
+        assert js(f"{mine}[0]") == "installing", "it goes on, and doesn't begin again"
         capture("pre-release")
         finishes()
         assert updater.read_update_state()["commit_sha"] == "b" * 40
@@ -347,10 +349,13 @@ def main():
             ):
                 window.show()
                 # The player looked at another version. The pop-up's is installed.
-                js("""['[data-tab="releases"]', '[data-release-view="experimental"]',
-                    '#release-select [data-value="2.5.2-E"]'].forEach((part) => {
-                    document.querySelector(part).click();
-                })""")
+                js("""['[data-tab="releases"]', '[data-release-view="experimental"]']
+                    .forEach((part) => document.querySelector(part).click())""")
+                other = (
+                    "document.querySelector('#release-select [data-value=\"2.5.2-E\"]')"
+                )
+                wait(f"Boolean({other})")
+                js(f"{other}.click()")
                 assert text("#release-value") == "2.5.2-E"
                 window.update_bridge.checkSprites()
                 update_dialog.show_release_update_prompt("experimental", offered)
