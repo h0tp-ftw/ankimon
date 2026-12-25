@@ -365,8 +365,6 @@ def init_battle_state(collected_pokemon_ids: set):
 
 
 def _get_cards_per_round() -> int:
-    # The tracker calls this while build_core is still running. Its registry
-    # settings are ready then, but this module's globals are bound only later.
     current_settings = services.settings or settings_obj
     if current_settings is None:
         return 2
@@ -380,6 +378,23 @@ def _get_cards_per_round() -> int:
         except (ValueError, IndexError):
             return 2
     return 2
+
+
+def _settle_enemy_faint(s, window):
+    """Catch or defeat the fainted wild Pokemon, or ask. True if a new one came."""
+    evo = services.evo_window
+    replaced = handle_enemy_faint(
+        main_pokemon,
+        enemy_pokemon,
+        s.collected_pokemon_ids,
+        window if is_alive(window) else None,
+        evo if is_alive(evo) else None,
+        reviewer_obj,
+        logger,
+        achievements,
+    )
+    s.mutator_full_reset = 1
+    return bool(replaced)
 
 
 @changes_encounter
@@ -495,21 +510,27 @@ def on_review_card(*args):
         true_dmg_from_user_move = 0
         true_dmg_from_enemy_move = 0
 
-        if ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round():
+        round_due = ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round()
+        if round_due and enemy_pokemon.hp < 1:
+            # The wild Pokemon waits for Catch or Defeat. No round is fought until
+            # then, or poison and burns would go on hurting the player's Pokemon.
+            # A queued flee does nothing here: the choice ends this battle.
+            ankimon_tracker_obj.cards_battle_round = 0
+            encounter_replaced = _settle_enemy_faint(s, services.test_window)
+        elif round_due:
             ankimon_tracker_obj.cards_battle_round = 0
             ankimon_tracker_obj.attack_counter = 0
             # A flee queued from the Ankimon > Game menu takes this turn: the
             # battle ends with no exp and no capture, and a new wild Pokemon
-            # appears. Not once the enemy has fainted: then the catch/defeat
-            # decision is pending, and resolving it rolls the next encounter.
+            # appears.
             if (
                 getattr(ankimon_tracker_obj, "flee_requested", False)
-                and enemy_pokemon.hp > 0
                 and not _trapped_from_fleeing()
             ):
                 _flee_from_battle()
                 return
             ankimon_tracker_obj.pokemon_encounter += 1
+            ankimon_tracker_obj.calc_multiply_card_rating()
             multiplier = ankimon_tracker_obj.multiplier
             review_grade = ankimon_tracker_obj.last_review_grade
             is_review_based_damage_enabled = settings_obj.get(
@@ -773,11 +794,6 @@ def on_review_card(*args):
                 faint_window = services.test_window
                 live_faint_window = faint_window if is_alive(faint_window) else None
                 # Only when the window is actually showing the battle view.
-                # Manual mode (the shipped default) never sets
-                # faint_processed, so while the catch/defeat screen is up this
-                # block is re-entered on every completed round — and with
-                # paint_now that would flash the battle scene over the death
-                # screen each time before handle_enemy_faint() restored it.
                 if (
                     live_faint_window is not None
                     and getattr(live_faint_window, "current_view", None) == "battle"
@@ -803,7 +819,6 @@ def on_review_card(*args):
                         )
                     except RuntimeError:
                         live_faint_window = None
-                evo = services.evo_window
                 # handle_enemy_faint() returns True when it replaced
                 # enemy_pokemon with a fresh wild encounter (auto-catch/
                 # auto-defeat/override/wishlist all do, via new_pokemon(),
@@ -814,19 +829,7 @@ def on_review_card(*args):
                 # Manual mode (False) shows the death/catch screen instead,
                 # already excluded from that repaint via the enemy_pokemon.hp
                 # > 0 check further down.
-                encounter_replaced = bool(
-                    handle_enemy_faint(
-                        main_pokemon,
-                        enemy_pokemon,
-                        s.collected_pokemon_ids,
-                        live_faint_window,
-                        evo if is_alive(evo) else None,
-                        reviewer_obj,
-                        logger,
-                        achievements,
-                    )
-                )
-                s.mutator_full_reset = 1
+                encounter_replaced = _settle_enemy_faint(s, live_faint_window)
         else:
             encounter_replaced = False
 

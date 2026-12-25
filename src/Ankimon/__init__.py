@@ -273,7 +273,6 @@ def _start_ankimon(*, profile_open=False):
 
             create_menu_actions(
                 database_complete,
-                online_connectivity,
                 item_window,
                 test_window,
                 achievement_bag,
@@ -385,7 +384,7 @@ def _start_ankimon(*, profile_open=False):
         def on_startup_failed(exc):
             # QueryOp offers no automatic recovery: if the background half raises
             # (e.g. a locked/corrupt ankimon.db in one of the unguarded is_migrated /
-            # load_collected_pokemon_ids / get_pokemon_count reads), on_startup_complete
+            # load_collected_pokemon_ids / get_main_pokemon reads), on_startup_complete
             # never runs, so services.startup_finished stays False — every answered
             # card is silently dropped and the Ankimon menu is never built. Without a
             # .failure() handler that state is invisible to the user. Surface it.

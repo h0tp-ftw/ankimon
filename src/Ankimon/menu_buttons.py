@@ -77,7 +77,6 @@ def _action(
 
 def create_menu_actions(
     database_complete: bool,
-    online_connectivity: bool,
     item_window: ItemWindow,
     test_window: TestWindow,
     achievement_bag: AchievementWindow,
@@ -336,11 +335,7 @@ def create_menu_actions(
     _action(root, "ankimon_settings_button", lambda: _open_shell_at("settings"))
 
     help_menu = _submenu(root, "ankimon_help_button_title")
-    _action(
-        help_menu,
-        "open_help_guide_button",
-        lambda: open_help_window(online_connectivity),
-    )
+    _action(help_menu, "open_help_guide_button", open_help_window)
     _action(help_menu, "report_bug_button", report_bug)
     _action(help_menu, "browse_issues_button", browse_issues)
     help_menu.addSeparator()

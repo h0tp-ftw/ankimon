@@ -281,43 +281,43 @@ def test_record_desktop_review_durably_records_without_advancing_watermark(mobil
         ms.clear_desktop_session()
 
 
-def test_record_desktop_review_durable_write_follows_mobile_enabled(mobile_db):
+@pytest.mark.parametrize("enabled", [True, False])
+def test_record_desktop_review_is_durable_whether_mobile_is_on_or_off(mobile_db, enabled):
     db, _ = mobile_db
     prev_settings = services.settings
-    # Detection runs whenever mobile.enabled — it is driven by Anki's native
-    # AnkiWeb sync and is DECOUPLED from the legacy misc.ankiweb_sync file-sync
-    # toggle — so the durable de-dupe record must be written in that same config.
-    # Gating it on misc.ankiweb_sync (off by default) while detection ignored the
-    # flag meant a restart lost the in-memory set and re-queued already-battled
-    # desktop reviews as phantom mobile battles (double XP).
-    services.settings = _Settings({"mobile.enabled": True})
+    # The setting can be switched on later, so it must not decide what is saved.
+    services.settings = _Settings({"mobile.enabled": enabled})
     try:
         ms.record_desktop_review(2000)
-        assert 2000 in ms.get_desktop_session_revlog_ids()
-        # Durable write happens even with misc.ankiweb_sync off (the fix):
         assert db.get_desktop_processed_revlog_ids() == {2000}
         # It survives an in-memory clear (a mid-session restart):
         ms.clear_desktop_session()
         assert 2000 in ms.get_desktop_session_revlog_ids()
     finally:
         services.settings = prev_settings
-        db.clear_desktop_processed_reviews()
-        ms.clear_desktop_session()
 
 
-def test_record_desktop_review_skips_durable_write_when_mobile_disabled(mobile_db):
+def test_desktop_reviews_stay_out_of_the_queue_after_mobile_is_switched_on(mobile_db):
     db, _ = mobile_db
     prev_settings = services.settings
-    # With mobile disabled, detection never runs, so the durable record (an fsync)
-    # is pointless and skipped; the in-memory session set still de-dupes.
-    services.settings = _Settings({"mobile.enabled": False})
+    settings = services.settings = _Settings({"mobile.enabled": False})
+    db.set_mobile_watermark(10)
+    # 20 and 40 are answered on this computer, 30 on the phone.
+    col = _FakeCol([(20, 1, 3, 100, 1), (30, 2, 3, 100, 1), (40, 3, 3, 100, 1)])
     try:
-        ms.record_desktop_review(2000)
-        assert 2000 in ms.get_desktop_session_revlog_ids()
+        ms.record_desktop_review(20, card_id=1)
+        ms.record_desktop_review(40, card_id=3)
+        assert ms.process_mobile_reviews_after_sync(col, db, settings, _Logger()) == 0
+        ms.clear_desktop_session()  # Anki is restarted
+
+        settings.set("mobile.enabled", True)
+        ms.process_mobile_reviews_after_sync(col, db, settings, _Logger())
+        batch = db.get_next_pending_mobile_batch(limit=10)
+        assert [r["revlog_id"] for r in batch] == [30]
+        # The list is no longer needed and is emptied.
         assert db.get_desktop_processed_revlog_ids() == set()
     finally:
         services.settings = prev_settings
-        ms.clear_desktop_session()
 
 
 def test_get_desktop_session_resolves_card_ids_via_col(mobile_db):
