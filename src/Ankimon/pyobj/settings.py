@@ -52,6 +52,8 @@ DEFAULT_CONFIG = {
     "gui.ankidex_type_colors": True,
     "gui.gif_in_collection": True,
     "gui.gif_mode_override": False,
+    # The switch in the Pokémon PC. Settings has "gui.gif_in_collection" for every window.
+    "gui.pc_disable_animations": False,
     "gui.show_sprites_across_ankimon": True,
     "gui.hud_styling": True,
     "gui.web_theme": "auto",
