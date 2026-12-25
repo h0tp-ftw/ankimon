@@ -55,9 +55,15 @@ def check(saved: pathlib.Path) -> int:
         return _run_javascript(window.web_view.page(), script)
 
     def wait_for(window, script, message):
-        assert _wait_until(lambda: js(window, script)), (
+        def ready():
+            try:
+                return bool(js(window, script))
+            except AssertionError:
+                return False
+
+        assert _wait_until(ready), (
             message,
-            js(window, "document.body.innerText"),
+            js(window, "document.body?.innerText"),
         )
 
     def saved_text():
@@ -156,7 +162,7 @@ def check(saved: pathlib.Path) -> int:
     for copy in (b"", cut_off):
         window = open_guide(copy)
         answer(guide)
-        wait_for(window, "document.body.innerText.includes('1 of')", "no guide")
+        wait_for(window, "document.body?.innerText?.includes('1 of')", "no guide")
         assert saved_text() == guide
         click("skip-btn")(window)
         assert _wait_until(lambda: not window.isVisible(), 3), "Skip Tour did nothing"

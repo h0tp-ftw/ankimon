@@ -260,6 +260,9 @@ def main():
         )
         name = window.update_bridge._animations["pre-release"]
         mine = f"(states[{json.dumps(name)}] || [])"
+        assert _wait_until(lambda: js(f"{mine}.length >= 2")), (
+            f"expected at least 2 animation phase updates for {name}, got {js(mine)!r}"
+        )
         assert js(f"{mine}.slice(0, 2).join()") == "idle,installing"
         js("document.querySelector('[data-tab=\"sprites\"]').click()")
         js("states = {}")
