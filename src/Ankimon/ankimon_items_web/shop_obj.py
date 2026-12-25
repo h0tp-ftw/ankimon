@@ -2696,8 +2696,10 @@ class AnkimonItemsWeb(QDialog):
             return
         bag = self.item_window
         balls = {name: bag.throw_state(name) for name in bag.poke_balls}
+        owned = {row["item_name"]: row["quantity"] for row in services.db.get_all_items()}
         self.webview_items.page().runJavaScript(
-            f"if (window.refreshBalls) window.refreshBalls({json.dumps(balls)});"
+            "if (window.refreshBalls) "
+            f"window.refreshBalls({json.dumps(balls)}, {json.dumps(owned)});"
         )
 
     def show_waiting_updates(self):

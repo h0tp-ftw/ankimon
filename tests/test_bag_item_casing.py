@@ -773,6 +773,7 @@ def _check_escape_items(driver, bag, db):
 
 def _check_the_bag_says_it_once(driver, bag, db):
     """The web Bag shows the returned message, so no pop-up may repeat it."""
+    from Ankimon.functions import encounter_functions
     from Ankimon.pyobj import item_window
     from harness.fixtures import set_enemy
 
@@ -785,10 +786,12 @@ def _check_the_bag_says_it_once(driver, bag, db):
     def use(item, roll=0.999):
         with (
             patch.object(bag.logger, "log_and_showinfo") as pop_up,
+            patch.object(encounter_functions, "show_message") as tooltip,
             patch.object(item_window.random, "random", return_value=roll),
         ):
             result = bag.dispatch_use(item)
         pop_up.assert_not_called()
+        tooltip.assert_not_called()
         return result["message"]
 
     # Also with the pop-up for each catch and defeat turned on
@@ -810,6 +813,20 @@ def _check_the_bag_says_it_once(driver, bag, db):
     assert state == dict(turned_off, use_note=use("great-ball"))
     assert "fainted" in state["use_note"]
     services.settings.set("gui.pop_up_dialog_message_on_defeat", False)
+
+    # The reviewer has no such message: a catch is shown there, and so is a failure.
+    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
+    with (
+        patch.object(encounter_functions, "show_message") as tooltip,
+        patch.object(services.ui, "warn") as warn,
+        patch.object(item_window.random, "random", return_value=0.999) as roll,
+    ):
+        with _fail_encounter_write(db):
+            result = bag.dispatch_use("great-ball", from_reviewer=True)
+        assert not result["ok"] and "No ball was used" in warn.call_args.args[0]
+        roll.return_value = 0
+        assert bag.dispatch_use("great-ball", from_reviewer=True)["caught"]
+        assert "Snorlax" in tooltip.call_args.args[0]
     set_enemy(services, driver.events, {"species": "Pidgey"})
 
 

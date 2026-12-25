@@ -1177,9 +1177,13 @@ class ItemWindow(QWidget):
         used up the ball.
         """
 
-        def refuse(message):
+        def refuse(message, failed=False):
             show = self.logger.log if quiet else self.logger.log_and_showinfo
             show("error", message)
+            if failed and from_reviewer:
+                # Not a tooltip, which the player can turn off.
+                services.ui.warn(message)
+                message = ""
             return {"ok": False, "message": message, "caught": False}
 
         enemy = self.enemy_pokemon
@@ -1193,7 +1197,7 @@ class ItemWindow(QWidget):
         from .. import reviewer_ui
         from ..functions.encounter_functions import catch_pokemon, new_pokemon
         from ..hook_registry import run_catch_hooks
-        from ..singletons import get_test_window, reviewer_obj
+        from ..singletons import get_test_window, reviewer_obj, show_ball_odds
 
         test_window = get_test_window()
         tracker = services.tracker
@@ -1214,12 +1218,14 @@ class ItemWindow(QWidget):
             except Exception as exc:
                 self.logger.log("error", f"Could not save the missed throw: {exc}")
                 return refuse(
-                    "Could not save the throw. No ball was used. Please try again."
+                    "Could not save the throw. No ball was used. Please try again.",
+                    failed=True,
                 )
             if not saved:
                 return refuse(f"You have no {_shown_name(item_name)} left.")
             enemy.ball_thrown = True
             message = translate("ball_missed", pokemon_name=name)
+            show_ball_odds()  # The Bag can be open behind the reviewer's list.
             self._report_item_use(message, quiet)
             return {"ok": True, "message": message, "caught": False}
 
@@ -1229,12 +1235,12 @@ class ItemWindow(QWidget):
             catch_pokemon(
                 enemy,
                 tracker,
-                # With a logger it can show a pop-up, which would repeat our message.
-                self.logger if from_reviewer else None,
+                self.logger,
                 "",
                 reviewer_ui._collected_pokemon_ids,
                 self.achievements,
                 spend_item=item_name,
+                announce=from_reviewer,  # Or it would repeat our message.
             )
         except Exception as exc:
             error = exc
@@ -1242,7 +1248,8 @@ class ItemWindow(QWidget):
             tracker.caught = 0  # Or the next catch would count as a repeat.
             self.logger.log("error", f"Could not catch {name}: {error}")
             return refuse(
-                f"Could not catch {name}. No ball was used. Please try again."
+                f"Could not catch {name}. No ball was used. Please try again.",
+                failed=True,
             )
         if error is not None:
             # A badge or the PC grid can fail after the save. It is still caught.

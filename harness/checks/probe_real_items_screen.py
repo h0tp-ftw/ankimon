@@ -466,6 +466,18 @@ def _run(directory):
             wait("!document.querySelector('#use-btn').disabled")
             assert text("#det-stats") == "Chance to catch92%" and text("#det-note") == ""
             assert js("document.querySelector('[aria-current=\"true\"].item-tile').dataset.itemName") == "great-ball"
+            # A throw from the reviewer's list counts here too, also under the shop.
+            with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
+                assert window.item_window.dispatch_use("great-ball", from_reviewer=True)["ok"]
+            wait("document.querySelector('#use-btn').disabled")
+            assert text("#use-btn") == "Throw at wild Pokémon ×1"
+            db.add_item("poke-ball", 1)
+            window.update_ui_data()
+            click('.view[data-view="in_shop"]')
+            click(tile("poke-ball"))
+            assert text("#buy-btn") == "Buy 200¥" and js("document.querySelector('#use-btn').disabled")
+            assert "one ball each turn" in text("#det-note")
+            click('.view[data-view="owned"]')
 
         # Search covers names with and without spaces, and counts each category.
         db.save_item(None, "swordsdance", 1, category_id=37)

@@ -169,6 +169,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
     .ankimon-sprites-hidden #item-text { display: block; }
     #det-stats { grid-template-columns: repeat(4, auto); justify-content: space-between; }
     #det-actions { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; }
+    #det-note { grid-column: 1 / -1; }  /* Under the button, not beside it */
 }
 
 @media (max-width: 535px) {

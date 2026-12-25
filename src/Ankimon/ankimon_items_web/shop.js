@@ -98,8 +98,11 @@
     };
 
     // The battle went on while this page was open.
-    window.refreshBalls = function (balls) {
-        for (const item of state.data?.items || []) Object.assign(item, balls[item.name.toLowerCase()]);
+    window.refreshBalls = function (balls, owned) {
+        for (const item of state.data?.items || []) {
+            const ball = balls[item.name.toLowerCase()];
+            if (ball) Object.assign(item, ball, {owned_quantity: owned[item.name] || 0});
+        }
         render();
     };
 
@@ -333,8 +336,9 @@
         paintButton($('take-btn'), 'Take back', '×' + held.length, true);
         if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny);
 
-        $('det-note').textContent = inShop || !owned ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
-            : isCharm(item) ? 'It works on its own in your bag.' : item.use_note || '';
+        $('det-note').textContent = !owned ? '' : item.use_note ? item.use_note
+            : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
+            : isCharm(item) ? 'It works on its own in your bag.' : '';
 
         // The main action comes first: buying in the shop, using in the bag.
         const main = inShop ? $('buy-box') : $('use-btn');

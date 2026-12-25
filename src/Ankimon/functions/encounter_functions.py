@@ -2155,7 +2155,9 @@ def catch_pokemon(
     collected_pokemon_ids: Union[set, None] = None,
     achievements: Union[dict, None] = None,
     spend_item: Union[str, None] = None,
+    announce: bool = True,
 ):
+    """Without ``announce``, the caller tells the player about the catch."""
     ankimon_tracker_obj.caught += 1
     already_caught = getattr(enemy_pokemon, "already_caught", False) is True
     if already_caught or ankimon_tracker_obj.caught > 1:
@@ -2187,6 +2189,8 @@ def catch_pokemon(
     )
 
     ankimon_tracker_obj.general_card_count_for_battle = 0
+    if not announce:
+        return
 
     msg = translator.translate(
         "caught_wild_pokemon",
