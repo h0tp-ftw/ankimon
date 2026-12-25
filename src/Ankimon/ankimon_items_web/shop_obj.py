@@ -127,7 +127,7 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
-from ..functions.status_cures import cures_status, item_key
+from ..functions.status_cures import cures_status, item_key, status_cure_summary
 from ..functions.item_usage import (
     ONE_TIME_ITEMS,
     is_unavailable_berry_or_gem,
@@ -3167,7 +3167,10 @@ class AnkimonItemsWeb(QDialog):
             # scale with max HP here. The summary is in English, so other
             # languages keep the flavor text too.
             heal_summary = heal_item_summary(name.lower())
-            if heal_summary and _lang_code() == "en":
+            cure_summary = status_cure_summary(name)  # In every language
+            if cure_summary:
+                entry["description"] = cure_summary
+            elif heal_summary and _lang_code() == "en":
                 entry["description"] = heal_summary
             elif heal_summary:
                 entry["description"] = f"{entry['description']} {heal_summary}".strip()

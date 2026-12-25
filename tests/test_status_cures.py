@@ -10,7 +10,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from Ankimon.functions.hp_recovery import heal_item_summary  # noqa: E402
 from Ankimon.functions.item_usage import (  # noqa: E402
     is_non_holdable,
     is_unavailable_berry_or_gem,
@@ -19,7 +18,9 @@ from Ankimon.functions.item_usage import (  # noqa: E402
 from Ankimon.functions.status_cures import (  # noqa: E402
     STATUS_CURE_ITEMS,
     curable_statuses,
+    status_cure_summary,
 )
+from Ankimon.services import services  # noqa: E402
 
 
 def _pokemon(status="fighting", *volatile):
@@ -90,12 +91,24 @@ def test_cures_work_from_the_bag_and_other_berries_stay_unavailable():
         assert is_unavailable_berry_or_gem(name) and is_non_holdable(name)
 
 
-def test_summaries():
-    assert heal_item_summary("antidote") == "Cures poison."
-    assert heal_item_summary("lum-berry") == "Cures any status condition."
+def test_every_language_says_what_a_cure_does(monkeypatch):
+    from Ankimon.pyobj.translator import LANG_NUMBERS, Translator
+
+    def texts(language):
+        monkeypatch.setattr(services, "translator", Translator(language))
+        return {name: status_cure_summary(name) for name in STATUS_CURE_ITEMS}
+
+    english = texts(9)
+    assert english["antidote"] == english["pecha-berry"] == "Cures poison."
+    assert english["lum-berry"] == "Cures any status condition."
     assert (
-        heal_item_summary("full-restore")
+        english["full-restore"]
+        == status_cure_summary("Full Restore")
         == "Restores all HP and cures any status condition."
     )
-    assert heal_item_summary("Full Restore") == heal_item_summary("full-restore")
-    assert heal_item_summary("max-potion") == "Restores all HP."
+    assert status_cure_summary("potion") == ""
+    for number, code in LANG_NUMBERS.items():
+        if code != "en":
+            translated = texts(number)
+            assert not set(translated.values()) & set(english.values()), code
+            assert len(set(translated.values())) == len(set(english.values())), code

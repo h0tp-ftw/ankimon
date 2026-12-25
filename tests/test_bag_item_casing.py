@@ -515,6 +515,12 @@ def _check_status_cures(driver, bag, db):
     bag.category.setCurrentIndex(0)
     assert {"Pecha Berry", "Full Restore", "potion"} <= set(shown)
 
+    # The games' texts say that a held berry works, so More Info has its own.
+    with patch.object(bag.logger, "log_and_showinfo") as shown:
+        bag.more_info_button_act("Pecha Berry")
+    assert shown.call_args.args == ("info", "Cures poison.")
+    assert _describe(choice("Pecha Berry")) == "Cures poison."
+
     # An older save can hold a berry, which does nothing there.
     held = BattleItemChoice("lum-berry", "Lum Berry", 0, "equipped")
     unavailable = driver.services.translator.translate("item_effect_unavailable")

@@ -4,6 +4,8 @@ A lasting status stays with a Pokémon from one battle to the next, so these
 items are used on the active Pokémon from the bag. Berries do nothing when held.
 """
 
+from ..services import services
+
 _POISON = frozenset({"psn", "tox"})
 _BURN = frozenset({"brn"})
 _FREEZE = frozenset({"frz"})
@@ -72,10 +74,16 @@ def curable_statuses(item_name, pokemon):
 
 
 def status_cure_summary(item_name):
-    """One English sentence describing what an item cures, or ''."""
-    cured = STATUS_CURE_ITEMS.get(item_key(item_name))
+    """One sentence on what an item cures, in the player's language, or ''.
+
+    The games' own texts say that a held berry works, which it doesn't here.
+    """
+    key = item_key(item_name)
+    cured = STATUS_CURE_ITEMS.get(key)
     if not cured:
         return ""
-    if cured == _ANY:
-        return "Cures any status condition."
-    return f"Cures {STATUS_NAMES[min(cured)]}."
+    if key == "full-restore":
+        text = "any_and_heals"
+    else:
+        text = "any" if cured == _ANY else STATUS_NAMES[min(cured)]
+    return services.translator.translate(f"cures_{text}")

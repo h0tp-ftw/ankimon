@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount, heal_item_summary
 from ..functions.item_usage import is_non_holdable, is_unavailable_in_picker
-from ..functions.status_cures import curable_statuses
+from ..functions.status_cures import curable_statuses, status_cure_summary
 from ..functions.pokedex_functions import (
     _load_moves_cache,
     load_items_cost_index,
@@ -163,7 +163,8 @@ def _describe(choice):
         return move_description(key, _tm_move(key).get("shortDesc", ""))
     if choice.action in ("heal", "cure"):
         # The games' own texts promise other amounts, such as 20 HP for a Potion.
-        return heal_item_summary(key.lower()) if current_lang_code() == "en" else ""
+        summary = heal_item_summary(key.lower()) if current_lang_code() == "en" else ""
+        return status_cure_summary(key) or summary
     row = load_items_cost_index().get(normalize_item_identifier(key), {})
     return item_description(key) or _english_descriptions().get(row.get("id"), "")
 

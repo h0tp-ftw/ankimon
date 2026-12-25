@@ -56,12 +56,7 @@ from ..functions.ev_items import (
     FRESH_START_MOCHI,
     apply_ev_item,
 )
-from ..functions.hp_recovery import (
-    HEAL_ITEMS,
-    USER_ACTION_WAIT_MS,
-    heal_item_amount,
-    heal_item_summary,
-)
+from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..functions.item_usage import (
     BAG_ONLY_ITEMS,
     is_non_holdable,
@@ -73,6 +68,7 @@ from ..functions.status_cures import (
     curable_statuses,
     cures_status,
     item_key,
+    status_cure_summary,
 )
 from ..move_names import format_move_name
 from ..services import services
@@ -1839,16 +1835,15 @@ class ItemWindow(QWidget):
         self.show()
 
     def more_info_button_act(self, item_name: str):
-        from ..localized_text import current_lang_code, item_description
+        from ..localized_text import item_description
 
         if is_unavailable_in_picker(item_name):
             self.logger.log_and_showinfo(
                 "info", services.translator.translate("item_effect_unavailable")
             )
             return
-        if cures_status(item_name) and current_lang_code() == "en":
-            # The games' own texts say that a held berry works, which it doesn't here.
-            self.logger.log_and_showinfo("info", heal_item_summary(item_name))
+        if cures_status(item_name):
+            self.logger.log_and_showinfo("info", status_cure_summary(item_name))
             return
         description = item_description(
             item_name, get_id_and_description_by_item_name(item_name) or ""
