@@ -442,9 +442,8 @@ class UpdateManagerBridge(QObject):
 
     def _is_on_screen(self):
         """True while the player watches an install, up to the end of its animation."""
-        if self._prompted or "install" in self._active_operations:
-            self._ends_at = time.monotonic() + _ENDING_SECONDS
-        return self._is_seen() and time.monotonic() < self._ends_at
+        running = bool(self._prompted) or "install" in self._active_operations
+        return self._is_seen() and (running or time.monotonic() < self._ends_at)
 
     def _with_offered(self, releases):
         """GitHub may not answer again, and what a pop-up offered is known already."""
@@ -1350,6 +1349,7 @@ class UpdateManagerBridge(QObject):
                 )
 
         def done(result):
+            self._ends_at = time.monotonic() + _ENDING_SECONDS
             success, message, messages, _pending_mod, sprites = result
             if not success:
                 updater.resume_sounds_after_update()
@@ -1373,6 +1373,7 @@ class UpdateManagerBridge(QObject):
             self._tell_outside_page(success, message)
 
         def failed(error):
+            self._ends_at = time.monotonic() + _ENDING_SECONDS
             updater.resume_sounds_after_update()
             self._send(
                 "onUpdateFinished",

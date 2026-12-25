@@ -510,6 +510,12 @@ def test_automatic_branch_prompt_waits_for_idle_and_discards_old_profile_results
     queued[0](("new", []))
     prompts.show_branch_update_prompt.assert_not_called()
     assert len(idle) == 1
+    # Start-up builds the window that installs it, so it waits for that as well.
+    monkeypatch.setattr(changelog.services, "startup_finished", False)
+    idle.pop()()
+    prompts.show_branch_update_prompt.assert_not_called()
+    assert len(idle) == 1
+    monkeypatch.setattr(changelog.services, "startup_finished", True)
     idle.pop()()
     prompts.show_branch_update_prompt.assert_called_once_with("main", "new", [])
     assert marks == [("version", True)]

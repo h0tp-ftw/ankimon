@@ -7,8 +7,10 @@ text, but a player who updates always gets one.
 """
 
 import json
+import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -27,6 +29,33 @@ PROMPTS = {
     "pre-release": ("branch", "main"),
     "developer": ("branch", "feat/hats"),
 }
+
+
+def with_icons(addon_dir, folder):
+    """The add-on for the page, with stand-ins for the pictures of the dialogue box.
+
+    CI has no sprites. The box looks different without these, and an animation that
+    hangs in it has another place then.
+    """
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QImage
+
+    if (addon_dir / "user_files" / "sprites" / "items").is_dir():
+        return addon_dir
+    copy = folder / "addon-with-icons"
+    icons = copy / "user_files" / "sprites" / "items"
+    icons.mkdir(parents=True)
+    for part in addon_dir.iterdir():
+        if part.name != "user_files":
+            (copy / part.name).symlink_to(part)
+    picture = QImage(30, 30, QImage.Format.Format_RGB32)
+    picture.fill(Qt.GlobalColor.gray)
+    script = "ankimon_manager_web/update_manager/update_manager.js"
+    source = (addon_dir / script).read_text(encoding="utf-8")
+    names = source[source.index("const VIEW_ICONS = {") :].split("}")[0]
+    for name in re.findall(r": '([\w-]+)'", names):
+        assert picture.save(str(icons / f"{name}.png"))
+    return copy
 
 
 def main(names):
@@ -58,19 +87,20 @@ def main(names):
         "branches/feat%2Fhats": {"commit": {"sha": "c" * 40}},
         "tags?per_page=100": [],
         "pulls?state=open&per_page=100": [],
-        "branches?per_page=100": [{"name": "main"}, {"name": "feat/hats"}],
+        "branches": [{"name": "main"}, {"name": "feat/hats"}],
     }
     window = get_items_window()
+    window.addon_dir = with_icons(window.addon_dir, Path(session.user_path))
     view, bridge = window.webview_update, window.update_bridge
     page = view.page()
     visible = bytes(shade > 10 for shade in range(256))
     session.services.db.set_user_data("hide_developer_warning", 1)
 
     def js(script):
-        return _run_javascript(page, script)
+        return _run_javascript(page, script, timeout_ms=60_000)
 
     def wait(condition):
-        assert _wait_until(lambda: js(condition)), (
+        assert _wait_until(lambda: js(condition), 60), (
             condition,
             js("document.body.innerText")[:400],
         )
@@ -133,7 +163,9 @@ def main(names):
         window.resize(1180, 720)
         window.load_screen(SCREEN_UPDATE)
         window.show()
-        assert _wait_until(lambda: SCREEN_UPDATE in window.ready_screens)
+        assert _wait_until(lambda: SCREEN_UPDATE in window.ready_screens, 60)
+        # The stand-ins are there, too: the box has the room that it has for a player.
+        wait("document.querySelector('#update-dialogue img').naturalWidth > 0")
         js("""(() => {
             const receive = window.onUpdateData;
             window.onUpdateData = (data) => receive(window.updateData = data);
@@ -234,9 +266,16 @@ def main(names):
 if __name__ == "__main__":
     if sys.argv[1:]:
         main(set(sys.argv[1:]))
-    else:  # Side by side, as each section takes up to a minute.
+    else:
+        # Two at a time: a section takes up to a minute, and more would be too much for CI.
         command = [sys.executable, "-m", "harness.checks.probe_real_update_animations"]
-        sections = [
-            subprocess.Popen([*command, name]) for name in (*PROMPTS, "sprites")
-        ]
-        sys.exit(any([section.wait() for section in sections]))
+        with ThreadPoolExecutor(2) as pool:
+            results = pool.map(
+                lambda section: subprocess.run([*command, section]).returncode,
+                (
+                    "developer",
+                    *(name for name in PROMPTS if name != "developer"),
+                    "sprites",
+                ),
+            )
+            sys.exit(any(list(results)))

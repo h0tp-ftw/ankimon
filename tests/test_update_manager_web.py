@@ -1092,6 +1092,10 @@ def test_the_page_installs_what_a_pop_up_offered_once(
     assert bridge._resolve_source("release", "2.9-E")["entry"]["zipball_url"] == "zip"
     prompt.wait_over()
     assert not prompt.plain
+    # A pop-up about a branch later on doesn't take it away again.
+    prompt.ask("branch", "main", None)
+    bridge.loadData()
+    assert [release["name"] for release in bridge._releases] == ["2.9-E"]
 
 
 def test_a_branch_needs_no_release(bridge, prompt, monkeypatch):
@@ -1189,7 +1193,7 @@ def test_a_token_check_never_leaves_a_pop_up_waiting(
 
 
 @pytest.mark.parametrize("on_screen", [True, False, "minimized"])
-@pytest.mark.parametrize("works", [True, False])
+@pytest.mark.parametrize("works", [True, False, "breaks"])
 def test_an_install_that_ends_out_of_sight_is_reported(
     bridge, save, installer, monkeypatch, on_screen, works
 ):
@@ -1200,7 +1204,10 @@ def test_an_install_that_ends_out_of_sight_is_reported(
     bridge._window.webview_update.isVisible = lambda: bool(on_screen)
     bridge._window.isMinimized = lambda: on_screen == "minimized"
     installer.works = works
+    if works == "breaks":
+        monkeypatch.setattr(updater, "apply_update", None)
     bridge.installUpdate("release", "2.6.0")
+    works = works is True
     if on_screen is True:
         assert not told
     else:
@@ -1209,9 +1216,12 @@ def test_an_install_that_ends_out_of_sight_is_reported(
         assert ("Restart Anki" in text) is works
 
 
-def test_other_windows_wait_while_an_install_is_on_screen(bridge, monkeypatch):
+@pytest.mark.parametrize("works", [True, False, "breaks"])
+def test_other_windows_wait_while_an_install_is_on_screen(
+    bridge, save, installer, monkeypatch, works
+):
     clock, seen = [100.0], [True]
-    now = types.SimpleNamespace(monotonic=lambda: clock[0])
+    now = types.SimpleNamespace(monotonic=lambda: clock[0], time=lambda: 0.0)
     monkeypatch.setattr(web, "time", now)
     monkeypatch.setattr(web, "QTimer", types.SimpleNamespace(singleShot=lambda *_: 0))
     bridge._window.webview_update.isVisible = lambda: seen[0]
@@ -1228,6 +1238,12 @@ def test_other_windows_wait_while_an_install_is_on_screen(bridge, monkeypatch):
     seen[0] = True
     assert watching()
     bridge._active_operations.clear()
+    assert not watching()
+    # The end of a real install. Nothing asked while it ran.
+    installer.works = works
+    if works == "breaks":
+        monkeypatch.setattr(updater, "apply_update", None)
+    bridge.installUpdate("release", "2.6.0")
     clock[0] += web._ENDING_SECONDS - 1
     assert watching(), "the animation still ends"
     clock[0] += 1

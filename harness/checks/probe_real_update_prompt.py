@@ -47,7 +47,8 @@ class ThreadedQueryOp:
 def main():
     session = start_real_session(webengine=True, require_webengine=True)
     from aqt.qt import QDialog
-    from PyQt6.QtCore import QCoreApplication, QEvent
+    from PyQt6.QtCore import QCoreApplication, QEvent, QThread, pyqtSignal
+    from PyQt6.QtGui import QHideEvent
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QPushButton
 
@@ -58,6 +59,30 @@ def main():
         update_manager as updater,
         update_manager_web as web,
     )
+
+    class SpriteThread(QThread):
+        """An update of the sprites that goes on until it is cancelled."""
+
+        progress_signal = pyqtSignal(int)
+        status_signal = pyqtSignal(str)
+        finished_signal = pyqtSignal(bool, str)
+
+        def __init__(self, *_args):
+            super().__init__()
+            self.stop = threading.Event()
+
+        def cancel(self):
+            pass  # It takes a moment. The check ends it.
+
+        def run(self):
+            self.stop.wait(20)
+            self.finished_signal.emit(False, "Cancelled")
+
+    class Minimized(QHideEvent):
+        """What the window gets from the system. Only that is spontaneous."""
+
+        def spontaneous(self):
+            return True
 
     db, ui = session.services.db, session.services.ui
     addon = Path(session.user_path) / "test-addon"
@@ -76,7 +101,7 @@ def main():
         "branches/feat%2Fhats": {"commit": {"sha": "c" * 40}},
         "tags?per_page=100": [],
         "pulls?state=open&per_page=100": [],
-        "branches?per_page=100": [{"name": "main"}, {"name": "feat/hats"}],
+        "branches": [{"name": "main"}, {"name": "feat/hats"}],
     }
     answers = dict(online)
     hold = threading.Event()
@@ -206,14 +231,39 @@ def main():
         capture("release-done")
         assert updater.read_update_state()["source_name"] == "2.9.0-E"
 
-        # The pre-release, while the page is still open. It isn't asked for twice.
+        # The pre-release, while the page is still open. It isn't asked for twice, and a
+        # question that is open there goes away. Its animation isn't loaded yet when the
+        # install begins, and still has its beginning.
         installed("main")
+        js("""(() => {
+            window.states = [];
+            window.updateAnimations = new Proxy(window.updateAnimations, {
+                set(all, name, play) {
+                    all[name] = (state) => { states.push(state.phase); play(state); };
+                    return true;
+                },
+            });
+            document.querySelector('[data-tab="releases"]').click();
+            document.querySelector('[data-release-view="experimental"]').click();
+            document.querySelector('#release-select [data-value="2.5.2-E"]').click();
+            document.querySelector('#latest-release-btn').click();
+        })()""")
+        assert text("#release-value") == "2.5.2-E"
+        assert not js(
+            "document.querySelector('#update-modal').classList.contains('hidden')"
+        )
         update_dialog.show_branch_update_prompt("main", "b" * 40, [])
         plays(
             "Updating the pre-release",
             '[data-release-view="pre-release"]',
             "pre-release",
         )
+        assert js("states.slice(0, 2).join()") == "idle,installing"
+        js("document.querySelector('[data-tab=\"sprites\"]').click()")
+        js("states.length = 0")
+        js("document.querySelector('[data-tab=\"releases\"]').click()")
+        assert _wait_until(lambda: js("states.length"))
+        assert js("states[0]") == "installing", "it goes on, and doesn't begin again"
         capture("pre-release")
         finishes()
         assert updater.read_update_state()["commit_sha"] == "b" * 40
@@ -226,6 +276,10 @@ def main():
             "Updating branch feat/hats", '[data-developer-view="current"]', "developer"
         )
         capture("branch")
+        # Developer was opened without a click, and still has its lists.
+        assert _wait_until(
+            lambda: "feat/hats" in [b["name"] for b in window.update_bridge._branches]
+        )
 
         # Closed halfway, the install goes on and Anki says how it ended (#1342).
         notify.assert_not_called()
@@ -280,30 +334,66 @@ def main():
         assert "install" not in window.update_bridge._active_operations and not plain
         assert json.loads(manifest.read_text())["version"] == "2.5.2-E"
 
-        # So does closing it while the install waits for a check of the sprites.
-        found = threading.Event()
-        with patch.object(
-            sprite_updater,
-            "calculate_sprite_diff",
-            side_effect=lambda *_a, **_k: (
-                found.wait(20) and {"status": "up_to_date", "new": False}
-            ),
-        ):
-            window.show()
-            window.update_bridge.checkSprites()
+        # The install waits for a check of the sprites. Closing the window calls it off then
+        # too, and in a minimized window it still comes.
+        for closed in (True, False):
+            found = threading.Event()
+            with patch.object(
+                sprite_updater,
+                "calculate_sprite_diff",
+                side_effect=lambda *_a, **_k: (
+                    found.wait(20) and {"status": "up_to_date", "new": False}
+                ),
+            ):
+                window.show()
+                # The player looked at another version. The pop-up's is installed.
+                js("""['[data-tab="releases"]', '[data-release-view="experimental"]',
+                    '#release-select [data-value="2.5.2-E"]'].forEach((part) => {
+                    document.querySelector(part).click();
+                })""")
+                assert text("#release-value") == "2.5.2-E"
+                window.update_bridge.checkSprites()
+                update_dialog.show_release_update_prompt("experimental", offered)
+                assert _wait_until(lambda: window.update_bridge._prompted["loaded"])
+                QTest.qWait(300)
+                if closed:
+                    window.close()
+                else:
+                    window.hideEvent(Minimized())
+                found.set()
+                if closed:
+                    assert _wait_until(
+                        lambda: not window.update_bridge._active_operations
+                    )
+                    QTest.qWait(300)
+                    assert not window.update_bridge._active_operations
+                    assert json.loads(manifest.read_text())["version"] == "2.5.2-E"
+                else:
+                    plays(
+                        "Installing 2.9.0-E",
+                        '[data-release-view="experimental"]',
+                        "experimental",
+                    )
+                    assert text("#release-value") == "2.9.0-E"
+                    finishes()
+            assert not plain
+
+        # Closing it during an update of the sprites is put off until that has stopped. The
+        # install is called off at once.
+        installed()
+        with patch.object(sprite_updater, "SpriteUpdateDiffThread", SpriteThread):
+            bridge = window.update_bridge
+            bridge._sprite_diff = {"status": "update_available", "added": ["a.png"]}
+            js("document.querySelector('[data-tab=\"sprites\"]').click()")
+            bridge.installSprites()
             update_dialog.show_release_update_prompt("experimental", offered)
-            assert _wait_until(
-                lambda: (
-                    window.update_bridge._prompted
-                    and window.update_bridge._prompted["loaded"]
-                )
-            )
-            QTest.qWait(300)
+            assert _wait_until(lambda: bridge._prompted["loaded"])
             window.close()
-            found.set()
-            assert _wait_until(lambda: not window.update_bridge._active_operations)
+            assert window.isVisible() and bridge._prompted is None
+            bridge._sprite_thread.stop.set()
+            assert _wait_until(lambda: not window.isVisible())
             QTest.qWait(300)
-        assert not window.update_bridge._active_operations and not plain
+        assert not bridge._active_operations and not plain
         assert json.loads(manifest.read_text())["version"] == "2.5.2-E"
 
         # A Git checkout is updated by the player, with a button that works.
