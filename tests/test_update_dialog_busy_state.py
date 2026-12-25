@@ -1,4 +1,10 @@
-"""Focused Tier-1 coverage for the updater dialog's busy-state controls."""
+"""Focused Tier-1 coverage for the updater dialogs' busy-state controls.
+
+The update windows (the prompt+progress window, the notes windows and the
+legacy tabbed manager dialog) live in
+``dialog_boxes/update_and_version/update_and_version.py`` now; this file
+loads that module with Anki/Qt stubs and drives its mechanics directly.
+"""
 
 import importlib.util
 import json
@@ -12,8 +18,10 @@ import pytest
 
 _SRC = Path(__file__).parent.parent / "src"
 
+_MODULE_NAME = "Ankimon.dialog_boxes.update_and_version.update_and_version"
 
-def _load_update_dialog():
+
+def _load_update_windows():
     module_names = (
         "aqt",
         "aqt.operations",
@@ -21,9 +29,15 @@ def _load_update_dialog():
         "aqt.theme",
         "Ankimon",
         "Ankimon.pyobj",
-        "Ankimon.pyobj.update_dialog",
+        "Ankimon.dialog_boxes",
+        "Ankimon.dialog_boxes.update_and_version",
+        _MODULE_NAME,
         "Ankimon.pyobj.update_manager",
         "Ankimon.resources",
+        "Ankimon.ankimon_items_web",
+        "Ankimon.ankimon_items_web.web_theme",
+        "Ankimon.services",
+        "Ankimon.utils",
         "Ankimon.functions",
         "Ankimon.functions.gui_functions",
     )
@@ -39,10 +53,10 @@ def _load_update_dialog():
 
         qt = types.ModuleType("aqt.qt")
         qt.Qt = types.SimpleNamespace(
-            ConnectionType=types.SimpleNamespace(DirectConnection=object())
+            ConnectionType=types.SimpleNamespace(DirectConnection=object()),
+            ContextMenuPolicy=types.SimpleNamespace(NoContextMenu=object()),
         )
         for name in (
-            "QDialog",
             "QIcon",
             "QVBoxLayout",
             "QHBoxLayout",
@@ -61,6 +75,13 @@ def _load_update_dialog():
             "QCheckBox",
         ):
             setattr(qt, name, type(name, (), {}))
+        # The prompt tests drive the real reject() through a fake subclass, so
+        # the QDialog base needs the two dismissals it defers to.
+        qt.QDialog = type(
+            "QDialog",
+            (),
+            {"reject": lambda self: None, "accept": lambda self: None},
+        )
         sys.modules["aqt.qt"] = qt
 
         theme = types.ModuleType("aqt.theme")
@@ -70,6 +91,11 @@ def _load_update_dialog():
         for name, path in (
             ("Ankimon", _SRC / "Ankimon"),
             ("Ankimon.pyobj", _SRC / "Ankimon" / "pyobj"),
+            ("Ankimon.dialog_boxes", _SRC / "Ankimon" / "dialog_boxes"),
+            (
+                "Ankimon.dialog_boxes.update_and_version",
+                _SRC / "Ankimon" / "dialog_boxes" / "update_and_version",
+            ),
         ):
             package = types.ModuleType(name)
             package.__path__ = [str(path)]
@@ -88,9 +114,9 @@ def _load_update_dialog():
             "_download_pr_zip",
             "read_update_state",
             "fetch_branch_sha",
-            # This tuple mirrors update_dialog's `from .update_manager import`
-            # list — a name added there must be added here, or this module fails
-            # to import at collection time.
+            # This tuple mirrors the module's `from ..pyobj.update_manager
+            # import` list — a name added there must be added here, or this
+            # module fails to import at collection time.
             "published_at_for_tag",
             "stamp_addon_mod",
             "pause_sounds_for_update",
@@ -108,8 +134,33 @@ def _load_update_dialog():
 
         resources = types.ModuleType("Ankimon.resources")
         resources.addon_ver = "test"
+        resources.addon_dir = Path(_SRC / "Ankimon")
         resources.IS_EXPERIMENTAL_BUILD = False
         sys.modules["Ankimon.resources"] = resources
+
+        # web_theme is pure Python, but load it through the package stub so the
+        # module under test resolves it the same way production does.
+        theme_spec = importlib.util.spec_from_file_location(
+            "Ankimon.ankimon_items_web.web_theme",
+            _SRC / "Ankimon" / "ankimon_items_web" / "web_theme.py",
+        )
+        web_theme = importlib.util.module_from_spec(theme_spec)
+        sys.modules[theme_spec.name] = web_theme
+        theme_spec.loader.exec_module(web_theme)
+
+        # The real utils module drags half the add-on in; only the two helpers
+        # the module imports need standing in (restore below keeps the lazy
+        # runtime imports — e.g. clear_utils_caches — on the real module).
+        utils = types.ModuleType("Ankimon.utils")
+        utils.read_local_file = lambda path: ""
+        utils.clear_utils_caches = lambda: None
+        sys.modules["Ankimon.utils"] = utils
+
+        services = types.ModuleType("Ankimon.services")
+        services.services = types.SimpleNamespace(
+            translator=None, settings=None, logger=None
+        )
+        sys.modules["Ankimon.services"] = services
 
         # The real gui_functions needs resource paths this stub lacks.
         functions = types.ModuleType("Ankimon.functions")
@@ -120,8 +171,12 @@ def _load_update_dialog():
         sys.modules["Ankimon.functions.gui_functions"] = gui_functions
 
         spec = importlib.util.spec_from_file_location(
-            "Ankimon.pyobj.update_dialog",
-            _SRC / "Ankimon" / "pyobj" / "update_dialog.py",
+            _MODULE_NAME,
+            _SRC
+            / "Ankimon"
+            / "dialog_boxes"
+            / "update_and_version"
+            / "update_and_version.py",
         )
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
@@ -135,7 +190,11 @@ def _load_update_dialog():
                 sys.modules[name] = module
 
 
-update_dialog = _load_update_dialog()
+# The windows module imports real PyQt6 symbols (QObject, QUrl, ...) even
+# though none of these tests build a real widget; skip where Qt is absent.
+pytest.importorskip("PyQt6")
+
+update_windows = _load_update_windows()
 
 
 def _use_catalog(monkeypatch, locale="en"):
@@ -143,10 +202,12 @@ def _use_catalog(monkeypatch, locale="en"):
         (_SRC / "Ankimon" / "lang" / f"{locale}_text.json").read_text(encoding="utf-8")
     )
     monkeypatch.setattr(
-        update_dialog.services,
-        "translator",
+        update_windows,
+        "services",
         types.SimpleNamespace(
-            translate=lambda key, **kwargs: catalog[key].format(**kwargs)
+            translator=types.SimpleNamespace(
+                translate=lambda key, **kwargs: catalog[key].format(**kwargs)
+            )
         ),
     )
     return catalog
@@ -278,17 +339,17 @@ def _make_dialog():
         _git_ff_blocked=False,
     )
     dialog._action_buttons = types.MethodType(
-        update_dialog.UpdateDialog._action_buttons, dialog
+        update_windows.UpdateDialog._action_buttons, dialog
     )
     dialog._set_action_enabled = types.MethodType(
-        update_dialog.UpdateDialog._set_action_enabled, dialog
+        update_windows.UpdateDialog._set_action_enabled, dialog
     )
     dialog._begin_busy = types.MethodType(
-        update_dialog.UpdateDialog._begin_busy, dialog
+        update_windows.UpdateDialog._begin_busy, dialog
     )
-    dialog._end_busy = types.MethodType(update_dialog.UpdateDialog._end_busy, dialog)
+    dialog._end_busy = types.MethodType(update_windows.UpdateDialog._end_busy, dialog)
     dialog._defer_close_for_sprite_thread = types.MethodType(
-        update_dialog.UpdateDialog._defer_close_for_sprite_thread, dialog
+        update_windows.UpdateDialog._defer_close_for_sprite_thread, dialog
     )
     return dialog, dialog._action_buttons()
 
@@ -296,13 +357,13 @@ def _make_dialog():
 def test_busy_state_disables_all_actions_and_restores_prior_state():
     dialog, buttons = _make_dialog()
 
-    busy_token = update_dialog.UpdateDialog._begin_busy(dialog)
+    busy_token = update_windows.UpdateDialog._begin_busy(dialog)
 
     assert dialog.progress_bar.visible is True
     assert dialog.progress_bar.value == 0
     assert all(button.enabled is False for button in buttons)
 
-    update_dialog.UpdateDialog._end_busy(dialog, busy_token)
+    update_windows.UpdateDialog._end_busy(dialog, busy_token)
 
     assert dialog.progress_bar.visible is False
     assert [button.enabled for button in buttons] == [
@@ -327,19 +388,19 @@ def test_git_pull_button_joins_the_busy_cycle_and_restores_its_gate():
     dialog._git_remote_sha = "f" * 40
     dialog._git_ff_blocked = False
     dialog.git_pull_btn = _Control(True)
-    update_dialog.UpdateDialog._set_action_enabled(dialog, dialog.git_pull_btn, False)
+    update_windows.UpdateDialog._set_action_enabled(dialog, dialog.git_pull_btn, False)
     assert dialog.git_pull_btn in dialog._action_buttons()
 
-    busy_token = update_dialog.UpdateDialog._begin_busy(dialog)
+    busy_token = update_windows.UpdateDialog._begin_busy(dialog)
     assert dialog.git_pull_btn.enabled is False
-    update_dialog.UpdateDialog._end_busy(dialog, busy_token)
+    update_windows.UpdateDialog._end_busy(dialog, busy_token)
     assert dialog.git_pull_btn.enabled is False
 
     # A clean, attached checkout is allowed to pull, and that survives a cycle.
-    update_dialog.UpdateDialog._set_action_enabled(dialog, dialog.git_pull_btn, True)
-    busy_token = update_dialog.UpdateDialog._begin_busy(dialog)
+    update_windows.UpdateDialog._set_action_enabled(dialog, dialog.git_pull_btn, True)
+    busy_token = update_windows.UpdateDialog._begin_busy(dialog)
     assert dialog.git_pull_btn.enabled is False
-    update_dialog.UpdateDialog._end_busy(dialog, busy_token)
+    update_windows.UpdateDialog._end_busy(dialog, busy_token)
     assert dialog.git_pull_btn.enabled is True
 
 
@@ -347,24 +408,24 @@ def test_overlapping_operations_keep_busy_and_apply_latest_button_states():
     dialog, buttons = _make_dialog()
     dialog.status_label.setText("Working...")
 
-    first_token = update_dialog.UpdateDialog._begin_busy(dialog)
+    first_token = update_windows.UpdateDialog._begin_busy(dialog)
     dialog.progress_bar.setValue(63)
-    second_token = update_dialog.UpdateDialog._begin_busy(dialog)
+    second_token = update_windows.UpdateDialog._begin_busy(dialog)
 
     assert dialog.progress_bar.value == 63
-    update_dialog.UpdateDialog._set_action_enabled(
+    update_windows.UpdateDialog._set_action_enabled(
         dialog, dialog.update_latest_btn, True
     )
-    update_dialog.UpdateDialog._set_action_enabled(dialog, dialog.release_btn, False)
+    update_windows.UpdateDialog._set_action_enabled(dialog, dialog.release_btn, False)
     assert all(button.enabled is False for button in buttons)
 
-    update_dialog.UpdateDialog._end_busy(dialog, first_token)
+    update_windows.UpdateDialog._end_busy(dialog, first_token)
 
     assert dialog.progress_bar.visible is True
     assert dialog.status_label.text == "Working..."
     assert all(button.enabled is False for button in buttons)
 
-    update_dialog.UpdateDialog._end_busy(dialog, second_token)
+    update_windows.UpdateDialog._end_busy(dialog, second_token)
 
     assert dialog.progress_bar.visible is False
     assert [button.enabled for button in buttons] == [
@@ -379,12 +440,12 @@ def test_overlapping_operations_keep_busy_and_apply_latest_button_states():
 
 
 def test_query_workflow_failures_restore_all_controls():
-    original_query_op = update_dialog.QueryOp
-    update_dialog.QueryOp = _FakeQueryOp
+    original_query_op = update_windows.QueryOp
+    update_windows.QueryOp = _FakeQueryOp
     try:
         for workflow in (
-            update_dialog.UpdateDialog._load_data,
-            update_dialog.UpdateDialog._load_dev_data,
+            update_windows.UpdateDialog._load_data,
+            update_windows.UpdateDialog._load_dev_data,
         ):
             dialog, buttons = _make_dialog()
             workflow(dialog)
@@ -405,8 +466,8 @@ def test_query_workflow_failures_restore_all_controls():
 
         _FakeQueryOp.raise_on_run = True
         for workflow in (
-            update_dialog.UpdateDialog._load_data,
-            update_dialog.UpdateDialog._load_dev_data,
+            update_windows.UpdateDialog._load_data,
+            update_windows.UpdateDialog._load_dev_data,
         ):
             dialog, buttons = _make_dialog()
             workflow(dialog)
@@ -414,19 +475,19 @@ def test_query_workflow_failures_restore_all_controls():
             assert any(button.enabled for button in buttons)
     finally:
         _FakeQueryOp.raise_on_run = False
-        update_dialog.QueryOp = original_query_op
+        update_windows.QueryOp = original_query_op
 
 
 def test_success_callback_failures_release_busy_tokens():
-    original_query_op = update_dialog.QueryOp
-    update_dialog.QueryOp = _FakeQueryOp
+    original_query_op = update_windows.QueryOp
+    update_windows.QueryOp = _FakeQueryOp
     dialog, buttons = _make_dialog()
     dialog._populate_brrr_ui = lambda *args: (_ for _ in ()).throw(
         RuntimeError("UI failed")
     )
     dialog._populate_ui = lambda: None
     try:
-        update_dialog.UpdateDialog._load_data(dialog)
+        update_windows.UpdateDialog._load_data(dialog)
         try:
             _FakeQueryOp.last.success(([], {}, None, None, []))
         except RuntimeError as exc:
@@ -442,7 +503,7 @@ def test_success_callback_failures_release_busy_tokens():
             currentData=lambda: (_ for _ in ()).throw(RuntimeError("UI failed"))
         )
         dev_dialog._populate_target = lambda source: None
-        update_dialog.UpdateDialog._load_dev_data(dev_dialog)
+        update_windows.UpdateDialog._load_dev_data(dev_dialog)
         try:
             _FakeQueryOp.last.success(([], [], []))
         except RuntimeError as exc:
@@ -453,7 +514,7 @@ def test_success_callback_failures_release_busy_tokens():
         assert not dev_dialog._busy_operations
         assert any(button.enabled for button in dev_buttons)
     finally:
-        update_dialog.QueryOp = original_query_op
+        update_windows.QueryOp = original_query_op
 
 
 def test_update_worker_failure_restores_controls():
@@ -476,13 +537,13 @@ def test_update_worker_failure_restores_controls():
         def information(*args):
             pass
 
-    original_query_op = update_dialog.QueryOp
-    original_message_box = update_dialog.QMessageBox
-    update_dialog.QueryOp = _FakeQueryOp
-    update_dialog.QMessageBox = MessageBox
+    original_query_op = update_windows.QueryOp
+    original_message_box = update_windows.QMessageBox
+    update_windows.QueryOp = _FakeQueryOp
+    update_windows.QMessageBox = MessageBox
     dialog, buttons = _make_dialog()
     try:
-        update_dialog.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
+        update_windows.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
         assert all(button.enabled is False for button in buttons)
 
         _FakeQueryOp.last.fail(RuntimeError("download crashed"))
@@ -493,7 +554,7 @@ def test_update_worker_failure_restores_controls():
         assert MessageBox.warnings
 
         malformed_dialog, malformed_buttons = _make_dialog()
-        update_dialog.UpdateDialog._run_update(
+        update_windows.UpdateDialog._run_update(
             malformed_dialog, lambda **kwargs: None, "test"
         )
         _FakeQueryOp.last.success(None)
@@ -502,15 +563,15 @@ def test_update_worker_failure_restores_controls():
 
         _FakeQueryOp.raise_on_run = True
         submission_dialog, submission_buttons = _make_dialog()
-        update_dialog.UpdateDialog._run_update(
+        update_windows.UpdateDialog._run_update(
             submission_dialog, lambda **kwargs: None, "test"
         )
         assert not submission_dialog._busy_operations
         assert any(button.enabled for button in submission_buttons)
     finally:
         _FakeQueryOp.raise_on_run = False
-        update_dialog.QueryOp = original_query_op
-        update_dialog.QMessageBox = original_message_box
+        update_windows.QueryOp = original_query_op
+        update_windows.QMessageBox = original_message_box
 
 
 def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
@@ -520,8 +581,8 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setattr(
         resources, "user_path_sprites", tmp_path / "ankimon-test-sprites"
     )
-    original_query_op = update_dialog.QueryOp
-    original_mw = update_dialog.mw
+    original_query_op = update_windows.QueryOp
+    original_mw = update_windows.mw
     saved_modules = {
         name: sys.modules.get(name)
         for name in (
@@ -530,8 +591,8 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
             "Ankimon.pyobj.sprite_updater",
         )
     }
-    update_dialog.QueryOp = _FakeQueryOp
-    update_dialog.mw = types.SimpleNamespace(
+    update_windows.QueryOp = _FakeQueryOp
+    update_windows.mw = types.SimpleNamespace(
         taskman=types.SimpleNamespace(run_on_main=lambda callback: callback())
     )
     try:
@@ -550,7 +611,7 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         sys.modules[sprite_updater.__name__] = sprite_updater
 
         check_dialog, check_buttons = _make_dialog()
-        update_dialog.UpdateDialog._check_sprites(check_dialog)
+        update_windows.UpdateDialog._check_sprites(check_dialog)
         assert all(button.enabled is False for button in check_buttons)
 
         _FakeQueryOp.last.fail(RuntimeError("sprite check crashed"))
@@ -561,13 +622,13 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         disabled_check_dialog._set_action_enabled(
             disabled_check_dialog.sprites_check_btn, False
         )
-        update_dialog.UpdateDialog._check_sprites(disabled_check_dialog)
+        update_windows.UpdateDialog._check_sprites(disabled_check_dialog)
         _FakeQueryOp.last.fail(RuntimeError("sprite check crashed"))
         assert disabled_check_dialog.sprites_check_btn.enabled is False
 
         _FakeQueryOp.raise_on_run = True
         submission_dialog, submission_buttons = _make_dialog()
-        update_dialog.UpdateDialog._check_sprites(submission_dialog)
+        update_windows.UpdateDialog._check_sprites(submission_dialog)
         assert not submission_dialog._busy_operations
         assert any(button.enabled for button in submission_buttons)
         _FakeQueryOp.raise_on_run = False
@@ -577,7 +638,7 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         download_dialog.sprites_modified = []
         download_dialog.sprites_deleted = []
         download_dialog.sprites_remote_sha = "abc123"
-        update_dialog.UpdateDialog._start_sprites_download(download_dialog)
+        update_windows.UpdateDialog._start_sprites_download(download_dialog)
         assert all(button.enabled is False for button in download_buttons)
         assert download_dialog.sprites_thread.started is True
 
@@ -597,7 +658,7 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         crashed_dialog.sprites_modified = []
         crashed_dialog.sprites_deleted = []
         crashed_dialog.sprites_remote_sha = "abc123"
-        update_dialog.UpdateDialog._start_sprites_download(crashed_dialog)
+        update_windows.UpdateDialog._start_sprites_download(crashed_dialog)
         assert all(button.enabled is False for button in crashed_buttons)
         crashed_thread = crashed_dialog.sprites_thread
         crashed_thread.running = False
@@ -612,17 +673,17 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         replacement_dialog.sprites_modified = []
         replacement_dialog.sprites_deleted = []
         replacement_dialog.sprites_remote_sha = "abc123"
-        update_dialog.UpdateDialog._start_sprites_download(replacement_dialog)
+        update_windows.UpdateDialog._start_sprites_download(replacement_dialog)
         old_thread = replacement_dialog.sprites_thread
 
-        update_dialog.UpdateDialog._start_sprites_download(replacement_dialog)
+        update_windows.UpdateDialog._start_sprites_download(replacement_dialog)
         assert replacement_dialog.sprites_thread is old_thread
         assert len(replacement_dialog._busy_operations) == 1
 
         # The worker has stopped, but its queued QThread.finished callback has
         # not run yet, so a new operation can replace the stored reference.
         old_thread.running = False
-        update_dialog.UpdateDialog._start_sprites_download(replacement_dialog)
+        update_windows.UpdateDialog._start_sprites_download(replacement_dialog)
         replacement_thread = replacement_dialog.sprites_thread
 
         old_thread.progress_signal.emit(88)
@@ -651,10 +712,10 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         closing_dialog.sprites_remote_sha = "abc123"
         close_requests = []
         closing_dialog.reject = lambda: close_requests.append(True)
-        update_dialog.UpdateDialog._start_sprites_download(closing_dialog)
+        update_windows.UpdateDialog._start_sprites_download(closing_dialog)
         closing_thread = closing_dialog.sprites_thread
 
-        update_dialog.UpdateDialog.reject(closing_dialog)
+        update_windows.UpdateDialog.reject(closing_dialog)
 
         assert closing_thread.cancelled is True
         assert closing_dialog._busy_operations
@@ -682,7 +743,7 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         late_dialog.sprites_remote_sha = "abc123"
         late_rejects = []
         late_dialog.reject = lambda: late_rejects.append(True)
-        update_dialog.UpdateDialog._start_sprites_download(late_dialog)
+        update_windows.UpdateDialog._start_sprites_download(late_dialog)
         late_thread = late_dialog.sprites_thread
         late_dialog._closing = True
         late_dialog._close_finalized = True
@@ -691,8 +752,8 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
         assert late_rejects == []
     finally:
         _FakeQueryOp.raise_on_run = False
-        update_dialog.QueryOp = original_query_op
-        update_dialog.mw = original_mw
+        update_windows.QueryOp = original_query_op
+        update_windows.mw = original_mw
         for name, module in saved_modules.items():
             if module is None:
                 sys.modules.pop(name, None)
@@ -718,7 +779,7 @@ def test_updates_dialog_refreshes_sprite_cache(monkeypatch, tmp_path, outcome):
     worker_module.SpriteUpdateDiffThread = _FakeSpriteThread
     monkeypatch.setitem(sys.modules, worker_module.__name__, worker_module)
     monkeypatch.setattr(
-        update_dialog,
+        update_windows,
         "mw",
         types.SimpleNamespace(
             taskman=types.SimpleNamespace(run_on_main=lambda fn: fn())
@@ -735,7 +796,7 @@ def test_updates_dialog_refreshes_sprite_cache(monkeypatch, tmp_path, outcome):
         dialog.sprites_deleted = []
         dialog.sprites_remote_sha = "abc123"
         dialog.reject = lambda: None
-        update_dialog.UpdateDialog._start_sprites_download(dialog)
+        update_windows.UpdateDialog._start_sprites_download(dialog)
         thread = dialog.sprites_thread
 
         preferred = root / "front_default" / "female" / "25.png"
@@ -765,14 +826,14 @@ def test_branch_progress_malformed_result_uses_failure_path():
         def information(*args):
             pass
 
-    original_query_op = update_dialog.QueryOp
-    original_message_box = update_dialog.QMessageBox
+    original_query_op = update_windows.QueryOp
+    original_message_box = update_windows.QMessageBox
     saved_modules = {
         name: sys.modules.get(name)
         for name in ("Ankimon", "Ankimon.pyobj", "Ankimon.pyobj.update_manager")
     }
-    update_dialog.QueryOp = _FakeQueryOp
-    update_dialog.QMessageBox = MessageBox
+    update_windows.QueryOp = _FakeQueryOp
+    update_windows.QMessageBox = MessageBox
     try:
         for name, path in (
             ("Ankimon", _SRC / "Ankimon"),
@@ -799,7 +860,7 @@ def test_branch_progress_malformed_result_uses_failure_path():
             status_label=_Label(),
             progress_bar=_Progress(),
         )
-        update_dialog.BranchUpdateProgressDialog.start_update(dialog)
+        update_windows.UpdateWindow.start_update(dialog)
         _FakeQueryOp.last.success(None)
 
         assert dialog.btn_close.enabled is True
@@ -807,8 +868,8 @@ def test_branch_progress_malformed_result_uses_failure_path():
         assert "unexpectedly" in dialog.status_label.text
         assert MessageBox.warnings
     finally:
-        update_dialog.QueryOp = original_query_op
-        update_dialog.QMessageBox = original_message_box
+        update_windows.QueryOp = original_query_op
+        update_windows.QMessageBox = original_message_box
         for name, module in saved_modules.items():
             if module is None:
                 sys.modules.pop(name, None)
@@ -859,15 +920,15 @@ def test_release_update_stamps_meta_json_from_the_success_callback():
         def information(*args):
             pass
 
-    original_query_op = update_dialog.QueryOp
-    original_message_box = update_dialog.QMessageBox
-    original_apply = update_dialog.apply_update
-    original_stamp = update_dialog.stamp_addon_mod
+    original_query_op = update_windows.QueryOp
+    original_message_box = update_windows.QMessageBox
+    original_apply = update_windows.apply_update
+    original_stamp = update_windows.stamp_addon_mod
     spy = _StampSpy()
-    update_dialog.QueryOp = _FakeQueryOp
-    update_dialog.QMessageBox = MessageBox
-    update_dialog.stamp_addon_mod = spy
-    update_dialog.apply_update = lambda *a, **k: (
+    update_windows.QueryOp = _FakeQueryOp
+    update_windows.QMessageBox = MessageBox
+    update_windows.stamp_addon_mod = spy
+    update_windows.apply_update = lambda *a, **k: (
         True,
         "Update applied successfully.",
         1786186950,
@@ -875,7 +936,7 @@ def test_release_update_stamps_meta_json_from_the_success_callback():
     dialog, _buttons = _make_dialog()
     dialog._on_progress = lambda *args: None
     try:
-        update_dialog.UpdateDialog._run_update(
+        update_windows.UpdateDialog._run_update(
             dialog,
             lambda **kwargs: "/tmp/update.zip",
             "2.4",
@@ -893,10 +954,10 @@ def test_release_update_stamps_meta_json_from_the_success_callback():
         assert spy.calls == [1786186950]
         assert dialog.progress_bar.value == 100
     finally:
-        update_dialog.QueryOp = original_query_op
-        update_dialog.QMessageBox = original_message_box
-        update_dialog.apply_update = original_apply
-        update_dialog.stamp_addon_mod = original_stamp
+        update_windows.QueryOp = original_query_op
+        update_windows.QMessageBox = original_message_box
+        update_windows.apply_update = original_apply
+        update_windows.stamp_addon_mod = original_stamp
 
 
 def test_release_update_does_not_stamp_when_the_install_failed():
@@ -922,16 +983,16 @@ def test_release_update_does_not_stamp_when_the_install_failed():
         def information(*args):
             pass
 
-    original_query_op = update_dialog.QueryOp
-    original_message_box = update_dialog.QMessageBox
-    original_apply = update_dialog.apply_update
-    original_stamp = update_dialog.stamp_addon_mod
+    original_query_op = update_windows.QueryOp
+    original_message_box = update_windows.QMessageBox
+    original_apply = update_windows.apply_update
+    original_stamp = update_windows.stamp_addon_mod
     spy = _StampSpy()
-    update_dialog.QueryOp = _FakeQueryOp
-    update_dialog.QMessageBox = MessageBox
-    update_dialog.stamp_addon_mod = spy
+    update_windows.QueryOp = _FakeQueryOp
+    update_windows.QMessageBox = MessageBox
+    update_windows.stamp_addon_mod = spy
     # A timestamp alongside a failure: only the success flag may authorise a write.
-    update_dialog.apply_update = lambda *a, **k: (
+    update_windows.apply_update = lambda *a, **k: (
         False,
         "Update failed and was rolled back: boom",
         1786186950,
@@ -939,17 +1000,17 @@ def test_release_update_does_not_stamp_when_the_install_failed():
     dialog, _buttons = _make_dialog()
     dialog._on_progress = lambda *args: None
     try:
-        update_dialog.UpdateDialog._run_update(
+        update_windows.UpdateDialog._run_update(
             dialog, lambda **kwargs: "/tmp/update.zip", "2.4", source_type="release"
         )
         _FakeQueryOp.last.success(_FakeQueryOp.last.op(None))
         assert spy.calls == []
         assert dialog.progress_bar.value == 0
     finally:
-        update_dialog.QueryOp = original_query_op
-        update_dialog.QMessageBox = original_message_box
-        update_dialog.apply_update = original_apply
-        update_dialog.stamp_addon_mod = original_stamp
+        update_windows.QueryOp = original_query_op
+        update_windows.QMessageBox = original_message_box
+        update_windows.apply_update = original_apply
+        update_windows.stamp_addon_mod = original_stamp
 
 
 def test_branch_progress_dialog_also_stamps_on_the_main_thread():
@@ -965,15 +1026,15 @@ def test_branch_progress_dialog_also_stamps_on_the_main_thread():
         def information(*args):
             pass
 
-    original_query_op = update_dialog.QueryOp
-    original_message_box = update_dialog.QMessageBox
+    original_query_op = update_windows.QueryOp
+    original_message_box = update_windows.QMessageBox
     saved_modules = {
         name: sys.modules.get(name)
         for name in ("Ankimon", "Ankimon.pyobj", "Ankimon.pyobj.update_manager")
     }
     spy = _StampSpy()
-    update_dialog.QueryOp = _FakeQueryOp
-    update_dialog.QMessageBox = MessageBox
+    update_windows.QueryOp = _FakeQueryOp
+    update_windows.QMessageBox = MessageBox
     try:
         for name, path in (
             ("Ankimon", _SRC / "Ankimon"),
@@ -1000,7 +1061,7 @@ def test_branch_progress_dialog_also_stamps_on_the_main_thread():
             status_label=_Label(),
             progress_bar=_Progress(),
         )
-        update_dialog.BranchUpdateProgressDialog.start_update(dialog)
+        update_windows.UpdateWindow.start_update(dialog)
 
         result = _FakeQueryOp.last.op(None)
         assert spy.calls == []  # worker phase writes nothing
@@ -1009,8 +1070,8 @@ def test_branch_progress_dialog_also_stamps_on_the_main_thread():
         assert spy.calls == [1786186950]
         assert dialog.progress_bar.value == 100
     finally:
-        update_dialog.QueryOp = original_query_op
-        update_dialog.QMessageBox = original_message_box
+        update_windows.QueryOp = original_query_op
+        update_windows.QMessageBox = original_message_box
         for name, module in saved_modules.items():
             if module is None:
                 sys.modules.pop(name, None)
@@ -1031,15 +1092,15 @@ def test_branch_progress_dialog_does_not_stamp_when_the_install_failed():
         def information(*args):
             pass
 
-    original_query_op = update_dialog.QueryOp
-    original_message_box = update_dialog.QMessageBox
+    original_query_op = update_windows.QueryOp
+    original_message_box = update_windows.QMessageBox
     saved_modules = {
         name: sys.modules.get(name)
         for name in ("Ankimon", "Ankimon.pyobj", "Ankimon.pyobj.update_manager")
     }
     spy = _StampSpy()
-    update_dialog.QueryOp = _FakeQueryOp
-    update_dialog.QMessageBox = MessageBox
+    update_windows.QueryOp = _FakeQueryOp
+    update_windows.QMessageBox = MessageBox
     try:
         for name, path in (
             ("Ankimon", _SRC / "Ankimon"),
@@ -1073,14 +1134,14 @@ def test_branch_progress_dialog_does_not_stamp_when_the_install_failed():
             status_label=_Label(),
             progress_bar=_Progress(),
         )
-        update_dialog.BranchUpdateProgressDialog.start_update(dialog)
+        update_windows.UpdateWindow.start_update(dialog)
         _FakeQueryOp.last.success(_FakeQueryOp.last.op(None))
 
         assert spy.calls == []
         assert dialog.progress_bar.value == 0
     finally:
-        update_dialog.QueryOp = original_query_op
-        update_dialog.QMessageBox = original_message_box
+        update_windows.QueryOp = original_query_op
+        update_windows.QMessageBox = original_message_box
         for name, module in saved_modules.items():
             if module is None:
                 sys.modules.pop(name, None)
@@ -1105,7 +1166,7 @@ def _release_note_links(markdown):
             self.text.append(data)
 
     parser = Links()
-    parser.feed(update_dialog.markdown_to_html(markdown))
+    parser.feed(update_windows.markdown_to_html(markdown))
     return parser.targets, "".join(parser.text)
 
 
@@ -1135,7 +1196,7 @@ def test_release_notes_do_not_format_urls_as_markdown():
 
 def test_release_notes_keep_link_label_and_surrounding_formatting():
     url = "https://example.org/notes?a=1&b=2"
-    html = update_dialog.markdown_to_html(f"**See [*notes*]({url}) now**")
+    html = update_windows.markdown_to_html(f"**See [*notes*]({url}) now**")
     assert html.startswith("<b>See ")
     assert html.endswith(" now</b>")
     assert "<i>notes</i>" in html
@@ -1143,7 +1204,7 @@ def test_release_notes_keep_link_label_and_surrounding_formatting():
 
 
 def test_release_notes_keep_html_escaped_and_unsafe_links_inert():
-    html = update_dialog.markdown_to_html(
+    html = update_windows.markdown_to_html(
         "<script>alert</script> [unsafe](javascript:alert) "
         '[safe](https://example.org/?q="onmouseover"&value=<b>)'
     )
@@ -1164,114 +1225,104 @@ def test_release_prompt_snoozes_only_when_dismissed(
     """A checked snooze must not suppress the next release after Update Now."""
     from unittest.mock import Mock
 
-    buttons = {}
-    dialogs = []
-    labels = []
+    windows = []
     catalog = _use_catalog(monkeypatch, locale)
 
-    class Signal:
-        def __init__(self):
-            self.callbacks = []
+    real = update_windows.UpdateWindow
 
-        def connect(self, callback):
-            self.callbacks.append(callback)
+    class FakeWindow(real):
+        def __init__(
+            self,
+            branch_name,
+            remote_sha,
+            parent=None,
+            release=None,
+            commits=None,
+            channel=None,
+            notes_html="",
+        ):
+            # The flow state the real __init__ sets, without the Qt/web host:
+            # enough for _prompt_payload, the snooze persistence and reject().
+            self.branch_name = branch_name
+            self.remote_sha = remote_sha
+            self.release = release
+            self.commits = commits
+            self.channel = channel
+            self._kind = "release" if release else "branch"
+            self._notes_html = notes_html
+            self._update_succeeded = False
+            self._update_started = False
+            self._snooze_checked = checked
+            self._notice_requested = False
+            self.payload = self._prompt_payload()
+            self.status_label = _Label()
+            windows.append(self)
 
-        def emit(self, *args):
-            for callback in self.callbacks:
-                callback(*args)
+        def _send(self, _callback, _payload):
+            pass
 
-    class Widget:
-        def __init__(self, *args):
-            if args and isinstance(args[0], str):
-                labels.append(args[0])
-
-        def __getattr__(self, name):
-            return lambda *args: None
-
-    class Dialog(Widget):
-        DialogCode = types.SimpleNamespace(Accepted=1, Rejected=0)
-
-        def __init__(self, *args):
-            self.finished = Signal()
-            dialogs.append(self)
-
-        def accept(self):
-            self.finished.emit(self.DialogCode.Accepted)
-
-        def reject(self):
-            self.finished.emit(self.DialogCode.Rejected)
+        def setWindowTitle(self, _title):
+            pass
 
         def exec(self):
-            if action == "close":
-                self.reject()
+            if action == "update":
+                self._on_update_now()
             else:
-                key = "release_update_now" if action == "update" else "release_later"
-                buttons[catalog[key]].clicked.emit()
+                if action == "later":
+                    self._notice_requested = True
+                self.reject()
 
-    class Button(Widget):
-        def __init__(self, label):
-            self.clicked = Signal()
-            buttons[label] = self
-
-    class CheckBox(Widget):
-        def isChecked(self):
-            return checked
+    start_update = Mock()
+    monkeypatch.setattr(real, "start_update", start_update)
+    monkeypatch.setattr(update_windows, "UpdateWindow", FakeWindow)
 
     manager = types.ModuleType("Ankimon.pyobj.update_manager")
     manager.set_update_skip_until = Mock()
     messages = Mock()
-    progress = Mock()
     monkeypatch.setitem(sys.modules, manager.__name__, manager)
-    monkeypatch.setattr(update_dialog, "QDialog", Dialog)
-    monkeypatch.setattr(update_dialog, "QVBoxLayout", Widget)
-    monkeypatch.setattr(update_dialog, "QHBoxLayout", Widget)
-    monkeypatch.setattr(update_dialog, "QLabel", Widget)
-    monkeypatch.setattr(update_dialog, "QPushButton", Button)
-    monkeypatch.setattr(update_dialog, "QCheckBox", CheckBox)
-    monkeypatch.setattr(update_dialog, "QMessageBox", messages)
-    monkeypatch.setattr(update_dialog, "BranchUpdateProgressDialog", progress)
-    monkeypatch.setattr(update_dialog, "icon_path", None)
-    icon = Mock()
-    monkeypatch.setattr(update_dialog, "QIcon", icon)
+    monkeypatch.setattr(update_windows, "QMessageBox", messages)
 
     release = {"name": "2.4-E", "zipball_url": "https://example.org/archive.zip"}
-    update_dialog.show_release_update_prompt("Experimental", release)
+    update_windows.show_release_update_prompt("Experimental", release)
 
-    assert len(dialogs) == 1
-    assert catalog["release_data_preserved"] in labels
-    assert catalog["release_snooze_week"] in labels
-    assert catalog["release_update_now"] in buttons
-    assert catalog["release_later"] in buttons
-    assert any(catalog["release_channel_experimental"] in label for label in labels)
+    assert len(windows) == 1
+    payload = windows[0].payload
+    assert catalog["release_data_preserved"] == payload["intro_html"]
+    assert catalog["release_snooze_week"] == payload["snooze_label"]
+    assert catalog["release_update_now"] == payload["update_label"]
+    assert catalog["release_later"] == payload["later_label"]
+    assert catalog["release_channel_experimental"] in payload["title_html"]
+
+    # The progress flow runs only on Update Now, in the same window; the snooze
+    # persisted only when the prompt was dismissed without updating.
+    assert start_update.call_count == (action == "update")
     assert manager.set_update_skip_until.call_count == (checked and action != "update")
     if checked and action != "update":
         import time
 
         skip_until = manager.set_update_skip_until.call_args.args[0]
         assert abs(skip_until - (time.time() + 604800)) < 5
-    assert progress.call_count == (action == "update")
     assert messages.information.call_count == (action == "later")
-    icon.assert_not_called()
 
 
 def test_release_prompt_rejects_incomplete_release(monkeypatch):
-    """Malformed release data shows a warning before creating a dialog."""
+    """Malformed release data shows a warning before creating a window."""
     from unittest.mock import Mock
 
     messages = Mock()
-    dialog = Mock()
+    window = Mock()
     catalog = _use_catalog(monkeypatch, "de")
-    monkeypatch.setattr(update_dialog, "QMessageBox", messages)
-    monkeypatch.setattr(update_dialog, "QDialog", dialog)
+    monkeypatch.setattr(update_windows, "QMessageBox", messages)
+    monkeypatch.setattr(update_windows, "UpdateWindow", window)
 
-    update_dialog.show_release_update_prompt("Stable", {"name": "2.4-E"})
+    update_windows.show_release_update_prompt("Stable", {"name": "2.4-E"})
 
     messages.warning.assert_called_once()
     assert messages.warning.call_args.args[1:] == (
         catalog["release_invalid_title"],
         catalog["release_invalid_body"],
     )
-    dialog.assert_not_called()
+    window.assert_not_called()
 
 
 def test_release_prompt_keys_and_placeholders_exist_in_every_catalog():
@@ -1296,6 +1347,161 @@ def test_release_prompt_keys_and_placeholders_exist_in_every_catalog():
             assert fields(catalog[key]) == fields(english[key]), (path.name, key)
 
 
+# --- the prompt payload and the release-notes windows --------------------------
+#
+# The windows are web pages now, so the labels a player reads travel through
+# the payload the window pushes at load time. These tests pin what that
+# payload carries, and that the two release-notes windows only build the web
+# window when they are actually shown.
+
+
+def test_release_prompt_formats_notes_with_the_markdown_renderer(monkeypatch):
+    """The prompt's notes keep the same renderer and link handling as before."""
+    from unittest.mock import Mock
+
+    windows = []
+    _use_catalog(monkeypatch, "en")
+
+    real = update_windows.UpdateWindow
+
+    class FakeWindow(real):
+        def __init__(
+            self,
+            branch_name,
+            remote_sha,
+            parent=None,
+            release=None,
+            commits=None,
+            channel=None,
+            notes_html="",
+        ):
+            self.release = release
+            self.channel = channel
+            self._kind = "release" if release else "branch"
+            self._notes_html = notes_html
+            self._snooze_checked = False
+            self._notice_requested = False
+            windows.append(self)
+
+        def exec(self):
+            pass
+
+    monkeypatch.setattr(update_windows, "UpdateWindow", FakeWindow)
+    monkeypatch.setattr(update_windows, "QMessageBox", Mock())
+
+    release = {
+        "name": "2.4",
+        "zipball_url": "https://example.org/archive.zip",
+        "body": "See [the notes](https://example.org/a?b=1&c=2) and https://example.org/x.",
+    }
+    update_windows.show_release_update_prompt("Stable", release)
+
+    notes = windows[0]._notes_html
+    assert notes.startswith("See <a")
+    # The URL is escaped in the attribute (browsers read it back unescaped).
+    assert 'href="https://example.org/a?b=1&amp;c=2"' in notes
+    # The plain URL became a second, separate link.
+    assert notes.count("<a ") == 2
+
+
+def test_branch_prompt_payload_escapes_the_branch_and_lists_commits():
+    window = object.__new__(update_windows.UpdateWindow)
+    window.branch_name = "release/<b>&main"
+    window.remote_sha = "abc123def4567890"
+    window.commits = [{"sha": "a" * 40, "message": "fix: nickname bug"}]
+    window.release = None
+    window.channel = None
+    window._kind = "branch"
+    window._notes_html = ""
+
+    payload = update_windows.UpdateWindow._prompt_payload(window)
+
+    assert payload["title_html"] == "Update Available for release/&lt;b&gt;&amp;main"
+    assert "<code>abc123d</code>" in payload["intro_html"]
+    assert (
+        "Your Pokemon database, team, and settings will be preserved."
+        in payload["intro_html"]
+    )
+    assert payload["commits_heading"] == "What's New:"
+    assert payload["commits"] == window.commits
+    assert payload["snooze_label"] == "Don't notify me for 1 week"
+    assert payload["update_label"] == "Update Now"
+
+
+def test_bridge_only_opens_https_links(monkeypatch):
+    from unittest.mock import Mock
+
+    opened = Mock(return_value=True)
+    monkeypatch.setattr(update_windows.QDesktopServices, "openUrl", opened)
+    bridge = update_windows.UpdateAndVersionBridge(object())
+
+    assert bridge.openExternalLink("javascript:alert(1)") is False
+    assert bridge.openExternalLink("http://example.org/insecure") is False
+    assert bridge.openExternalLink("https://example.org/release") is True
+    opened.assert_called_once()
+
+
+def test_version_dialog_defers_reading_updateinfos():
+    """Construction must not read/convert updateinfos.md (the file is only
+    written at runtime by changelog.py; eager markdown(None) used to crash)."""
+    dialog = update_windows.Version_Dialog()
+    assert dialog.loaded is False
+    assert dialog.notes_html == ""
+
+
+def test_version_dialog_retries_until_updateinfos_has_notes(monkeypatch):
+    """An empty updateinfos.md shows the version placeholder and retries."""
+    shown = []
+
+    class FakeNotesWindow:
+        def __init__(self, title, html_content):
+            self.title = title
+            self.html = html_content
+
+        def exec(self):
+            shown.append(self)
+
+    monkeypatch.setattr(update_windows, "UpdateNotesWindow", FakeNotesWindow)
+    monkeypatch.setattr(update_windows, "read_local_file", lambda path: "")
+
+    dialog = update_windows.Version_Dialog()
+    dialog.open()
+
+    assert dialog.loaded is False
+    assert shown[-1].title == f"Ankimon {update_windows.addon_ver}"
+    assert shown[-1].html == f"<p>Ankimon {update_windows.addon_ver}</p>"
+
+    monkeypatch.setattr(update_windows, "read_local_file", lambda path: "# Notes")
+    dialog.open()
+
+    assert dialog.loaded is True
+    assert shown[-1].html == "<h1>Notes</h1>"
+
+
+def test_notification_window_builds_the_web_window_only_when_shown(monkeypatch):
+    shown = []
+
+    class FakeNotesWindow:
+        def __init__(self, title, html_content):
+            shown.append((title, html_content))
+
+        def exec(self):
+            pass
+
+    monkeypatch.setattr(update_windows, "UpdateNotesWindow", FakeNotesWindow)
+
+    window = update_windows.UpdateNotificationWindow("<b>hi</b>")
+    assert shown == []
+
+    window.exec()
+    assert shown == [("Ankimon Notifications", "<b>hi</b>")]
+
+    # open() is the changelog-compatible alias, and is_markdown converts.
+    window = update_windows.UpdateNotificationWindow("# x", is_markdown=True)
+    window.open()
+    assert shown[-1] == ("Ankimon Notifications", "<h1>x</h1>")
+
+
 def test_branch_completion_action_matches_outcome(monkeypatch):
     """Failures dismiss the dialog; success explicitly offers to close Anki."""
     from unittest.mock import Mock
@@ -1306,10 +1512,10 @@ def test_branch_completion_action_matches_outcome(monkeypatch):
     manager.apply_update = Mock(return_value=(True, "Installed", None))
     manager.stamp_addon_mod = Mock()
     monkeypatch.setitem(sys.modules, manager.__name__, manager)
-    monkeypatch.setattr(update_dialog, "QueryOp", _FakeQueryOp)
-    monkeypatch.setattr(update_dialog, "QMessageBox", Mock())
+    monkeypatch.setattr(update_windows, "QueryOp", _FakeQueryOp)
+    monkeypatch.setattr(update_windows, "QMessageBox", Mock())
     main_window = Mock()
-    monkeypatch.setattr(update_dialog, "mw", main_window)
+    monkeypatch.setattr(update_windows, "mw", main_window)
 
     for outcome in (
         "success",
@@ -1345,7 +1551,7 @@ def test_branch_completion_action_matches_outcome(monkeypatch):
             )
             with monkeypatch.context() as context:
                 context.setattr(_FakeQueryOp, "raise_on_run", outcome == "submission")
-                update_dialog.BranchUpdateProgressDialog.start_update(dialog)
+                update_windows.UpdateWindow.start_update(dialog)
             op = _FakeQueryOp.last
             if outcome == "worker":
                 op.fail(RuntimeError("download crashed"))
@@ -1360,7 +1566,7 @@ def test_branch_completion_action_matches_outcome(monkeypatch):
             assert dialog.progress_bar.value == (100 if succeeded else 0)
             if succeeded:
                 assert "reopen" in dialog.status_label.text
-            update_dialog.BranchUpdateProgressDialog._on_close_clicked(dialog)
+            update_windows.UpdateWindow._on_close_clicked(dialog)
             dialog.accept.assert_called_once_with()
             assert main_window.close.call_count == int(succeeded)
 
@@ -1385,12 +1591,12 @@ def _record_sound_calls(monkeypatch, outcome):
     calls = []
     monkeypatch.setattr(_RecordingQueryOp, "calls", calls)
     monkeypatch.setattr(_FakeQueryOp, "raise_on_run", outcome == "not started")
-    monkeypatch.setattr(update_dialog, "QueryOp", _RecordingQueryOp)
+    monkeypatch.setattr(update_windows, "QueryOp", _RecordingQueryOp)
     monkeypatch.setattr(
-        update_dialog, "pause_sounds_for_update", lambda: calls.append("pause")
+        update_windows, "pause_sounds_for_update", lambda: calls.append("pause")
     )
     monkeypatch.setattr(
-        update_dialog, "resume_sounds_after_update", lambda: calls.append("resume")
+        update_windows, "resume_sounds_after_update", lambda: calls.append("resume")
     )
     return calls
 
@@ -1401,7 +1607,7 @@ def _confirming_message_box(monkeypatch, answer):
     message_box = Mock()
     message_box.StandardButton = types.SimpleNamespace(Yes=1, No=2)
     message_box.question.return_value = getattr(message_box.StandardButton, answer)
-    monkeypatch.setattr(update_dialog, "QMessageBox", message_box)
+    monkeypatch.setattr(update_windows, "QMessageBox", message_box)
 
 
 def _finish(outcome, results):
@@ -1421,7 +1627,7 @@ def test_update_dialog_closes_sounds_for_the_whole_update(monkeypatch, outcome):
     _confirming_message_box(monkeypatch, "Yes")
     dialog, _buttons = _make_dialog()
 
-    update_dialog.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
+    update_windows.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
 
     # The file is closed before the worker can reach the removal step.
     assert calls[:2] == ["pause", "start"]
@@ -1443,7 +1649,7 @@ def test_update_dialog_leaves_sounds_alone_when_the_update_is_declined(monkeypat
     _confirming_message_box(monkeypatch, "No")
     dialog, _buttons = _make_dialog()
 
-    update_dialog.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
+    update_windows.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
 
     assert calls == []
 
@@ -1459,8 +1665,8 @@ def test_branch_update_closes_sounds_for_the_whole_update(monkeypatch, outcome):
     manager.apply_update = Mock()
     manager.stamp_addon_mod = Mock()
     monkeypatch.setitem(sys.modules, manager.__name__, manager)
-    monkeypatch.setattr(update_dialog, "QMessageBox", Mock())
-    monkeypatch.setattr(update_dialog, "mw", Mock())
+    monkeypatch.setattr(update_windows, "QMessageBox", Mock())
+    monkeypatch.setattr(update_windows, "mw", Mock())
     dialog = types.SimpleNamespace(
         release=None,
         branch_name="main",
@@ -1472,7 +1678,7 @@ def test_branch_update_closes_sounds_for_the_whole_update(monkeypatch, outcome):
         _update_succeeded=False,
     )
 
-    update_dialog.BranchUpdateProgressDialog.start_update(dialog)
+    update_windows.UpdateWindow.start_update(dialog)
 
     assert calls[:2] == ["pause", "start"]
     if outcome != "not started":

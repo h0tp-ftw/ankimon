@@ -484,7 +484,9 @@ def test_automatic_branch_prompt_waits_for_idle_and_discards_old_profile_results
             "addon_version": changelog.addon_ver,
         },
     )
-    prompts = types.ModuleType("Ankimon.pyobj.update_dialog")
+    prompts = types.ModuleType(
+        "Ankimon.dialog_boxes.update_and_version.update_and_version"
+    )
     prompts.show_branch_update_prompt = MagicMock()
     monkeypatch.setitem(sys.modules, prompts.__name__, prompts)
     queued, idle = [], []

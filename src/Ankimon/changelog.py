@@ -139,7 +139,9 @@ def check_and_show_changelog(online_connectivity: bool, ssh: bool, no_more_news:
             # is Qt — neither is available (nor needed) in the headless tier.
             import markdown
 
-            from .gui_entities import UpdateNotificationWindow
+            from .dialog_boxes.update_and_version.update_and_version import (
+                UpdateNotificationWindow,
+            )
 
             dialog = UpdateNotificationWindow(markdown.markdown(result))
             if not no_more_news:
@@ -297,7 +299,9 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
             return
 
         if local_sha != remote_sha:
-            from .pyobj.update_dialog import show_branch_update_prompt
+            from .dialog_boxes.update_and_version.update_and_version import (
+                show_branch_update_prompt,
+            )
 
             call_when_anki_idle(
                 lambda: show_branch_update_prompt(source_name, remote_sha, commits),
@@ -374,7 +378,9 @@ def _poll_release_channel(channel: str):
         release = result
         tag = release.get("name")
         if tag and is_newer_version(tag, addon_ver):
-            from .pyobj.update_dialog import show_release_update_prompt
+            from .dialog_boxes.update_and_version.update_and_version import (
+                show_release_update_prompt,
+            )
 
             call_when_anki_idle(
                 lambda: show_release_update_prompt(channel, release),

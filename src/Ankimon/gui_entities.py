@@ -1,4 +1,3 @@
-import markdown
 import json
 from PyQt6.QtGui import QMovie, QIcon
 from PyQt6.QtWidgets import (
@@ -11,7 +10,6 @@ from PyQt6.QtWidgets import (
     QWidget,
     QScrollArea,
     QGridLayout,
-    QTextBrowser,
 )
 from aqt import mw
 from aqt.qt import QDialog, qconnect
@@ -21,7 +19,6 @@ from PyQt6.QtCore import Qt
 from .resources import (
     icon_path,
     addon_dir,
-    addon_ver,
     eff_chart_html_path,
     table_gen_id_html_path,
     nature_chart_html_path,
@@ -65,41 +62,6 @@ class MovieSplashLabel(QLabel):
             pass
 
 
-class UpdateNotificationWindow(QDialog):
-    """Custom Dialog class with enhanced features."""
-
-    def __init__(self, content, is_markdown=False):
-        super().__init__()
-        self.setWindowTitle("Ankimon Notifications")
-        self.setGeometry(100, 100, 600, 400)
-
-        layout = QVBoxLayout()
-        self.text_browser = QTextBrowser()
-        self.text_browser.setOpenExternalLinks(True)  # Enable clickable links
-        self.text_browser.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOn
-        )
-        self.text_browser.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-
-        # If content is markdown, convert to HTML
-        if is_markdown:
-            import markdown
-
-            html_content = markdown.markdown(content)
-        else:
-            html_content = content
-
-        self.text_browser.setHtml(html_content)
-        layout.addWidget(self.text_browser)
-        self.setWindowIcon(QIcon(str(icon_path)))
-        self.setLayout(layout)
-
-    def open(self):
-        self.exec()
-
-
 class AgreementDialog(QDialog):
     def __init__(self):
         super().__init__()
@@ -140,41 +102,6 @@ class AgreementDialog(QDialog):
             QMessageBox.warning(
                 self, "Agreement Required", "You must agree to the terms to proceed."
             )
-
-
-class Version_Dialog(QDialog):
-    """Show the installed version even before the first changelog download."""
-
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle(f"Ankimon {addon_ver}")
-        self.setGeometry(100, 100, 600, 400)
-        layout = QVBoxLayout()
-        self.text_browser = QTextBrowser()
-        self.text_browser.setOpenExternalLinks(True)  # Enable clickable links
-        self.text_browser.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOn
-        )
-        self.text_browser.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        layout.addWidget(self.text_browser)
-        self.setWindowIcon(QIcon(str(icon_path)))
-        self.setLayout(layout)
-        self.loaded = False
-
-    def open(self):
-        if not self.loaded:
-            self.local_file_path = addon_dir / "updateinfos.md"
-            self.local_content = read_local_file(self.local_file_path) or ""
-            if self.local_content.strip():
-                self.html_content = markdown.markdown(self.local_content)
-                self.text_browser.setHtml(self.html_content)
-                self.loaded = True
-            else:
-                # Retry on the next open if the background fetch was still running.
-                self.text_browser.setPlainText(f"Ankimon {addon_ver}")
-        self.exec()
 
 
 class License(QWidget):

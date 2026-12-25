@@ -14,8 +14,10 @@ pages.
 - **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
   (`settings.html` and `shop.html`), the Ankidex, in
   `src/Ankimon/ankidex/ankidex.html`, Backup Manager, in
-  `src/Ankimon/ankimon_manager_web/backup_manager/`, and Team, in
-  `src/Ankimon/ankimon_profile_web/` (`team.html`).
+  `src/Ankimon/ankimon_manager_web/backup_manager/`, Team, in
+  `src/Ankimon/ankimon_profile_web/` (`team.html`), and the update windows
+  (new version, new commits, release notes), in
+  `src/Ankimon/dialog_boxes/update_and_version/`.
 
 Move another screen to it when you next change how that screen looks. Then add
 the screen to `SCREENS` in `tests/test_design_system.py`.

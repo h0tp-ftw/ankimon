@@ -34,6 +34,13 @@ SCREENS = {
             "backup_manager.css",
         ),
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
+        (
+            "update_and_version",
+            "dialog_boxes/update_and_version",
+            "update_and_version.html",
+            "update_and_version.js",
+            "update_and_version.css",
+        ),
     )
 }
 

@@ -23,13 +23,13 @@ from .services import services
 from .utils import is_alive, is_dev_mode, is_main_thread
 
 if TYPE_CHECKING:
+    from .dialog_boxes.update_and_version.update_and_version import Version_Dialog
     from .gui_entities import (
         Credits,
         IDTableWidget,
         License,
         NatureTableWidget,
         TableWidget,
-        Version_Dialog,
     )
     from .pokedex.pokedex_obj import Pokedex
     from .pyobj.achievement_window import AchievementWindow
