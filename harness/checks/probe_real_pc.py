@@ -1307,6 +1307,16 @@ def favorite_cards(pc):
         assert tile["favorite"] is bool(pc.saved(tile["id"]).get("is_favorite")), tile
         assert tile["friend"] is (tile["id"] == "eevee"), tile
     assert set(in_step()) == {"ember", "mew", "eevee"}
+    # Only a card has an inside, and only the best friend's has hearts.
+    def inside(part=""):
+        return set(pc.read(
+            "[...document.querySelectorAll('.mon:not(.vacant)')].filter(tile => {"
+            f" const card = tile.querySelector('.card'), style = getComputedStyle(card, {json.dumps(part)});"
+            " return style.visibility === 'visible' && style.content !== 'none'; }).map(tile => tile.dataset.id)"
+        ))
+
+    assert inside("::before") == {"ember", "mew", "eevee"}
+    assert inside("::after") == {"eevee"}
     # An open favorite looks like any open tile.
     card, plain = look("ember"), look("mewtwo")
     assert card != plain and card == look("mew")
@@ -1321,6 +1331,7 @@ def favorite_cards(pc):
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
     assert (look("ember"), look("ember", "::after")) == (chosen, "hidden")
+    assert inside("::before") == {"mew", "eevee"}
     assert look("mew", "::after") == "visible"
     # A new one joins in, and other boxes and a new page keep the step.
     pc.click('.mon[data-id="mega"]')

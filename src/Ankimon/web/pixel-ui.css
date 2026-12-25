@@ -157,12 +157,15 @@
     --band: #eaeef2;
     --table-head: #d9e1ea;
     --favorite-line: #2d9186;
-    --favorite-plate: #e9f3f2;
-    --favorite-light: #c4e0dd;
+    --favorite-top: #eef8f6;
+    --favorite-deep: #b9e2dc;
+    --favorite-light: #ffffff8c;
     --friend-line: #d1006c;
-    --friend-plate: #ff78bd;
-    --friend-light: #ffa6d4;
-    --friend-favorite: #9be6dc;
+    --friend-top: #ffd0e9;
+    --friend-deep: #ff76bb;
+    --friend-heart: #ff188a30;
+    --friend-light: #ffffff6b;
+    --friend-favorite: #8ce3d6;
     --friend-ink: #1b0410;
     --friend-gold: #4a2c00;
     --night: #080b12;         /* The scene behind a rare Pokémon is dark in both themes */

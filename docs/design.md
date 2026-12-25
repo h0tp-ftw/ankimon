@@ -321,11 +321,16 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   box from its upper left corner. All cards share one clock (`paintBox` in `pc.js`), so a
   new favorite joins in. Under the mouse the card turns blue and keeps its teal line. When
   it is open, it looks like any open tile.
-- The one Pokémon with the most friendship, the best friend, is on a bright pink card. If it
-  is a favorite as well, the light on the pink is teal. A card that was half pink and half
-  teal split its name. Without animations the teal light stands still in the middle of the
-  card. Words on the pink are white, or black in light mode, and a shiny name has a gold
-  that can be read on it.
+- The one Pokémon with the most friendship, the best friend, is on a pink card with small
+  hearts. If it is a favorite as well, the light on the pink is teal. A card that was half
+  pink and half teal split its name. Without animations the teal light stands still in the
+  middle of the card. Words on the pink are white, or black in light mode, and a shiny name
+  has a gold that can be read on it.
+- The color of every card gets deeper toward the bottom, in four steps of the sky's pixel
+  pattern. One flat pink looked like a part of another program. The steps end where the words
+  begin, so that these are not on the pixels. Without sprites the words are in the middle,
+  and the steps end behind them. All cards are drawn the same way and differ in four colors:
+  `--card` at the top, `--card-deep` at the bottom, `--card-line` and `--card-light`.
 - The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
   details it stands on ground in the color of its first type, as on Team.
 - While the details are open, they follow the arrow keys. A right click has the quick
