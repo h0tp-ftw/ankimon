@@ -25,12 +25,10 @@ from .utils import is_alive, is_dev_mode, is_main_thread
 if TYPE_CHECKING:
     from .gui_entities import (
         Credits,
-        IDTableWidget,
         License,
-        NatureTableWidget,
-        TableWidget,
         Version_Dialog,
     )
+    from .other_windows.charts.charts import ChartsWindow
     from .pokedex.pokedex_obj import Pokedex
     from .pyobj.achievement_window import AchievementWindow
     from .pyobj.ankimon_shop import PokemonShopManager
@@ -75,6 +73,15 @@ def _action(
     return action
 
 
+def _open_charts_window(window) -> None:
+    """Bring the Charts window up, restoring it first when minimized."""
+    if window.isMinimized():
+        window.showNormal()
+    window.show()
+    window.raise_()
+    window.activateWindow()
+
+
 def create_menu_actions(
     database_complete: bool,
     item_window: ItemWindow,
@@ -84,9 +91,7 @@ def create_menu_actions(
     export_to_pkmn_showdown: Callable,
     export_all_pkmn_showdown: Callable,
     flex_pokemon_collection: Callable,
-    eff_chart: TableWidget,
-    gen_id_chart: IDTableWidget,
-    nature_chart: NatureTableWidget,
+    charts_window: ChartsWindow,
     credits: Credits,
     license: License,
     open_help_window: Callable,
@@ -108,7 +113,7 @@ def create_menu_actions(
 ):
     from .pyobj.db_diagnostics import trigger_database_diagnostics
     from .reloader import restart_ankimon
-    from .singletons import get_items_window, get_nature_chart, swap_ankimon_account
+    from .singletons import get_items_window, swap_ankimon_account
 
     # Keep the two live submenu handles used by the battle and challenge harnesses.
     global game_menu, profile_menu, _mobile_battles_action, _update_actions, _open_shell
@@ -227,14 +232,8 @@ def create_menu_actions(
         pass
 
     root.addSeparator()
-    charts_menu = _submenu(root, "ankimon_charts_button_title")
-    _action(charts_menu, "eff_chart_button", eff_chart.show_eff_chart)
-    _action(
-        charts_menu,
-        "nature_chart_button",
-        lambda: get_nature_chart().show_nature_chart(),
-    )
-    _action(charts_menu, "gen_chart_button", gen_id_chart.show_gen_chart)
+    # One window for all three charts; its dropdown switches between them.
+    _action(root, "charts_button", lambda: _open_charts_window(charts_window))
 
     if database_complete:
         export_menu = _submenu(root, "ankimon_export_button_title")

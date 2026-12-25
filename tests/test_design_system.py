@@ -55,6 +55,13 @@ SCREENS = {
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
         ("pc", "ankimon_pc_web", "pc.html", "pc.js evolution.js", "pc.css"),
         (
+            "charts",
+            "other_windows/charts",
+            "charts.html",
+            "charts.js",
+            "charts.css",
+        ),
+        (
             "mobile",
             "ankimon_mobile_web",
             "mobile.html",

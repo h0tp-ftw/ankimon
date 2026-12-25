@@ -211,7 +211,7 @@ def get_pokedex_window():
 
 def get_eff_chart():
     def _build():
-        from .gui_entities import TableWidget
+        from .other_windows.charts.charts import TableWidget
 
         return TableWidget()
 
@@ -229,7 +229,7 @@ def get_pokedex_widget():
 
 def get_gen_id_chart():
     def _build():
-        from .gui_entities import IDTableWidget
+        from .other_windows.charts.charts import IDTableWidget
 
         return IDTableWidget()
 
@@ -238,7 +238,7 @@ def get_gen_id_chart():
 
 def get_nature_chart():
     def _build():
-        from .gui_entities import NatureTableWidget
+        from .other_windows.charts.charts import NatureTableWidget
 
         return NatureTableWidget()
 
@@ -437,6 +437,25 @@ def get_ankidex_window():
     return _ankidex_window
 
 
+# The Ankimon Charts window: one QDialog + QWebEngineView whose page holds all
+# three charts (Type Effectiveness, Natures, Generations), switched by the
+# page's own dropdown. Built and themed by other_windows/charts/charts.py —
+# independent of the unified web shell, like the Ankidex above. Lazy +
+# reload-safe, not registry-backed (a pure GUI window): own module-level cache
+# with an is_alive() liveness check.
+_charts_window = None
+
+
+def get_charts_window():
+    global _charts_window
+    if is_alive(_charts_window):
+        return _charts_window
+    from .other_windows.charts.charts import ChartsWindow
+
+    _charts_window = ChartsWindow()
+    return _charts_window
+
+
 def swap_ankimon_account():
     """Toggle between ankimon.db and ankimonDEV.db and refresh the game state.
 
@@ -552,8 +571,6 @@ def swap_ankimon_account():
 
 
 # DEFERRED seam points (do NOT add here in F31):
-# * get_nature_chart() -> gui_entities.NatureTableWidget lands with F36 (the
-#   widget does not exist on this base yet).
 # * notify_stats_changed() (QWebChannel live-update push) belongs to the
 #   webshell host / F10+F49, not to this module (NR-04).
 
@@ -577,6 +594,7 @@ _LAZY_WINDOWS = {
     "evo_window": get_evo_window,
     "starter_window": get_starter_window,
     "item_window": get_item_window,
+    "charts_window": get_charts_window,
 }
 
 

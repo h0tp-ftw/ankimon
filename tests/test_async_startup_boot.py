@@ -1060,13 +1060,11 @@ def boot_env(monkeypatch):
         achievement_bag=object(),
         ankimon_tracker_window=object(),
         pokedex_window=object(),
-        eff_chart=object(),
-        gen_id_chart=object(),
+        charts_window=object(),
         license=object(),
         credits=object(),
         item_window=object(),
         version_dialog=object(),
-        nature_chart=object(),
     )
 
     stubs = {
@@ -1415,7 +1413,7 @@ def test_menu_gets_base_call_shape_no_none_placeholders(boot_env):
 
     menu = _first(boot_env, "create_menu_actions")
     args = menu[1]
-    assert len(args) == 29
+    assert len(args) == 27
     # exp passed 11 None placeholders; the port passes base's real objects.
     assert not any(arg is None for arg in args)
     assert args[0] is True  # database_complete

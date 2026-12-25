@@ -54,6 +54,7 @@ CONSUMED_NAMES = {
     "pokedex_window",
     "eff_chart",
     "gen_id_chart",
+    "charts_window",
     "license",
     "credits",
     "evo_window",
