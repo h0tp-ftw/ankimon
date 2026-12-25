@@ -84,6 +84,11 @@ def setup_mocks():
     ]:
         sys.modules[name] = MagicMock()
 
+    # The checklist is suppressed while a mobile backlog replays; a plain
+    # MagicMock would read as "always replaying", so say plainly that no
+    # backlog is running.
+    sys.modules["Ankimon.utils"].in_bulk_resolve = False
+
     # aqt.qt needs a real QWidget/QDialog so EvoWindow(QWidget) is a valid class.
     aqt_qt = MagicMock()
     aqt_qt.QWidget = MockQWidget
@@ -236,49 +241,24 @@ def _apply_common_patches():
     return handles
 
 
-def _install_dialog_order_probe(evo_mod):
-    """Record the move prompt's event-loop ordering without importing Qt."""
+def _install_moveset_choice(evo_mod, chosen=None, on_ask=None):
+    """Stand in for the presenter: record the checklist and answer ``chosen``.
+
+    Evolution asks for a moveset the same way a level-up during reviews does
+    (one checklist through ``services.ui``), so the tests answer at that seam
+    instead of driving a dialog's event loop. ``on_ask`` runs when the
+    question opens, for things that can change while it is up.
+    """
     events = []
-    callbacks = []
 
-    class ProbeTimer:
-        @staticmethod
-        def singleShot(interval, callback):
-            assert interval == 0
-            events.append("scheduled")
-            callbacks.append(callback)
+    class FakeUI:
+        def choose_moveset(self, name, attacks, new_attacks):
+            events.append(("moveset", name, list(attacks), list(new_attacks)))
+            if on_ask is not None:
+                on_ask()
+            return list(chosen) if chosen is not None else None
 
-    class ProbeDialogCode:
-        Accepted = 1
-
-    class ProbeQDialog:
-        DialogCode = ProbeDialogCode
-
-    class ProbeAttackDialog:
-        def __init__(self, attacks, new_attack, parent=None):
-            self.selected_attack = attacks[0]
-
-        def show(self):
-            events.append("show")
-
-        def raise_(self):
-            events.append("raise")
-
-        def activateWindow(self):
-            events.append("activate")
-
-        def exec(self):
-            events.append("exec")
-            while callbacks:
-                callbacks.pop(0)()
-            return 0
-
-        def deleteLater(self):
-            events.append("delete")
-
-    evo_mod.QTimer = ProbeTimer
-    evo_mod.QDialog = ProbeQDialog
-    evo_mod.AttackDialog = ProbeAttackDialog
+    evo_mod.services.ui = FakeUI()
     return events
 
 
@@ -575,7 +555,7 @@ def test_evolve_pokemon_move_dialog_order_or_auto_replacement(monkeypatch, auto)
         "xp": 100,
     }
     evo_mod.services.db = mock_db
-    events = _install_dialog_order_probe(evo_mod)
+    events = _install_moveset_choice(evo_mod)
 
     told = []
     monkeypatch.setattr(
@@ -603,9 +583,12 @@ def test_evolve_pokemon_move_dialog_order_or_auto_replacement(monkeypatch, auto)
             main_pokemon=None,
         )
 
-        assert events == (
-            [] if auto else ["scheduled", "exec", "raise", "activate", "delete"]
-        )
+        # Auto replacement chooses by itself; without it, the Pokémon is
+        # asked once — the same checklist a level-up during reviews opens.
+        assert [event[0] for event in events] == ([] if auto else ["moveset"])
+        if not auto:
+            assert events[0][1] == "Vaporeon"
+            assert events[0][3] == ["watergun"]
         saved = mock_db.save_pokemon.call_args.args[0]
         assert saved["id"] == 134
         assert saved["attacks"] == [
@@ -658,7 +641,7 @@ def _evolve_eevee(evo_mod, monkeypatch, *, auto=True, offers=("watergun",), **fi
 
 def test_an_automatic_evolution_keeps_locked_moves_and_can_be_taken_back(monkeypatch):
     evo_mod, _ = _load_evo_window()
-    events = _install_dialog_order_probe(evo_mod)
+    events = _install_moveset_choice(evo_mod)
     known = ["tackle", "growl", "bite", "swift"]
     earlier = {"before": ["leer"], "after": known}
 
@@ -682,32 +665,58 @@ def test_an_automatic_evolution_keeps_locked_moves_and_can_be_taken_back(monkeyp
     assert events == []
 
 
-@pytest.mark.parametrize("auto", [False, True])
-def test_a_move_given_up_in_the_evolution_dialog_loses_its_lock(monkeypatch, auto):
+def test_a_move_given_up_in_the_evolution_checklist_loses_its_lock(monkeypatch):
     evo_mod, _ = _load_evo_window()
     known = ["tackle", "growl", "bite", "swift"]
-    _install_dialog_order_probe(evo_mod)
-    # The dialog also opens if no automatic choice could be made.
+    # The checklist also opens if no automatic choice could be made: the
+    # player keeps the locked move and gives up Tackle for Water Gun.
+    events = _install_moveset_choice(
+        evo_mod, chosen=["watergun", "growl", "bite", "swift"]
+    )
     monkeypatch.setattr(
         "Ankimon.functions.trainer_functions.best_moves", MagicMock(side_effect=ValueError)
     )
-    monkeypatch.setattr(evo_mod.AttackDialog, "exec", lambda self: 1)
     saved = _evolve_eevee(
         evo_mod,
         monkeypatch,
-        auto=auto,
+        auto=False,
         locked_moves=["bite", "tackle"],
         last_auto_moves={"before": ["leer"], "after": known},
     )
     assert saved["attacks"] == ["watergun", "growl", "bite", "swift"]
     assert saved["locked_moves"] == ["bite"]
     assert "last_auto_moves" not in saved
+    assert [event[0] for event in events] == ["moveset"]
+
+
+def test_failed_auto_selection_keeps_the_moves_without_asking(monkeypatch):
+    """With Auto Move Replacement on, a choice that cannot be made keeps the
+    set quietly — what a level-up during reviews does too. The Pokémon PC can
+    still teach the offered move."""
+    evo_mod, _ = _load_evo_window()
+    known = ["tackle", "growl", "bite", "swift"]
+    events = _install_moveset_choice(evo_mod, chosen=["watergun"])
+    monkeypatch.setattr(
+        "Ankimon.functions.trainer_functions.best_moves", MagicMock(side_effect=ValueError)
+    )
+    saved = _evolve_eevee(
+        evo_mod,
+        monkeypatch,
+        auto=True,
+        locked_moves=["bite", "tackle"],
+        last_auto_moves={"before": ["leer"], "after": known},
+    )
+    assert saved["attacks"] == known
+    assert saved["locked_moves"] == ["bite", "tackle"]
+    assert saved["last_auto_moves"] == {"before": ["leer"], "after": known}
+    assert events == []
 
 
 def test_cancelling_an_evolution_drops_the_lock_of_a_move_given_up(monkeypatch):
     evo_mod, _ = _load_evo_window()
-    _install_dialog_order_probe(evo_mod)
-    monkeypatch.setattr(evo_mod.AttackDialog, "exec", lambda self: 1)
+    _install_moveset_choice(
+        evo_mod, chosen=["quick-attack", "growl", "bite", "swift"]
+    )
     monkeypatch.setattr(evo_mod.services, "settings", {})
     mock_db = MagicMock()
     mock_db.get_pokemon.return_value = {
@@ -782,7 +791,7 @@ def test_cancel_evolution_move_dialog_order_or_auto_replacement(monkeypatch, aut
         "attacks": ["tackle", "growl", "bite", "swift"],
     }
     evo_mod.services.db = mock_db
-    events = _install_dialog_order_probe(evo_mod)
+    events = _install_moveset_choice(evo_mod)
 
     with patch(
         "Ankimon.pyobj.evolution_window.get_levelup_move_for_pokemon",
@@ -792,9 +801,9 @@ def test_cancel_evolution_move_dialog_order_or_auto_replacement(monkeypatch, aut
         win.main_pokemon = None
         win.cancel_evolution("some-uuid", "eevee")
 
-    assert events == (
-        [] if auto else ["scheduled", "exec", "raise", "activate", "delete"]
-    )
+    # Auto replacement already chose at the level-up; without it, the
+    # Pokémon is asked once about Quick Attack.
+    assert [event[0] for event in events] == ([] if auto else ["moveset"])
     saved = mock_db.save_pokemon.call_args.args[0]
     assert saved["evolution_rejected"] is True
     # The level-up already chose. Choosing again would undo a later change by hand.
@@ -1053,6 +1062,7 @@ def test_item_evolution_rechecks_time_after_move_dialogs(phase):
     handles = _apply_common_patches()
     try:
         patch.object(evo_mod.services, "db", mock_db).start()
+        told = patch.object(evo_mod, "show_learned_moves").start()
         handles["search"].side_effect = lambda name, key: {
             "types": ["Normal"],
             "baseStats": {"hp": 250},
@@ -1068,18 +1078,20 @@ def test_item_evolution_rechecks_time_after_move_dialogs(phase):
         elif phase in ("move_dialog", "accepted_move_dialog", "same_day_accepted_move"):
             handles["moves"].return_value = ["softboiled"]
 
-            dialog_events = _install_dialog_order_probe(evo_mod)
-            original_exec = evo_mod.AttackDialog.exec
-
-            def finish_move_dialog(dialog):
+            # The checklist is the nested event loop: while it is open, the
+            # day can end, and the commit re-checks the time afterwards.
+            def flip_clock():
                 if phase != "same_day_accepted_move":
                     clock.return_value = "night"
-                result = original_exec(dialog)
-                if phase in ("accepted_move_dialog", "same_day_accepted_move"):
-                    return evo_mod.QDialog.DialogCode.Accepted
-                return result
 
-            patch.object(evo_mod.AttackDialog, "exec", finish_move_dialog).start()
+            chosen = (
+                ["softboiled", "charm", "copycat", "sweetkiss"]
+                if phase in ("accepted_move_dialog", "same_day_accepted_move")
+                else None
+            )
+            dialog_events = _install_moveset_choice(
+                evo_mod, chosen=chosen, on_ask=flip_clock
+            )
         win = _make_evo_window(evo_mod)
         win.translator.translate.side_effect = lambda key, **kwargs: key
         win.evolve_pokemon(
@@ -1093,10 +1105,13 @@ def test_item_evolution_rechecks_time_after_move_dialogs(phase):
             win.display_evo_complete.assert_called_once()
             if phase == "same_day_accepted_move":
                 assert handles["atomic"].call_args.args[2]["attacks"][0] == "softboiled"
-                assert "replaced_attack" in messages
+                # The player is told what was learned, in the move's own spelling.
+                assert any(
+                    "Boiled" in str(call.args) for call in told.call_args_list
+                )
         else:
             if phase in ("move_dialog", "accepted_move_dialog"):
-                assert "exec" in dialog_events
+                assert dialog_events
             handles["atomic"].assert_not_called()
             mock_db.save_pokemon.assert_not_called()
             mock_db.mark_as_caught.assert_not_called()
@@ -1104,7 +1119,7 @@ def test_item_evolution_rechecks_time_after_move_dialogs(phase):
             handles["badge"].assert_not_called()
             handles["update_main"].assert_not_called()
             win.display_evo_complete.assert_not_called()
-            assert "replaced_attack" not in messages
+            assert not told.call_args_list
             assert any(
                 "day" in str(call.args[1]) and "Nothing was used" in str(call.args[1])
                 for call in win.logger.log_and_showinfo.call_args_list

@@ -13,9 +13,9 @@ object — instead of importing Qt dialogs. There are two implementations:
     the :mod:`events` stream and returns a scripted / policy-driven answer.
     It is the safe default (``services.ui`` is one of these until production
     swaps in the Qt one) and it is what the agent harness drives.
-  * ``QtPresenter`` (in :mod:`gui_presenter`): shows the real
-    ``MoveSelectionDialog`` / ``AttackDialog`` and ``show_warning_with_traceback``.
-    The production composition root wires it in.
+  * ``QtPresenter`` (in :mod:`gui_presenter`): shows the real move-selection
+    dialogs (in :mod:`Ankimon.dialog_boxes.move_selection`) and
+    ``show_warning_with_traceback``. The production composition root wires it in.
 
 Pure *output* side effects (tooltips, sounds, info popups) are NOT routed
 through here — those are made self-adapting at their own call sites (they emit

@@ -166,7 +166,6 @@
                         }
                     ]
                 },
-                
                 {
                     "name": "evo_temp.jpg",
                     "type": "file"
@@ -646,12 +645,7 @@
         {
             "name": "classes",
             "type": "folder",
-            "children": [
-                {
-                    "name": "choose_move_dialog.py",
-                    "type": "file"
-                }
-            ]
+            "children": []
         },
         {
             "name": "config.json",
@@ -668,6 +662,46 @@
         {
             "name": "credits.html",
             "type": "file"
+        },
+        {
+            "name": "dialog_boxes",
+            "type": "folder",
+            "children": [
+                {
+                    "name": "__init__.py",
+                    "type": "file"
+                },
+                {
+                    "name": "move_selection",
+                    "type": "folder",
+                    "children": [
+                        {
+                            "name": "__init__.py",
+                            "type": "file"
+                        },
+                        {
+                            "name": "move_selection.css",
+                            "type": "file"
+                        },
+                        {
+                            "name": "move_selection.html",
+                            "type": "file"
+                        },
+                        {
+                            "name": "move_selection.js",
+                            "type": "file"
+                        },
+                        {
+                            "name": "move_selection.py",
+                            "type": "file"
+                        },
+                        {
+                            "name": "move_selection_bridge.py",
+                            "type": "file"
+                        }
+                    ]
+                }
+            ]
         },
         {
             "name": "functions",
@@ -4561,10 +4595,6 @@
                 },
                 {
                     "name": "app.log",
-                    "type": "file"
-                },
-                {
-                    "name": "attack_dialog.py",
                     "type": "file"
                 },
                 {

@@ -48,7 +48,7 @@ def run_proof():
         )
         from Ankimon.functions.update_main_pokemon import update_main_pokemon
         from Ankimon.core import bind_runtime_globals
-        from Ankimon.pyobj.moveset_dialog import MovesetDialog
+        from Ankimon.dialog_boxes.move_selection.move_selection import MovesetDialog
         from Ankimon.singletons import swap_ankimon_account
         import aqt.operations
 

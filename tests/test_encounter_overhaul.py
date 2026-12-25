@@ -17,7 +17,6 @@ _mocked_modules = [
     "Ankimon.pyobj.trainer_card",
     "Ankimon.pyobj.InfoLogger",
     "Ankimon.pyobj.evolution_window",
-    "Ankimon.pyobj.attack_dialog",
     "Ankimon.pyobj.translator",
     "Ankimon.pyobj.error_handler",
     "Ankimon.functions.pokemon_functions",

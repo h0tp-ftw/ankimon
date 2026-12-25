@@ -82,7 +82,6 @@ modules_to_mock = [
     "addon.pyobj.trainer_card",
     "addon.pyobj.InfoLogger",
     "addon.pyobj.evolution_window",
-    "addon.pyobj.attack_dialog",
     "addon.pyobj.translator",
     "addon.pyobj.error_handler",
     "addon.functions.pokemon_functions",
@@ -107,7 +106,6 @@ sys.modules["addon.pyobj.test_window"].TestWindow = MockModule
 sys.modules["addon.pyobj.trainer_card"].TrainerCard = MockModule
 sys.modules["addon.pyobj.InfoLogger"].ShowInfoLogger = MockModule
 sys.modules["addon.pyobj.evolution_window"].EvoWindow = MockModule
-sys.modules["addon.pyobj.attack_dialog"].AttackDialog = MockModule
 sys.modules["addon.pyobj.translator"].Translator = MockModule
 sys.modules["addon.pyobj.error_handler"].show_warning_with_traceback = (
     lambda *args, **kwargs: None
