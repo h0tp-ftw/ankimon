@@ -562,5 +562,11 @@
   "release_channel_experimental": "Experimentell",
   "ankimon_update_button": "Nach Updates suchen",
   "nature_chart_button": "Wesen-Tabelle prüfen",
-  "effect_item_consumed": "{pokemon_name} hat sein Item {item} aufgebraucht!"
+  "effect_item_consumed": "{pokemon_name} hat sein Item {item} aufgebraucht!",
+  "battle_loafing": "{pokemon_name} faulenzt!",
+  "battle_immobilized_by_love": "{pokemon_name} ist starr vor Liebe!",
+  "battle_effect_item_taken": "{pokemon_name} erhält {item} von {foe_name}!",
+  "battle_effect_ability_changed": "Die Fähigkeit von {pokemon_name} ist jetzt {ability}!",
+  "volatile_transform_apply": "{pokemon_name} hat sich verwandelt!",
+  "volatile_transform_remove": "{pokemon_name} hat sich zurückverwandelt!"
 }

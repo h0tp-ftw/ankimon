@@ -43,7 +43,7 @@ from .poke_engine_hooks import (
     switch_out_ability,
     sync_active_pokemon_hp,
 )
-from .poke_engine_hooks.patches.abilities import traps_player
+from .poke_engine_hooks.patches.abilities import TRAPPING_ABILITIES, traps_player
 from .functions.hp_recovery import (
     REGEN_TICK_SECONDS,
     current_timestamp,
@@ -616,6 +616,10 @@ def on_review_card(*args):
             s.dmg_from_user_move = results[3]
             s.mutator_full_reset = results[4]
             current_battle_info_changes = results[5]
+            # Imposter or Cursed Body can leave a Pokémon with another move.
+            replaced_moves = battle_info.get("replaced_moves") or {}
+            user_attack = replaced_moves.get("user", user_attack)
+            enemy_attack = replaced_moves.get("opponent", enemy_attack)
             instructions = results[0]["instructions"]
             heals_to_user = sum(
                 inst[2] for inst in instructions if inst[0:2] == ["heal", "user"]
@@ -956,9 +960,10 @@ def _show_hp_change(amount, x):
 
 
 def _trapped_from_fleeing():
-    """Whether a wild Shadow Tag holder keeps the player in battle. If so, say why
+    """Whether the wild Pokémon's ability keeps the player in battle. If so, say why
     and drop the queued flee, so the battle simply carries on."""
-    if not traps_player(enemy_pokemon, main_pokemon):
+    trap = traps_player(enemy_pokemon, main_pokemon)
+    if not trap:
         return False
     from .localized_text import ability_name
 
@@ -972,7 +977,7 @@ def _trapped_from_fleeing():
         services.translator.translate(
             "flee_trapped",
             pokemon_name=name,
-            ability=ability_name("shadowtag", "Shadow Tag"),
+            ability=ability_name(trap, TRAPPING_ABILITIES[trap]),
         ),
         "#E74C3C",
     )

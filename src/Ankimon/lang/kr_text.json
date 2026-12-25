@@ -562,5 +562,11 @@
   "release_channel_experimental": "실험판",
   "ankimon_update_button": "업데이트 확인",
   "nature_chart_button": "성격 차트 확인",
-  "effect_item_consumed": "{pokemon_name}이(가) {item}을(를) 모두 사용했다!"
+  "effect_item_consumed": "{pokemon_name}이(가) {item}을(를) 모두 사용했다!",
+  "battle_loafing": "{pokemon_name}은(는) 게으름을 피우고 있다!",
+  "battle_immobilized_by_love": "{pokemon_name}은(는) 사랑에 빠져 기술을 쓸 수 없다!",
+  "battle_effect_item_taken": "{pokemon_name}은(는) {foe_name}의 {item}을(를) 손에 넣었다!",
+  "battle_effect_ability_changed": "{pokemon_name}의 특성이 {ability}(으)로 바뀌었다!",
+  "volatile_transform_apply": "{pokemon_name}은(는) 변신했다!",
+  "volatile_transform_remove": "{pokemon_name}은(는) 원래 모습으로 돌아왔다!"
 }

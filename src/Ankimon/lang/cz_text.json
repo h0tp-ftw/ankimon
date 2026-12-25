@@ -562,5 +562,11 @@
   "release_channel_experimental": "Experimentální",
   "ankimon_update_button": "Zkontrolovat aktualizace",
   "nature_chart_button": "Zobrazit tabulku povah",
-  "effect_item_consumed": "{pokemon_name} spotřeboval předmět {item}!"
+  "effect_item_consumed": "{pokemon_name} spotřeboval předmět {item}!",
+  "battle_loafing": "{pokemon_name} se fláká!",
+  "battle_immobilized_by_love": "{pokemon_name} se kvůli lásce nemůže pohnout!",
+  "battle_effect_item_taken": "{pokemon_name} získává {item} od {foe_name}!",
+  "battle_effect_ability_changed": "Schopnost Pokémona {pokemon_name} je teď {ability}!",
+  "volatile_transform_apply": "{pokemon_name} se proměnil!",
+  "volatile_transform_remove": "{pokemon_name} se proměnil zpět!"
 }

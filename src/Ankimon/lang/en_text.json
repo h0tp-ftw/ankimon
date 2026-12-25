@@ -562,5 +562,11 @@
   "burmy_sandy_cloak": "{name} made a new cloak from sand!",
   "burmy_trash_cloak": "{name} made a new cloak from trash!",
   "switched_pokemon": "Switched to {pokemon_name}! Lv {level}",
-  "weather_rain_still": "It is still raining!"
+  "weather_rain_still": "It is still raining!",
+  "battle_loafing": "{pokemon_name} is loafing around!",
+  "battle_immobilized_by_love": "{pokemon_name} is immobilized by love!",
+  "battle_effect_item_taken": "{pokemon_name} got {foe_name}'s {item}!",
+  "battle_effect_ability_changed": "{pokemon_name}'s Ability became {ability}!",
+  "volatile_transform_apply": "{pokemon_name} transformed!",
+  "volatile_transform_remove": "{pokemon_name} changed back!"
 }

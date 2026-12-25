@@ -18,7 +18,9 @@ from .patches.abilities import (
     _refresh_booster_energy,
     clear_abandoned_strong_weather,
 )
+from .ability_rules import forms
 from .ability_rules.suppression import effective_ability, keeps_off
+from .ability_rules.traits import as_battler, trait
 from .patches.items import _apply_entry_item
 
 COMPANION_SWITCH = 2
@@ -206,6 +208,38 @@ def _apply_switch_in_effects(mutator, *, both_enter):
             _apply_entry_item(mutator, other, side)
     _cure_what_abilities_keep_off(state)
     _refresh_booster_energy(mutator)
+    mutator.apply(forms.settle(state))
+
+
+#: Volatile statuses a companion saved in one fight must not bring into the next.
+_ENDS_WITH_BATTLE = {
+    ramping_moves.DEFENSE_CURL,
+    "attract",
+    "charge",
+    "curse",
+    "disable",
+    "flashfire",
+    "perishsong",
+    constants.TRANSFORM,
+}
+
+
+def _battler(pokemon):
+    """The engine's Pokémon for a saved or a wild one, without its stat stages."""
+    engine_pokemon = as_battler(
+        pokemon.to_poke_engine_Pokemon(), getattr(pokemon, "gender", None)
+    )
+    return reset_stat_boosts(engine_pokemon)
+
+
+def _leaves(state):
+    """Keep what the outgoing companion's abilities have used up in this encounter."""
+    outgoing = state.user.active
+    spent = trait(outgoing, "_ankimon_spent")
+    if outgoing.id == "palafin" and outgoing.ability == "zerotohero" and outgoing.hp > 0:
+        spent = spent | {"zerotohero"}
+    if spent:
+        state._ankimon_bench_spent[state._ankimon_main_individual_id] = spent
 
 
 def _cure_what_abilities_keep_off(state):
@@ -231,13 +265,17 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     if same_encounter and _continues_battle(state, main_pokemon, reset):
         return state
 
-    player = reset_stat_boosts(main_pokemon.to_poke_engine_Pokemon())
+    player = _battler(main_pokemon)
     equipped_item = player.item
     if state is not None:
         player.volatile_status.clear()
     if same_encounter:
         # The database tracks equipped items. Keep consumption and item changes
         # local to this encounter, including when an individual comes back in.
+        _leaves(state)
+        player._ankimon_spent = state._ankimon_bench_spent.get(
+            getattr(main_pokemon, "individual_id", None), frozenset()
+        )
         previous_id = state._ankimon_main_individual_id
         bench_items = state._ankimon_bench_items
         original_item = state._ankimon_equipped_item
@@ -252,6 +290,8 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
             # Its attack can still be on the way, and hits with its own stats.
             state._ankimon_future_sight_user = reset_stat_boosts(state.user.active)
         state.user.active = player
+        # Whoever charmed it is gone.
+        state.opponent.active.volatile_status.discard("attract")
         # The badly-poisoned counter restarts on a switch (the engine's own
         # switch-out ends it; this swap bypasses that).
         state.user.side_conditions[constants.TOXIC_COUNT] = 0
@@ -259,10 +299,8 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         state._ankimon_booster_sides.discard(constants.USER)
     else:
         # Mobile sync reuses a companion for its next fight without the old state.
-        player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
-        player.volatile_status.discard("curse")
-        player.volatile_status.discard("flashfire")
-        wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
+        player.volatile_status -= _ENDS_WITH_BATTLE
+        wild = _battler(enemy_pokemon)
         wild.volatile_status.discard("curse")
         if state is not None:
             wild.volatile_status.clear()
@@ -270,6 +308,7 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
             reset_side(player), reset_side(wild), None, None, False
         )
         state._ankimon_bench_items = {}
+        state._ankimon_bench_spent = {}
         state._ankimon_booster_sides = set()
         state._ankimon_enemy_key = enemy_key
 
@@ -291,6 +330,7 @@ class _AnkimonEngineState(State):
         "_ankimon_main_stats",
         "_ankimon_equipped_item",
         "_ankimon_bench_items",
+        "_ankimon_bench_spent",
         "_ankimon_enemy_key",
         "_ankimon_booster_sides",
         "_ankimon_future_sight_user",
