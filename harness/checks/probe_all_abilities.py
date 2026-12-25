@@ -144,6 +144,12 @@ def turn(st, user_move="splash", foe_move="splash"):
     return results
 
 
+def turn_outcomes(user, foe, move):
+    return bridge.get_all_state_instructions(
+        bridge.StateMutator(state(user, foe)), move, move
+    )
+
+
 def chance(results, holds):
     return sum(p for p, st in results if holds(st))
 
@@ -556,13 +562,29 @@ class Abilities(unittest.TestCase):
         results = turn(state(mon("shedskin", status=C.BURN), mon()))
         self.chance(0.33, results, lambda st: st.user.active.status is None)
         self.chance(0.33, results, lambda st: st.user.active.hp == H)
+        poisoned = state(mon("shedskin", status=C.TOXIC), mon())
+        poisoned.user.side_conditions[C.TOXIC_COUNT] = 5
+        self.chance(
+            0.33, turn(poisoned), lambda st: not st.user.side_conditions[C.TOXIC_COUNT]
+        )
 
     def test_moody(self):
-        results = turn(state(mon("moody"), mon()))
-        self.assertEqual(len(results), 20)
-        for _, st in results:
-            stages = sorted(stage(st.user.active, s) for s in (ATK, DEF, SPA, SPD, SPE))
-            self.assertEqual(stages, [-1, 0, 0, 0, 2])
+        seen = set()
+        for _ in range(60):
+            holder = only(turn(state(mon("moody"), mon()))).user.active
+            stages = tuple(stage(holder, s) for s in (ATK, DEF, SPA, SPD, SPE))
+            self.assertEqual(sorted(stages), [-1, 0, 0, 0, 2])
+            seen.add(stages)
+        self.assertGreater(len(seen), 5)
+
+    def test_turns_stay_short(self):
+        """No ability multiplies the outcomes of a turn, whose damage has 16 rolls each."""
+        ShowdownConfig.damage_calc_type = "all"
+        for ability, move in (("moody", "flamethrower"), ("dancer", "fierydance")):
+            plain = len(turn_outcomes(mon(), mon(), move))
+            self.assertLessEqual(
+                len(turn_outcomes(mon(ability), mon(ability), move)), 2 * plain, ability
+            )
 
     def test_dancer(self):
         st = only(turn(state(mon(), mon("dancer")), "swordsdance"))
@@ -570,6 +592,9 @@ class Abilities(unittest.TestCase):
         results = turn(state(mon(speed=200), mon("dancer")), "fierydance")
         self.chance(1, results, lambda st: st.user.active.hp < H)
         results = turn(state(mon(speed=200), mon("dancer", status=C.SLEEP)), "swordsdance")
+        self.chance(0, results, lambda st: st.opponent.active.attack_boost)
+        away = mon("dancer", volatile_status={"fly"})
+        results = turn(state(mon(speed=200), away), "swordsdance", "fly")
         self.chance(0, results, lambda st: st.opponent.active.attack_boost)
 
     # --- Entering ---------------------------------------------------------------------------
@@ -683,6 +708,12 @@ class Abilities(unittest.TestCase):
         )
         results = turn(state(mon(), mimikyu), "bravebird")
         self.chance(1, results, lambda st: st.user.active.hp == H)
+        frail = mon("disguise", name="mimikyu", types=["fairy"], hp=200, defense=3)
+        st = only(turn(state(mon("beastboost"), frail), "tackle"))
+        self.assertEqual((st.opponent.active.hp, st.user.active.attack_boost), (80, 0))
+        helmet = mon("disguise", name="mimikyu", types=["fairy"], item="rockyhelmet")
+        st = only(turn(state(mon(), helmet), "tackle"))
+        self.assertEqual(st.user.active.hp, H - H // 6)
 
     def test_ice_face(self):
         eiscue = mon("iceface", name="eiscue", speed=1)

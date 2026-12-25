@@ -498,9 +498,12 @@ def _take_hit(mutator, outcome, start, defender, ability, hits):
     for step in outcome.instructions[start:]:
         if step[:2] == struck:
             continue
-        if step[:2] in (
-            (constants.MUTATOR_DAMAGE, attacker),
-            (constants.MUTATOR_HEAL, attacker),
+        if step[:2] == (constants.MUTATOR_BOOST, attacker):
+            # Beast Boost, for a knockout that the hit it took away prevents.
+            continue
+        # A loss written as a heal is what contact cost, as with a Rocky Helmet.
+        if step[:2] == (constants.MUTATOR_DAMAGE, attacker) or (
+            step[:2] == (constants.MUTATOR_HEAL, attacker) and step[2] > 0
         ):
             amount = int(step[2] * through)
             if amount:

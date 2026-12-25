@@ -7,11 +7,17 @@ well: the engine marks it and does nothing with it.
 
 As a turn ends, Shed Skin may shake off a status condition, Moody moves two stats, Pickup
 takes what the opponent used up, and what ``traits`` counts down goes on.
+
+The engine lists every outcome of a turn, 16 damage rolls for each attack included, and
+one of them is played. Moody and Dancer would multiply that list until a review hangs, so
+they draw what they do on each outcome instead. The odds of the turn stay the same.
 """
 
+import random
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
+from functools import partial
 
 from ...poke_engine import constants, find_state_instructions, instruction_generator
 from . import forms
@@ -259,6 +265,8 @@ def _joins_in(state, side):
     return (
         dancer.hp > 0
         and dancer.status not in (constants.SLEEP, constants.FROZEN)
+        # In the air, underground or vanished.
+        and dancer.forced_move() is None
         and _ACTIVE(state, _OPPOSITE[side]).active.hp > 0
         and _ability_on(state, side) == _DANCER
     )
@@ -284,15 +292,24 @@ def _dance(original):
             ):
                 out.append(outcome)
                 continue
-            out += find_state_instructions.get_state_instructions_from_move(
+            share = outcome.percentage
+            danced = find_state_instructions.get_state_instructions_from_move(
                 mutator, {**move, _DANCED: True}, move, defender, attacker, False, outcome
             )
+            weights = [result.percentage for result in danced]
+            drawn = random.choices(danced, weights)[0] if any(weights) else danced[0]
+            drawn.percentage = share
+            out.append(drawn)
         return out
 
     return resolve
 
 
 # --- The end of the turn -----------------------------------------------------------------
+
+
+def _toxic_count(state, side):
+    return _ACTIVE(state, side).side_conditions[constants.TOXIC_COUNT]
 
 
 def _sheds(mutator, outcome):
@@ -313,6 +330,12 @@ def _sheds(mutator, outcome):
         for branch in list(outcomes):
             cured = copy(branch)
             cured.add_instruction((constants.MUTATOR_REMOVE_STATUS, side, shed))
+            # The next bad poisoning starts from the beginning.
+            count = _in_state(mutator, branch, partial(_toxic_count, side=side))
+            if count:
+                cured.add_instruction(
+                    (constants.MUTATOR_SIDE_END, side, constants.TOXIC_COUNT, count)
+                )
             cured.update_percentage(0.33)
             branch.update_percentage(0.67)
             outcomes.append(cured)
@@ -414,23 +437,13 @@ def _moods(state, side):
     return pairs
 
 
-def _with_moods(mutator, outcome):
-    outcomes = [outcome]
+def _add_moods(mutator, outcome):
     for side in _OPPOSITE:
         if _ACTIVE(mutator.state, side).active.ability != "moody":
             continue
         pairs = _in_state(mutator, outcome, lambda state, side=side: _moods(state, side))
-        if not pairs:
-            continue
-        split = []
-        for branch in outcomes:
-            for steps in pairs:
-                new = copy(branch)
-                new.instructions += steps
-                new.update_percentage(1 / len(pairs))
-                split.append(new)
-        outcomes = split
-    return outcomes
+        if pairs:
+            outcome.instructions += random.choice(pairs)
 
 
 def _end_of_turn(original):
@@ -451,10 +464,26 @@ def _end_of_turn(original):
                     lambda state, done=outcome.instructions: _last_steps(state, done, moves),
                 )
                 outcome.instructions += _in_state(mutator, outcome, forms.settle)
-                out += _with_moods(mutator, outcome)
+                _add_moods(mutator, outcome)
+                out.append(outcome)
         return out
 
     return get_end_of_turn_instructions
+
+
+def _merged(original):
+    """The engine compares every outcome with every other one, which takes seconds for
+    the thousands that Effect Spore and the like leave."""
+
+    def remove_duplicate_instructions(outcomes):
+        merged = {}
+        for outcome in outcomes:
+            first = merged.setdefault(repr(outcome.instructions), outcome)
+            if first is not outcome:
+                first.percentage += outcome.percentage
+        return list(merged.values())
+
+    return remove_duplicate_instructions
 
 
 def install():
@@ -463,6 +492,7 @@ def install():
     engine = find_state_instructions
     layer(engine, "user_moves_first", "turns", _turn_order)
     layer(engine, "get_all_state_instructions", "turns", _turn)
+    layer(engine, "remove_duplicate_instructions", "turns", _merged)
     # The same for a turn on which Me First copies a move.
     layer(moves, "_all_state_instructions", "turns", _turn)
     layer(engine, "cannot_use_move", "turns", _allowed)
