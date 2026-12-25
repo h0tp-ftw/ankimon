@@ -113,6 +113,50 @@ def test_auto_battle_mode_cycles():
     assert "error" not in result
 
 
+def test_each_round_uses_the_answers_given_in_it():
+    """The damage multiplier of a round comes from that round's cards only (#1315).
+
+    It had a countdown of its own. One more card before Defeat, or a new Cards
+    per Round, put the two out of step until Anki was restarted.
+    """
+    result = _subrun(
+        "import random\n"
+        "from harness.driver import Driver\n"
+        "random.seed(1315)\n"
+        "d = Driver(seed={'main': {'species': 'Snorlax', 'moves': ['splash']}},\n"
+        "           settings_overrides={'battle.cards_per_round': 2})\n"
+        "wild = {'species': 'Blissey', 'level': 100, 'moves': ['splash']}\n"
+        "answers = []\n"
+        "def rounds(*grades):\n"
+        "    found = []\n"
+        "    for grade in grades:\n"
+        "        answers.append(grade)\n"
+        "        for event in d.answer(grade):\n"
+        "            if event['type'] == 'battle':\n"
+        "                found.append([event['multiplier'], answers[:]])\n"
+        "                answers.clear()\n"
+        "    return found\n"
+        "d.set_enemy({**wild, 'hp': 0})\n"
+        "d.answer('easy')\n"
+        "d.defeat()\n"
+        "d.set_enemy(wild)\n"
+        "defeat = rounds(*['again', 'again', 'good', 'good'] * 2)\n"
+        "setting = rounds('again')\n"
+        "d.set_setting('battle.cards_per_round', 3)\n"
+        "setting += rounds('again', 'again', 'good', 'good', 'good')\n"
+        "d.set_setting('battle.cards_per_round', '2-4')\n"
+        "ranged = rounds(*random.choices(['again', 'hard', 'good', 'easy'], k=200))\n"
+        "print(%r + json.dumps([defeat, setting, ranged]))" % _MARKER
+    )
+    defeat, setting, ranged = result
+    assert defeat == [[0, ["again"] * 2], [1, ["good"] * 2]] * 2
+    assert setting == [[0, ["again"] * 3], [1, ["good"] * 3]]
+    assert {len(answers) for _, answers in ranged} == {2, 3, 4}
+    worth = {"again": 0, "hard": 0.5, "good": 1, "easy": 2}
+    for multiplier, answers in ranged:
+        assert multiplier == sum(worth[grade] for grade in answers) / len(answers)
+
+
 def test_battle_loop_survives_dead_windows():
     """F24: on_review_card's is_alive guards must skip a deleted (dead) window
     instead of raising 'wrapped C/C++ object of type X has been deleted'.
@@ -154,6 +198,46 @@ def test_battle_loop_survives_dead_windows():
     assert result["errors"] == 0, (
         "dead-window touch raised instead of being guarded: %s" % result["first_error"]
     )
+
+
+def test_no_round_is_fought_while_catch_or_defeat_is_open():
+    """In manual mode a fainted wild Pokemon waits for Catch or Defeat (#1322).
+
+    Rounds went on until the choice was made, so a poisoned Pokemon lost HP in
+    each of them. Now the choice is only shown again. Automatic Battle turned on
+    in the meantime still settles it on the next round, without another attack.
+    """
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(seed={'main': {'species': 'Rattata', 'level': 60, 'moves': ['swift'],\n"
+        "                          'ability': 'Run Away'}}, first_encounter=False,\n"
+        "           settings_overrides={'battle.cards_per_round': 2, 'battle.automatic_battle': 0})\n"
+        "main, enemy = d.services.main_pokemon, d.services.enemy_pokemon\n"
+        "d.set_enemy(species='Magikarp', hp=1, moves=['splash'])\n"
+        "main.battle_status = 'psn'\n"
+        "def answer(cards):\n"
+        "    return [e['type'] for _ in range(cards) for e in d.answer('good')]\n"
+        "last_round = answer(2)\n"
+        "hp = [main.hp]\n"
+        "enemy_hp = enemy.hp\n"
+        "waiting = answer(6)\n"
+        "hp.append(main.hp)\n"
+        "d.set_setting('battle.automatic_battle', 2)\n"
+        "settled = answer(2)\n"
+        "print(%r + json.dumps({'last_round': last_round, 'enemy_hp': enemy_hp, 'hp': hp,\n"
+        "                       'waiting': waiting, 'settled': settled,\n"
+        "                       'next_round': answer(2)}))" % _MARKER
+    )
+    assert "battle" in result["last_round"] and result["enemy_hp"] == 0, result
+    assert result["hp"][0] == result["hp"][1], result
+    assert "battle" not in result["waiting"], result
+    assert result["waiting"].count("faint") == 3, result  # the choice, once a round
+    assert "encounter" in result["settled"], result
+    assert "battle" not in result["settled"], result
+    assert "battle" in result["next_round"], result
+    assert "error" not in sum(
+        (result[k] for k in ("last_round", "waiting", "settled", "next_round")), []
+    ), result
 
 
 def test_an_engine_error_is_shown_once():
@@ -715,6 +799,7 @@ if __name__ == "__main__":
     test_state_snapshot_and_single_answer()
     test_auto_battle_mode_cycles()
     test_battle_loop_survives_dead_windows()
+    test_no_round_is_fought_while_catch_or_defeat_is_open()
     test_an_engine_error_is_shown_once()
     test_victory_path_move_gate_sees_moves_learned_at_level_up()
     test_amulet_coin_doubles_cash_reward_interval()

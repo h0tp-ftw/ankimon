@@ -156,7 +156,8 @@ def run_startup_background_checks(backup_manager=None):
     if database_complete:
         enemy_info = _generate_first_enemy_background()
 
-        if ankimon_db.get_pokemon_count() == 0:
+        # Not "has no Pokémon": a caught one does not become the main one.
+        if not ankimon_db.get_main_pokemon():
             needs_starter = True
 
         badge_list = get_achieved_badges()
@@ -259,7 +260,7 @@ def run_startup_ui_callbacks(results):
         # collection reads as un-owned for the session (collected set left empty).
         results["collected_pokemon_ids"] = load_collected_pokemon_ids()
         if results["database_complete"]:
-            results["needs_starter"] = ankimon_db.get_pokemon_count() == 0
+            results["needs_starter"] = not ankimon_db.get_main_pokemon()
 
     # Missing assets: sprite download agreement + file checker.
     if not results["database_complete"]:
@@ -275,7 +276,7 @@ def run_startup_ui_callbacks(results):
     if results["database_complete"] and results["enemy_info"] is not None:
         _apply_first_enemy(results["enemy_info"])
 
-    # Starter selection for a blank profile.
+    # Starter selection while there is no main Pokémon.
     if results["database_complete"] and results["needs_starter"]:
         from .singletons import get_starter_window
 
@@ -300,8 +301,12 @@ def run_startup_ui_callbacks(results):
     except Exception as e:
         logger.log("error", f"Error repairing saved Pokémon: {e}")
 
-    # Reset the encounter counter for the new session.
+    # Reset the encounter counter for the new session, and the answers given
+    # while it was starting: the battle loop skipped those cards.
     ankimon_tracker_obj.pokemon_encounter = 0
+    ankimon_tracker_obj.multiplier_card_ratings_count = dict.fromkeys(
+        ("again", "hard", "good", "easy"), 0
+    )
 
     return results["database_complete"]
 

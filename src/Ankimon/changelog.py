@@ -168,11 +168,11 @@ def _is_snoozed(state: dict) -> bool:
     return isinstance(skip_until, (int, float)) and time.time() < skip_until
 
 
-def open_help_window(online_connectivity):
+def open_help_window():
     try:
         from .pyobj.help_window import HelpWindow
 
-        help_dialog = HelpWindow(online_connectivity)
+        help_dialog = HelpWindow()
         help_dialog.exec()
     except Exception as e:
         show_warning_with_traceback(
