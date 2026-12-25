@@ -676,13 +676,47 @@ class UpdateWindow(_UpdateWebDialog):
         }
 
     def _on_update_now(self):
-        """Update Now: the same window turns into the progress window."""
+        """Update Now: install in the Update Manager, with its animation.
+
+        This window runs the download itself only when that screen can't open
+        — the update may be exactly what repairs it."""
         if self._update_started:
             return
+        if self._kind == "release":
+            release = self.release
+            _install_in_update_manager(
+                "release",
+                release["name"],
+                release["name"],
+                release,
+                self._start_in_window,
+            )
+        else:
+            _install_in_update_manager(
+                "branch",
+                self.branch_name,
+                self.remote_sha,
+                None,
+                self._start_in_window,
+            )
+        if not self._update_started:
+            # The Update Manager took it: close the prompt the way the old
+            # dialog's accept() did. The started flag also ends the prompt's
+            # dismiss logic if anything else closes the window later.
+            self._update_started = True
+            self.accept()
+
+    def _start_in_window(self):
+        """The fallback: this window turns into the progress window.
+
+        The Update Manager hands back after a wait when its page never
+        loaded, so show the window again if the prompt already closed."""
         self._update_started = True
         self.setWindowTitle("Updating Ankimon")
         self.status_label.setText(f"Preparing to update {self.branch_name}...")
         self._send("beginUpdatePhase", {})
+        if not self.isVisible():
+            self.show()
         self.start_update()
 
     def _on_later(self):
@@ -984,11 +1018,33 @@ class Version_Dialog:
         UpdateNotesWindow(title, html_content).exec()
 
 
+def _install_in_update_manager(
+    source_type, source_name, commit_sha, release, without_page
+):
+    """Install what a pop-up offered in the Update Manager, like any other version.
+
+    So there is one place that shows an update, with the same animations. The
+    prompt's own window is only for when that place can't open, as this update
+    may repair it.
+    """
+    try:
+        from ... import menu_buttons
+
+        window = menu_buttons._open_shell("update_manager")
+        window.update_bridge.install_from_prompt(
+            source_type, source_name, release, without_page
+        )
+    except Exception as error:
+        if services.logger is not None:
+            services.logger.log("error", f"Could not open the Update Manager: {error}")
+        without_page()
+
+
 def show_branch_update_prompt(
     branch_name: str, remote_sha: str, commits: list[dict] = None
 ):
     """The branch poll's prompt: the pending commit feed with the snooze
-    switch; Update Now downloads and installs in the same window."""
+    switch; Update Now installs in the Update Manager."""
     dialog = UpdateWindow(branch_name, remote_sha, mw, commits=commits)
     dialog.exec()
 
@@ -997,9 +1053,8 @@ def show_release_update_prompt(channel: str, release: dict):
     """Auto-update nudge for the stable / experimental release channels.
 
     Shows the new version with its release notes and, on accept, installs it
-    through the progress bar at the bottom of the same window. "Later" plus
-    the snooze switch defers for a week — mirroring the branch prompt's
-    behaviour.
+    in the Update Manager. "Later" plus the snooze switch defers for a week
+    — mirroring the branch prompt's behaviour.
     """
 
     translate = services.translator.translate

@@ -1074,7 +1074,7 @@ def boot_env(monkeypatch):
             "Ankimon.resources",
             ensure_ankimon_infrastructure=rec("ensure_ankimon_infrastructure"),
             user_path="user_path",
-            addon_dir="addon_dir",
+            addon_dir=_src / "Ankimon",
         ),
         "Ankimon.singletons": singletons,
         "Ankimon.functions.url_functions": _stub_module(
@@ -1606,4 +1606,40 @@ def test_anki_still_offers_a_fix_when_a_delayed_start_cannot_open_the_save(
     assert offered("ankimon") == []
     start(profile_open=True)
     assert _names(boot_env).count("anki_checks_again") == 1
+    assert offered("ankimon") == ["ankimon"]
+
+
+@pytest.mark.parametrize("delayed", [False, True])
+def test_missing_engine_offers_repair_before_game_initialization(
+    boot_env, tmp_path, monkeypatch, delayed
+):
+    class AbortAddonImport(Exception):
+        pass
+
+    warnings = []
+    monkeypatch.setattr(sys.modules["Ankimon.resources"], "addon_dir", tmp_path)
+    monkeypatch.setitem(
+        sys.modules,
+        "aqt.addons",
+        _stub_module("aqt.addons", AbortAddonImport=AbortAddonImport),
+    )
+    monkeypatch.setattr(
+        sys.modules["aqt"],
+        "utils",
+        SimpleNamespace(showWarning=warnings.append),
+        raising=False,
+    )
+    offered = _anki_offers(boot_env)
+    if delayed:
+        start = _delayed_boot(boot_env, monkeypatch)
+        start(profile_open=True)
+    else:
+        with pytest.raises(AbortAddonImport):
+            boot_env.exec_init()
+    while boot_env.timers:
+        boot_env.timers.pop(0)()
+    assert len(warnings) == 1
+    assert "Ankimon.ankiaddon" in warnings[0] and "Install from file" in warnings[0]
+    assert "register_card_hooks" not in _names(boot_env)
+    assert "run_startup_background_checks" not in _names(boot_env)
     assert offered("ankimon") == ["ankimon"]

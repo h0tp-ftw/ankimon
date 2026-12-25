@@ -38,9 +38,11 @@ def _start_ankimon(*, profile_open=False):
     # (test_window, item_window, …) are F31 lazy factories: importing their names
     # constructs them, so those imports are deferred into the async-boot success
     # callback below and the boot never builds a window before Anki is up.
+    from .engine_install import MissingEngineError, ensure_engine
     from .save_import import ImportUnsafeToOpenError
 
     try:
+        ensure_engine(addon_dir)
         from .singletons import (
             settings_obj,
             logger,
@@ -49,7 +51,7 @@ def _start_ankimon(*, profile_open=False):
             shop_manager,
             trainer_card,
         )
-    except ImportUnsafeToOpenError as error:
+    except (ImportUnsafeToOpenError, MissingEngineError) as error:
         from aqt.addons import AbortAddonImport
         from aqt.qt import QTimer
 

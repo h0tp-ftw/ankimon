@@ -211,7 +211,11 @@ class Player:
             " id: tile.dataset.id, name: tile.querySelector('.name').lastChild.textContent.trim(),"
             " numbers: [...tile.querySelectorAll('.numbers > span')]"
             "   .filter(e => e.getClientRects().length).map(e => e.textContent.trim()),"
-            " marks: [...tile.querySelectorAll('.marks > span')].map(e => e.ariaLabel)}))"
+            " marks: [...tile.querySelectorAll('.marks > [role=\"img\"]')].map(e => e.ariaLabel),"
+            # On a card, and said to be one. None if only one of the two is right.
+            " ...Object.fromEntries([['favorite', 'Favorite'], ['friend', 'Best friend']].map(([name, words]) => {"
+            "   const said = [...tile.querySelectorAll('.marks > .sr-only')].some(e => e.textContent === words);"
+            "   return [name, tile.matches('.' + name) === said ? said : null]; }))}))"
         )
 
     def tile(self, key):
@@ -483,6 +487,83 @@ def pictures_stay(pc):
     pc.says("#pc-name", pc.name("snorlax"))
     sprite = pc.window.pc_bridge.getDetails("snorlax")["sprite"]
     assert pc.read("document.querySelector('#pc-sprite').getAttribute('src')") == sprite
+
+
+def animations(pc):
+    """The switch in the sidebar stops all that moves here, also after a restart."""
+    settings, key = pc.services.settings, "gui.pc_disable_animations"
+    sky = "document.querySelector('#sky canvas').toDataURL()"
+    moving = "document.getAnimations().length"
+    sparks = "[...document.querySelectorAll('.px-spark')].filter(e => e.getClientRects().length).length"
+
+    def gifs():
+        images = ".mon:not(.vacant) img, #pc-sprite, .evo-tile img"
+        return pc.read(f"[...document.querySelectorAll({json.dumps(images)})].filter(e => /gif$/.test(e.src)).length")
+
+    def sky_moves():
+        before = pc.read(sky)
+        return _wait_until(lambda: pc.read(sky) != before, 2.3)
+
+    def switch(on):
+        pc.until(lambda: pc.read("document.querySelector('#still').ariaPressed"), str(on).lower(), "switch")
+        pc.until(lambda: settings.get(key), on, "setting")
+
+    def stands_still():
+        switch(True)
+        pc.until(gifs, 0, "animated sprites")
+        assert pc.read(moving) == 0 and pc.read(sparks) == 0 and not sky_moves()
+
+    settings.set("gui.gif_in_collection", True)
+    try:
+        pc.load()
+        switch(False)
+        pc.open("golbat", "Evolution")
+        pc.click("#clear-search")
+        pc.until(lambda: len(pc.ids()), pc.room(), "Pokémon in the box")
+        animated, box = gifs(), pc.ids()
+        # Without downloaded sprites there are no animated ones.
+        assert animated > 20 or not os.environ.get("ANKIMON_SPRITE_CACHE"), animated
+        assert pc.read("matchMedia('(prefers-reduced-motion: reduce)').matches") or (
+            pc.read(moving) > 2 and pc.read(sparks) and sky_moves())
+
+        pc.click("#still")
+        stands_still()
+        assert pc.ids() == box and pc.chosen() == "golbat" and pc.text("#pc-name") == "Golbat"
+        assert settings.get("gui.gif_in_collection") is True, "other windows lost their animations"
+        pc.picture("still")
+        # It is not a filter.
+        pc.click('[data-filter="holding"]')
+        pc.shows("#clear-filters")
+        pc.click("#clear-filters")
+        pc.box(box)
+        switch(True)
+
+        # Anki starts again.
+        settings.config.clear()
+        settings.load_config()
+        pc.load()
+        stands_still()
+        pc.open("golbat", "Evolution")
+        pc.click("#clear-search")
+        pc.box(box)
+        assert (gifs(), pc.read(sparks)) == (0, 0)
+
+        # With the keyboard, below the filters
+        pc.js("document.querySelector('[data-filter=\"holding\"]').focus()")
+        pc.press(Key.Key_Down)
+        pc.focused("still")
+        pc.press(Key.Key_Space)
+        switch(False)
+        pc.until(gifs, animated, "animated sprites")
+        # Two quick clicks end where they started.
+        pc.click("#still")
+        pc.click("#still")
+        QTest.qWait(200)
+        switch(False)
+        pc.until(gifs, animated, "animated sprites")
+    finally:
+        settings.set(key, False)
+        settings.set("gui.gif_in_collection", False)
 
 
 def sorting(pc):
@@ -890,12 +971,11 @@ def commands(pc):
     pc.focused("Make active")
     pc.press(Key.Key_Down, Key.Key_Return)
     closed("mew")
-    pc.until(lambda: (pc.tile("mew")["marks"], pc.saved("mew")["is_favorite"]), ([], False), "favorite")
+    pc.until(lambda: (pc.tile("mew")["favorite"], pc.saved("mew")["is_favorite"]), (False, False), "favorite")
     pc.click('.mon[data-id="mew"]', button=RIGHT)
     menu("Make active", "Add to favorites", "Give an item")
     pc.click("#menu button", "Add to favorites")
-    favorite = (["One of your favorites."], True)
-    pc.until(lambda: (pc.tile("mew")["marks"], pc.saved("mew")["is_favorite"]), favorite, "favorite")
+    pc.until(lambda: (pc.tile("mew")["favorite"], pc.saved("mew")["is_favorite"]), (True, True), "favorite")
 
     # Give an item and take it back
     pc.press(Key.Key_F10, modifier=SHIFT)
@@ -1200,16 +1280,114 @@ def items(pc):
     holds(None, "Give an item", 2, 1)
 
 
+def favorite_cards(pc):
+    """Favorites and the best friend are on a card, and one light passes over all cards."""
+    def look(key, part=""):
+        style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), {json.dumps(part)})"
+        return pc.read(f"{style}.{'visibility' if part else 'background'}")
+
+    def lights():
+        """Where each light starts, and how much later than the first tile's."""
+        return pc.read(
+            "document.querySelector('#box').getAnimations({subtree: true})"
+            ".filter(light => light.animationName === 'card-light')"
+            ".map(light => [light.effect.target.dataset.id, light.startTime, light.effect.getTiming().delay])"
+        )
+
+    def in_step():
+        cards = [tile["id"] for tile in pc.tiles() if tile["favorite"] or tile["friend"]]
+        columns = pc.read("Number(getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns'))")
+        waves = {key: sum(divmod(pc.ids().index(key), columns)) for key in cards}
+        expected = {} if reduced else {key: (0, 120 * wave) for key, wave in waves.items()}
+        pc.until(lambda: {key: (start, round(delay)) for key, start, delay in lights()}, expected, "lights")
+        return cards
+
+    reduced = pc.read("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    for tile in pc.tiles():
+        assert tile["favorite"] is bool(pc.saved(tile["id"]).get("is_favorite")), tile
+        assert tile["friend"] is (tile["id"] == "eevee"), tile
+    assert set(in_step()) == {"ember", "mew", "eevee"}
+    # An open favorite looks like any open tile.
+    card, plain = look("ember"), look("mewtwo")
+    assert card != plain and card == look("mew")
+    assert look("eevee") not in (card, plain)
+    pc.click('.mon[data-id="mewtwo"]')
+    pc.until(pc.chosen, "mewtwo", "chosen")
+    pc.point("#pc-name")
+    pc.js("document.activeElement.blur()")
+    chosen = look("mewtwo")
+    pc.click('.mon[data-id="ember"]')
+    pc.until(pc.chosen, "ember", "chosen")
+    pc.point("#pc-name")
+    pc.js("document.activeElement.blur()")
+    assert (look("ember"), look("ember", "::after")) == (chosen, "hidden")
+    assert look("mew", "::after") == "visible"
+    # A new one joins in, and other boxes and a new page keep the step.
+    pc.click('.mon[data-id="mega"]')
+    pc.says("#pc-name", pc.name("mega"))
+    pc.click("#favorite")
+    pc.until(lambda: pc.tile("mega")["favorite"], True, "card")
+    assert set(in_step()) == {"ember", "mew", "eevee", "mega"}
+    pc.click("#favorite")
+    pc.until(lambda: pc.tile("mega")["favorite"], False, "card")
+    pc.click("#close-panel")
+    # The best friend stays pink as a favorite. Only the light on it changes, to teal.
+    def light(key):
+        style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), '::after')"
+        return pc.read(f"[{style}.backgroundColor, {style}.webkitMaskPosition]")
+
+    def favor(key, on):
+        pc.click(f'.mon[data-id="{key}"]')
+        pc.says("#pc-name", pc.name(key))
+        pc.click("#favorite")
+        pc.until(lambda: pc.tile(key)["favorite"], on, "card")
+        pc.click("#close-panel")
+        pc.point("#count")
+        pc.js("document.activeElement.blur()")
+
+    pink, (pink_light, _) = look("eevee"), light("eevee")
+    favor("eevee", True)
+    assert (look("eevee"), pc.tile("eevee")["friend"]) == (pink, True)
+    assert light("eevee")[0] not in (pink_light, light("mew")[0])
+    assert set(in_step()) == {"ember", "mew", "eevee"}
+    # Without animations it stands still where it can be seen.
+    pc.click("#still")
+    pc.until(lights, [], "lights")
+    assert light("eevee")[1] != light("mew")[1]
+    pc.click("#still")
+    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+    favor("eevee", False)
+    pc.click("#next-box")
+    pc.says("#box-number", "2")
+    assert in_step() == []
+    pc.click("#previous-box")
+    pc.says("#box-number", "1")
+    assert set(in_step()) == {"ember", "mew", "eevee"}
+    pc.click("#still")
+    pc.until(lights, [], "lights")
+    pc.click("#still")
+    pc.until(lambda: pc.read("document.body.classList.contains('still')"), False, "switch")
+    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+    assert set(in_step()) == {"ember", "mew", "eevee"}
+    # Another number of columns, with room for as many Pokémon
+    pc.window.resize(1300, 900)
+    pc.until(pc.room, 60, "tiles")
+    in_step()
+    pc.window.resize(1500, 700)
+    pc.until(lambda: pc.read("getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns').trim()"), "12", "columns")
+    assert pc.room() == 60 and set(in_step()) == {"ember", "mew", "eevee"}
+
+
 def favorite_and_name(pc):
     """The favorite button, a nickname, and back to the name of the species."""
     species = pc.name("mega")
     pc.click('.mon[data-id="mega"]')
     pc.says("#pc-name", species)
     pc.click("#favorite")
-    pc.until(lambda: pc.tile("mega")["marks"], ["One of your favorites."], "marks")
+    pc.until(lambda: pc.tile("mega")["favorite"], True, "card")
     assert pc.saved("mega")["is_favorite"] and pc.all("#favorite", "aria-pressed") == ["true"]
     pc.press(Key.Key_Return)
-    pc.until(lambda: pc.tile("mega")["marks"], [], "marks")
+    pc.until(lambda: pc.tile("mega")["favorite"], False, "card")
     assert not pc.saved("mega")["is_favorite"]
 
     def rename(text, expected):
@@ -1358,7 +1536,8 @@ def evolution(pc):
         ["Unknown", ["Thunder Stone"], None],
     ], ready=True)
     assert links()[2] == 2, "the one that is ready, and the one whose stone is in the bag"
-    assert "Your best friend: nobody has more friendship." in pc.tile("eevee")["marks"]
+    assert pc.tile("eevee")["friend"]
+    assert pc.all('.mon[data-id="eevee"]', "data-tip") == ["Your best friend: nobody has more friendship."]
 
     # A tree. The stages before this one show when there is room for them.
     stages = "#panel .evo-stage b"
@@ -1633,6 +1812,20 @@ def shiny_names(pc):
     pc.press(Key.Key_Escape)
     pc.gone("#confirm")
 
+    # The tip of a tile has the name if it is cut off, and a word about the best friend.
+    friend = "Your best friend: nobody has more friendship."
+    long_name = "Wwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+    for nickname, names in (("", ()), (long_name, (long_name,))):
+        pc.save("raichu", friendship=999, nickname=nickname)
+        pc.load()
+        pc.until(lambda: pc.tile("raichu")["friend"], True, "best friend")
+        pc.point('.mon[data-id="raichu"]')
+        pc.shows("#tip")
+        gold("#tip", "\n".join((*names, friend)), *names)
+    pc.save("raichu", friendship=0, nickname="")
+    pc.load()
+    pc.open("crab")
+
     # A tip is as wide as its longest line, so both sides have the same space.
     for tipped in ("#favorite", "#pc-cp-part"):
         pc.point(tipped)
@@ -1790,6 +1983,12 @@ PROBLEMS = """
         }
         if (aside > 0) say(list, `scrolls sideways by ${aside}px`);
         if (more > 0 && more < 12) say(list, `scrolls for ${more}px`);
+    }
+    for (const e of all('.sidebar .px-switch')) {
+        const words = document.createRange();
+        words.selectNode(e.firstChild);
+        const edge = e.getBoundingClientRect().right - words.getBoundingClientRect().right;
+        if (edge < 6) say(e, `${Math.round(edge)}px from its edge`);
     }
     for (const e of all('.mon .name, .mon .numbers, button:not(.mon, .px-tab), .px-tab, .px-type, #pc-number, #pc-name, .evo .words, .evo .words > *, td, th, dt, dd, h2, h3, select')) {
         // A tile fits 12 letters. A longer nickname may end in dots.
@@ -2118,9 +2317,9 @@ def filters_pop_up(pc, look):
 
 
 PARTS = (
-    boxes, another_size, pictures_stay, sorting, filters, long_menu, covered_columns, choosing, double_clicks, in_a_narrow_window, commands,
+    boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, choosing, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
-    items, favorite_and_name, make_active, release, trade, evolution, day_and_night,
+    items, favorite_cards, favorite_and_name, make_active, release, trade, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
     coming_back, another_save, from_narrow_to_wide, odd_sizes, large_windows, sizes_dark, sizes_light, sizes_no_sprites,
 )  # fmt: skip

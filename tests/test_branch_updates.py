@@ -505,11 +505,19 @@ def test_automatic_branch_prompt_waits_for_idle_and_discards_old_profile_results
     monkeypatch.setattr(
         changelog.update_notice, "set_waiting", lambda *mark: marks.append(mark)
     )
+    monkeypatch.setattr(changelog.update_notice, "waiting", lambda: dict(marks))
+    monkeypatch.setattr(changelog.services, "startup_finished", True, raising=False)
 
     changelog.check_branch_update(True, True)
     queued[0](("new", []))
     prompts.show_branch_update_prompt.assert_not_called()
     assert len(idle) == 1
+    # Start-up builds the window that installs it, so it waits for that as well.
+    monkeypatch.setattr(changelog.services, "startup_finished", False)
+    idle.pop()()
+    prompts.show_branch_update_prompt.assert_not_called()
+    assert len(idle) == 1
+    monkeypatch.setattr(changelog.services, "startup_finished", True)
     idle.pop()()
     prompts.show_branch_update_prompt.assert_called_once_with("main", "new", [])
     assert marks == [("version", True)]
@@ -543,6 +551,64 @@ def test_changelog_started_before_profile_open_waits_for_first_idle_window(monke
     window.col = object()
     idle.pop()()
     warning.assert_called_once()
+
+
+@pytest.mark.parametrize("installed_meanwhile", [False, True])
+def test_a_release_is_not_offered_once_it_is_installed(
+    monkeypatch, installed_meanwhile
+):
+    prompts = types.ModuleType(
+        "Ankimon.dialog_boxes.update_and_version.update_and_version"
+    )
+    prompts.show_release_update_prompt = MagicMock()
+    monkeypatch.setitem(sys.modules, prompts.__name__, prompts)
+    queued, idle, marks = [], [], {}
+    monkeypatch.setattr(changelog, "mw", types.SimpleNamespace(col=object()))
+    monkeypatch.setattr(changelog, "addon_ver", "2.0")
+    monkeypatch.setattr(
+        changelog, "call_when_anki_idle", lambda callback, **_: idle.append(callback)
+    )
+    monkeypatch.setattr(changelog, "run_query", lambda *query: queued.append(query))
+    monkeypatch.setattr(
+        changelog.update_notice, "set_waiting", lambda *mark: marks.update([mark])
+    )
+    monkeypatch.setattr(changelog.update_notice, "waiting", lambda: marks)
+    monkeypatch.setattr(changelog.services, "startup_finished", True, raising=False)
+    monkeypatch.setattr(update_manager, "is_git_clone", lambda: False)
+    monkeypatch.setattr(update_manager, "read_update_state", lambda: {})
+    changelog._poll_release_channel("stable")
+    queued[0][1]({"name": "2.1"})
+    if installed_meanwhile:  # In the Update Manager, which takes the mark away
+        marks["version"] = False
+    [show] = idle
+    show()
+    assert prompts.show_release_update_prompt.called is not installed_meanwhile
+
+
+@pytest.mark.parametrize("ends", ["startup_finished", "_start_failed", "never"])
+def test_an_update_is_offered_once_ankimon_has_started(monkeypatch, ends):
+    """Start-up builds the window that installs it. A version that can't start still
+    hears about the update, which may be what repairs it."""
+    idle, shown, clock = [], [], [0.0]
+    for name in ("startup_finished", "_start_failed"):
+        monkeypatch.setattr(changelog.services, name, False, raising=False)
+    monkeypatch.setattr(
+        changelog, "call_when_anki_idle", lambda callback, **_: idle.append(callback)
+    )
+    monkeypatch.setattr(
+        changelog, "time", types.SimpleNamespace(monotonic=lambda: clock[0])
+    )
+    monkeypatch.setattr(changelog.update_notice, "waiting", lambda: {"version": True})
+    changelog._offer_update(lambda: shown.append(1), reason="test")
+    for _ in range(3):
+        idle.pop()()
+        assert not shown and len(idle) == 1
+    if ends == "never":
+        clock[0] += changelog._START_WAIT_SECONDS
+    else:
+        monkeypatch.setattr(changelog.services, ends, True, raising=False)
+    idle.pop()()
+    assert shown == [1] and not idle
 
 
 @pytest.mark.parametrize("tag, waits", [("99.0", True), ("0.1", False)])

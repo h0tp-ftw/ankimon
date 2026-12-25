@@ -139,6 +139,7 @@ Open **Ankimon → Settings… → Shortcuts** to change the buttons and key lab
 - `gui.animate_time` [true/false]: Play a brief animation when either Pokémon takes damage.
 - `gui.ankidex_type_colors` [true/false]: Color the links on the Ankidex's Discovery Map by Pokémon type. Turn it off to make them all blue.
 - `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the Pokémon PC, during reviews, and other windows.
+- `gui.pc_disable_animations` [true/false] (default: false): **Disable animations** in the sidebar of the Pokémon PC. It has still sprites there and stops the sky, the sparks and the glint of shiny names. Other windows keep their animations.
 - `gui.show_sprites_across_ankimon` defaults to `true`. Turn it off for a text-only display without sprites, GIFs or HP and XP bars. The separate Ankimon window keeps its graphics.
 - **Color Theme** (`gui.web_theme`) in **Settings → General** sets the look of Items, Ankidex, Team, the Pokémon PC, Profile, Settings, Mobile & Web Reviews, Update Manager and Backup Manager. **Match Anki** (`auto`, default) uses the theme from Anki's own preferences. If Anki is set to follow your system, these screens change with Windows, macOS or Linux too. Choose **Dark** (`dark`) or **Light** (`light`) to keep one theme. Saving applies it right away.
 

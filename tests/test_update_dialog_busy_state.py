@@ -1311,6 +1311,8 @@ def test_release_prompt_snoozes_only_when_dismissed(
     monkeypatch.setattr(update_windows, "QMessageBox", messages)
 
     release = {"name": "2.4-E", "zipball_url": "https://example.org/archive.zip"}
+    install = Mock()
+    monkeypatch.setattr(update_windows, "_install_in_update_manager", install)
     update_windows.show_release_update_prompt("Experimental", release)
 
     assert len(windows) == 1
@@ -1321,16 +1323,84 @@ def test_release_prompt_snoozes_only_when_dismissed(
     assert catalog["release_later"] == payload["later_label"]
     assert catalog["release_channel_experimental"] in payload["title_html"]
 
-    # The progress flow runs only on Update Now, in the same window; the snooze
-    # persisted only when the prompt was dismissed without updating.
-    assert start_update.call_count == (action == "update")
+    # Update Now hands the install to the Update Manager; the snooze persisted
+    # only when the prompt was dismissed without updating.
     assert manager.set_update_skip_until.call_count == (checked and action != "update")
     if checked and action != "update":
         import time
 
         skip_until = manager.set_update_skip_until.call_args.args[0]
         assert abs(skip_until - (time.time() + 604800)) < 5
+    assert install.call_count == (action == "update")
+    if action == "update":
+        assert install.call_args.args[:4] == ("release", "2.4-E", "2.4-E", release)
+        assert install.call_args.args[4] == windows[0]._start_in_window
     assert messages.information.call_count == (action == "later")
+
+
+@pytest.mark.parametrize("opens", [True, False])
+def test_update_now_installs_in_the_update_manager(monkeypatch, opens):
+    """Every update has the same screen. The prompt's own window runs the
+    download only when that screen can't open, because this update may be
+    what repairs it."""
+    from unittest.mock import Mock
+
+    menu = types.ModuleType("Ankimon.menu_buttons")
+    menu._open_shell = Mock(side_effect=None if opens else RuntimeError("no web view"))
+    monkeypatch.setitem(sys.modules, menu.__name__, menu)
+    monkeypatch.setattr(sys.modules["Ankimon"], "menu_buttons", menu, raising=False)
+
+    real = update_windows.UpdateWindow
+    windows = []
+    fallbacks = []
+
+    class FakeWindow(real):
+        def __init__(
+            self,
+            branch_name,
+            remote_sha,
+            parent=None,
+            release=None,
+            commits=None,
+            channel=None,
+            notes_html="",
+        ):
+            self.branch_name = branch_name
+            self.remote_sha = remote_sha
+            self.release = release
+            self.commits = commits
+            self._kind = "release" if release else "branch"
+            self._update_started = False
+            windows.append(self)
+
+        def _start_in_window(self):
+            # Patched on the class below for the opens=False path; replaced
+            # here too so the handed-back closure is observable either way.
+            fallbacks.append(self)
+
+        def exec(self):
+            pass
+
+        def accept(self):
+            pass
+
+    monkeypatch.setattr(real, "_start_in_window", FakeWindow._start_in_window)
+    monkeypatch.setattr(update_windows, "UpdateWindow", FakeWindow)
+
+    update_windows.show_branch_update_prompt("main", "b" * 40, [])
+    windows[0]._on_update_now()
+
+    menu._open_shell.assert_called_once_with("update_manager")
+    start = menu._open_shell.return_value.update_bridge.install_from_prompt
+    if opens:
+        assert start.call_args.args[:3] == ("branch", "main", None)
+        # The handoff closed the prompt; the fallback never ran.
+        assert fallbacks == []
+        assert windows[0]._update_started
+    else:
+        start.assert_not_called()
+        # The screen can't open: the window runs the download itself.
+        assert fallbacks == [windows[0]]
 
 
 def test_release_prompt_rejects_incomplete_release(monkeypatch):

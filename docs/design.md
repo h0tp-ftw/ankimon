@@ -178,6 +178,12 @@ looking at. See the [player guide](update_manager.md) for what each part does.
 - Installing any version brings new sprites along, in the last tenth of the bar. A
   picture that the player replaced with their own stays.
 - In a small window the panels stack and the arrow points down.
+- Every update that starts inside Ankimon runs here. **Update Now** in the pop-ups that
+  open by themselves goes straight to the install, without asking again. Their own plain
+  window with a bar is only for a page that doesn't load, which the update may repair.
+- When an install ends while the page is closed, Anki says that it has to restart.
+- Windows that open by themselves, like the release notes, wait until the animation is
+  over.
 
 **Animations.** Installing plays an animation, and each section has several. A section
 keeps the same one until Anki restarts, so it is still there after a look at another
@@ -223,7 +229,9 @@ to it at any point of the install. In another section than its own, `view` still
 its own view, and `section` says where it really is. Nothing waits for an animation, it
 takes no clicks, and it is still under `prefers-reduced-motion`. Only where it covers the
 page it has to catch them, so that nobody presses what they can't see. A click then ends it.
-`probe_real_update_manager` plays every one of them.
+`probe_real_update_manager` plays every one of them, and `probe_real_update_animations`
+fails if one shows nothing: in a small window, without sprites, or before the download
+has a percentage.
 
 **Steps before a pre-release.** Three playful steps say what a pre-release is
 (`pre_release_steps.js`). Each player meets each one once, in a random order:
@@ -300,10 +308,20 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The name of the Pokémon is the title of the details. It has the size of the box's title
   and is on the same line. Everything under it is smaller.
 - A tile shows one number, the one that the boxes are sorted by. Without its sprite there
-  is room for the level, too. It has a mark in a corner for a
-  favorite, the best friend and an evolution that is ready or waits for a time of day.
-  They are drawn, so they stay without sprites, and the **Favorites** switch has the same
-  one. A mark has an outline in the color of the page, because a large sprite reaches it.
+  is room for the level, too. It has a mark in a corner for an evolution that is ready or
+  waits for a time of day. It is drawn, so it stays without sprites. It has an outline in
+  the color of the tile, because a large sprite reaches it.
+- A favorite is on a teal card. A small mark was easy to miss, and ground in the color of
+  its type got lost between all the sprites. Teal stays apart from the blue of the open
+  tile and from gold. Every 7 seconds a light crosses the cards, as on a foil card, and passes over the
+  box from its upper left corner. All cards share one clock (`paintBox` in `pc.js`), so a
+  new favorite joins in. Under the mouse the card turns blue and keeps its teal line. When
+  it is open, it looks like any open tile.
+- The one Pokémon with the most friendship, the best friend, is on a bright pink card. If it
+  is a favorite as well, the light on the pink is teal. A card that was half pink and half
+  teal split its name. Without animations the teal light stands still in the middle of the
+  card. Words on the pink are white, or black in light mode, and a shiny name has a gold
+  that can be read on it.
 - The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
   details it stands on ground in the color of its first type, as on Team.
 - While the details are open, they follow the arrow keys. A right click has the quick
@@ -335,8 +353,13 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   turns behind the hills once a day (`sky.js`). What is under the arrow is now, and what
   comes next is on the left. It has the hours from Settings that decide evolutions. The
   time and the number of Pokémon stand on the ground under it. As two rows with a value at
-  the other edge they looked like settings. In a very low, narrow window only the number
-  is there.
+  the other edge they looked like settings. In a very low window only the number is
+  there.
+- **Disable animations** is below the filters and a little apart from them, as **Clear
+  filters** leaves it alone. The page has still sprites then, and the sky, the sparks, the
+  light on the cards and the glint of shiny names stop, as with reduced motion. It is off
+  at first, is saved with the settings (`gui.pc_disable_animations`) and changes no other
+  window.
 - The **About** tab ends with the entry from the Ankidex, set like a line from a book.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why.
 
