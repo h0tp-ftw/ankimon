@@ -144,6 +144,13 @@ class FakeTracker:
     def __init__(self, calls):
         self.calls = calls
         self.pokemon_encounter = 99
+        # Answered while the add-on was still starting.
+        self.multiplier_card_ratings_count = {
+            "again": 1,
+            "hard": 0,
+            "good": 0,
+            "easy": 0,
+        }
 
     def randomize_battle_scene(self):
         self.calls.append(("randomize_battle_scene",))
@@ -543,6 +550,7 @@ def test_ui_callbacks_apply_first_enemy_and_reset_tracker(startup_env):
     assert env.enemy.current_hp == env.enemy.hp == env.enemy.max_hp == 42
     assert _called(env, "randomize_battle_scene")
     assert env.tracker.pokemon_encounter == 0
+    assert not any(env.tracker.multiplier_card_ratings_count.values())
 
 
 SAVED_ENCOUNTER = {
@@ -584,6 +592,13 @@ def test_saved_encounter_is_resumed_instead_of_rerolled(startup_env):
     assert env.enemy.update_kwargs["current_hp"] == 77
     assert env.enemy.update_kwargs["volatile_status"] == set()
     assert _called(env, "randomize_battle_scene")
+    # A card answered before the boot finished is not part of the first round.
+    assert env.tracker.multiplier_card_ratings_count == {
+        "again": 0,
+        "hard": 0,
+        "good": 0,
+        "easy": 0,
+    }
 
 
 def test_saved_encounter_from_disabled_generation_is_rerolled(startup_env):
