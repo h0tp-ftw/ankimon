@@ -175,6 +175,32 @@ class HeadlessPresenter:
         """A would-be info/warning/error popup. Recorded, not shown."""
         events.emit("notify", level=level, message=message)
 
+    def show_rare_encounter_alert(
+        self,
+        name: str,
+        *,
+        shiny: bool = False,
+        detail: str = "",
+        pokemon_id: int = 0,
+        pokemon_name=None,
+        gender: str = "N",
+        individual=None,
+    ) -> bool:
+        """A would-be Rare Encounter Alert pop-up. Recorded, not shown.
+
+        ``name`` is the display name the sentence names, ``detail`` the alert
+        groups it matched. Returns True: the record is the delivery, so the
+        caller may count the alert as out.
+        """
+        events.emit(
+            "dialog",
+            dialog="rare_encounter_alert",
+            pokemon=name,
+            shiny=shiny,
+            detail=detail,
+        )
+        return True
+
     def warn(self, message: str) -> None:
         """A would-be warning popup."""
         events.emit("notify", level="warning", message=message)

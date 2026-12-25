@@ -152,6 +152,7 @@ Open **Ankimon → Settings… → Shortcuts** to change the buttons and key lab
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.show_missed_and_blocked_attacks` [true/false] (default: false): Adds a second line to the battle messages to show more detail.
 - `gui.pop_up_dialog_message_on_defeat` [true/false]: Show Anki popups when a wild Pokémon is defeated or your Pokémon levels up.
+- `gui.pop_up_dialog_message_on_encounter` [true/false] (default: `false`): Show the Rare Encounter Alert pop-up when a rare or shiny wild Pokémon appears. **Rare Encounter Alert** (`gui.encounter_alert_*`, under **HUD & reviewer → Messages**) chooses which wild Pokémon count as rare: Legendary, Mythical, Ultra Beast, Paradox, Mega and Gigantamax (on by default), plus Regional Form, New Encounters (a form outside your collection, following **What Counts as Collected?**) and Always Catch Wishlist (off by default). Shiny Pokémon always alert.
 
 ### HUD styling and bars
 

@@ -22,6 +22,7 @@ EXPECTED_BRIDGES = {
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),
     "update_manager": ("update", "nav"),
+    "rare_encounter_alerts": ("popup",),
 }
 
 
@@ -48,6 +49,7 @@ def test_each_screen_receives_only_its_required_bridges(screen_id, expected_name
             "mobile",
             "backup",
             "update",
+            "popup",
         )
     }
     channel = RecordingChannel()

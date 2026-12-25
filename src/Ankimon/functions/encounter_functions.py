@@ -93,9 +93,93 @@ trainer_card = None
 settings_obj = None
 translator = None
 ankimon_db = None
-RARE_ENCOUNTER_TIERS = frozenset(
-    {"Starter", "Ultra", "Gmax", "Legendary", "Mega", "Mythical", "Paradox"}
+
+# The Rare Encounter Alert groups a wild Pokémon can belong to, in the order
+# Settings lists them. Each entry pairs its switch with the encounter tier it
+# looks for (the stored tier name) and the words Settings calls it by. Regional
+# forms, uncollected forms and wishlist entries are not tiers;
+# rare_encounter_reasons() checks them below.
+_ENCOUNTER_ALERT_TIERS = (
+    ("gui.encounter_alert_legendary", "Legendary", "Legendary"),
+    ("gui.encounter_alert_mythical", "Mythical", "Mythical"),
+    ("gui.encounter_alert_ultra", "Ultra", "Ultra Beast"),
+    ("gui.encounter_alert_paradox", "Paradox", "Paradox"),
+    ("gui.encounter_alert_mega", "Mega", "Mega"),
+    ("gui.encounter_alert_gmax", "Gmax", "Gigantamax"),
 )
+
+
+def _alert_enabled(key: str) -> bool:
+    """Read a Rare Encounter Alert switch, falling back to its schema default
+    where no settings are bound (early boot, bare module tests)."""
+    if settings_obj is None:
+        from ..pyobj.settings import DEFAULT_CONFIG
+
+        return bool(DEFAULT_CONFIG.get(key, False))
+    return bool(settings_obj.get(key, False))
+
+
+def rare_encounter_reasons(pokemon) -> list[str]:
+    """Which alert groups a wild Pokémon belongs to, in Settings' order.
+
+    Each group only counts while its switch in Settings → HUD & reviewer →
+    Messages → Rare Encounter Alert is on.
+    """
+    reasons = []
+    for key, tier, label in _ENCOUNTER_ALERT_TIERS:
+        if _alert_enabled(key) and has_tier(pokemon.tier, tier):
+            reasons.append(label)
+    # Starter encounters come from events, never from the wild rolls, and
+    # have always alerted; they stay outside the switches.
+    if has_tier(pokemon.tier, "Starter"):
+        reasons.append("Starter")
+    if _alert_enabled("gui.encounter_alert_regional") and _is_regional_form(pokemon):
+        reasons.append("Regional Form")
+    if _alert_enabled("gui.encounter_alert_new") and not _is_collected(pokemon):
+        reasons.append("New Encounter")
+    if _alert_enabled("gui.encounter_alert_wishlist") and _is_on_wishlist(pokemon):
+        reasons.append("Wishlist")
+    return reasons
+
+
+def is_rare_encounter(pokemon) -> bool:
+    """Whether a wild Pokémon deserves a fuss: shiny, or in an alerted group."""
+    return bool(pokemon.shiny) or bool(rare_encounter_reasons(pokemon))
+
+
+def _is_regional_form(pokemon) -> bool:
+    """Whether this exact form is a regional form of its species."""
+    pokemon_id = getattr(pokemon, "id", None)
+    try:
+        return (
+            pokemon_id is not None
+            and int(pokemon_id) in encounter_data.REGIONAL_FORM_REGION
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_collected(pokemon) -> bool:
+    """Whether the player has this exact form, by their What Counts as
+    Collected? choice — the same check a faint-time auto-catch makes."""
+    pokemon_id = getattr(pokemon, "id", None)
+    if pokemon_id is None:
+        return True  # an unknown form cannot claim to be new
+    try:
+        if auto_catch_uses_collection(settings_obj) and services.db is not None:
+            return bool(services.db.owns_pokemon_id(pokemon_id))
+        return pokemon_id in load_collected_pokemon_ids()
+    except Exception:
+        return True
+
+
+def _is_on_wishlist(pokemon) -> bool:
+    """Whether this Pokémon is on the Always Catch Wishlist."""
+    pokemon_id = getattr(pokemon, "id", None)
+    if pokemon_id is None:
+        return False
+    wishlist = settings_obj.get("battle.auto_catch_wishlist", []) if settings_obj else []
+    return is_on_catch_wishlist(pokemon_id, wishlist)
 
 
 def _tell(message):
@@ -103,13 +187,6 @@ def _tell(message):
     function in place of ``tooltip`` in this module, and that one doesn't ask."""
     if not reviewer_popups_muted():
         tooltip(message)
-
-
-def is_rare_encounter(pokemon) -> bool:
-    """Whether a wild Pokémon deserves a fuss: shiny, or in a rare tier."""
-    return bool(pokemon.shiny) or any(
-        has_tier(pokemon.tier, tier) for tier in RARE_ENCOUNTER_TIERS
-    )
 
 
 def _disp_name(pokemon) -> str:
@@ -1538,20 +1615,45 @@ def new_pokemon(
         reviewer_obj.refresh_hud()
 
     # Encounter tiers are names, not numeric ranks.
-    # Show a popup message for rare/shiny Pokemon if the setting is enabled
+    # Show the Rare Encounter Alert for rare/shiny Pokémon if the setting is
+    # enabled. The pixel pop-up (dialog_boxes/rare_encounter_alerts) is the
+    # alert itself where a presenter can show it; the plain info dialog stands
+    # in where it cannot (headless runs, muted reviewer pop-ups).
     if (
         not _in_bulk_resolve()
         and settings_obj.get("gui.pop_up_dialog_message_on_encounter") is True
     ):
-        if is_rare_encounter(pokemon):
+        reasons = rare_encounter_reasons(pokemon)
+        if pokemon.shiny or reasons:
+            name = get_pretty_name_for_name(pokemon.name)
             if pokemon.shiny:
-                msg = f"A Shiny wild {get_pretty_name_for_name(pokemon.name)} appeared!"
+                msg = f"A Shiny wild {name} appeared!"
             else:
-                msg = f"A rare wild {get_pretty_name_for_name(pokemon.name)} appeared!"
+                msg = f"A rare wild {name} appeared!"
+
+            alerted = False
+            if not reviewer_popups_muted() and services.ui is not None:
+                try:
+                    alerted = bool(
+                        services.ui.show_rare_encounter_alert(
+                            name,
+                            shiny=bool(pokemon.shiny),
+                            detail=", ".join(reasons),
+                            pokemon_id=int(pokemon.id),
+                            pokemon_name=pokemon.name,
+                            gender=getattr(pokemon, "gender", "N") or "N",
+                            individual=pokemon,
+                        )
+                    )
+                except Exception:
+                    alerted = False
 
             try:
                 if services.logger:
-                    show_battle_info(services.logger, msg)
+                    if alerted:
+                        services.logger.log("info", msg)
+                    else:
+                        show_battle_info(services.logger, msg)
             except Exception:
                 pass
 

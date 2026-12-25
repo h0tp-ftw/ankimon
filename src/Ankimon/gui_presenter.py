@@ -309,6 +309,34 @@ class QtPresenter:
         else:
             showInfo(str(message))
 
+    def show_rare_encounter_alert(
+        self,
+        name,
+        *,
+        shiny=False,
+        detail="",
+        pokemon_id=0,
+        pokemon_name=None,
+        gender="N",
+        individual=None,
+    ):
+        """Show the Rare Encounter Alert pop-up (dialog_boxes/rare_encounter_alerts)."""
+        from .dialog_boxes.rare_encounter_alerts.rare_encounter_alerts import (
+            show_rare_encounter_alert,
+        )
+
+        return bool(
+            show_rare_encounter_alert(
+                name,
+                shiny=shiny,
+                detail=detail,
+                pokemon_id=pokemon_id,
+                pokemon_name=pokemon_name,
+                gender=gender,
+                individual=individual,
+            )
+        )
+
     def warn(self, message):
         showWarning(str(message))
 

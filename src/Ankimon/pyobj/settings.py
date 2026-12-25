@@ -59,6 +59,18 @@ DEFAULT_CONFIG = {
     "gui.web_theme": "auto",
     "gui.pop_up_dialog_message_on_defeat": False,
     "gui.pop_up_dialog_message_on_encounter": False,
+    # Which wild Pokémon count as rare for that alert. The six tier groups are
+    # on: they are exactly what the alert always covered. Regional forms, new
+    # encounters and wishlist entries start off: alerting on them is new.
+    "gui.encounter_alert_legendary": True,
+    "gui.encounter_alert_mythical": True,
+    "gui.encounter_alert_ultra": True,
+    "gui.encounter_alert_paradox": True,
+    "gui.encounter_alert_mega": True,
+    "gui.encounter_alert_gmax": True,
+    "gui.encounter_alert_regional": False,
+    "gui.encounter_alert_new": False,
+    "gui.encounter_alert_wishlist": False,
     "gui.pop_up_dialog_message_on_item": True,
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,

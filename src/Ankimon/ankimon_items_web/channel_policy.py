@@ -22,6 +22,9 @@ SCREEN_BRIDGE_NAMES = {
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),
     "update_manager": ("update", "nav"),
+    # The Rare Encounter Alert pop-up is not a place in the shell: it can
+    # only close itself.
+    "rare_encounter_alerts": ("popup",),
 }
 
 
