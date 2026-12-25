@@ -106,13 +106,14 @@ def test_a_full_record_marked_caught_is_still_ignored():
     assert load_current_encounter(db) is None
 
 
+@pytest.mark.parametrize("field", ["ball_missed", "ball_thrown"])
 @pytest.mark.parametrize("saved, loaded", [(True, True), (None, False), ("yes", False)])
-def test_a_missed_ball_survives_a_restart(saved, loaded):
+def test_a_thrown_ball_survives_a_restart(field, saved, loaded):
     db = FakeDB()
     enemy = Enemy()
-    enemy.ball_missed = saved
+    setattr(enemy, field, saved)
     save_current_encounter(db, enemy)
-    assert load_current_encounter(db)["ball_missed"] is loaded
+    assert load_current_encounter(db)[field] is loaded
 
 
 def test_nothing_saved_for_missing_db_or_enemy():

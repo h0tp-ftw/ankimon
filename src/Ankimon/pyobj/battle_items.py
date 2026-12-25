@@ -104,7 +104,10 @@ def _battle_items(bag, main, enemy, battle=None):
             )
             continue
         action = bag.battle_item_action(key, entry.get("category_id"))
-        if key.lower() == held.lower() and action not in ("heal", "escape", "ball"):
+        is_ball = action in ("ball", "ball_wait")
+        if key.lower() == held.lower() and not (
+            is_ball or action in ("heal", "escape")
+        ):
             # More of what it holds, which has no other use here. One row is enough.
             more = equipped[0].quantity + quantity
             equipped = [equipped[0]._replace(quantity=more)]
@@ -119,7 +122,7 @@ def _battle_items(bag, main, enemy, battle=None):
                 action,
                 heal,
                 amount - heal,
-                chance=bag.catch_chance(key) if action == "ball" else 0,
+                chance=bag.catch_chance(key) if is_ball else 0,
             )
         )
 
@@ -740,6 +743,8 @@ class BattleItemsDialog(PixelDialog):
         self.about.explain(self._explain(choice) if choice else "")
 
     def _explain(self, choice):
+        if choice.action == "ball_wait":
+            return self.tr_text("ball_wait")
         about, effect = _describe(choice), self._effect(choice)
         if not about:
             return effect

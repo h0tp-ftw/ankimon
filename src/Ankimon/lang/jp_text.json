@@ -41,6 +41,8 @@
   "battle_item_heal": "HP +{amount}",
   "battle_item_escape": "すぐに逃げる",
   "battle_item_ball": "捕獲率{chance}%",
+  "battle_item_ball_wait": "次のターン",
+  "ball_wait": "ボールは1ターンに1個しか投げられません。先にカードに答えてください。",
   "ball_missed": "{pokemon_name}はボールから出てしまった！",
   "ball_fetched": "{pokemon_name}はボールから出てしまった！{main_name}が{ball}を拾ってきた！",
   "battle_item_use": "使う",

@@ -776,6 +776,24 @@ def test_only_finished_rounds_count_for_poke_balls():
     assert result == [0, 1]
 
 
+def test_a_battle_turn_gives_the_next_ball_throw():
+    """Not each card, but also a turn that is spent on fleeing."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(settings_overrides={'battle.cards_per_round': 2})\n"
+        "d.set_enemy(species='Snorlax', level=60)\n"
+        "enemy, tracker = d.services.enemy_pokemon, d.services.tracker\n"
+        "seen = []\n"
+        "for flee in (False, True):\n"
+        "    enemy.ball_thrown, tracker.flee_requested = True, flee\n"
+        "    for _ in range(2):\n"
+        "        d.answer('good')\n"
+        "        seen.append(enemy.ball_thrown)\n"
+        f"print({_MARKER!r} + json.dumps(seen))"
+    )
+    assert result == [True, False, True, False]
+
+
 def test_a_caught_pokemon_is_replaced_instead_of_fought():
     """If no new one could be made after the catch, the next round tries again."""
     result = _subrun(
@@ -845,5 +863,6 @@ if __name__ == "__main__":
     test_toxel_evolves_by_nature_on_level_up()
     test_constant_decides_evolution_on_both_paths()
     test_only_finished_rounds_count_for_poke_balls()
+    test_a_battle_turn_gives_the_next_ball_throw()
     test_a_caught_pokemon_is_replaced_instead_of_fought()
     print("headless harness tests: OK")

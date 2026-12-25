@@ -41,6 +41,8 @@
   "battle_item_heal": "+{amount} HP",
   "battle_item_escape": "Ihned utéct",
   "battle_item_ball": "Šance chycení {chance} %",
+  "battle_item_ball_wait": "Příští kolo",
+  "ball_wait": "V každém kole můžete hodit jen jeden Poké Ball. Nejdřív odpovězte na další karty.",
   "ball_missed": "{pokemon_name} se osvobodil!",
   "ball_fetched": "{pokemon_name} se osvobodil! {main_name} přináší zpět {ball}.",
   "battle_item_use": "Použít",

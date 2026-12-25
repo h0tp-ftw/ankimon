@@ -41,6 +41,8 @@
   "battle_item_heal": "HP +{amount}",
   "battle_item_escape": "立即逃跑",
   "battle_item_ball": "捕获率{chance}%",
+  "battle_item_ball_wait": "下回合",
+  "ball_wait": "每回合只能投一个球。请先继续回答卡片。",
   "ball_missed": "{pokemon_name}挣脱了精灵球！",
   "ball_fetched": "{pokemon_name}挣脱了精灵球！{main_name}捡回了{ball}！",
   "battle_item_use": "使用",

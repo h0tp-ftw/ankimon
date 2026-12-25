@@ -22,6 +22,12 @@ class BattleItemChoice(NamedTuple):
         # An equipped item can be taken off.
         return self.action in ("escape", "ball", "equip", "equipped") or self.heal > 0
 
+    @property
+    def is_ball(self):
+        # Also while it has to wait for the next turn. It keeps its row then, or the
+        # number that threw it would use another item.
+        return self.action in ("ball", "ball_wait")
+
     def heal_order(self):
         # Restore as much as possible, wasting as little as possible. Break
         # equal-strength ties by spending from the larger stack first.
@@ -135,7 +141,7 @@ def rank_battle_items(choices, main, enemy, page_size, battle=None):
         (c for c in choices if c.heal), key=BattleItemChoice.heal_order, default=None
     )
     best_ball = min(
-        (c for c in choices if c.action == "ball"),
+        (c for c in choices if c.is_ball),
         key=BattleItemChoice.ball_order,
         default=None,
     )
@@ -144,14 +150,14 @@ def rank_battle_items(choices, main, enemy, page_size, battle=None):
     injured = main.current_hp < main.max_hp
 
     def priority(choice):
+        if choice.is_ball:
+            return (7 if choice is best_ball else 8, 1, choice.ball_order())
         if not choice.usable:
             return (10,)
         if choice.action == "escape":
             return (0 if trapped else 7, 0, -choice.quantity, choice.key)
         if choice is best_heal:
             return (1,)
-        if choice.action == "ball":
-            return (7 if choice is best_ball else 8, 1, choice.ball_order())
         if choice.heal:
             return (8, 0, choice.heal_order())
         match = matches.get(choice.key)

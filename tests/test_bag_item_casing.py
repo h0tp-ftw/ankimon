@@ -56,6 +56,7 @@ def _exercise_bag(profile):
     _check_battle_equipment(driver, bag, db)
     _check_dusk_ball_at_dawn(driver, db)
     _check_poke_balls(driver, bag, db)
+    _check_one_ball_each_turn(driver, bag, db)
     _check_ball_fetch(driver, bag, db)
     _check_escape_items(driver, bag, db)
 
@@ -471,7 +472,7 @@ def _check_dusk_ball_at_dawn(driver, db):
     from harness.fixtures import set_enemy
 
     ui = driver.services.ui
-    wild = set_enemy(driver.services, driver.events, {"species": "Pidgey", "level": 9})
+    wild = set_enemy(driver.services, driver.events, {"species": "Snorlax", "level": 9})
     assert save_current_encounter(db, wild)
     assert db.add_item("dusk-ball", 1)
 
@@ -487,15 +488,15 @@ def _check_dusk_ball_at_dawn(driver, db):
         patch.object(item_window, "get_time_of_day", return_value="night") as clock,
         patch.object(battle_items, "reviewer_tooltip") as tooltip,
     ):
-        picker = select_ball("100% catch")
+        picker = select_ball("90% catch")
         clock.return_value = "day"
         with patch.object(item_window.random, "random", return_value=0.75) as roll:
             picker.use.click()
             roll.assert_not_called()
             assert db.get_item("dusk-ball")["quantity"] == 1 and not wild.ball_missed
-            assert "33% catch" in tooltip.call_args.args[0]
+            assert "14% catch" in tooltip.call_args.args[0]
 
-            select_ball("33% catch").use.click()
+            select_ball("14% catch").use.click()
             roll.assert_called_once()
             assert db.get_item("dusk-ball") is None and wild.ball_missed
 
@@ -528,7 +529,7 @@ def _check_poke_balls(driver, bag, db):
     services.settings.config["gui.reviewer_text_message_box"] = False
     services.main_pokemon.stat_stages["atk"] = 2
     wild = set_enemy(
-        services, driver.events, {"species": "Pidgey", "level": 9, "tier": "Normal"}
+        services, driver.events, {"species": "Snorlax", "level": 9, "tier": "Normal"}
     )
     token = wild._ankimon_encounter_token = object()
     db.add_item("poke-ball", 5)
@@ -537,33 +538,34 @@ def _check_poke_balls(driver, bag, db):
         return (db.get_item("poke-ball") or {"quantity": 0})["quantity"]
 
     def throw(roll):
+        wild.ball_thrown = False  # As after a battle turn
         with patch.object(item_window.random, "random", return_value=roll):
             return bag.dispatch_use("poke-ball", from_reviewer=True)
 
     total, balls = db.get_pokemon_count(), left()
-    # Pidgey has the highest capture rate, and each thing below makes it easier.
+    # Snorlax is hard to catch, and each thing below makes it easier.
     chance = bag.catch_chance("poke-ball")
-    assert round(chance, 1) == 33.3
+    assert round(chance, 1) == 13.6
     wild.battle_status = "slp"
-    assert round(bag.catch_chance("poke-ball"), 1) == 66.7
+    assert round(bag.catch_chance("poke-ball"), 1) == 19.2
     wild.battle_status = "fighting"
     wild.level = 5
     assert bag.catch_chance("nest-ball") > chance
     wild.level = 9
     wild.battle_rounds = 0
-    assert bag.catch_chance("quick-ball") == 100
+    assert bag.catch_chance("quick-ball") == 98
     wild.battle_rounds = 10
     services.tracker.pokemon_encounter = 0  # As when the window opens mid-battle
-    assert round(bag.catch_chance("quick-ball")) == 33
-    assert round(bag.catch_chance("timer-ball")) == 67
-    for ids, expected in ((set(), 33), ({16}, 100)):
+    assert round(bag.catch_chance("quick-ball")) == 14
+    assert round(bag.catch_chance("timer-ball")) == 44
+    for ids, expected in ((set(), 14), ({143}, 90)):
         with patch.object(db, "get_caught_ids", return_value=ids):
             assert round(bag.catch_chance("repeat-ball")) == expected
-    for time, expected in (("day", 33), ("night", 100)):
+    for time, expected in (("day", 14), ("night", 90)):
         with patch.object(item_window, "get_time_of_day", return_value=time):
             assert round(bag.catch_chance("dusk-ball")) == expected
 
-    result = throw(0.34)
+    result = throw(0.14)
     assert result["ok"] and not result["caught"] and "broke free" in result["message"]
     assert (db.get_pokemon_count(), left()) == (total, balls - 1)
     assert wild._ankimon_encounter_token is token and not caught
@@ -575,7 +577,7 @@ def _check_poke_balls(driver, bag, db):
         ),
         patch.object(services.ui, "warn"),
     ):
-        assert not throw(0.33)["ok"]
+        assert not throw(0.13)["ok"]
     assert (db.get_pokemon_count(), left()) == (total, balls - 1)
 
     # Paying, saving and marking the catch are one commit: all of it or nothing.
@@ -592,12 +594,12 @@ def _check_poke_balls(driver, bag, db):
 
     wild.hp = wild.current_hp = 3
     before = {row["individual_id"] for row in db.get_all_pokemon()}
-    result = throw(0.33)
+    result = throw(0.13)
     assert result["ok"] and result["caught"], result
     assert (db.get_pokemon_count(), left()) == (total + 1, balls - 2)
     assert db.get_badge("17")["achieved"] and services.achievements["17"]
     (new,) = [r for r in db.get_all_pokemon() if r["individual_id"] not in before]
-    assert (new["id"], new["level"]) == (16, 9) and new["current_hp"] > 3
+    assert (new["id"], new["level"]) == (143, 9) and new["current_hp"] > 3
     assert wild._ankimon_encounter_token is not token and wild.hp == wild.max_hp
     assert caught == [1] and services.tracker.caught == 0
     assert services.main_pokemon.stat_stages["atk"] == 0
@@ -607,7 +609,7 @@ def _check_poke_balls(driver, bag, db):
     def broken_hook():
         raise RuntimeError("hook")
 
-    set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
     token = wild._ankimon_encounter_token
     hook_registry.add_catch_pokemon_hook(broken_hook)
     with (
@@ -624,7 +626,7 @@ def _check_poke_balls(driver, bag, db):
     total, balls = total + 1, balls - 1
 
     # The next Pokémon can't be made: this one stays, but can't be caught again.
-    set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
     with patch.object(
         encounter_functions, "generate_random_pokemon", side_effect=OSError("roll")
     ):
@@ -664,6 +666,68 @@ def _check_poke_balls(driver, bag, db):
     assert bag.battle_item_action("iron-ball") == "equip"
 
 
+def _check_one_ball_each_turn(driver, bag, db):
+    """A throw takes the turn, whether or not it catches, and no trick gives it back."""
+    from Ankimon.functions import encounter_persistence
+    from Ankimon.pyobj import item_window
+    from harness.fixtures import set_enemy
+
+    services = driver.services
+    ui, wild = services.ui, services.enemy_pokemon
+    db.add_item("quick-ball", 9)
+    db.add_item("poke-doll", 1)
+
+    def throw(roll):
+        with (
+            patch.object(item_window.random, "random", return_value=roll),
+            patch.object(bag.logger, "log_and_showinfo"),
+        ):
+            return bag.dispatch_use("quick-ball")
+
+    def assert_no_throw_left():
+        balls, total = db.get_item("quick-ball")["quantity"], db.get_pokemon_count()
+        result = throw(0)
+        assert not result["ok"] and "one ball each turn" in result["message"]
+        assert db.get_item("quick-ball")["quantity"] == balls
+        assert db.get_pokemon_count() == total
+        ui.show_battle_items()
+        picker = ui._battle_items
+        picker.search.setText("quick-ball")
+        row = picker.items.topLevelItem(0)
+        assert row.text(3) == "Next turn" and row.isDisabled()
+        assert "one ball each turn" in picker.about.text()
+        picker.reject()
+
+    def rows():
+        ui.show_battle_items()
+        keys = [choice.key for choice in ui._battle_items.choices]
+        ui._battle_items.reject()
+        return keys
+
+    # A miss. The numbers of the rows stay the same, or repeating the keys of the
+    # throw would use another item.
+    set_enemy(services, driver.events, {"species": "Mewtwo", "level": 70})
+    assert encounter_persistence.save_current_encounter(db, wild)
+    before = rows()
+    assert not throw(0.999)["caught"]
+    assert rows() == before
+    assert encounter_persistence.load_current_encounter(db)["ball_thrown"] is True
+    assert_no_throw_left()
+    # Leaving with an escape item
+    assert bag.dispatch_use("poke-doll", from_reviewer=True)["ok"]
+    assert_no_throw_left()
+    # A catch, which brings a new wild Pokémon right away
+    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
+    token = wild._ankimon_encounter_token
+    assert throw(0)["caught"] and wild._ankimon_encounter_token is not token
+    assert_no_throw_left()
+    # A restart
+    saved = encounter_persistence.load_current_encounter(db)
+    wild.ball_thrown = False
+    encounter_persistence.apply_saved_encounter(wild, saved)
+    assert_no_throw_left()
+
+
 def _check_ball_fetch(driver, bag, db):
     """Yamper brings back the first ball that misses in each battle."""
     from Ankimon.functions import encounter_persistence
@@ -676,7 +740,7 @@ def _check_ball_fetch(driver, bag, db):
     main.hp = main.max_hp
 
     # A failed snapshot must neither charge the ball nor use up Ball Fetch.
-    set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
     main.ability, wild.ability = "ball-fetch", "Keen Eye"
     assert encounter_persistence.save_current_encounter(db, wild)
     saved = encounter_persistence.load_current_encounter(db)
@@ -705,8 +769,9 @@ def _check_ball_fetch(driver, bag, db):
 
     def spent(ability="ball-fetch", held=None, foe="Keen Eye", new=True):
         if new:
-            set_enemy(services, driver.events, {"species": "Pidgey", "level": 9})
+            set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
         main.ability, main.held_item, wild.ability = ability, held, foe
+        wild.ball_thrown = False
         db.add_item("poke-ball", 1)
         had = db.get_item("poke-ball")["quantity"]
         with patch.object(item_window.random, "random", return_value=0.999):

@@ -511,6 +511,8 @@ def on_review_card(*args):
         true_dmg_from_enemy_move = 0
 
         round_due = ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round()
+        if round_due:
+            enemy_pokemon.ball_thrown = False
         if round_due and getattr(enemy_pokemon, "already_caught", False) is True:
             # It was caught, but the next wild Pokemon could not be made then.
             # Try again instead of fighting one that is in the collection.

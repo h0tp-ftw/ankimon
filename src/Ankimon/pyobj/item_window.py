@@ -484,7 +484,9 @@ class ItemWindow(QWidget):
         if name in self.escape_items or name in self.poke_balls:
             if not has_live_encounter(services.db, self.enemy_pokemon):
                 return "unavailable"
-            return "escape" if name in self.escape_items else "ball"
+            if name in self.escape_items:
+                return "escape"
+            return "ball_wait" if self.enemy_pokemon.ball_thrown else "ball"
         if is_unavailable_in_picker(name):
             return "unavailable"
         if name == "shiny-charm":
@@ -1137,6 +1139,7 @@ class ItemWindow(QWidget):
     ) -> dict:
         """Throw a ball at the wild Pokémon, which doesn't have to faint first.
 
+        Each battle turn allows one throw, as in the games.
         Returns {ok, message, caught}. A throw that misses is still ``ok``: it
         used up the ball, unless Ball Fetch brought it back.
         """
@@ -1156,6 +1159,9 @@ class ItemWindow(QWidget):
 
         if enemy.already_caught:
             return refuse("You have already caught this Pokémon.")
+
+        if enemy.ball_thrown:
+            return refuse(services.translator.translate("ball_wait"))
 
         if not self._in_stock(item_name):
             return refuse(f"You have no {_item_title(item_name)} left.")
@@ -1181,7 +1187,7 @@ class ItemWindow(QWidget):
             fetched = not enemy.ball_missed and fetches_ball(main, enemy)
             try:
                 saved = services.db.save_ball_miss(
-                    dict(encounter_to_dict(enemy), ball_missed=True),
+                    dict(encounter_to_dict(enemy), ball_missed=True, ball_thrown=True),
                     spend_item=None if fetched else item_name,
                 )
             except Exception as exc:
@@ -1191,7 +1197,7 @@ class ItemWindow(QWidget):
                 )
             if not saved:
                 return refuse(f"You have no {_item_title(item_name)} left.")
-            enemy.ball_missed = True
+            enemy.ball_missed = enemy.ball_thrown = True
             if fetched:
                 message = translate(
                     "ball_fetched",
@@ -1229,6 +1235,7 @@ class ItemWindow(QWidget):
             self.logger.log("error", f"Error after saving {name}: {error}")
 
         self.main_pokemon.reset_bonuses()
+        enemy.ball_thrown = True  # new_pokemon saves it with the next one.
         try:
             new_pokemon(enemy, test_window, tracker, reviewer_obj, update_hud=True)
         except Exception as exc:

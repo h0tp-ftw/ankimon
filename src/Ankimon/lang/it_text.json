@@ -41,6 +41,8 @@
   "battle_item_heal": "+{amount} PS",
   "battle_item_escape": "Fuggi subito",
   "battle_item_ball": "Cattura: {chance}%",
+  "battle_item_ball_wait": "Prossimo turno",
+  "ball_wait": "Puoi lanciare una sola Ball per turno. Rispondi prima ad altre carte.",
   "ball_missed": "{pokemon_name} si è liberato!",
   "ball_fetched": "{pokemon_name} si è liberato! {main_name} ha recuperato la {ball}!",
   "battle_item_use": "Usa",

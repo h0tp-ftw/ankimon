@@ -41,6 +41,8 @@
   "battle_item_heal": "+{amount} KP",
   "battle_item_escape": "Sofort fliehen",
   "battle_item_ball": "Fangchance {chance} %",
+  "battle_item_ball_wait": "Nächste Runde",
+  "ball_wait": "Du kannst pro Runde nur einen Ball werfen. Beantworte erst weitere Karten.",
   "ball_missed": "{pokemon_name} hat sich befreit!",
   "ball_fetched": "{pokemon_name} hat sich befreit! {main_name} hat den Ball zurückgebracht: {ball}.",
   "battle_item_use": "Einsetzen",

@@ -343,6 +343,9 @@ class PokemonObject:
         self.battle_rounds = 0  # Rounds fought against this wild Pokémon
         self.already_caught = False  # Saved, but not replaced by a new one yet
         self.ball_missed = False  # A Poké Ball has failed to catch this wild Pokémon
+        # A throw takes this turn. The next wild Pokémon inherits it, or catching
+        # one after another would need no reviews. Only a battle turn clears it.
+        self.ball_thrown = False
         self.position = (
             tuple(position) if isinstance(position, (list, tuple)) else (0, 0)
         )
@@ -757,6 +760,7 @@ class PokemonObject:
             "battle_rounds",
             "already_caught",
             "ball_missed",
+            "ball_thrown",
         }
     )
 

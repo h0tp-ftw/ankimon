@@ -41,6 +41,8 @@
   "battle_item_heal": "+{amount} PV",
   "battle_item_escape": "Fuite immédiate",
   "battle_item_ball": "Capture : {chance} %",
+  "battle_item_ball_wait": "Prochain tour",
+  "ball_wait": "Vous ne pouvez lancer qu’une Ball par tour. Répondez d’abord à d’autres cartes.",
   "ball_missed": "{pokemon_name} s’est libéré !",
   "ball_fetched": "{pokemon_name} s’est libéré ! {main_name} a rapporté l’objet {ball} !",
   "battle_item_use": "Utiliser",
