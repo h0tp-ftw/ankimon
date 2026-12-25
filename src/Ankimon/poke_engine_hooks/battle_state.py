@@ -238,6 +238,8 @@ def _leaves(state):
     spent = trait(outgoing, "_ankimon_spent")
     if outgoing.id == "palafin" and outgoing.ability == "zerotohero" and outgoing.hp > 0:
         spent = spent | {"zerotohero"}
+    # A form that ended meanwhile, as when hail gave Eiscue its face back, is not kept.
+    spent = (spent - forms.LASTING.keys()) | forms.lasting(outgoing)
     if spent:
         state._ankimon_bench_spent[state._ankimon_main_individual_id] = spent
 
@@ -353,6 +355,8 @@ def sync_active_pokemon_item(state, main_pokemon):
     # consumed or knocked off this encounter must not replace the new one.
     state._ankimon_equipped_item = normalize_name(held) if held else None
     state.user.active.item = state._ankimon_equipped_item
+    # A plate or a memory gives its holder another type at once.
+    StateMutator(state).apply(forms.settle(state))
     return True
 
 

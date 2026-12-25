@@ -721,9 +721,11 @@ def test_an_item_counts_in_the_battle_that_is_on(pc, monkeypatch):
     pc.add("snorlax", main=True)
     services.db.add_item("leftovers", 1)
     services.main_pokemon = SimpleNamespace(individual_id="snorlax", held_item=None)
-    active = SimpleNamespace(item=None)
+    active = SimpleNamespace(item=None, ability="immunity")
     state = SimpleNamespace(
-        _ankimon_main_individual_id="snorlax", user=SimpleNamespace(active=active)
+        _ankimon_main_individual_id="snorlax",
+        user=SimpleNamespace(active=active),
+        opponent=SimpleNamespace(active=SimpleNamespace(ability="runaway")),
     )
     monkeypatch.setattr(battle_loop, "_state", SimpleNamespace(new_state=state))
     hud = []
