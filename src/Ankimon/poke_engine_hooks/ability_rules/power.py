@@ -1,9 +1,9 @@
 """How strong a move is for one ability, and against which defense.
 
 The engine's handlers for Transistor, Reckless, Technician, Solar Power and Dry Skin
-aren't what the abilities do, it has none for Grass Pelt and Shell Armor, and its damage
-formula reads Unaware on the defender against the wrong stat: a special move still gets
-the attacker's stat stages.
+aren't what the abilities do, it has none for Grass Pelt, and its damage formula reads
+Unaware on the defender against the wrong stat: a special move still gets the attacker's
+stat stages.
 
 Psyshock and its like are special moves that hit Defense. The engine gives them
 the ratio of the target's two defenses as extra power, and leaves out what else
@@ -28,8 +28,6 @@ _HITS_DEFENSE = frozenset({"psyshock", "psystrike", "secretsword"})
 #: The volatile statuses with which Protosynthesis and Quark Drive raise a defense.
 _RAISED_DEFENSE = frozenset({"protosynthesisdef", "quarkdrivedef"})
 _RAISED_SPECIAL_DEFENSE = frozenset({"protosynthesisspd", "quarkdrivespd"})
-#: Moves that always land a critical hit, which the engine has as 1.5 times the power.
-_ALWAYS_CRITICAL = frozenset({"flowertrick", "surgingstrikes", "wickedblow"})
 #: Marks a move that Sheer Force made stronger.
 _SHEER_FORCE = "_ankimon_sheer_force"
 
@@ -127,13 +125,6 @@ def _spares_sheer_force(original):
         return {**powered, **kept}
 
     return lifeorb
-
-
-def _shell_armor(attacking_move, attacking_pokemon, defending_pokemon):
-    """Shell Armor, Battle Armor: no critical hits, and so none that are certain."""
-    if attacking_move[constants.ID] in _ALWAYS_CRITICAL:
-        attacking_move = _times_power(attacking_move, 1 / 1.5)
-    return attacking_move
 
 
 def _dry_skin(attacking_move, attacking_pokemon, defending_pokemon):
@@ -255,9 +246,7 @@ def install():
         technician=_technician,
         solarpower=_solar_power,
     )
-    modify_attack_against.ability_lookup.update(
-        dryskin=_dry_skin, shellarmor=_shell_armor, battlearmor=_shell_armor
-    )
+    modify_attack_against.ability_lookup["dryskin"] = _dry_skin
     layer_lookup(
         modify_attack_being_used.ability_lookup,
         "sheerforce",

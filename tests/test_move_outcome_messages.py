@@ -371,8 +371,10 @@ def battle_functions():
 def message(battle_functions):
     def render(move_outcomes, battle_status="fighting", explain_no_damage=True,
                acted=None, enemy_status=None, ability=None, enemy_ability=None,
-               state=None, changes=()):
+               state=None, changes=(), idle=None):
         battle_info = {"instructions": [], "move_outcomes": move_outcomes}
+        if idle is not None:
+            battle_info["idle"] = idle
         if acted is not None:
             battle_info["acted"] = acted
         if state is not None:
@@ -610,3 +612,39 @@ def test_the_no_residual_damage_table_matches_the_engine(battle_functions):
             if not hurt:
                 found[status].add(ability)
     assert found == {status: set(abilities) for status, abilities in table.items()}
+
+
+# --- Lines for abilities (#1147) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reason", "line"),
+    [
+        ("truant", "Sandslash is loafing around!"),
+        ("attract", "Sandslash is immobilized by love!"),
+    ],
+)
+def test_an_idle_pokemon_does_not_use_its_move(message, reason, line):
+    text = "\n".join(message({}, acted={"user": False, "opponent": True}, idle={"user": reason}))
+    assert line in text
+    assert "Rollout" not in text
+    assert "Tackle" in text
+
+
+def _change(key, before, after):
+    return {"key": key, "before": before, "after": after}
+
+
+def test_a_taken_item_is_not_reported_as_used_up(message):
+    taken = _change("user.active.item", "leftovers", None)
+    text = "\n".join(message({}, changes=[taken, _change("opponent.active.item", None, "leftovers")]))
+    assert "Snorunt got Sandslash's Leftovers!" in text
+    assert text.count("Leftovers") == 1
+    assert "got" not in "\n".join(message({}, changes=[taken]))
+
+
+def test_a_changed_ability_is_named(message):
+    changed = _change("user.active.ability", "hugepower", "mummy")
+    assert "Sandslash's Ability became Mummy!" in message({}, changes=[changed])
+    form = _change("user.active.ability", "terashift", "terashell")
+    assert "Ability became" not in "\n".join(message({}, changes=[form]))

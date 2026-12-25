@@ -49,8 +49,17 @@ _DECIDING = constants.IMMUNE_TO_STAT_LOWERING_ABILITIES | {
     _CONTRARY,
     _MIRROR_ARMOR,
     _SIMPLE,
-    "hypercutter",
 }
+#: Abilities that keep others from lowering one of their holder's stats.
+_KEEPS_UP = {
+    "bigpecks": constants.DEFENSE,
+    "hypercutter": constants.ATTACK,
+    "illuminate": constants.ACCURACY,
+    "keeneye": constants.ACCURACY,
+    "mindseye": constants.ACCURACY,
+}
+#: Raises its holder's stats as its opponent raises its own.
+_OPPORTUNIST = "opportunist"
 #: Moves with this flag reach a Pokémon behind its Substitute, as sounds do.
 _PAST_SUBSTITUTE = "bypasssub"
 #: Defog has it to clear the field. What it does to evasion stops at a Substitute.
@@ -99,7 +108,7 @@ def refuses_drop(ability, item, stat):
     """Whether an ability or item blocks a drop of ``stat`` another Pokémon caused."""
     return (
         ability in constants.IMMUNE_TO_STAT_LOWERING_ABILITIES
-        or (ability, stat) == ("hypercutter", constants.ATTACK)
+        or _KEEPS_UP.get(ability) == stat
         or item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
     )
 
@@ -276,9 +285,46 @@ def _decides_stages(state, side_string):
     foe = _ACTIVE(state, _OPPOSITE[side_string]).active
     return (
         holder.ability in _DECIDING
+        or holder.ability in _KEEPS_UP
         or holder.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
         or foe.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
     )
+
+
+def _copied(original):
+    """Opportunist: every raise of the opponent's stats is its holder's as well."""
+
+    def get_instructions_from_boosts(mutator, side_string, boosts, accuracy, instruction):
+        start = len(instruction.instructions)
+        outcomes = original(mutator, side_string, boosts, accuracy, instruction)
+        copier = _OPPOSITE[side_string]
+        if _ACTIVE(mutator.state, copier).active.ability != _OPPORTUNIST:
+            return outcomes
+        for outcome in outcomes:
+            raises = [
+                step
+                for step in outcome.instructions[start:]
+                if step[:2] == (constants.MUTATOR_BOOST, side_string) and step[3] > 0
+            ]
+            if not raises:
+                continue
+            mutator.apply(outcome.instructions)
+            holder = _ACTIVE(mutator.state, copier).active
+            works = (
+                holder.hp > 0
+                and effective_ability(holder, _ACTIVE(mutator.state, side_string).active)
+                == _OPPORTUNIST
+            )
+            now = {step[2]: holder.get_boost_from_boost_string(step[2]) for step in raises}
+            mutator.reverse(outcome.instructions)
+            for *_, stat, stages in raises if works else ():
+                gained = min(stages, _MAX - now[stat])
+                if gained > 0:
+                    outcome.add_instruction((constants.MUTATOR_BOOST, copier, stat, gained))
+                    now[stat] += gained
+        return outcomes
+
+    return get_instructions_from_boosts
 
 
 def _boosts(original):
@@ -440,6 +486,13 @@ def install():
         "get_instructions_from_boosts",
         "stat_stages.answered",
         _answered,
+    )
+    # Around the answers, as Opportunist copies those as well.
+    layer(
+        instruction_generator,
+        "get_instructions_from_boosts",
+        "stat_stages.copied",
+        _copied,
     )
     layer(
         find_state_instructions,

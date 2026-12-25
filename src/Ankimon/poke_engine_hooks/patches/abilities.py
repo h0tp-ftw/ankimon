@@ -32,6 +32,7 @@ from ...poke_engine.special_effects.abilities import (
     modify_attack_being_used,
     on_switch_in,
 )
+from ..ability_rules.entry import IMPOSTER, transform
 from ..ability_rules.layering import layer_damage
 from ..ability_rules.residual import guards_indirect
 from ..ability_rules.suppression import (
@@ -39,6 +40,7 @@ from ..ability_rules.suppression import (
     effective_weather,
     shown_as,
 )
+from ..ability_rules.traits import becomes, trait
 
 DELTA_STREAM = "deltastream"
 
@@ -401,6 +403,8 @@ def _apply_entry_ability(mutator, side, other):
     entrant = mutator.get_side(side).active
     foe = mutator.get_side(other).active
     apply_trace(entrant, foe)
+    if entrant.ability == IMPOSTER:
+        transform(mutator, side, other)
     if entrant.ability == "intimidate":
         if constants.SUBSTITUTE in foe.volatile_status:
             return
@@ -445,7 +449,17 @@ def _apply_entry_ability(mutator, side, other):
 
 _FULL_HP_SHIELDS = frozenset({"multiscale", "shadowshield"})
 _ON_HIT_DEFENDER = frozenset({"berserk", "spicyspray", "innardsout"})
-_ON_KO_ATTACKER = frozenset({"eelevate", "soulheart"})
+#: The stat a knockout raises for each of these. Eelevate raises the holder's best.
+_RAISED_BY_KO = {
+    "asoneglastrier": constants.ATTACK,
+    "asonespectrier": constants.SPECIAL_ATTACK,
+    "chillingneigh": constants.ATTACK,
+    "grimneigh": constants.SPECIAL_ATTACK,
+    "moxie": constants.ATTACK,
+    "soulheart": constants.SPECIAL_ATTACK,
+}
+_BATTLE_BOND = "battlebond"
+_ON_KO_ATTACKER = frozenset({"eelevate", _BATTLE_BOND, *_RAISED_BY_KO})
 
 
 def _boost(holder, side, stat, stages):
@@ -500,8 +514,16 @@ def _reactions(mutator, defender, hp_lost):
     if holder.hp <= 0 and striker.hp > 0:
         if striker_ability == "eelevate":
             added.append(_boost(striker, attacker, striker.get_highest_stat(), 1))
-        elif striker_ability == "soulheart":
-            added.append(_boost(striker, attacker, constants.SPECIAL_ATTACK, 1))
+        elif striker_ability in _RAISED_BY_KO:
+            added.append(_boost(striker, attacker, _RAISED_BY_KO[striker_ability], 1))
+        elif striker_ability == _BATTLE_BOND:
+            spent = trait(striker, "_ankimon_spent")
+            if _BATTLE_BOND not in spent:
+                stats = constants.ATTACK, constants.SPECIAL_ATTACK, constants.SPEED
+                added += [_boost(striker, attacker, stat, 1) for stat in stats]
+                added.append(
+                    becomes(attacker, striker, _ankimon_spent=spent | {_BATTLE_BOND})
+                )
     return [a for a in added if a is not None]
 
 
@@ -851,23 +873,39 @@ def held_item_works(holder, foe):
     )
 
 
-def traps_player(enemy, main):
-    """Whether a wild Shadow Tag holder stops the player's Pokémon from fleeing (Mega Gengar).
+#: The abilities that keep a Pokémon from fleeing, by id, and their English names.
+TRAPPING_ABILITIES = {
+    "arenatrap": "Arena Trap",
+    "magnetpull": "Magnet Pull",
+    "shadowtag": "Shadow Tag",
+}
 
-    As in the main series, a Ghost-type, another Shadow Tag holder, Run Away and
-    a held Smoke Ball all still get away, and Neutralizing Gas switches it off.
+
+def traps_player(enemy, main):
+    """The ability with which a wild Pokémon stops the player's from fleeing, or None.
+
+    Shadow Tag holds everyone but another holder, Arena Trap those on the ground, and
+    Magnet Pull Steel types. As in the main series, a Ghost-type, Run Away and a held
+    Smoke Ball all still get away, and Neutralizing Gas switches it off.
     """
     if enemy is None or main is None or getattr(enemy, "hp", 0) <= 0:
-        return False
-    if _ability_id(getattr(enemy, "ability", None)) != "shadowtag":
-        return False
-    if _ability_id(getattr(main, "ability", None)) in (
-        "shadowtag",
-        "runaway",
-        "neutralizinggas",
+        return None
+    trap = _ability_id(getattr(enemy, "ability", None))
+    own = _ability_id(getattr(main, "ability", None))
+    item = _ability_id(getattr(main, "held_item", None))
+    types = {_ability_id(t) for t in getattr(main, "type", None) or []}
+    if (
+        trap not in TRAPPING_ABILITIES
+        or own in ("runaway", "neutralizinggas")
+        or item == "smokeball"
+        or "ghost" in types
     ):
-        return False
-    if _ability_id(getattr(main, "held_item", None)) == "smokeball":
-        return False
-    types = getattr(main, "type", None) or []
-    return "ghost" not in {_ability_id(t) for t in types}
+        return None
+    if trap == "shadowtag":
+        held = own != trap
+    elif trap == "magnetpull":
+        held = "steel" in types
+    else:
+        floats = own in ("levitate", "eelevate") or item == "airballoon"
+        held = "flying" not in types and not floats
+    return trap if held else None

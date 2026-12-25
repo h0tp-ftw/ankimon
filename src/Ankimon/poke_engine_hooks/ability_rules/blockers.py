@@ -1,11 +1,11 @@
 """Abilities that stop an opposing move from reaching their holder.
 
-Armor Tail and Queenly Majesty stop priority moves and Good as Gold stops status
+Armor Tail, Dazzling and Queenly Majesty stop priority moves and Good as Gold stops status
 moves. The engine's handlers stop more than the games do: they run for every
 move the holder's opponent uses, so that opponent cannot even protect itself or
 raise its own stats. And they read a move's own priority, which Prankster, Gale
 Wings, Triage and Grassy Terrain raise only for the turn order. Oblivious
-(Taunt, infatuation) and Own Tempo (confusion) have no handler at all.
+(Taunt, infatuation), Own Tempo (confusion) and Aroma Veil have no handler at all.
 """
 
 from ...poke_engine import constants, find_state_instructions, instruction_generator
@@ -14,7 +14,10 @@ from .layering import do_nothing, layer
 from .suppression import aims_at_holder, charges_first, effective_ability, stays_clear_of
 
 GOOD_AS_GOLD = "goodasgold"
-_PRIORITY_STOPPERS = frozenset({"armortail", "queenlymajesty"})
+_PRIORITY_STOPPERS = frozenset({"armortail", "dazzling", "queenlymajesty"})
+#: What Aroma Veil keeps off its holder. Unlike Oblivious, it cures none of it.
+_AROMA_VEIL = "aromaveil"
+_VEILED = frozenset({"attract", "disable", "encore", "healblock", "taunt", "torment"})
 
 
 def _outranks(attacking_side, attacking_move, terrain):
@@ -83,6 +86,8 @@ def _volatile(original):
     def can_be_volatile_statused(side, volatile_status, first_move):
         # Oblivious keeps off Taunt and infatuation, and Own Tempo confusion.
         if stays_clear_of(side.active, volatile_status):
+            return False
+        if side.active.ability == _AROMA_VEIL and volatile_status in _VEILED:
             return False
         return original(side, volatile_status, first_move)
 

@@ -301,15 +301,16 @@ def flee_menu_function():
         return
     name = enemy.display_name or enemy.name
     if not tracker.flee_requested:
-        from .poke_engine_hooks.patches.abilities import traps_player
+        from .poke_engine_hooks.patches.abilities import TRAPPING_ABILITIES, traps_player
         from .localized_text import ability_name
 
-        if traps_player(enemy, services.main_pokemon):
+        trap = traps_player(enemy, services.main_pokemon)
+        if trap:
             _tell(
                 translate(
                     "flee_trapped",
                     pokemon_name=name,
-                    ability=ability_name("shadowtag", "Shadow Tag"),
+                    ability=ability_name(trap, TRAPPING_ABILITIES[trap]),
                 )
             )
             return
