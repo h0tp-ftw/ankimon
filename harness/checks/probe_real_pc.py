@@ -213,8 +213,9 @@ class Player:
             "   .filter(e => e.getClientRects().length).map(e => e.textContent.trim()),"
             " marks: [...tile.querySelectorAll('.marks > [role=\"img\"]')].map(e => e.ariaLabel),"
             # On a card, and said to be one. None if only one of the two is right.
-            " favorite: (said => tile.matches('.favorite') === said ? said : null)("
-            "   tile.querySelector('.marks > .sr-only')?.textContent === 'Favorite')}))"
+            " ...Object.fromEntries([['favorite', 'Favorite'], ['friend', 'Best friend']].map(([name, words]) => {"
+            "   const said = [...tile.querySelectorAll('.marks > .sr-only')].some(e => e.textContent === words);"
+            "   return [name, tile.matches('.' + name) === said ? said : null]; }))}))"
         )
 
     def tile(self, key):
@@ -1280,7 +1281,7 @@ def items(pc):
 
 
 def favorite_cards(pc):
-    """Favorites are on a card, and one light passes over all cards."""
+    """Favorites and the best friend are on a card, and one light passes over all cards."""
     def look(key, part=""):
         style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), {json.dumps(part)})"
         return pc.read(f"{style}.{'visibility' if part else 'background'}")
@@ -1294,7 +1295,7 @@ def favorite_cards(pc):
         )
 
     def in_step():
-        cards = [tile["id"] for tile in pc.tiles() if tile["favorite"]]
+        cards = [tile["id"] for tile in pc.tiles() if tile["favorite"] or tile["friend"]]
         columns = pc.read("Number(getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns'))")
         waves = {key: sum(divmod(pc.ids().index(key), columns)) for key in cards}
         expected = {} if reduced else {key: (0, 120 * wave) for key, wave in waves.items()}
@@ -1304,10 +1305,12 @@ def favorite_cards(pc):
     reduced = pc.read("matchMedia('(prefers-reduced-motion: reduce)').matches")
     for tile in pc.tiles():
         assert tile["favorite"] is bool(pc.saved(tile["id"]).get("is_favorite")), tile
-    assert set(in_step()) == {"ember", "mew"}
+        assert tile["friend"] is (tile["id"] == "eevee"), tile
+    assert set(in_step()) == {"ember", "mew", "eevee"}
     # An open favorite looks like any open tile.
     card, plain = look("ember"), look("mewtwo")
     assert card != plain and card == look("mew")
+    assert look("eevee") not in (card, plain)
     pc.click('.mon[data-id="mewtwo"]')
     pc.until(pc.chosen, "mewtwo", "chosen")
     pc.point("#pc-name")
@@ -1324,29 +1327,55 @@ def favorite_cards(pc):
     pc.says("#pc-name", pc.name("mega"))
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], True, "card")
-    assert set(in_step()) == {"ember", "mew", "mega"}
+    assert set(in_step()) == {"ember", "mew", "eevee", "mega"}
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], False, "card")
     pc.click("#close-panel")
+    # The best friend stays pink as a favorite. Only the light on it changes, to teal.
+    def light(key):
+        style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), '::after')"
+        return pc.read(f"[{style}.backgroundColor, {style}.webkitMaskPosition]")
+
+    def favor(key, on):
+        pc.click(f'.mon[data-id="{key}"]')
+        pc.says("#pc-name", pc.name(key))
+        pc.click("#favorite")
+        pc.until(lambda: pc.tile(key)["favorite"], on, "card")
+        pc.click("#close-panel")
+        pc.point("#count")
+        pc.js("document.activeElement.blur()")
+
+    pink, (pink_light, _) = look("eevee"), light("eevee")
+    favor("eevee", True)
+    assert (look("eevee"), pc.tile("eevee")["friend"]) == (pink, True)
+    assert light("eevee")[0] not in (pink_light, light("mew")[0])
+    assert set(in_step()) == {"ember", "mew", "eevee"}
+    # Without animations it stands still where it can be seen.
+    pc.click("#still")
+    pc.until(lights, [], "lights")
+    assert light("eevee")[1] != light("mew")[1]
+    pc.click("#still")
+    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+    favor("eevee", False)
     pc.click("#next-box")
     pc.says("#box-number", "2")
     assert in_step() == []
     pc.click("#previous-box")
     pc.says("#box-number", "1")
-    assert set(in_step()) == {"ember", "mew"}
+    assert set(in_step()) == {"ember", "mew", "eevee"}
     pc.click("#still")
     pc.until(lights, [], "lights")
     pc.click("#still")
     pc.until(lambda: pc.read("document.body.classList.contains('still')"), False, "switch")
     pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
-    assert set(in_step()) == {"ember", "mew"}
+    assert set(in_step()) == {"ember", "mew", "eevee"}
     # Another number of columns, with room for as many Pokémon
     pc.window.resize(1300, 900)
     pc.until(pc.room, 60, "tiles")
     in_step()
     pc.window.resize(1500, 700)
     pc.until(lambda: pc.read("getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns').trim()"), "12", "columns")
-    assert pc.room() == 60 and set(in_step()) == {"ember", "mew"}
+    assert pc.room() == 60 and set(in_step()) == {"ember", "mew", "eevee"}
 
 
 def favorite_and_name(pc):
@@ -1507,7 +1536,8 @@ def evolution(pc):
         ["Unknown", ["Thunder Stone"], None],
     ], ready=True)
     assert links()[2] == 2, "the one that is ready, and the one whose stone is in the bag"
-    assert "Your best friend: nobody has more friendship." in pc.tile("eevee")["marks"]
+    assert pc.tile("eevee")["friend"]
+    assert pc.all('.mon[data-id="eevee"]', "data-tip") == ["Your best friend: nobody has more friendship."]
 
     # A tree. The stages before this one show when there is room for them.
     stages = "#panel .evo-stage b"
@@ -1781,6 +1811,20 @@ def shiny_names(pc):
     gold("#confirm-title", f"Release {pc.name('crab')}?")
     pc.press(Key.Key_Escape)
     pc.gone("#confirm")
+
+    # The tip of a tile has the name if it is cut off, and a word about the best friend.
+    friend = "Your best friend: nobody has more friendship."
+    long_name = "Wwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+    for nickname, names in (("", ()), (long_name, (long_name,))):
+        pc.save("raichu", friendship=999, nickname=nickname)
+        pc.load()
+        pc.until(lambda: pc.tile("raichu")["friend"], True, "best friend")
+        pc.point('.mon[data-id="raichu"]')
+        pc.shows("#tip")
+        gold("#tip", "\n".join((*names, friend)), *names)
+    pc.save("raichu", friendship=0, nickname="")
+    pc.load()
+    pc.open("crab")
 
     # A tip is as wide as its longest line, so both sides have the same space.
     for tipped in ("#favorite", "#pc-cp-part"):

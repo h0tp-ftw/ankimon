@@ -159,6 +159,12 @@
     --favorite-line: #2d9186;
     --favorite-plate: #e9f3f2;
     --favorite-light: #c4e0dd;
+    --friend-line: #d1006c;
+    --friend-plate: #ff78bd;
+    --friend-light: #ffa6d4;
+    --friend-favorite: #9be6dc;
+    --friend-ink: #1b0410;
+    --friend-gold: #4a2c00;
     --night: #080b12;         /* The scene behind a rare Pokémon is dark in both themes */
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
