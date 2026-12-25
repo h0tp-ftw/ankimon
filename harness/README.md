@@ -150,6 +150,8 @@ Tier-2 scenarios (drive + see the real windows):
 ```bash
 python -m harness.scenarios.pc_moves       # catch a Pokemon, change and lock its moves in the
                                            # PC (persists to DB) + screenshot with WebEngine
+python -m harness.scenarios.trading        # trade through the real trade window (persists to
+                                           # DB) + screenshot with WebEngine
 python -m harness.scenarios.screenshots    # PNG of the real battle window
 ```
 

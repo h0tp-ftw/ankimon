@@ -130,7 +130,9 @@ def test_make_active_answers_with_the_result(pc, monkeypatch, ok):
 
 def test_trade_opens_its_window_after_the_answer(pc, monkeypatch):
     opened = MagicMock()
-    _module(monkeypatch, "Ankimon.pyobj.pokemon_trade", PokemonTrade=opened)
+    _module(
+        monkeypatch, "Ankimon.dialog_boxes.trading.trading", PokemonTrade=opened
+    )
     answer = pc.bridge.trade("active")
     assert answer["ok"] is False and "can't trade it" in answer["message"]
     assert pc.bridge.trade("riolu")["ok"] is True
@@ -166,7 +168,9 @@ def test_evolve_asks_only_when_it_is_ready(pc, monkeypatch):
 def test_a_window_that_fails_to_open_is_reported(pc, monkeypatch):
     problem = RuntimeError("deleted")
     trade = MagicMock(side_effect=problem)
-    _module(monkeypatch, "Ankimon.pyobj.pokemon_trade", PokemonTrade=trade)
+    _module(
+        monkeypatch, "Ankimon.dialog_boxes.trading.trading", PokemonTrade=trade
+    )
     assert pc.bridge.trade("riolu")["ok"] is True
     pc.wait(20)
     services.ui.report_error.assert_called_once()

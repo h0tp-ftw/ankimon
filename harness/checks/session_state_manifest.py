@@ -86,6 +86,7 @@ STATE = {
     "Ankimon.functions.spinda_sprites:_requested": (PROCESS, "sprite files are shared by every profile"),
     "Ankimon.gui_classes.overview_team:_SPRITE_URI_CACHE": (PROCESS, "sprite files are shared by every profile"),
     "Ankimon.ankimon_pc_web.pc_bridge:visible_part": (PROCESS, "sprite files are shared by every profile"),
+    "Ankimon.dialog_boxes.trading.trading_bridge:visible_part": (PROCESS, "sprite files are shared by every profile"),
     "Ankimon.ankimon_pc_web.pc_data:_english_entries": (PROCESS, "texts that ship with the add-on"),
     "Ankimon.const:gen_ids": (PROCESS, "constant table"),
     "Ankimon.const:status_names": (PROCESS, "constant table"),

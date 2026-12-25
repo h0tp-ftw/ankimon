@@ -1,0 +1,91 @@
+/* Layout of the trade window. Colors and parts come from pixel-ui.css:
+   this sheet places things, it draws nothing the system doesn't. */
+
+html, body { height: 100%; }
+
+body { margin: 0; }
+
+/* The drawn signs are symbols, not pictures: they never take up room. */
+svg[hidden] { display: none; }
+
+.trade {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 100%;
+    padding: 14px 22px 16px;
+}
+
+.trade-head { display: flex; align-items: center; gap: 10px; }
+.trade-title { flex: 1; margin: 0; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+
+.icon-button { display: grid; flex: none; place-items: center; width: 34px; height: 34px; margin-right: -10px; color: var(--text-muted); --step: 4px; }
+.icon-button:hover { background: var(--bg-card); color: var(--text-bright); }
+.icon-button:focus-visible { --plate: var(--bg-side); --line: var(--cursor); outline: none; background: var(--box); }
+.icon-button svg { width: 14px; height: 14px; }
+
+/* Two stages side by side; what the arrow points at is what you receive. */
+.trade-stages { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 12px; }
+.trade-side { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.trade-who { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+.trade-name { display: flex; align-items: baseline; justify-content: center; gap: 7px; margin: 0; min-height: 1.4em; font-size: 1rem; font-weight: 500; line-height: 1.3; color: var(--text-bright); text-align: center; overflow-wrap: anywhere; }
+.trade-name b { font-weight: 500; }
+.trade-swap { align-self: center; color: var(--text-muted); padding-bottom: 30px; }
+
+/* The stage: a sprite standing on ground in the color of its first type,
+   as in the Pokémon PC. Trading away is the gray half of the trade. */
+.stage { --ground-width: 116px; position: relative; width: 100%; height: 116px; overflow: hidden; }
+.stage::before {
+    content: "";
+    position: absolute;
+    left: calc((100% - var(--ground-width)) / 2);
+    bottom: 0;
+    width: var(--ground-width);
+    height: calc(var(--ground-width) / 4);
+    background: color-mix(in srgb, var(--ground, transparent) 34%, var(--bg-side));
+    clip-path: polygon(0 25%, 6% 25%, 6% 12.5%, 15% 12.5%, 15% 0, 85% 0, 85% 12.5%, 94% 12.5%, 94% 25%, 100% 25%,
+                       100% 75%, 94% 75%, 94% 87.5%, 85% 87.5%, 85% 100%, 15% 100%, 15% 87.5%, 6% 87.5%, 6% 75%, 0 75%);
+}
+.stage img { position: absolute; left: 50%; bottom: 0; max-width: none; image-rendering: pixelated; transform: translateX(-50%); }
+#your-stage img { filter: grayscale(1); }
+.stage .pokeball { position: absolute; left: 50%; bottom: 26px; width: 33px; height: 33px; transform: translateX(-50%); }
+
+/* The dialogue box keeps its size while its line changes. */
+.trade .px-dialogue { min-height: 58px; }
+.trade .px-dialogue img { align-self: flex-start; }
+
+#code-step, #password-step { display: flex; flex-direction: column; gap: 10px; }
+#code-step[hidden], #password-step[hidden] { display: none; }
+#code-step .px-heading, #password-step .px-heading { margin: 2px 0 0; }
+#code-step label, #password-step label { font: inherit; color: inherit; }
+
+/* The row keeps its name on the left; the switch hugs its own word and track. */
+#legacy-row .px-switch { width: auto; }
+#legacy-row .px-name { white-space: nowrap; }
+
+.copy-row { display: flex; align-items: stretch; gap: 10px; }
+.copy-row .px-field { flex: 1; min-width: 0; }
+
+.button-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+
+/* Pop-ups. The dialog itself is the shade behind the box. */
+.pop-up {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    max-height: none;
+    padding: 12px;
+    border: 0;
+    color: inherit;
+    background: var(--scrim, rgba(4, 7, 11, 0.78));
+}
+.pop-up[open] { display: flex; align-items: center; justify-content: center; }
+.pop-up > * { display: flex; flex-direction: column; width: min(100%, 420px); padding: 12px 16px 14px; }
+.pop-up h3 { margin: 0; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+.pop-up p { margin: 6px 0 0; line-height: 1.5; color: var(--text-main); }
+
+@media (max-width: 470px) {
+    .trade { padding-inline: 16px; }
+    .stage { --ground-width: 104px; height: 104px; }
+}

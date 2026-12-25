@@ -30,6 +30,16 @@ sys.modules["Ankimon.pyobj.pokemon_trade"] = pokemon_trade_module
 spec.loader.exec_module(pokemon_trade_module)
 check_and_award_monthly_pokemon = pokemon_trade_module.check_and_award_monthly_pokemon
 
+# The trade mechanism moved to dialog_boxes/trading (trading.py); load it the
+# same way, since it is what the trade-code and Shedinja tests exercise.
+_trading_spec = importlib.util.spec_from_file_location(
+    "Ankimon.dialog_boxes.trading.trading",
+    _src / "Ankimon" / "dialog_boxes" / "trading" / "trading.py",
+)
+trading_module = importlib.util.module_from_spec(_trading_spec)
+sys.modules["Ankimon.dialog_boxes.trading.trading"] = trading_module
+_trading_spec.loader.exec_module(trading_module)
+
 
 @pytest.mark.parametrize("legacy", [False, True])
 @pytest.mark.parametrize(
@@ -40,14 +50,14 @@ check_and_award_monthly_pokemon = pokemon_trade_module.check_and_award_monthly_p
     ],
 )
 def test_trade_codes_preserve_form_moves(legacy, attacks):
-    trade = pokemon_trade_module.PokemonTrade.__new__(pokemon_trade_module.PokemonTrade)
+    trade = trading_module.PokemonTrade.__new__(trading_module.PokemonTrade)
     trade.moves_file_path = _src / "Ankimon" / "data_files" / "moves.json"
     trade.attacks = attacks
     fields = [10301, 50, 0, 0, *([0] * 6), *([31] * 6)]
     if not legacy:
         fields = [-200, *fields, 12]
     code = ",".join([*map(str, fields), trade.attack_ids()])
-    canonical = pokemon_trade_module.parse_to_canonical(code)
+    canonical = trading_module.parse_to_canonical(code)
     move_ids = [int(value) for value in canonical.split(",")[-4:]]
     assert move_ids == [920, 535, 588, 33]
     assert [trade.find_move_by_num(n)["name"] for n in move_ids[:3]] == [
@@ -1077,9 +1087,7 @@ def test_monthly_challenge_and_traded_shedinja_have_one_hp():
         )
         assert challenge["current_hp"] == 1
 
-        trade = pokemon_trade_module.PokemonTrade.__new__(
-            pokemon_trade_module.PokemonTrade
-        )
+        trade = trading_module.PokemonTrade.__new__(trading_module.PokemonTrade)
         assert (
             trade.calculate_max_hp(
                 1,
