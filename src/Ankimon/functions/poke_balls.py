@@ -1,6 +1,8 @@
 """How likely each Poké Ball is to catch a wild Pokémon that hasn't fainted. Aqt-free.
 
-The rules are those of Generation IV: capture rate, remaining HP, ball and status.
+Ankimon approximates Generation IV capture odds using the species' capture rate,
+remaining HP, ball and status. The picker and the throw use the modified rate
+divided by 255. This skips the integer rounding in the games' four shake checks.
 """
 
 # How many times better than a Poké Ball each one is. Those with a condition are in
