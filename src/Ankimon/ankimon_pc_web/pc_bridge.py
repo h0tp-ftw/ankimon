@@ -54,6 +54,10 @@ class PcBridge(QObject):
     def getClock(self):
         return self._data.clock()
 
+    @pyqtSlot(bool, result="QVariant")
+    def disableAnimations(self, disabled):
+        return self._data.disable_animations(disabled)
+
     @pyqtSlot(str, int, str, str, result="QVariant")
     def teachMove(self, individual_id, slot, move, expected_json):
         return self._data.teach_move(individual_id, slot, move, expected_json)

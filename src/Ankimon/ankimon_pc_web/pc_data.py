@@ -91,6 +91,7 @@ STATS = {
 # Sorted by a number that the page shows on each Pokémon.
 VALUE_SORTS = ("cp", "friendship", "iv", "ev", *STATS)
 ENGLISH = 9
+NO_ANIMATIONS = "gui.pc_disable_animations"
 
 # What a Pokémon can hold, by the category in items.csv. ItemWindow.battle_item_action
 # offers the same ones during a battle.
@@ -207,22 +208,27 @@ class PcData:
 
         def message():
             self._refuse_after_a_switch()
-            from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
-
-            try:
-                # A paused replay keeps the database locked. Don't make Anki wait for it.
-                with mobile_sync_guard():
-                    return {"message": action(str(individual_id), *args) or ""}
-            except MobileSyncBusy:
-                raise Refused(
-                    "Mobile battles are being resolved. Finish or stop them first."
-                ) from None
+            return {"message": self._save(action, str(individual_id), *args) or ""}
 
         result = self.answer(message)
         if result["ok"] and result["message"]:
             self._log("info", result["message"])
         details = self.details(individual_id)
         return {**result, "details": details if details["ok"] else None}
+
+    @staticmethod
+    def _save(action, *args):
+        """``action(*args)``, unless a paused replay keeps the database locked."""
+        from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
+
+        try:
+            # Don't make Anki wait for the replay.
+            with mobile_sync_guard():
+                return action(*args)
+        except MobileSyncBusy:
+            raise Refused(
+                "Mobile battles are being resolved. Finish or stop them first."
+            ) from None
 
     def box(self, query_json):
         return self.answer(self._box, query_json)
@@ -263,6 +269,15 @@ class PcData:
     def release(self, individual_id):
         return self.act(self._release, individual_id)
 
+    def disable_animations(self, disabled):
+        """Save the switch in the sidebar. The next box says what is saved."""
+
+        def save():
+            self._save(services.settings.set, NO_ANIMATIONS, bool(disabled))
+            return {}
+
+        return self.answer(save)
+
     def clock(self):
         """The time that decides evolutions, also those by level."""
         now = _now_in_configured_tz()
@@ -297,6 +312,9 @@ class PcData:
     def _setting(key, default):
         settings = services.settings
         return default if settings is None else settings.get(key, default)
+
+    def _is_still(self):
+        return bool(self._setting(NO_ANIMATIONS, False))
 
     def _language(self):
         return _int(self._setting("misc.language", ENGLISH), ENGLISH)
@@ -465,6 +483,7 @@ class PcData:
             "boxes": boxes,
             "size": size,
             "clock": self.clock(),
+            "still": self._is_still(),
             "pokemon": [
                 self._tile(
                     entry,
@@ -527,7 +546,8 @@ class PcData:
         )
 
     def _sprite(self, species, name, shiny, gender, individual=None):
-        kind = "gif" if self._setting("gui.gif_in_collection", True) else "png"
+        animated = self._setting("gui.gif_in_collection", True) and not self._is_still()
+        kind = "gif" if animated else "png"
         path = get_sprite_path(
             "front", kind, species, shiny, gender or "N", name, individual
         )

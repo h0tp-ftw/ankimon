@@ -15,6 +15,7 @@ from Ankimon.functions.pokedex_functions import search_pokedex
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.services import services
 
+NO_ANIMATIONS = "gui.pc_disable_animations"
 SIX = ("hp", "atk", "def", "spa", "spd", "spe")
 EMBER = ["flamethrower", "airslash", "slash", "dragonbreath"]
 
@@ -345,6 +346,17 @@ def test_a_paused_replay_is_not_waited_for(pc):
     assert pc.set_favorite("snorlax", True)["ok"]
 
 
+def test_the_switch_for_animations_is_refused_while_it_can_not_be_saved(pc, settings):
+    from Ankimon.functions.mobile_sync import _mobile_sync_lock
+
+    with _mobile_sync_lock:
+        answer = pc.disable_animations(True)
+    assert not answer["ok"] and "Mobile battles" in answer["message"]
+    assert NO_ANIMATIONS not in settings and pc.ask()["still"] is False
+    assert pc.disable_animations(True) == {"ok": True}
+    assert settings[NO_ANIMATIONS] is True and pc.ask()["still"] is True
+
+
 # ---------------- Details ----------------
 def test_details(pc, settings, at):
     at(12)
@@ -528,6 +540,31 @@ def test_a_sprite_is_drawn_from_the_whole_record(pc, monkeypatch):
     pc.ask()
     pc.details("spinda")
     assert drawn == [saved("spinda")] * 2
+
+
+@pytest.mark.parametrize(
+    "everywhere, still, kind",
+    [(True, None, "gif"), (True, False, "gif"), (True, True, "png"), (False, None, "png")],
+)  # fmt: skip
+def test_disabled_animations_leave_only_still_sprites(
+    pc, settings, monkeypatch, everywhere, still, kind
+):
+    """In the box, the details and the evolution tree. Other windows keep theirs."""
+    settings["gui.gif_in_collection"] = everywhere
+    if still is not None:
+        settings[NO_ANIMATIONS] = still
+    drawn = []
+
+    def sprite(_side, kind, species, *_rest):
+        drawn.append((kind, species))
+        return "user_files/sprites/any"
+
+    monkeypatch.setattr(pc_data, "get_sprite_path", sprite)
+    pc.add("ivysaur")
+    pc.ask()
+    pc.details("ivysaur")
+    assert drawn == [(kind, 2), (kind, 2), (kind, 3), (kind, 1)]
+    assert settings["gui.gif_in_collection"] is everywhere
 
 
 def test_shedinja_has_one_hp(pc):
