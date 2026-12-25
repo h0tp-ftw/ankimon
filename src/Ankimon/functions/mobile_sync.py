@@ -57,28 +57,6 @@ def _mobile_battle_language() -> str:
         return "en"
 
 
-def _mobile_sync_configured(settings) -> bool:
-    """Whether the durable desktop-processed dedup record must be written.
-
-    This MUST match the condition under which mobile-review detection actually
-    runs. Detection is registered unconditionally (setup_ankimon_sync_hooks) and
-    self-gates only on ``mobile.enabled`` — it is driven by Anki's native AnkiWeb
-    sync, which is independent of the legacy ``misc.ankiweb_sync`` file-sync
-    toggle. Gating this durable write on ``misc.ankiweb_sync`` (default False)
-    while detection ignores it meant that, in the default config, a restart lost
-    the in-memory desktop-session set and detection re-queued already-battled
-    desktop reviews as phantom mobile battles (double XP/catches). So gate the
-    record on the same flag detection uses: ``mobile.enabled``."""
-    if settings is None:
-        # Unknown config: keep the safe de-dupe record rather than risk a mobile
-        # double-process on the next sync.
-        return True
-    try:
-        return bool(settings.get("mobile.enabled", True))
-    except Exception:
-        return True
-
-
 def record_desktop_review(revlog_id: int, card_id: int = None) -> None:
     """Record a revlog.id that Ankimon handled on desktop this inter-sync interval.
 
@@ -101,14 +79,9 @@ def record_desktop_review(revlog_id: int, card_id: int = None) -> None:
             from ..services import services
 
             db = services.db
-            # A paired computer can have mobile detection enabled even when
-            # this one doesn't. It needs the same exclusions with the game.
-            sync = getattr(services, "_save_sync", None)
-            if db is not None and (
-                _mobile_sync_configured(services.settings)
-                or db.db_path in getattr(sync, "paired_targets", ())
-                or db.db_path == getattr(sync, "pairing", None)
-            ):
+            # Also while mobile reviews are off here. They can be switched on
+            # later, or be on at a paired computer that gets this save.
+            if db is not None:
                 db.record_desktop_processed_review(revlog_id, card_id)
         except Exception:
             pass
