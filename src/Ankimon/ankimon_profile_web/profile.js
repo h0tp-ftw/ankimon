@@ -535,7 +535,9 @@
 
     function closeChooser() {
         if (!chooserIsOpen()) return;
-        $('#sprite-modal').classList.add('hidden');
+        const modal = $('#sprite-modal');
+        window.closePixelMenuIn?.(modal);
+        modal.classList.add('hidden');
         $('.app-container').inert = false;
         // A live update can replace what opened the chooser.
         (opener?.isConnected ? opener : $('[data-action="sprite"]'))?.focus({preventScroll: true});
