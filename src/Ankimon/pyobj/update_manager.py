@@ -20,7 +20,12 @@ from aqt import mw
 from aqt.operations import QueryOp
 
 from ..resources import addon_dir
-from ..save_import import _fsync_directory, _is_link
+from ..save_import import (
+    _fsync_directory,
+    _is_file_lock_error,
+    _is_link,
+    _retry_on_file_lock,
+)
 from . import github_api
 
 REPO_OWNER = "h0tp-ftw"
@@ -1115,6 +1120,23 @@ def save_update_state(
         print(f"Ankimon Updater: Failed to save update state: {e}")
 
 
+def is_version_waiting(
+    channel: str, installed: str, releases: list[dict], remote_sha: Optional[str]
+) -> bool:
+    """Is there something newer on the channel the player follows? Not while they
+    paused it, and not in a git checkout, which updates with ``git pull``."""
+    state = read_update_state() or {}
+    skip_until = state.get("skip_until")
+    paused = isinstance(skip_until, (int, float)) and time.time() < skip_until
+    if paused or is_git_clone():
+        return False
+    if channel == CHANNEL_MAIN:
+        followed = state.get("source_type") == "branch"
+        return bool(followed and remote_sha and state.get("commit_sha") != remote_sha)
+    newest = latest_release_for_channel(channel, releases=releases)
+    return bool(newest) and is_newer_version(newest["name"], installed)
+
+
 def set_update_skip_until(skip_until: float):
     try:
         state = read_update_state() or {}
@@ -1302,6 +1324,12 @@ def _collect_code_files(gitignore_patterns: list[str]) -> dict[str, Path]:
     return code_files
 
 
+def _same_contents(archive: zipfile.ZipFile, name: str, path: Path) -> bool:
+    if archive.getinfo(name).file_size != path.stat().st_size:
+        return False
+    return archive.read(name) == path.read_bytes()
+
+
 def _copy_verified(source: Path, destination: Path, *, durable=False) -> None:
     """Copy a recovery file and check its bytes before relying on it."""
     shutil.copy2(source, destination)
@@ -1389,6 +1417,27 @@ def _download_and_extract_submodule(
             os.unlink(zip_path)
         except OSError:
             pass
+
+
+def _log_failed_update(message: str) -> None:
+    """Keep the reason. The window that shows it may already be closed."""
+    try:
+        from ..services import services
+
+        services.logger.log("error", message)
+    except Exception:
+        print(f"Ankimon Updater: {message}")
+
+
+def _locked_file_advice(error: BaseException) -> str:
+    """What a player can do when Windows would not let go of a file."""
+    if not _is_file_lock_error(error):
+        return ""
+    return (
+        ".\n\nAnki or another program may be using this file. To update anyway, download "
+        f"Ankimon.ankiaddon from https://github.com/{REPO_OWNER}/{REPO_NAME}/releases, "
+        "close Anki, and then open the downloaded file."
+    )
 
 
 def pause_sounds_for_update() -> None:
@@ -1507,10 +1556,11 @@ def apply_update(
             return False
         dest = addon_dir / rel
         ensure_install_dir(dest.parent)
-        with archive.open(name) as source, dest.open("xb") as target:
-            # Record even a half-written file if decompression or disk I/O fails.
-            installed_files.append(dest)
-            shutil.copyfileobj(source, target)
+        with archive.open(name) as source:
+            with _retry_on_file_lock(lambda: dest.open("xb")) as target:
+                # Record even a half-written file if decompression or disk I/O fails.
+                installed_files.append(dest)
+                shutil.copyfileobj(source, target)
         return True
 
     try:
@@ -1548,9 +1598,17 @@ def apply_update(
             if not new_files:
                 return False, "No addon files found in the archive.", None
 
+            code_files = _collect_code_files(gitignore_patterns)
+            # Leave a file alone if the new version has the same one. Windows can't
+            # delete a file that is in use, and one of them undoes the whole update.
+            for rel_path, zip_name in list(new_files.items()):
+                if rel_path in code_files and _same_contents(
+                    zf, zip_name, code_files[rel_path]
+                ):
+                    del new_files[rel_path], code_files[rel_path]
+
             log(f"Archive validated: {len(new_files)} files to install.")
 
-            code_files = _collect_code_files(gitignore_patterns)
             originals = len(code_files)
             total_install = len(new_files)
             total_work = 2 * originals + total_install
@@ -1592,7 +1650,7 @@ def apply_update(
             log("Removing old addon code...")
             recovery_needed = True
             for removed, (rel, full_path) in enumerate(code_files.items(), 1):
-                full_path.unlink()
+                _retry_on_file_lock(full_path.unlink)
                 removed_files.append(rel)
                 if removed % 10 == 0 or removed == originals:
                     progress(
@@ -1605,7 +1663,7 @@ def apply_update(
             for rel_dir in code_dirs:
                 directory = addon_dir / rel_dir
                 if not any(directory.iterdir()):
-                    directory.rmdir()
+                    _retry_on_file_lock(directory.rmdir)
 
             log("Installing new files...")
             installed = 0
@@ -1679,12 +1737,16 @@ def apply_update(
                 pass
 
         if not recovery_needed:
-            return False, f"Update aborted before addon files were changed: {e}", None
+            message = f"Update aborted before addon files were changed: {e}"
+            _log_failed_update(message)
+            return False, message, None
 
         # --- Rollback ---
         recovery_log(f"Update failed: {e}. Restoring original code files...")
         rollback_count = 0
         restore_errors = []
+        # Wait for files in use, but not for each of them if they all are.
+        deadline = time.monotonic() + 15
         # Remove only paths this attempt created, youngest directories first.
         # An unrelated file appearing during the update is never swept away.
         for paths, remove in (
@@ -1693,7 +1755,7 @@ def apply_update(
         ):
             for path in reversed(paths):
                 try:
-                    remove(path)
+                    _retry_on_file_lock(lambda: remove(path), deadline)
                 except FileNotFoundError:
                     pass
                 except OSError as error:
@@ -1707,7 +1769,7 @@ def apply_update(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 if os.path.lexists(dest):
                     raise FileExistsError(f"Restore destination is occupied: {dest}")
-                _copy_verified(backup_path, dest)
+                _retry_on_file_lock(lambda: _copy_verified(backup_path, dest), deadline)
                 rollback_count += 1
             except Exception as restore_error:
                 restore_errors.append(f"{rel}: {restore_error}")
@@ -1715,18 +1777,20 @@ def apply_update(
 
         if restore_errors:
             recovery_log("Rollback incomplete: " + "; ".join(restore_errors))
-            return (
-                False,
+            message = (
                 f"Update failed: {e}. Rollback incomplete: "
                 f"{len(restore_errors)} file or directory operation(s) failed. "
                 f"First restore error: {restore_errors[0]}. "
                 f"Recovery backup retained at: {backup_dir}. "
-                "Keep this backup for manual recovery or reinstall Ankimon.",
-                None,
+                "Keep this backup for manual recovery or reinstall Ankimon."
             )
+            _log_failed_update(message)
+            return False, message, None
 
         recovery_needed = False
-        return False, f"Update failed; original code files were restored: {e}", None
+        message = f"Update failed; original code files were restored: {e}"
+        _log_failed_update(message)
+        return False, message + _locked_file_advice(e), None
     finally:
         if backup_dir is not None and not recovery_needed:
             try:

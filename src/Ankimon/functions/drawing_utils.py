@@ -22,9 +22,61 @@ except Exception:
     _HAVE_QT = False
 
 
+def _shown_part(msg, x):
+    """The text and lines of a message, without the moves or what came of them if the
+    player leaves those out. Only an HP change has an ``x``."""
+    settings = services.settings
+    lines = getattr(msg, "lines", None)
+    effects = settings.get("gui.battle_log_effects", True)
+    if lines is not None:
+        moves = settings.get("gui.battle_log_moves", True)
+        lines = [line for line in lines if (moves if line.move else effects)]
+        return "\n".join(lines), lines
+    return ("" if x and not effects else msg), None
+
+
+def show_message(msg, color, x=0):
+    """Show a message with ``tooltipWithColour``. Call this one, never that one.
+
+    Onigiri puts its own function in place of that one and shows all that it gets. So
+    what the player turned off in Ankimon's settings is taken out first."""
+    show = tooltipWithColour
+    if show is not _own_tooltip:
+        text, lines = _shown_part(msg, x)
+        if (
+            not text
+            or reviewer_popups_muted()
+            or not services.settings.get("gui.reviewer_text_message_box")
+        ):
+            show = _own_tooltip  # Shows nothing, but writes the log.
+        elif text != msg:
+            # The other function logs what it gets. The log has the rest, too.
+            if services.logger is not None:
+                hidden = [line for line in msg.lines if line not in lines]
+                services.logger.game_log("\n".join(hidden))
+            msg = type(msg)(text, lines)
+    if x:
+        show(msg, color, x=x)
+    else:
+        show(msg, color)
+
+
 def tooltipWithColour(
-    msg, color, x=0, y=20, xref=1, parent=None, width=0, height=0, centered=False
+    msg,
+    color,
+    x=0,
+    y=20,
+    xref=1,
+    parent=None,
+    width=0,
+    height=0,
+    centered=False,
 ):
+    """Show a message. The review screen shows each line of a ``BattleLog`` on the side
+    of the Pokémon that it is about. Only an HP change has an ``x``: whose it is.
+
+    Other add-ons put a function with these parameters in place of this one, so a new
+    parameter is an error in every review (#1289, #1290)."""
     # Structured event first — the observable record of this on-screen message,
     # emitted in both GUI and headless modes.
     events.emit("tooltip", message=msg, color=color)
@@ -42,12 +94,22 @@ def tooltipWithColour(
         settings.get("gui.reviewer_text_message_box_time") * 1000
     )  # time for pop up message
 
-    if reviewer_text_message_box and parent is None:
+    text, lines = _shown_part(msg, x)  # The log has it all.
+
+    if reviewer_text_message_box and parent is None and (text or lines is not None):
+        # A turn without any lines still takes the last one's away.
         reviewer = services.reviewer
-        if reviewer is not None and reviewer.show_battle_message(msg, color, x, period):
+        if reviewer is not None and reviewer.show_battle_message(
+            text, color, x, period, lines
+        ):
             if services.logger is not None:
                 services.logger.log_and_showinfo("game", msg)
             return
+
+    if not text:
+        if reviewer_text_message_box and services.logger is not None:
+            services.logger.game_log(msg)
+        return
 
     class CustomLabel(QLabel):
         def mousePressEvent(self, evt):
@@ -80,7 +142,7 @@ def tooltipWithColour(
         lab.setFrameShape(QFrame.Shape.StyledPanel)
         lab.setLineWidth(2)
         lab.setWindowFlags(Qt.WindowType.ToolTip)
-        lab.setText(msg)
+        lab.setText(text)
         lab.setAlignment(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
 
         if width > 0:
@@ -105,6 +167,9 @@ def tooltipWithColour(
         logger = services.logger
         if logger is not None:
             logger.log_and_showinfo("game", msg)
+
+
+_own_tooltip = tooltipWithColour
 
 
 def show_in_ankimon_window(msg: str) -> bool:

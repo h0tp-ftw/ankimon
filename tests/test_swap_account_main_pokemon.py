@@ -4,7 +4,7 @@ update_main_pokemon() mutates the passed-in object IN PLACE only when the newly
 active DB already has a saved main Pokemon; when it does not (e.g. the first
 switch to ankimonDEV.db) it RETURNS a fresh, unrelated PokemonObject. The bug:
 swap_ankimon_account() used to discard that return, so the live main_pokemon
-singleton (shared by test_window / battle_loop / pokemon_pc) kept showing the
+singleton (shared by test_window / battle_loop) kept showing the
 previous account's Pokemon after the swap.
 
 The fix captures the return and, when it is a different object, copies its stats

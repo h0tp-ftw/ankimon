@@ -1,23 +1,26 @@
 /* Layout of the Team page. Colors and shared parts are in ../web/pixel-ui.css. */
 :root {
-    --heading-height: 68px;
-    --gutter: clamp(22px, 3vw, 48px);               /* The cursor hangs in it. */
-    --edge: max(var(--gutter), calc(50% - 510px));  /* The page is 1020px at most. */
+    /* The title sits where the other screens have it: in the sidebar of pixel-shell.css. */
+    --heading-height: 86px;
+    --sidebar-width: clamp(210px, 20.5vw, 248px);
+    --side: 16px;
+    --edge: calc(var(--side) + 9px);  /* The title picture, the tiles and Save Team are on it. */
+    --text: calc(var(--sidebar-width) + clamp(24px, 3vw, 48px));  /* The tabs and the names start here. */
 }
 
 body { margin: 0; overflow: hidden; background: var(--bg-dark); color: var(--text-main); user-select: none; }
 input { user-select: text; }
 .hidden { display: none !important; }
 ::-webkit-scrollbar { display: none; }  /* Qt does not know scrollbar-width yet. */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 #page, main { display: flex; flex-direction: column; }
 #page { height: 100vh; }
 main { flex: 1; min-height: 0; }
 
 /* Header */
-.top-bar { display: flex; align-items: center; gap: 28px; flex: none; min-height: var(--heading-height); padding-inline: var(--edge); background: var(--bg-side); }
-.nav-switcher { flex: none; margin-left: -9px; }  /* Puts the picture on the edge. */
+.top-bar { display: flex; align-items: center; flex: none; min-height: var(--heading-height); padding-inline: var(--edge); background: var(--bg-side); }
+/* As wide as in a sidebar, so that the arrow stays in place too. -9px puts the picture on the edge. */
+.nav-switcher { flex: none; width: calc(var(--sidebar-width) - 2 * var(--side) - 1px); margin: 0 calc(var(--text) - var(--sidebar-width) + var(--side) + 1px) 0 -9px; }
 .tabs { display: flex; gap: 28px; align-self: stretch; }
 .tabs .px-tab { padding-block: 0; }
 .save-actions { display: flex; gap: 8px; margin-left: auto; }
@@ -36,13 +39,10 @@ main { flex: 1; min-height: 0; }
 }
 /* Everything in a tile is on its middle line. */
 .slot { --line: var(--line-soft, #232e3b); --plate: var(--bg-card); display: flex; align-items: center; gap: 24px; position: relative; padding: 6px 22px 6px 20px; text-align: left; }
-/* Tiles, buttons and the two boxes under the tiles have larger steps. The part
+/* The tiles and the two boxes under them have the corners of a px-button: the part
    itself is the line, and a plate with the same steps covers the inside. */
-.slot.px-tile, .px-button, .fact .dropdown { --step: 4px; position: relative; isolation: isolate; background: var(--line); box-shadow: none; }
-:is(.slot, .px-button, .fact .dropdown)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
-.px-button:disabled { --line: var(--line-soft, #2a3543); --plate: var(--disabled, #131922); background: var(--line); box-shadow: none; }
-.px-button.primary:not(:disabled, :focus-visible)::before { content: none; }
-.px-button.primary:focus-visible { --plate: var(--accent-blue); background: var(--line); box-shadow: none; }
+.slot.px-tile.px-tile, .fact .dropdown { --step: 4px; position: relative; isolation: isolate; background: var(--line); box-shadow: none; }
+:is(.slot, .fact .dropdown)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
 .slot:is(.current, [aria-expanded="true"]) { --plate: var(--selection); --line: var(--selection-line); }
 .slot:focus-visible { --line: var(--cursor); }
 .slot-number { flex: none; width: 14px; text-align: center; font-weight: 700; color: var(--text-muted); }
@@ -69,14 +69,15 @@ main { flex: 1; min-height: 0; }
 .fact .px-switch[aria-checked="true"] { color: var(--value); }
 .fact :is(.dropdown, .px-field, .px-button) { height: 56px; }  /* The tallest picture stays clear of the frame. */
 .dropdown { position: relative; width: 122px; }
-.dropdown select { appearance: none; padding-right: 38px; }
+.dropdown select.px-field { padding-right: 38px; background: var(--box); }  /* It has its own arrow. */
 .fact select.px-field { background: none; box-shadow: none; }
 .fact .dropdown:has(:focus-visible) { --line: var(--cursor); }
 #xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
 #xp-share .sprite { flex: none; width: 48px; height: 48px; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
 #xp-share .px-shiny { pointer-events: none; }  /* The tip of the holder says more. */
-#xp-share > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#xp-share > span, #xp-share .px-shiny { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#xp-share .px-shiny { display: block; }  /* Its dots are gold too. */
 /* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
 :is(#xp-share, .dropdown)::after {
     content: "";
@@ -192,7 +193,7 @@ main { flex: 1; min-height: 0; }
 .fighter:is([data-height="0"], [data-height="1"]) .signs span:last-child { font-weight: 600; color: var(--danger); }
 
 /* With sprites hidden, the team stays in its Poké Balls, which are drawn here, and the
-   sun says which type it is. */
+   sun says which type it is. The word is on the sun, which has the same color in both themes. */
 .ankimon-sprites-hidden .fighter[data-height]::before {
     content: "";
     position: absolute;
@@ -204,13 +205,12 @@ main { flex: 1; min-height: 0; }
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Cpath fill='%230c1118' d='M4 0h5v1h2v1h1v2h1v5h-1v2h-1v1H9v1H4v-1H2v-1H1V9H0V4h1V2h1V1h2z'/%3E%3Cpath fill='%23e5484d' d='M4 1h5v1h2v2h1v2H9V5H8V4H5v1H4v1H1V4h1V2h2z'/%3E%3Cpath fill='%23fff' d='M1 7h3v1h1v1h3V8h1V7h3v2h-1v2H9v1H4v-1H2V9H1zM5 5h3v3H5z'/%3E%3Cpath fill='%23ff9aa0' d='M4 2h2v1H4zM3 3h1v1H3z'/%3E%3C/svg%3E");
     transform: translateX(-50%);
 }
-.ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; }
+.ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; color: var(--on-type); }
 
 /* Under the arena, each type with the same rocks, small */
 .foes { flex: none; padding-block: 14px 18px; }
 .foe { padding: var(--gap); }
 .foe .px-type { display: block; text-align: center; }
-.foe[aria-checked="true"] { background: var(--tile-on, #22405f); }
 .rocks { display: flex; justify-content: center; gap: 3px; height: 22px; margin-top: 7px; }
 .rocks i { width: 10px; height: 2px; margin-top: 10px; background: var(--text-muted); }
 .rocks [data-height="3"] { height: 7px; margin-top: 5px; background: var(--text-bright); }
@@ -241,6 +241,12 @@ main { flex: 1; min-height: 0; }
 .ankimon-sprites-hidden .slot::after { content: none; }
 @media (min-width: 1400px) and (min-height: 860px) { .slot { --ground-width: 192px; } }
 @media (max-width: 950px) { .slot { --ground-left: 40px; } }
+/* The picture is in the middle of its room, so that the names start under the tabs. */
+@media (min-width: 1050px) {
+    .slot { --room: calc((var(--text) - var(--edge) - 82px - var(--ground-width)) / 2); --ground-left: calc(58px + var(--room)); }
+    .slot :is(.sprite, .plus) { margin-inline: var(--room); }
+    .ankimon-sprites-hidden .slot :is(.sprite, .plus) { margin-inline: 0; }
+}
 
 .menu { position: fixed; z-index: 600; max-height: min(420px, 100vh - 16px); overflow-y: auto; scrollbar-width: none; }
 .menu .px-nav { min-height: 34px; padding: 5px 26px 5px 20px; white-space: nowrap; }
@@ -248,10 +254,13 @@ main { flex: 1; min-height: 0; }
 /* The tile keeps the room of the picture, so that the names stay in line. */
 .ankimon-sprites-hidden :is(.item, #xp-share .sprite, .pick .sprite) { display: none; }
 .ankimon-sprites-hidden #xp-share { padding-left: 13px; }
+/* The tag was over the picture. Now it goes under the types. */
+.ankimon-sprites-hidden .pick.pick { min-height: 106px; }
+.ankimon-sprites-hidden .pick.pick .px-tag { position: relative; inset: auto; }
 .ankimon-sprites-hidden .slot .sprite { width: 0; }
 
 /* It explains a control and never takes the mouse. */
-.tip { position: fixed; z-index: 700; width: max-content; max-width: min(320px, 100vw - 16px); font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); pointer-events: none; }
+.tip { position: fixed; z-index: 700; width: max-content; max-width: min(340px, 100vw - 16px); padding: 4px 10px; font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); pointer-events: none; }
 
 /* Two choices, so the whole control is one button that takes the other. */
 .choice { display: grid; place-items: center; pointer-events: none; }  /* Only the arrows light up. */
@@ -259,15 +268,16 @@ main { flex: 1; min-height: 0; }
 
 /* Pop-ups */
 .scrim { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: var(--scrim, rgba(15, 23, 42, 0.85)); }
-.picker { display: flex; flex-direction: column; width: min(900px, 95vw); height: min(640px, 94vh); }
-.picker-head, .picker-tools, .picker-foot { display: flex; align-items: center; gap: 12px; flex: none; padding-inline: 12px; }
+.picker, .unsaved { padding: 12px 16px 14px; }
+.picker { display: flex; flex-direction: column; width: min(900px, 95vw); height: min(660px, 94vh); }
+.picker-head, .picker-tools, .picker-foot { display: flex; align-items: center; gap: 12px; flex: none; }
 .picker-head { justify-content: space-between; }
-.scrim h3 { font-size: 1.15rem; font-weight: 600; color: var(--text-bright); }
+.scrim h3 { font-size: 1.2rem; font-weight: 700; color: var(--text-bright); }
 .picker-tools { padding-block: 10px; }
 .picker-tools #picker-search { flex: 1; }
 .picker-tools .dropdown { width: 150px; }
 .picker-tools .px-stepper { width: 190px; flex: none; }
-.picker-body { flex: 1; min-height: 0; overflow-y: auto; padding-inline: 4px; scrollbar-width: none; }
+.picker-body { flex: 1; min-height: 0; overflow-y: auto; margin-inline: -8px; scrollbar-width: none; }
 .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
 .pick { display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; min-height: 158px; padding: 8px 6px 10px; }
 .pick b { font-weight: 600; color: var(--text-bright); }
@@ -276,19 +286,17 @@ main { flex: 1; min-height: 0; }
 .pick .numbers { gap: 10px; font-size: 0.84rem; }
 .pick .types { justify-content: center; }
 .pick .px-tag { position: absolute; top: 7px; right: 7px; }
-.pick.chosen { background: var(--tile-on, #22405f); }
 .pick[aria-disabled="true"] { cursor: default; }
 .pick[aria-disabled="true"] > :not(.px-tag) { opacity: 0.45; }
 .note { grid-column: 1 / -1; padding: 12px; text-align: center; color: var(--text-muted); }
 .picker-empty { padding: 48px 12px; text-align: center; }
 .picker-empty .px-button { margin-top: 14px; }
-.picker-foot { justify-content: space-between; min-height: 40px; padding-top: 6px; color: var(--text-bright); }
+.picker-foot { justify-content: space-between; min-height: 34px; padding-top: 10px; color: var(--text-bright); }
 #picker-count { flex: none; font-size: 0.88rem; color: var(--text-muted); }
 #picker-count b { font-weight: 600; color: var(--text-bright); }
-.unsaved { width: min(92vw, 440px); padding-top: 8px; }
+.unsaved { width: min(92vw, 440px); }
 .unsaved p { margin-block: 6px 16px; }
-.unsaved > * { margin-inline: 12px; }
-.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; padding-bottom: 8px; }
+.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
 .toast {
     position: fixed;
@@ -299,25 +307,26 @@ main { flex: 1; min-height: 0; }
     padding: 12px 22px;
     font-size: 0.88rem;
     font-weight: 600;
-    background: var(--bg-card);
-    box-shadow: inset 0 0 0 2px var(--accent-blue);
+    --step: 4px;
+    --plate: var(--bg-card);
+    --line: var(--accent-blue);
+    background: var(--box);
     color: var(--text-bright);
     transform: translateX(-50%);
     visibility: hidden;
 }
 .toast.visible { visibility: visible; }
-.toast.error { box-shadow: inset 0 0 0 2px var(--danger); }
+.toast.error { --line: var(--danger); }
 
 /* Room for sprites at twice their size */
 @media (min-width: 1400px) and (min-height: 860px) {
-    :root { --edge: max(var(--gutter), calc(50% - 640px)); }
     .slot .sprite, .plus { width: 192px; height: 192px; }
     .slot .px-name { font-size: 1.5rem; }
     #matchups { --flood: 124px; --rise: clamp(80px, 50vh - 350px, 130px); --sun: 360px; --sprite: 144px; }  /* As wide as a column, so that nobody overlaps */
 }
 
 @media (max-width: 950px) {
-    .top-bar { gap: 20px; }
+    :root { --sidebar-width: 195px; --side: 11px; }
     .tabs { gap: 22px; }
     .slot { gap: 14px; padding-inline: 12px; }  /* The longest species names fit on two lines. */
     .slot .px-name { font-size: 1.06rem; }
@@ -329,6 +338,7 @@ main { flex: 1; min-height: 0; }
     .signs { font-size: 0.8rem; }
 }
 
+@media (max-height: 755px) { :root { --heading-height: 68px; } }
 @media (max-height: 625px) {
     :root { --heading-height: 56px; }
     .panel { padding-block: 10px 14px; }
@@ -340,8 +350,9 @@ main { flex: 1; min-height: 0; }
 
 /* One column of small tiles. The tabs get their own line. */
 @media (max-width: 760px) {
-    :root { --heading-height: 55px; }
-    .top-bar { flex-wrap: wrap; row-gap: 0; }
+    :root { --heading-height: 55px; --side: 18px; }
+    .top-bar { flex-wrap: wrap; }
+    .nav-switcher { width: auto; margin-right: 0; }
     .save-actions { align-items: center; height: 55px; }
     .tabs { order: 1; width: 100%; height: 34px; }
     .team-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 104px; gap: 6px; }
@@ -372,4 +383,9 @@ main { flex: 1; min-height: 0; }
     .picker-tools #picker-search { flex: 1 0 100%; }
     .picker-tools .dropdown { flex: 1; }
     .picker-foot { min-height: 46px; }  /* Room for two lines */
+}
+@media (max-width: 535px) {
+    :root { --side: 13px; }
+    .picker { padding-inline: 4px; }
+    .picker-body { margin-inline: 0; }
 }

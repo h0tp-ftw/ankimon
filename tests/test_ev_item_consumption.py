@@ -147,7 +147,6 @@ def item_window_mod():
         "PyQt6.QtCore",
         "Ankimon.pyobj.evolution_window",
         "Ankimon.pyobj.InfoLogger",
-        "Ankimon.pyobj.pc_box",
         "Ankimon.pyobj.pokemon_obj",
         "Ankimon.pyobj.settings",
         "Ankimon.pyobj.starter_window",
@@ -226,6 +225,7 @@ def _make_window(mod, db, main_pokemon=None):
     db.main_pokemon = main_pokemon
     mod.save_main_pokemon = MagicMock()
     mod.play_effect_sound = MagicMock()
+    mod.get_pretty_name_for_name = str.title  # The pokedex module is a mock here.
     return win
 
 
@@ -267,7 +267,7 @@ def test_fresh_start_mochi_only_spends_for_the_confirmed_spread(item_window_mod,
     item_window_mod.services.ui = ui
 
     def confirm(name, spread):
-        assert name == pokemon.name and spread == original
+        assert name == "Mewtwo" and spread == original
         if outcome == "new_evs":
             pokemon.ev["hp"] -= 1
         if outcome == "new_main":

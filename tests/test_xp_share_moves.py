@@ -102,6 +102,15 @@ def xp_share(tmp_path, monkeypatch):
             db.close()
 
 
+def test_a_holder_that_is_gone_costs_no_xp(xp_share):
+    """The half for a holder that no longer exists was lost (#1325)."""
+    s = xp_share
+    s.save("active", CHARMANDER, 50, ["flamethrower"])
+
+    assert s.grant(50) == 100
+    assert s.settings["trainer.xp_share"] is None
+
+
 def test_free_slot_learns_move_without_prompt(xp_share):
     """A free slot takes the new move silently; no dialog."""
     s = xp_share

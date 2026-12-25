@@ -1,7 +1,7 @@
 """Light theme of the web shell: palettes, page wiring and the saved choice.
 
 ``web/pixel-ui.css`` holds the light values of the pixel UI and ``theme.css``
-those of the screens that have not moved to it. Settings and Items load both.
+those of the screens that have not moved to it. Screens on the pixel UI load both.
 """
 
 import importlib.util
@@ -15,6 +15,7 @@ SHELL_DIRS = (
     "ankimon_items_web",
     "ankidex",
     "ankimon_mobile_web",
+    "ankimon_pc_web",
     "ankimon_profile_web",
     "ankimon_manager_web",
 )
@@ -31,11 +32,17 @@ PIXEL_FILES = (
     "pixel-shell.",
     "ankidex.",
     "nav-switcher.",
+    "profile.",
     "backup_manager.",
     "team.",
+    "pc.",
+    "mobile.",
+    "history.",
+    "menu.",
+    "wreck.",
 )
-# Fills behind white text: type badges and the Update Manager's danger button.
-SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill")
+# Fills behind their own text, and the health bar, which is as bright in the reviewer.
+SAME_IN_BOTH_THEMES = ("--type-", "--status-", "--hp-bar")
 
 COLOR = r"#[0-9a-fA-F]{3,8}\b|rgba?\(|\bwhite\b|\bblack\b"
 
@@ -128,7 +135,7 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if path.name.startswith(PIXEL_FILES):
+        if path.name.startswith(PIXEL_FILES) or "update_manager" in path.parts:
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -158,21 +165,23 @@ def test_fallback_variables_exist():
         ),
         (SRC / "ankimon_items_web" / "items.css", set()),
         (SRC / "ankimon_items_web" / "pixel-shell.css", set()),
+        (SRC / "ankimon_profile_web" / "profile.css", set()),
         (
             SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
             set(),
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
+        (SRC / "ankimon_pc_web" / "pc.css", set()),
+        (SRC / "ankimon_mobile_web" / "mobile.css", set()),
+        # Eyes, highlights and shading of the little figures in the animations.
+        *(
+            (path, {"black", "white"} if "animations" in path.parts else set())
+            for path in sorted(
+                (SRC / "ankimon_manager_web/update_manager").rglob("*.css")
+            )
+        ),
     ],
-    ids=[
-        "pixel-ui.css",
-        "ankidex.css",
-        "settings.css",
-        "items.css",
-        "pixel-shell.css",
-        "backup_manager.css",
-        "team.css",
-    ],
+    ids=lambda value: value.name if isinstance(value, Path) else "",
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
     """A bare color in the pixel UI looks the same in both themes."""
@@ -215,6 +224,21 @@ def test_button_text_is_readable_on_accent_fills(color):
         assert _contrast(LIGHT["--on-accent"], LIGHT[fill]) >= 4.5
 
 
+@pytest.mark.parametrize(
+    "theme, text",
+    [(':root:not([data-theme="light"])', "#ffffff"), (':root[data-theme="light"]', "")],
+    ids=["dark", "light"],
+)
+def test_every_type_is_readable_on_its_own_color(theme, text):
+    """White on dark and black on light, on the shades that a px-type has there."""
+    shared = _variables(PIXEL, ":root")
+    own = _variables(PIXEL, f"{theme} .px-type")
+    types = {n: c for n, c in shared.items() if re.match("--type-(?!ink|paper)", n)}
+    assert len(types) == 18 and own and set(own) < set(types)
+    for name, color in {**types, **own}.items():
+        assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
+
+
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])
 def test_pixel_ui_is_readable_in_light_mode(surface):
     background = PIXEL_LIGHT[f"--{surface}"]
@@ -222,10 +246,22 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
         assert _contrast(PIXEL_LIGHT[f"--text-{text}"], background) >= 4.5, text
     for name in ("value", "value-hover", "danger"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 4.5, name
+    for shade in ("band", "table-head"):
+        for text in (
+            "text-main",
+            "text-muted",
+            "text-bright",
+            "value",
+            "danger",
+            "shiny",
+            "shiny-glint",
+        ):
+            assert _contrast(PIXEL_LIGHT[f"--{text}"], PIXEL_LIGHT[f"--{shade}"]) >= 4.5
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
-    assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
+    for text in ("bright", "main", "muted"):
+        assert _contrast(PIXEL_LIGHT[f"--text-{text}"], PIXEL_LIGHT["--tile-on"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--value"], PIXEL_LIGHT["--menu-current-from"]) >= 4.5
-    # The cursor, the alert and a switch that is off are shapes, not text.
-    for name in ("cursor", "reward", "switch-off"):
+    # The cursor, the alert, health bars and a switch that is off are shapes, not text.
+    for name in ("cursor", "reward", "switch-off", "hp", "hp-half"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

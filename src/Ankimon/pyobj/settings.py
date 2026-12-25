@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "battle.ignore_learning_cards": False,
     "battle.heal_on_swap": False,
     "battle.hp_regeneration": True,
+    "battle.auto_move_replacement": False,
     "evolution.friendship_time_enabled": True,
     "evolution.count_missed_move_uses": False,
     "evolution.day_start_hour": 6,
@@ -40,6 +41,9 @@ DEFAULT_CONFIG = {
     "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
+    # Keys that only defeat or only catch, at any time. Empty means no key.
+    "controls.defeat_only_key": "",
+    "controls.catch_only_key": "",
     "controls.team_cycle_key": "9",
     "controls.team_cycle_count": 3,
     "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+P",
@@ -60,6 +64,8 @@ DEFAULT_CONFIG = {
     "gui.battle_log_position": "overlay",
     "gui.show_missed_and_blocked_attacks": False,
     "gui.reviewer_text_message_box": True,
+    "gui.battle_log_moves": True,
+    "gui.battle_log_effects": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,
     "gui.hud_hidden_on_startup": False,
@@ -77,7 +83,9 @@ DEFAULT_CONFIG = {
     "gui.hud_pokemon_gender": True,
     "gui.hud_pokemon_lvl": True,
     "gui.hud_pokemon_name": True,
-    "gui.hud_status_badge": True,
+    "gui.hud_player_status_badge": True,
+    "gui.hud_enemy_status_badge": True,
+    "gui.hud_status_style": "box",
     "gui.hud_owned_indicator": True,
     "gui.hud_enemy_shiny_indicator": True,
     "gui.hud_player_shiny_indicator": True,
@@ -98,6 +106,8 @@ DEFAULT_CONFIG = {
     "misc.remove_level_cap": False,
     "misc.language": 9,
     "misc.ssh": True,
+    # Whether Anki may offer Ankimon updates from AnkiWeb (ankiweb_updates.py).
+    "misc.ankiweb_updates": False,
     "misc.leaderboard": False,
     "misc.YouShallNotPass_Ankimon_News": False,
     "misc.show_tip_on_startup": True,  # Added default for Tip of the Day
@@ -114,6 +124,8 @@ DEFAULT_CONFIG = {
     # share, no holder to pick. Defaults to "classic" so existing saves keep
     # their current behavior until the player opts in.
     "trainer.xp_share_mode": "classic",
+    # The holder's individual_id in "classic" mode. None: nobody holds it.
+    "trainer.xp_share": None,
     "trainer.cash_reward_amount": 40,
     "trainer.cash_reward_interval": 10,
     "trainer.cash_earned_today": 0,
@@ -126,8 +138,26 @@ DEFAULT_CONFIG = {
     "mobile.enabled": True,
     "mobile.resolution_mode": "manual",
     "mobile.inactive_companions": [],
+    # Chosen on the Mobile & Web Reviews page. None follows the battle setting.
+    "mobile.automatic_battle": None,
+    "mobile.auto_catch_rare": None,
+    # Rare entrances in battle replays: how many were seen, and the kinds turned off.
+    "mobile.entrances_seen": 0,
+    "mobile.entrances_off": [],
+    "mobile.entrances_destructive": True,
+    "mobile.entrances_more_lines": False,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
+}
+
+# Switches that got a new name or were split in two. The stored value goes to every
+# new key once. From then on, only the new ones count.
+RENAMED_KEYS = {
+    "gui.styling_in_reviewer": ("gui.hud_styling",),
+    "gui.hud_status_badge": (
+        "gui.hud_player_status_badge",
+        "gui.hud_enemy_status_badge",
+    ),
 }
 
 HUD_TOGGLE_AUTO_SYNC_KEYS = (
@@ -135,7 +165,8 @@ HUD_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.hud_enemy_sprite",
     "gui.hud_xp_bar",
     "gui.hud_hp_bars",
-    "gui.hud_status_badge",
+    "gui.hud_player_status_badge",
+    "gui.hud_enemy_status_badge",
     "gui.hud_owned_indicator",
     "gui.hud_enemy_shiny_indicator",
     "gui.hud_player_shiny_indicator",
@@ -250,14 +281,16 @@ class Settings:
             if default is None and config.get(key) == "None":
                 config[key] = None
 
-        # gui.styling_in_reviewer was renamed to gui.hud_styling when the
-        # setting moved into the HUD Element Toggles group. Carry the stored
-        # value across once; the new key is authoritative from then on, so a
-        # legacy row that somehow reappears can never overwrite it.
-        styling_migrated = "gui.styling_in_reviewer" in config
-        if styling_migrated:
-            legacy_styling = config.pop("gui.styling_in_reviewer")
-            config.setdefault("gui.hud_styling", legacy_styling)
+        # Carry the value of a renamed key across once. The new keys are
+        # authoritative from then on, so a legacy row that somehow reappears can
+        # never overwrite them.
+        renamed = [key for key in RENAMED_KEYS if key in config]
+        for legacy_key in renamed:
+            value = config.pop(legacy_key)
+            if isinstance(value, str):  # An old build stored the switch as text.
+                value = value.lower() == "true"
+            for key in RENAMED_KEYS[legacy_key]:
+                config.setdefault(key, value)
 
         # Ensure all default settings are present. A stored value of ``None``
         # is treated as "unset" and reseeded from the DEFAULT_CONFIG value —
@@ -277,9 +310,7 @@ class Settings:
             config["gui.gif_mode_override"] = True
 
         modified = (
-            styling_migrated
-            or legacy_sprite_mode_migrated
-            or gif_mode_override_migrated
+            bool(renamed) or legacy_sprite_mode_migrated or gif_mode_override_migrated
         )
         # Present one three-way choice to both settings windows. The boolean
         # from an older build remains authoritative if it hides the buttons.
@@ -312,22 +343,23 @@ class Settings:
             # GIF preferences must survive newly introduced master keys.
             self.save_config(config, apply_visibility_autosync=False)
 
-        # Drop the renamed key's row, but only once gui.hud_styling is really
-        # in the store. save_all_config upserts and never deletes, so a row left
-        # behind is read back on every load: it would re-seed the migration
-        # forever and revert the user's own Styling choice at every startup.
-        # save_config swallows a failed DB write, though, so "it returned" is
-        # not "it persisted" — deleting on a failed save would destroy the
-        # stored value outright, where leaving the row simply retries the
-        # migration on the next load.
-        if styling_migrated and services.db is not None:
+        # Drop a renamed key's row, but only once its new keys are really in the
+        # store. save_all_config upserts and never deletes, so a row left behind
+        # is read back on every load: it would re-seed the migration forever and
+        # revert the user's own choice at every startup. save_config swallows a
+        # failed DB write, though, so "it returned" is not "it persisted" —
+        # deleting on a failed save would destroy the stored value outright,
+        # where leaving the row simply retries the migration on the next load.
+        for legacy_key in renamed if services.db is not None else ():
             try:
-                if services.db.get_config_value("gui.hud_styling") is not None:
-                    services.db.delete_config_value("gui.styling_in_reviewer")
+                if all(
+                    services.db.get_config_value(key) is not None
+                    for key in RENAMED_KEYS[legacy_key]
+                ):
+                    services.db.delete_config_value(legacy_key)
             except Exception as e:
                 print(
-                    "Ankimon: Failed to delete legacy config key "
-                    f"'gui.styling_in_reviewer': {e}"
+                    f"Ankimon: Failed to delete legacy config key '{legacy_key}': {e}"
                 )
 
         # Preserve the identity of ``self.config`` across (re)loads: external
@@ -347,6 +379,8 @@ class Settings:
         for key in (
             "controls.defeat_key",
             "controls.catch_key",
+            "controls.defeat_only_key",
+            "controls.catch_only_key",
             "controls.team_cycle_key",
         ):
             if isinstance(config.get(key), int):
@@ -499,6 +533,19 @@ class Settings:
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
+            self._settle_waiting_moves()
+
+    def _settle_waiting_moves(self):
+        """Let Auto Move Replacement decide about mobile offers that still wait.
+
+        Left until after the next replay, the change would block that replay's
+        Undo. This does nothing if no offers are waiting.
+        """
+        if services.db is None or not self.config.get("battle.auto_move_replacement"):
+            return
+        from ..functions.mobile_moves import schedule_mobile_moves
+
+        schedule_mobile_moves(services.db)
 
     def _save_legacy_obf_if_present(self):
         """Mirror self.config into a legacy config.obf, only if one still exists
@@ -527,6 +574,10 @@ class Settings:
         value = self.config.get(key)
         if value is not None:
             return value
+        if key in RENAMED_KEYS:
+            # Onigiri's HUD has one switch where Ankimon has two now, and asks for it by
+            # its old name.
+            return any(self.get(new) for new in RENAMED_KEYS[key])
         if default is not None:
             return default
         return DEFAULT_CONFIG.get(key)
@@ -621,36 +672,6 @@ class Settings:
         elif key == "animate_time":
             animate_time = self.config.get("gui.animate_time", False)
             return 0.8 if animate_time else 0
-
-        elif key == "xp_bar_location":
-            xp_bar_config = self.config.get("gui.hud_xp_bar", True)
-            xp_bar_location = int(self.config.get("gui.xp_bar_location", 2))
-
-            if xp_bar_config:
-                if xp_bar_location == 1:
-                    return "top"
-                elif xp_bar_location == 2:
-                    return "bottom"
-            return None  # Default when XP bar is disabled
-
-        elif key == "xp_bar_spacer":
-            xp_bar_config = self.config.get("gui.hud_xp_bar", True)
-            xp_bar_location = self.config.get("gui.xp_bar_location", 0)
-
-            if xp_bar_config:
-                if xp_bar_location == 2:  # Bottom
-                    return 20
-                elif xp_bar_location == 1:  # Top
-                    return 0
-            return 0  # Default spacer
-
-        elif key == "hp_only_spacer":
-            hp_bar_config = self.config.get("gui.hud_hp_bars", True)
-            return 15 if not hp_bar_config else 0
-
-        elif key == "wild_hp_spacer":
-            hp_bar_config = self.config.get("gui.hud_hp_bars", True)
-            return 65 if not hp_bar_config else 0
 
         else:
             raise ValueError(f"Unknown key: {key}")

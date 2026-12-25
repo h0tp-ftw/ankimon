@@ -16,7 +16,7 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
-from .functions.item_usage import KUBFU_SCROLLS, is_berry_or_gem
+from .functions.item_usage import KUBFU_SCROLLS, ONE_TIME_ITEMS, is_berry_or_gem
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -42,6 +42,7 @@ from .resources import (
     POKEMON_TIERS,
     pokedex_path,
 )
+from .fonts import register_font
 from .move_names import format_move_name
 
 
@@ -402,10 +403,45 @@ USELESS_ITEMS = {
 
 
 # Both review rewards and the daily shop can use bundled sprites. The scrolls
-# have a zero price in items.csv, so they only drop during reviews.
+# have a zero price in items.csv, so they only drop during reviews. The evolution
+# items and fossils are the ones the downloaded sprite pack lacks: without a
+# picture, they could be neither found nor bought.
+_BUNDLED_EVOLUTION_ITEMS = (
+    "linking-cord",
+    "sachet",
+    "whipped-dream",
+    "tart-apple",
+    "sweet-apple",
+    "syrupy-apple",
+    "cracked-pot",
+    "unremarkable-teacup",
+    "auspicious-armor",
+    "malicious-armor",
+    "metal-alloy",
+    "strawberry-sweet",
+    "love-sweet",
+    "berry-sweet",
+    "clover-sweet",
+    "flower-sweet",
+    "star-sweet",
+    "ribbon-sweet",
+)
+_BUNDLED_FOSSILS = (
+    "jaw-fossil",
+    "sail-fossil",
+    "fossilized-bird",
+    "fossilized-fish",
+    "fossilized-drake",
+    "fossilized-dino",
+)
 _BUNDLED_ITEM_SPRITES = {
     name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
-    for name in ("linking-cord", "shiny-charm", *KUBFU_SCROLLS)
+    for name in (
+        *_BUNDLED_EVOLUTION_ITEMS,
+        *_BUNDLED_FOSSILS,
+        *ONE_TIME_ITEMS,
+        *KUBFU_SCROLLS,
+    )
 }
 for _prefix in (
     "health",
@@ -457,8 +493,7 @@ def random_item() -> Optional[str]:
             seen_names.add(name)
 
             # The EV reset is sold through the rotating Mart.
-            # prevents shiny-charm to be dropped random.
-            if name in ("fresh-start-mochi", "shiny-charm") or name in USELESS_ITEMS:
+            if name == "fresh-start-mochi" or name in ONE_TIME_ITEMS | USELESS_ITEMS:
                 return
             if name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
@@ -775,23 +810,22 @@ def load_custom_font(font_size, language):
         font_file = "Early GameBoy.ttf"
         font_size = int((font_size * 2) / 5)
 
-    # Register the custom font with its file path — but ONLY the first time
-    # per file. addApplicationFont() adds a brand new entry to Qt's font
-    # database on every call, even for a file already registered; this
-    # function is called on every battle-scene redraw, so without caching it
-    # could silently register the same font hundreds of times over a play
-    # session — bloating the font database until fontconfig's internal
-    # font-set sort crashes with a stack overflow (observed: SIGSEGV inside
-    # FcFontSetSort). Qt imported lazily so utils stays importable headless
-    # (custom fonts are a GUI-only concern).
-    from PyQt6.QtGui import QFontDatabase, QFont
+    # Register the custom font — but ONLY the first time per file. Registering
+    # adds a brand new entry to Qt's font database on every call, even for a
+    # file already registered; this function is called on every battle-scene
+    # redraw, so without caching it could silently register the same font
+    # hundreds of times over a play session — bloating the font database until
+    # fontconfig's internal font-set sort crashes with a stack overflow
+    # (observed: SIGSEGV inside FcFontSetSort). Qt imported lazily so utils
+    # stays importable headless (custom fonts are a GUI-only concern).
+    from PyQt6.QtGui import QFont
 
     if font_file not in _registered_fonts:
-        # addApplicationFont() returns -1 on failure. Only cache the file as
+        # register_font() returns -1 on failure. Only cache the file as
         # "registered" when it actually succeeded — caching a failure here
         # would silently and permanently skip every retry for that file.
-        font_id = QFontDatabase.addApplicationFont(str(font_path / font_file))
-        # In a test env where QFontDatabase itself is mocked, addApplicationFont
+        font_id = register_font(font_path / font_file)
+        # In a test env where QFontDatabase itself is mocked, register_font
         # can return a MagicMock instead of a real int — not a failure signal,
         # just not a real Qt call, so treat anything other than a genuine
         # negative int as success (preserves the old always-cache behavior
@@ -1182,16 +1216,6 @@ def has_tier(value, tier: str) -> bool:
     """Whether ``value`` carries ``tier`` (case-insensitive, overlap-aware)."""
     wanted = str(tier).strip().lower()
     return any(name.lower() == wanted for name in split_tiers(value))
-
-
-def sql_tier_membership_clause(column: str = "json_extract(data, '$.tier')") -> str:
-    """SQL predicate (one ``?`` bind) matching a tier inside a stored field.
-
-    The stored ``tier`` may hold several memberships (``"Paradox, Legendary"``),
-    so an equality test hides every Paradox Legendary from both filters. This
-    compares against each comma-separated name instead.
-    """
-    return f"instr(',' || replace({column}, ' ', '') || ',', ',' || ? || ',') > 0"
 
 
 def missing_tiers(stored, canonical) -> list[str]:

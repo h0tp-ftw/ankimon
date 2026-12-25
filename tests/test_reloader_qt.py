@@ -40,7 +40,7 @@ def _env_guard():
     """Skip gracefully when another test file has mocked PyQt6 in this run.
 
     Un-mocking a compiled Qt extension mid-process is not reliable, so skip
-    rather than fail. Matches ``test_move_picker.py``.
+    rather than fail. Matches ``test_gui_entities_nature_chart.py``.
     """
     from PyQt6.QtWidgets import QWidget
 

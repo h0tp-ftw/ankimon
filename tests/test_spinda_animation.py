@@ -93,7 +93,7 @@ def sprites(monkeypatch, tmp_path, QImage, background):
         monkeypatch.setattr(module, "SPOT_MAP_PATH", SPOT_MAP)
     services.logger = SimpleNamespace(log=lambda level, text: None)
     services.db = FakeDB()
-    services.enemy_pokemon = services.main_pokemon = services.pokemon_pc = None
+    services.enemy_pokemon = services.main_pokemon = None
     sf._clear_sprite_cache()
     spinda_sprites._jobs.clear()
     spinda_sprites._requested.clear()
@@ -348,7 +348,7 @@ def test_a_file_deleted_later_is_painted_again(sprites, background, kind):
     assert os.path.exists(found)
 
 
-def test_the_team_page_is_told_once_everything_is_painted(
+def test_the_team_and_pc_pages_are_told_once_everything_is_painted(
     sprites, background, monkeypatch
 ):
     told = []

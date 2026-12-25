@@ -5,7 +5,7 @@ from collections import OrderedDict
 from threading import Lock
 
 from ..services import services
-from ..resources import pkmnimgfolder
+from ..resources import addon_dir, pkmnimgfolder
 from .encryption_constant import encryption_constant
 from .spinda import (
     SPINDA_ID,
@@ -15,6 +15,12 @@ from .spinda import (
 )
 
 SUBSTITUTE_PATH = f"{pkmnimgfolder}/front_default/substitute.png"
+
+# The sprites of Ankimon's own forms ship with the add-on, in the same folders as
+# the downloaded pack has. The web pages know their ids too (ankidex.js, team.js,
+# shop.js and settings.js).
+OWN_FORM_IDS_START = 20000
+OWN_SPRITES = f"{addon_dir}/addon_sprites/pokemon"
 
 # Animations the sprite pack does not name after our ids. 925.gif is the Family of
 # Three, but 925 is our Family of Four. ankidex.js and team.js have this list too.
@@ -73,6 +79,7 @@ def _get_pokemon_id_from_pokedex(pokemon_name):
 
 
 def _path_format(back: bool, id: int, gif: bool, shiny: bool, female: bool):
+    root = OWN_SPRITES if id > OWN_FORM_IDS_START else pkmnimgfolder
     side = "back" if back else "front"
     base_path = f"{side}_default_gif" if gif else f"{side}_default"
     sprite_type = "gif" if gif else "png"
@@ -80,15 +87,15 @@ def _path_format(back: bool, id: int, gif: bool, shiny: bool, female: bool):
         id = _GIF_NAMES.get(id, id)
 
     if shiny and female:
-        return f"{pkmnimgfolder}/{base_path}/shiny/female/{id}.{sprite_type}"
+        return f"{root}/{base_path}/shiny/female/{id}.{sprite_type}"
 
     if shiny:
-        return f"{pkmnimgfolder}/{base_path}/shiny/{id}.{sprite_type}"
+        return f"{root}/{base_path}/shiny/{id}.{sprite_type}"
 
     if female:
-        return f"{pkmnimgfolder}/{base_path}/female/{id}.{sprite_type}"
+        return f"{root}/{base_path}/female/{id}.{sprite_type}"
 
-    return f"{pkmnimgfolder}/{base_path}/{id}.{sprite_type}"
+    return f"{root}/{base_path}/{id}.{sprite_type}"
 
 
 def _get_cached_valid_path(path):
@@ -104,7 +111,8 @@ def _get_cached_valid_path(path):
 
     # Sprite lookups also run on workers. Keep disk access outside the lock so a
     # cold worker lookup cannot stall a warmed lookup on the UI thread.
-    sprite_root = os.path.realpath(os.fspath(pkmnimgfolder))
+    folder = OWN_SPRITES if str(path).startswith(OWN_SPRITES) else pkmnimgfolder
+    sprite_root = os.path.realpath(os.fspath(folder))
     resolved_path = os.path.realpath(path)
     try:
         if os.path.commonpath((sprite_root, resolved_path)) != sprite_root:
@@ -116,7 +124,7 @@ def _get_cached_valid_path(path):
             # the unchecked input, so internal symlinks remain contained.
             relative_path = os.path.relpath(resolved_path, sprite_root)
             relative_path = relative_path.replace(os.sep, "/")
-            result = f"{pkmnimgfolder}/{relative_path}"
+            result = f"{folder}/{relative_path}"
     except ValueError:
         return None
 
@@ -355,7 +363,7 @@ def get_relative_sprite_path(
     individual=None,
     wait: bool = False,
 ) -> str:
-    """Return a sprite path relative to the web root (../user_files/sprites/...)."""
+    """Return a sprite path relative to the web pages (../user_files/sprites/...)."""
     try:
         abs_path = str(
             get_sprite_path(
@@ -370,10 +378,10 @@ def get_relative_sprite_path(
             )
         )
         norm = abs_path.replace("\\", "/")
-        marker = "user_files/sprites/"
-        idx = norm.find(marker)
-        if idx != -1:
-            return "../" + norm[idx:]
+        for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
+            idx = norm.find(marker)
+            if idx != -1:
+                return "../" + norm[idx:]
     except Exception:
         pass
     return "../user_files/sprites/front_default/0.png"

@@ -55,6 +55,11 @@
       <td align="center" valign="top" width="20%"><a href="https://github.com/squirtleai"><img src="https://github.com/squirtleai.png?s=80" width="80px;" alt="squirtleai"/><br /><sub><b>squirtleai</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=squirtleai" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/limeefun"><img src="https://github.com/limeefun.png?s=80" width="80px;" alt="limeefun"/><br /><sub><b>limeefun</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=limeefun" title="Code">💻</a></td>
     </tr>
+    <tr>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/AlbertY123"><img src="https://github.com/AlbertY123.png?s=80" width="80px;" alt="AlbertY123"/><br /><sub><b>AlbertY123</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=AlbertY123" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/loaff123"><img src="https://github.com/loaff123.png?s=80" width="80px;" alt="loaff123"/><br /><sub><b>loaff123</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=loaff123" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/vuloc080611"><img src="https://github.com/vuloc080611.png?s=80" width="80px;" alt="vuloc080611"/><br /><sub><b>vuloc080611</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=vuloc080611" title="Code">💻</a></td>
+    </tr>
   </tbody>
 </table>
 
@@ -199,7 +204,7 @@ Support my Caffeine Addiction (something that helps building this Addon):
 
    In the XP Share moveset dialog, select exactly four distinct moves to confirm. Duplicate spellings that differ only in capitalization, spaces, or hyphens count as one move and appear once. Each confirmed move is retained once, with retained moves keeping their original slots where possible. If fewer than four distinct moves are available in total, new moves are learned automatically without a dialog.
 
-   If the recipient was released, its species or moves changed, or you switched saves while the dialog was open, the old move choice is skipped. Use **Remember Attacks** on the intended Pokémon to teach skipped or declined moves later.
+   If the recipient was released, its species or moves changed, or you switched saves while the dialog was open, the old move choice is skipped. To teach skipped or declined moves later, open **Ankimon → Collection → Pokémon PC**, choose the Pokémon and click the move to replace.
 
    Use vitamins, wings, mochi, and effort candies from the Bag to train your main Pokémon's EVs (effort values). The item is consumed and the training saved together: if validation or saving fails, the attempt leaves your item and Pokémon unchanged. If mobile reviews are being resolved, wait for them to finish and try again. An item is still consumed when the EV caps (252 per stat, 510 total) prevent any gain.
 

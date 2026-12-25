@@ -3,7 +3,8 @@
  * beside it. The title menu in the sidebar has its own nav-switcher.css.
  *
  * Load it after ../web/pixel-ui.css, which has the colors and parts, and before
- * the page's own stylesheet. Settings and Items use it. */
+ * the page's own stylesheet. Settings, Items, the PC and Mobile & Web
+ * Reviews use it. */
 :root {
     --sidebar-width: clamp(210px, 20.5vw, 248px);
     --heading-height: 86px;
@@ -12,14 +13,6 @@
 }
 
 input { user-select: text; -webkit-user-select: text; }
-
-.sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-}
 
 /* Sidebar: the title menu, sections, then actions */
 .sidebar {
@@ -71,7 +64,6 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 .search-container input { flex: 1; color: var(--text-bright); outline: none; }
-.search-container input::placeholder { color: var(--text-hint, #94a1b3); }
 .search-container kbd {
     width: 18px;
     font: inherit;
@@ -82,7 +74,7 @@ input { user-select: text; -webkit-user-select: text; }
 
 .search-container input:not(:placeholder-shown) + kbd, .search-container:focus-within kbd { display: none; }
 /* shop.css takes the frame away from the field while the player types. */
-.search-container:focus-within { background: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
+.search-container:focus-within { background: var(--box); box-shadow: none; }
 .search-container button { width: 18px; font-size: 1.35rem; line-height: 1; }
 
 .page-tabs {
@@ -121,15 +113,19 @@ input { user-select: text; -webkit-user-select: text; }
 
 .ankimon-sprites-hidden :is(.page-help, .page-panel, .sidebar-nav) img { display: none; }
 
-.shop-toast { box-shadow: inset 0 0 0 2px var(--accent-green); }
-.shop-toast.error { box-shadow: inset 0 0 0 2px var(--accent-red); }
 .shop-toast {
+    --step: 4px;
+    --plate: var(--bg-card);
+    --line: var(--accent-green);
+    background: var(--box);
+    box-shadow: none;
     top: 10px;
     bottom: auto;
     max-width: 90vw;
     width: max-content;
     white-space: pre-line;
 }
+.shop-toast.error { --line: var(--accent-red); box-shadow: none; }
 
 @media (max-height: 755px) {
     :root { --heading-height: 68px; }

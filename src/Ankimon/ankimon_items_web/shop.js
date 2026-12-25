@@ -18,19 +18,20 @@
         {id: 'evolution', label: 'Evolution', icon: 'fire-stone', types: ['evolution']},
         {id: 'ev', label: 'EV training', icon: 'protein', types: ['ev']},
         {id: 'fossil', label: 'Fossils', icon: 'helix-fossil', types: ['fossil']},
-        {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape']},
+        {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape', 'form']},
         {id: 'tm', label: 'TMs', icon: 'Bag_TM_normal_SV_Sprite', types: ['tm']},
     ];
 
     // What kind of item this is, under its name in the panel.
     const KINDS = {
         tm: 'TM', heal: 'Healing', pokeball: 'Poké Ball', escape: 'Escape',
-        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training',
+        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training', form: 'Form change',
     };
 
     const USE_LABELS = {
         heal: 'Use on active Pokémon', fossil: 'Revive fossil', escape: 'Escape from battle',
         pokeball: 'Throw at wild Pokémon', evolution: 'Evolve a Pokémon', ev: 'Train active Pokémon',
+        form: 'Change a Rotom',
     };
 
     const ITEM_SPRITES = '../user_files/sprites/items/';
@@ -46,11 +47,9 @@
         search: '',
         list: '',              // the view, category and search on screen
         selected: null,        // item name
+        last: null,            // the item picked last, where the keyboard goes on
         busy: false,           // an action is waiting for Python
-        loading: false,        // pictures are on their way
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
-        pictures: new Set(),   // image URLs that loaded
-        greeter: {place: '', url: ''},  // the picture in the empty panel, and the list it is from
         picker: {
             item: null,
             taking: false,         // taking the item back instead of giving it
@@ -95,18 +94,13 @@
             document.querySelectorAll('dialog[open]').forEach((popUp) => popUp.close());
             state.view = data.initial_view;
         }
-        state.loading = true;
-        preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), () => {
-            state.loading = false;
-            render();
-        });
+        preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), render);
     };
 
     function preloadImages(urls, callback) {
         Promise.all(urls.map((url) => new Promise((done) => {
             const image = new Image();
-            image.onload = () => done(state.pictures.add(url));
-            image.onerror = done;
+            image.onload = image.onerror = done;
             image.src = url;
         }))).then(callback);
     }
@@ -175,12 +169,13 @@
         $('empty-state').textContent = emptyText();
 
         const item = visible.find((entry) => entry.name === state.selected);
-        const entry = state.tiles.get(item?.name) || document.querySelector('.item-tile');
+        const last = state.tiles.get(item?.name ?? state.last);
+        const entry = last?.isConnected ? last : document.querySelector('.item-tile');
         for (const tile of document.querySelectorAll('#items-grid .item-tile')) {
             tile.setAttribute('aria-current', String(tile.dataset.itemName === item?.name));
             tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
         }
-        explain(item, visible);
+        explain(item);
         const list = [state.view, state.category, state.search].join();
         if (list !== state.list) {
             state.list = list;
@@ -219,6 +214,10 @@
         return node;
     }
 
+    // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+    const pokemonSprite = (id, folder = '') =>
+        `${id > 20000 ? '../addon_sprites/pokemon/front_default/' : POKEMON_SPRITES}${folder}${id}.png`;
+
     // Show the first picture that loads. A faint placeholder is the last resort.
     function setSprite(image, ...urls) {
         if (image.dataset.sprite === urls[0]) return;
@@ -237,7 +236,9 @@
         const image = element('img');
         image.alt = '';
         image.decoding = 'sync';
-        tile.append(image, element('span', 'tile-name'), element('span', 'tile-figure'), element('span', 'tile-note'));
+        const facts = element('span', 'tile-facts');
+        facts.append(element('span', 'tile-figure'), element('span', 'tile-note'));
+        tile.append(image, element('span', 'tile-name'), facts);
         return tile;
     }
 
@@ -248,7 +249,8 @@
             tile.dataset.itemName = item.name;
             state.tiles.set(item.name, tile);
         }
-        const [image, name, figure, note] = tile.children;
+        const [image, name, facts] = tile.children;
+        const [figure, note] = facts.children;
         const owned = item.owned_quantity;
         const held = holders(item).length;
         const type = item.move_type_label || item.move_type;
@@ -268,9 +270,9 @@
     }
 
     // ---------- Panel ----------
-    // TMs and the Shiny Charm can only be bought once.
+    // TMs and items that are never used up can only be bought once.
     function isComplete(item) {
-        return item.owned_quantity > 0 && (item.is_tm || isCharm(item));
+        return item.owned_quantity > 0 && (item.is_tm || isCharm(item) || item.category === 'form');
     }
 
     function isShort(item) {
@@ -283,39 +285,27 @@
 
     function select(name) {
         if (state.selected === name) return;
+        // The panel changes the width of the list, so the tiles move to other rows. Keep
+        // the item that the player is on at the same height.
+        const tile = state.tiles.get(name) || currentTile();
+        const top = tile?.getBoundingClientRect().top;
+        state.last = name ?? state.selected;
         state.selected = name;
         render();
+        if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
+        document.body.classList.add('tiles-moved');
         showSelected();  // In a narrow window a longer description makes the panel taller.
     }
 
-    // The empty panel shows a random item from the open list. It changes each time
-    // the panel empties or another list opens, but not while the player searches.
-    function greeting(visible) {
-        const {greeter} = state;
-        const place = state.view + state.category;
-        if ($('item-panel').classList.contains('empty') && greeter.place === place) return greeter.url;
-        const items = visible.filter((item) => !item.is_tm);  // TM discs all look alike.
-        const urls = (items.length ? items : visible).map((item) => item.image_url).filter((url) => state.pictures.has(url));
-        // Stay blank for a moment rather than flash the icon of the list.
-        if (!urls.length && state.loading) return '';
-        const others = urls.filter((url) => url !== greeter.url);
-        const choices = others.length ? others : urls;  // A list can have a single item.
-        greeter.place = place;
-        greeter.url = choices[Math.floor(Math.random() * choices.length)] || ITEM_SPRITES + openPlace().icon + '.png';
-        return greeter.url;
-    }
-
-    function explain(item, visible) {
+    function explain(item) {
         const inShop = state.view === 'in_shop';
-        const picture = item ? item.image_url || '' : greeting(visible);
-        if (item || picture) setSprite($('det-sprite'), picture);
-        $('item-panel').classList.toggle('empty', !item);
-        $('det-name').textContent = item ? item.ui_name || item.name : '';
-        $('det-kind').textContent = item ? kind(item) : '';
-        $('det-description').textContent = item ? item.description : 'Pick an item to see what it does.';
-        paintStats(item);
-        $('det-actions').classList.toggle('hidden', !item);
+        $('item-panel').classList.toggle('hidden', !item);
         if (!item) return;
+        setSprite($('det-sprite'), item.image_url || '');
+        $('det-name').textContent = item.ui_name || item.name;
+        $('det-kind').textContent = kind(item);
+        $('det-description').textContent = item.description;
+        paintStats(item);
 
         const owned = item.owned_quantity;
         const {cash} = state.data;
@@ -334,7 +324,8 @@
 
         const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
-        paintButton($('take-btn'), 'Take back', held.length === 1 ? held[0].name : '×' + held.length, true);
+        paintButton($('take-btn'), 'Take back', '×' + held.length, true);
+        if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny);
 
         $('det-note').textContent = inShop || !owned ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
             : isCharm(item) ? 'It works on its own in your bag.' : '';
@@ -358,7 +349,7 @@
     }
 
     function paintStats(item) {
-        const stats = item && item.is_tm ? [
+        const stats = item.is_tm ? [
             ['Class', item.move_damage_class],
             ['Power', item.move_power],
             ['Accuracy', item.move_accuracy],
@@ -389,7 +380,7 @@
     function onUse() {
         const item = itemNamed(state.selected);
         // These need a Pokémon. The rest act on the active or the wild one.
-        if (item.category === 'evolution' || item.category === 'other') openPicker(item);
+        if (isPicky(item) || item.category === 'other') openPicker(item);
         else request('useItem', item.name);
     }
 
@@ -449,7 +440,8 @@
         const evolving = item.category === 'evolution' && !taking;
         if (picker.choicesContext !== choicesContext(item)) picker.choices = null;
         Object.assign(picker, {item, taking, search: ''});
-        $('picker-title').textContent = evolving ? 'Evolve which Pokémon?'
+        $('picker-title').textContent = item.category === 'form' ? 'Change which Pokémon?'
+            : evolving ? 'Evolve which Pokémon?'
             : taking ? 'Take it back from which Pokémon?' : 'Give it to which Pokémon?';
         $('picker-subtitle').textContent = item.ui_name || item.name;
         $('picker-search').value = '';
@@ -460,8 +452,13 @@
         $('picker-search').focus();
     }
 
+    // Only some Pokémon can use it.
+    function isPicky(item) {
+        return item.category === 'evolution' || item.category === 'form';
+    }
+
     function choicesContext(item) {
-        return item.category === 'evolution' ? item.name : '__base__';
+        return isPicky(item) ? item.name : '__base__';
     }
 
     function loadPickerChoices() {
@@ -489,7 +486,7 @@
         const item = itemNamed(state.picker.item.name) || state.picker.item;  // Its holders can change.
         const held = new Set(holders(item).map((holder) => holder.individual_id));
         const eligible = (choices || []).filter((choice) => (
-            taking ? held.has(choice.id) : item.category !== 'evolution' || choice.e === 1
+            taking ? held.has(choice.id) : !isPicky(item) || choice.e === 1
         ));
         const query = state.picker.search.trim().toLowerCase();
         const found = eligible.filter((choice) => (
@@ -513,31 +510,45 @@
             : !eligible.length && taking ? 'None of your Pokémon hold this item now.'
             : !eligible.length ? 'None of your Pokémon can use this item right now. It stays in your bag.'
             : 'No Pokémon match your search.';
-        $('picker-close').textContent = choices && !eligible.length ? 'Close' : 'Cancel';
         // The search that had the focus is gone if nobody can use the item.
         if (choices && !eligible.length && $('picker-modal').open) $('picker-close').focus();
     }
 
     function buildPickerTile(choice) {
         const tile = buildTile();
-        const [image, name, figure, note] = tile.children;
-        // Regional and Mega forms without a picture use their base species.
-        setSprite(image, ...[choice.p || 0, choice.b].filter((id) => id !== undefined).map((id) => `${POKEMON_SPRITES}${id}.png`));
+        const [image, name, facts] = tile.children;
+        const [figure, note] = facts.children;
+        // Regional and Mega forms without a picture use their base species. A shiny one
+        // uses the shiny base species before its own normal colors, as on Team.
+        const ids = [choice.p || 0, choice.b].filter((id) => id !== undefined);
+        setSprite(image, ...(choice.s ? ['shiny/', ''] : ['']).flatMap((folder) => ids.map((id) => pokemonSprite(id, folder))));
         tile.dataset.id = choice.id;
         tile.tabIndex = -1;
-        name.textContent = choice.nk || choice.n || 'Unknown';
-        figure.textContent = [
-            choice.l != null && 'Lv ' + choice.l,
-            choice.cp != null && 'CP ' + choice.cp.toLocaleString(),
-        ].filter(Boolean).join(' · ');
-        note.textContent = [
-            choice.nk && choice.n,
-            choice.m && 'Active',
-            choice.s && 'Shiny',
-            choice.h && 'Holds ' + titleCase(choice.h),
-        ].filter(Boolean).join(' · ');
+        setPokemonName(name, choice.nk || choice.n || 'Unknown', choice.s);
+        if (choice.l != null) addFact(figure, 'Lv', choice.l);
+        if (choice.cp != null) addFact(figure, 'CP', choice.cp.toLocaleString());
+        if (choice.nk) addFact(note, choice.n);
+        if (choice.m) addFact(note, 'Active');
+        if (choice.h) addFact(note, 'Holds', titleCase(choice.h));
         tile.addEventListener('click', () => onPick(choice));
         return tile;
+    }
+
+    // A shiny Pokémon's name is in foil. Only screen readers get the word.
+    function setPokemonName(label, name, shiny) {
+        label.textContent = shiny ? '' : name;
+        if (!shiny) return;
+        const foil = element('span', 'px-shiny');
+        foil.append(element('span', 'sr-only', 'Shiny '), name);
+        label.append(foil);
+    }
+
+    // A quiet label, and its value if it has one.
+    function addFact(line, label, value) {
+        const fact = element('span', '', label);
+        if (value !== undefined) fact.append(' ', element('b', '', value));
+        if (line.firstChild) line.append(' ');
+        line.append(fact);
     }
 
     function titleCase(text) {
@@ -623,18 +634,18 @@
         }
         if (target.matches('.item-tile')) {
             return focusOn(neighbor(target, document.querySelectorAll('#items-grid .item-tile'), key))
-                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) : vertical ? focusOn(search) : focusCategory());
+                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) || focusOn($('close-panel')) : vertical ? focusOn(search) : focusCategory());
         }
-        if ($('det-actions').contains(target)) {
-            return focusOn(neighbor(target, actionButtons(), key)) || (step < 0 && focusTile());
+        if ($('item-panel').contains(target)) {
+            return focusOn(neighbor(target, [$('close-panel'), ...actionButtons()], key)) || (step < 0 && focusTile());
         }
         return target === document.body && focusTile();
     }
 
     function onPopUpKey(popUp, key, target) {
         if (target.matches('input')) {
-            if (key !== 'ArrowDown' && key !== 'Enter') return false;
-            key = 'ArrowDown';
+            if (key === 'Enter') key = 'ArrowDown';
+            if (key !== 'ArrowDown' && key !== 'ArrowUp') return false;
         }
         if (!key.startsWith('Arrow')) return false;
         // Go through the tiles first. The rest can be closer when they scroll.
@@ -708,6 +719,22 @@
     }
 
     function bindUI() {
+        // Picking an item opens the panel and moves the tiles, so the second half of a
+        // double click could land on Buy or on another item. It only counts where the
+        // first half was. The keyboard has no `detail`.
+        let started = null;
+        for (const type of ['mousedown', 'click']) {
+            document.addEventListener(type, (e) => {
+                const button = e.target.closest('button');
+                if (e.detail < 2) {
+                    if (type === 'mousedown') started = button;
+                } else if (button !== started) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+        }
+
         $('shop-search').addEventListener('input', (e) => setSearch(e.target.value));
         $('clear-search').addEventListener('click', () => {
             setSearch('');
@@ -720,6 +747,11 @@
                 if (tile) select(tile.dataset.itemName);
             });
         }
+        $('close-panel').addEventListener('click', () => {
+            $('close-panel').blur();
+            select(null);
+        });
+        document.addEventListener('pointermove', () => document.body.classList.remove('tiles-moved'));
         $('buy-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);
             request('buy', item.name, item.is_tm);
@@ -753,11 +785,6 @@
             searchTimer = setTimeout(renderPicker, 80);
         });
         document.addEventListener('visibilitychange', () => {
-            // Change the item while nobody looks, so that a new one is there next time.
-            if (document.hidden) {
-                state.greeter.place = '';
-                render();
-            }
             if (!document.hidden && $('picker-modal').open && state.picker.refreshOnShow) loadPickerChoices();
         });
         document.addEventListener('keydown', onKeyDown);

@@ -23,19 +23,43 @@
         .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 2px 14px; margin-left: -8px; }
         .tiles .px-tile { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 5px 8px; font-weight: 500; }
         .keys { display: flex; gap: 5px; }
-        .keys .px-key { width: 64px; height: 84px; padding: 5px 8px; font-weight: 600; }
-        .keys small { display: block; margin-top: 30px; font-size: 0.74rem; font-weight: 400; text-align: center; }
+        .keys .px-key { width: 64px; height: 84px; padding: 8px 10px; font-weight: 600; }
+        .keys small { display: block; margin-top: 26px; font-size: 0.74rem; font-weight: 400; text-align: center; }
+        .bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 24px; }
+        .bars progress { margin-top: 6px; }
         .places { contain: layout; position: relative; height: 220px; overflow: hidden; }
         .places > p { padding: 150px 0 0 20px; }
-        .places .px-places { position: absolute; inset: 8px auto auto 8px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 540px; }
+        .places .px-places { position: absolute; inset: 8px auto auto 8px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: min(540px, 100% - 16px); }
         .places .px-nav { gap: 11px; padding: 8px 8px 8px 24px; font-weight: 500; }
         nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
         nav.tabs { display: flex; gap: 28px; }
         .px-heading { margin: 16px 0 3px; }
-        .pop-up { width: min(100%, 440px); }
-        .pop-up > div { padding: 4px 12px 8px; }
-        .pop-up .line { margin-top: 16px; justify-content: flex-end; }
-        .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        .meters { display: grid; grid-template-columns: 220px 5em; align-items: center; gap: 10px 14px; }
+        .pop-ups { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px; }
+        .pop-up { width: min(100%, 420px); padding: 12px 16px 14px; }
+        .pop-up h3 { margin-bottom: 8px; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+        .pop-up header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+        .pop-up header h3 { margin: 0; }
+        .pop-up .line { gap: 10px; margin-top: 18px; justify-content: flex-end; }
+        .pop-up .tiles { grid-template-columns: repeat(2, 1fr); margin-right: -8px; }
+        .sizes { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 10px 24px; margin: 0; }
+        .sizes dt { color: var(--text-bright); line-height: 1.3; }
+        .sizes dd { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+        .corners { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 24px 28px; }
+        .corners .px-switch { display: flex; }
+        .corners p { margin-top: 8px; font-size: 0.85rem; color: var(--text-muted); }
+        .space .px-panel { width: min(100%, 420px); padding-block: 14px 16px; }
+        .space .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 0; }
+        .space .px-section + p { margin-top: 8px; }
+        .space .next { margin-top: 22px; }
+        .facts dt { font-size: 0.85rem; color: var(--text-muted); }
+        .facts dd { margin: 0; font-weight: 600; color: var(--text-bright); }
+        .tip { width: max-content; max-width: 320px; padding: 2px 8px; font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); }
+        .battle { display: flex; flex-wrap: wrap; gap: 10px; }
+        .battle .px-dialogue { flex: 1; min-width: 260px; }
+        .battle .commands { width: 236px; }
+        .command { padding-left: 24px; }
+        .command .px-name { width: 100%; }
     </style>
 </head>
 <body class="pixel-ui">
@@ -50,6 +74,46 @@
     <section>
         <h2>Colors</h2>
         <div class="swatches" id="swatches"></div>
+    </section>
+
+    <section>
+        <h2>Type</h2>
+        <p>The font is Outfit, and Alegreya for a quoted passage. Both ship with the add-on.</p>
+        <dl class="sizes">
+            <dt style="font-size: 1.7rem; font-weight: 700; letter-spacing: -0.6px">Page title</dt><dd>1.7rem, 700</dd>
+            <dt style="font-size: 1.25rem; font-weight: 650">48,210</dt><dd>Large figure. 1.25rem, 650</dd>
+            <dt style="font-size: 1.2rem; font-weight: 700">Pop-up title</dt><dd>1.2rem, 700</dd>
+            <dt style="font-size: 1.12rem; font-weight: 600; color: var(--value)">Heading over tiles</dt><dd>1.12rem, 600</dd>
+            <dt style="font-size: 1.1rem; font-weight: 700">Title of a block</dt><dd>1.1rem, 700</dd>
+            <dt style="font-size: 1.06rem; font-weight: 450">Dialogue box</dt><dd>1.06rem, 450</dd>
+            <dt style="font-weight: 500">Name in a row</dt><dd>1rem, 500</dd>
+            <dt style="font-size: 0.94rem; font-weight: 500">Name on a tile, tab, table</dt><dd>0.94rem, 500</dd>
+            <dt style="font-size: 0.88rem; font-weight: 550">Button</dt><dd>0.88rem, 550</dd>
+            <dt style="font-size: 0.85rem; font-weight: 600; color: var(--value)">Heading over a few rows</dt><dd>0.85rem, 600</dd>
+            <dt style="font-size: 0.85rem; color: var(--text-muted)">Caption or count</dt><dd>0.85rem</dd>
+        </dl>
+    </section>
+
+    <section>
+        <h2>Space</h2>
+        <p>22px from the text to the sides of a panel, 8px from a title to its content, and 22px to the next group.</p>
+        <div class="space"><div class="px-panel">
+            <h3 class="px-section">Leech Life <span>TM</span></h3>
+            <p>The user gets back half the HP that the target lost.</p>
+            <h3 class="px-section next">Details</h3>
+            <dl class="facts"><div><dt>Power</dt><dd>80</dd></div><div><dt>Accuracy</dt><dd>100</dd></div></dl>
+        </div></div>
+    </section>
+
+    <section>
+        <h2>Corners</h2>
+        <p>The line follows the steps. Larger parts have more steps.</p>
+        <div class="corners">
+            <div><button class="px-switch" role="switch" aria-checked="false" aria-label="A switch"></button><p>One 2px step: switches, bars, types</p></div>
+            <div><span class="px-tag">Rotation</span><p>One 3px step: tags and badges</p></div>
+            <div><button class="px-button">Discard</button><p>One 4px step: buttons, fields, tiles</p></div>
+            <div><div class="px-panel">Panel</div><p>Two 4px steps: panels, keys, dialogue box, pop-ups</p></div>
+        </div>
     </section>
 
     <section>
@@ -73,6 +137,14 @@
                     <button class="px-arrow next" tabindex="-1" aria-label="Next value for XP Share"></button>
                 </div></div>
             </div>
+            <div class="px-row" data-help="Which Pokémon comes first.|The filled arrows of the Pokémon PC.">
+                <div class="info"><button class="px-name">Order</button></div>
+                <div class="control"><div class="px-stepper">
+                    <button class="px-arrow solid previous" tabindex="-1" aria-label="Previous value for Order"></button>
+                    <select aria-label="Order"><option>Highest first</option><option>Lowest first</option></select>
+                    <button class="px-arrow solid next" tabindex="-1" aria-label="Next value for Order"></button>
+                </div></div>
+            </div>
             <div class="px-row" data-help="Set the sound volume.">
                 <div class="info"><button class="px-name">Volume</button></div>
                 <div class="control"><input class="px-slider" type="range" value="50" style="--level: 50%" aria-label="Volume"></div>
@@ -87,14 +159,14 @@
     <section>
         <h2>Tables</h2>
         <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed. A shiny Pokémon's name is in foil.</p>
-        <table class="px-table">
-            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">Date</th></tr></thead>
+        <div style="overflow-x: auto"><table class="px-table">
+            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">When</th></tr></thead>
             <tbody>
-                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">22 Dec</td></tr>
-                <tr><td>Caught</td><td><span class="px-shiny"><span class="sr-only">Shiny </span>Pikachu</span></td><td>Dratini</td><td class="number">–</td><td class="number">22 Dec</td></tr>
-                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">21 Dec</td></tr>
+                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">2 hours ago</td></tr>
+                <tr><td>Caught</td><td><span class="px-shiny"><span class="sr-only">Shiny </span>Pikachu</span></td><td>Dratini</td><td class="number">–</td><td class="number">12 hours ago</td></tr>
+                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">Yesterday</td></tr>
             </tbody>
-        </table>
+        </table></div>
     </section>
 
     <section>
@@ -106,55 +178,129 @@
     </section>
 
     <section>
-        <h2>Buttons and fields</h2>
-        <div class="line">
-            <button class="px-button primary">Save (2)</button>
-            <button class="px-button">Discard</button>
-            <button class="px-button danger">Delete</button>
-            <button class="px-button jagged">View files</button>
-            <button class="px-button primary" disabled>Save changes</button>
-            <input class="px-field" type="text" placeholder="Search settings" aria-label="Search" style="width: 220px">
-            <input class="px-field" type="text" value="two" aria-invalid="true" aria-label="Invalid number" style="width: 90px">
-        </div>
-        <nav class="line" style="gap: 6px; margin-top: 14px" aria-label="Example filters">
-            <button class="px-button" aria-current="true">All</button>
-            <button class="px-button">Caught</button>
-            <button class="px-button">Seen</button>
-        </nav>
-    </section>
-
-    <section>
-        <h2>Dropdown</h2>
-        <div style="width: 190px">
-            <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
-            <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
-                <button role="option" aria-selected="true">Lowest number</button>
-                <button role="option" aria-selected="false">Name A–Z</button>
-                <button role="option" aria-selected="false">Highest stats</button>
+        <h2>Battle menu</h2>
+        <p>The dialogue box asks, and a second box beside it holds the commands.</p>
+        <div class="battle" id="battle">
+            <div class="px-box px-dialogue"><img src="../../src/Ankimon/addon_files/pokeball.png" alt=""><div><p>What will you do with 128 reviews?</p></div></div>
+            <div class="px-box commands">
+                <div class="command current"><button class="px-name">Start replay</button></div>
+                <div class="command"><button class="px-name">Resolve all</button></div>
             </div>
         </div>
     </section>
 
     <section>
+        <h2>Buttons, fields and links</h2>
+        <div class="line">
+            <button class="px-button primary">Save (2)</button>
+            <button class="px-button">Discard</button>
+            <button class="px-button danger">Delete</button>
+            <button class="px-button primary" disabled>Save changes</button>
+            <input class="px-field" type="text" placeholder="Search settings" aria-label="Search" style="width: 220px">
+            <input class="px-field" type="text" value="two" aria-invalid="true" aria-label="Invalid number" style="width: 90px">
+        </div>
+        <div class="line" style="margin-top: 14px">
+            <button class="px-link">Back up your save</button>
+            <button class="px-link out">Release notes</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>Dropdown</h2>
+        <p>For more than four choices. Load <code>pixel-menu.js</code> and a normal <code>select</code> opens this menu too. The arrow keys, typing and Escape work in it.</p>
+        <div class="line" style="align-items: flex-start; gap: 48px">
+            <div style="width: 190px">
+                <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
+                <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
+                    <button role="option" aria-selected="true">Lowest number</button>
+                    <button role="option" aria-selected="false">Name A–Z</button>
+                    <button role="option" aria-selected="false">Highest stats</button>
+                </div>
+            </div>
+            <button class="px-field px-select" style="width: 170px; height: 35px" aria-haspopup="listbox" aria-expanded="false">Closed</button>
+            <select class="px-field" aria-label="Type" style="width: 170px"><option>All types</option><option>Characters</option><option>Trainer</option><option>Athletic</option><option>Outdoors</option><option>Mystic</option></select>
+        </div>
+    </section>
+
+    <section>
+        <h2>Panels</h2>
+        <p>A quiet plate behind each block, when a page shows several different things at once.</p>
+        <div class="line" style="align-items: stretch">
+            <div class="px-panel" style="flex: 1"><h3 class="px-section">Team</h3><p>Pikachu, Eevee and Charizard</p></div>
+            <div class="px-panel" style="flex: 1"><h3 class="px-section">Recent catches</h3><p>Sylveon and Lucario</p></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Progress</h2>
+        <p>Always say what is happening in words next to the bar.</p>
+        <div class="bars">
+            <label>Downloading 2.6.0<progress class="px-progress" max="100" value="60"></progress></label>
+            <label>Checking for updates<progress class="px-progress" max="100"></progress></label>
+            <label>The download stopped<progress class="px-progress failed" max="100" value="35"></progress></label>
+        </div>
+    </section>
+
+    <section>
         <h2>Tiles</h2>
-        <p>Small lists and grids. These are the only parts that fill with blue under the mouse.</p>
+        <p>Small lists and grids. They fill with blue under the mouse, and get a gold frame from the keyboard.</p>
         <div class="tiles" id="tiles">
             <button class="px-tile px-switch" aria-pressed="true">Legendary</button>
             <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
             <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
         </div>
-        <p style="margin: 14px 0">The selected one keeps its fill.</p>
+        <p style="margin: 14px 0">The one that is open keeps its fill.</p>
         <div class="tiles" id="pick">
             <button class="px-tile" aria-current="true">Fire Stone</button>
             <button class="px-tile">Moon Stone</button>
             <button class="px-tile">Leaf Stone</button>
+        </div>
+        <p style="margin: 14px 0">When the player picks several, those are brighter.</p>
+        <div class="tiles" id="choose">
+            <button class="px-tile chosen" aria-pressed="true">Pikachu</button>
+            <button class="px-tile chosen" aria-pressed="true">Eevee</button>
+            <button class="px-tile" aria-pressed="false">Snorlax</button>
         </div>
     </section>
 
     <section>
         <h2>Types and meters</h2>
         <div class="line" id="types"></div>
-        <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776 of 1,025</span></div>
+        <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776/1025 caught</span></div>
+        <p style="margin: 16px 0 14px">The framed one is for a value that moves while the player watches. Health has no frame, as in the reviewer. It turns gold at half and red at a quarter.</p>
+        <div class="meters">
+            <div class="px-meter framed" role="progressbar" aria-label="Reviews battled" aria-valuenow="56" style="--level: 56%"></div><span>56%</span>
+            <div class="px-meter hp" role="meter" aria-label="Health" aria-valuenow="86" style="--level: 86%"></div><span>HP 86/100</span>
+            <div class="px-meter hp half" role="meter" aria-label="Health below half" aria-valuenow="41" style="--level: 41%"></div><span>HP 41/100</span>
+            <div class="px-meter hp low" role="meter" aria-label="Health below a quarter" aria-valuenow="12" style="--level: 12%"></div><span>HP 12/100</span>
+        </div>
+    </section>
+
+    <section>
+        <h2>Chart</h2>
+        <p>The six stats, in their places from the games. An arrow says what a nature raises or lowers.</p>
+        <div class="px-chart" id="chart" style="width: 280px"></div>
+    </section>
+
+    <section class="type-colors">
+        <h2>Discovery</h2>
+        <p>A Pokémon that the player hasn't caught is a silhouette, and its name is scrambled until they meet it. A link is dashed until it is done.</p>
+        <div style="display: flex; align-items: center; gap: 28px">
+            <span class="px-silhouette"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="" width="42"></span>
+            <span class="px-silhouette seen"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="" width="42"></span>
+            <i class="px-unknown" role="img" aria-label="Unknown" style="--letters: 6; --shift: 3"></i>
+            <svg width="180" height="64" aria-hidden="true">
+                <path class="px-path met active" style="--type: var(--type-grass)" d="M4 32H80V8H176"/>
+                <path class="px-path active" d="M80 32V56H176"/>
+                <path class="px-spark active" style="--type: var(--type-grass); --width: 4px; --gap: 128px; --from: 16px" stroke-dasharray="4 4 8 112" d="M4 32H80V8H176"/>
+            </svg>
+        </div>
+    </section>
+
+    <section>
+        <h2>Quoted text</h2>
+        <p class="px-book" style="max-width: 300px">This Pokémon is known as the Sea Incarnate. Figureheads that resemble Dragonite decorate the bows of many ships.</p>
+        <p class="px-book upright" lang="ja" style="max-width: 300px">広い 海の どこかに 住みかが あると いわれる。</p>
     </section>
 
     <section>
@@ -164,6 +310,16 @@
             <span class="px-tag on">In battle</span>
             <span class="px-tag">XP Share</span>
         </div>
+    </section>
+
+    <section>
+        <h2>Section titles</h2>
+        <p>For a page that shows results. The line under the title is drawn from the numbers.</p>
+        <h3 class="px-section">Waiting <span>128 reviews</span></h3>
+        <div class="px-bar" aria-hidden="true" style="margin: 7px 0 6px">
+            <i style="--part: 13; --fill: var(--danger)"></i><i style="--part: 20; --fill: var(--hp-half)"></i><i style="--part: 78"></i><i style="--part: 17; --fill: var(--hp)"></i><i class="off" style="--part: 9"></i>
+        </div>
+        <p>13 Again, 20 Hard, 78 Good, 17 Easy and a hollow part</p>
     </section>
 
     <section>
@@ -207,21 +363,45 @@
 
     <section>
         <h2>Pop-up</h2>
-        <div class="px-box pop-up" role="dialog" aria-label="Unsaved changes"><div>
-            <h3 style="color: var(--text-bright)">Unsaved changes</h3>
-            <p>You have 2 unsaved changes. Save before leaving?</p>
-            <div class="line"><button class="px-button">Discard</button><button class="px-button primary">Save</button></div>
-        </div></div>
+        <p>A question has its buttons at the bottom right. Something to choose from has one button at the top right.</p>
+        <div class="pop-ups">
+            <div class="px-box pop-up" role="dialog" aria-label="Reroll the shop?">
+                <h3>Reroll the shop?</h3>
+                <p>The shop gets new items and TMs. You will have 5,130¥ left.</p>
+                <div class="line"><button class="px-button">Cancel</button><button class="px-button primary">Reroll</button></div>
+            </div>
+            <div class="px-box pop-up" role="dialog" aria-label="Catch wishlist">
+                <header><h3>Catch wishlist</h3><button class="px-button">Close</button></header>
+                <input class="px-field" type="text" placeholder="Search any Pokémon" aria-label="Search any Pokémon">
+                <div class="tiles" style="margin-top: 12px"><button class="px-tile chosen" aria-pressed="true">Pikachu</button><button class="px-tile" aria-pressed="false">Eevee</button></div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Tip</h2>
+        <p>For a page without a dialogue box. It opens after one second.</p>
+        <div class="px-box tip" role="tooltip">The holder gets half of the XP without battling.</div>
     </section>
 
     <section>
         <h2>Custom parts</h2>
-        <p>Give any new part stepped corners with <code>px-notch</code>. Draw its line inside with <code>box-shadow</code>.</p>
-        <div class="px-notch" style="padding: 14px 18px; background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line)">A custom part with a 2px line</div>
+        <p>Give a new part stepped corners with <code>px-notch</code> and a size with <code>--step</code>. <code>background: var(--box)</code> draws <code>--plate</code> over a line in <code>--line</code>.</p>
+        <div class="px-notch" style="--step: 4px; --plate: var(--selection); --line: var(--selection-line); padding: 14px 18px; background: var(--box)">A custom part with a 2px line</div>
     </section>
 </main>
+<script src="../../src/Ankimon/web/pixel-menu.js"></script>
+<script src="../../src/Ankimon/web/pixel-chart.js"></script>
+<script src="../../src/Ankimon/web/pixel-dex.js"></script>
 <script>
-    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'shiny', 'line-hover'];
+    pixelChart(document.getElementById('chart'), {
+        width: 280, height: 220, max: 150, total: 536, label: 'Stats of a Charizard',
+        stats: [
+            {name: 'HP', value: 115}, {name: 'Attack', value: 106, mark: 'up'}, {name: 'Defense', value: 73},
+            {name: 'Speed', value: 98}, {name: 'Sp. Def', value: 71}, {name: 'Sp. Atk', value: 73, mark: 'down'},
+        ],
+    });
+    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'selection-line', 'line', 'line-hover', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'hp', 'hp-half', 'hp-bar', 'hp-bar-half', 'shiny', 'shiny-glint', ...['brn', 'frz', 'par', 'psn', 'tox', 'slp', 'confusion', 'flinching', 'fainted'].map(name => 'status-' + name)];
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
     const flip = toggle => {
@@ -234,10 +414,9 @@
         const on = flip(event.currentTarget.querySelector('.px-switch'));
         document.documentElement.dataset.theme = on ? 'light' : 'dark';
     });
-    const light = ['fighting', 'poison', 'ghost', 'dragon', 'dark'];
     const types = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'];
     document.getElementById('types').innerHTML = types.map(type =>
-        `<span class="px-type${light.includes(type) ? ' light' : ''}" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
+        `<span class="px-type" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
     const rows = document.getElementById('rows');
     const pick = event => {
         const row = event.target.closest('.px-row');
@@ -271,6 +450,17 @@
         if (!tile) return;
         document.querySelector('#pick [aria-current]').removeAttribute('aria-current');
         tile.setAttribute('aria-current', 'true');
+    });
+    for (const list of document.querySelectorAll('#choose, .pop-up .tiles')) list.addEventListener('click', event => {
+        const tile = event.target.closest('.px-tile');
+        tile?.setAttribute('aria-pressed', tile.classList.toggle('chosen'));
+    });
+    const battle = document.getElementById('battle');
+    for (const kind of ['pointerover', 'focusin']) battle.addEventListener(kind, event => {
+        const command = event.target.closest('.command');
+        if (!command) return;
+        battle.querySelector('.current').classList.remove('current');
+        command.classList.add('current');
     });
     const places = document.getElementById('places');
     const place = event => {

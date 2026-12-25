@@ -1,0 +1,15 @@
+/* Sprites: late sun through a leaded window, and a cat in it. Both are painted by sprites-sunbeam.js.
+   What the light does to the page is blended with it, so that every word stays readable. */
+.sunbeam { position: fixed; z-index: 90; left: 0; pointer-events: none; image-rendering: pixelated; }
+.sunbeam-light { mix-blend-mode: screen; }
+:root[data-theme="light"] .sunbeam-light { mix-blend-mode: multiply; }
+
+/* After an update: leaded panes in Your sprites, which light up from the top, one after the other */
+.sunbeam-panes { position: absolute; inset-block: 8px; display: flex; justify-content: flex-end; gap: 6px; pointer-events: none; }
+.sunbeam-panes canvas { flex: none; image-rendering: pixelated; }
+.sunbeam-panes.fresh canvas { animation: sunbeam-pane 0.3s steps(6, jump-start) backwards; }
+.sunbeam-panes.fresh canvas:nth-child(2) { animation-delay: 0.2s; }
+.sunbeam-panes.fresh canvas:nth-child(3) { animation-delay: 0.4s; }
+.sunbeam-panes.fresh canvas:nth-child(4) { animation-delay: 0.6s; }
+@keyframes sunbeam-pane { from { clip-path: inset(0 0 100%); } to { clip-path: inset(0); } }
+@media (prefers-reduced-motion: reduce) { .sunbeam-panes.fresh canvas { animation: none; } }

@@ -4,7 +4,7 @@ harness/real_driver.py — drive the REAL (Tier-2) Ankimon by firing real hooks.
 Same action surface as the Tier-1 Driver, but instead of calling the game
 functions directly it boots the genuine add-on (harness/real_env.py) and drives
 it the way Anki does: firing the real ``gui_hooks`` and invoking the real
-reviewer catch/defeat shortcuts. Every real window (TestWindow, PokemonPC,
+reviewer catch/defeat shortcuts. Every real window (TestWindow, ItemWindow,
 EvoWindow, …) is live and doing its real work offscreen, so this is the faithful
 path — real widgets, real memory, real glitches.
 

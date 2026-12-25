@@ -213,18 +213,12 @@ def score_moves(
             ):
                 break_chance = accuracy
         elif hp_damage > 0:
+            # Sturdy at full health caps the hit like Endure does, where the move
+            # resolves (ability_rules.sturdy). OHKOs get their own Sturdy
+            # immunity/bypass there as well.
             hp_damage = min(
                 hp_damage, resolved.get("_ankimon_endure_damage", hp_damage)
             )
-            # The native direct-hit path subtracts one from every normal strike
-            # against full-health Sturdy, even if the attacker has Mold Breaker.
-            # OHKOs get their own Sturdy immunity/bypass when the move resolves.
-            if (
-                not resolved.get("ohko")
-                and defender.ability == "sturdy"
-                and defender.hp == defender.maxhp
-            ):
-                hp_damage -= 1
         if tiebreaks is not None:
             tiebreaks[move_name] = (break_chance, damage * accuracy)
         results.append((move_name, hp_damage * accuracy, False))

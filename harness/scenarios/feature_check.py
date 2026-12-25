@@ -10,20 +10,22 @@ someone adds a menu/button/action and says "it should do Y", you write a check()
 
     def check_my_feature(d, app, db, pc, pool):
         before = <observe state>
-        <drive the feature: open a window, find the widget, click/type, or fire the
-         exact callback the menu wires>
+        <drive the feature: open a window, find the widget, click/type, call the
+         bridge of a web screen, or fire the exact callback the menu wires>
         after = <observe state>
         return ("my_feature", after == expected, "before=%s after=%s" % (before, after))
 
 The runner boots ONE real seeded session (real Qt windows offscreen), runs every
 check, drains error events after each, and prints PASS/FAIL + a final verdict. Each
-check operates on its own box Pokemon so they don't interfere. Add a check to CHECKS
+check operates on its own box Pokemon so they don't interfere. ``pc`` is the bridge
+of the Pokémon PC, which is open. Add a check to CHECKS
 and it joins the suite — so this doubles as a regression gate for existing features.
 
     source .tier2/env.sh
     python3 harness/scenarios/feature_check.py
 """
 
+import json
 import os
 import sys
 from copy import deepcopy
@@ -44,68 +46,45 @@ SEED = {
 }
 
 
-def _find(app, cls, **match):
-    """First visible widget of `cls` whose getter() text contains a substring."""
-    for w in app.allWidgets():
-        if not isinstance(w, cls) or not w.isVisible():
-            continue
-        for getter, sub in match.items():
-            try:
-                val = getattr(w, getter)() or ""
-            except Exception:
-                val = ""
-            if sub.lower() in str(val).lower():
-                return w
-    return None
-
-
 # --- feature checks (each: drive the real feature, assert the intended outcome) ---
 
 
 def check_rename(d, app, db, pc, pool):
-    """The 'Rename Pokémon' feature (full real GUI drive): open a Pokemon's details,
-    type a nickname into the real field, click the real button → DB nickname updates."""
-    from PyQt6.QtWidgets import QLineEdit, QPushButton
-    from PyQt6.QtTest import QTest
-
+    """Rename in the Pokémon PC (its real bridge): the DB nickname updates, and the
+    page gets the new name for the details, the box and the search."""
     iid = pool.pop()
-    pkmn = db.get_pokemon(iid)
-    before = pkmn.get("nickname", "")
-    pc.show_pokemon_details(pkmn)
-    app.processEvents()
-    # The PC search field also mentions "nickname".
-    edit = _find(app, QLineEdit, placeholderText="new Nickname")
-    btn = _find(app, QPushButton, text="Rename")
-    if not edit or not btn:
-        return (
-            "rename (full GUI)",
-            False,
-            "could not find the rename field/button in the details window",
-        )
-    edit.clear()
-    QTest.keyClicks(edit, "Sparky")
-    btn.click()
-    app.processEvents()
+    before = db.get_pokemon(iid).get("nickname", "")
+    answer = pc.rename(iid, "Sparky")
     after = (db.get_pokemon(iid) or {}).get("nickname", "")
+    found = pc.getBox(json.dumps({"search": "spark"}))["pokemon"]
+    shown = [mon["n"] for mon in found if mon["id"] == iid]
+    ok = after == answer["details"]["name"] == "Sparky" and shown == ["Sparky"]
     return (
-        "rename (full GUI)",
-        after == "Sparky",
-        "nickname %r -> %r (intended 'Sparky')" % (before, after),
+        "rename (PC)",
+        ok,
+        "nickname %r -> %r, found as %r (intended 'Sparky')" % (before, after, shown),
     )
 
 
 def check_make_favorite(d, app, db, pc, pool):
-    """The right-click 'Make favorite' context action (its real wired callback):
-    toggling flips is_favorite in the DB, and toggling again flips it back."""
+    """'Add to favorites' in the Pokémon PC (its real bridge): it sets is_favorite in
+    the DB and the box can filter by it, and doing it again flips it back."""
     iid = pool.pop()
-    start = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
-    pc.toggle_favorite(db.get_pokemon(iid))
-    on = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
-    pc.toggle_favorite(db.get_pokemon(iid))
-    back = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
+
+    def state():
+        saved = bool((db.get_pokemon(iid) or {}).get("is_favorite", False))
+        box = pc.getBox(json.dumps({"favorite": True}))
+        assert saved == (iid in [mon["id"] for mon in box["pokemon"]])
+        return saved
+
+    start = state()
+    pc.setFavorite(iid, not start)
+    on = state()
+    pc.setFavorite(iid, start)
+    back = state()
     ok = (on == (not start)) and (back == start)
     return (
-        "make_favorite (context action)",
+        "make_favorite (PC)",
         ok,
         "is_favorite %s -> %s -> %s (intended: flip then flip back)"
         % (start, on, back),
@@ -439,6 +418,7 @@ def check_flee_from_game_menu(d, app, db, pc, pool):
 
 def check_reviewer_shortcuts(d, app, db, pc, pool):
     """One set of installed shortcuts follows the mode and the current encounter."""
+    from types import SimpleNamespace
     from unittest.mock import patch
 
     from aqt.reviewer import Reviewer
@@ -461,7 +441,13 @@ def check_reviewer_shortcuts(d, app, db, pc, pool):
         assert len(menu.actions()) == 4
         return menu
 
+    said, hints = [], {}
     with (
+        patch.object(d.aqt.mw, "pm", SimpleNamespace(meta=hints), create=True),
+        patch(
+            "Ankimon.functions.drawing_utils.tooltipWithColour",
+            lambda message, color: said.append(message),
+        ),
         patch.object(d.aqt.mw, "state", "review", create=True),
         patch.object(d.aqt.mw, "bottomWeb", None, create=True),
         patch.dict(s.settings.config, {"battle.automatic_battle": 2}),
@@ -476,6 +462,16 @@ def check_reviewer_shortcuts(d, app, db, pc, pool):
             keys["6"]()
             assert get_auto_battle_override() is None
         assert items.call_count == 2
+        # The Flee button shows that it is queued, so the message is only for the
+        # first times on a computer. Without the button, it always shows.
+        for mode, count in (("on", 3), ("legacy", 3), ("disabled", 6)):
+            said.clear()
+            hints.clear()
+            ui.setup_reviewer_ui("6", "5", mode)
+            for _ in range(6):
+                ui.flee_menu_function()
+            assert len(said) == count, (mode, said)
+        assert not s.tracker.flee_requested
         menu = more()
         defeat, catch = menu.actions()[-2:]
         assert [defeat.text(), catch.text()] == ["Defeat at 0 HP", "Catch at 0 HP"]
@@ -507,7 +503,102 @@ def check_reviewer_shortcuts(d, app, db, pc, pool):
             keys["6"]()
             defeat.assert_called_once_with()
             catch.assert_called_once_with()
-    return "reviewer_shortcuts", True, "5/6 in all three modes and More overrides"
+
+        # A key of its own catches or defeats at any time, in all three modes. The
+        # shared keys keep opening Items and queueing Flee during a fight.
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 10
+        s.settings.config.update(
+            {
+                "battle.automatic_battle": 3,
+                "controls.catch_only_key": "7",
+                "controls.defeat_only_key": "Ctrl+D",
+            }
+        )
+        items.reset_mock()
+        for mode in ("on", "disabled", "legacy"):
+            ui.setup_reviewer_ui("6", "5", mode)
+            # Saved during a review, the keys work at once.
+            own = d.aqt.mw.stateShortcuts
+            assert "" not in own
+            own["7"]()
+            assert get_auto_battle_override() == "catch", mode
+            own["ctrl+d"]()
+            assert get_auto_battle_override() == "defeat", mode
+            own["ctrl+d"]()
+            assert get_auto_battle_override() is None, mode
+        assert items.call_count == 0
+        ui.setup_reviewer_ui("6", "5", "on")
+        own["6"]()
+        assert items.call_count == 1 and get_auto_battle_override() is None
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+        with (
+            patch.object(ui, "defeat_shortcut_function") as defeat,
+            patch.object(ui, "catch_shortcut_function") as catch,
+        ):
+            own["7"]()
+            own["6"]()
+            assert catch.call_count == 2 and not defeat.called
+        # Back on 6, as before Items had a key. Items has none until it gets one.
+        s.settings.config["controls.catch_only_key"] = "6"
+        s.settings.config["controls.defeat_only_key"] = ""
+        ui.setup_reviewer_ui("", "5", "on")
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 10
+        own = d.aqt.mw.stateShortcuts
+        assert "" not in own and "7" not in own
+        own["6"]()
+        assert get_auto_battle_override() == "catch" and items.call_count == 1
+        own["6"]()
+    ui.setup_reviewer_ui("6", "5", "on")
+    return (
+        "reviewer_shortcuts",
+        True,
+        "5/6 in all three modes, own Catch/Defeat keys and More overrides",
+    )
+
+
+def check_catch_key_saves_a_duplicate(d, app, db, pc, pool):
+    """With "Catch if uncollected", one key press catches a Pokemon you already own."""
+    from unittest.mock import patch
+
+    from aqt.reviewer import Reviewer
+    from Ankimon import reviewer_ui as ui
+    from harness.fixtures import set_enemy
+
+    s = d.services
+    config = {
+        "battle.automatic_battle": 3,
+        "battle.cards_per_round": 1,
+        "controls.catch_only_key": "7",
+        # FakeMW has no mainLayout for the catch notification.
+        "gui.reviewer_text_message_box": False,
+    }
+    rattata = {"species": "Rattata", "level": 3, "shiny": False, "hp": 1}
+
+    def fight(press):
+        """Answer cards until this one is gone. Returns how many more Rattata you own."""
+        set_enemy(s, d.events, rattata)
+        encounter = s.enemy_pokemon._ankimon_encounter_token
+        before = db.get_pokemon_count()
+        if press:
+            dict(Reviewer()._shortcutKeys())["7"]()
+        for _ in range(30):
+            # Its own HP can recover, and a miss leaves it standing.
+            s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 1
+            d.answer("good")
+            if s.enemy_pokemon._ankimon_encounter_token is not encounter:
+                return db.get_pokemon_count() - before
+        raise AssertionError("the wild Rattata never fainted")
+
+    with patch.dict(s.settings.config, config):
+        ui.setup_reviewer_ui("6", "5", "on")
+        # The first one is new. After that, only the key catches another, once.
+        caught = [fight(press) for press in (False, False, True, False)]
+    ui.setup_reviewer_ui("6", "5", "on")
+    return (
+        "catch_key_saves_a_duplicate",
+        caught == [1, 0, 1, 0],
+        "new, duplicate, duplicate with the key, duplicate: caught %s" % caught,
+    )
 
 
 def check_reviewer_battle_actions(d, app, db, pc, pool):
@@ -579,12 +670,12 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         assert len(updates) == 2, "healing should not redraw the bottom bar"
 
         # Return must use the selected item, even on platforms where Qt
-        # otherwise makes Cancel the default button.
+        # otherwise makes another button the default.
         token = s.enemy_pokemon._ankimon_encounter_token
         smoke_balls = db.get_item("smoke-ball")["quantity"]
         dialog, rows = open_picker()
         dialog.items.setCurrentItem(rows["smoke-ball"])
-        QTest.keyClick(dialog.items, Qt.Key.Key_Return)
+        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
         assert db.get_item("smoke-ball")["quantity"] == smoke_balls - 1
         assert s.enemy_pokemon._ankimon_encounter_token is not token
 
@@ -611,6 +702,11 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         reviewer._linkHandler("catch")
         assert db.get_pokemon_count() == count + 1
         assert s.enemy_pokemon.hp > 0 and "[true, true, false]" in updates[-1]
+        # Onigiri's HUD puts its own function here. The bar still follows the battle.
+        with patch.object(type(s.reviewer), "update_life_bar", lambda *args: None):
+            s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+            s.reviewer.refresh_hud()
+        assert "[true, false, false]" in updates[-1]
     return (
         "reviewer_battle_actions",
         True,
@@ -618,14 +714,209 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
     )
 
 
-def check_reviewer_item_pages(d, app, db, pc, pool):
-    """Number keys act on the visible page only, and never while typing a query."""
+def _check_item_box_place(mw, app, open_picker):
+    """It is a quick menu above the Items button, and points at it."""
     from unittest.mock import patch
 
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import QPoint
     from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QWidget
+
+    class Bar(QWidget):
+        """The bottom bar, with an answer about where its Items button is."""
+
+        spot, asked = [200, 20], 0
+
+        def evalWithCallback(self, script, callback):
+            assert "#ankimon-battle" in script
+            self.asked += 1
+            self.callback = callback
+            if self.spot != "nothing":
+                callback(self.spot)
+
+        def zoomFactor(self):
+            return 1.25
+
+    size = mw.size()
+    mw.resize(760, 700)
+    bar = Bar(mw)
+    bar.setGeometry(0, 620, 760, 80)
+    bar.show()
+    app.processEvents()
+
+    def tip(dialog):
+        """Where the arrow ends, or the middle of the lower edge without one."""
+        x = dialog.width() // 2 if dialog.arrow is None else dialog.arrow
+        y = dialog.height() - 1 - dialog.SHADOW + dialog.ARROW
+        return dialog.mapToGlobal(QPoint(x, y))
+
+    with patch.object(mw, "bottomWeb", bar, create=True):
+        # The page's pixels are zoomed. The button is near the left edge here, so the
+        # box stays in the window and only its arrow goes there.
+        for x in (100, 300, 580):
+            bar.spot = [x, 20]
+            dialog = open_picker()
+            button = bar.mapToGlobal(QPoint(round(x * 1.25), 25))
+            assert abs(tip(dialog).x() - button.x()) <= 1, (x, dialog.arrow)
+            assert 0 < button.y() - tip(dialog).y() <= 5
+            place = dialog.geometry()
+            assert mw.mapToGlobal(QPoint(0, 0)).x() <= place.left()
+            assert place.right() <= mw.mapToGlobal(QPoint(mw.width(), 0)).x()
+            assert dialog.windowOpacity() == 1
+            dialog.reject()
+        # It follows the button. All ten rows show, also if Anki's window is low.
+        dialog = open_picker()
+        asked = bar.asked
+        for height in (500, 700):
+            mw.move(0, 700 - height)
+            mw.resize(760, height)
+            bar.move(0, height - 80)
+            QTest.qWait(100)
+            button = bar.mapToGlobal(QPoint(725, 25))
+            assert 0 < button.y() - tip(dialog).y() <= 5
+            assert dialog.y() >= 0
+            assert dialog.items.height() == 10 * dialog.items.ROW
+            assert dialog.outside.geometry() == mw.rect()
+        assert 2 <= bar.asked - asked <= 6  # Not for every step of a drag
+        dialog.reject()
+        # Without its buttons, it opens above the middle of the bar, with no arrow.
+        bar.spot = None
+        dialog = open_picker()
+        assert dialog.arrow is None
+        middle = bar.mapToGlobal(QPoint(bar.width() // 2, 0))
+        assert abs(tip(dialog).x() - middle.x()) <= 1 and tip(dialog).y() < middle.y()
+        dialog.reject()
+        # A low window at the top of the screen: there is no room above the button, so
+        # the box goes down over it. No row is missing.
+        bar.spot = [300, 20]
+        mw.move(0, 0)
+        mw.resize(760, 400)
+        bar.move(0, 320)
+        dialog = open_picker()
+        assert dialog.items.height() == 10 * dialog.items.ROW
+        assert dialog.arrow is None and dialog.y() == 0
+        dialog.reject()
+        mw.resize(760, 700)
+        bar.move(0, 620)
+        # Anki can hide the bar. It keeps answering, but there is no button to see.
+        bar.spot, bar.hidden = [300, 20], True
+        dialog = open_picker()
+        edge = mw.mapToGlobal(QPoint(0, mw.height())).y()
+        assert dialog.arrow is None and edge - 20 < tip(dialog).y() <= edge
+        dialog.reject()
+        bar.hidden = False
+        # Anki's window goes below the screen, so the button can't be seen either.
+        mw.move(0, 400)
+        dialog = open_picker()
+        screen = dialog.screen().availableGeometry()
+        box = dialog.geometry().adjusted(0, 0, 0, -dialog.SHADOW)
+        assert dialog.arrow is None and screen.contains(box)
+        dialog.reject()
+        mw.move(0, 0)
+        # A bar that is loading doesn't answer. The box has the keys all the time.
+        bar.spot = "nothing"
+        dialog = open_picker()
+        assert dialog.windowOpacity() == 0 and dialog.search.hasFocus()
+        QTest.qWait(200)
+        assert dialog.windowOpacity() == 1 and dialog.arrow is None
+        dialog.reject()
+        bar.callback([10, 10])  # Too late
+        assert not dialog.isVisible()
+    # In a window smaller than the box, all of it is still on the screen.
+    mw.resize(300, 200)
+    dialog = open_picker()
+    assert dialog.screen().availableGeometry().contains(dialog.geometry())
+    dialog.reject()
+    bar.deleteLater()
+    mw.resize(size)
+
+
+def _check_item_box_and_other_addons(d, app, open_picker):
+    """The box isn't modal, so it has to keep things away from Anki by itself."""
+    from unittest.mock import patch
+
+    from PyQt6.QtCore import QEvent, Qt
+    from PyQt6.QtGui import QColor, QKeyEvent, QPalette
+    from Ankimon.pyobj import pixel_qt
+    from Ankimon.pyobj.pixel_qt import is_dark
+
+    mw = d.aqt.mw
+    plain = Qt.KeyboardModifier.NoModifier
+    control, shift = (
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.KeyboardModifier.ShiftModifier,
+    )
+    hidden = mw.isHidden()
+    mw.show()
+    dialog = open_picker()
+
+    def blocked(key, modifiers=plain, text=""):
+        event = QKeyEvent(QEvent.Type.ShortcutOverride, key, modifiers, text)
+        event.ignore()
+        app.sendEvent(dialog, event)
+        return event.isAccepted()
+
+    # Anki's full screen and another add-on's shortcuts, but not its own keys.
+    assert blocked(Qt.Key.Key_F11) and blocked(Qt.Key.Key_K, control)
+    keypad = Qt.KeyboardModifier.KeypadModifier
+    for key, modifiers, text in (
+        (Qt.Key.Key_Escape, plain, ""),
+        (Qt.Key.Key_F, control, ""),
+        (Qt.Key.Key_2, plain, "2"),
+        (Qt.Key.Key_2, keypad, "2"),
+        (Qt.Key.Key_2, shift, "2"),
+        (Qt.Key.Key_Plus, shift, "+"),
+    ):
+        assert not blocked(key, modifiers, text), (key, modifiers)
+    # A tool can send a digit without its text.
+    app.sendEvent(dialog.search, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_2, plain))
+    assert dialog.items.currentItem() is dialog.items.topLevelItem(1)
+    assert dialog.silentlyClose
+    dialog.reject()
+    # The end of the review closes it, and other add-ons' handlers all run.
+    ui, ran = d.services.ui, []
+    with patch.object(mw, "state", "review", create=True):
+        ui.show_battle_items()
+    handlers = [lambda i=i: ran.append(i) for i in range(3)]
+    for handler in handlers:
+        d.gui_hooks.reviewer_will_end.append(handler)
+    assert ui._battle_items.isVisible()
+    d.gui_hooks.reviewer_will_end()
+    assert ui._battle_items is None and ran == [0, 1, 2]
+    for handler in handlers:
+        d.gui_hooks.reviewer_will_end.remove(handler)
+
+    _check_item_box_place(mw, app, open_picker)
+
+    # The text can be read, also if a theme's window color is the wrong way round.
+    before = app.palette()
+    for dark in (False, True):
+        with patch.object(pixel_qt, "night_mode", lambda dark=dark: dark):
+            for color in ("#1e1e2e", "#eff1f5"):
+                palette = QPalette(before)
+                palette.setColor(QPalette.ColorRole.Window, QColor(color))
+                app.setPalette(palette)
+                dialog = open_picker()
+                picture = dialog.grab().toImage()
+                inside = picture.pixelColor(picture.width() // 2, dialog.SHADOW + 8)
+                assert is_dark(inside) == dark
+                assert picture.pixelColor(0, 0).alpha() == 0  # Round corners
+                dialog.reject()
+    app.setPalette(before)
+    mw.setHidden(hidden)
+
+
+def check_reviewer_item_pages(d, app, db, pc, pool):
+    """Typing filters by name. A number moves the cursor, and Return uses that item."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QKeyEvent, QMouseEvent
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QLabel, QPushButton
     from Ankimon.functions.hp_recovery import HEAL_ITEMS
-    from Ankimon.pyobj.battle_items import BattleItemsDialog
+    from Ankimon.pyobj.battle_items import BattleItemsDialog, _describe
     from Ankimon.singletons import get_item_window
     from harness.fixtures import set_enemy
 
@@ -641,19 +932,21 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
 
     def open_picker():
         dialog = BattleItemsDialog(get_item_window(), mw)
-        dialog.open()
+        dialog.show()
         dialog.activateWindow()
         app.processEvents()
-        assert dialog.items.hasFocus() and not dialog.windowIcon().isNull()
+        assert dialog.search.hasFocus() and not dialog.windowIcon().isNull()
         return dialog
 
     def search(dialog, text):
-        QTest.keyClick(dialog.items, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
-        assert dialog.search.hasFocus()
+        QTest.keyClick(dialog.search, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
         QTest.keyClicks(dialog.search, text)
-        assert dialog.search.text() == text
-        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
-        assert dialog.isVisible() and dialog.items.hasFocus() and dialog.page == 0
+        assert dialog.search.text() == text and dialog.search.hasFocus()
+        assert dialog.isVisible() and dialog.page == 0
+
+    def press(dialog, *keys):
+        for key in keys:
+            QTest.keyClick(dialog.search, key)
 
     with (
         patch.object(mw, "state", "review", create=True),
@@ -665,13 +958,12 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                 hidden = mode in ("hide_items", "hide_both")
                 dialog = open_picker()
                 assert dialog.items.isColumnHidden(0) == hidden
-                assert ("=" in dialog.next.text()) != hidden
-                assert ("−" in dialog.previous.text()) != hidden
-                QTest.keyClick(dialog.items, Qt.Key.Key_Equal)
-                assert dialog.page == 1
-                QTest.keyClick(dialog.items, Qt.Key.Key_Minus)
-                assert dialog.page == 0
-                search(dialog, "z-56")
+                assert (dialog.previous.text(), dialog.next.text()) == ("−", "+")
+                assert dialog.next.width() == dialog.previous.width() < 30  # Circles
+                for key, page in ((Qt.Key.Key_Equal, 1), (Qt.Key.Key_Minus, 0)) * 2:
+                    press(dialog, key)
+                    assert dialog.page == page and dialog.search.text() == ""
+                search(dialog, "zzz")
                 empty = dialog.items.topLevelItem(0)
                 assert not dialog.matches and not dialog.use.isEnabled()
                 assert any(
@@ -679,9 +971,19 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                     and empty.text(i) == dialog.tr_text("battle_item_no_matches")
                     for i in range(dialog.items.columnCount())
                 )
-                QTest.keyClick(dialog.items, Qt.Key.Key_Escape)
+                press(dialog, Qt.Key.Key_Escape)
+                assert not dialog.isVisible() and dialog.outside is None
+        _check_item_box_and_other_addons(d, app, open_picker)
+        # A click beside the box closes it too, and nothing else gets that click.
+        dialog = open_picker()
+        outside = dialog.outside
+        assert outside.parentWidget() is mw and outside.geometry() == mw.rect()
+        QTest.mouseClick(outside, Qt.MouseButton.LeftButton)
+        assert not dialog.isVisible()
         dialog = open_picker()
         tree = dialog.items
+        dialog._fit(2000)  # As in a high window
+        app.processEvents()
         assert "".join(tree.topLevelItem(i).text(0) for i in range(10)) == "1234567890"
         assert (
             tree.visualItemRect(tree.topLevelItem(9)).bottom()
@@ -689,43 +991,197 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         )
         tenth = tree.topLevelItem(9).data(0, Qt.ItemDataRole.UserRole)
         assert tenth.action == "heal" and not dialog.previous.isEnabled()
-        QTest.keyClick(tree, Qt.Key.Key_Equal)
+        # In a low window the list gets shorter and the buttons stay in it.
+        full = dialog.sizeHint().height()
+        assert tree.height() == 10 * tree.ROW
+        dialog._fit(450)
+        assert dialog.sizeHint().height() <= 450 and dialog.use.isEnabled()
+        assert tree.height() % tree.ROW == 0  # No row is cut.
+        dialog._fit(2000)
+        assert dialog.sizeHint().height() == full
+        # Return works the button that has the gold line, and spends nothing.
+        dialog.next.setFocus()
+        QTest.keyClick(dialog.next, Qt.Key.Key_Return)
+        assert dialog.isVisible() and dialog.search.hasFocus()
         assert dialog.page == 1 and not dialog.next.isEnabled()
-        QTest.keyClick(tree, Qt.Key.Key_Equal)
-        QTest.keyClick(tree, Qt.Key.Key_0)  # no tenth row on the last page
+        current = tree.currentItem()
+        press(dialog, Qt.Key.Key_Equal, Qt.Key.Key_0)  # no tenth row on the last page
         assert dialog.isVisible() and dialog.page == 1
-        QTest.keyClick(tree, Qt.Key.Key_Minus)
+        assert tree.currentItem() is current
+        press(dialog, Qt.Key.Key_Minus)
         assert dialog.page == 0
-        QTest.keyClick(tree, Qt.Key.Key_0)
+        press(dialog, Qt.Key.Key_3)
+        assert tree.currentItem() is tree.topLevelItem(2)
+        press(dialog, Qt.Key.Key_0)
+        assert dialog.isVisible() and tree.currentItem() is tree.topLevelItem(9)
+        assert dialog.search.text() == ""
+        # The same number again uses the item, but not if it is only held down,
+        # and not after the cursor went somewhere else.
+        note = dialog.note
+        assert note.again and (note.key, note.text) == (
+            "0",
+            dialog.tr_text("battle_item_again_use"),
+        )
+        held = QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_0,
+            Qt.KeyboardModifier.NoModifier,
+            "0",
+            True,
+        )
+        app.sendEvent(dialog.search, held)
+        press(dialog, Qt.Key.Key_Up)
+        assert not note.again and note.text == note.held == ""
+        press(dialog, Qt.Key.Key_0)
+        assert dialog.isVisible() and note.again
+        press(dialog, Qt.Key.Key_0)
         assert not dialog.isVisible()
         assert db.get_item(tenth.key)["quantity"] == tenth.quantity - 1
         assert db.get_main_pokemon()["current_hp"] == min(main.max_hp, 1 + tenth.heal)
         dialog = open_picker()
         for query in ("revive", "oran-berry"):
-            search(dialog, query)
+            search(dialog, query.replace("-", " "))
             assert dialog.items.topLevelItem(0).isDisabled()
-            QTest.keyClick(dialog.items, Qt.Key.Key_1)
+            press(dialog, Qt.Key.Key_1, Qt.Key.Key_Return)
             assert dialog.isVisible() and db.get_item(query)["quantity"] == 2
-        search(dialog, "x-speed")
+        # Pointing at a row or walking to it explains it, and spends nothing.
+        dialog.search.clear()
+        bag = {i["item_name"]: i["quantity"] for i in db.get_all_items()}
+        rows = [dialog.items.topLevelItem(i) for i in range(10)]
+
+        def explained(row):
+            return _describe(row.data(0, Qt.ItemDataRole.UserRole)) or row.text(3)
+
+        for row in reversed(rows):
+            viewport = dialog.items.viewport()
+            center = dialog.items.visualItemRect(row).center()
+            move = QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(center),
+                QPointF(viewport.mapToGlobal(center)),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            app.sendEvent(viewport, move)
+            assert dialog.items.currentItem() is row
+            assert dialog.about.text() == explained(row)
+        dialog._turn_page(1)
+        count = dialog.items.topLevelItemCount()
+        assert dialog.items.topLevelItem(count - 1).isDisabled()
+        for _ in range(count):
+            press(dialog, Qt.Key.Key_Down)
+        last = dialog.items.currentItem()
+        assert last is dialog.items.topLevelItem(count - 1)
+        assert dialog.about.text() == explained(last) and not dialog.use.isEnabled()
+        # Use can't keep the focus on a disabled row. The list takes it.
+        dialog.items.point_at(dialog.items.topLevelItem(0))
+        dialog.use.setFocus()
+        assert dialog.use.hasFocus()
+        dialog.items.point_at(last)
+        assert dialog.search.hasFocus()
+        assert dialog.isVisible()
+        assert bag == {i["item_name"]: i["quantity"] for i in db.get_all_items()}
+        search(dialog, "xspeed")
         assert dialog.use.isEnabled()
         # A profile switch or save recovery can invalidate the dialog while
         # the reviewer still has the same companion and wild Pokémon.
         with patch.object(db, "identity_token", return_value=object()):
-            QTest.keyClick(dialog.items, Qt.Key.Key_1)
+            press(dialog, Qt.Key.Key_1, Qt.Key.Key_Return)
         assert not dialog.isVisible() and db.get_item("x-speed")["quantity"] == 2
         with patch.dict(s.settings.config, {"controls.shortcut_labels": "hide_both"}):
             dialog = open_picker()
-        search(dialog, "flame-plate")
-        QTest.keyClick(dialog.items, Qt.Key.Key_1)
+        assert dialog.use.isDefault()
+        search(dialog, "flame plate")
+        # Two slow clicks, on different parts of the row
+        place = dialog.items.visualItemRect(dialog.items.topLevelItem(0)).center()
+        for x in (60, 300):
+            assert dialog.isVisible()
+            place.setX(x)
+            QTest.mouseClick(
+                dialog.items.viewport(), Qt.MouseButton.LeftButton, pos=place
+            )
+            QTest.qWait(app.doubleClickInterval() + 50)
         assert not dialog.isVisible()
         assert main.held_item == db.get_main_pokemon()["held_item"] == "flame-plate"
         assert db.get_item("flame-plate")["quantity"] == 1
         dialog = open_picker()
-        search(dialog, "flame-plate")
-        assert not dialog.use.isEnabled()
-        QTest.keyClick(dialog.items, Qt.Key.Key_Escape)
+        # What it holds is beside the button, and makes room for the hint.
+        note = dialog.note
+        assert note.text == note.held == "Holding Flame Plate"
+        assert note.geometry().right() < dialog.use.x(), (
+            note.geometry(),
+            dialog.use.geometry(),
+        )
+        first = dialog.items.topLevelItem(0)
+        press(dialog, Qt.Key.Key_1)
+        assert note.again and note.text != note.held, first.text(1)
+        press(dialog, Qt.Key.Key_Down)
+        assert not note.again and note.text == note.held
+        # There is nothing above the search field and no other text.
+        labels = [w.text() for w in dialog.findChildren(QLabel) if w.isVisible()]
+        assert labels == [dialog.about.text(), dialog.page_label.text()], labels
+        assert dialog.search.y() < 2 * dialog.SHADOW
+        assert not any(b.text() == "Cancel" for b in dialog.findChildren(QPushButton))
+        # What it holds is the first row of the second page.
+        plus = Qt.Key.Key_Plus
+        press(dialog, plus)
+        row = dialog.items.topLevelItem(0)
+        assert dialog.page == 1 and row is dialog.items.currentItem()
+        assert (row.text(1), row.text(3)) == ("Flame Plate", "Equipped")
+        assert dialog.use.text() == "Unequip" and dialog.use.isEnabled()
+        assert row.text(2) == "×1"  # There is one more in the bag.
+        # Its name finds it too, and says what it does.
+        search(dialog, "flame plate")
+        row = dialog.items.topLevelItem(0)
+        assert len(dialog.matches) == 1 and row.text(3) == "Equipped"
+        assert "Fire-type" in dialog.about.text(), dialog.about.text()
+        # The same number twice takes it off. Nothing is lost and no turn is spent.
+        press(dialog, Qt.Key.Key_1)
+        assert dialog.note.text == "Press again to unequip" and main.held_item
+        from Ankimon.battle_loop import _state
+
+        engine = SimpleNamespace(
+            _ankimon_main_individual_id=main.individual_id,
+            user=SimpleNamespace(active=SimpleNamespace(item="flameplate")),
+        )
+        with patch.object(_state, "new_state", engine):
+            press(dialog, Qt.Key.Key_1)
+        assert engine.user.active.item is None
         assert not dialog.isVisible() and s.tracker.cards_battle_round == round_cards
-    return "reviewer_item_pages", True, "1–0, −/=, search, heal, equip and cancel"
+        assert main.held_item is None and not db.get_main_pokemon()["held_item"]
+        assert db.get_item("flame-plate")["quantity"] == 2
+        dialog = open_picker()
+        assert dialog.note.text == ""
+        assert not any(c.action == "equipped" for c in dialog.choices)
+        # The last copy went out of the bag when it was equipped. It comes back whole.
+        db.save_item(None, "metal-coat", 1, category_id=19, cost=2000)
+        dialog.reject()
+        for equipped in ("metal-coat", None):
+            dialog = open_picker()
+            search(dialog, "metal coat")
+            press(dialog, Qt.Key.Key_1, Qt.Key.Key_1)
+            assert main.held_item == equipped == db.get_main_pokemon()["held_item"]
+            assert bool(db.get_item("metal-coat")) == (equipped is None)
+        assert db.get_item("metal-coat")["category_id"] is not None
+        # A Pokémon that changed in the meantime keeps its item.
+        db.save_item(None, "metal-coat", 2, category_id=19, cost=2000)
+        dialog = open_picker()
+        search(dialog, "metal coat")
+        press(dialog, Qt.Key.Key_1, Qt.Key.Key_1)
+        dialog = open_picker()
+        search(dialog, "metal coat")
+        stored = db.get_main_pokemon()
+        db.save_main_pokemon({**stored, "held_item": "leftovers"})
+        press(dialog, Qt.Key.Key_1, Qt.Key.Key_1)
+        assert db.get_main_pokemon()["held_item"] == "leftovers"
+        assert db.get_item("metal-coat")["quantity"] == 1
+        db.save_main_pokemon(stored)
+    return (
+        "reviewer_item_pages",
+        True,
+        "typing, 1–0, − and +, outside click, heal, equip",
+    )
 
 
 def check_reviewer_item_priority(d, app, db, pc, pool):
@@ -768,7 +1224,13 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         before = deepcopy((main.to_dict(), enemy.to_dict()))
         choices = _battle_items(bag, main, enemy)
         assert before == (main.to_dict(), enemy.to_dict())
-        assert sorted(c.key for c in choices) == sorted(stacks)
+        held = (main.held_item or "").lower()
+        equipped = [c for c in choices if c.action == "equipped"]
+        assert [c.key.lower() for c in equipped] == ([held] if held else [])
+        if held:
+            assert choices.index(equipped[0]) == 10 and equipped[0].quantity == 2
+            choices.remove(equipped[0])
+        assert sorted(c.key for c in choices) == sorted(k for k in stacks if k != held)
         assert [c.usable for c in choices] == sorted(
             (c.usable for c in choices), reverse=True
         )
@@ -787,17 +1249,18 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         ):
             dialog = BattleItemsDialog(bag, d.aqt.mw)
             for key, hint in (
-                ("choice-specs", "Equip · ↑ Sp. Atk"),
-                ("twisted-spoon", "Equip · ↑ Psychic"),
+                ("choice-specs", "↑ Sp. Atk"),
+                ("twisted-spoon", "↑ Psychic"),
             ):
                 dialog.search.setText(key)
                 row = dialog.items.topLevelItem(0)
-                assert row.toolTip(3) == hint, row.toolTip(3)
+                assert row.text(3) == hint, row.text(3)
             for key in ("oran-berry", "Psychic-Gem"):
                 dialog.search.setText(key)
                 row = dialog.items.topLevelItem(0)
                 assert row.isDisabled() and row.text(3) == "Unavailable"
-                assert row.toolTip(3) == dialog.tr_text("item_effect_unavailable")
+                why = dialog.tr_text("item_effect_unavailable")
+                assert dialog.about.text() == why
                 assert not dialog.use.isEnabled()
             dialog.reject()
             dialog.deleteLater()
@@ -805,6 +1268,14 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         held = order(0)
         assert "choice-specs" not in held
         assert held[:2] == ["leftovers", "smoke-ball"]  # Avoid suggesting a downgrade.
+        # Holding one Smoke Ball or Berry Juice doesn't use up the others.
+        for key, action in (("smoke-ball", "escape"), ("berry-juice", "heal")):
+            main.held_item = key
+            main.current_hp = main.hp = 1
+            rows = [c for c in _battle_items(bag, main, enemy) if c.key == key]
+            assert [c.action for c in rows] == [action, "equipped"], rows
+            assert rows[0].usable and rows[0].quantity == stacks[key]
+            assert rows[1].quantity == 0
         main.held_item = None
         enemy.ability = "Shadow Tag"
         assert order(89)[0] == "smoke-ball"
@@ -852,6 +1323,7 @@ CHECKS = [
     check_update_dialog_git_mode,
     check_flee_from_game_menu,
     check_reviewer_shortcuts,
+    check_catch_key_saves_a_duplicate,
     check_reviewer_battle_actions,
     check_reviewer_item_pages,
     check_reviewer_item_priority,
@@ -861,6 +1333,7 @@ CHECKS = [
 def _boot():
     from harness.real_driver import RealDriver
     from harness.fixtures import seed_db
+    from PyQt6.QtGui import QAction
     from PyQt6.QtWidgets import QApplication
 
     d = RealDriver(first_run=True, first_encounter=True)
@@ -870,12 +1343,13 @@ def _boot():
     u.close_anki = lambda *a, **k: None
     seed_db(SEED, d.services.db)
     app = QApplication.instance()
-    pc = S.pokemon_pc
-    # Open the PC box (exactly what the menu action does: qconnect(..., pokemon_pc.show))
-    # so its grid + details panel are live and visible, like a user opening it.
-    pc.show()
+    # Open the Pokémon PC with its real menu action, like a user.
+    menu = d.aqt.mw.pokemenu.findChildren(QAction)
+    next(action for action in menu if action.text() == "Pokémon PC").trigger()
     app.processEvents()
-    return d, app, d.services.db, pc
+    window = S.get_items_window()
+    assert window.isVisible() and window.current_screen == "pc"
+    return d, app, d.services.db, window.pc_bridge
 
 
 def run(verbose=True):

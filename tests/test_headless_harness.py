@@ -18,6 +18,7 @@ Runs under pytest (CI) or as a plain script:  python3 tests/test_headless_harnes
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -155,6 +156,161 @@ def test_battle_loop_survives_dead_windows():
     )
 
 
+def test_an_engine_error_is_shown_once():
+    """The round ended with a second error window about ``None``, which said nothing
+    about the real error (#1339)."""
+    result = _subrun(
+        """
+from harness.driver import Driver
+
+d = Driver(
+    seed={"main": {"species": "Eevee", "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1},
+)
+from Ankimon.poke_engine_hooks import battle
+
+prepare = battle.prepare_battle_state
+
+def fail(*args, **kwargs):
+    raise RuntimeError("the engine failed")
+
+d.set_enemy(species="Snorlax", moves=["splash"])
+battle.prepare_battle_state = fail
+failed = d.answer("good")
+battle.prepare_battle_state = prepare
+print("HARNESS_RESULT:" + json.dumps({
+    "errors": [str(e.get("exception")) for e in failed if e["type"] == "error"],
+    "next": [e["type"] for e in d.answer("good")],
+}))
+"""
+    )
+    assert len(result["errors"]) == 1, result["errors"]
+    assert "the engine failed" in result["errors"][0]
+    assert "battle" in result["next"] and "error" not in result["next"]
+
+
+def test_review_survives_an_add_on_that_replaces_the_tooltip():
+    """#1289, #1290: Onigiri puts its own function in place of ``tooltipWithColour``,
+    with the parameters that Ankimon's had when it was written. An argument that it
+    doesn't know stopped the turn before the faint, the catch and the next Pokémon."""
+    result = _subrun(
+        """
+from collections import Counter
+from harness.driver import Driver
+
+d = Driver(
+    seed={"main": {"species": "Eevee", "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 1},
+)
+from Ankimon.functions import drawing_utils
+
+original = drawing_utils.tooltipWithColour
+shown = []
+
+def replacement(
+    msg, color, x=0, y=20, xref=1, parent=None, width=0, height=0, centered=False
+):
+    shown.append((msg, x))
+    return original(
+        msg, color, x=x, y=y, xref=xref, parent=parent,
+        width=width, height=height, centered=centered,
+    )
+
+drawing_utils.tooltipWithColour = replacement
+
+d.set_enemy(species="Magikarp", hp=1, moves=["splash"])
+events = d.answer("good")
+turn = next((msg for msg, _ in shown if getattr(msg, "lines", ())), "")
+print("HARNESS_RESULT:" + json.dumps({
+    "kinds": Counter(e["type"] for e in events),
+    "errors": [str(e.get("exception")) for e in events if e["type"] == "error"],
+    "turn": turn,
+    "lines": [[line, line.side] for line in getattr(turn, "lines", ())],
+    "changes": [msg for msg, x in shown if x],
+}))
+"""
+    )
+    assert not result["errors"], result["errors"]
+    for kind in ("battle", "faint", "encounter"):
+        assert result["kinds"].get(kind), f"the turn ended without a {kind} event"
+    # The replacement passes the message on, so each line still knows its Pokémon.
+    assert result["turn"] == "\n".join(text for text, _ in result["lines"])
+    assert "user" in [side for _, side in result["lines"]]
+    # Onigiri shows these on its own sprites. It knows them by exactly this text.
+    assert result["changes"]
+    for text in result["changes"]:
+        assert re.fullmatch(r"[+-]\d+ HP", text), text
+
+
+def test_an_add_on_that_replaces_the_tooltip_gets_only_what_is_on():
+    """Onigiri's function shows all that it gets. So a player who turned a part of the
+    battle text off in Ankimon still saw it in Onigiri's HUD."""
+    result = _subrun(
+        """
+import types
+from harness.driver import Driver
+
+d = Driver(
+    # Strong enough that nobody faints, which would be news of its own.
+    seed={"main": {"species": "Eevee", "level": 80, "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 0},
+)
+from Ankimon.functions import drawing_utils
+
+shown = []
+
+def replacement(msg, color, x=0):
+    shown.append((str(msg), x))
+    d.services.logger.log_and_showinfo("game", str(msg))
+
+drawing_utils.tooltipWithColour = replacement
+settings, seen = d.services.settings, {}
+# Pop-ups are only muted during a review.
+sys.modules["aqt"] = types.SimpleNamespace(mw=types.SimpleNamespace(state="review"))
+for name, off in {
+    "all on": (),
+    "moves": ["gui.battle_log_moves"],
+    "effects": ["gui.battle_log_effects"],
+    "both": ["gui.battle_log_moves", "gui.battle_log_effects"],
+    "battle log": ["gui.reviewer_text_message_box"],
+    "pop-ups": ["gui.show_reviewer_popups"],
+}.items():
+    for key in off:
+        settings.config[key] = False
+    d.set_enemy(species="Snorlax", level=40, moves=["tackle"])
+    shown.clear()
+    events = d.answer("again")
+    seen[name] = {
+        "turn": [msg for msg, x in shown if not x],
+        "changes": [msg for msg, x in shown if x],
+        "events": [str(e["message"]) for e in events if e["type"] == "tooltip"],
+        "log": [str(e["message"]) for e in events if e["type"] == "log"],
+        "errors": [str(e.get("exception")) for e in events if e["type"] == "error"],
+    }
+    for key in off:
+        settings.config[key] = True
+print("HARNESS_RESULT:" + json.dumps(seen))
+"""
+    )
+    assert not any(turn["errors"] for turn in result.values()), result
+    on = result["all on"]
+    assert "Eevee used Swift!" in "\n".join(on["turn"]) and on["changes"]
+    assert "used" not in "\n".join(result["moves"]["turn"])
+    assert result["moves"]["changes"]
+    assert "used" in "\n".join(result["effects"]["turn"])
+    assert result["effects"]["changes"] == []
+    for name in ("both", "battle log", "pop-ups"):
+        assert result[name]["turn"] == result[name]["changes"] == [], name
+        # Ankimon's own function got the whole turn, and that one only logs it.
+        assert "used" in "\n".join(result[name]["events"]), name
+    for name in ("all on", "moves", "effects"):
+        log = "\n".join(result[name]["log"])
+        assert log.count("Eevee used Swift!") == 1 == log.count("Multiplier"), name
+
+
 def test_victory_path_move_gate_sees_moves_learned_at_level_up():
     """The victory-time move-type gate must evaluate the CURRENT moveset.
 
@@ -274,6 +430,35 @@ def test_amulet_coin_doubles_cash_reward_interval():
     assert result["amulet_gain"] == 100
 
 
+def test_item_picker_suggests_cell_battery_from_an_empty_hand():
+    """The item picker previews a bag item its holder does not have in hand.
+
+    A held-item hook reads its item off the holder, so with nothing equipped
+    the Cell Battery hook took the empty hand for Klutz switching the item
+    off, and the battery never reached the picker's first page. Klutz itself
+    must still keep it off, and Neutralizing Gas must still hand it back.
+    """
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "def kinds(ability):\n"
+        "    spec = {'species': 'Snorlax', 'moves': ['bodyslam']}\n"
+        "    if ability:\n"
+        "        spec['ability'] = ability\n"
+        "    d = Driver(seed={'main': spec}, first_encounter=False)\n"
+        "    from Ankimon.poke_engine_hooks import battle_item_matchups\n"
+        "    d.set_enemy(species='Pikachu', moves=['thunderbolt'])\n"
+        "    main, enemy = d.services.main_pokemon, d.services.enemy_pokemon\n"
+        "    held = main.held_item\n"
+        "    matches = battle_item_matchups(main, enemy, ['cell-battery'])\n"
+        "    return [m.kind for m in matches.values()], main.held_item == held\n"
+        "print(%r + json.dumps({'plain': kinds(None), 'klutz': kinds('Klutz'),\n"
+        "                       'gas': kinds('Neutralizing Gas')}))" % _MARKER
+    )
+    assert result["plain"] == [["battery"], True]
+    assert result["klutz"] == [[], True]
+    assert result["gas"] == [["battery"], True]
+
+
 def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
     """A faint heal must land on the stored row without replacing it.
 
@@ -348,17 +533,6 @@ def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
     assert result["hp"] is None, result
     assert result["is_main"] == 0, result
     assert result["cleared_hp"] == result["cleared_max"], result
-
-
-if __name__ == "__main__":
-    test_play_session_runs_without_errors()
-    test_state_snapshot_and_single_answer()
-    test_auto_battle_mode_cycles()
-    test_battle_loop_survives_dead_windows()
-    test_victory_path_move_gate_sees_moves_learned_at_level_up()
-    test_amulet_coin_doubles_cash_reward_interval()
-    test_faint_persists_healed_hp_without_dropping_moves_or_is_main()
-    print("headless harness tests: OK")
 
 
 def test_victory_path_seeds_the_moveset_from_the_stored_record():
@@ -535,3 +709,19 @@ def test_constant_decides_evolution_on_both_paths():
         "924": [[925, 925], [10257, 10257]],
     }
 
+
+if __name__ == "__main__":
+    test_play_session_runs_without_errors()
+    test_state_snapshot_and_single_answer()
+    test_auto_battle_mode_cycles()
+    test_battle_loop_survives_dead_windows()
+    test_an_engine_error_is_shown_once()
+    test_victory_path_move_gate_sees_moves_learned_at_level_up()
+    test_amulet_coin_doubles_cash_reward_interval()
+    test_item_picker_suggests_cell_battery_from_an_empty_hand()
+    test_faint_persists_healed_hp_without_dropping_moves_or_is_main()
+    test_victory_path_seeds_the_moveset_from_the_stored_record()
+    test_victory_path_still_consults_the_store_when_there_is_no_main_record()
+    test_toxel_evolves_by_nature_on_level_up()
+    test_constant_decides_evolution_on_both_paths()
+    print("headless harness tests: OK")

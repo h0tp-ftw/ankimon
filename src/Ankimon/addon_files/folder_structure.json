@@ -172,10 +172,6 @@
                     "type": "file"
                 },
                 {
-                    "name": "physical_move.png",
-                    "type": "file"
-                },
-                {
                     "name": "pokedex_template.jpg",
                     "type": "file"
                 },
@@ -214,10 +210,6 @@
                     ]
                 },
                 {
-                    "name": "special_move.png",
-                    "type": "file"
-                },
-                {
                     "name": "starter_screen",
                     "type": "folder",
                     "children": [
@@ -230,10 +222,6 @@
                             "type": "file"
                         }
                     ]
-                },
-                {
-                    "name": "status_move.png",
-                    "type": "file"
                 },
                 {
                     "name": "trainers",
@@ -644,84 +632,6 @@
                             "type": "file"
                         }
                     ]
-                },
-                {
-                    "name": "Types",
-                    "type": "folder",
-                    "children": [
-                        {
-                            "name": "bug.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "dark.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "dragon.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "electric.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "fairy.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "fighting.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "fire.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "flying.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "ghost.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "grass.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "ground.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "ice.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "normal.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "poison.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "psychic.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "rock.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "steel.png",
-                            "type": "file"
-                        },
-                        {
-                            "name": "water.png",
-                            "type": "file"
-                        }
-                    ]
                 }
             ]
         },
@@ -823,10 +733,6 @@
                 },
                 {
                     "name": "choose_trainer_sprite.py",
-                    "type": "file"
-                },
-                {
-                    "name": "pokemon_details.py",
                     "type": "file"
                 }
             ]

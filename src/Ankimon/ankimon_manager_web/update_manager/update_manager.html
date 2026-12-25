@@ -4,281 +4,344 @@
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Update Manager</title>
-	<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-	<link rel="stylesheet" href="../../web/pixel-ui.css?v=20261223.7">
+	<style>html { background: var(--bg-dark, #0d1117); }</style>
 	<link rel="stylesheet" href="../../ankimon_items_web/shop.css?v=20261222">
-	<link rel="stylesheet" href="../../ankimon_items_web/nav-switcher.css?v=20261223.6">
-	<link rel="stylesheet" href="update_manager.css?v=20261222">
 	<link rel="stylesheet" href="../../ankimon_items_web/theme.css?v=20261222">
+	<link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.1">
+	<link rel="stylesheet" href="update_manager.css?v=20261225">
+	<link rel="stylesheet" href="pre_release_steps.css?v=20261224.2">
+	<link rel="stylesheet" href="../../ankimon_items_web/nav-switcher.css?v=20261224.1">
 	<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
-<body class="dark-mode">
+<body class="dark-mode pixel-ui">
 	<div class="app-container">
 		<aside class="sidebar">
 			<div class="sidebar-header">
 				<div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="update_manager">
 					<button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
 						<img src="../../user_files/sprites/items/up-grade.png" class="app-logo icon-item-sprite update-manager-logo" alt="">
-						<h1>Update Manager</h1>
+						<h1>Updates</h1>
 					</button>
 				</div>
 			</div>
-			<nav class="sidebar-nav">
-				<div class="nav-group">
-					<label>Update options</label>
-					<button class="nav-item update-tab-link active" type="button" aria-current="page" data-tab="releases">Releases</button>
-					<button class="nav-item update-tab-link" type="button" data-tab="sprites">Sprites</button>
-					<div class="developer-tab-row">
-						<button class="nav-item update-tab-link" type="button" data-tab="developer">Developer</button>
-						<button id="developer-warning-info" class="developer-warning-info" type="button" aria-label="Show developer warning">
-							<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-								<circle cx="12" cy="12" r="9.25"></circle>
-								<circle cx="12" cy="7.5" r="1.25" fill="currentColor" stroke="none"></circle>
-								<path d="M12 11v6" stroke-linecap="round"></path>
-							</svg>
-						</button>
-					</div>
-				</div>
+			<nav class="sidebar-nav" aria-label="Update Manager sections">
+				<button class="update-tab-link px-nav" type="button" aria-current="true" data-tab="releases"><img src="../../user_files/sprites/items/poke-ball.png" class="icon-item-sprite" alt="">Releases<span class="px-alert" role="img" hidden></span></button>
+				<button class="update-tab-link px-nav" type="button" data-tab="sprites"><img src="../../user_files/sprites/items/poke-doll.png" class="icon-item-sprite" alt="">Sprites<span class="px-alert" role="img" hidden></span></button>
+				<button class="update-tab-link px-nav" type="button" data-tab="developer"><img src="../../user_files/sprites/items/toxic-orb.png" class="icon-item-sprite" alt="">Developer<span class="px-alert" role="img" hidden></span></button>
 			</nav>
 		</aside>
 		<main class="main-content">
 			<header class="top-bar">
-				<div class="top-bar-titles"><h2 class="update-manager-heading">Update Ankimon</h2><p id="installed-version">Installed: Loading</p></div>
-				<button id="github-link" class="github-link" type="button">
-					<svg viewBox="5.2 5.2 21.6 21.6" aria-hidden="true" focusable="false"><path d="M16 5.2a10.8 10.8 0 0 0-3.42 21.05c.54.1.73-.23.73-.52v-2.03c-2.98.65-3.62-1.27-3.62-1.27-.48-1.24-1.19-1.57-1.19-1.57-.97-.66.08-.65.08-.65 1.08.08 1.65 1.1 1.65 1.1.95 1.64 2.5 1.16 3.11.89.1-.69.37-1.16.68-1.43-2.38-.27-4.88-1.19-4.88-5.29 0-1.17.42-2.13 1.1-2.88-.11-.27-.48-1.36.11-2.84 0 0 .9-.29 2.96 1.1a10.3 10.3 0 0 1 5.38 0c2.06-1.39 2.96-1.1 2.96-1.1.59 1.48.22 2.57.11 2.84.69.75 1.1 1.71 1.1 2.88 0 4.11-2.5 5.01-4.89 5.28.38.34.72.99.72 1.99v2.98c0 .29.19.62.74.52A10.8 10.8 0 0 0 16 5.2Z"/></svg>
-					<span class="github-link-text">Star on GitHub</span>
+				<h2 id="section-title">Releases</h2>
+				<select id="section-select" aria-label="Update Manager section">
+					<option value="releases">Releases</option>
+					<option value="sprites">Sprites</option>
+					<option value="developer">Developer</option>
+				</select>
+				<button id="github-link" class="px-button" type="button">
+					<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path d="M5 0h6v1h-6zM3 1h10v1h-10zM2 2h12v1h-12zM1 3h2v1h-2zM5 3h6v1h-6zM13 3h2v1h-2zM1 4h2v1h-2zM6 4h4v1h-4zM13 4h2v1h-2zM0 5h3v1h-3zM13 5h3v1h-3zM0 6h3v1h-3zM13 6h3v1h-3zM0 7h3v1h-3zM13 7h3v1h-3zM0 8h3v1h-3zM13 8h3v1h-3zM0 9h3v1h-3zM13 9h3v1h-3zM0 10h4v1h-4zM12 10h4v1h-4zM1 11h4v1h-4zM11 11h4v1h-4zM1 12h1v1h-1zM4 12h3v1h-3zM9 12h5v1h-5zM2 13h1v1h-1zM5 13h2v1h-2zM9 13h4v1h-4zM3 14h3v1h-3zM10 14h2v1h-2zM5 15h1v1h-1zM10 15h1v1h-1z"/></svg>
+					Star on GitHub
 				</button>
 			</header>
+			<!-- data-views lists the views that show an element. switchView applies it. -->
+			<nav id="release-subtabs" class="section-tabs" aria-label="Browse versions" data-views="stable experimental pre-release">
+				<button class="branch-subtab px-tab" type="button" data-release-view="stable" title="The safest choice, tested the longest"><img src="../../user_files/sprites/items/grass-gem.png" class="icon-item-sprite" alt="">Stable</button>
+				<button class="branch-subtab px-tab" type="button" data-release-view="experimental" title="New features first, with more bugs than Stable"><img src="../../user_files/sprites/items/electric-gem.png" class="icon-item-sprite" alt="">Experimental</button>
+				<button class="branch-subtab px-tab" type="button" data-release-view="pre-release" title="The riskiest choice, changing from day to day"><img src="../../user_files/sprites/items/fire-gem.png" class="icon-item-sprite" alt="">Pre-release</button>
+			</nav>
+			<nav id="developer-subtabs" class="section-tabs hidden" aria-label="Developer view" data-views="source current" hidden>
+				<button class="branch-subtab px-tab" type="button" data-developer-view="source">Source</button>
+				<button class="branch-subtab px-tab" type="button" data-developer-view="current">Installed</button>
+			</nav>
 			<div class="content-scroll">
-				<section class="update-content">
-					<section id="git-notice" class="update-card git-notice hidden">
-						<div>
-							<h3>Git workspace mode</h3>
-							<p id="git-info"></p>
-							<p>Commit or stash any changes before switching sources. Restart Anki after updating.</p>
-							<div id="git-progress" class="operation-progress hidden" aria-live="polite">
-								<div class="progress-label"><span></span><output>0%</output></div>
-								<progress max="100" value="0"></progress>
+				<div class="update-content">
+					<!-- What you have on the left, what you would get on the right. -->
+					<div class="pair">
+						<section class="side" aria-labelledby="installed-title" data-views="stable experimental pre-release source current">
+							<i class="side-frame px-panel" aria-hidden="true"></i>
+							<h3 id="installed-title" class="px-heading">Installed</h3>
+							<p id="installed-version" class="side-name">Loading</p>
+							<p id="installed-from" class="side-foot" data-views="stable experimental pre-release"></p>
+							<dl class="source-details hidden" data-views="source current" hidden>
+								<dt id="version-label">Version</dt><dd id="version-number"></dd>
+								<dt>Commit</dt><dd><span id="installed-commit"></span> <span id="commit-date"></span></dd>
+								<dt class="pre-release-source-row">Main branch</dt><dd class="pre-release-source-row"><span id="pre-release-commit"></span> <span id="pre-release-commit-date"></span></dd>
+								<dt>Last installed</dt><dd id="last-update-installed"></dd>
+							</dl>
+						</section>
+						<section class="side" aria-labelledby="your-sprites-title" data-views="sprites" hidden>
+							<i class="side-frame px-panel" aria-hidden="true"></i>
+							<h3 id="your-sprites-title" class="px-heading">Your sprites</h3>
+							<p id="sprites-installed-date" class="side-name">Loading</p>
+							<p class="side-foot">Last updated</p>
+						</section>
+
+						<span id="pair-arrow" class="pair-arrow" aria-hidden="true"></span>
+
+						<section class="side offer" aria-labelledby="latest-release-title" data-views="stable experimental">
+							<i class="side-frame px-panel" aria-hidden="true"></i>
+							<div class="side-head">
+								<h3 id="latest-release-title" class="px-heading">Latest release</h3>
+								<span id="release-badge" class="px-badge hidden">Older</span>
+							</div>
+							<div id="release-select" class="custom-select">
+								<button class="custom-select-trigger px-field px-select" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="latest-release-title release-value" disabled><span id="release-value" class="custom-select-value">Loading</span></button>
+								<div class="custom-select-menu px-box hidden" role="dialog" aria-label="Choose a release">
+									<input class="custom-select-search px-field" type="search" placeholder="Search releases" aria-label="Search releases">
+									<div class="custom-select-options" role="listbox"></div>
+									<div class="dropdown-pagination hidden">
+										<button class="px-arrow previous" type="button" aria-label="Previous release page"></button>
+										<span class="page-summary"></span>
+										<button class="px-arrow" type="button" aria-label="Next release page"></button>
+									</div>
+								</div>
+							</div>
+							<p class="side-foot"><span id="release-date"></span><button id="release-notes" class="px-link out hidden" type="button">Release notes</button></p>
+						</section>
+						<section class="side offer" aria-labelledby="branch-target" data-views="pre-release current" hidden>
+							<i class="side-frame px-panel" aria-hidden="true"></i>
+							<div class="side-head">
+								<h3 id="branch-target" class="px-heading">Pre-release</h3>
+								<span id="branch-badge" class="px-badge hidden">Unreleased</span>
+							</div>
+							<p id="branch-commit" class="side-name">Loading</p>
+							<p id="branch-changes" class="side-foot"></p>
+						</section>
+						<section class="side offer" aria-labelledby="source-title" data-views="source" hidden>
+							<i class="side-frame px-panel" aria-hidden="true"></i>
+							<div class="side-head">
+								<h3 id="source-title" class="px-heading">To install</h3>
+								<span id="source-badge" class="px-badge hidden">Unreleased</span>
+							</div>
+							<div id="source-type-row" class="px-row">
+								<button class="px-name" type="button">Type</button>
+								<div class="px-stepper">
+									<button class="px-arrow previous" type="button" tabindex="-1" aria-label="Previous source type"></button>
+									<select id="source-type-select" aria-label="Source type">
+										<option value="pr">Pull request</option>
+										<option value="branch">Side branch</option>
+										<option value="tag">Tag</option>
+									</select>
+									<button class="px-arrow" type="button" tabindex="-1" aria-label="Next source type"></button>
+								</div>
+							</div>
+							<div id="source-target" class="custom-select">
+								<button id="source-target-trigger" class="custom-select-trigger px-field px-select" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="source-title source-target-value" disabled><span id="source-target-value" class="custom-select-value">Loading</span></button>
+								<div class="custom-select-menu px-box hidden" role="dialog" aria-label="Choose what to install">
+									<input id="pr-search" class="custom-select-search px-field" type="search">
+									<p id="pr-lookup-status" class="sr-only" role="status"></p>
+									<div class="custom-select-options" role="listbox"></div>
+									<div class="dropdown-pagination hidden">
+										<button class="px-arrow previous" type="button" aria-label="Previous page"></button>
+										<span class="page-summary"></span>
+										<button class="px-arrow" type="button" aria-label="Next page"></button>
+									</div>
+								</div>
+							</div>
+							<p id="source-target-note" class="side-foot"></p>
+						</section>
+						<section class="side offer" aria-labelledby="new-sprites-title" data-views="sprites" hidden>
+							<i class="side-frame px-panel" aria-hidden="true"></i>
+							<h3 id="new-sprites-title" class="px-heading">Latest sprites</h3>
+							<p id="sprites-newest-date" class="side-name">Not checked yet</p>
+							<p id="sprites-result-status" class="side-foot">On GitHub</p>
+							<ul id="sprites-counts" class="side-foot hidden" aria-label="Sprite changes">
+								<li data-count="added"><b>0</b> New</li>
+								<li data-count="modified"><b>0</b> Changed</li>
+								<li data-count="deleted"><b>0</b> Removed</li>
+							</ul>
+						</section>
+					</div>
+
+					<!-- One question about the pair. Progress and results take its place. -->
+					<div id="update-dialogue" class="px-box px-dialogue">
+						<img src="../../user_files/sprites/items/up-grade.png" class="icon-item-sprite" alt="">
+						<div class="dialogue-text">
+							<div id="dialogue-room" aria-hidden="true"></div>
+							<div role="status" aria-atomic="true">
+								<p id="update-question">Checking for updates</p>
+								<p id="update-detail"></p>
+							</div>
+							<div id="update-progress">
+								<progress class="px-progress" max="100" aria-labelledby="update-question"></progress>
+								<output></output>
 							</div>
 						</div>
-						<button id="git-pull-btn" class="btn btn-primary" type="button">Fast-forward current branch</button>
+						<div class="dialogue-actions">
+							<button id="latest-release-btn" class="px-button primary hidden" type="button">Install</button>
+							<button id="branch-update-btn" class="px-button primary hidden" type="button">Update now</button>
+							<button id="developer-install-btn" class="px-button primary hidden" type="button">Install</button>
+							<button id="sprites-check-btn" class="px-button primary hidden" type="button">Check for updates</button>
+							<button id="sprites-install-btn" class="px-button primary hidden" type="button">Install update</button>
+							<button id="token-offer-btn" class="px-button primary hidden" type="button">Add GitHub token</button>
+							<button id="retry-btn" class="px-button primary hidden" type="button">Try again</button>
+						</div>
+					</div>
+
+					<section id="channel-settings" class="group hidden" data-views="stable experimental pre-release">
+						<h3 class="px-heading">Notifications</h3>
+						<div id="channel-row" class="px-row">
+							<button class="px-name" type="button">Notify me about</button>
+							<div class="px-stepper">
+								<button class="px-arrow previous" type="button" tabindex="-1" aria-label="Previous update type"></button>
+								<select id="channel-select" aria-label="Notify me about">
+									<option value="stable">Stable</option>
+									<option value="experimental">Experimental</option>
+									<option value="main">Pre-release</option>
+								</select>
+								<button class="px-arrow" type="button" tabindex="-1" aria-label="Next update type"></button>
+							</div>
+						</div>
+						<div id="branch-snooze-row" class="px-row">
+							<button class="px-name" type="button">Pause for a week</button>
+							<button id="branch-snooze" class="px-switch" type="button" aria-pressed="false" aria-label="Pause update notifications for a week">Off</button>
+						</div>
 					</section>
-					<section id="panel-releases" class="tab-panel active">
-						<nav id="release-subtabs" class="branch-subtabs" aria-label="Browse versions">
-							<button class="branch-subtab active" type="button" aria-pressed="true" data-release-view="stable">Stable</button>
-							<button class="branch-subtab" type="button" aria-pressed="false" data-release-view="experimental">Experimental</button>
-							<button class="branch-subtab" type="button" aria-pressed="false" data-release-view="pre-release">Pre-release</button>
-						</nav>
-						<div id="release-view-releases" class="subtab-panel active">
-							<div class="update-card">
-								<div class="card-action-row">
-									<div class="release-summary">
-										<h3 id="latest-release-title">Latest release</h3>
-										<p id="latest-release-label" class="release-highlight checking" role="status" aria-live="polite">Checking</p>
-									</div>
-									<button id="latest-release-btn" class="btn btn-primary hidden" type="button" disabled>Install</button>
-								</div>
-								<div id="release-meta" class="release-meta hidden">
-									<span id="release-date"></span>
-									<button id="release-notes" class="source-link" type="button">Release notes <span aria-hidden="true">↗</span></button>
-								</div>
-							</div>
-							<div id="specific-release" class="update-card hidden">
-								<h3 id="version-label">Install a specific version</h3>
-								<div class="card-action-row">
-									<div id="release-select" class="custom-select">
-										<button class="custom-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="version-label release-value"><span id="release-value" class="custom-select-value">Select a release</span><span class="custom-select-chevron" aria-hidden="true"></span></button>
-										<div class="custom-select-menu hidden" role="dialog" aria-label="Choose a release">
-											<input class="custom-select-search" type="search" placeholder="Search releases" aria-label="Search releases">
-											<div class="custom-select-options" role="listbox"></div>
-											<div id="release-pagination" class="dropdown-pagination hidden" aria-label="Release pages">
-												<span id="release-page-summary">Showing release 1 to 50</span>
-												<div class="dropdown-page-controls">
-													<button id="release-page-prev" type="button" aria-label="Previous release page" disabled>
-														<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 4.5 2 12l8.5 7.5v-4.75H22v-5.5H10.5V4.5Z"/></svg>
-													</button>
-													<button id="release-page-next" type="button" aria-label="Next release page" disabled>
-														<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 4.5 22 12l-8.5 7.5v-4.75H2v-5.5h11.5V4.5Z"/></svg>
-													</button>
-												</div>
-												<span id="release-page-limit">Max 100 releases shown</span>
-											</div>
-										</div>
-									</div>
-									<button id="release-install-btn" class="btn btn-secondary" type="button" disabled>Install</button>
-								</div>
-							</div>
-							<div id="release-progress" class="operation-progress hidden" aria-live="polite">
-								<div class="progress-label"><span></span><output>0%</output></div>
-								<progress max="100" value="0"></progress>
-							</div>
-						</div>
-						<div id="release-view-pre-release" class="subtab-panel">
-							<div id="branch-update-view" class="update-card">
-								<div class="card-action-row">
-									<div class="release-summary">
-										<h3 id="branch-updates-title">Recent changes on main</h3>
-										<p id="branch-status" class="status-text checking" role="status" aria-live="polite">Checking</p>
-									</div>
-									<button id="branch-update-btn" class="btn btn-primary hidden" type="button" disabled>Update now</button>
-								</div>
-								<ul id="recent-commits" class="commit-list"><li class="commit-list-empty">Checking for changes</li></ul>
-							</div>
-							<div id="pre-release-progress" class="operation-progress hidden" aria-live="polite">
-								<div class="progress-label"><span></span><output>0%</output></div>
-								<progress max="100" value="0"></progress>
-							</div>
-						</div>
-						<div id="channel-settings" class="update-card hidden">
-							<div class="card-action-row">
-								<div class="release-summary">
-									<h3>Update notifications</h3>
-									<p id="channel-label" class="muted" role="status" aria-live="polite"></p>
-								</div>
-								<button id="channel-switch" class="btn btn-secondary hidden" type="button" disabled></button>
-							</div>
-							<label class="check-row"><input id="branch-snooze" class="custom-checkbox" type="checkbox"><span class="checkbox-indicator" aria-hidden="true"></span><span>Pause update notifications for a week</span></label>
+					<section class="group" data-views="sprites" hidden>
+						<h3 class="px-heading">Notifications</h3>
+						<div id="sprites-snooze-row" class="px-row">
+							<button class="px-name" type="button">Pause for a week</button>
+							<button id="sprites-snooze" class="px-switch" type="button" aria-pressed="false" aria-label="Pause sprite notifications for a week">Off</button>
 						</div>
 					</section>
-					<section id="panel-developer" class="tab-panel">
-						<nav id="developer-subtabs" class="branch-subtabs hidden" aria-label="Developer update view">
-							<button class="branch-subtab active" type="button" aria-pressed="true" data-developer-view="source">Source</button>
-							<button class="branch-subtab" type="button" aria-pressed="false" data-developer-view="current">Installed</button>
-						</nav>
-						<div id="developer-view-source" class="subtab-panel active">
-							<div class="update-card source-form">
-								<h3>Install from source</h3>
-								<p id="source-rate-limit-status" class="status-text rate-limit hidden" role="status" aria-live="polite"></p>
-								<div class="target-fields">
-									<label id="source-type-label" for="source-type-trigger">Source type</label>
-									<div id="source-type-select" class="custom-select">
-										<button id="source-type-trigger" class="custom-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="source-type-label source-type-value"><span id="source-type-value" class="custom-select-value">Pull request</span><span class="custom-select-chevron" aria-hidden="true"></span></button>
-										<div class="custom-select-menu hidden" role="dialog" aria-label="Choose a source type">
-											<div class="custom-select-options" role="listbox"></div>
-										</div>
-									</div>
-								</div>
-								<div id="target-fields" class="target-fields hidden">
-									<label id="target-label" for="source-target-trigger">Source</label>
-									<div id="source-target" class="custom-select">
-										<button id="source-target-trigger" class="custom-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="target-label source-target-value"><span id="source-target-value" class="custom-select-value">Select a source</span><span class="custom-select-chevron" aria-hidden="true"></span></button>
-										<div class="custom-select-menu hidden" role="dialog" aria-label="Choose an update source">
-											<input id="pr-search" class="custom-select-search" type="search" placeholder="Search by number or title" aria-label="Search update sources">
-											<p id="pr-lookup-status" class="visually-hidden" role="status" aria-live="polite"></p>
-											<div class="custom-select-options" role="listbox"></div>
-											<div id="pr-pagination" class="dropdown-pagination hidden" aria-label="Pull request pages">
-												<div class="dropdown-page-controls">
-													<button id="pr-page-prev" type="button" aria-label="Previous pull request page" disabled>
-														<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.5 4.5 2 12l8.5 7.5v-4.75H22v-5.5H10.5V4.5Z"/></svg>
-													</button>
-													<button id="pr-page-next" type="button" aria-label="Next pull request page" disabled>
-														<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 4.5 22 12l-8.5 7.5v-4.75H2v-5.5h11.5V4.5Z"/></svg>
-													</button>
-												</div>
-											</div>
-										</div>
-									</div>
-								</div>
-								<button id="developer-install-btn" class="btn btn-primary" type="button" disabled>Install</button>
-							</div>
-							<div id="developer-source-progress" class="operation-progress hidden" aria-live="polite">
-								<div class="progress-label"><span></span><output>0%</output></div>
-								<progress max="100" value="0"></progress>
-							</div>
+					<section id="git-notice" class="group hidden" data-views="stable experimental pre-release source current">
+						<h3 class="px-heading">Git checkout</h3>
+						<div id="git-row" class="px-row">
+							<button class="px-name" type="button">Current branch</button>
+							<span id="git-info"></span>
+							<button id="git-pull-btn" class="px-button row-action" type="button" disabled>Fast-forward</button>
 						</div>
-						<div id="developer-view-current" class="subtab-panel">
-							<div id="developer-current-progress" class="operation-progress hidden" aria-live="polite">
-								<div class="progress-label"><span></span><output>0%</output></div>
-								<progress max="100" value="0"></progress>
-							</div>
-						</div>
-						<p id="developer-status" class="muted hidden" role="status" aria-live="polite"></p>
-						<details id="github-access" class="update-card" data-state="anonymous">
-							<summary>
-								<svg class="token-key" viewBox="0 0 24 24" aria-hidden="true">
-									<path d="M14.5 14.5a6.5 6.5 0 1 0-5-5L2 17v5h5v-3h3v-3h3z"/>
-									<circle cx="17" cy="7" r="1.1"/>
-								</svg>
-								<h3>GitHub API token</h3>
-								<span id="github-token-state">Anonymous</span>
-								<span id="github-quota"></span>
-								<span class="custom-select-chevron" aria-hidden="true"></span>
+					</section>
+					<section id="recent-changes" class="group hidden" data-views="pre-release current" hidden>
+						<h3 id="branch-updates-title" class="px-heading"></h3>
+						<ul id="recent-commits" class="commit-list"></ul>
+						<p id="recent-limit" class="commit-limit hidden"></p>
+					</section>
+					<section class="group" data-views="source current" hidden>
+						<h3 class="px-heading">Access and safety</h3>
+						<details id="github-access">
+							<summary id="token-row" class="px-row">
+								<span class="px-name">GitHub token</span>
+								<span class="row-value"><span id="github-token-state">Not set</span><i class="px-arrow" aria-hidden="true"></i></span>
 							</summary>
 							<div class="token-editor">
-								<div class="card-action-row">
-									<input id="github-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off"
-										aria-label="GitHub personal access token" aria-describedby="github-token-hint github-token-feedback"
-										placeholder="Paste a personal access token">
-									<button id="github-token-save" class="btn btn-primary" type="button" disabled>Save &amp; refresh</button>
-									<button id="github-token-remove" class="btn btn-secondary hidden" type="button">Remove</button>
+								<input id="github-token" class="px-field" type="password" autocomplete="off" spellcheck="false" autocapitalize="off"
+									aria-label="GitHub personal access token" aria-describedby="update-detail github-token-feedback"
+									placeholder="Paste a personal access token">
+								<button id="github-token-save" class="px-button" type="button" disabled>Save</button>
+								<button id="github-token-remove" class="px-button hidden" type="button">Remove</button>
+								<button id="github-token-create" class="px-link out" type="button">Create token</button>
+								<div class="token-after">
+									<p id="github-token-feedback" role="status"></p>
+									<button id="github-token-keep" class="px-link hidden" type="button">Keep it permanently</button>
 								</div>
-								<div class="token-help">
-									<span id="github-token-hint">For higher limits, use a fine-grained token with public read access.</span>
-									<button id="github-token-create" class="source-link token-link" type="button">Create token <span aria-hidden="true">↗</span></button>
-								</div>
-								<p id="github-token-feedback" class="status-text hidden" role="status" aria-live="polite"></p>
 							</div>
 						</details>
-						<div id="installed-source" class="update-card hidden">
-							<h3 id="active-branch-title">Installed source: Loading</h3>
-							<table class="source-details">
-								<thead>
-									<tr><td></td><th scope="col">Commit</th><th scope="col">Date</th></tr>
-								</thead>
-								<tbody>
-									<tr><th scope="row">Installed</th><td id="installed-commit">Loading</td><td id="commit-date">Loading</td></tr>
-									<tr id="pre-release-source-row" class="hidden"><th scope="row">Main branch</th><td id="pre-release-commit"></td><td id="pre-release-commit-date"></td></tr>
-								</tbody>
-							</table>
-							<p class="source-installed-at">Last installed <span id="last-update-installed">Loading</span></p>
+						<div id="warning-row" class="px-row">
+							<button id="developer-warning-info" class="px-name" type="button" aria-label="Show developer warning">Developer warning</button>
+							<span class="row-value" aria-hidden="true">Read<i class="px-arrow"></i></span>
 						</div>
 					</section>
-					<section id="panel-sprites" class="tab-panel">
-						<div class="update-card">
-							<h3>Sprites</h3>
-							<p class="muted">Check for new and updated Pokémon artwork.</p>
-							<div id="sprites-result" class="sprites-result hidden" role="status" aria-live="polite">
-								<p id="sprites-result-status" class="status-text"></p>
-								<ul id="sprites-counts" class="sprite-counts hidden" aria-label="Sprite changes">
-									<li class="sprite-count" data-count="added"><span class="sprite-count-value">0</span> <span class="sprite-count-label">New<span class="visually-hidden"> sprites</span></span></li>
-									<li class="sprite-count" data-count="modified"><span class="sprite-count-value">0</span> <span class="sprite-count-label">Changed<span class="visually-hidden"> sprites</span></span></li>
-									<li class="sprite-count" data-count="deleted"><span class="sprite-count-value">0</span> <span class="sprite-count-label">Removed<span class="visually-hidden"> sprites</span></span></li>
-								</ul>
-							</div>
-							<div id="sprites-progress" class="sprite-progress hidden" role="status" aria-live="polite">
-								<div class="progress-label"><span id="sprites-status"></span><output>0%</output></div>
-								<progress max="100" value="0"></progress>
-							</div>
-						</div>
-						<div class="sprites-actions">
-							<label class="check-row sprites-snooze-row"><input id="sprites-snooze" class="custom-checkbox" type="checkbox"><span class="checkbox-indicator" aria-hidden="true"></span><span>Pause sprite notifications for a week</span></label>
-							<div class="button-row">
-								<button id="sprites-install-btn" class="btn btn-primary hidden" type="button">Install update</button>
-								<button id="sprites-check-btn" class="btn btn-primary" type="button" disabled>Check for updates</button>
-							</div>
-						</div>
-					</section>
-					<div id="operation-status" class="operation-status hidden" role="status" aria-live="polite"></div>
-					<section id="code-error" class="code-error hidden" role="alert">
-						<h3>Code error [Traceback]</h3>
+					<section id="code-error" class="group hidden" role="alert">
+						<h3 class="px-heading">Code error [Traceback]</h3>
 						<pre id="code-error-traceback"></pre>
 					</section>
-				</section>
+				</div>
 			</div>
 		</main>
 	</div>
 	<div id="update-modal" class="update-modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-message">
-		<div class="update-modal-card">
+		<div class="update-modal-card px-box">
 			<h2 id="modal-title">Confirm update</h2>
 			<div id="modal-message"></div>
 			<div class="modal-actions">
-				<button id="modal-cancel" class="btn btn-secondary" type="button">Cancel</button>
-				<button id="modal-confirm" class="btn btn-primary" type="button">Confirm</button>
+				<button id="modal-cancel" class="px-button" type="button">Cancel</button>
+				<button id="modal-confirm" class="px-button primary" type="button">Confirm</button>
 			</div>
 		</div>
 	</div>
-	<div id="toast" class="shop-toast" role="status"></div>
-	<script src="../../ankimon_items_web/nav-switcher.js?v=20261223.7"></script>
-	<script src="update_manager.js?v=20261222"></script>
+	<!-- The playful steps before some pre-release installs. pre_release_steps.js runs them. -->
+	<template id="step-button" title="This button isn’t finished yet">
+		<div class="kit">
+			<div class="kit-text" role="status" aria-atomic="true"><div class="kit-fact"></div><p class="kit-hint"></p></div>
+			<div class="kit-bench">
+				<i class="kit-ghost" aria-hidden="true"></i>
+				<button class="kit-part kit-spring" type="button" aria-label="Put in the spring">
+					<svg viewBox="0 0 12 13" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
+						<path class="kit-edge" d="M11 1h1v1h-1zM11 2h1v1h-1zM0 4h1v1h-1zM11 5h1v1h-1zM0 7h1v1h-1zM11 8h1v1h-1zM0 10h1v1h-1zM11 11h1v1h-1z"/>
+						<path class="kit-coil" d="M1 0h10v1h-10zM0 1h1v1h-1zM0 2h2v1h-2zM1 3h10v1h-10zM10 4h2v1h-2zM0 5h2v1h-2zM1 6h10v1h-10zM10 7h2v1h-2zM0 8h2v1h-2zM1 9h10v1h-10zM10 10h2v1h-2zM0 11h2v1h-2zM1 12h10v1h-10z"/>
+					</svg>
+				</button>
+				<button class="kit-part kit-cap" type="button"><span class="px-button primary"></span></button>
+				<div class="kit-base" aria-hidden="true">
+					<svg viewBox="0 0 34 18" shape-rendering="crispEdges">
+						<path class="kit-edge" d="M4 0h26v4h2v1h1v1h1v10h-1v1h-1v1H2v-1H1v-1H0V6h1V5h1V4h2z"/>
+						<path class="kit-body" d="M5 1h24v3H5zM3 5h28v1h1v1h1v8h-1v1h-1v1H3v-1H2v-1H1V7h1V6h1z"/>
+						<path class="kit-well" d="M3 8h28v7H3z"/>
+						<path class="kit-trace" pathLength="10" d="M17.500 8v3.500H26"/>
+						<path class="kit-lamp" d="M26 10h3v3h-3z"/>
+					</svg>
+					<span class="kit-commit"></span>
+				</div>
+			</div>
+		</div>
+	</template>
+	<template id="step-coat" title="The pre-release is at the door">
+		<div class="poke-step">
+			<p>Poke it to see if it holds together.</p>
+			<button class="poke-figure" type="button" aria-label="Poke the pre-release">
+				<svg viewBox="0 -2 36 48" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+					<g class="family"></g>
+					<g class="disguise lean-4">
+						<path class="edge" d="M12 9h12v1h-1v1h-4v-1h-2v1h-4v-1h-1z"/>
+						<path class="paper" d="M14 9h1v1h-1zM20 9h1v1h-1zM14 11h8v1h1v1h-3v-1h-4v1h-3v-1h1z"/>
+					</g>
+					<g class="hat lean-4"><g>
+						<path class="edge" d="M13-1h10v1h1v4h3v3H9V4h3V0h1z"/>
+						<path class="cloth" d="M13 0h10v2H13zM10 5h16v1H10z"/>
+						<path class="fold" d="M13 2h10v2H13z"/>
+					</g></g>
+					<g class="coat">
+						<g class="lean-4"><g class="flap left"><path class="edge" d="M9 14h9v9H7v-7h1v-1h1z"/><path class="cloth" d="M9 15h3v1h1v1h1v1h1v1h1v1h1v3H8v-7h1z"/><path class="fold" d="M12 15h4v1h1v3h-1v-1h-1v-1h-1v-1h-2zM10 19h1v4h-1z"/></g>
+							<g class="flap right"><path class="edge" d="M18 14h9v1h1v1h1v7H18z"/><path class="cloth" d="M24 15h3v1h1v7h-9v-3h1v-1h1v-1h1v-1h1v-1h1z"/><path class="fold" d="M20 15h4v1h-2v1h-1v1h-1v1h-1v-3h1zM25 19h1v4h-1z"/></g></g>
+						<g class="lean-2"><g class="flap left"><path class="edge" d="M7 23h11v9H7z"/><path class="cloth" d="M8 23h9v6H8z"/><path class="fold" d="M10 23h1v6h-1zM8 30h9v2H8z"/></g>
+							<g class="flap right"><path class="edge" d="M18 23h11v9H18z"/><path class="cloth" d="M19 23h9v6h-9z"/><path class="fold" d="M25 23h1v6h-1zM19 30h9v2h-9z"/></g></g>
+						<g><g class="flap left"><path class="edge" d="M7 32h11v11H6v-6h1z"/><path class="cloth" d="M8 33h9v9H7v-5h1z"/><path class="fold" d="M9 35h5v1H9zM12 38h1v4h-1z"/></g>
+							<g class="flap right"><path class="edge" d="M18 32h11v5h1v6H18z"/><path class="cloth" d="M19 33h9v4h1v5H19z"/><path class="fold" d="M22 35h5v1h-5zM23 38h1v4h-1z"/></g></g>
+					</g>
+					<path class="edge" d="M13 43h4v2h-5v-1h1zM19 43h4v1h1v1h-5z"/>
+					<g class="heap"><path class="edge" d="M4 41h4v-1h5v2h10v-2h5v1h4v2h1v3H3v-3h1z"/><path class="cloth" d="M5 42h4v-1h3v2h12v-2h3v1h4v1h1v2H4v-2h1z"/><path class="fold" d="M8 43h1v1h5v1H8zM20 44h6v-1h2v1h-1v1h-7z"/></g>
+					<g class="buttons"><path d="M19 20h3v3h-3z"/><path d="M19 26h3v3h-3z"/><path d="M19 34h3v3h-3z"/></g>
+					<path class="poke-cursor" d="M0 21h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1z"/>
+				</svg>
+			</button>
+			<div class="poke-notes" role="status" aria-atomic="false"><p></p><p></p><p></p></div>
+		</div>
+	</template>
+	<template id="step-parts" title="Some assembly required">
+		<p class="part part-top" role="status"></p>
+		<div class="part part-left loose">The pre-release isn’t finished and can break.<button class="part-grip" type="button"></button></div>
+		<div class="part part-right loose">You can go back to Stable or Experimental at any time.<button class="part-grip" type="button"></button></div>
+		<div class="part part-exit"></div>
+		<div class="part part-install loose"><button class="part-grip" type="button"></button></div>
+		<svg class="spare-screw" viewBox="0 0 14 7" shape-rendering="crispEdges" aria-hidden="true">
+			<path d="M1 0h2v7h-2zM0 1h3v5h-3zM3 2h10v3h-10zM5 1h1v5h-1zM8 1h1v5h-1zM11 1h1v5h-1zM13 3h1v1h-1z"/>
+			<path class="shade" d="M0 3h2v1h-2zM1 6h2v1h-2zM3 4h10v1h-10zM5 5h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1z"/>
+			<path class="shine" d="M1 0h2v1h-2zM3 2h9v1h-9z"/>
+		</svg>
+	</template>
+	<template id="step-keep-token" title="How long should Ankimon keep it?">
+		<div class="px-row current">
+			<button id="keep-forever" class="px-name" type="button">Permanently<small id="keep-note" role="status">Your Mac asks for your keychain password</small></button>
+		</div>
+		<div class="px-row">
+			<button id="keep-until-restart" class="px-name" type="button">Until Anki restarts<small>Your keychain stays locked</small></button>
+		</div>
+	</template>
+	<div id="toast" class="shop-toast px-notch" role="status"></div>
+	<script src="../../ankimon_items_web/nav-switcher.js?v=20261225"></script>
+	<script src="../../web/pixel-menu.js?v=20261224"></script>
+	<script src="pre_release_steps.js?v=20261223"></script>
+	<script src="update_manager.js?v=20261225"></script>
 </body>
 </html>

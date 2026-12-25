@@ -16,6 +16,7 @@ GROUPS = [
             "Color Theme",
             {"heading": "When Anki opens"},
             "Allow Background Checks",
+            "Allow AnkiWeb Updates",
             "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
             {"heading": "Advanced"},
@@ -139,6 +140,8 @@ GROUPS = [
                         ],
                     },
                     "Remove Level Cap",
+                    {"heading": "Moves"},
+                    "Auto Move Replacement",
                     {"heading": "Cash"},
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
@@ -177,17 +180,21 @@ GROUPS = [
                                 ("gui.hud_pokemon_id", "Pokémon ID"),
                                 ("gui.hud_pokemon_gen", "Pokémon Gen"),
                                 ("gui.hud_pokemon_gender", "Pokémon Gender"),
-                                ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
+                                ("gui.hud_pokemon_lvl", "Pokémon Level"),
                                 ("gui.hud_pokemon_name", "Pokémon Name"),
-                                ("gui.hud_status_badge", "Status Badge"),
+                                ("gui.hud_player_status_badge", "Player Status"),
+                                ("gui.hud_enemy_status_badge", "Enemy Status"),
                                 ("gui.hud_owned_indicator", "Pokéball Icon"),
-                                ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
-                                ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
+                                ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Name"),
+                                ("gui.hud_player_shiny_indicator", "Player Shiny Name"),
                                 ("gui.reviewer_text_message_box", "Battle Log"),
+                                ("gui.battle_log_moves", "Moves"),
+                                ("gui.battle_log_effects", "Effects"),
                                 ("gui.hud_styling", "Styling"),
                             ],
                         }
                     },
+                    "Status Style",
                 ],
             },
             {
@@ -254,11 +261,13 @@ GROUPS = [
                 "key_row": [
                     "Key for Flee or Defeat",
                     "Key for Items or Catch",
+                    "Key for Defeat",
+                    "Key for Catch",
                     "Key for Team Cycling",
                 ],
                 "label": "Battle Keys",
                 "description": (
-                    "Drag an action to another key.\n"
+                    "Drag an action to another key, or off the keyboard to remove its key.\n"
                     "Or click an action, then press the key you want."
                 ),
             },
@@ -295,7 +304,7 @@ GROUPS = [
                                 "value": "auto",
                                 "label": "Auto-resolve",
                                 "description": (
-                                    "Finish pending battles after sync.\n"
+                                    "Finish pending battles after sync, unless you paused a replay.\n"
                                     "With paired desktops, open Mobile & Web Reviews to finish battles."
                                 ),
                             },
@@ -398,7 +407,7 @@ SELECT_OPTIONS = {
         },
         {
             "value": "hide_items",
-            "label": "Hide item keys (1–9, 0, -, =)",
+            "label": "Hide item keys (1–9, 0)",
             "menu_label": "Hide item keys",
             "description": "Show keys only on reviewer buttons.\nItem and page shortcuts still work.",
         },
@@ -462,6 +471,18 @@ SELECT_OPTIONS = {
             "label": "Over card (classic)",
             "menu_label": "Over card",
             "description": "Float messages above the HP bars without moving the card.",
+        },
+    ],
+    "gui.hud_status_style": [
+        {
+            "value": "box",
+            "label": "Box",
+            "description": "Show conditions such as Burned in a box of their own color.\nNeeds Styling.",
+        },
+        {
+            "value": "minimal",
+            "label": "Minimal",
+            "description": "Show conditions such as Burned as plain text.\nNeeds Styling.",
         },
     ],
     "gui.web_theme": [
@@ -565,11 +586,11 @@ def validate_and_clamp(config, original=None):
             if new_amt > max_allowed:
                 new_amt = max_allowed
                 adjustments.append(
-                    f"Reward Amount capped at {new_amt}¥ (100:1 ratio limit)."
+                    f"Reward Amount capped at {new_amt:,}¥ (100:1 ratio limit)."
                 )
             elif new_amt != amt:
                 adjustments.append(
-                    f"Reward Amount adjusted to {new_amt}¥ (range 10–2000)."
+                    f"Reward Amount adjusted to {new_amt:,}¥ (range 10–2,000)."
                 )
             config["trainer.cash_reward_amount"] = new_amt
 

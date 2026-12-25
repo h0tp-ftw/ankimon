@@ -125,10 +125,10 @@ if reviewer_obj is None:
 # --- GUI windows: lazy, idempotent factories (F31). ---------------------------
 #
 # No window is constructed at import time. The seam-registered windows
-# (test_window / evo_window / pokemon_pc) are cached in the services registry
-# itself; every other window lives in _WINDOW_CACHE. After registering a seam
-# window its factory re-runs core.bind_runtime_globals() so the core logic
-# modules' bare globals (battle_loop.test_window, …) pick up the live instance.
+# (test_window / evo_window) are cached in the services registry itself; every
+# other window lives in _WINDOW_CACHE. After registering a seam window its factory
+# re-runs core.bind_runtime_globals() so the core logic modules' bare globals
+# (battle_loop.test_window, …) pick up the live instance.
 
 _WINDOW_CACHE = {}
 
@@ -318,32 +318,14 @@ def get_item_window():
     return _cached("item_window", _build)
 
 
-def get_pokemon_pc():
-    win = services.pokemon_pc
-    if is_alive(win):
-        return win
-    from .pyobj.pc_box import PokemonPC
-
-    win = PokemonPC(
-        logger=logger,
-        translator=translator,
-        reviewer_obj=reviewer_obj,
-        test_window=get_test_window(),
-        settings=settings_obj,
-        main_pokemon=main_pokemon,
-    )
-    services.populate(pokemon_pc=win)
-    bind_runtime_globals()
-    return win
-
-
-# The unified Ankimon web shell (F11/F13/F18): Items/Shop, Settings, Profile and
-# Team all live in this one QDialog (one window, one dropdown navigator). Lazy +
-# reload-safe like the other window factories, but not registry-backed — it is a
-# pure GUI window, so it lives in its own module-level cache with an is_alive()
-# liveness check (a shell whose C++ object was deleted is rebuilt, not handed out
-# dead). Seam-correct: constructed from the services-resolved core objects above,
-# never from mw.* (F31 keeps mw coupling out of this module, NR-04).
+# The unified Ankimon web shell (F11/F13/F18): Items/Shop, Settings, Profile, Team
+# and the Pokémon PC all live in this one QDialog (one window, one dropdown
+# navigator). Lazy + reload-safe like the other window factories, but not
+# registry-backed — it is a pure GUI window, so it lives in its own module-level
+# cache with an is_alive() liveness check (a shell whose C++ object was deleted is
+# rebuilt, not handed out dead). Seam-correct: constructed from the
+# services-resolved core objects above, never from mw.* (F31 keeps mw coupling out
+# of this module, NR-04).
 _items_web_window = None
 
 
@@ -368,6 +350,12 @@ def get_items_window(backup_manager=None):
     )
     mw.items_web_window = _items_web_window
     return _items_web_window
+
+
+def show_waiting_updates():
+    """Mark the updates in update_notice on the open Ankimon shell, if there is one."""
+    if is_alive(_items_web_window):
+        _items_web_window.show_waiting_updates()
 
 
 def notify_stats_changed():
@@ -414,6 +402,17 @@ def notify_stats_changed():
         _items_web_window.refresh_live_screen()
     except Exception as e:
         print(f"[Ankimon] notify_stats_changed failed: {e}")
+
+
+def show_in_pc(individual_id):
+    """``notify_stats_changed()`` after this Pokémon changed into another one.
+
+    If the Pokémon PC is the open screen, it also opens this Pokémon. So its old
+    form, with a button to evolve it, doesn't stay on screen."""
+    window = _items_web_window
+    if is_alive(window) and window.isVisible() and window.current_screen == "pc":
+        window.pending_pc_pokemon = individual_id
+    notify_stats_changed()
 
 
 # The standalone Ankidex (Pokédex V2) SPA window (F16): its own QDialog +
@@ -480,8 +479,8 @@ def swap_ankimon_account():
         # object in place ONLY when the now-active DB already has a saved main;
         # for a DB with none yet (e.g. the first switch to ankimonDEV.db) it
         # returns a fresh, unrelated PokemonObject. Discarding that would leave
-        # the live singleton — shared by test_window / battle_loop / pokemon_pc —
-        # still showing the previous account's Pokemon, so apply it back.
+        # the live singleton — shared by test_window / battle_loop — still
+        # showing the previous account's Pokemon, so apply it back.
         from .battle_loop import _cancel_main_faint_deferral
 
         _cancel_main_faint_deferral()
@@ -525,13 +524,6 @@ def swap_ankimon_account():
 
         # Refresh any open windows so they reflect the new account. Peek the lazy
         # caches — never construct a window just to refresh it.
-        pc = services.pokemon_pc
-        if is_alive(pc):
-            # IDs differ between databases, so drop the stale selection.
-            pc._selected_individual_id = None
-            pc.pokemon_details_layout = None
-            pc.refresh_gui()
-
         item_win = _WINDOW_CACHE.get("item_window")
         if is_alive(item_win):
             item_win.renewWidgets()
@@ -585,7 +577,6 @@ _LAZY_WINDOWS = {
     "evo_window": get_evo_window,
     "starter_window": get_starter_window,
     "item_window": get_item_window,
-    "pokemon_pc": get_pokemon_pc,
 }
 
 
@@ -604,7 +595,7 @@ if not isinstance(services.ui, QtPresenter):
 
 # Bind the core logic modules' bare globals (main_pokemon, settings_obj,
 # test_window, …) to the now-populated registry. The window bindings
-# (test_window / evo_window / pokemon_pc) may still be None here — each lazy
-# factory re-runs bind_runtime_globals() after registering its window, so the
-# bindings are live before any gameplay code can run.
+# (test_window / evo_window) may still be None here — each lazy factory re-runs
+# bind_runtime_globals() after registering its window, so the bindings are live
+# before any gameplay code can run.
 bind_runtime_globals()

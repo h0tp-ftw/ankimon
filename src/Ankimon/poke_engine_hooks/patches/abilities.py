@@ -32,6 +32,8 @@ from ...poke_engine.special_effects.abilities import (
     modify_attack_being_used,
     on_switch_in,
 )
+from ..ability_rules.residual import guards_indirect
+from ..ability_rules.suppression import effective_ability, effective_weather
 
 DELTA_STREAM = "deltastream"
 
@@ -55,10 +57,6 @@ _VERSION = 1
 
 def _ability_id(name):
     return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
-
-
-def _neutralized(*pokemon):
-    return any(p.ability == "neutralizinggas" for p in pokemon if p is not None)
 
 
 # --- Moves a Mega ability changes while they are being used -------------------
@@ -276,9 +274,9 @@ def baddreams(
 ):
     """A sleeping foe loses 1/8 of its max HP each turn (Mega Darkrai)."""
     foe = defending_pokemon
-    if foe.hp <= 0 or foe.ability == "magicguard":
+    if foe.hp <= 0 or guards_indirect(foe, attacking_pokemon):
         return None
-    if foe.status != constants.SLEEP and foe.ability != "comatose":
+    if foe.status != constants.SLEEP and effective_ability(foe, attacking_pokemon) != "comatose":
         return None
     return (
         constants.MUTATOR_DAMAGE,
@@ -372,13 +370,10 @@ def _refresh_booster_energy(mutator):
         if ability not in _PARADOX_ABILITIES:
             continue
         foe = mutator.get_side(other).active
-        foe_ability = foe.ability if foe.hp > 0 else None
         active_boosts = {
             flag for flag in holder.volatile_status if flag.startswith(ability)
         }
-        if holder.hp <= 0 or (
-            foe_ability == "neutralizinggas" and holder.item != "abilityshield"
-        ):
+        if holder.hp <= 0 or effective_ability(holder, foe) is None:
             holder.volatile_status.difference_update(active_boosts)
             from_booster.discard(side)
             continue
@@ -387,10 +382,10 @@ def _refresh_booster_energy(mutator):
         if ability == "quarkdrive":
             field_active = state.field == constants.ELECTRIC_TERRAIN
         else:
-            field_active = state.weather in (
+            field_active = effective_weather(holder, foe, state.weather) in (
                 constants.SUN,
                 constants.DESOLATE_LAND,
-            ) and foe_ability not in ("airlock", "cloudnine")
+            )
         if field_active and active_boosts:
             continue
         holder.volatile_status.difference_update(active_boosts)
@@ -455,7 +450,7 @@ def _apply_entry_ability(mutator, side, other):
 
 # --- Reactions to a landed hit ---------------------------------------------------
 
-_ON_HIT_DEFENDER = frozenset({"watercompaction", "berserk", "spicyspray", "innardsout"})
+_ON_HIT_DEFENDER = frozenset({"berserk", "spicyspray", "innardsout"})
 _ON_KO_ATTACKER = frozenset({"eelevate", "soulheart"})
 
 
@@ -487,22 +482,15 @@ def _hp_lost(instruction_set, defender, first_added):
     )
 
 
-def _reactions(mutator, defender, attacking_move, hp_lost):
+def _reactions(mutator, defender, hp_lost):
     """Instructions the abilities of both battlers add after this hit, in the state it left."""
     attacker = instruction_generator.opposite_side[defender]
     holder = instruction_generator.get_side_from_state(mutator.state, defender).active
     striker = instruction_generator.get_side_from_state(mutator.state, attacker).active
-    if _neutralized(holder, striker):
-        return []
     added = []
-    ability = holder.ability
-    if (
-        ability == "watercompaction"
-        and holder.hp > 0
-        and attacking_move[constants.TYPE] == "water"
-    ):
-        added.append(_boost(holder, defender, constants.DEFENSE, 2))
-    elif ability == "berserk" and holder.hp > 0:
+    ability = effective_ability(holder, striker)
+    striker_ability = effective_ability(striker, holder)
+    if ability == "berserk" and holder.hp > 0:
         half = holder.maxhp / 2
         if holder.hp <= half < holder.hp + hp_lost:
             added.append(_boost(holder, defender, constants.SPECIAL_ATTACK, 1))
@@ -512,18 +500,18 @@ def _reactions(mutator, defender, attacking_move, hp_lost):
         ):
             added.append((constants.MUTATOR_APPLY_STATUS, attacker, constants.BURN))
     elif ability == "innardsout" and holder.hp <= 0 and striker.hp > 0:
-        if striker.ability != "magicguard":
+        if not guards_indirect(striker, holder):
             added.append((constants.MUTATOR_DAMAGE, attacker, min(striker.hp, hp_lost)))
 
     if holder.hp <= 0 and striker.hp > 0:
-        if striker.ability == "eelevate":
+        if striker_ability == "eelevate":
             added.append(_boost(striker, attacker, striker.get_highest_stat(), 1))
-        elif striker.ability == "soulheart":
+        elif striker_ability == "soulheart":
             added.append(_boost(striker, attacker, constants.SPECIAL_ATTACK, 1))
     return [a for a in added if a is not None]
 
 
-def after_hit(mutator, defender, attacking_move, results, first_added):
+def after_hit(mutator, defender, results, first_added):
     """Add on-hit and knockout ability reactions to every branch where this hit landed."""
     state = mutator.state
     holders = {
@@ -542,7 +530,7 @@ def after_hit(mutator, defender, attacking_move, results, first_added):
             continue
         mutator.apply(branch.instructions)
         try:
-            added = _reactions(mutator, defender, attacking_move, hp_lost)
+            added = _reactions(mutator, defender, hp_lost)
         finally:
             mutator.reverse(branch.instructions)
         for instr in added:
@@ -708,7 +696,7 @@ def _wrap_flinched(original):
             ).active
             boost = (
                 None
-                if _neutralized(foe)
+                if effective_ability(active, foe) is None
                 else _boost(active, attacker, constants.SPEED, 1)
             )
             if boost is not None:
@@ -781,17 +769,32 @@ def install():
 # --- Outside battle ---------------------------------------------------------------
 
 
+def held_item_works(holder, foe):
+    """Whether an item in ``holder``'s hand does anything in front of ``foe``.
+
+    Klutz switches it off, unless Neutralizing Gas switches off Klutz.
+    """
+    return (
+        _ability_id(getattr(holder, "ability", None)) != "klutz"
+        or _ability_id(getattr(foe, "ability", None)) == "neutralizinggas"
+    )
+
+
 def traps_player(enemy, main):
     """Whether a wild Shadow Tag holder stops the player's Pokémon from fleeing (Mega Gengar).
 
     As in the main series, a Ghost-type, another Shadow Tag holder, Run Away and
-    a held Smoke Ball all still get away.
+    a held Smoke Ball all still get away, and Neutralizing Gas switches it off.
     """
     if enemy is None or main is None or getattr(enemy, "hp", 0) <= 0:
         return False
     if _ability_id(getattr(enemy, "ability", None)) != "shadowtag":
         return False
-    if _ability_id(getattr(main, "ability", None)) in ("shadowtag", "runaway"):
+    if _ability_id(getattr(main, "ability", None)) in (
+        "shadowtag",
+        "runaway",
+        "neutralizinggas",
+    ):
         return False
     if _ability_id(getattr(main, "held_item", None)) == "smokeball":
         return False

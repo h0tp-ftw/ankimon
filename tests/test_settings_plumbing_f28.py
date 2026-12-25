@@ -208,6 +208,12 @@ def test_new_default_config_keys_present(isolated_env):
         "mobile.enabled",
         "mobile.resolution_mode",
         "mobile.inactive_companions",
+        "mobile.automatic_battle",
+        "mobile.auto_catch_rare",
+        "mobile.entrances_seen",
+        "mobile.entrances_off",
+        "mobile.entrances_destructive",
+        "mobile.entrances_more_lines",
         "trainer.mobile_reviews_resolved_since_payout",
     ):
         assert key in cfg, f"DEFAULT_CONFIG missing new F28 key {key!r}"
@@ -291,6 +297,21 @@ def test_active_region_none_survives_db_roundtrip(isolated_env):
     reloaded = env["settings_mod"].Settings()
     assert reloaded.config["misc.active_region"] is None
     assert reloaded.get("misc.active_region") is None
+
+
+def test_no_xp_share_holder_survives_db_roundtrip(isolated_env):
+    """Without a holder, the active Pokémon gets all the XP (#1325). As the text
+    "None", the setting looked like a holder, and half the XP went to nobody."""
+    env = isolated_env
+    settings, _ = _settings_with_real_db(env)
+    settings.set("trainer.xp_share", "some-individual-id")
+    env["services"].db = env["db_mod"].AnkimonDB()  # simulate a restart
+    reloaded = env["settings_mod"].Settings()
+    assert reloaded.get("trainer.xp_share") == "some-individual-id"
+
+    reloaded.set("trainer.xp_share", None)
+    env["services"].db = env["db_mod"].AnkimonDB()
+    assert env["settings_mod"].Settings().get("trainer.xp_share") is None
 
 
 def test_team_cycle_count_str_coerced_to_int(isolated_env):
@@ -550,7 +571,7 @@ def test_gif_visibility_ui_and_setting_copy_are_wired():
 
     assert names["gui.gif_in_collection"] == "Show GIFs Across Ankimon"
     assert descriptions["gui.gif_in_collection"] == (
-        "Use GIFs in the PC Box, reviews and other windows."
+        "Use GIFs in the Pokémon PC, reviews and other windows."
     )
     assert descriptions["gui.show_sprites_across_ankimon"] == (
         "Turn off to hide sprites, GIFs and HP/XP bars.\n"
@@ -634,7 +655,7 @@ def test_sprite_visibility_updates_mobile_svg_and_shell_navigation():
     assert '<svg class="pokeball-icon"' in mobile_html
 
 
-def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
+def test_sprite_visibility_hides_web_placeholders_and_keeps_mobile_headings():
     shop_css = (_src / "Ankimon" / "ankimon_items_web" / "shop.css").read_text(
         encoding="utf-8"
     )
@@ -663,10 +684,7 @@ def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
     )
     assert "mobile-reviews-page" in mobile_html
     assert "mobile-history-page" in history_html
-    assert "#state-empty .empty-content > h2" in mobile_css
-    assert ".mobile-history-page .top-bar-titles > h2" in mobile_css
-    assert "body.ankimon-sprites-hidden .rail-avatar img" in profile_css
-    assert (
-        "body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }"
-        in profile_css
-    )
+    # The pixel UI must make sense without sprites, so its titles stay.
+    assert ".ankimon-sprites-hidden .pokeball-icon { display: none; }" in mobile_css
+    assert not re.search(r"ankimon-sprites-hidden[^{]*page-title", mobile_css)
+    assert ".ankimon-sprites-hidden :is(.portrait, .slot, .mon img," in profile_css

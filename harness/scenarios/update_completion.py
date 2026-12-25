@@ -23,6 +23,7 @@ def main():
         update_and_version as ud,
         update_manager as um,
     )
+    from Ankimon.pyobj import sprite_updater
 
     app = driver.env.app
     queue = []
@@ -59,6 +60,7 @@ def main():
         patch.object(ud, "_start_query_op", query),
         patch.object(driver.aqt.mw.taskman, "run_on_main", queue.append),
         patch.object(um, "apply_update", install),
+        patch.object(sprite_updater, "update_sprites_with_version", return_value=None),
     ):
         for release in (None, {"name": "2.1", "zipball_url": "controlled"}):
             for outcome in ("success", "download_failure", "worker_failure"):
@@ -98,7 +100,7 @@ def main():
                     if outcome == "success":
                         values = pushed("setUpdateProgress")
                         assert values == sorted(values), values
-                        assert values[-1] == 100 and 40 in values and 99 in values
+                        assert values[-1] == 100 and 40 in values and 90 in values
                         assert window.btn_close.isEnabled()
                         assert window.btn_close._text == "Close Anki"
                         statuses = "".join(

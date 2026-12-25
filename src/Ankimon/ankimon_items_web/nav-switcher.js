@@ -21,6 +21,7 @@
         {id: 'items', name: 'Items', icon: 'max-potion'},
         {id: 'ankidex', name: 'Ankidex', icon: 'poke-ball'},
         {id: 'team', name: 'Team', icon: 'great-ball'},
+        {id: 'pc', name: 'Pokémon PC', icon: 'ultra-ball'},
         {id: 'profile', name: 'Profile', icon: 'water-gem'},
         {id: 'settings', name: 'Settings', icon: 'x-speed'},
         {id: 'mobile', name: 'Mobile & Web Reviews', icon: 'elixir'},
@@ -43,7 +44,7 @@
             ${SCREENS.map(screen => `
             <button type="button" class="nav-menu-item px-nav" role="menuitem" tabindex="-1" data-screen="${screen.id}"${screen.id === section ? ' aria-current="true"' : ''}>
                 <img src="${SPRITES}${screen.icon}.png" class="icon-item-sprite" alt="">
-                <span>${screen.name}</span>${screen.id === 'mobile' ? ALERT : ''}
+                <span>${screen.name}</span>${['mobile', 'update_manager'].includes(screen.id) ? ALERT : ''}
             </button>`).join('')}
         </div>`);
     const menu = document.getElementById('nav-menu');
@@ -78,8 +79,11 @@
         const index = items.indexOf(document.activeElement);
         // Left and right visit every place, up and down stay in the column.
         const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
+        const column = items.map((_, i) => i).filter(i => i % columns === index % columns);
+        const row = column.indexOf(index);
         const next = {
-            ArrowRight: index + 1, ArrowLeft: index - 1, ArrowDown: index + columns, ArrowUp: index - columns,
+            ArrowRight: index + 1, ArrowLeft: index - 1,
+            ArrowDown: column[(row + 1) % column.length], ArrowUp: column[(row - 1 + column.length) % column.length],
             Home: 0, End: -1,
         }[event.key];
         if (next !== undefined) {
@@ -93,13 +97,22 @@
         if (!['Tab', 'Enter', ' '].includes(event.key)) event.preventDefault();
     }
 
-    window.updateNavSwitcherUnresolvedCount = function (count) {
-        const label = count === 1 ? '1 battle is waiting' : `${count} battles are waiting`;
+    // What waits on a screen, in words. The title shows the sparkle for all of them.
+    const waiting = {};
+    function setWaiting(place, label) {
+        waiting[place] = label;
         switcher.querySelectorAll('.px-alert').forEach(mark => {
-            mark.hidden = !(count > 0);
-            mark.setAttribute('aria-label', label);
+            const item = mark.closest('.nav-menu-item');
+            const text = item ? waiting[item.dataset.screen] : Object.values(waiting).filter(Boolean).join('. ');
+            mark.hidden = !text;
+            mark.setAttribute('aria-label', text || '');
         });
+    }
+
+    window.updateNavSwitcherUnresolvedCount = function (count) {
+        setWaiting('mobile', count > 0 ? (count === 1 ? '1 battle is waiting' : `${count} battles are waiting`) : '');
     };
+    window.updateNavSwitcherUpdates = label => setWaiting('update_manager', label);
 
     // Wire the menu to a NavBridge. Safe to call with a falsy nav (standalone /
     // no bridge) — nav-switcher.css then shows the title alone.
@@ -146,6 +159,9 @@
 
         if (typeof nav.getPendingReviewsCount === 'function') {
             nav.getPendingReviewsCount(window.updateNavSwitcherUnresolvedCount);
+        }
+        if (typeof nav.getWaitingUpdates === 'function') {
+            nav.getWaitingUpdates(window.updateNavSwitcherUpdates);
         }
     };
 

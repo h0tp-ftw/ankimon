@@ -198,13 +198,14 @@ def main():
             QTest.qWait(100)
             contrast = js(f"""(() => {{
                 const button = document.querySelector('{selector}');
-                const s = getComputedStyle(button);
+                // The label is on the plate. The button itself is the line around it.
+                const plate = getComputedStyle(button, '::before').backgroundColor;
                 const luminance = color => {{
                     const linear = color.match(/[\\d.]+/g).slice(0, 3).map(Number)
                         .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
                     return linear.reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
                 }};
-                const values = [luminance(s.color), luminance(s.backgroundColor)].sort((a, b) => a - b);
+                const values = [luminance(getComputedStyle(button).color), luminance(plate)].sort((a, b) => a - b);
                 return {{ratio: (values[1] + .05) / (values[0] + .05), hovered: button.matches(':hover')}};
             }})()""")
             assert contrast["hovered"] == hovered, (selector, contrast)
@@ -234,7 +235,7 @@ def main():
         (Qt.Key.Key_Left, "backup-date px-name"),
         (Qt.Key.Key_Left, "px-button primarymanual-backup-btn"),
         (Qt.Key.Key_Right, "backup-date px-name"),
-        (Qt.Key.Key_Up, "px-button jaggedopen-folder-btn"),
+        (Qt.Key.Key_Up, "px-buttonopen-folder-btn"),
         (Qt.Key.Key_Down, "backup-date px-name"),
     ):
         press(key)
@@ -255,7 +256,7 @@ def main():
     for button, words in (
         (".restore-btn", ("Restore this backup?", "Current save")),
         (".delete-btn", ("undo",)),
-        ("#manual-backup-btn", ("copy of your game",)),
+        ("#manual-backup-btn", ("copy of your game", "until you manually delete it")),
     ):
         for leave in ("cancel", "escape", "backdrop"):
             js(f"document.querySelector('{button}').click()")
@@ -318,11 +319,30 @@ def main():
             "The empty list is not announced",
         )
         assert js("document.querySelectorAll('.backup-row').length") == 0
-        assert "first backup" in js(
-            "document.getElementById('backup-status').textContent"
-        )
+        status = js("document.getElementById('backup-status').textContent")
+        assert "first backup" in status
+        assert f"the newest {manager.MAX_BACKUPS}. Yours stay until" in status
         assert not js("document.getElementById('manual-backup-btn').disabled")
         wait(lambda: not WorkerQueryOp.active, "Empty refresh did not finish")
+
+        # Developer mode keeps more, and the page says so without a reload.
+        setting = manager.settings_obj.get
+        with patch.object(
+            manager.settings_obj,
+            "get",
+            side_effect=lambda key, *default: (
+                key == "misc.developer_mode" or setting(key, *default)
+            ),
+        ):
+            js("window.refreshBackups()")
+            wait(
+                lambda: (
+                    f"any from the last {manager.MAX_BACKUP_AGE_DAYS} days. Yours stay"
+                    in js("document.getElementById('backup-status').textContent")
+                ),
+                "The page does not describe developer mode",
+            )
+            wait(lambda: not WorkerQueryOp.active, "Mode refresh did not finish")
     js("window.refreshBackups()")
     wait(
         lambda: js("document.querySelectorAll('.backup-row').length") == len(untouched),

@@ -1,0 +1,10 @@
+/* Pre-release: the ice and Lickitung lie on the whole window as two canvases. The
+   page under them is never touched, and its menu and pop-ups open over them. */
+.freeze { position: fixed; z-index: 150; inset: 0; overflow: hidden; pointer-events: none; }
+.freeze canvas { position: absolute; top: 0; left: 0; image-rendering: pixelated; }
+
+/* An open list of versions comes first, and it is under the ice. */
+body:has(.pair [aria-expanded="true"]) .freeze { visibility: hidden; }
+
+/* The arrow between the panels freezes in the middle of its move. */
+body:has(.freeze.solid) .pair-arrow { animation-play-state: paused; }

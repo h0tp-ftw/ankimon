@@ -14,6 +14,8 @@
 .settings-group h3 + .row-heading { margin-top: 8px; }
 .searching .row-heading { display: none; }
 
+#settings-empty { color: var(--text-muted); }
+
 .setting-row { scroll-margin-block: 6px; }
 .setting-row:has(.setting-toggle, .step-next) { cursor: pointer; }
 .setting-row:has(> .setting-control > .setting-input) { cursor: text; }
@@ -95,11 +97,11 @@
 
 /* Number row for the battle actions */
 .key-row { width: 100%; }
-.keyboard { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; }
+.keyboard, .key-other { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; }
 .keycap, .key-other div {
     position: relative;
     height: 92px;
-    padding: 5px 7px;
+    padding: 8px 10px;
 }
 .key-row b { font-size: 0.95rem; font-weight: 600; color: var(--text-bright); }
 .keycap small {
@@ -111,10 +113,10 @@
 }
 .keycap:is(.used, .over) small { display: none; }
 .keycap.taken b { color: var(--text-hint, #7e8b9c); }
-.keycap.pressed { background: var(--key-hot, #2f537c); }
+.keycap.pressed { --face: var(--key-hot, #2f537c); }
 
-.keycap.used:has(.key-token:hover) { background: var(--key-hot, #21436a); }
-.key-row div:has(> .key-token:is(:focus-visible, .armed)) { box-shadow: inset 0 0 0 2px var(--cursor), inset 0 -7px var(--key-used-shade, #11263d); }
+.keycap.used:has(.key-token:hover) { --face: var(--key-hot, #21436a); }
+.key-row div:has(> .key-token:is(:focus-visible, .armed)) { --line: var(--cursor); }
 
 .key-token {
     position: absolute;
@@ -137,12 +139,12 @@
 
 /* While dragging, only the keys that can take the action stay lit. */
 .keyboard.dragging .taken { opacity: 0.35; }
-.keyboard.dragging .keycap:not(.taken) { background: var(--key-hot, #22364d); }
-.keyboard .keycap.over { box-shadow: inset 0 0 0 3px var(--cursor); }
-.keyboard .keycap.taken.over { box-shadow: inset 0 0 0 3px var(--danger); }
+.keyboard.dragging .keycap:not(.taken) { --face: var(--key-hot, #22364d); }
+.keyboard .keycap.over { --line: var(--cursor); }
+.keyboard .keycap.taken.over { --line: var(--danger); }
 .keyboard .keycap.refused {
-    background: var(--danger-fill, #3a1a20);
-    box-shadow: inset 0 0 0 3px var(--danger);
+    --line: var(--danger);
+    --face: var(--danger-fill, #3a1a20);
     animation: key-shake 0.32s steps(2, jump-none);
 }
 @keyframes key-shake {
@@ -151,15 +153,33 @@
     40%, 80% { transform: translateX(4px); }
 }
 
-.key-other { display: flex; gap: 8px; }
-.key-other:not(:empty) { margin-top: 8px; }
-.key-other div { min-width: 96px; }
+.key-other { align-items: start; }  /* On the columns of the keys above */
+.key-other:not(:empty) { margin-top: 5px; }
+.key-other .wide { grid-column: span 2; }  /* A long name, such as Shift+K */
+/* An action without a key: as wide as a key, but low and flat. */
+.key-other div:not(.used) { --lip: var(--face); height: 60px; }
+.key-other div:not(.used) .key-token { inset: 4px 2px 2px; }  /* The same space over the icon as under the name */
+.ankimon-sprites-hidden .key-other img { display: none; }
+@media (max-width: 950px) {
+    .keycap, .key-other div { padding: 7px 8px; }
+    .key-row .px-key, .key-token.ghost { --step: 3px; }
+    .key-other .wide { grid-column: span 3; }
+    .key-token { font-size: 0.7rem; }  /* "Defeat" fits between the lines. */
+}
+/* Here a key is narrower than a name, so the name goes beside the icon. */
+@media (min-width: 761px) and (max-width: 950px) {
+    .key-other div:not(.used) { grid-column: span 2; height: 44px; }
+    .key-other div:not(.used) .key-token { inset: 2px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 6px; }
+}
 @media (max-width: 760px) {
-    .keyboard { gap: 3px; }
-    .keycap { height: 76px; padding: 4px; }
+    .keyboard, .key-other { gap: 3px; }
+    .keycap { height: 76px; }
     .keycap small, .key-token { font-size: 0.65rem; }
 }
-@media (max-width: 535px) { .keyboard { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@media (max-width: 535px) {
+    .keyboard, .key-other { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .key-other .wide { grid-column: span 2; }
+}
 @media (prefers-reduced-motion: reduce) { .keyboard .keycap.refused { animation: none; } }
 
 /* HUD picture */
@@ -167,15 +187,16 @@
 .hud-picture {
     --step: 4px;
     position: relative;
-    aspect-ratio: 900 / 190;
+    aspect-ratio: 900 / 150;
     margin-bottom: 8px;
     background: url("hud-preview.png") 0 0 / 100% 100%;
 }
 .hud-picture i { position: absolute; }
 .hud-picture i.off { background: #2c2c2ce0; }
 .hud-picture i.hot { outline: 3px solid var(--cursor); outline-offset: 2px; }
+.hud-picture.minimal { background-image: url("hud-preview-minimal.png"); }
 .hud-picture.plain { background-image: url("hud-preview-plain.png"); }
-.hud-picture.plain i { display: none; }
+.hud-picture.plain i, .hud-picture.minimal .box, .hud-picture:not(.minimal) .minimal { display: none; }
 .hud-switches { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); align-items: start; margin-left: 0; }
 .hud-group h4 { margin: 4px 0 1px; }
 .hud-group .setting-chip { width: 100%; min-height: 32px; margin-left: -8px; padding-block: 3px; }
@@ -186,22 +207,24 @@
     opacity: 0.45;
 }
 
+.setting-row.unavailable .setting-stepper { cursor: not-allowed; opacity: 0.45; }
+.setting-row.unavailable .setting-stepper > * { pointer-events: none; }
+
 .shop-toast.hud-bars-notice {
-    border-color: #ff9d32;
-    box-shadow: 0 10px 30px rgba(255, 157, 50, 0.25);
+    --line: var(--badge);
+    box-shadow: none;
 }
 
 /* Event-exclusive switches (Starter) never toggle: clicking only flashes the
  * border light blue. */
-.setting-chip.event-exclusive { cursor: default; opacity: 0.55; }
+.setting-chip.event-exclusive { --plate: var(--bg-dark); --line: var(--accent-blue); cursor: default; opacity: 0.55; }
 
-.setting-chip.event-exclusive.flash {
-    animation: chip-border-flash 0.6s ease;
+@media (prefers-reduced-motion: no-preference) {
+    .setting-chip.event-exclusive.flash { animation: chip-border-flash 0.6s ease; }
 }
 
 @keyframes chip-border-flash {
-    0%, 100% { box-shadow: inset 0 0 0 2px transparent; }
-    35%      { box-shadow: inset 0 0 0 2px var(--accent-blue); }
+    35% { background: var(--box); }
 }
 
 /* Always-visible hint attached below a chip row (info icon + text). */
@@ -301,7 +324,7 @@
     background: linear-gradient(currentColor 0 0) center/4px 100% no-repeat, linear-gradient(currentColor 0 0) center/100% 4px no-repeat;
 }
 
-/* Wishlist Modal Popup */
+/* Pop-ups: the wishlist picker and the question about unsaved changes */
 .wishlist-modal-backdrop {
     position: fixed;
     top: 0;
@@ -313,7 +336,6 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    animation: wishlistFadeIn 0.2s ease-out;
 }
 
 .wishlist-modal-content {
@@ -322,88 +344,45 @@
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    animation: wishlistSlideUp 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    padding: 12px 16px 14px;
 }
 
 .wishlist-modal-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 4px 12px 0;
+    gap: 14px;
+    margin-bottom: 12px;
 }
 
 .wishlist-modal-title {
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: var(--text-bright, #ffffff);
-    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-bright);
 }
 
-.wishlist-modal-close {
-    background: none;
-    border: none;
-    color: var(--text-muted, #718096);
-    font-size: 1.8rem;
-    cursor: pointer;
-    line-height: 1;
-    padding: 0;
-    transition: color 0.15s ease;
-}
-
-.wishlist-modal-close:hover {
-    color: var(--accent-red, #e53e3e);
-}
-
-.wishlist-modal-body {
-    padding: 4px 12px 8px;
-    overflow-y: auto;
-    flex: 1;
-}
+.wishlist-modal-body { flex: 1; overflow-y: auto; scrollbar-width: none; }
+.wishlist-modal-body::-webkit-scrollbar { display: none; }  /* For older Qt versions */
 
 .wishlist-modal-subtitle {
+    margin-bottom: 12px;
     font-size: 0.85rem;
-    color: var(--text-muted, #718096);
-    margin-bottom: 16px;
+    color: var(--text-muted);
 }
+
+.wishlist-modal-content.unsaved { max-width: 420px; }
+.unsaved p { margin-block: 8px 18px; line-height: 1.5; }
+.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
 /* Caught suggestions grid */
 .wishlist-suggestions-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
     gap: 10px;
-    padding-bottom: 8px;
-}
-
-.wishlist-suggestion-card:hover {
-    background: var(--tile-hover, #1b2b3d);
-}
-
-.wishlist-suggestion-card.in-wishlist {
-    background: var(--tile-on, #22405f);
-}
-
-.wishlist-suggestion-card.in-wishlist::after {
-    content: '✓';
-    position: absolute;
-    top: 2px;
-    right: 6px;
-    font-size: 0.85rem;
-    color: var(--tick, var(--cursor));
-    font-weight: bold;
 }
 
 .wishlist-modal-body .setting-input { margin-bottom: 12px; }
-
-/* Animations */
-@keyframes wishlistFadeIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-
-@keyframes wishlistSlideUp {
-    from { transform: translateY(30px); opacity: 0; }
-    to { transform: translateY(0); opacity: 1; }
-}
 
 /* ============================================================
    Password input field styling
@@ -430,6 +409,4 @@
     .setting-stepper { grid-template-columns: 26px minmax(0, 1fr) 26px; margin-right: -6px; }
     .setting-row.long-choice { flex-direction: column; align-items: stretch; }
     .long-choice .setting-control { width: 100%; max-width: 100%; }
-    .wishlist-modal-content button { padding-inline: 7px; }
-    .wishlist-modal-body { padding-inline: 10px; }
 }

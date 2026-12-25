@@ -74,10 +74,16 @@
 		return element;
 	}
 
-	/** Every fact about a save is a name over its detail. */
-	function pair(className, name, detail) {
+	/** Every fact about a save is a name over its detail. A shiny Pokémon's name is
+	 * in foil, and only screen readers get the word. */
+	function pair(className, name, detail, shiny) {
 		const cell = node('span', `save-pair ${className}`);
-		node('strong', '', cell, name);
+		const title = node('strong', '', cell, shiny ? '' : name);
+		if (shiny) {
+			const foil = node('span', 'px-shiny', title);
+			node('span', 'sr-only', foil, 'Shiny ');
+			foil.append(name);
+		}
 		if (detail) node('span', '', cell, detail);
 		return cell;
 	}
@@ -99,11 +105,11 @@
 		}
 		const known = (value) => value && value !== 'N/A';
 		lead.append(known(save.main_pokemon_name)
-			? pair('', save.main_pokemon_name, `Lv. ${save.main_pokemon_level}`)
+			? pair('', save.main_pokemon_name, `Lv ${save.main_pokemon_level}`, save.main_pokemon_shiny)
 			: pair('', 'No lead Pokémon'));
 		return [
 			lead,
-			pair('backup-trainer', known(save.trainer_name) ? save.trainer_name : 'Unknown trainer', `$${number(save.trainer_cash || 0)}`),
+			pair('backup-trainer', known(save.trainer_name) ? save.trainer_name : 'Unknown trainer', `${number(save.trainer_cash || 0)}¥`),
 			pair('backup-collection', `${number(save.pokemon_count || 0)} Pokémon`, `${number(save.item_count || 0)} ${save.item_count === 1 ? 'item' : 'items'}`),
 		];
 	}
@@ -139,7 +145,7 @@
 		const backups = (data && data.backups) || [];
 		contextToken = data.context || null;
 		// The day is part of it, or "Today" would outlive midnight.
-		const snapshot = JSON.stringify([data.context, backups, data.current, new Date().toDateString()]);
+		const snapshot = JSON.stringify([data.context, backups, data.current, data.retention, new Date().toDateString()]);
 		if (snapshot !== renderedSnapshot) {
 			closePrompt();
 			renderedSnapshot = snapshot;
@@ -264,7 +270,7 @@
 		const key = `${topic} ${backup && backup.path}`;
 		if (pendingImport || key === explained) return;
 		explained = key;
-		const rule = retention && `Ankimon makes one each time you close Anki. It keeps ${retention.count ? `the newest ${retention.count}` : 'them'} for up to ${retention.days} days.`;
+		const rule = retention && `Ankimon makes one each time you close Anki and keeps the newest ${retention.count}${retention.days ? `, plus any from the last ${retention.days} days` : ''}. Yours stay until you delete them.`;
 		if (topic === 'restore') {
 			const maker = { true: 'by you ', false: 'automatically ' }[backup.manual] || '';
 			say('dubious-disc', 'Go back to this save the next time you restart Anki.', `Made ${maker}on ${backup.when.full}.`);
@@ -273,7 +279,7 @@
 		} else if (topic === 'create') {
 			say('poke-doll', 'Save a copy of your game as it is now.', rule);
 		} else if (topic === 'files') {
-			say('scope-lens', 'Open the folder with your backups.', retention && `Copy one somewhere else to keep it longer than ${retention.days} days.`);
+			say('scope-lens', 'Open the folder with your backups.', retention && 'New automatic backups replace old ones. Copy one somewhere else to keep it.');
 		} else {
 			say('dubious-disc', shown.size ? 'Pick a backup to go back to it.' : 'Make your first backup, or just keep playing.', rule);
 		}
@@ -360,11 +366,10 @@
 	function askCreate() {
 		const context = confirmedContext();
 		if (!context) return;
-		const full = retention && retention.count && shown.size >= retention.count;
 		ask({
 			title: 'Create a new backup?',
 			saves: currentSave ? [saveCard('Current save', currentSave)] : [],
-			message: `It saves a copy of your game as it is now.${full ? ` Ankimon keeps the newest ${retention.count}, so your oldest backup will be deleted.` : ''}`,
+			message: 'It saves a copy of your game, it will stay until you manually delete it.',
 			confirm: 'Create backup',
 			action: () => run((reply) => {
 				createResultHandler = (result) => {

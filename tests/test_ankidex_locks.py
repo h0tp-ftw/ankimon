@@ -22,6 +22,7 @@ SCRIPT = r"""
 const fs = require('fs'), path = require('path');
 const [folder, payload] = process.argv.slice(1);
 global.window = {};
+global.pixelUnknown = () => ({outerHTML: '<i class="px-unknown"></i>'});  // pixel-dex.js draws on a page
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
 eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
   (async () => {
@@ -30,6 +31,7 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
       state.collection[kind] = new Set(data[kind]);
     state.prerequisites = data.prerequisites;
     await loadSpeciesData();
+    await loadFlavorData();
     console.log(JSON.stringify(Object.fromEntries(state.allPokemon.map(p => {
       const {text, detail = ''} = describePokemon(p.actual_id);
       return [p.actual_id, {
@@ -125,7 +127,25 @@ def test_a_generation_that_is_turned_off_has_no_locks_of_its_own(monkeypatch):
     assert sprigatito["marks"] == []
 
 
-def test_a_caught_shiny_has_its_star_and_no_lock(monkeypatch):
-    # Caught before the player had its first form
-    venusaur = _tiles(monkeypatch, 3, shinies=(3,))[3]
-    assert venusaur["marks"] == ["Shiny", "Caught"]
+def test_a_caught_shiny_has_its_name_in_foil_and_no_lock(monkeypatch):
+    # Venusaur was caught before the player had its first form.
+    shinies = (3, 52, 63, 10100)
+    tiles = _tiles(monkeypatch, 6, *shinies, shinies=shinies)
+
+    def foil(name):
+        word = '<span class="sr-only">Shiny </span>'
+        return f'<span class="px-shiny">{word}{name}</span>'
+
+    assert tiles[3]["marks"] == ["Caught"]
+    for id_, name in ((3, "Venusaur"), (10100, "Alolan Raichu")):
+        assert f'<span class="name">{foil(name)}</span>' in tiles[id_]["html"]
+    assert '<span class="name">Charizard</span>' in tiles[6]["html"]
+
+    # Its entry in the dialogue box has it too.
+    assert f"asleep, {foil('Abra')} can" in tiles[63]["dialogue"]
+    # Meowth's entry only names another one, Galarian Meowth.
+    assert "Galarian Meowth." in tiles[52]["dialogue"]
+
+
+def test_progress_is_written_as_a_fraction(monkeypatch):
+    assert _tiles(monkeypatch, 144, 145)[249]["dialogue"].endswith("2/3 caught.")

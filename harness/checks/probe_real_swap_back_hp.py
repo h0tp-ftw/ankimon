@@ -11,7 +11,7 @@ the part of an HP the Pokemon has already rested for, so a team rotated faster
 than one HP of rest would never regenerate.
 
 Both ways of switching are covered: the team-cycle key and the PC's
-"pick as main".
+"Make active".
 """
 
 from datetime import datetime
@@ -53,6 +53,7 @@ def main():
             REGEN_FULL_HEAL_SECONDS,
             current_timestamp,
         )
+        from Ankimon.singletons import get_items_window
         from harness.fixtures import build_pokemon
 
         services = driver.services
@@ -72,24 +73,23 @@ def main():
         db.save_pokemon(partner.to_dict())
         partner_id = str(partner.individual_id)
         db.save_team([{"individual_id": snorlax_id}, {"individual_id": partner_id}])
-        pc = services.pokemon_pc
-        if pc is None:
-            from Ankimon.singletons import pokemon_pc as pc
+        pc = get_items_window().pc_bridge
 
         def cycle():
             with quiet():
                 reviewer_ui.cycle_team_pokemon()
             driver.drain_events()
 
-        def pick(individual_id):
+        def make_active(individual_id):
             with quiet():
-                pc.pick_as_main_pokemon({"individual_id": individual_id})
+                answer = pc.makeActive(individual_id)
+            assert answer["ok"] and answer["details"]["main"], answer
             driver.drain_events()
 
         # name -> (leave Snorlax for the partner, come back to Snorlax)
         switches = {
             "team-cycle key": (cycle, cycle),
-            "PC pick": (lambda: pick(partner_id), lambda: pick(snorlax_id)),
+            "PC": (lambda: make_active(partner_id), lambda: make_active(snorlax_id)),
         }
 
         def saved(individual_id=snorlax_id):

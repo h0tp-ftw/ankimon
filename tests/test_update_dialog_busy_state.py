@@ -6,6 +6,7 @@ legacy tabbed manager dialog) live in
 loads that module with Anki/Qt stubs and drives its mechanics directly.
 """
 
+import contextlib
 import importlib.util
 import json
 import string
@@ -887,6 +888,25 @@ def test_branch_progress_malformed_result_uses_failure_path():
 # "Update failed unexpectedly" (on_done's unpack is inside a broad except).
 
 
+@pytest.fixture
+def sprites_after_version(monkeypatch):
+    """The part of an install that brings new sprites, and the marks it clears."""
+    from unittest.mock import Mock
+
+    updater = types.ModuleType("Ankimon.pyobj.sprite_updater")
+    updater.update_sprites_with_version = Mock(return_value=None)
+    updater.refresh_sprites = Mock()
+    updater.marks = Mock()
+    monkeypatch.setitem(sys.modules, updater.__name__, updater)
+    monkeypatch.setattr(update_windows.update_notice, "set_waiting", updater.marks)
+    # What the worker leaves for the main thread, to be run by the test.
+    updater.main_thread = []
+    window = Mock()
+    window.taskman.run_on_main = updater.main_thread.append
+    monkeypatch.setattr(update_windows, "mw", window)
+    return updater
+
+
 class _StampSpy:
     """Stands in for stamp_addon_mod, recording the timestamps it is handed.
 
@@ -1013,7 +1033,7 @@ def test_release_update_does_not_stamp_when_the_install_failed():
         update_windows.stamp_addon_mod = original_stamp
 
 
-def test_branch_progress_dialog_also_stamps_on_the_main_thread():
+def test_branch_progress_dialog_also_stamps_on_the_main_thread(sprites_after_version):
     """The second call site. It imports from update_manager locally and unpacks
     its own tuple, so it can drift out of step with the release path."""
 
@@ -1061,11 +1081,19 @@ def test_branch_progress_dialog_also_stamps_on_the_main_thread():
             status_label=_Label(),
             progress_bar=_Progress(),
         )
+        # The sprites can take long, so the date is on its way before they start.
+        waiting, before_sprites = sprites_after_version.main_thread, []
+        sprites_after_version.update_sprites_with_version = lambda *_args: (
+            before_sprites.append(len(waiting))
+        )
         update_windows.UpdateWindow.start_update(dialog)
 
         result = _FakeQueryOp.last.op(None)
+        assert before_sprites == [1]
         assert spy.calls == []  # worker phase writes nothing
 
+        waiting.pop(0)()
+        assert spy.calls == [1786186950]
         _FakeQueryOp.last.success(result)
         assert spy.calls == [1786186950]
         assert dialog.progress_bar.value == 100
@@ -1692,3 +1720,75 @@ def test_branch_update_closes_sounds_for_the_whole_update(monkeypatch, outcome):
         },
     )
     assert calls[2:] and set(calls[2:]) == {"resume"}
+
+
+@pytest.mark.parametrize(
+    "installed, sprites, cleared",
+    [
+        (True, True, ["version", "sprites"]),
+        (True, None, ["version", "sprites"]),
+        (True, False, ["version"]),
+        (False, None, []),
+    ],
+)
+def test_prompted_update_brings_new_sprites(
+    monkeypatch, sprites_after_version, installed, sprites, cleared
+):
+    """Only after the version is in, and a failure leaves the sprites marked."""
+    from unittest.mock import Mock
+
+    manager = types.ModuleType("Ankimon.pyobj.update_manager")
+    manager._download_branch_zip = Mock(return_value="archive.zip")
+    manager._download_zip_to_temp = Mock()
+    manager.apply_update = Mock(return_value=(installed, "Result", None))
+    manager.stamp_addon_mod = Mock()
+    monkeypatch.setitem(sys.modules, manager.__name__, manager)
+    monkeypatch.setattr(update_windows, "QueryOp", _FakeQueryOp)
+    monkeypatch.setattr(update_windows, "QMessageBox", Mock())
+    window = Mock()
+    window.taskman.run_on_main = lambda callback: callback()
+    monkeypatch.setattr(update_windows, "mw", window)
+    dialog = types.SimpleNamespace(
+        release=None,
+        branch_name="main",
+        remote_sha="abc123",
+        on_progress=lambda *args: None,
+        btn_close=_Control(False),
+        status_label=_Label(),
+        progress_bar=_Progress(),
+    )
+    bars = []
+
+    def update(progress, status):
+        for percent in (0, 50, 100):
+            progress(percent)
+            bars.append(dialog.progress_bar.value)
+        status("Updating sprites (1/2)")
+        assert dialog.status_label.text == "Updating sprites (1/2)"
+        return sprites
+
+    sprites_after_version.update_sprites_with_version = update
+    update_windows.UpdateWindow.start_update(dialog)
+    _FakeQueryOp.last.success(_FakeQueryOp.last.op(None))
+
+    assert bars == ([90, 95, 100] if installed else [])
+    assert [call.args[0] for call in sprites_after_version.marks.mock_calls] == cleared
+    assert sprites_after_version.refresh_sprites.called is (sprites is not None)
+    assert ("could not be updated" in dialog.status_label.text) is (sprites is False)
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_pausing_from_the_prompt_takes_the_mark_away(monkeypatch, paused):
+    from unittest.mock import Mock
+
+    manager = types.ModuleType("Ankimon.pyobj.update_manager")
+    manager.set_update_skip_until = Mock()
+    monkeypatch.setitem(sys.modules, manager.__name__, manager)
+    monkeypatch.setattr(update_windows, "QMessageBox", Mock())
+    marks = Mock()
+    monkeypatch.setattr(update_windows.update_notice, "set_waiting", marks)
+    window = object.__new__(update_windows.UpdateWindow)
+    window._snooze_checked = paused
+    update_windows.UpdateWindow._persist_prompt_snooze(window)
+    assert manager.set_update_skip_until.called is paused
+    assert marks.call_args_list == ([(("version", False),)] if paused else [])

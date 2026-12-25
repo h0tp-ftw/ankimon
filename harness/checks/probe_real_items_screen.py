@@ -63,7 +63,8 @@ def run_proof():
 
 
 def _run(directory):
-    from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, Qt
+    from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
     from PyQt6.QtTest import QTest
 
     driver = RealDriver(
@@ -92,6 +93,7 @@ def _run(directory):
         for pokedex_id in (25, 143, 281)
     ]
     rows[0]["nickname"] = "Sparky"
+    rows[1]["shiny"] = True
     rows[2]["gender"] = "F"  # A female Kirlia can't use a Dawn Stone.
     for row in rows:
         db.save_pokemon(row)
@@ -143,6 +145,21 @@ def _run(directory):
         )
         QTest.qWait(60)
 
+    def double_click(selector):
+        """What Qt sends for one. QTest spreads its clicks out, so they count as single."""
+        spot, target = point(selector), view.focusProxy()
+        for kind in (
+            QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+            QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease,
+        ):
+            left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+            QCoreApplication.sendEvent(target, QMouseEvent(
+                kind, QPointF(spot), QPointF(target.mapToGlobal(spot)), left,
+                none if kind == QEvent.Type.MouseButtonRelease else left,
+                Qt.KeyboardModifier.NoModifier,
+            ))
+            QTest.qWait(30)
+
     def press(key):
         QTest.keyClick(view.focusProxy(), key)
         QTest.qWait(60)
@@ -177,10 +194,12 @@ def _run(directory):
     def tile(name):
         return f'[data-item-name="{name}"]'
 
+    panel_open = "!!document.querySelector('#item-panel').getClientRects().length"
+
     try:
         wait("!!window.bridge && !!document.querySelector('.item-tile')")
         view.focusProxy().setFocus()
-        assert text("#det-description") == "Pick an item to see what it does."
+        assert not js(panel_open), "The panel is open before an item is picked"
         assert text(tile("swordsdance") + " .tile-name") == "Swords Dance"
 
         # Buying: the promised balance is what the wallet holds afterwards.
@@ -320,22 +339,44 @@ def _run(directory):
         assert place() == ["in_shop", "all"], place()
         click('.view[data-view="owned"]')
 
-        # The empty panel shows an item from the open list, a new one each time.
-        # It is faint and grey, and a selected item is a normal picture.
-        look = "getComputedStyle(document.querySelector('#det-sprite')).filter"
-        greeters = []
-        for _ in range(4):
+        # The panel is only there for a picked item. The X, Enter on the X and Escape
+        # close it, and the list gets the space back.
+        width = "document.querySelector('#items-grid').offsetWidth"
+        wide = js(width)
+        for leave in ("click", Qt.Key.Key_Return, Qt.Key.Key_Escape):
             click(tile("potion"))
-            assert text("#det-name") == "Potion" and js(look) == "none", js(look)
+            assert js(panel_open) and text("#det-name") == "Potion"
+            assert js(width) < wide, js(width)
+            if leave == "click":
+                click("#close-panel")
+            else:
+                js("document.querySelector('#close-panel').focus()")
+                press(leave)
+            assert not js(panel_open) and js(width) == wide, leave
+            assert not js("document.querySelector('.item-tile[aria-current=true]')")
+        # The next arrow key goes on from the item, not from the first one.
+        press(Qt.Key.Key_Down)
+        assert js("document.activeElement.dataset.itemName") == "potion"
+        press(Qt.Key.Key_Escape)
+        # The panel opens under the mouse and moves the tiles. The second half of a
+        # double click must not press what is there now or pick another item.
+        js(
+            "window.pressed = []; for (const id of ['buy-btn', 'use-btn', 'take-btn'])"
+            " document.getElementById(id).addEventListener('click', () => pressed.push(id))"
+        )
+        names = js("[...document.querySelectorAll('.item-tile')].map(tile => tile.dataset.itemName)")
+        for name in names:
+            double_click(tile(name))
+            picked = js("document.querySelector('.item-tile[aria-current=true]')?.dataset.itemName")
+            assert picked == name and not js("pressed"), (name, picked, js("pressed"))
             press(Qt.Key.Key_Escape)
-            assert js(look) == "grayscale(1) opacity(0.35)", js(look)
-            assert js("document.querySelector('#item-panel').classList.contains('empty')")
-            greeters.append(js("document.querySelector('#det-sprite').src"))
-            js("document.querySelector('#shop-search').dispatchEvent(new Event('input'))")
-            assert js("document.querySelector('#det-sprite').src") == greeters[-1]
-        listed = js("[...document.querySelectorAll('#items-grid img')].map(image => image.src)")
-        assert set(greeters) <= set(listed), greeters
-        assert all(a != b for a, b in zip(greeters, greeters[1:])), greeters
+        # The arrow keys reach the X from the actions, and lead back to the item.
+        js(f"document.querySelector({json.dumps(tile('potion'))}).focus()")
+        press(Qt.Key.Key_Return)
+        press(Qt.Key.Key_Up)
+        assert js("document.activeElement.id") == "close-panel"
+        press(Qt.Key.Key_Left)
+        assert js("document.activeElement.dataset.itemName") == "potion"
         click(tile("dawn-stone"))
         click("#use-btn")
         wait("document.querySelector('#picker-empty').textContent.includes('stays in your bag')")
@@ -348,6 +389,17 @@ def _run(directory):
             click(tile("leftovers"))
             click("#use-btn")
             wait("document.querySelectorAll('#picker-grid .item-tile').length === 3")
+            # Only the shiny one asks for the shiny sprite first.
+            pictures = js(
+                "Object.fromEntries([...document.querySelectorAll('#picker-grid .item-tile')]"
+                ".map(tile => [tile.dataset.id,"
+                " tile.querySelector('img').dataset.sprite.split('front_default/')[1]]))"
+            )
+            assert pictures[snorlax] == "shiny/143.png", pictures
+            assert pictures[pikachu] == "25.png", pictures
+            # Its name is in foil, and only screen readers get the word.
+            foil = "[...document.querySelectorAll('#picker-grid .px-shiny')].map(e => e.textContent)"
+            assert js(foil) == ["Shiny Snorlax"], js(foil)
             press(Qt.Key.Key_Escape)
             settle()
             assert closed() and owned("leftovers") == 2
@@ -361,6 +413,8 @@ def _run(directory):
                 assert owned("leftovers") == left
                 assert db.get_pokemon(holder)["held_item"] == "leftovers"
                 wait(f"!document.querySelector('#use-btn').classList.contains('hidden') === {json.dumps(left > 0)}")
+                if left:  # Snorlax is the only holder, and its name is in foil here too.
+                    wait("document.querySelector('#take-btn .px-shiny')?.textContent === 'Shiny Snorlax'")
 
             # Taking back: two holders open the picker, one acts at once.
             assert text("#take-btn") == "Take back ×2"
@@ -472,7 +526,9 @@ def _run(directory):
                 assert inside("#picker-search") and inside("#picker-close"), (width, height)
                 press(Qt.Key.Key_Down)
                 assert js("document.activeElement.dataset.id") == pikachu
-                press(Qt.Key.Key_Down)
+                press(Qt.Key.Key_Up)
+                assert js("document.activeElement.id") == "picker-search"
+                press(Qt.Key.Key_Up)
                 assert js("document.activeElement.id") == "picker-close"
                 press(Qt.Key.Key_Return)
                 assert closed() and owned("thunder-stone") == 3
@@ -489,6 +545,14 @@ def _run(directory):
                 names = "[...document.querySelectorAll('#items-grid .tile-name')].map(e => e.textContent)"
                 assert js(names) == ["Plume Fossil"], js(names)
                 open_list("in_shop")
+
+        # At this width the word beside a price used to break: "Owne" and "d".
+        window._apply_sprite_visibility(True)
+        window.resize(1204, 720)
+        assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [1204, 720])
+        press(Qt.Key.Key_Escape)
+        assert not js(panel_open) and text(tile("swordsdance") + " .tile-note") == "Owned"
+        assert js("[...document.querySelectorAll('.tile-note')].every(note => note.offsetHeight < 30)")
 
         assert not [event for event in driver.drain_events() if event["type"] == "error"]
         print(

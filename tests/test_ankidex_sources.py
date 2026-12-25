@@ -109,6 +109,19 @@ def test_a_fossil_names_its_item_and_counts_the_players(look):
     assert "It evolves from a Pokémon that a Helix Fossil" in dex[139]["words"]
 
 
+def test_a_fossil_in_two_halves_names_both(look):
+    dex = look(items={"fossilized-bird": 1, "Fossilized-Dino": 2})
+    for id_, halves, hint in (
+        (880, ("Bird", "Drake"), "You have the Fossilized Bird. Look for the other"),
+        (881, ("Bird", "Dino"), "You have both. Use one in your Bag."),
+        (882, ("Fish", "Drake"), "Look for them in the Mart"),
+        (883, ("Fish", "Dino"), "You have the Fossilized Dino. Look for the other"),
+    ):
+        assert dex[id_]["status"] == "Fossil" and dex[id_]["seal"] == "fossil"
+        words = "Only a Fossilized {} and a Fossilized {} together can".format(*halves)
+        assert words in dex[id_]["words"] and hint in dex[id_]["words"], dex[id_]
+
+
 def test_an_evolution_is_open_once_the_player_had_the_one_before(look):
     dex = look(owned=(138, 1))
     assert dex[138]["seal"] == ""
@@ -126,8 +139,14 @@ def test_the_bag_and_the_ankidex_share_one_list_of_fossils():
     from Ankimon.functions import encounter_data
 
     fossils = _sources(None)["fossils"]
-    assert {v["item"]: int(k) for k, v in fossils.items()} == encounter_data.FOSSILS
-    assert set(encounter_data.FOSSILS.values()) <= set(encounter_data.UNAVAILABLE)
+    pairs = {int(k): v for k, v in fossils.items() if "other" in v}
+    assert {
+        id_: (v["item"], v["other"]["item"]) for id_, v in pairs.items()
+    } == encounter_data.FOSSIL_PAIRS
+    assert {
+        v["item"]: int(k) for k, v in fossils.items() if "other" not in v
+    } == encounter_data.FOSSILS
+    assert set(map(int, fossils)) <= set(encounter_data.UNAVAILABLE)
     source = (ANKIDEX.parent / "pyobj/item_window.py").read_text(encoding="utf-8")
     assert "self.fossil_pokemon = dict(FOSSILS)" in source
 
@@ -190,3 +209,217 @@ def test_the_last_fossil_animation_is_remembered(look):
         get_seen_ids=lambda: (),
     )
     assert len(get_ankidex_data(db, None)["today"]) == 10
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_a_form_of_some_regions_says_where_it_appears(monkeypatch):
+    from Ankimon.ankidex import ankidex_data
+
+    monkeypatch.setattr(ankidex_data, "build_encounterable_ids", lambda settings: set())
+    script = r"""
+const fs = require('fs'), path = require('path');
+const [folder, payload] = process.argv.slice(1);
+global.window = {};
+global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
+eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+  (async () => {
+    const {regional_data, sources} = JSON.parse(payload);
+    state.regionalData = regional_data;
+    state.sources = {fossils: {}, changes: sources.changes, events: new Set(), unavailable: new Set()};
+    await loadSpeciesData();
+    const look = id => { const {status, detail, regions} = getWildInfo(state.speciesMap[id], id); return {status, detail, regions}; };
+    state.collection.encounterable = new Set([550]);
+    const away = look(10247);
+    const wash = state.speciesMap[10009];
+    const {text, status, detail} = getWildInfo(wash, 10009);
+    state.collection.encounterable = new Set([550, 10247, 745]);
+    console.log(JSON.stringify({ away, there: look(10247), dusk: look(10152), rotom: {text, status, detail, seal: getSeal(wash, 10009)},
+      names: Object.fromEntries(state.allPokemon.map(p => [p.actual_id, formatLoreName(p._enName || p.name)])),
+      sprites: [getSpritePath(20001, 'animated'), getSpritePath(412, 'animated')] }));
+  })();
+`);
+"""
+    result = subprocess.run(
+        ["node", "-e", script, str(ANKIDEX), json.dumps(_payload())],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    page = json.loads(result.stdout)
+    where = "It only appears while you are in Hisui or Paldea."
+    assert page["away"] == {"status": "Can't appear now", "detail": where}
+    assert page["there"] == {"status": "Can appear now", "detail": where, "regions": []}
+    assert page["dusk"]["detail"] == (
+        "It only appears while you are in Paldea, in the last hour before night."
+    )
+    assert page["sprites"] == [
+        "../addon_sprites/pokemon/front_default_gif/20001.gif",
+        "../user_files/sprites/front_default_gif/412.gif",
+    ]
+    from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
+
+    from Ankimon.functions.encounter_data import FORM_WEIGHTS
+    from Ankimon.functions.rotom import DEVICES
+
+    # The games give these forms no names of their own.
+    for base, forms in {**FORM_WEIGHTS, 479: DEVICES}.items():
+        name = get_pretty_name_for_id(base)
+        assert "-" not in name and " " not in name
+        for id_ in forms:
+            assert page["names"][str(id_)] == name == get_pretty_name_for_id(id_), id_
+    for id_, name in {10023: "White Kyurem", 10091: "Alolan Rattata"}.items():
+        assert page["names"][str(id_)] == name == get_pretty_name_for_id(id_)
+
+    # Only the Rotom Catalog makes these.
+    where = {"text": "Use a Rotom Catalog on a Rotom to get it."}
+    assert page["rotom"] == {
+        **where,
+        "status": "By changing form",
+        "detail": "Look for one in the Mart.",
+        "seal": "",
+    }
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_a_species_shows_the_form_that_the_player_has():
+    """Forms that share one name share a tile: caught, or else seen, or else the first."""
+    script = r"""
+const fs = require('fs'), path = require('path');
+const [folder, payload] = process.argv.slice(1);
+global.window = {};
+global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
+eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+  (async () => {
+    syncControls = renderGrid = showProgress = () => {};
+    state.registry = {};
+    state.ui.mode = 'collection';
+    await loadSpeciesData();
+    console.log(JSON.stringify(JSON.parse(payload).map(({owned, seen, shiny, filter, search, sort}) => {
+      state.collection.owned = new Set(owned);
+      state.collection.seen = new Set(seen);
+      state.collection.shinies = new Set(shiny || []);
+      Object.assign(state.ui, {activeFilter: filter || 'all', searchQuery: search || '', sortMode: sort || 'id-asc'});
+      applyFiltersAndRender();
+      return state.visibleIds.map(id => [id, displayNumber(state.speciesMap[id])]);
+    })));
+  })();
+`);
+"""
+    indigo, violet = 10141, 10142
+    cases = [
+        ({"owned": [indigo], "search": "minior"}, [[indigo, "#0774"]]),
+        ({"owned": [774, indigo], "search": "minior"}, [[774, "#0774"]]),
+        ({"seen": [violet], "search": "minior"}, [[violet, "#0774"]]),
+        ({"owned": [violet], "seen": [774], "search": "774"}, [[violet, "#0774"]]),
+        ({"search": "minior"}, [[774, "#0774"]]),
+        ({"owned": [774], "search": "10141"}, [[indigo, "#0774"]]),
+        ({"owned": [20002], "search": "burmy"}, [[20002, "#0412"]]),
+        ({"owned": [indigo], "filter": "caught"}, [[indigo, "#0774"]]),
+        ({"owned": [indigo], "filter": "uncaught", "search": "minior"}, []),
+        (
+            {"owned": [indigo], "seen": [violet], "filter": "seen"},
+            [],
+        ),
+        ({"seen": [violet], "filter": "seen"}, [[violet, "#0774"]]),
+        ({"filter": "uncaught", "search": "minior"}, [[774, "#0774"]]),
+        # Looking for one form still finds that one.
+        (
+            {"owned": [479], "filter": "uncaught", "search": "rotom-wash"},
+            [[10009, "#0479"]],
+        ),
+        ({"owned": [479], "filter": "caught", "search": "rotom-wash"}, []),
+        # Any shiny one counts, not only the form that the tile shows.
+        (
+            {"owned": [indigo, violet], "shiny": [violet], "filter": "shiny"},
+            [[violet, "#0774"]],
+        ),
+        # Other forms have a name of their own, and don't replace the first one.
+        ({"owned": [10091], "search": "rattata"}, [[19, "#0019"]]),
+        ({"owned": [10322], "search": "tatsugiri"}, [[978, "#0978"]]),
+        ({"owned": [10322], "filter": "caught"}, [[10322, "#10322"]]),
+        (
+            {"owned": [19], "filter": "uncaught", "search": "rattata"},
+            [[10091, "#10091"]],
+        ),
+        # The tile stays in its place.
+        ({"owned": [indigo]}, None),
+        ({"owned": [indigo], "sort": "id-desc"}, None),
+    ]
+    payload = [{"owned": [], "seen": [], **case} for case, _ in cases]
+    result = subprocess.run(
+        ["node", "-e", script, str(ANKIDEX), json.dumps(payload)],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    tiles = json.loads(result.stdout)
+    for (case, wanted), shown in zip(cases, tiles):
+        assert wanted is None or shown == wanted, case
+    numbers = [int(number[1:]) for _, number in tiles[-2]]
+    assert numbers == list(range(1, 1026))
+    assert [int(number[1:]) for _, number in tiles[-1]] == numbers[::-1]
+    assert [indigo, "#0774"] in tiles[-2]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_open_details_follow_their_tile_to_a_new_form():
+    script = r"""
+const fs = require('fs'), path = require('path');
+const [folder, payload] = process.argv.slice(1);
+global.window = {};
+global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
+eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+  (async () => {
+    const chosen = [];
+    syncControls = renderGrid = showProgress = renderDexNav = showHelp = () => {};
+    selectPokemon = id => chosen.push(state.ui.selectedPokemonId = id);
+    state.registry = {};
+    state.ui.mode = 'collection';
+    const push = (owned, names) => window.initializeAnkidex({owned, seen: [], shinies: [], i18n: {names}});
+    await loadSpeciesData();
+    for (const [id, filter, before, after] of JSON.parse(payload)) {
+      state.ui.activeFilter = filter;
+      state.ui.selectedPokemonId = null;
+      await push(before);
+      state.ui.selectedPokemonId = id;
+      await push(after);
+    }
+    console.log(JSON.stringify(chosen));
+  })();
+`);
+"""
+    cases = [
+        (774, "all", [], [10141], 10141),  # Caught another form of it
+        (774, "all", [], [774], 774),
+        (774, "uncaught", [], [774], 774),
+        (774, "all", [774], [774, 10141], 774),
+        (10136, "all", [774], [774, 10141], 10136),  # Opened from the Forms list
+        (19, "all", [], [10091], 19),
+    ]
+    result = subprocess.run(
+        ["node", "-e", script, str(ANKIDEX), json.dumps([case[:4] for case in cases])],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert json.loads(result.stdout) == [case[4] for case in cases]
+
+
+def test_forms_without_a_name_of_their_own_are_translated():
+    from Ankimon.ankidex.ankidex_data import _ankidex_i18n
+    from Ankimon.functions import pokedex_functions as pokedex
+
+    german = SimpleNamespace(get=lambda key, default=None: 6)
+    names = _ankidex_i18n(german)["names"]
+    forms = [
+        entry
+        for entry in pokedex._load_pokedex_cache().values()
+        if pokedex._has_one_name(entry["name"])
+    ]
+    assert {10126, 10137, 20001} <= {form["actual_id"] for form in forms}
+    for form in forms:
+        species = names[str(form["species_id"])]
+        assert names.get(str(form["actual_id"])) == species, form["name"]

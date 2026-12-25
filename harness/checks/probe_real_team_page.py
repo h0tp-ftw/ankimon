@@ -23,6 +23,8 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
@@ -92,11 +94,55 @@ def main() -> int:
             ".map((tag) => tag.textContent)"
         )
 
-    assert _wait_until(lambda: text("#team-count") == "3 / 6"), text("#team-count")
+    assert _wait_until(lambda: text("#team-count") == "3/6"), text("#team-count")
     assert [tags(0), tags(1), tags(2)] == [["Rotation"], ["In battle", "Rotation"], []]
+
+    # The tiles start under the title picture and end under Save Team, and the
+    # names start under the tabs.
+    offsets = js(
+        "const box = (part) => document.querySelector(part).getBoundingClientRect();"
+        "return [box('#slot-0').left - box('.app-logo').left,"
+        " box('#slot-1').right - box('#save-btn').right,"
+        " box('#slot-0 .px-name').left - box('.px-tab').left].map(Math.round)"
+    )
+    assert offsets == [0, 0, 0], offsets
+    title = (
+        "(() => { const { left, top, width } = document.getElementById('nav-trigger')"
+        ".getBoundingClientRect(); return [left, top, width].map(Math.round); })()"
+    )
+    team_title = _run_javascript(page, title)
+
+    # XP Share only has the gold cursor beside its name.
+    def tab_to(selector):
+        for _ in range(20):
+            QTest.keyClick(window.webview_team.focusProxy(), Qt.Key.Key_Tab)
+            QTest.qWait(40)
+            if js(f"return document.activeElement.matches({json.dumps(selector)})"):
+                return js(
+                    "const { outlineStyle, boxShadow } = getComputedStyle(document.activeElement);"
+                    "return [outlineStyle, boxShadow]"
+                )
+        raise AssertionError(f"Tab does not reach {selector}")
+
+    window.webview_team.focusProxy().setFocus()
+    assert tab_to("#xp-share-mode") == ["none", "none"]
+    cursor = "getComputedStyle(document.querySelector('[data-part=xp-share-mode] .px-name'), '::before')"
+    assert js(f"return {cursor}.content") != "none", "XP Share has no cursor"
 
     # Switch a slot, fill an empty one and give XP Share to a team member.
     command(0, "Switch")
+    # The hint can be read, and an arrow with the focus gets a gold line.
+    hint = "getComputedStyle(document.getElementById('picker-search'), '::placeholder').color"
+    assert js(f"return {hint}") == {"dark": "rgb(148, 161, 179)", "light": "rgb(79, 90, 102)"}[
+        js("return document.documentElement.dataset.theme") or "dark"
+    ]
+    outline, line = tab_to("#picker .px-arrow")
+    gold = js(
+        "const probe = document.body.appendChild(document.createElement('i'));"
+        "probe.style.color = 'var(--cursor)'; const { color } = getComputedStyle(probe);"
+        "probe.remove(); return color"
+    )
+    assert outline == "none" and line.startswith(gold) and "inset" in line, line
     pick("Snorlax")
     click("#slot-4")
     pick("Lapras")
@@ -140,7 +186,7 @@ def main() -> int:
     window.close()
     window.show()
     window.load_screen("team")
-    assert _wait_until(lambda: text("#team-count") == "4 / 6"), text("#team-count")
+    assert _wait_until(lambda: text("#team-count") == "4/6"), text("#team-count")
     names = [text(f"#slot-{slot} .px-name") for slot in range(6)]
     assert names == [
         "Snorlax",
@@ -195,6 +241,24 @@ def main() -> int:
     assert settings.get("trainer.xp_share_mode") == "oras"
     assert str(settings.get("trainer.xp_share")) == ids["pikachu"], (
         "the holder was lost"
+    )
+
+    # Without a key for Next, the hint says where to choose one.
+    hint = "return document.getElementById('rotation').closest('[data-tip]').dataset.tip"
+    assert "Press 9 while reviewing" in js(hint), js(hint)
+    settings.set("controls.team_cycle_key", "")
+    js(f"window.initializeTeam({json.dumps(window.team_bridge.getTeam())})")
+    assert "give Next a key" in js(hint), js(hint)
+
+    # The title stays in place when the player goes to another screen.
+    window.load_screen("settings")
+    assert _wait_until(lambda: "settings" in window.ready_screens), (
+        "Settings did not load"
+    )
+    settings_page = window.webview_settings.page()
+    assert _wait_until(lambda: _run_javascript(settings_page, title) == team_title), (
+        team_title,
+        _run_javascript(settings_page, title),
     )
 
     print(

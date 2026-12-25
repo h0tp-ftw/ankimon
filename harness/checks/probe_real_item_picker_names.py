@@ -149,7 +149,7 @@ def _run(directory):
                 '.find(c => c.querySelector(".tile-name").textContent === "Sparky")'
                 '.querySelector(".tile-note").textContent'
             )
-            == "ピカチュウ · Active"
+            == "ピカチュウ Active"
         )
 
         for query, expected in (

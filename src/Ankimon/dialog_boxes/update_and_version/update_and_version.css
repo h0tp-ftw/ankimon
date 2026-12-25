@@ -90,7 +90,6 @@ body {
 .notes-body code {
     padding: 1px 4px;
     background: var(--bg-darker);
-    box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
     font-size: 0.85rem;
     overflow-wrap: anywhere;
@@ -158,31 +157,14 @@ body {
     gap: 8px;
 }
 
+/* The snooze row is a px-row: it gets the switch on the right edge, the word
+   first, and the hover line, all from pixel-ui.css. */
 .snooze {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    min-height: 38px;
     cursor: pointer;
 }
 
 .snooze-label {
     color: var(--text-main);
-}
-
-.snooze .px-switch {
-    display: flex;
-    flex-direction: row-reverse;
-    align-items: center;
-    gap: 10px;
-    height: 34px;
-    font-weight: 600;
-    color: var(--value);
-}
-
-.snooze:hover .px-switch::before {
-    box-shadow: inset 0 0 0 2px var(--text-active, white);
 }
 
 .buttons {

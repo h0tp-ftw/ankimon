@@ -1,7 +1,7 @@
 {
   "tips": [
     "Show off your 'Playing Ankimon' status on Discord! Enable 'Discord Rich Presence' in the settings.",
-    "Using Automatic Battle? Press M during a fight and choose Catch at 0 HP to catch just this opponent. Choose the checked action again to cancel it.",
+    "Using Automatic Battle? Give Catch its own key in Ankimon → Settings… → Shortcuts. Press it during a fight to catch just this opponent, and again to cancel. Without a key, press M and choose Catch at 0 HP.",
     "Set a 'Daily Card Average' in the settings, and you'll get a sweet Ankimon cash prize daily if you reach it!",
     "Spend your Ankimon cash at Ankimon → Game → Item Shop. Your purchases go into the Item Bag in the same menu.",
     "Got some cool items? Use 'Give a Held Item' in your Pokémon collection to let your Pokémon use it in battle!",
@@ -13,7 +13,7 @@
     "To watch battles in a separate window, choose Ankimon → Game → Battle Window. The menu also shows your shortcut.",
     "Want to see the keys beside Flee, Items and Cycle Team? Choose Show all under Ankimon → Settings… → Shortcuts → Shortcut labels.",
     "Change the reviewer keys in Ankimon → Settings… → Shortcuts. The default keys are 5 for Flee or Defeat, 6 for Items or Catch and 9 for Cycle Team.",
-    "In Items, press 1–9 or 0 to use a row. The minus key goes back one page and the equals key goes forward.",
+    "In Items, type a name or press 1–9 or 0 to pick a row. Press the same number again to use it. The minus and plus keys change the page.",
     "In Items, press Ctrl+F (⌘F on Mac) to search the whole bag. Press Return once to focus the results, then choose a row.",
     "A Potion can move to the top when you only need a few HP. The number beside a healing item shows how much HP you would actually recover.",
     "Flee waits for the next battle round. If Shadow Tag blocks it, a Flee now item such as a Smoke Ball can get you out immediately.",
@@ -36,7 +36,7 @@
     "Want a confirmation pop-up when you defeat a Pokémon? You can enable this with the 'Pop-up on Defeat' setting!",
     "You can adjust the thickness of the HP bar in the reviewer to make it more visible. Check out the 'Reviewer HP Bar Thickness' setting!",
     "See your Pokémon in action! Enable 'Reviewer Image GIF' to show animated GIFs of your Pokémon during reviews.",
-    "Battle messages too distracting for you? Turn off the 'Reviewer Text Message' setting!",
+    "Battle messages too distracting for you? In Ankimon → Settings… → HUD & reviewer, turn off Moves, Effects or the whole Battle Log.",
     "You can change how long battle messages are displayed in the reviewer. Adjust it with the 'Reviewer Text Message Time' setting!",
     "Want to see your main Pokémon appear in the reviewer? Enable the 'Show Main Pkmn in Reviewer' setting!",
     "You can decide whether to see the front or back of your main Pokémon in the reviewer with the 'View Main Front' setting!",

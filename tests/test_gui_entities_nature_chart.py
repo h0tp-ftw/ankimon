@@ -15,8 +15,7 @@ lives in tests/test_update_and_version.py now.)
 
 These need real PyQt6 (a QApplication), so they run in the Qt / Tier-2 env; the
 whole module skips cleanly where PyQt6 is absent OR has been mocked in
-``sys.modules`` by another (Tier-1) test file -- mirroring
-``test_move_picker.py``. Run standalone with::
+``sys.modules`` by another (Tier-1) test file. Run standalone with::
 
     pytest tests/test_gui_entities_nature_chart.py
 """

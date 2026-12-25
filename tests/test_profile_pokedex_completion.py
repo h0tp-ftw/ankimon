@@ -12,6 +12,7 @@ rest of the Tier-1 suite. ProfileData reads state through the service seam
 """
 
 import sys
+import json
 import types
 import importlib.util
 from pathlib import Path
@@ -49,10 +50,21 @@ def profile_env(tmp_path, monkeypatch):
 
     # --- aqt / anki stand-ins (never actually exercised here) ---
     for name in [
-        "aqt", "aqt.qt", "aqt.utils", "aqt.gui_hooks", "aqt.operations",
-        "aqt.reviewer", "aqt.webview", "aqt.main",
-        "anki", "anki.hooks", "anki.collection", "anki.models",
-        "anki.notes", "anki.template", "anki.buildinfo",
+        "aqt",
+        "aqt.qt",
+        "aqt.utils",
+        "aqt.gui_hooks",
+        "aqt.operations",
+        "aqt.reviewer",
+        "aqt.webview",
+        "aqt.main",
+        "anki",
+        "anki.hooks",
+        "anki.collection",
+        "anki.models",
+        "anki.notes",
+        "anki.template",
+        "anki.buildinfo",
     ]:
         monkeypatch.setitem(sys.modules, name, MagicMock())
 
@@ -69,7 +81,9 @@ def profile_env(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "Ankimon.singletons", MagicMock())
     monkeypatch.setitem(sys.modules, "Ankimon.utils", MagicMock())
     monkeypatch.setitem(sys.modules, "Ankimon.pyobj", MagicMock())
-    monkeypatch.setitem(sys.modules, "Ankimon.functions", types.ModuleType("Ankimon.functions"))
+    monkeypatch.setitem(
+        sys.modules, "Ankimon.functions", types.ModuleType("Ankimon.functions")
+    )
     monkeypatch.setitem(
         sys.modules,
         "Ankimon.ankimon_profile_web",
@@ -78,14 +92,24 @@ def profile_env(tmp_path, monkeypatch):
 
     # Service seam stand-in: the test injects the real temp DB onto services.db.
     services_mod = types.ModuleType("Ankimon.services")
-    services_mod.services = types.SimpleNamespace(db=None, main_pokemon=None, settings=None)
+    services_mod.services = types.SimpleNamespace(
+        db=None, main_pokemon=None, settings=None
+    )
     monkeypatch.setitem(sys.modules, "Ankimon.services", services_mod)
 
     # pokedex_functions imports these sibling modules at top level; the test
     # path never calls into them, so lightweight mocks satisfy the imports.
     monkeypatch.setitem(sys.modules, "Ankimon.pyobj.error_handler", MagicMock())
     monkeypatch.setitem(sys.modules, "Ankimon.pyobj.pokemon_obj", MagicMock())
-    monkeypatch.setitem(sys.modules, "Ankimon.functions.learnset_retrieval", MagicMock())
+    monkeypatch.setitem(
+        sys.modules, "Ankimon.functions.learnset_retrieval", MagicMock()
+    )
+    # No Pokémon here has locked moves to carry over when it is saved again.
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.move_locks",
+        types.SimpleNamespace(carry=lambda stored, pokemon: pokemon),
+    )
 
     # --- load the real modules under test against the stand-ins ---
     db_mod = _load_module(
@@ -112,6 +136,7 @@ def profile_env(tmp_path, monkeypatch):
     return types.SimpleNamespace(
         db=db,
         ProfileData=profile_mod.ProfileData,
+        describe_sprite=profile_mod._describe_sprite,
         pf=pf,
         services=services_mod.services,
     )
@@ -144,7 +169,11 @@ def test_profile_pokedex_completion(profile_env):
     # Miniature in-memory Pokédex caches (bypass the JSON file load).
     pf._pokedex_cache = {
         "charizard": {"species_id": 6, "actual_id": 3, "name": "Charizard"},
-        "charizardmega": {"species_id": 6, "actual_id": 10091, "name": "Charizard-Mega-X"},
+        "charizardmega": {
+            "species_id": 6,
+            "actual_id": 10091,
+            "name": "Charizard-Mega-X",
+        },
         "bulbasaur": {"species_id": 1, "actual_id": 1, "name": "Bulbasaur"},
         "vulpix": {"species_id": 37, "actual_id": 37, "name": "Vulpix"},
         "vulpixalola": {"species_id": 37, "actual_id": 10100, "name": "Vulpix-Alola"},
@@ -162,16 +191,56 @@ def test_profile_pokedex_completion(profile_env):
     # Currently-owned box Pokémon spanning a base species, its Mega, and a
     # regional form of a different species. The Mega must dedupe onto the base
     # species, so the dex count treats 4 owned Pokémon as 3 species.
-    db.save_pokemon({"individual_id": "c1", "id": 3, "name": "Charizard", "level": 50, "shiny": False})
+    db.save_pokemon(
+        {
+            "individual_id": "c1",
+            "id": 3,
+            "name": "Charizard",
+            "level": 50,
+            "shiny": False,
+        }
+    )
     # Mega Charizard X (species_id 6) -> deduplicated onto base Charizard.
-    db.save_pokemon({"individual_id": "c2", "id": 10091, "name": "Charizard-Mega-X", "level": 60, "shiny": False})
-    db.save_pokemon({"individual_id": "b1", "id": 1, "name": "Bulbasaur", "level": 15, "shiny": False})
+    db.save_pokemon(
+        {
+            "individual_id": "c2",
+            "id": 10091,
+            "name": "Charizard-Mega-X",
+            "level": 60,
+            "shiny": False,
+        }
+    )
+    db.save_pokemon(
+        {
+            "individual_id": "b1",
+            "id": 1,
+            "name": "Bulbasaur",
+            "level": 15,
+            "shiny": False,
+        }
+    )
     # Alolan Vulpix (species_id 37) — regional form of Vulpix.
-    db.save_pokemon({"individual_id": "v1", "id": 10100, "name": "Vulpix-Alola", "level": 20, "shiny": False})
+    db.save_pokemon(
+        {
+            "individual_id": "v1",
+            "id": 10100,
+            "name": "Vulpix-Alola",
+            "level": 20,
+            "shiny": False,
+        }
+    )
 
     # Oddish (species_id 43) is in history (released/no longer owned).
     # This should be included in the unique Pokedex count (dex_seen), but not in the currently owned box count (caught).
-    db.add_to_history({"individual_id": "odd1", "id": 43, "name": "Oddish", "level": 12, "shiny": False})
+    db.add_to_history(
+        {
+            "individual_id": "odd1",
+            "id": 43,
+            "name": "Oddish",
+            "level": 12,
+            "shiny": False,
+        }
+    )
 
     trainer_card = MagicMock()
     trainer_card.highest_pokemon_level.return_value = 60
@@ -193,7 +262,7 @@ def test_profile_pokedex_completion(profile_env):
     assert stats["highest_level"] == 60
 
 
-@pytest.mark.parametrize("secret", [21, 46, 48, 64])
+@pytest.mark.parametrize("secret", [21, 46, 48, 60, 64])
 def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret):
     """The Profile must not give away an easter egg, even as a locked badge."""
     badges = _load_module(
@@ -203,7 +272,7 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret
     )
     profile_env.services.db = profile_env.db
     monkeypatch.setattr(profile_env.db, "is_migrated", lambda: True)
-    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 4
+    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 5
 
     def grid():
         card = types.SimpleNamespace(badges=badges.get_achieved_badges())
@@ -219,6 +288,73 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret
     assert grid() == {**before, secret: True}
 
 
+def test_new_profile_has_no_placeholder_text(profile_env, monkeypatch):
+    """Before the first catch the main Pokémon is a stand-in that asks for a restart.
+
+    The Profile used to show its name as the favorite Pokémon.
+    """
+    _load_module(
+        "Ankimon.functions.badges_functions",
+        _src / "Ankimon" / "functions" / "badges_functions.py",
+        monkeypatch,
+    )
+    settings = {"trainer.sprite": "ash"}
+    profile_env.services.db = profile_env.db
+    profile_env.services.settings = settings
+    card = types.SimpleNamespace(
+        refresh=lambda: None,
+        trainer_name="Ash",
+        favorite_pokemon="Please Restart Anki",
+        level=0,
+        xp=0,
+        total_xp=0,
+        cash=0,
+        league="Novice Trainer",
+        badges=[],
+        xp_for_next_level=lambda: 0,
+        highest_pokemon_level=lambda: 0,
+    )
+    data = profile_env.ProfileData(
+        _src / "Ankimon", card, settings, None
+    ).get_profile_data()
+
+    assert "Restart" not in str(data)
+    assert data["favorite"] is data["highest"] is data["friendship"] is None
+    assert data["team"] == data["recent"] == []
+    assert data["caught"] == data["dex_seen"] == data["shinies"] == 0
+
+
+def test_the_pokemon_beside_the_trainer_say_if_they_are_shiny(profile_env, monkeypatch):
+    """The page draws the name of a shiny Pokémon in gold."""
+    profile_env.services.db = profile_env.db
+    monkeypatch.setattr(profile_env.ProfileData, "_sprite_url", lambda self, p: "")
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    for shiny in (True, False):
+        profile_env.db.save_main_pokemon(
+            {"individual_id": "a", "id": 25, "name": "pikachu", "level": 9, "shiny": shiny}
+        )
+        stubs = pd._favorite_stub(), pd._highest_stub(), pd._friendship_stub()
+        assert [bool(stub.get("s")) for stub in stubs] == [shiny] * 3
+
+
+@pytest.mark.parametrize(
+    "name, sublabel",
+    [("red", ""), ("red-gen1", "Gen 1"), ("red-gen3frlg", "Gen 3 FRLG"), ("blue-gen1rbchampion", "Gen 1 RB Champion")],
+)
+def test_sprite_details_are_plain_words(profile_env, name, sublabel):
+    assert profile_env.describe_sprite(name, {"red", "blue"})[1] == sublabel
+
+
+def test_badge_names_are_tidy():
+    """Names stay short, and the badge pop-up adds its own "!"."""
+    badges = json.loads(
+        (_src / "Ankimon" / "addon_files" / "badges.json").read_text(encoding="utf-8")
+    )
+    names = [name for name in badges.values() if name not in ("changed", "Add")]
+    assert len(names) == len(set(names)) == 26
+    for name in names:
+        assert len(name) <= 33 and not name.endswith("!"), name
+        assert "Pokemon" not in name, name
 def test_spinda_stubs_carry_what_places_the_spots(profile_env, monkeypatch):
     """Every profile query must hand Spinda's IVs, gender and nature to the
     sprite lookup, which places the spots by them. Checks the column positions of each query too."""

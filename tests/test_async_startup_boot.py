@@ -296,6 +296,14 @@ def startup_env(monkeypatch, tmp_path):
     env.badges = []
     monkeypatch.setitem(
         sys.modules,
+        "Ankimon.functions.collection_repair",
+        _stub_module(
+            "Ankimon.functions.collection_repair",
+            repair_collection=rec("repair_collection"),
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
         "Ankimon.functions.rate_addon_functions",
         _stub_module(
             "Ankimon.functions.rate_addon_functions",
@@ -674,6 +682,44 @@ def test_successful_migration_refreshes_the_shared_main(
     assert env.main_pokemon.level == (5 if released else 32)
 
 
+@pytest.mark.parametrize("problem", [None, OSError("disk full")])
+def test_saved_pokemon_are_repaired_after_the_migration(
+    startup_env, monkeypatch, problem
+):
+    """Building the old PC window did this. Without it Team shows CP from old formulas."""
+    env = startup_env
+    env.db.migrated = False
+    done = []
+
+    def repair():
+        done.append("repair")
+        if problem:
+            raise problem
+
+    monkeypatch.setattr(env.mod, "repair_collection", repair)
+    dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
+    monkeypatch.setattr(
+        dialog,
+        "show_migration_dialog_if_needed",
+        lambda *args: done.append("migration") or True,
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.update_main_pokemon",
+        _stub_module(
+            "Ankimon.functions.update_main_pokemon",
+            update_main_pokemon=lambda main: (main, False),
+        ),
+    )
+    results = env.mod.run_startup_background_checks()
+    assert done == [], "it belongs on the GUI thread"
+    # A failure must not cost the player the rest of the boot.
+    assert env.mod.run_startup_ui_callbacks(results) is True
+    assert done == ["migration", "repair"]
+    logged = [call for call in env.calls if "disk full" in str(call)]
+    assert bool(logged) == bool(problem)
+
+
 def test_cancelled_migration_does_not_start_a_new_save(startup_env, monkeypatch):
     env = startup_env
     env.db.migrated = False
@@ -988,7 +1034,6 @@ def boot_env(monkeypatch):
         credits=object(),
         item_window=object(),
         version_dialog=object(),
-        pokemon_pc=object(),
         nature_chart=object(),
     )
 
@@ -1338,7 +1383,7 @@ def test_menu_gets_base_call_shape_no_none_placeholders(boot_env):
 
     menu = _first(boot_env, "create_menu_actions")
     args = menu[1]
-    assert len(args) == 31
+    assert len(args) == 30
     # exp passed 11 None placeholders; the port passes base's real objects.
     assert not any(arg is None for arg in args)
     assert args[0] is True  # database_complete
@@ -1411,3 +1456,123 @@ def test_double_boot_does_not_stack_review_handlers(boot_env):
     assert len(handlers) == 1, "reload must not stack review handlers"
     assert handlers[0] is not first_handler
     assert handlers[0] is mod2._on_review_card_gated
+
+
+def _anki_offers(env):
+    """Boot with an add-on manager that finds an update for every add-on."""
+    env.mw.addonManager.get_updated_addons = list
+    env.mw.pm = SimpleNamespace(set_last_addon_update_check=lambda secs: None)
+    env.mw.maybe_check_for_addon_updates = lambda: env.calls.append(
+        ("anki_checks_again", (), {})
+    )
+    return lambda *names: [
+        update.id
+        for update in env.mw.addonManager.get_updated_addons(
+            [SimpleNamespace(id=name) for name in names]
+        )
+    ]
+
+
+def _delayed_boot(env, monkeypatch):
+    """Boot as with AnkiSync: the import only returns what starts Ankimon later."""
+    waiting = []
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.pyobj.sync_startup",
+        _stub_module(
+            "Ankimon.pyobj.sync_startup",
+            start_after_sync=lambda mw, hooks, folder, start: waiting.append(start),
+        ),
+    )
+    monkeypatch.setattr(
+        sys.modules["Ankimon.changelog"],
+        "schedule_branch_update_check",
+        lambda *args: lambda: None,
+    )
+    monkeypatch.setattr(
+        sys.modules["Ankimon.profile_hooks"], "register_profile_hooks", lambda *args: []
+    )
+    env.exec_init()
+    return waiting[0]
+
+
+def test_boot_leaves_ankimon_out_of_anki_updates(boot_env):
+    offered = _anki_offers(boot_env)
+    boot_env.services.settings = boot_env.settings
+    boot_env.exec_init()
+    assert offered("ankimon", "other") == ["other"]
+
+
+def test_delayed_boot_repeats_the_check_that_anki_did_before_it(boot_env, monkeypatch):
+    offered = _anki_offers(boot_env)
+    start = _delayed_boot(boot_env, monkeypatch)
+    assert offered("ankimon") == []
+
+    boot_env.settings.config["misc.ankiweb_updates"] = True
+    boot_env.services.settings = boot_env.settings
+    start(profile_open=True)
+    assert _names(boot_env).count("anki_checks_again") == 1
+    assert offered("ankimon") == ["ankimon"]
+
+
+# Where a version can break: at once, in the background, or in the windows.
+BROKEN = [
+    ("Ankimon.card_hooks", "register_card_hooks"),
+    ("Ankimon.startup", "run_startup_background_checks"),
+    ("Ankimon.startup", "run_startup_ui_callbacks"),
+]
+
+
+@pytest.mark.parametrize("module, function", BROKEN)
+def test_anki_still_offers_a_fix_when_ankimon_cannot_start(
+    boot_env, monkeypatch, module, function
+):
+    offered = _anki_offers(boot_env)
+    monkeypatch.setattr(sys.modules[module], function, lambda *args: 1 / 0)
+    try:
+        boot_env.exec_init()
+    except ZeroDivisionError:
+        pass
+    assert offered("ankimon", "other") == ["ankimon", "other"]
+
+
+@pytest.mark.parametrize("module, function", BROKEN)
+def test_anki_still_offers_a_fix_when_a_delayed_start_fails(
+    boot_env, monkeypatch, module, function
+):
+    offered = _anki_offers(boot_env)
+    monkeypatch.setattr(sys.modules[module], function, lambda *args: 1 / 0)
+    start = _delayed_boot(boot_env, monkeypatch)
+    assert offered("ankimon") == []
+    try:
+        start(profile_open=True)
+        while boot_env.timers:
+            boot_env.timers.pop(0)()
+    except ZeroDivisionError:
+        pass
+    assert _names(boot_env).count("anki_checks_again") == 1
+    assert offered("ankimon") == ["ankimon"]
+
+
+def test_anki_still_offers_a_fix_when_a_delayed_start_cannot_open_the_save(
+    boot_env, monkeypatch
+):
+    from Ankimon.save_import import ImportUnsafeToOpenError
+
+    def refuse(name):
+        raise ImportUnsafeToOpenError("not safe to open")
+
+    singletons = _stub_module("Ankimon.singletons")
+    singletons.__getattr__ = refuse
+    monkeypatch.setitem(sys.modules, "Ankimon.singletons", singletons)
+    monkeypatch.setitem(
+        sys.modules,
+        "aqt.addons",
+        _stub_module("aqt.addons", AbortAddonImport=Exception),
+    )
+    offered = _anki_offers(boot_env)
+    start = _delayed_boot(boot_env, monkeypatch)
+    assert offered("ankimon") == []
+    start(profile_open=True)
+    assert _names(boot_env).count("anki_checks_again") == 1
+    assert offered("ankimon") == ["ankimon"]

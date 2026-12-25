@@ -52,8 +52,14 @@ LEAF_MODULES = [
     "Ankimon.functions.pokedex_functions",
     "Ankimon.functions.trainer_functions",
     "Ankimon.functions.update_main_pokemon",
+    "Ankimon.functions.collection_repair",
+    "Ankimon.functions.evolution_routes",
+    "Ankimon.functions.move_locks",
     "Ankimon.functions.drawing_utils",
     "Ankimon.functions.discord_function",
+    "Ankimon.functions.hp_values",
+    # what the Pokémon PC page shows and saves
+    "Ankimon.ankimon_pc_web.pc_data",
     # the big IO helper module
     "Ankimon.utils",
 ]

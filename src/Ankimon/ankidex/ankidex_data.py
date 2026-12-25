@@ -7,7 +7,7 @@ here; the heavy ``encounter_functions`` import is done lazily so this module
 stays cheap to import and easy to stub in tests.
 """
 
-from ..functions import encounter_data
+from ..functions import encounter_data, rotom
 from ..study_day import study_day_key
 
 
@@ -47,6 +47,13 @@ def _ankidex_i18n(settings, flavor_species_ids=None):
             set(getattr(encounter_data, "REGIONAL_FORM_REGION", {}))
             | set(getattr(encounter_data, "MEGA", ()))
             | set(getattr(encounter_data, "GMAX", ()))
+            | set(rotom.DEVICES)
+            | {
+                form
+                for forms in getattr(encounter_data, "FORM_WEIGHTS", {}).values()
+                for form in forms
+            }
+            | {10126}  # Midnight Lycanroc, never wild: Rockruff evolves into it
         )
         for fid in form_ids:
             try:
@@ -110,6 +117,7 @@ def build_encounterable_ids(settings):
     from ..functions.encounter_functions import (
         check_id_ok,
         get_all_pokemon_in_tier,
+        get_wild_forms,
     )
 
     ids = set()
@@ -130,13 +138,20 @@ def build_encounterable_ids(settings):
             if check_id_ok(pid):
                 ids.add(pid)
 
+    # The other cloaks, sizes and so on that share a species' encounters.
+    region = str(active_region or "").strip().lower()
+    for species_id in encounter_data.FORM_WEIGHTS:
+        if species_id in ids:
+            ids.update(filter(check_id_ok, get_wild_forms(species_id, region)))
+
     return ids
 
 
 def _sources(db):
     """Pokemon that never appear in the wild, whatever the settings are.
 
-    ``fossils`` has the item that brings each one back and how many the player owns,
+    ``fossils`` has the item that brings each one back and how many the player owns
+    (and the ``other`` one, for those that take two),
     ``events`` the starters, and ``unavailable`` the species that the roll leaves out.
     Evolutions are in the lists too; the page follows them back to the first form.
     """
@@ -152,6 +167,20 @@ def _sources(db):
         "fossils": {
             str(pid): {"item": item, "owned": owned.get(item, 0)}
             for item, pid in encounter_data.FOSSILS.items()
+        }
+        | {
+            str(pid): {
+                "item": item,
+                "owned": owned.get(item, 0),
+                "other": {"item": other, "owned": owned.get(other, 0)},
+            }
+            for pid, (item, other) in encounter_data.FOSSIL_PAIRS.items()
+        },
+        # Forms that an item gives to a Pokemon the player has
+        "changes": {
+            str(form): {"item": rotom.CATALOG, "owned": owned.get(rotom.CATALOG, 0)}
+            for form in rotom.DEVICES
+            if form != rotom.ROTOM
         },
         "events": list(encounter_data.STARTERS),
         "unavailable": [i for i in encounter_data.UNAVAILABLE if i < 10000],
@@ -166,7 +195,7 @@ def _empty_payload():
         "seen": [],
         "encounterable": [],
         "prerequisites": {},
-        "sources": {"fossils": {}, "events": [], "unavailable": []},
+        "sources": {"fossils": {}, "changes": {}, "events": [], "unavailable": []},
         "prefs": {
             "viewMode": "grid",
             "sortMode": "id-asc",
@@ -226,29 +255,9 @@ def _relevant_species_ids(caught_ids, seen_ids):
     return ids
 
 
-def get_ankidex_data(db, settings, tracker=None):
-    """Fetch comprehensive collection data for the Ankidex SPA (widget-free).
-
-    ``db`` / ``settings`` are the services-resolved singletons (passed in so this
-    stays testable and reusable); ``tracker`` is optional (its
-    ``get_ids_in_collection()`` side effect is preserved when present).
-    """
-    if db is None:
-        # Reload-safe: between a profile swap and the next populate() the registry
-        # can be unpopulated (db is None). Serve an empty-but-valid payload so the
-        # SPA still renders instead of raising AttributeError on db.execute(...).
-        return _empty_payload()
-
-    if tracker is not None:
-        tracker.get_ids_in_collection()
-
-    # 1. Shiny owned
-    cursor = db.execute(
-        "SELECT DISTINCT pokedex_id FROM captured_pokemon WHERE shiny = 1 AND pokedex_id IS NOT NULL"
-    )
-    shiny_owned_ids = [row[0] for row in cursor.fetchall()]
-
-    # 2. Caught status — currently owned
+def caught_and_seen(db):
+    """The ids that the player has caught, and those only met. The PC uses it, too."""
+    # Caught status — currently owned
     cursor = db.execute(
         "SELECT pokedex_id FROM captured_pokemon WHERE pokedex_id IS NOT NULL"
     )
@@ -277,7 +286,7 @@ def get_ankidex_data(db, settings, tracker=None):
         except Exception:
             pass
 
-    # 3. Seen status (encountered but not caught)
+    # Seen status (encountered but not caught)
     seen_ids = set()
     if hasattr(db, "get_seen_ids"):
         seen_ids.update(db.get_seen_ids())
@@ -286,6 +295,33 @@ def get_ankidex_data(db, settings, tracker=None):
         if isinstance(seen_data, list):
             seen_ids.update(set(seen_data))
     seen_ids = seen_ids - caught_ids
+    return caught_ids, seen_ids
+
+
+def get_ankidex_data(db, settings, tracker=None):
+    """Fetch comprehensive collection data for the Ankidex SPA (widget-free).
+
+    ``db`` / ``settings`` are the services-resolved singletons (passed in so this
+    stays testable and reusable); ``tracker`` is optional (its
+    ``get_ids_in_collection()`` side effect is preserved when present).
+    """
+    if db is None:
+        # Reload-safe: between a profile swap and the next populate() the registry
+        # can be unpopulated (db is None). Serve an empty-but-valid payload so the
+        # SPA still renders instead of raising AttributeError on db.execute(...).
+        return _empty_payload()
+
+    if tracker is not None:
+        tracker.get_ids_in_collection()
+
+    # 1. Shiny owned
+    cursor = db.execute(
+        "SELECT DISTINCT pokedex_id FROM captured_pokemon WHERE shiny = 1 AND pokedex_id IS NOT NULL"
+    )
+    shiny_owned_ids = [row[0] for row in cursor.fetchall()]
+
+    # 2. and 3. Caught and seen
+    caught_ids, seen_ids = caught_and_seen(db)
 
     # 4. Encounterable IDs — gated to exactly what the live roll can produce.
     encounterable_ids = build_encounterable_ids(settings)
@@ -328,6 +364,8 @@ def get_ankidex_data(db, settings, tracker=None):
                 "hisui": [4, 8],
             },
             "forms": encounter_data.REGIONAL_FORM_REGION,
+            "only": encounter_data.FORM_REGIONS,
+            "evening": sorted(encounter_data.EVENING_FORMS),
         },
         "evolutionNote": "Evolutions in Ankimon can trigger via Level, Friendship, Evolution Stones/Items, Time of Day, or knowing specific Moves.",
     }

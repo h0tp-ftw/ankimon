@@ -492,8 +492,8 @@ def _engine_turn(user_ability=None, opponent_ability=None):
     state and its change list (here one no-op change)."""
     from types import SimpleNamespace as NS
     state = NS(weather=None,
-               user=NS(active=NS(ability=user_ability)),
-               opponent=NS(active=NS(ability=opponent_ability)))
+               user=NS(active=NS(ability=user_ability, item=None, hp=50)),
+               opponent=NS(active=NS(ability=opponent_ability, item=None, hp=50)))
     return {"state": state, "changes": [{"key": "user.hp", "before": 50, "after": 50}]}
 
 
@@ -532,6 +532,13 @@ def test_the_ability_is_read_from_the_turns_engine_state(message):
                     **_engine_turn(user_ability="magicguard"))
     assert "Sandslash is hurt by its burn!" not in lines
     assert "Sandslash is still burned!" in lines
+
+
+def test_neutralizing_gas_lets_the_burn_hurt_a_magic_guard_holder(message):
+    lines = message({}, battle_status="brn", ability="Magic Guard",
+                    **_engine_turn(user_ability="magicguard", opponent_ability="neutralizinggas"))
+    assert lines[-1] == "Sandslash is hurt by its burn!"
+    assert "Sandslash is still burned!" not in lines
 
 
 # --- The table against the engine ------------------------------------------------
