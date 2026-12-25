@@ -141,7 +141,7 @@ def test_more_reviews_do_not_change_the_wild_pokemon(
     assert first["enemy_level"] == battle["enemy_pokemon"].level
 
 
-def test_only_a_paused_replay_holds_back_auto_resolve(mobile, monkeypatch):
+def test_only_a_paused_replay_holds_back_auto_resolve(mobile):
     """After a sync, Auto-resolve asks this before it takes the queue (#1306)."""
     s = mobile
     s.settings.set("mobile.resolution_mode", "auto")
@@ -164,11 +164,26 @@ def test_only_a_paused_replay_holds_back_auto_resolve(mobile, monkeypatch):
     _queue(s.db, 1, first=600)
     assert not in_progress()
 
-    # Nor does one that used every review without finishing its last battle.
-    s.preview()
-    assert in_progress()
+
+def test_auto_resolve_waits_for_a_battle_that_ran_out_of_reviews(mobile, monkeypatch):
+    """#1443: the next sync finished it, after the page had said to review more."""
+    s = mobile
+    s.settings.set("mobile.resolution_mode", "auto")
+    in_progress = lambda: s.sync.replay_in_progress(s.db)  # noqa: E731
     _bash_turns(monkeypatch, s, lambda turn: True, win_on=5)
     assert s.preview()["unfinished"]
+    assert in_progress()
+    _queue(s.db, 3, first=600)
+    assert in_progress()
+
+    # The player finishes it. The replay goes on until its last review is used.
+    battle = s.preview()
+    assert not battle["unfinished"]
+    assert s.commit("catch", battle)["success"]
+    assert s.db.get_pending_mobile_count() == 1
+    assert in_progress()
+    s.sync.dismiss_mobile_reviews(s.db)
+    _queue(s.db, 1, first=700)
     assert not in_progress()
 
 
