@@ -37,8 +37,10 @@ def test_better_balls_come_up_more_often_at_higher_levels(stocks):
 
 def test_other_items_only_follow_the_number_of_slots(stocks):
     at_50 = stocks(50)
-    for name in ("poke-ball", "luxury-ball", "item-7"):
+    for name in ("luxury-ball", "item-7"):
         assert _share(at_50, name) < 0.1
+    # Always for sale, so it must not take up one of the slots as well.
+    assert _share(at_50, "poke-ball") == 0
 
 
 def test_the_boost_stops_at_level_50(stocks):
@@ -48,7 +50,7 @@ def test_the_boost_stops_at_level_50(stocks):
     assert per_slot[1] <= per_slot[0]
 
 
-@pytest.mark.parametrize("level, slots", [(1, 3), (30, 9), (5000, len(POOL))])
+@pytest.mark.parametrize("level, slots", [(1, 3), (30, 9), (5000, len(POOL) - 1)])
 def test_a_stock_has_no_repeats(stocks, level, slots):
     for stock in stocks(level, times=20):
         assert len(stock) == len(set(stock)) == slots

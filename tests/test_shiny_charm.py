@@ -669,8 +669,8 @@ def test_mart_charges_for_items_with_capitalized_sprite_names(
     give_mock = MagicMock()
     monkeypatch.setattr(shop_obj, "give_item", give_mock)
 
-    (item,) = w.get_inventory_data()["items"]
-    assert (item["name"], item["price"]) == (name, 3000)
+    items = {i["name"]: i["price"] for i in w.get_inventory_data()["items"]}
+    assert items == {name: 3000, "poke-ball": 200}  # Always for sale
 
     assert w.handle_buy(name, False)["ok"] is True
     assert w.shop_manager._state["trainer.cash"] == 2000

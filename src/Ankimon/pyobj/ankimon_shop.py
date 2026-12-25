@@ -18,6 +18,9 @@ from ..resources import pokemon_tm_learnset_path
 # run (the agent harness) aborted outright on the QWidget construction.
 _DAILY_ITEMS_POOL = None
 
+# Always for sale, next to the daily stock. Without a ball a new trainer can't throw.
+ALWAYS_IN_STOCK = "poke-ball"
+
 # The balls worth saving up for. Heal and Luxury Balls catch no better than a Poké Ball,
 # and Nest and Timer Balls hardly ever beat an Ultra Ball.
 _BETTER_BALLS = frozenset(
@@ -80,7 +83,8 @@ class PokemonShopManager:
         return self.pick_items(random.Random(today))
 
     def pick_items(self, rng):
-        """A random stock without repeats. Every item is equally likely, except that
+        """A random stock without repeats or Poké Balls, which are always for sale.
+        Every item is equally likely, except that
         every 5 trainer levels, up to 50, make the better balls more so: twice as
         likely as another item at level 5 and 11 times at level 50.
         """
@@ -90,7 +94,8 @@ class PokemonShopManager:
         def key(item):
             return rng.random() ** (1 / (weight if item["name"] in _BETTER_BALLS else 1))
 
-        return heapq.nlargest(slots, get_daily_items_pool(), key=key)
+        pool = (i for i in get_daily_items_pool() if i["name"] != ALWAYS_IN_STOCK)
+        return heapq.nlargest(slots, pool, key=key)
 
     def get_daily_tms(self, today=None):
         """Works like get_daily_items, but for TMs"""

@@ -136,6 +136,7 @@ from ..ankimon_profile_web.profile_data import ProfileData
 from .. import update_notice
 from ..services import services
 from ..study_day import study_day_key
+from ..pyobj.ankimon_shop import ALWAYS_IN_STOCK
 from ..events import events
 from . import web_theme
 from .channel_policy import register_screen_bridges
@@ -2955,7 +2956,8 @@ class AnkimonItemsWeb(QDialog):
         sm.todays_daily_tms = raw_tms
 
         shop_index = {}
-        for entry in raw_items:
+        # Added here, so that a stock saved earlier today has it too.
+        for entry in [{"name": ALWAYS_IN_STOCK}, *raw_items]:
             # Stock cached before the restriction can still contain gems.
             if is_berry_or_gem(entry["name"]):
                 continue
