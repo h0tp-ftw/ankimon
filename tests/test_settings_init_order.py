@@ -280,6 +280,47 @@ def test_legacy_boolean_settings_load_as_booleans(isolated_env, stored, expected
         db.close()
 
 
+@pytest.mark.parametrize(
+    "stored, number",
+    [
+        *((bad, None) for bad in ("", "lots", "None", "null", "[]", "NaN", "Infinity")),
+        ("12.0", 12),
+        ("012", 12),
+        ("true", 1),
+    ],
+)
+def test_start_up_numbers_are_repaired_in_the_save(isolated_env, stored, number):
+    """Start-up reads these with int(), and phone rewards read the rows that way."""
+    env = isolated_env
+    db = env["db_mod"].AnkimonDB()
+    env["services"].db = db
+    defaults = {
+        "misc.language": 9,
+        "trainer.cash": 0,
+        "trainer.level": 0,
+        "trainer.total_xp": 0,
+        "trainer.xp": 0,
+    }
+    try:
+        # A complete save, so that nothing else makes load_config write.
+        settings = env["settings_mod"].Settings()
+        with db._get_connection() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                [(key, stored) for key in defaults],
+            )
+
+        config = settings.load_config()
+
+        rows = dict(db.execute("SELECT key, value FROM config").fetchall())
+        for key, default in defaults.items():
+            expected = default if number is None else number
+            assert type(config[key]) is int and config[key] == expected, key
+            assert rows[key] == str(expected), key
+    finally:
+        db.close()
+
+
 @pytest.mark.parametrize("writer", ["single", "bulk"])
 @pytest.mark.parametrize("value", [True, False])
 def test_boolean_config_writes_json_booleans(isolated_env, writer, value):
