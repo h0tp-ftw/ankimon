@@ -145,9 +145,8 @@ def main():
     assert "revive" in utils.get_review_item_pool()
     assert "revive" in wishlist.item_pool()
 
-    # The study day has rolled over again while the profile stayed open. A
-    # review with pop-ups muted keeps the day's check from running, so the
-    # schedule asks again soon rather than go without it.
+    # The study day has rolled over again while the profile stayed open. Shop
+    # news never interrupts a review: its end brings the check back.
     import Ankimon.reviewer_notifications as reviewer_notifications
 
     d.advance_time(days=1)
@@ -156,20 +155,20 @@ def main():
         patch.object(wishlist, "_arm") as arm,
         patch.object(wishlist, "_start_rollover_timer") as rollover,
     ):
-        with patch.object(reviewer_notifications, "reviewer_popups_muted", return_value=True):
-            wishlist._check_shop(wishlist._RETRIES)
-        assert arm.call_args.args == (wishlist._RETRY_DELAY, wishlist._RETRIES - 1)
+        with patch.object(reviewer_notifications, "reviewing", return_value=True):
+            wishlist._check_shop()
+        assert popups(d.drain_events()) == []
         assert db.get_user_data(checked) == "2026-06-15"  # Still the old check.
-        assert not rollover.called
+        rollover.reset_mock()
 
-        # Ten minutes later the review is over: the notice goes out, and the
-        # schedule waits for the next study day while the player decides.
-        wishlist._check_shop(wishlist._RETRIES - 1)
+        # The review is over: the notice goes out, and the schedule waits for
+        # the next study day while the player decides.
+        wishlist._check_shop()
         assert db.get_user_data(checked) == "2026-06-15"
         assert wishlist._asked_today() is True
         assert len(popups(d.drain_events())) == 1
         rollover.assert_called_once_with()
-        assert arm.call_count == 1
+        assert not arm.called
 
         # "Remind me later" would leave it like this: the session stays quiet,
         # and with no day marker the next restart asks again.

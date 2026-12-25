@@ -2,10 +2,10 @@
 
 The shop's stock rolls on the study day, so the shop is checked once per
 study day: when a profile opens, and again just after each new study day
-starts for as long as the profile stays open. The last day it ran is kept in
-the save, so reopening Anki on the same day stays quiet. A check that
-something kept from running, such as a review with pop-ups muted, is tried
-again later that day.
+starts for as long as the profile stays open. The news never interrupts a
+review: it waits until the review ends. The last day it ran is kept in the
+save, so reopening Anki on the same day stays quiet. A check that something
+kept from running, such as a failing save, is tried again later that day.
 
 A wished item can also arrive as a review reward. battle_loop asks
 :func:`received_message` for that pop-up.
@@ -328,13 +328,16 @@ def notify_shop_wishlist(shop_manager=None) -> list[str]:
     the next restart asks again. Until the player chooses (or dismisses), a
     session that has shown the notice does not show it twice; a check that
     could not run, that failed, or whose notice never opened is retried by
-    :func:`_check_shop`.
+    :func:`_check_shop`. During a review nothing is checked:
+    :func:`on_review_end` brings the check back.
     """
     db = services.db
     if db is None or services.settings is None:
         return []
-    from ..reviewer_notifications import reviewer_popups_muted
+    from ..reviewer_notifications import reviewing
 
+    if reviewing():
+        return []
     try:
         today = study_day_key()
         if db.get_user_data(_CHECKED_DAY_KEY) == today:
@@ -350,9 +353,6 @@ def notify_shop_wishlist(shop_manager=None) -> list[str]:
             # There is no shop to read yet. On a fresh install the sprites are
             # not downloaded, and a half-installed pack's stock is not the
             # one the player keeps: neither counts as a check.
-            return []
-        if reviewer_popups_muted():
-            # The player asked not to be interrupted during a review.
             return []
         stock = shop_stock(shop)
         found = [item for item in wished_items() if item in stock]
@@ -435,17 +435,19 @@ def _start_rollover_timer() -> None:
 def _check_shop(retries_left: int = _RETRIES) -> None:
     """Today's check, and when to make the next one.
 
-    A review with pop-ups muted, sprites still downloading or a failing save
-    can keep the check from running. Rather than go without it for the day, it
-    is tried again ten minutes later, at most ``retries_left`` times. A check
-    that ran, or whose notice is waiting on the player, waits for the next
-    study day instead.
+    Sprites still downloading or a failing save can keep the check from
+    running. Rather than go without it for the day, it is tried again ten
+    minutes later, at most ``retries_left`` times. A check that ran, or whose
+    notice is waiting on the player, waits for the next study day instead, and
+    so does one during a review, unless the review ends first.
     """
+    from ..reviewer_notifications import reviewing
+
     try:
         notify_shop_wishlist()
     except Exception as exc:
         _log_error(f"Item Wishlist daily check failed: {exc}")
-    if _checked_today() or _asked_today() or retries_left <= 0:
+    if reviewing() or _checked_today() or _asked_today() or retries_left <= 0:
         _start_rollover_timer()
     else:
         _arm(_RETRY_DELAY, retries_left - 1)
@@ -457,6 +459,13 @@ def on_profile_open() -> None:
     from ..background_ops import call_when_anki_idle
 
     call_when_anki_idle(_check_shop, "Item Wishlist shop notice")
+
+
+def on_review_end(new_state, old_state) -> None:
+    """Anki left the reviewer (``state_did_change``): tell what waited for it.
+    Not when the player switches profile: this one is closed by then."""
+    if old_state == "review" and new_state not in ("review", "profileManager"):
+        on_profile_open()
 
 
 def on_profile_close() -> None:

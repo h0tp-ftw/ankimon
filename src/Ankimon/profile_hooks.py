@@ -29,6 +29,7 @@ from .functions.encounter_functions import (
 from .functions.item_wishlist import (
     on_profile_close as on_wishlist_profile_close,
     on_profile_open as on_wishlist_profile_open,
+    on_review_end as on_wishlist_review_end,
 )
 from .utils import clear_utils_caches
 from .pyobj.pokemon_obj import clear_session_statuses
@@ -53,6 +54,7 @@ _CLOSE_HANDLER_RECORD = "_profile_close_cache_clear_handler"
 _DID_OPEN_HANDLER_RECORD = "_profile_did_open_handler"
 _WILL_CLOSE_BACKUP_RECORD = "_profile_will_close_backup_handler"
 _PROFILE_LOADED_HANDLER_RECORD = "_profile_loaded_handler"
+_REVIEW_END_HANDLER_RECORD = "_wishlist_review_end_handler"
 
 
 def _on_profile_close():
@@ -435,6 +437,12 @@ def register_profile_hooks(
         gui_hooks.profile_will_close.remove(previous_close_handler)
     gui_hooks.profile_will_close.append(_on_profile_close)
     setattr(services, _CLOSE_HANDLER_RECORD, _on_profile_close)
+
+    previous_review_end_handler = getattr(services, _REVIEW_END_HANDLER_RECORD, None)
+    if previous_review_end_handler is not None:
+        gui_hooks.state_did_change.remove(previous_review_end_handler)
+    gui_hooks.state_did_change.append(on_wishlist_review_end)
+    setattr(services, _REVIEW_END_HANDLER_RECORD, on_wishlist_review_end)
 
     # Reload retires all the previous session's workers and GUI hooks, but
     # Anki doesn't open the profile again. Restore sync without the prompts.

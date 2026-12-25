@@ -417,11 +417,11 @@ def test_a_day_marked_without_the_session_record_stays_quiet(wishlist, monkeypat
         events.disable()
 
 
-def test_shop_check_is_quiet_while_a_review_has_popups_muted(wishlist, monkeypatch):
+def test_shop_check_is_quiet_during_a_review(wishlist, monkeypatch):
     from Ankimon.events import events
     import Ankimon.reviewer_notifications as reviewer_notifications
 
-    monkeypatch.setattr(reviewer_notifications, "reviewer_popups_muted", lambda: True)
+    monkeypatch.setattr(reviewer_notifications, "reviewing", lambda: True)
     events.enable()
     try:
         _install(wishlist, "potion")
@@ -432,7 +432,7 @@ def test_shop_check_is_quiet_while_a_review_has_popups_muted(wishlist, monkeypat
 
         assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == []
         assert _popups(events.drain()) == []
-        # Not this day's check: the next profile open asks again.
+        # Not this day's check: the end of the review asks again.
         assert services.db.user_data == {}
     finally:
         events.disable()
@@ -515,11 +515,9 @@ def test_asking_again_gives_up_after_an_hour_and_resumes_tomorrow(
     assert schedule == [("arm", timedelta(minutes=10), 0), ("next day",)]
 
 
-def test_a_muted_review_makes_the_schedule_ask_again_the_same_day(
-    wishlist, schedule, monkeypatch
-):
-    """The real check stays quiet while a review mutes pop-ups. That is what
-    makes the schedule try again, not go without the check for the day."""
+def test_shop_news_waits_for_the_end_of_the_review(wishlist, schedule, monkeypatch):
+    """A pop-up over a card takes the keyboard, and Space would open the shop."""
+    import Ankimon.background_ops as background_ops
     import Ankimon.reviewer_notifications as reviewer_notifications
     from Ankimon.events import events
 
@@ -529,19 +527,29 @@ def test_a_muted_review_makes_the_schedule_ask_again_the_same_day(
     from Ankimon.services import services
 
     services.settings.values["gui.item_wishlist"] = ["potion"]
-    muted = {"now": True}
-    monkeypatch.setattr(reviewer_notifications, "reviewer_popups_muted", lambda: muted["now"])
+    review = {"on": True}
+    monkeypatch.setattr(reviewer_notifications, "reviewing", lambda: review["on"])
+    monkeypatch.setattr(
+        background_ops, "call_when_anki_idle", lambda callback, reason: callback()
+    )
     events.enable()
     try:
         wishlist._check_shop()
         assert services.db.user_data == {}
         assert _popups(events.drain()) == []
-        assert schedule == [("arm", timedelta(minutes=10), wishlist._RETRIES - 1)]
+        assert schedule == [("next day",)]
 
-        # Ten minutes later, the review is over.
-        muted["now"] = False
+        # From one card, or one other screen, to the next: nothing ended.
+        wishlist.on_review_end("review", "review")
+        wishlist.on_review_end("overview", "deckBrowser")
+        # Switching profile in a review closes the profile first.
+        wishlist.on_review_end("profileManager", "review")
+        assert len(schedule) == 1
+
+        # The review is over.
+        review["on"] = False
         schedule.clear()
-        wishlist._check_shop(wishlist._RETRIES - 1)
+        wishlist.on_review_end("overview", "review")
         # The notice is out and waits on the player; the day marker is theirs
         # to write, with "Visit shop".
         assert services.db.user_data == {}

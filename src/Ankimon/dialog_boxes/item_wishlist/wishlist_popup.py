@@ -30,6 +30,7 @@ from ...functions.item_wishlist import (
     mark_shop_checked_today,
 )
 from ...resources import addon_dir
+from ...reviewer_notifications import reviewing
 from ...services import services
 from ...utils import is_alive
 
@@ -196,6 +197,8 @@ class WishlistPopup(QDialog):
         if isinstance(height, (int, float)):
             self.setFixedHeight(int(height))
         if self._payload is not None and self._payload["shop_button"]:
+            if reviewing():
+                return  # A review began meanwhile. Its end checks the shop again.
             mark_shop_asked_today()
         self.show()
         self.raise_()
@@ -219,7 +222,8 @@ class WishlistPopup(QDialog):
 def show_wishlist_popup(message, *, detail="", items=(), shop_button=False):
     """Open the pop-up with ``message`` about the ``items`` (identifiers).
 
-    ``shop_button`` adds a button that opens the Item Shop. Returns True once
+    ``shop_button`` adds a button that opens the Item Shop. A pop-up with that
+    button is news that can wait: it does not open over a card. Returns True once
     the notice went to the page; False leaves it pending on the window.
     """
     global _popup
