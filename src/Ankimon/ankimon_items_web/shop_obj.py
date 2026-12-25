@@ -3433,11 +3433,10 @@ class AnkimonItemsWeb(QDialog):
     def handle_toggle_wishlist(self, item_name):
         """Put ``item_name`` on the Item Wishlist, or take it off.
 
-        The Items screen names an item the way its data does; the wishlist
-        stores the pool's folded lowercase identifiers, so the name is folded
-        first and an item the wishlist cannot hold is refused. Returns
-        ``{"ok": True, "on": <membership after the toggle>}`` so the page can
-        paint the button's next state.
+        The Items screen and the wishlist name an item alike, capitals
+        included ("Black-Augurite"). An item the wishlist cannot hold is
+        refused. Returns ``{"ok": True, "on": <membership after the toggle>}``
+        so the page can paint the button's next state.
         """
         from ..functions.item_wishlist import SETTING_KEY, clean_wishlist, forget_old_goals
 
@@ -3446,7 +3445,7 @@ class AnkimonItemsWeb(QDialog):
         )
         if settings_obj is None:
             return {"ok": False, "message": "Settings service is uninitialized."}
-        name = str(item_name or "").strip().lower().replace(" ", "-")
+        name = str(item_name or "")
         if not name:
             return {"ok": False, "message": "No item selected."}
         saved = self._wishlist_setting_ids()

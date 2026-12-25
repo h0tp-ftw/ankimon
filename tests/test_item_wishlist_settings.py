@@ -141,23 +141,23 @@ class _WishlistSettings:
 
 
 def test_the_items_screen_toggles_a_wish(shop_obj, monkeypatch):
-    """"Add to item wishlist" on an Items row writes the folded identifier;
+    """"Add to item wishlist" on an Items row writes the item's identifier;
     a second click takes it off, and a name the wishlist cannot hold stays off."""
     from types import SimpleNamespace
 
     host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
     wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
-    monkeypatch.setattr(wishlist, "item_pool", lambda: ["potion", "linking-cord"])
+    monkeypatch.setattr(wishlist, "item_pool", lambda: ["Black-Augurite", "potion"])
     settings = _WishlistSettings()
     host.shop_manager = SimpleNamespace(settings_obj=settings)
 
-    # Bag rows can name an item in any case and spacing.
-    added = host.handle_toggle_wishlist("Potion ")
-    assert added == {"ok": True, "on": True}
-    assert settings.values["gui.item_wishlist"] == ["potion"]
+    # Two items carry capitals in their identifier.
+    for item in ("potion", "Black-Augurite"):
+        assert host.handle_toggle_wishlist(item) == {"ok": True, "on": True}
+        assert settings.values["gui.item_wishlist"] == [item]
 
-    assert host.handle_toggle_wishlist("potion") == {"ok": True, "on": False}
-    assert settings.values["gui.item_wishlist"] == []
+        assert host.handle_toggle_wishlist(item) == {"ok": True, "on": False}
+        assert settings.values["gui.item_wishlist"] == []
 
     # A wish the pool does not hold is dropped, and says so.
     refused = host.handle_toggle_wishlist("not-an-item")
