@@ -245,6 +245,24 @@
         $('open-filters').textContent = count ? `Filters (${count})` : 'Filters';
     }
 
+    // Sprites come from Python as still pictures then, and pc.css and sky.js stop the rest.
+    function paintStill(still) {
+        document.body.classList.toggle('still', still);
+        $('still').setAttribute('aria-pressed', String(still));
+    }
+
+    async function toggleStill() {
+        const still = !document.body.classList.contains('still');
+        paintStill(still);
+        const saving = call('disableAnimations', still);
+        // Calls keep their order, so these already get the other pictures. The box also
+        // says what is saved, in case this was not.
+        loadBox();
+        if (wanted) select(wanted, true);
+        const {ok, message} = await saving;
+        if (!ok && message) toast(message, true);
+    }
+
     function mark(kind, className) {
         const [name, tip] = MARKS[kind];
         return el('span', {class: className, role: 'img', 'aria-label': tip, 'data-tip': tip}, icon(name));
@@ -295,6 +313,7 @@
 
     function paintBox() {
         const {page} = state;
+        paintStill(page.still);
         const grid = $('box');
         while (grid.childElementCount > page.size) grid.lastElementChild.remove();
         while (grid.childElementCount < page.size) grid.append(buildTile(grid.childElementCount));
@@ -330,9 +349,9 @@
     function paintClock(clock = state.clock) {
         state.clock = clock;
         // The filters come first where there is little room.
-        const isLow = innerHeight < 665;
+        const isLow = innerHeight < (isNarrow() ? 750 : 719);
         $('sky').classList.toggle('low', isLow);
-        $('sky').classList.toggle('timeless', isNarrow() && innerHeight < 620);
+        $('sky').classList.toggle('timeless', innerHeight < (isNarrow() ? 640 : 590));
         if (!clock?.time) return;
         $('clock').firstElementChild.textContent = `${PERIODS[clock.period]}, `;
         $('clock').lastElementChild.textContent = [clock.time, clock.zone].filter(Boolean).join(' ');
@@ -1137,6 +1156,7 @@
         }
         onClick('clear-filters', clearFilters);
         $('empty').lastElementChild.addEventListener('click', clearFilters);
+        onClick('still', toggleStill);
         onClick('open-filters', () => toggleFilters(!document.body.classList.contains('filters-open')));
 
         let searchTimer = null;

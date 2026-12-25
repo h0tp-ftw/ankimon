@@ -114,6 +114,16 @@ def test_slots_reach_the_save(pc):
     assert saved["is_favorite"] is True and saved["locked_moves"] == ["tackle"]
 
 
+def test_the_page_can_save_its_switch(pc, monkeypatch):
+    saved = {}
+    settings = SimpleNamespace(get=saved.get, set=saved.__setitem__)
+    monkeypatch.setattr(services, "settings", settings)
+    assert pc.bridge.getBox("{}")["still"] is False
+    assert pc.bridge.disableAnimations(True) == {"ok": True}
+    assert saved == {"gui.pc_disable_animations": True}
+    assert pc.bridge.getBox("{}")["still"] is True
+
+
 @pytest.mark.parametrize("ok", [True, False])
 def test_make_active_answers_with_the_result(pc, monkeypatch, ok):
     switch = MagicMock(return_value={"ok": ok, "message": "Said once."})

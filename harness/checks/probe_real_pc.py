@@ -485,6 +485,83 @@ def pictures_stay(pc):
     assert pc.read("document.querySelector('#pc-sprite').getAttribute('src')") == sprite
 
 
+def animations(pc):
+    """The switch in the sidebar stops all that moves here, also after a restart."""
+    settings, key = pc.services.settings, "gui.pc_disable_animations"
+    sky = "document.querySelector('#sky canvas').toDataURL()"
+    moving = "document.getAnimations().length"
+    sparks = "[...document.querySelectorAll('.px-spark')].filter(e => e.getClientRects().length).length"
+
+    def gifs():
+        images = ".mon:not(.vacant) img, #pc-sprite, .evo-tile img"
+        return pc.read(f"[...document.querySelectorAll({json.dumps(images)})].filter(e => /gif$/.test(e.src)).length")
+
+    def sky_moves():
+        before = pc.read(sky)
+        return _wait_until(lambda: pc.read(sky) != before, 2.3)
+
+    def switch(on):
+        pc.until(lambda: pc.read("document.querySelector('#still').ariaPressed"), str(on).lower(), "switch")
+        pc.until(lambda: settings.get(key), on, "setting")
+
+    def stands_still():
+        switch(True)
+        pc.until(gifs, 0, "animated sprites")
+        assert pc.read(moving) == 0 and pc.read(sparks) == 0 and not sky_moves()
+
+    settings.set("gui.gif_in_collection", True)
+    try:
+        pc.load()
+        switch(False)
+        pc.open("golbat", "Evolution")
+        pc.click("#clear-search")
+        pc.until(lambda: len(pc.ids()), pc.room(), "Pokémon in the box")
+        animated, box = gifs(), pc.ids()
+        # Without downloaded sprites there are no animated ones.
+        assert animated > 20 or not os.environ.get("ANKIMON_SPRITE_CACHE"), animated
+        assert pc.read("matchMedia('(prefers-reduced-motion: reduce)').matches") or (
+            pc.read(moving) > 2 and pc.read(sparks) and sky_moves())
+
+        pc.click("#still")
+        stands_still()
+        assert pc.ids() == box and pc.chosen() == "golbat" and pc.text("#pc-name") == "Golbat"
+        assert settings.get("gui.gif_in_collection") is True, "other windows lost their animations"
+        pc.picture("still")
+        # It is not a filter.
+        pc.click('[data-filter="holding"]')
+        pc.shows("#clear-filters")
+        pc.click("#clear-filters")
+        pc.box(box)
+        switch(True)
+
+        # Anki starts again.
+        settings.config.clear()
+        settings.load_config()
+        pc.load()
+        stands_still()
+        pc.open("golbat", "Evolution")
+        pc.click("#clear-search")
+        pc.box(box)
+        assert (gifs(), pc.read(sparks)) == (0, 0)
+
+        # With the keyboard, below the filters
+        pc.js("document.querySelector('[data-filter=\"holding\"]').focus()")
+        pc.press(Key.Key_Down)
+        pc.focused("still")
+        pc.press(Key.Key_Space)
+        switch(False)
+        pc.until(gifs, animated, "animated sprites")
+        # Two quick clicks end where they started.
+        pc.click("#still")
+        pc.click("#still")
+        QTest.qWait(200)
+        switch(False)
+        pc.until(gifs, animated, "animated sprites")
+    finally:
+        settings.set(key, False)
+        settings.set("gui.gif_in_collection", False)
+
+
 def sorting(pc):
     """Every order in both directions, with the number that decides it on the tiles."""
     def letters(record):
@@ -1791,6 +1868,12 @@ PROBLEMS = """
         if (aside > 0) say(list, `scrolls sideways by ${aside}px`);
         if (more > 0 && more < 12) say(list, `scrolls for ${more}px`);
     }
+    for (const e of all('.sidebar .px-switch')) {
+        const words = document.createRange();
+        words.selectNode(e.firstChild);
+        const edge = e.getBoundingClientRect().right - words.getBoundingClientRect().right;
+        if (edge < 6) say(e, `${Math.round(edge)}px from its edge`);
+    }
     for (const e of all('.mon .name, .mon .numbers, button:not(.mon, .px-tab), .px-tab, .px-type, #pc-number, #pc-name, .evo .words, .evo .words > *, td, th, dt, dd, h2, h3, select')) {
         // A tile fits 12 letters. A longer nickname may end in dots.
         if (e.matches('.mon .name') && e.textContent.trim().length > 12) continue;
@@ -2118,7 +2201,7 @@ def filters_pop_up(pc, look):
 
 
 PARTS = (
-    boxes, another_size, pictures_stay, sorting, filters, long_menu, covered_columns, choosing, double_clicks, in_a_narrow_window, commands,
+    boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, choosing, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
     items, favorite_and_name, make_active, release, trade, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,

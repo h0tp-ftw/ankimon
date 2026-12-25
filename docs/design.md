@@ -343,8 +343,12 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   turns behind the hills once a day (`sky.js`). What is under the arrow is now, and what
   comes next is on the left. It has the hours from Settings that decide evolutions. The
   time and the number of Pokémon stand on the ground under it. As two rows with a value at
-  the other edge they looked like settings. In a very low, narrow window only the number
-  is there.
+  the other edge they looked like settings. In a very low window only the number is
+  there.
+- **Disable animations** is below the filters and a little apart from them, as **Clear
+  filters** leaves it alone. The page has still sprites then, and the sky, the sparks and
+  the glint of shiny names stop, as with reduced motion. It is off at first, is saved with
+  the settings (`gui.pc_disable_animations`) and changes no other window.
 - The **About** tab ends with the entry from the Ankidex, set like a line from a book.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why.
 
