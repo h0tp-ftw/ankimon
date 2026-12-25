@@ -260,6 +260,39 @@ def _check_rotom_catalog(driver, bag, db):
     assert not change(scyther.individual_id)["ok"]
 
 
+def _check_encounter_startup(bag, db):
+    """A named placeholder must not displace a wild Pokémon waiting for startup."""
+    from Ankimon.functions import encounter_persistence as ep
+    from Ankimon.startup import _apply_first_enemy
+    from harness.fixtures import build_pokemon
+
+    wild = build_pokemon(
+        {"species": "Mewtwo", "level": 70, "shiny": True, "moves": ["splash"]}
+    )
+    saved = ep.encounter_to_dict(wild)
+    db.set_user_data(ep.ENCOUNTER_KEY, saved)
+    assert ep.live_encounter(db, bag.enemy_pokemon) is None
+    total = db.get_pokemon_count()
+    with (
+        patch.object(bag.logger, "log_and_showinfo"),
+        patch("Ankimon.pyobj.item_window.random.random") as roll,
+    ):
+        for item in ("Net-Ball", "Poke-Toy"):
+            assert db.add_item(item, 1)
+            assert bag.battle_item_action(item) == "unavailable"
+            assert not bag.dispatch_use(item, from_reviewer=True)["ok"]
+            assert not bag.dispatch_use(item)["ok"]
+            assert db.get_item(item)["quantity"] == 1
+        roll.assert_not_called()
+    assert db.get_user_data(ep.ENCOUNTER_KEY) == saved
+    assert db.get_pokemon_count() == total
+
+    _apply_first_enemy({"saved": ep.load_current_encounter(db)})
+    assert bag.enemy_pokemon.id == 150 and bag.enemy_pokemon.shiny
+    assert bag.battle_item_action("Net-Ball") == "ball"
+    assert bag.battle_item_action("Poke-Toy") == "escape"
+
+
 def _check_consumables(driver, bag, db):
     from harness.fixtures import build_pokemon
 
@@ -273,14 +306,13 @@ def _check_consumables(driver, bag, db):
     assert db.get_item("Potion") is None
     assert db.get_item("potion")["quantity"] == 3
 
-    assert db.add_item("Net-Ball", 1)
+    _check_encounter_startup(bag, db)
     assert db.add_item("net-ball", 3)
     with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
         bag.enemy_pokemon.type = ["normal"]
         normal = bag.catch_chance("Net-Ball")
         bag.enemy_pokemon.type = ["water"]
         assert bag.catch_chance("Net-Ball") > normal
-        bag.enemy_pokemon.id = 150  # Hard to catch, so this throw misses.
         assert bag.dispatch_use("Net-Ball")["ok"]
     assert db.get_item("Net-Ball") is None
     assert db.get_item("net-ball")["quantity"] == 3

@@ -118,9 +118,18 @@ def save_current_encounter(db, pokemon) -> bool:
     return True
 
 
+def has_live_encounter(db, pokemon) -> bool:
+    """Has this save restored or generated a real opponent?"""
+    return (
+        db is not None
+        and _owner == _owner_key(db)
+        and bool(getattr(pokemon, "name", None))
+    )
+
+
 def live_encounter(db, pokemon) -> Optional[dict]:
     """Freeze the active encounter for a close or sync, excluding placeholders."""
-    if db is None or _owner != _owner_key(db) or not getattr(pokemon, "name", None):
+    if not has_live_encounter(db, pokemon):
         return None
     return encounter_to_dict(pokemon)
 

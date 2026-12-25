@@ -249,6 +249,7 @@ def _escape_window(mod, db, monkeypatch, encounter):
     enemy = types.SimpleNamespace(id=25, name="Pikachu", level=8, shiny=False)
     win = _make_window(mod, db, companion)
     win.enemy_pokemon = enemy
+    monkeypatch.setattr(mod, "has_live_encounter", lambda d, e: d is db and e is enemy)
     win.escape_items = {"poke-doll": True}
     win.settings_obj.get.return_value = True
     mod.services.ui = MagicMock()

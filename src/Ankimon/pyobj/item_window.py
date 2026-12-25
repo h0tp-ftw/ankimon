@@ -51,7 +51,11 @@ from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
 from ..functions import rotom
 from ..functions.poke_balls import POKE_BALLS, catch_chance
 from ..functions.pokemon_functions import save_fossil_pokemon
-from ..functions.encounter_persistence import changes_encounter, save_current_encounter
+from ..functions.encounter_persistence import (
+    changes_encounter,
+    has_live_encounter,
+    save_current_encounter,
+)
 from ..functions.ev_items import (
     VITAMINS,
     WINGS,
@@ -477,10 +481,10 @@ class ItemWindow(QWidget):
             return "bag"
         if name in self.hp_heal_items:
             return "heal"
-        if name in self.escape_items:
-            return "escape"
-        if name in self.poke_balls:
-            return "ball"
+        if name in self.escape_items or name in self.poke_balls:
+            if not has_live_encounter(services.db, self.enemy_pokemon):
+                return "unavailable"
+            return "escape" if name in self.escape_items else "ball"
         if is_unavailable_in_picker(name):
             return "unavailable"
         if name == "shiny-charm":
@@ -992,7 +996,9 @@ class ItemWindow(QWidget):
     @changes_encounter
     def Handle_EscapeItem(self, item_name: str, *, from_reviewer: bool = False) -> bool:
         """Spend an escape item, replace the encounter, and record its outcome."""
-        if self.enemy_pokemon is None or self.main_pokemon is None:
+        if self.main_pokemon is None or not has_live_encounter(
+            services.db, self.enemy_pokemon
+        ):
             self.logger.log_and_showinfo("error", "No active battle to escape.")
             return False
 
@@ -1129,7 +1135,7 @@ class ItemWindow(QWidget):
             return {"ok": False, "message": message, "caught": False}
 
         enemy = self.enemy_pokemon
-        if enemy is None or self.main_pokemon is None:
+        if self.main_pokemon is None or not has_live_encounter(services.db, enemy):
             return refuse("There is no wild Pokémon to catch.")
         if enemy.hp < 1:
             # Manual mode is waiting for a decision, and that catch is free.
