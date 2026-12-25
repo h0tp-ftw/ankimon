@@ -25,6 +25,18 @@ the bars and the cursor. See [Over a card](#over-a-card).
 | Two things to compare, a prompt, a step that can't be skipped | Update Manager, Backup Manager |
 | A page of large tiles | Team |
 
+The update windows (new version, new commits, release notes) use the same parts
+outside the shell, in `src/Ankimon/dialog_boxes/update_and_version/`.
+
+| You need | Look at |
+| --- | --- |
+| Rows of settings, tabs, a dialogue box | Settings |
+| A grid of things with a side panel | Items, Ankidex, Pokémon PC |
+| Results and tables | Mobile & Web Reviews, Battle History |
+| Several different blocks on one page | Profile |
+| Two things to compare, a prompt, a step that can't be skipped | Update Manager, Backup Manager |
+| A page of large tiles | Team |
+
 [Ankimon UI design](design.md) has the details of each screen. The Help Guide, the
 encounter simulator, the achievements page and most Qt windows still have an older
 look. Move one when you next change how it looks, then add it to `SCREENS` in

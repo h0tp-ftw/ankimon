@@ -1,11 +1,23 @@
 """Sprite workers must not block warm UI lookups or undo download invalidation."""
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier, Event
 
 import pytest
 
 from Ankimon.functions import sprite_functions as sf
+
+
+def same_file(lookup, expected):
+    """Compare a cache result with the file it should name.
+
+    The cache returns the logical web prefix (forward slashes inside), which
+    sits behind native-separator folders on Windows, so compare as paths.
+    """
+    if expected is None:
+        return lookup is None
+    return lookup is not None and Path(lookup) == Path(expected)
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +41,7 @@ def test_warm_lookup_finishes_while_worker_checks_another_path(
         warm.touch()
     cold.touch()
     expected = str(warm) if warm_exists else None
-    assert sf._get_cached_valid_path(str(warm)) == expected
+    assert same_file(sf._get_cached_valid_path(str(warm)), expected)
 
     checking = Event()
     release = Event()
@@ -48,11 +60,11 @@ def test_warm_lookup_finishes_while_worker_checks_another_path(
             assert checking.wait(5), "Worker never reached the filesystem check"
             # Completion before release proves this cannot wait on worker I/O.
             warm_lookup = pool.submit(sf._get_cached_valid_path, str(warm))
-            assert warm_lookup.result(timeout=2) == expected
+            assert same_file(warm_lookup.result(timeout=2), expected)
             assert not worker.done()
         finally:
             release.set()
-        assert worker.result(timeout=5) == str(cold)
+        assert same_file(worker.result(timeout=5), str(cold))
 
 
 @pytest.mark.parametrize("initially_exists", [True, False])
@@ -87,20 +99,22 @@ def test_clear_during_lookup_does_not_restore_old_result(
             pool.submit(sf._clear_sprite_cache).result(timeout=2)
             current = None if initially_exists else path
             if refresh_before_release:
-                assert (
-                    pool.submit(sf._get_cached_valid_path, path).result(timeout=2)
-                    == current
+                assert same_file(
+                    pool.submit(sf._get_cached_valid_path, path).result(timeout=2),
+                    current,
                 )
         finally:
             release.set()
 
-        assert old_lookup.result(timeout=5) == (path if initially_exists else None)
+        assert same_file(
+            old_lookup.result(timeout=5), path if initially_exists else None
+        )
 
     if refresh_before_release:
-        assert sf._PATH_VALIDITY_CACHE[path] == current
+        assert same_file(sf._PATH_VALIDITY_CACHE[path], current)
     else:
         assert path not in sf._PATH_VALIDITY_CACHE
-    assert sf._get_cached_valid_path(path) == current
+    assert same_file(sf._get_cached_valid_path(path), current)
 
 
 def test_concurrent_hits_misses_and_eviction_keep_correct_bounded_entries(
@@ -117,9 +131,9 @@ def test_concurrent_hits_misses_and_eviction_keep_correct_bounded_entries(
         expected = paths[index] if index % 2 == 0 else None
         for _ in range(30):
             start_round.wait()
-            assert sf._get_cached_valid_path(paths[index]) == expected
+            assert same_file(sf._get_cached_valid_path(paths[index]), expected)
             # Exercise warm hits alongside other threads inserting and evicting.
-            assert sf._get_cached_valid_path(paths[index]) == expected
+            assert same_file(sf._get_cached_valid_path(paths[index]), expected)
 
     with ThreadPoolExecutor(max_workers=worker_count) as pool:
         futures = [pool.submit(lookup, index) for index in range(worker_count)]
@@ -128,4 +142,4 @@ def test_concurrent_hits_misses_and_eviction_keep_correct_bounded_entries(
 
     assert len(sf._PATH_VALIDITY_CACHE) <= 3
     for path, value in sf._PATH_VALIDITY_CACHE.items():
-        assert value == (path if paths.index(path) % 2 == 0 else None)
+        assert same_file(value, path if paths.index(path) % 2 == 0 else None)

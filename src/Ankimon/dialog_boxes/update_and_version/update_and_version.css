@@ -1,0 +1,174 @@
+/* Layout of the update windows' page: the prompt for a new release or branch,
+ * the progress bar at its bottom, and the version release notes.
+ *
+ * Colors and parts come from ../web/pixel-ui.css; this file only places them.
+ * Dark is the base; one-off shades use var(--name, <dark value>) and get their
+ * light value from pixel-ui.css, which this page loads.
+ */
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    height: 100vh;
+    margin: 0;
+    padding: 14px;
+}
+
+/* The one dialogue box fills the window. */
+.sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    min-height: 0;
+    padding: 6px 16px 14px;
+}
+
+.head {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 10px;
+}
+
+.head .px-heading {
+    font-size: 1.06rem;
+}
+
+.intro {
+    color: var(--text-main);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+/* Release notes and the commit feed share this scrollable middle. */
+.notes {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    color: var(--text-main);
+    line-height: 1.45;
+    font-size: 0.92rem;
+    padding-right: 6px;
+}
+
+.notes-heading {
+    margin-bottom: 6px;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+
+.notes-body {
+    overflow-wrap: anywhere;
+}
+
+.notes-body h1,
+.notes-body h2,
+.notes-body h3 {
+    margin: 10px 0 4px;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+
+.notes-body b,
+.notes-body strong {
+    color: var(--text-bright);
+}
+
+.notes-body a {
+    color: var(--value);
+    text-decoration: none;
+}
+
+.notes-body a:hover {
+    text-decoration: underline;
+}
+
+.notes-body code {
+    padding: 1px 4px;
+    background: var(--bg-darker);
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.notes-body hr {
+    margin: 4px 0;
+    border: none;
+    border-top: 2px solid var(--line-soft, #2a3543);
+}
+
+.commits {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.commits li {
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+}
+
+.commits .sha {
+    color: var(--value);
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 0.85rem;
+}
+
+/* The footer: status, the meter with its number, then the buttons. */
+.foot {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.status {
+    min-height: 1.2em;
+    font-weight: 600;
+    color: var(--text-bright);
+    overflow-wrap: anywhere;
+}
+
+.meter-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.meter-row .px-meter {
+    flex: 1;
+}
+
+.percent {
+    min-width: 5ch;
+    text-align: right;
+    font-weight: 600;
+    color: var(--value);
+    font-variant-numeric: tabular-nums;
+}
+
+.prompt {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* The snooze row is a px-row: it gets the switch on the right edge, the word
+   first, and the hover line, all from pixel-ui.css. */
+.snooze {
+    cursor: pointer;
+}
+
+.snooze-label {
+    color: var(--text-main);
+}
+
+.buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}

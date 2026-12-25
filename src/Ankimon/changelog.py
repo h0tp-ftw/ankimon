@@ -140,7 +140,9 @@ def check_and_show_changelog(online_connectivity: bool, ssh: bool, no_more_news:
             # is Qt — neither is available (nor needed) in the headless tier.
             import markdown
 
-            from .gui_entities import UpdateNotificationWindow
+            from .dialog_boxes.update_and_version.update_and_version import (
+                UpdateNotificationWindow,
+            )
 
             dialog = UpdateNotificationWindow(markdown.markdown(result))
             if not no_more_news:
@@ -326,7 +328,9 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
 
         update_notice.set_waiting("version", local_sha != remote_sha)
         if local_sha != remote_sha:
-            from .pyobj.update_dialog import show_branch_update_prompt
+            from .dialog_boxes.update_and_version.update_and_version import (
+                show_branch_update_prompt,
+            )
 
             _offer_update(
                 lambda: show_branch_update_prompt(source_name, remote_sha, commits),
@@ -405,7 +409,9 @@ def _poll_release_channel(channel: str):
         is_newer = bool(tag) and is_newer_version(tag, addon_ver)
         update_notice.set_waiting("version", is_newer)
         if is_newer:
-            from .pyobj.update_dialog import show_release_update_prompt
+            from .dialog_boxes.update_and_version.update_and_version import (
+                show_release_update_prompt,
+            )
 
             _offer_update(
                 lambda: show_release_update_prompt(channel, release),

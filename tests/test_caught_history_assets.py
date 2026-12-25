@@ -1,5 +1,7 @@
 """PR #892's WebEngine proof must never expose arbitrary local files."""
 
+import os
+
 import pytest
 
 from harness.checks.probe_real_caught_history import _resolve_bundled_asset
@@ -45,6 +47,9 @@ def test_unapproved_paths_are_rejected(addon, path):
     assert _resolve_bundled_asset(addon, path) is None
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 @pytest.mark.parametrize("target", ["file", "directory", "missing", "loop"])
 def test_allowed_name_cannot_escape_through_symlinks(addon, tmp_path, target):
     """Canonical containment rejects escaped, missing, and looping targets."""

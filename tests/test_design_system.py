@@ -68,6 +68,13 @@ SCREENS = {
             "history.js menu.js",
             "mobile.css",
         ),
+        (
+            "update_and_version",
+            "dialog_boxes/update_and_version",
+            "update_and_version.html",
+            "update_and_version.js",
+            "update_and_version.css",
+        ),
     )
 }
 # The two pages of Mobile & Web Reviews share one layout.

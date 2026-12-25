@@ -153,7 +153,10 @@ def _exercise_menu(profile, ready):
 def _check_help_and_links(groups):
     from PyQt6.QtGui import QDesktopServices
     from PyQt6.QtWidgets import QDialog, QLabel
-    from Ankimon import gui_entities, singletons
+    from Ankimon import singletons
+    from Ankimon.dialog_boxes.update_and_version import (
+        update_and_version as update_windows,
+    )
     from Ankimon.pyobj.error_handler import build_dialog_ui
 
     tracker_url = "https://github.com/h0tp-ftw/ankimon/issues"
@@ -186,23 +189,37 @@ def _check_help_and_links(groups):
     )
 
     version = singletons.get_version_dialog()
+    notes_windows = []
+
+    class FakeNotesWindow:
+        # The real window boots the web engine; the menu test only needs the
+        # deferred loading and what would be shown.
+        def __init__(self, title, html_content):
+            self.title = title
+            self.html = html_content
+
+        def exec(self):
+            notes_windows.append(self)
+
+        def deleteLater(self):
+            pass
+
     with (
-        patch.object(version, "exec"),
+        patch.object(update_windows, "_webengine_ready", lambda: True),
+        patch.object(update_windows, "UpdateNotesWindow", FakeNotesWindow),
         patch.object(
-            gui_entities, "read_local_file", side_effect=[None, "# Release notes"]
+            update_windows, "read_local_file", side_effect=[None, "# Release notes"]
         ),
     ):
         groups["Help"]["Version & Release Notes"].trigger()
-        text = version.text_browser.toPlainText()
-        assert text.startswith(f"Ankimon {gui_entities.addon_ver}\n")
-        assert "No release notes downloaded yet" in text
-        assert (
-            'href="https://github.com/h0tp-ftw/ankimon/releases"'
-            in version.text_browser.toHtml()
-        )
-        assert version.text_browser.openExternalLinks()
+        # No notes yet: the title-only placeholder, and a retry on the next open.
+        assert version.loaded is False
+        assert version.notes_html == ""
+        assert notes_windows[-1].title == f"Ankimon {update_windows.addon_ver}"
+        assert notes_windows[-1].html == f"<p>Ankimon {update_windows.addon_ver}</p>"
         groups["Help"]["Version & Release Notes"].trigger()
-        assert version.text_browser.toPlainText() == "Release notes"
+        assert version.loaded is True
+        assert notes_windows[-1].html == "<h1>Release notes</h1>"
 
 
 def _check_web_destinations(root, groups, singletons):

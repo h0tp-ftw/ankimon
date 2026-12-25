@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon</title>
+    <link rel="stylesheet" href="../../ankimon_items_web/theme.css?v=20261226">
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261226">
+    <link rel="stylesheet" href="update_and_version.css?v=20261226">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <!-- One dialogue box for every update window: the prompt for a new
+         release or branch, its progress bar at the bottom, and the release
+         notes of the installed version. Python fills the parts in. -->
+    <div class="px-box sheet" role="dialog" aria-labelledby="update-title">
+        <header class="head">
+            <h2 id="update-title" class="px-heading"></h2>
+            <p id="update-intro" class="intro" hidden></p>
+        </header>
+
+        <section id="update-notes" class="notes" aria-live="polite"></section>
+
+        <footer class="foot" id="update-foot">
+            <p id="update-status" class="status" role="status" hidden></p>
+            <div id="update-meter-row" class="meter-row" hidden>
+                <span id="update-meter" class="px-meter"></span>
+                <span id="update-percent" class="percent">0%</span>
+            </div>
+
+            <div id="update-prompt-actions" class="prompt">
+                <div id="update-snooze-row" class="px-row snooze">
+                    <span id="snooze-label" class="snooze-label"></span>
+                    <button id="update-snooze" class="px-switch" type="button" role="switch" aria-checked="false"><span>Off</span></button>
+                </div>
+                <div class="buttons">
+                    <button id="update-later" class="px-button" type="button"></button>
+                    <button id="update-now" class="px-button primary" type="button"></button>
+                </div>
+            </div>
+
+            <div id="update-close-row" class="buttons" hidden>
+                <button id="update-close" class="px-button" type="button" disabled></button>
+            </div>
+        </footer>
+    </div>
+
+    <script src="update_and_version.js?v=20261226"></script>
+</body>
+</html>

@@ -5,10 +5,13 @@ Pins the exp-ported behaviour layered onto main's version of the module:
 * ``NatureTableWidget`` — the new nature-chart window backed by the real
   ``addon_files/nature_chart.html`` asset via ``resources.nature_chart_html_path``.
 * Lazy initialisation (``initialized``/``loaded`` flags, initUI-on-show) for
-  ``TableWidget``/``IDTableWidget``/``License``/``Credits``/``Version_Dialog``
+  ``TableWidget``/``IDTableWidget``/``License``/``Credits``
   so eager singleton construction at startup stays cheap.
 * ``Pokedex_Widget`` stays present: exp deleted it, but main's ``singletons.py``
   still constructs it, and F43 is not authorized to remove it.
+
+(Version_Dialog moved to dialog_boxes/update_and_version/ — its deferral test
+lives in tests/test_update_and_version.py now.)
 
 These need real PyQt6 (a QApplication), so they run in the Qt / Tier-2 env; the
 whole module skips cleanly where PyQt6 is absent OR has been mocked in
@@ -224,15 +227,6 @@ def test_license_and_credits_init_lazily(gui_entities):
     finally:
         lic.close()
         cred.close()
-
-
-def test_version_dialog_defers_reading_updateinfos(gui_entities):
-    dlg = gui_entities.Version_Dialog()
-    # Construction must not read/convert updateinfos.md (the file is only
-    # written at runtime by changelog.py; eager markdown(None) used to crash).
-    assert dlg.loaded is False
-    assert dlg.text_browser.toPlainText() == ""
-    assert not hasattr(dlg, "local_content")
 
 
 def test_pokedex_widget_still_exists_for_singletons(gui_entities):

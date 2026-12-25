@@ -39,22 +39,32 @@ def make_save(path, name):
             "CREATE TABLE user_data (key TEXT PRIMARY KEY, value TEXT);"
         )
         conn.execute("INSERT INTO captured_pokemon VALUES (?, '{}')", (name,))
-        conn.executemany("INSERT INTO config VALUES (?, ?)", [
-            ("leaderboard.username", "source-account"),
-            ("leaderboard.api_key", "private-source-api-key"),
-            ("trainer.name", name),
-        ])
-        conn.executemany("INSERT INTO user_data VALUES (?, ?)", [
-            ("username", "legacy-account"), ("api_key", "private-legacy-key"),
-        ])
+        conn.executemany(
+            "INSERT INTO config VALUES (?, ?)",
+            [
+                ("leaderboard.username", "source-account"),
+                ("leaderboard.api_key", "private-source-api-key"),
+                ("trainer.name", name),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO user_data VALUES (?, ?)",
+            [
+                ("username", "legacy-account"),
+                ("api_key", "private-legacy-key"),
+            ],
+        )
     return path
 
 
 def names(path):
     with closing(sqlite3.connect(path)) as conn:
-        return [row[0] for row in conn.execute(
-            "SELECT individual_id FROM captured_pokemon ORDER BY individual_id"
-        )]
+        return [
+            row[0]
+            for row in conn.execute(
+                "SELECT individual_id FROM captured_pokemon ORDER BY individual_id"
+            )
+        ]
 
 
 def child(body, *args, expected=0):
@@ -68,7 +78,9 @@ def child(body, *args, expected=0):
     )
     result = subprocess.run(
         [sys.executable, "-c", setup + body, str(MODULE), *(str(a) for a in args)],
-        text=True, capture_output=True, timeout=20,
+        text=True,
+        capture_output=True,
+        timeout=20,
     )
     assert result.returncode == expected, result.stdout + result.stderr
     return result
@@ -82,11 +94,14 @@ def commit_in_new_process(target, *, expected=0):
     """
     return child(
         "print(json.dumps({'installed': module.commit_pending_import(target)}))\n",
-        target, expected=expected,
+        target,
+        expected=expected,
     )
 
 
-def test_staging_keeps_runtime_and_source_unchanged_and_requires_fresh_process(tmp_path):
+def test_staging_keeps_runtime_and_source_unchanged_and_requires_fresh_process(
+    tmp_path,
+):
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
     source = make_save(tmp_path / "source.db", "incoming")
@@ -104,17 +119,31 @@ def test_staging_keeps_runtime_and_source_unchanged_and_requires_fresh_process(t
     assert importer.pending_import_info(target)["token"] == staged["token"]
 
 
-def test_staged_copy_requires_reauthentication_without_exporting_source_secrets(tmp_path):
+def test_staged_copy_requires_reauthentication_without_exporting_source_secrets(
+    tmp_path,
+):
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
     source = make_save(tmp_path / "source.db", "incoming")
     staged = importer.stage_import(source, target)
 
     with sqlite3.connect(staged["pending_path"]) as conn:
-        assert dict(conn.execute("SELECT key, value FROM config WHERE key LIKE 'leaderboard.%'")) == {"leaderboard.username": "", "leaderboard.api_key": ""}
+        assert dict(
+            conn.execute("SELECT key, value FROM config WHERE key LIKE 'leaderboard.%'")
+        ) == {"leaderboard.username": "", "leaderboard.api_key": ""}
         assert conn.execute("SELECT key FROM user_data").fetchall() == []
-        assert conn.execute("SELECT value FROM config WHERE key='trainer.name'").fetchone()[0] == "incoming"
-        assert conn.execute("SELECT value FROM metadata WHERE key='import_rebase_pending'").fetchone()[0] == "1"
+        assert (
+            conn.execute(
+                "SELECT value FROM config WHERE key='trainer.name'"
+            ).fetchone()[0]
+            == "incoming"
+        )
+        assert (
+            conn.execute(
+                "SELECT value FROM metadata WHERE key='import_rebase_pending'"
+            ).fetchone()[0]
+            == "1"
+        )
     assert b"private-source-api-key" not in staged["pending_path"].read_bytes()
     assert b"private-legacy-key" not in staged["pending_path"].read_bytes()
 
@@ -148,7 +177,8 @@ def test_next_process_installs_and_recovers_commits_made_after_staging(tmp_path)
         "conn.execute('PRAGMA wal_autocheckpoint=0')\n"
         "conn.execute(\"INSERT INTO captured_pokemon VALUES ('late-commit', '{}')\")\n"
         "conn.commit()\n"
-        "os._exit(0)\n", target,
+        "os._exit(0)\n",
+        target,
     )
     assert Path(str(target) + "-wal").exists()
     result = commit_in_new_process(target)
@@ -187,7 +217,9 @@ def test_an_import_installs_over_a_save_a_crash_left_with_a_hot_journal(tmp_path
         "conn.execute('BEGIN IMMEDIATE')\n"
         "for i in range(2000):\n"
         "    conn.execute('INSERT INTO captured_pokemon VALUES (?, ?)', (f'torn-{i}', 'x' * 400))\n"
-        "os._exit(1)\n", target, expected=1,
+        "os._exit(1)\n",
+        target,
+        expected=1,
     )
     journal = Path(str(target) + "-journal")
     assert journal.is_file() and journal.stat().st_size > 0
@@ -269,9 +301,11 @@ def test_a_save_the_rollback_step_cannot_open_for_writing_still_installs(tmp_pat
     outcome = json.loads(result.stdout)
     assert outcome["installed"] is True, outcome
     assert outcome["trips"] == 1, outcome
-    assert any("roll back an unfinished write" in message
-               and "unable to open database file" in message
-               for message in outcome["messages"]), outcome
+    assert any(
+        "roll back an unfinished write" in message
+        and "unable to open database file" in message
+        for message in outcome["messages"]
+    ), outcome
     assert names(target) == ["incoming"]
     assert names(staged["recovery_path"]) == ["local"]
     assert importer.pending_import_info(target) is None
@@ -438,16 +472,23 @@ def test_failed_replace_keeps_backup_and_retry_backs_up_latest_progress(tmp_path
         "        raise PermissionError('simulated antivirus lock')\n"
         "    return real_replace(source, dest)\n"
         "module.os.replace = fail_install\n"
-        "module.commit_pending_import(target)\n", target, expected=1,
+        "module.commit_pending_import(target)\n",
+        target,
+        expected=1,
     )
     assert names(target) == ["local"]
     assert names(staged["recovery_path"]) == ["local"]
-    with sqlite3.connect(target) as conn:
+    # sqlite3's context manager only commits; closing() is what lets go of
+    # the handle, which on Windows blocks the child's replace of the file.
+    with closing(sqlite3.connect(target)) as conn, conn:
         conn.execute("INSERT INTO captured_pokemon VALUES ('after-failure', '{}')")
     child("assert module.commit_pending_import(target) is True\n", target)
     assert names(target) == ["incoming"]
     backups = list(staged["recovery_path"].parent.glob("*.db"))
-    assert sorted(names(path) for path in backups) == [["after-failure", "local"], ["local"]]
+    assert sorted(names(path) for path in backups) == [
+        ["after-failure", "local"],
+        ["local"],
+    ]
     # The advertised path is the only recovery filename the user is ever shown,
     # so it must hold the LATEST pre-install save, not the first attempt's.
     assert names(staged["recovery_path"]) == ["after-failure", "local"]
@@ -477,7 +518,8 @@ def test_failed_startup_install_cannot_retry_after_runtime_and_module_reload(tmp
         "spec = importlib.util.spec_from_file_location('reloaded_save_import', sys.argv[1])\n"
         "module = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(module)\n"
-        "assert module.commit_pending_import(target) is False\n", target,
+        "assert module.commit_pending_import(target) is False\n",
+        target,
     )
     assert names(target) == ["local", "runtime-progress"]
     assert importer.pending_import_info(target) is not None
@@ -499,7 +541,9 @@ def test_crash_after_atomic_install_never_reapplies_import_over_new_progress(tmp
         "    if Path(dest) == target:\n"
         "        os._exit(37)\n"
         "module.os.replace = crash_after_install\n"
-        "module.commit_pending_import(target)\n", target, expected=37,
+        "module.commit_pending_import(target)\n",
+        target,
+        expected=37,
     )
     assert names(target) == ["incoming"]
     with sqlite3.connect(target) as conn:
@@ -510,10 +554,16 @@ def test_crash_after_atomic_install_never_reapplies_import_over_new_progress(tmp
     assert importer.pending_import_info(target) is None
 
 
-@pytest.mark.parametrize("already_installed,failure", [
-    (False, "directory_sync"), (False, "temporary_cleanup"),
-    (False, "manifest_cleanup"), (True, "directory_sync"), (True, "manifest_cleanup"),
-])
+@pytest.mark.parametrize(
+    "already_installed,failure",
+    [
+        (False, "directory_sync"),
+        (False, "temporary_cleanup"),
+        (False, "manifest_cleanup"),
+        (True, "directory_sync"),
+        (True, "manifest_cleanup"),
+    ],
+)
 def test_post_install_failure_reports_installed_and_retries_without_losing_progress(
     tmp_path, failure, already_installed
 ):
@@ -529,7 +579,9 @@ def test_post_install_failure_reports_installed_and_retries_without_losing_progr
             "    if Path(dest) == target:\n"
             "        os._exit(37)\n"
             "module.os.replace = crash_after_install\n"
-            "module.commit_pending_import(target)\n", target, expected=37,
+            "module.commit_pending_import(target)\n",
+            target,
+            expected=37,
         )
 
     child(
@@ -566,7 +618,9 @@ def test_post_install_failure_reports_installed_and_retries_without_losing_progr
         "else:\n"
         "    raise AssertionError('Expected an installed-with-warning result')\n"
         "assert module._installed_token(target) == token\n"
-        "assert module.commit_pending_import(target) is False\n", target, failure,
+        "assert module.commit_pending_import(target) is False\n",
+        target,
+        failure,
     )
     assert names(target) == ["incoming"]
     assert importer.pending_import_info(target)["token"] == staged["token"]
@@ -595,7 +649,9 @@ def test_new_recovery_directories_are_private_even_with_permissive_umask(tmp_pat
     staged = importer.stage_import(source, target)
     child("os.umask(0)\nmodule.commit_pending_import(target)\n", target)
     if os.name != "nt":
-        assert stat.S_IMODE(staged["recovery_path"].parent.parent.stat().st_mode) == 0o700
+        assert (
+            stat.S_IMODE(staged["recovery_path"].parent.parent.stat().st_mode) == 0o700
+        )
         assert stat.S_IMODE(staged["recovery_path"].parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(staged["recovery_path"].stat().st_mode) == 0o600
 
@@ -618,7 +674,8 @@ def test_existing_recovery_directories_are_private_before_snapshot_access(tmp_pa
         "    assert stat.S_IMODE(dest.parent.parent.stat().st_mode) == 0o700\n"
         "    snapshot(source, dest)\n"
         "module._snapshot = inspect_access\n"
-        "assert module.commit_pending_import(target) is True\n", target,
+        "assert module.commit_pending_import(target) is True\n",
+        target,
     )
     assert names(staged["recovery_path"]) == ["local"]
 
@@ -643,26 +700,49 @@ def rebase_state(path, *, marker="1"):
     conn.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT)")
     conn.execute("INSERT INTO metadata VALUES ('mobile_revlog_watermark', '9999')")
     if marker is not None:
-        conn.execute("INSERT INTO metadata VALUES ('import_rebase_pending', ?)", (marker,))
+        conn.execute(
+            "INSERT INTO metadata VALUES ('import_rebase_pending', ?)", (marker,)
+        )
     conn.commit()
     return conn, SimpleNamespace(_get_connection=lambda: conn)
 
 
 @pytest.mark.parametrize("maximum,expected", [(200, "200"), (None, "0")])
-def test_rebase_reads_post_shutdown_collection_and_can_lower_imported_watermark(tmp_path, maximum, expected):
+def test_rebase_reads_post_shutdown_collection_and_can_lower_imported_watermark(
+    tmp_path, maximum, expected
+):
     importer = load_module()
-    assert hasattr(importer, "rebase_after_import"), "The import rebase has not been implemented"
+    assert hasattr(importer, "rebase_after_import"), (
+        "The import rebase has not been implemented"
+    )
     conn, manager = rebase_state(tmp_path / "save.db")
     collection = SimpleNamespace(db=SimpleNamespace(scalar=lambda sql: maximum))
     try:
         assert importer.rebase_after_import(manager, collection) is True
-        assert conn.execute("SELECT value FROM metadata WHERE key='mobile_revlog_watermark'").fetchone()[0] == expected
-        assert conn.execute("SELECT value FROM metadata WHERE key='import_rebase_pending'").fetchone() is None
+        assert (
+            conn.execute(
+                "SELECT value FROM metadata WHERE key='mobile_revlog_watermark'"
+            ).fetchone()[0]
+            == expected
+        )
+        assert (
+            conn.execute(
+                "SELECT value FROM metadata WHERE key='import_rebase_pending'"
+            ).fetchone()
+            is None
+        )
         # Repeated sync hooks must preserve normal future watermark updates.
-        conn.execute("UPDATE metadata SET value='20000' WHERE key='mobile_revlog_watermark'")
+        conn.execute(
+            "UPDATE metadata SET value='20000' WHERE key='mobile_revlog_watermark'"
+        )
         conn.commit()
         assert importer.rebase_after_import(manager, None) is False
-        assert conn.execute("SELECT value FROM metadata WHERE key='mobile_revlog_watermark'").fetchone()[0] == "20000"
+        assert (
+            conn.execute(
+                "SELECT value FROM metadata WHERE key='mobile_revlog_watermark'"
+            ).fetchone()[0]
+            == "20000"
+        )
     finally:
         conn.close()
 
@@ -670,14 +750,17 @@ def test_rebase_reads_post_shutdown_collection_and_can_lower_imported_watermark(
 @pytest.mark.parametrize("maximum", [-1, True, "123", 12.5])
 def test_rebase_invalid_collection_watermark_leaves_marker_for_retry(tmp_path, maximum):
     importer = load_module()
-    assert hasattr(importer, "rebase_after_import"), "The import rebase has not been implemented"
+    assert hasattr(importer, "rebase_after_import"), (
+        "The import rebase has not been implemented"
+    )
     conn, manager = rebase_state(tmp_path / "save.db")
     collection = SimpleNamespace(db=SimpleNamespace(scalar=lambda sql: maximum))
     try:
         with pytest.raises(ValueError):
             importer.rebase_after_import(manager, collection)
         assert dict(conn.execute("SELECT key,value FROM metadata")) == {
-            "mobile_revlog_watermark": "9999", "import_rebase_pending": "1",
+            "mobile_revlog_watermark": "9999",
+            "import_rebase_pending": "1",
         }
     finally:
         conn.close()
@@ -685,7 +768,9 @@ def test_rebase_invalid_collection_watermark_leaves_marker_for_retry(tmp_path, m
 
 def test_rebase_requires_collection_only_while_import_marker_exists(tmp_path):
     importer = load_module()
-    assert hasattr(importer, "rebase_after_import"), "The import rebase has not been implemented"
+    assert hasattr(importer, "rebase_after_import"), (
+        "The import rebase has not been implemented"
+    )
     conn, manager = rebase_state(tmp_path / "save.db")
     try:
         with pytest.raises(RuntimeError):
@@ -699,7 +784,9 @@ def test_rebase_requires_collection_only_while_import_marker_exists(tmp_path):
 
 def test_rebase_rolls_back_watermark_if_marker_cannot_be_retired(tmp_path):
     importer = load_module()
-    assert hasattr(importer, "rebase_after_import"), "The import rebase has not been implemented"
+    assert hasattr(importer, "rebase_after_import"), (
+        "The import rebase has not been implemented"
+    )
     conn, manager = rebase_state(tmp_path / "save.db")
     conn.execute(
         "CREATE TRIGGER reject_marker_delete BEFORE DELETE ON metadata "
@@ -711,17 +798,21 @@ def test_rebase_rolls_back_watermark_if_marker_cannot_be_retired(tmp_path):
         with pytest.raises(sqlite3.IntegrityError):
             importer.rebase_after_import(manager, collection)
         assert dict(conn.execute("SELECT key,value FROM metadata")) == {
-            "mobile_revlog_watermark": "9999", "import_rebase_pending": "1",
+            "mobile_revlog_watermark": "9999",
+            "import_rebase_pending": "1",
         }
     finally:
         conn.close()
 
 
 @pytest.mark.parametrize(
-    "failure", ["manifest_cleanup", "staging_directory", "target_directory", "read_back"],
+    "failure",
+    ["manifest_cleanup", "staging_directory", "target_directory", "read_back"],
 )
 def test_publication_failure_reports_a_pending_import_rather_than_an_abort(
-    tmp_path, monkeypatch, failure,
+    tmp_path,
+    monkeypatch,
+    failure,
 ):
     """Replacing pending.json is the commit point; later steps cannot undo it.
 
@@ -802,7 +893,9 @@ def test_publication_failure_can_still_be_cancelled(tmp_path, monkeypatch):
     assert names(target) == ["local"]
 
 
-def test_a_manifest_that_vanishes_before_read_back_leaves_nothing_staged(tmp_path, monkeypatch):
+def test_a_manifest_that_vanishes_before_read_back_leaves_nothing_staged(
+    tmp_path, monkeypatch
+):
     """Nothing will install, so this really is an abort — and must not litter."""
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
@@ -828,7 +921,9 @@ def test_a_manifest_that_vanishes_before_read_back_leaves_nothing_staged(tmp_pat
     assert names(target) == ["local"]
 
 
-def test_a_cancellation_survives_a_crash_that_undoes_its_removals(tmp_path, monkeypatch):
+def test_a_cancellation_survives_a_crash_that_undoes_its_removals(
+    tmp_path, monkeypatch
+):
     """Cancel is committed on disk before anything is removed.
 
     Without a directory sync, a crash can bring back both ``pending.json`` and
@@ -874,7 +969,9 @@ def test_a_cancellation_survives_a_crash_that_undoes_its_removals(tmp_path, monk
     assert not staged["pending_path"].exists()
 
 
-def test_a_cancellation_that_cannot_reach_the_disk_is_reported_and_kept(tmp_path, monkeypatch):
+def test_a_cancellation_that_cannot_reach_the_disk_is_reported_and_kept(
+    tmp_path, monkeypatch
+):
     """If the commit itself cannot be synced, the import has not been cancelled.
 
     A crash could bring it back as it was, so "cancelled" would be a promise
@@ -911,8 +1008,11 @@ def test_a_new_import_can_be_staged_over_a_cancelled_record(tmp_path, monkeypatc
     manifest = staged["pending_path"].parent / "pending.json"
     unlink = Path.unlink
     monkeypatch.setattr(
-        Path, "unlink",
-        lambda path, *args, **kwargs: None if path == manifest else unlink(path, *args, **kwargs),
+        Path,
+        "unlink",
+        lambda path, *args, **kwargs: (
+            None if path == manifest else unlink(path, *args, **kwargs)
+        ),
     )
     assert importer.cancel_pending_import(target) is True
     monkeypatch.undo()
@@ -967,7 +1067,6 @@ def test_a_second_import_names_the_pending_one_it_is_refusing_for(tmp_path):
     assert names(target) == ["incoming"]
 
 
-
 def test_a_record_left_over_from_an_installed_import_is_recognised(tmp_path):
     """The manifest outlives the import when the final cleanup fails.
 
@@ -989,7 +1088,9 @@ def test_a_record_left_over_from_an_installed_import_is_recognised(tmp_path):
 
     # A record for a DIFFERENT import is still ordinary pending work.
     with sqlite3.connect(target) as conn:
-        conn.execute("UPDATE metadata SET value = 'another-token' WHERE key = 'import_token'")
+        conn.execute(
+            "UPDATE metadata SET value = 'another-token' WHERE key = 'import_token'"
+        )
     assert importer.pending_import_is_installed(target) is False
 
 
@@ -1017,7 +1118,9 @@ def test_repeated_failed_installs_do_not_grow_the_recovery_folder_forever(tmp_pa
     for attempt in range(4):
         child(refuse_install, target, expected=1)
         with sqlite3.connect(target) as conn:
-            conn.execute("INSERT INTO captured_pokemon VALUES (?, '{}')", (f"run-{attempt}",))
+            conn.execute(
+                "INSERT INTO captured_pokemon VALUES (?, '{}')", (f"run-{attempt}",)
+            )
 
     copies = list(staged["recovery_path"].parent.glob("*.db"))
     assert len(copies) == 2, sorted(path.name for path in copies)
@@ -1026,7 +1129,10 @@ def test_repeated_failed_installs_do_not_grow_the_recovery_folder_forever(tmp_pa
     assert names(retry) == ["local", "run-0", "run-1"]
     # The advertised path still holds the most recent attempt's progress.
     assert names(staged["recovery_path"]) == [
-        "local", "run-0", "run-1", "run-2",
+        "local",
+        "run-0",
+        "run-1",
+        "run-2",
     ]
 
 
@@ -1050,7 +1156,9 @@ def test_an_import_for_a_save_that_no_longer_exists_installs_it(tmp_path):
 
 
 @pytest.mark.parametrize("suffixes", [("-journal",), ("-wal", "-shm")])
-def test_journals_left_beside_a_missing_save_are_set_aside_not_replayed(tmp_path, suffixes):
+def test_journals_left_beside_a_missing_save_are_set_aside_not_replayed(
+    tmp_path, suffixes
+):
     """SQLite pairs a journal with a database by its filename alone.
 
     Left in place, a stale one would be applied to the imported save. It may be
@@ -1067,13 +1175,17 @@ def test_journals_left_beside_a_missing_save_are_set_aside_not_replayed(tmp_path
     child("assert module.commit_pending_import(target) is True\n", target)
     assert not [suffix for suffix in suffixes if Path(str(target) + suffix).exists()]
     assert names(target) == ["incoming"]
-    kept = sorted(path.read_bytes() for path in staged["recovery_path"].parent.iterdir())
+    kept = sorted(
+        path.read_bytes() for path in staged["recovery_path"].parent.iterdir()
+    )
     assert kept == sorted(f"stale {suffix}".encode() for suffix in suffixes)
     if os.name != "nt":
         assert stat.S_IMODE(staged["recovery_path"].parent.stat().st_mode) == 0o700
 
 
-def test_an_install_into_a_missing_save_that_keeps_its_record_names_no_recovery_copy(tmp_path):
+def test_an_install_into_a_missing_save_that_keeps_its_record_names_no_recovery_copy(
+    tmp_path,
+):
     """Nothing was replaced, so nothing was kept, whatever path the record reserved.
 
     Its final cleanup can fail like any other install's, leaving the record for
@@ -1115,7 +1227,9 @@ def test_an_install_into_a_missing_save_that_keeps_its_record_names_no_recovery_
     assert importer.pending_import_info(target) is None
 
 
-def test_the_startup_budget_is_checked_before_a_recovery_snapshot_is_published(tmp_path):
+def test_the_startup_budget_is_checked_before_a_recovery_snapshot_is_published(
+    tmp_path,
+):
     """A snapshot that used up the budget must not go on to publish and sync it.
 
     Every recovery step runs inside add-on import, before Anki has a window.
@@ -1171,7 +1285,8 @@ def test_a_spent_startup_budget_still_sets_journals_aside(tmp_path):
     )
     assert not journal.exists()
     assert [path.read_bytes() for path in staged["recovery_path"].parent.iterdir()] == [
-        b"stale journal"]
+        b"stale journal"
+    ]
     assert not target.exists()
     assert importer.pending_import_info(target) is not None
     # Set aside, so a fresh save may be opened there after all.
@@ -1226,7 +1341,9 @@ def test_a_spent_startup_budget_refuses_rather_than_waiting_again(tmp_path):
     assert importer.pending_import_info(target) is not None
 
 
-def test_whole_file_reads_and_copies_check_the_budget_between_blocks(tmp_path, monkeypatch):
+def test_whole_file_reads_and_copies_check_the_budget_between_blocks(
+    tmp_path, monkeypatch
+):
     """One large save must not carry a startup install past its budget."""
     importer = load_module()
     source = tmp_path / "large.db"
@@ -1290,7 +1407,8 @@ def test_the_startup_budget_reaches_the_digest_and_the_recovery_sync(tmp_path, s
         "    assert frames[-2:] == [expected, '_budget'], frames\n"
         "else:\n"
         "    raise AssertionError('the budget was not checked at ' + step)\n",
-        target, step,
+        target,
+        step,
     )
     assert names(target) == ["local"]
     assert importer.pending_import_info(target)["token"] == staged["token"]
@@ -1366,9 +1484,14 @@ def test_a_record_for_a_save_that_no_longer_exists_was_not_installed(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows never syncs a directory")
-@pytest.mark.parametrize("code, installs", [
-    ("EINVAL", True), ("EOPNOTSUPP", True), ("EIO", False),
-])
+@pytest.mark.parametrize(
+    "code, installs",
+    [
+        ("EINVAL", True),
+        ("EOPNOTSUPP", True),
+        ("EIO", False),
+    ],
+)
 def test_a_volume_that_cannot_sync_directories_still_installs(tmp_path, code, installs):
     """A VirtualBox shared folder answers a directory fsync with EINVAL.
 
@@ -1389,7 +1512,8 @@ def test_a_volume_that_cannot_sync_directories_still_installs(tmp_path, code, in
         "    return real_fsync(fd)\n"
         "module.os.fsync = directory_refuses\n"
         "module.commit_pending_import(target)\n",
-        target, expected=0 if installs else 1,
+        target,
+        expected=0 if installs else 1,
     )
     assert names(target) == (["incoming"] if installs else ["local"])
     assert (importer.pending_import_info(target) is None) is installs
@@ -1431,18 +1555,20 @@ def test_a_recovery_folder_owned_by_another_account_is_still_refused(tmp_path):
     source = make_save(tmp_path / "source.db", "incoming")
     staged = importer.stage_import(source, target)
     result = child(
-        REFUSE_CHMOD
-        + "real_getuid = os.getuid\n"
+        REFUSE_CHMOD + "real_getuid = os.getuid\n"
         "module.os.getuid = lambda: real_getuid() + 1\n"
         "module.commit_pending_import(target)\n",
-        target, expected=1,
+        target,
+        expected=1,
     )
     assert "Operation not permitted" in result.stderr
     assert names(target) == ["local"]
     assert not staged["recovery_path"].exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs privileges on Windows")
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 def test_a_recovery_folder_that_is_a_link_is_refused(tmp_path):
     """mkdir(exist_ok=True) accepts a link to a folder.
 
@@ -1464,7 +1590,9 @@ def test_a_recovery_folder_that_is_a_link_is_refused(tmp_path):
     assert importer.pending_import_info(target) is not None
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs privileges on Windows")
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 def test_a_staging_folder_that_is_a_link_is_refused(tmp_path):
     """A prepared restore keeps this installation's credentials in its staged copy.
 
@@ -1476,7 +1604,9 @@ def test_a_staging_folder_that_is_a_link_is_refused(tmp_path):
     source = make_save(tmp_path / "source.db", "incoming")
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    (tmp_path / f".ankimon-import-{target.name}").symlink_to(elsewhere, target_is_directory=True)
+    (tmp_path / f".ankimon-import-{target.name}").symlink_to(
+        elsewhere, target_is_directory=True
+    )
 
     with pytest.raises(OSError, match="is a link"):
         importer.stage_import(source, target, sanitize_credentials=False)
@@ -1506,7 +1636,9 @@ def test_a_network_path_gets_a_uri_sqlite_accepts(tmp_path, monkeypatch):
         sqlite3.connect(save.as_uri() + "?mode=ro", uri=True)
     conn = sqlite3.connect(importer._sqlite_uri(save, "ro"), uri=True)
     try:
-        assert conn.execute("SELECT individual_id FROM captured_pokemon").fetchall() == [("local",)]
+        assert conn.execute(
+            "SELECT individual_id FROM captured_pokemon"
+        ).fetchall() == [("local",)]
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             conn.execute("DELETE FROM captured_pokemon")
     finally:
@@ -1537,7 +1669,9 @@ def test_an_import_stages_and_installs_on_a_network_path(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("folder_usable", [False, True])
-def test_cancelling_an_import_whose_save_is_missing_keeps_the_journals(tmp_path, folder_usable):
+def test_cancelling_an_import_whose_save_is_missing_keeps_the_journals(
+    tmp_path, folder_usable
+):
     """The pending record is what keeps a fresh save from being opened over them.
 
     Cancelling retires it, so the journals go where the install would have put
@@ -1563,11 +1697,14 @@ def test_cancelling_an_import_whose_save_is_missing_keeps_the_journals(tmp_path,
     assert importer.pending_import_info(target) is None
     assert not journal.exists()
     assert [path.read_bytes() for path in staged["recovery_path"].parent.iterdir()] == [
-        b"committed progress" * 64]
+        b"committed progress" * 64
+    ]
     importer.refuse_to_open_over_journals(target)
 
 
-def test_a_damaged_record_is_not_cancelled_out_from_under_the_journals_it_protects(tmp_path):
+def test_a_damaged_record_is_not_cancelled_out_from_under_the_journals_it_protects(
+    tmp_path,
+):
     """With no readable record there is no recovery folder to move them into."""
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
@@ -1591,7 +1728,8 @@ def test_a_damaged_record_is_not_cancelled_out_from_under_the_journals_it_protec
 
 
 def test_a_cancel_that_fails_partway_through_the_move_names_only_what_is_still_beside_the_save(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """Journals already moved are safe in the recovery folder; only the rest need the user."""
     importer = load_module()
@@ -1618,12 +1756,14 @@ def test_a_cancel_that_fails_partway_through_the_move_names_only_what_is_still_b
     assert not wal.exists() and journal.exists()
     assert importer.pending_import_info(target)["token"] == staged["token"]
     assert [path.read_bytes() for path in staged["recovery_path"].parent.iterdir()] == [
-        b"committed progress" * 64]
+        b"committed progress" * 64
+    ]
 
     monkeypatch.setattr(importer.os, "replace", replace)
     assert importer.cancel_pending_import(target) is True
-    assert sorted(path.read_bytes() for path in staged["recovery_path"].parent.iterdir()) == [
-        b"committed progress" * 64, b"unfinished transaction" * 64]
+    assert sorted(
+        path.read_bytes() for path in staged["recovery_path"].parent.iterdir()
+    ) == [b"committed progress" * 64, b"unfinished transaction" * 64]
 
 
 def damage_a_table(path, table="junk"):
@@ -1638,10 +1778,14 @@ def damage_a_table(path, table="junk"):
         if table == "junk":
             with conn:
                 conn.execute("CREATE TABLE junk (id INTEGER PRIMARY KEY, data TEXT)")
-                conn.executemany("INSERT INTO junk VALUES (?, ?)",
-                                 [(i, "x" * 1000) for i in range(200)])
+                conn.executemany(
+                    "INSERT INTO junk VALUES (?, ?)",
+                    [(i, "x" * 1000) for i in range(200)],
+                )
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        root = conn.execute("SELECT rootpage FROM sqlite_master WHERE name=?", (table,)).fetchone()[0]
+        root = conn.execute(
+            "SELECT rootpage FROM sqlite_master WHERE name=?", (table,)
+        ).fetchone()[0]
         size = conn.execute("PRAGMA page_size").fetchone()[0]
     finally:
         conn.close()
@@ -1664,7 +1808,9 @@ def quick_check_passes(path):
 
 
 @pytest.mark.parametrize("journal", ["delete", "wal merged", "wal beside it"])
-def test_a_damaged_save_is_kept_as_it_is_when_the_import_was_staged_to_allow_it(tmp_path, journal):
+def test_a_damaged_save_is_kept_as_it_is_when_the_import_was_staged_to_allow_it(
+    tmp_path, journal
+):
     """The restore a damaged save needs most is the one a verified copy blocked.
 
     The new save is still checked in full. The one it replaces is copied byte for
@@ -1685,14 +1831,18 @@ def test_a_damaged_save_is_kept_as_it_is_when_the_import_was_staged_to_allow_it(
             "conn.execute('PRAGMA wal_autocheckpoint=0')\n"
             "conn.execute(\"INSERT INTO captured_pokemon VALUES ('wal-only', '{}')\")\n"
             "conn.commit()\n"
-            "os._exit(0)\n", target,
+            "os._exit(0)\n",
+            target,
         )
         assert wal.stat().st_size > 0
     if journal == "wal beside it":
         # When nothing merges the WAL before the copy, it is copied beside the save.
         commit = "module._recover_hot_journal = lambda *args, **kwargs: None\n" + commit
-    before = {suffix: Path(str(target) + suffix).read_bytes()
-              for suffix in ("", "-wal") if Path(str(target) + suffix).is_file()}
+    before = {
+        suffix: Path(str(target) + suffix).read_bytes()
+        for suffix in ("", "-wal")
+        if Path(str(target) + suffix).is_file()
+    }
 
     result = child(commit, target)
     assert json.loads(result.stdout)["installed"] is True
@@ -1704,17 +1854,25 @@ def test_a_damaged_save_is_kept_as_it_is_when_the_import_was_staged_to_allow_it(
     if journal == "wal merged":
         # SQLite merged it into the save before the copy, as before any install.
         # The install's own read-only reads then leave an empty WAL beside it.
-        assert [path.name for path in kept.parent.iterdir()
-                if path.name != kept.name and path.stat().st_size] == []
+        assert [
+            path.name
+            for path in kept.parent.iterdir()
+            if path.name != kept.name and path.stat().st_size
+        ] == []
     else:
-        assert {suffix: Path(str(kept) + suffix).read_bytes()
-                for suffix in ("", "-wal") if Path(str(kept) + suffix).is_file()} == before
+        assert {
+            suffix: Path(str(kept) + suffix).read_bytes()
+            for suffix in ("", "-wal")
+            if Path(str(kept) + suffix).is_file()
+        } == before
     assert not quick_check_passes(kept), "the kept save was repaired"
     expected = ["local"] if journal == "delete" else ["local", "wal-only"]
     assert names(kept) == expected
 
 
-def test_a_damaged_save_an_import_was_not_staged_to_replace_stays_and_says_why(tmp_path):
+def test_a_damaged_save_an_import_was_not_staged_to_replace_stays_and_says_why(
+    tmp_path,
+):
     importer = load_module()
     target = damage_a_table(make_save(tmp_path / "ankimon.db", "local"))
     source = make_save(tmp_path / "source.db", "incoming")
@@ -1731,10 +1889,13 @@ def test_a_damaged_save_an_import_was_not_staged_to_replace_stays_and_says_why(t
     assert not staged["recovery_path"].exists()
 
 
-@pytest.mark.parametrize("failure", [
-    "sqlite3.OperationalError('database is locked')",
-    "TimeoutError('the save import budget expired')",
-])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "sqlite3.OperationalError('database is locked')",
+        "TimeoutError('the save import budget expired')",
+    ],
+)
 def test_a_lock_or_a_spent_budget_is_not_taken_for_damage(tmp_path, failure):
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
@@ -1745,7 +1906,9 @@ def test_a_lock_or_a_spent_budget_is_not_taken_for_damage(tmp_path, failure):
         "def interrupted(*args, **kwargs):\n"
         f"    raise {failure}\n"
         "module._snapshot = interrupted\n"
-        "module.commit_pending_import(target)\n", target, expected=1,
+        "module.commit_pending_import(target)\n",
+        target,
+        expected=1,
     )
     assert failure.split("(")[0].split(".")[-1] in result.stderr
     assert names(target) == ["local"]
@@ -1775,9 +1938,13 @@ def test_a_save_too_damaged_to_name_its_import_is_replaced_only_when_allowed(tmp
     can be the damaged one."""
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
-    with sqlite3.connect(target) as conn:
+    # sqlite3's context manager only commits; closing() is what lets go of
+    # the handle, which on Windows blocks the child's replace of the file.
+    with closing(sqlite3.connect(target)) as conn, conn:
         conn.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT)")
-        conn.execute("INSERT INTO metadata VALUES ('import_token', 'an-earlier-import')")
+        conn.execute(
+            "INSERT INTO metadata VALUES ('import_token', 'an-earlier-import')"
+        )
     damage_a_table(target, "metadata")
     source = make_save(tmp_path / "source.db", "incoming")
     importer.stage_import(source, target)
@@ -1794,7 +1961,9 @@ def test_a_save_too_damaged_to_name_its_import_is_replaced_only_when_allowed(tmp
     assert names(staged["unverified_path"]) == ["local"]
 
 
-def test_each_failed_attempt_keeps_the_newest_unverified_copy_and_one_before_it(tmp_path):
+def test_each_failed_attempt_keeps_the_newest_unverified_copy_and_one_before_it(
+    tmp_path,
+):
     """Play goes on between failed starts, so each attempt copies the save again."""
     importer = load_module()
     target = damage_a_table(make_save(tmp_path / "ankimon.db", "local"))
@@ -1813,8 +1982,12 @@ def test_each_failed_attempt_keeps_the_newest_unverified_copy_and_one_before_it(
     for attempt in range(3):
         child(refuse_install, target, expected=1)
         assert importer.pending_import_recovery_copy(target) == kept
-        with sqlite3.connect(target) as conn:
-            conn.execute("INSERT INTO captured_pokemon VALUES (?, '{}')", (f"run-{attempt}",))
+        # sqlite3's context manager only commits; closing() is what lets go of
+        # the file handle, which on Windows blocks the child's later replace.
+        with closing(sqlite3.connect(target)) as conn, conn:
+            conn.execute(
+                "INSERT INTO captured_pokemon VALUES (?, '{}')", (f"run-{attempt}",)
+            )
 
     folder = kept.parent.parent
     superseded = sorted(folder.glob("unverified-superseded-*"))
@@ -1833,8 +2006,9 @@ def test_an_unverified_copy_counts_as_a_save_an_install_may_have_replaced(tmp_pa
     the menu would say the import never installed."""
     importer = load_module()
     target = damage_a_table(make_save(tmp_path / "ankimon.db", "local"))
-    staged = importer.stage_import(make_save(tmp_path / "source.db", "incoming"), target,
-                                   retain_unverified=True)
+    staged = importer.stage_import(
+        make_save(tmp_path / "source.db", "incoming"), target, retain_unverified=True
+    )
     assert importer.pending_import_is_installed(target) is False
     child(
         "real_replace = os.replace\n"
@@ -1843,7 +2017,9 @@ def test_an_unverified_copy_counts_as_a_save_an_install_may_have_replaced(tmp_pa
         "        raise PermissionError('simulated antivirus lock')\n"
         "    return real_replace(source, dest)\n"
         "module.os.replace = fail_install\n"
-        "module.commit_pending_import(target)\n", target, expected=1,
+        "module.commit_pending_import(target)\n",
+        target,
+        expected=1,
     )
     target.unlink()
     assert importer.pending_import_recovery_copy(target) == staged["unverified_path"]
@@ -1855,8 +2031,12 @@ def test_whether_the_current_save_is_damaged(tmp_path, monkeypatch):
     healthy = make_save(tmp_path / "healthy.db", "local")
     assert importer.current_save_is_damaged(healthy) is False
     assert importer.current_save_is_damaged(tmp_path / "missing.db") is False
-    assert importer.current_save_is_damaged(
-        damage_a_table(make_save(tmp_path / "damaged.db", "local"))) is True
+    assert (
+        importer.current_save_is_damaged(
+            damage_a_table(make_save(tmp_path / "damaged.db", "local"))
+        )
+        is True
+    )
     # Nothing an install could replace: asking would promise what never happens.
     unreadable = make_save(tmp_path / "unreadable.db", "local")
     with open(unreadable, "r+b") as handle:
@@ -1886,7 +2066,9 @@ def test_only_a_damaged_save_with_nothing_pending_asks_first(tmp_path):
 def test_a_record_whose_unverified_answer_is_not_a_yes_or_no_is_refused(tmp_path):
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
-    staged = importer.stage_import(make_save(tmp_path / "source.db", "incoming"), target)
+    staged = importer.stage_import(
+        make_save(tmp_path / "source.db", "incoming"), target
+    )
     manifest = tmp_path / f".ankimon-import-{target.name}" / "pending.json"
     record = json.loads(manifest.read_text())
     assert "retain_unverified" not in record
@@ -1966,22 +2148,31 @@ def test_a_lock_that_outlasts_the_budget_stops_the_install_with_the_lock(tmp_pat
     assert not list(tmp_path.glob(".ankimon-install-*"))
 
 
-@pytest.mark.parametrize("error", [
-    "OSError(errno.EIO, 'simulated disk error')",
-    pytest.param("PermissionError(13, 'a real permission problem')", marks=pytest.mark.skipif(
-        os.name == "nt", reason="on Windows this is how a lock looks")),
-])
+@pytest.mark.parametrize(
+    "error",
+    [
+        "OSError(errno.EIO, 'simulated disk error')",
+        pytest.param(
+            "PermissionError(13, 'a real permission problem')",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="on Windows this is how a lock looks"
+            ),
+        ),
+    ],
+)
 def test_an_error_that_is_not_a_lock_is_not_retried(tmp_path, error):
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
     source = make_save(tmp_path / "source.db", "incoming")
     importer.stage_import(source, target)
-    classify = ("module._is_file_lock_error = lambda error: isinstance(error, PermissionError)\n"
-                if error.startswith("OSError") else "")
+    classify = (
+        "module._is_file_lock_error = lambda error: isinstance(error, PermissionError)\n"
+        if error.startswith("OSError")
+        else ""
+    )
 
     result = child(
-        "import errno\n" + classify +
-        "attempts = []\n"
+        "import errno\n" + classify + "attempts = []\n"
         "real_replace = os.replace\n"
         "def broken(source, destination):\n"
         "    if Path(destination) == target:\n"
@@ -2018,9 +2209,15 @@ def test_file_locks_are_recognised_on_windows_only(monkeypatch):
 def test_a_file_lock_retry_never_waits_past_its_deadline(monkeypatch):
     importer = load_module()
     now = [100.0]
-    monkeypatch.setattr(importer, "_is_file_lock_error", lambda error: isinstance(error, PermissionError))
+    monkeypatch.setattr(
+        importer,
+        "_is_file_lock_error",
+        lambda error: isinstance(error, PermissionError),
+    )
     monkeypatch.setattr(importer.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(importer.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    monkeypatch.setattr(
+        importer.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds)
+    )
     attempts = []
 
     def locked():
@@ -2037,7 +2234,11 @@ def test_staging_publishes_its_record_through_a_lock_that_clears(tmp_path, monke
     importer = load_module()
     target = make_save(tmp_path / "ankimon.db", "local")
     source = make_save(tmp_path / "source.db", "incoming")
-    monkeypatch.setattr(importer, "_is_file_lock_error", lambda error: isinstance(error, PermissionError))
+    monkeypatch.setattr(
+        importer,
+        "_is_file_lock_error",
+        lambda error: isinstance(error, PermissionError),
+    )
     monkeypatch.setattr(importer, "_FILE_LOCK_RETRY_DELAYS", (0, 0, 0, 0, 0))
     replace = os.replace
     refused = []
@@ -2063,12 +2264,16 @@ def test_the_windows_handle_held_by_the_importer_is_released_before_replacement(
     target = make_save(tmp_path / "ankimon.db", "local")
     source = make_save(tmp_path / "source.db", "incoming")
     child("module.stage_import(Path(sys.argv[3]), target)\n", target, source)
-    assert importer.commit_pending_import(target, deadline=time.monotonic() + 30) is True
+    assert (
+        importer.commit_pending_import(target, deadline=time.monotonic() + 30) is True
+    )
     assert names(target) == ["incoming"]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="needs a real Windows sharing violation")
-def test_a_windows_handle_on_the_save_that_closes_does_not_cost_a_restart(tmp_path, monkeypatch):
+def test_a_windows_handle_on_the_save_that_closes_does_not_cost_a_restart(
+    tmp_path, monkeypatch
+):
     """A handle opened without FILE_SHARE_DELETE, as a scanner or sync client
     opens one, makes Windows refuse the rename over the save. Nothing here is
     simulated but the moment the other program lets go."""
@@ -2091,7 +2296,10 @@ def test_a_windows_handle_on_the_save_that_closes_does_not_cost_a_restart(tmp_pa
 
     monkeypatch.setattr(importer.os, "replace", scanner_lets_go)
     try:
-        assert importer.commit_pending_import(target, deadline=time.monotonic() + 30) is True
+        assert (
+            importer.commit_pending_import(target, deadline=time.monotonic() + 30)
+            is True
+        )
     finally:
         handle.close()
     assert refusals and importer._is_file_lock_error(refusals[0])

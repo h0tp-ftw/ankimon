@@ -2,6 +2,7 @@
 
 import importlib
 import os
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
@@ -21,7 +22,10 @@ def _runtime_saves(tmp_path):
     target = make_save(tmp_path / "ankimon.db", "local")
     source = make_save(tmp_path / "source.db", "incoming")
     for path in (target, source):
-        with sqlite3.connect(path) as conn:
+        # sqlite3's context manager only commits; closing() is what lets go of
+        # the handle, which pytest's references would otherwise keep alive and
+        # which on Windows blocks deleting or replacing the file afterwards.
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.executescript(
                 "ALTER TABLE captured_pokemon ADD COLUMN name TEXT;"
                 "ALTER TABLE captured_pokemon ADD COLUMN pokedex_id TEXT;"
