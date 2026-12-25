@@ -445,7 +445,12 @@ def run_proof():
                     f"PASS: real account switch during {mode}/{outcome} modal receives no previous battle rewards"
                 )
         finally:
-            db.close()
+            # A connection stuck in a reference cycle keeps the file locked on
+            # Windows even after close, so drain, then collect before cleanup.
+            import gc
+
+            db.close(wait_seconds=5)
+            gc.collect()
             for widget in d.env.app.topLevelWidgets():
                 widget.close()
             d.env.app.processEvents()

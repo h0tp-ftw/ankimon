@@ -230,7 +230,22 @@ def test_peer_resolution_only_supersedes_branches_after_install(peers):
 
 
 @pytest.mark.parametrize(
-    "kind", ["empty", "torn", "forged", "new_version", "trailing", "linked", "oversize"]
+    "kind",
+    [
+        "empty",
+        "torn",
+        "forged",
+        "new_version",
+        "trailing",
+        # The linked download is a symlink; Windows denies creating those.
+        pytest.param(
+            "linked",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="creating symlinks needs privileges on Windows"
+            ),
+        ),
+        "oversize",
+    ],
 )
 def test_bad_download_never_votes_or_replaces(kind, peers, monkeypatch):
     a, b = peers
@@ -399,6 +414,9 @@ def test_archive_keeps_current_and_two_parents_and_never_votes(peers):
     assert b.inspect().heads[0].cash == 200
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 def test_ambiguous_history_cannot_be_pruned_and_links_are_refused(peers):
     a, b = peers
     v = b.inspect(history=True)
