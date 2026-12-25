@@ -492,6 +492,12 @@ def _check_status_cures(driver, bag, db):
     assert label(choice("persim-berry")) == "battle_item_cure"
     assert label(choice("burn-heal")) == ""
 
+    # The web Bag shows these messages, with the item's name and not its key.
+    message = bag.dispatch_use("persim-berry")["message"]
+    assert message.startswith("Cured ") and message.endswith(" with Persim Berry.")
+    message = bag.dispatch_use("persim-berry")["message"]
+    assert message == "Could not use Persim Berry. No item was consumed."
+
     # A failed write leaves the item and the status.
     state = afflict("tox")
     with patch.object(db, "consume_item_and_save_main_pokemon", return_value=False):

@@ -644,12 +644,12 @@ class ItemWindow(QWidget):
                 ):
                     return {
                         "ok": False,
-                        "message": f"Could not use {name}. No item was consumed.",
+                        "message": f"Could not use {_item_title(name)}. No item was consumed.",
                     }
                 verb = "Healed" if restores_hp else "Cured"
                 return {
                     "ok": True,
-                    "message": f"{verb} {get_pretty_name_for_name(self.main_pokemon.name)} with {name}.",
+                    "message": f"{verb} {get_pretty_name_for_name(self.main_pokemon.name)} with {_item_title(name)}.",
                 }
             if name in self.fossil_pokemon:
                 fossil_id = self.fossil_pokemon[name]
@@ -1349,7 +1349,7 @@ class ItemWindow(QWidget):
         if not saved:
             self.logger.log_and_showinfo(
                 "info",
-                f"Could not use {item_name}: it is unavailable or the active Pokémon changed.",
+                f"Could not use {_item_title(item_name)}: it is unavailable or the active Pokémon changed.",
             )
             return False
 
