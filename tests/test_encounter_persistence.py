@@ -93,6 +93,16 @@ def test_a_caught_encounter_is_not_resumed():
     enemy = Enemy()
     enemy.already_caught = True
     save_current_encounter(db, enemy)
+    # Older versions ignore already_caught and would resume a full record.
+    assert db.user_data[ENCOUNTER_KEY] == {"already_caught": True}
+    assert save_encounter_on_close(db, enemy)
+    assert db.user_data[ENCOUNTER_KEY] == {"already_caught": True}
+    assert load_current_encounter(db) is None
+
+
+def test_a_full_record_marked_caught_is_still_ignored():
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = dict(encounter_to_dict(Enemy()), already_caught=True)
     assert load_current_encounter(db) is None
 
 

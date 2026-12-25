@@ -74,8 +74,12 @@ _FIELDS = (
 )
 
 
-def encounter_to_dict(pokemon) -> dict:
+def encounter_to_dict(pokemon, *, just_caught: bool = False) -> dict:
     """The JSON-serialisable fields that describe ``pokemon`` as an encounter."""
+    # Older clients ignore already_caught. Leave them no opponent to restore
+    # between the catch commit and the next encounter, even on close or sync.
+    if just_caught or getattr(pokemon, "already_caught", False) is True:
+        return {"already_caught": True}
     data = {}
     for field in _FIELDS:
         if not hasattr(pokemon, field):

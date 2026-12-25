@@ -2103,7 +2103,7 @@ def save_caught_pokemon(
     if is_live_enemy:
         # Until another wild Pokemon replaces it, also after a restart, it must
         # not be caught again. One commit, so that stopping Anki can't split them.
-        encounter = dict(encounter_to_dict(enemy_pokemon), already_caught=True)
+        encounter = encounter_to_dict(enemy_pokemon, just_caught=True)
         extra["user_data"] = {ENCOUNTER_KEY: encounter}
     if spend_item is not None:
         extra["spend_item"] = spend_item

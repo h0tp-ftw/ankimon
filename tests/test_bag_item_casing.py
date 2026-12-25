@@ -629,7 +629,9 @@ def _check_poke_balls(driver, bag, db):
         assert not throw(0)["ok"]
     assert (db.get_pokemon_count(), left()) == (total + 2, balls - 3)
     # A restart doesn't bring it back.
-    assert db.get_user_data(encounter_persistence.ENCOUNTER_KEY)["already_caught"]
+    assert db.get_user_data(encounter_persistence.ENCOUNTER_KEY) == {
+        "already_caught": True
+    }
     assert encounter_persistence.load_current_encounter(db) is None
     # Nor can the Catch key take it, or the Defeat key pay for it, once it faints.
     services.tracker.caught = 0
