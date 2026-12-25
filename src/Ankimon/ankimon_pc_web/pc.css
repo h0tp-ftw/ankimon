@@ -68,6 +68,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .main-content .top-bar { width: auto; margin-inline: var(--gutter); }
 .panel-open .main-content .top-bar { gap: 12px; margin-right: 18px; }
 .search-container, .search-container input { min-width: 0; }
+/* Only its colors fade. Its width would lag behind when the details open. */
+.search-container { transition-property: background-color, border-color; }
 .panel-open .search-container { flex: 1; width: auto; max-width: 270px; margin-left: auto; }
 @media (max-width: 1100px) { .panel-open .search-container kbd { display: none; } }
 @media (min-width: 761px) and (max-width: 880px) {  /* Three columns wide */
