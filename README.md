@@ -197,7 +197,7 @@ Support my Caffeine Addiction (something that helps building this Addon):
 2. **Catch Pokémon:** As you review your Anki cards, encounter and catch Pokémon to add to your collection.
    Your Ankidex remembers each form you catch or receive in a trade, even after you release, evolve or trade it away. The reviewer Pokéball indicator and encounter Capture Requirements use this history. Seeing a Pokémon alone does not count as catching it.
    Under **Battle → Automatic Battle**, select **Catch if uncollected**. By default, **Current collection (Living Dex)** catches a form again when you no longer own a copy. To skip forms you've already caught, open **What Counts as Collected?** and choose **Ankidex history**.
-   Throw a Poké Ball from the Bag or the reviewer's Items list to catch a Pokémon before it faints. You can buy balls in the shop or find them while you review.
+   Throw a Poké Ball from the Bag or the reviewer's Items list to catch a Pokémon before it faints. You can buy balls in the shop or find them while you review. The better ones are in the shop more often as your trainer level rises.
    Use an escape item from the Bag to leave a battle and encounter a new Pokémon. A successful escape uses one item; if the encounter cannot be replaced, Ankimon reports whether the item was returned to your Bag.
 3. **Training:** Train your Pokémon using various methods to strengthen them for battles.
 
