@@ -107,8 +107,9 @@ def _make_shell_stub(shop_obj, *, defer_close=False, profile_page=None, has_prof
     shell.webview_items = _FakeWebView(_RecordingPage())
     shell.webview_team = _FakeWebView(_RecordingPage())
     shell.stack = MagicMock()
-    shell.loaded_screens = set()
-    shell.current_screen = "profile"
+    shell.loaded_screens = {shop_obj.SCREEN_PROFILE}
+    shell.current_screen = shop_obj.SCREEN_PROFILE
+    shell._pending_profile_action = None
     shell.push_screen_data = MagicMock()
     shell._save_ankidex_prefs = MagicMock()
     shell._save_geometry = MagicMock()
@@ -337,3 +338,39 @@ def test_load_screen_closes_profile_sprite_chooser_when_leaving_profile(shop_obj
     # Switching between non-Profile screens does not touch the chooser.
     shop_obj.AnkimonItemsWeb.load_screen(shell, shop_obj.SCREEN_TEAM)
     assert profile_page.scripts == []
+
+
+def test_closing_items_does_not_start_an_unused_profile_page(shop_obj):
+    profile_page = _RecordingPage()
+    shell, _ = _make_shell_stub(shop_obj, profile_page=profile_page)
+    shell.current_screen = shop_obj.SCREEN_ITEMS
+    shell.loaded_screens = {shop_obj.SCREEN_ITEMS}
+    event = MagicMock()
+    event.spontaneous.return_value = False
+
+    shell.closeEvent(event)
+    shell.hideEvent(event)
+
+    assert profile_page.scripts == []
+
+
+@pytest.mark.parametrize("exit_kind", ["close", "hide", "switch", "minimize", "defer"])
+def test_sprite_request_during_initial_profile_load(shop_obj, exit_kind):
+    shell, _ = _make_shell_stub(shop_obj, defer_close=exit_kind == "defer")
+    shell._pending_profile_action = "sprite"
+    shell.loaded_screens = {shop_obj.SCREEN_PROFILE, shop_obj.SCREEN_ITEMS}
+    shell.ready_screens = {shop_obj.SCREEN_ITEMS}
+    event = MagicMock()
+    event.spontaneous.return_value = exit_kind == "minimize"
+
+    if exit_kind == "switch":
+        shell.load_screen(shop_obj.SCREEN_ITEMS)
+    elif exit_kind in ("close", "defer"):
+        shell.closeEvent(event)
+    else:
+        shell.hideEvent(event)
+
+    # Simulate the initial WebChannel request arriving after the window event.
+    shell.profile_data = SimpleNamespace(get_profile_data=lambda: {})
+    action = shop_obj.TrainerBridge(shell).getProfile()["action"]
+    assert action == ("sprite" if exit_kind in ("minimize", "defer") else None)

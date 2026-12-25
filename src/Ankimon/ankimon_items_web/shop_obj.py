@@ -2834,6 +2834,12 @@ class AnkimonItemsWeb(QDialog):
         )
 
     def _close_profile_sprite_chooser(self):
+        # The first getProfile() may still be waiting for the page to load.
+        if self._pending_profile_action == "sprite":
+            self._pending_profile_action = None
+        # Running JS on an unused page starts a Chromium renderer.
+        if SCREEN_PROFILE not in self.loaded_screens:
+            return
         view = getattr(self, "webview_profile", None)
         page = view.page() if view is not None else None
         if page is not None:
