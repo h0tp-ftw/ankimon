@@ -2146,9 +2146,14 @@ def catch_pokemon(
     # If we arrive here, this means that ankimon_tracker_obj.caught == 1
     if not nickname:
         nickname = get_pretty_name_for_name(enemy_pokemon.name)
+    try:
+        save_caught_pokemon(enemy_pokemon, nickname, achievements)
+    except Exception:
+        # It was not saved, so the player must be able to catch it again.
+        ankimon_tracker_obj.caught -= 1
+        raise
     if collected_pokemon_ids is not None:
         collected_pokemon_ids.add(enemy_pokemon.id)  # Update cache
-    save_caught_pokemon(enemy_pokemon, nickname, achievements)
     events.emit(
         "catch",
         pokemon=enemy_pokemon.name,
