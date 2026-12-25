@@ -38,7 +38,7 @@
     "gui.show_sprites_across_ankimon": "Turn off to hide sprites, GIFs and HP/XP bars.\nThe Ankimon battle window keeps them.",
     "gui.web_theme": "Use dark or light mode for Items, Ankidex, Settings and the other menu screens.",
     "gui.hud_styling": "Colors and layout. Off leaves plain text and no bars.",
-    "gui.item_wishlist": "Items and TMs you want. You get a message when one shows up in the daily shop.\nPick from your bag or search for any item.",
+    "gui.item_wishlist": "Items and TMs you want. You get a message when one is in the daily shop.",
     "gui.pop_up_dialog_message_on_defeat": "Show a pop-up when you defeat a wild Pokémon.",
     "gui.pop_up_dialog_message_on_encounter": "Show a pop-up for rare or shiny Pokémon.",
     "gui.pop_up_dialog_message_on_item": "Show each item you receive. You still get the item when alerts are off.",
