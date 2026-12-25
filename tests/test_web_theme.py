@@ -239,20 +239,42 @@ def test_every_type_is_readable_on_its_own_color(theme, text):
         assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
 
 
-@pytest.mark.parametrize("theme", ["dark", "light"])
-def test_a_favorite_is_readable_on_its_card(theme):
-    """In the Pokémon PC, also while the light crosses the card."""
+def _card_colors(theme):
+    """In the Pokémon PC. Its stylesheet has the dark ones, as the page falls back to them."""
     pc = (SRC / "ankimon_pc_web" / "pc.css").read_text("utf-8")
     colors = _variables(PIXEL, ":root")
-    colors.update(re.findall(r"var\((--favorite-\w+), (#\w{6})\)", pc))
+    colors.update(re.findall(r"var\((--(?:favorite|friend)-\w+), (#\w{6})\)", pc))
     if theme == "light":
         colors.update(PIXEL_LIGHT)
+    return colors
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_a_favorite_is_readable_on_its_card(theme):
+    """Also while the light crosses the card."""
+    colors = _card_colors(theme)
     for surface in ("plate", "light"):
         for text in ("text-bright", "text-main", "text-muted", "shiny"):
             found = _contrast(colors[f"--{text}"], colors[f"--favorite-{surface}"])
             assert found >= 4.5, f"{text} on {surface}: {found:.2f}"
     assert _contrast(colors["--favorite-line"], colors["--bg-dark"]) >= 3
     assert _contrast(colors["--favorite"], colors["--bg-side"]) >= 3
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_best_friend_is_readable_on_its_card(theme):
+    """``gold`` is the name of a shiny one. The pink light crosses it in a moment, but the
+    teal one of a favorite can stand still."""
+    colors = _card_colors(theme)
+    for surface, text, least in (
+        *((surface, "ink", 4.5) for surface in ("plate", "light", "favorite")),
+        ("plate", "gold", 4.5),
+        ("light", "gold", 4),
+        ("favorite", "gold", 4.5),
+    ):
+        found = _contrast(colors[f"--friend-{text}"], colors[f"--friend-{surface}"])
+        assert found >= least, f"{text} on {surface}: {found:.2f}"
+    assert _contrast(colors["--friend-line"], colors["--bg-dark"]) >= 3
 
 
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])
