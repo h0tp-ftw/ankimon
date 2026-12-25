@@ -2955,6 +2955,22 @@ class AnkimonDB:
         )
         return True
 
+    def save_ball_miss(
+        self, encounter: Dict[str, Any], *, spend_item: Optional[str]
+    ) -> bool:
+        """Record the miss and pay for the ball together. Ball Fetch skips payment."""
+        from ..functions.encounter_persistence import ENCOUNTER_KEY
+
+        with self.lease_connection() as conn:
+            # Only report a miss once our own transaction has committed.
+            if conn.in_transaction or conn._disable_commit:
+                raise RuntimeError("Cannot record a throw inside another transaction.")
+            with conn, conn.cursor() as cursor:
+                if spend_item is not None and not self._spend_item(cursor, spend_item):
+                    return False
+                self._write_user_data(cursor, ENCOUNTER_KEY, encounter)
+        return True
+
     def consume_item(self, item_name: str, count: int = 1) -> bool:
         """Spend ``count`` units of ``item_name``. Returns whether they were.
 

@@ -53,8 +53,8 @@ from ..functions.poke_balls import POKE_BALLS, catch_chance
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import (
     changes_encounter,
+    encounter_to_dict,
     has_live_encounter,
-    save_current_encounter,
 )
 from ..functions.ev_items import (
     VITAMINS,
@@ -1179,14 +1179,19 @@ class ItemWindow(QWidget):
         if random.random() * 100 >= chance:
             main = self.main_pokemon
             fetched = not enemy.ball_missed and fetches_ball(main, enemy)
-            if not fetched and not self._consume_one(item_name):
-                return refuse(f"You have no {_item_title(item_name)} left.")
-            enemy.ball_missed = True
             try:
-                # Or a restart would let Ball Fetch bring back another one.
-                save_current_encounter(services.db, enemy)
+                saved = services.db.save_ball_miss(
+                    dict(encounter_to_dict(enemy), ball_missed=True),
+                    spend_item=None if fetched else item_name,
+                )
             except Exception as exc:
                 self.logger.log("error", f"Could not save the missed throw: {exc}")
+                return refuse(
+                    "Could not save the throw. No ball was used. Please try again."
+                )
+            if not saved:
+                return refuse(f"You have no {_item_title(item_name)} left.")
+            enemy.ball_missed = True
             if fetched:
                 message = translate(
                     "ball_fetched",
