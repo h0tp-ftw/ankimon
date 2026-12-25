@@ -49,7 +49,7 @@ from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
 from ..functions import rotom
-from ..functions.poke_balls import POKE_BALLS, catch_chance
+from ..functions.poke_balls import POKE_BALLS, catch_chance, chance_text
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import (
     changes_encounter,
@@ -83,6 +83,10 @@ UserRole = 1000
 
 def _item_title(item_name: str) -> str:
     return item_name.replace("-", " ").title()
+
+
+def _shown_name(item_name: str) -> str:
+    return localized_item_name(item_name, _item_title(item_name))
 
 
 class ItemWindow(QWidget):
@@ -592,7 +596,8 @@ class ItemWindow(QWidget):
     ) -> dict:
         """Invoke the right use-action for an item without requiring the bag UI
         to be visible. Returns {ok, message} for callers that want to surface
-        a result (e.g. the web Items window's toast).
+        a result (e.g. the web Items window's toast). A ball, an escape and a heal
+        leave it to them, so the player doesn't read the same thing twice.
 
         The reviewer can heal, escape, throw a ball or equip the current
         companion without another dialog. Other bag entry points keep their
@@ -625,7 +630,7 @@ class ItemWindow(QWidget):
                     hp_heal,
                     item_name,
                     self.achievements,
-                    from_reviewer=from_reviewer,
+                    quiet=True,
                 ):
                     return {
                         "ok": False,
@@ -658,12 +663,17 @@ class ItemWindow(QWidget):
             if name == rotom.CATALOG:
                 return self._prompt_and_change_rotom()
             if name in self.escape_items:
-                if self.Handle_EscapeItem(item_name, from_reviewer=from_reviewer):
-                    return {"ok": True, "message": f"Escaped using {name}."}
-                return {"ok": False, "message": f"Could not escape using {name}."}
+                message = self._got_away_message()
+                if self.Handle_EscapeItem(item_name, quiet=True):
+                    return {"ok": True, "message": message}
+                return {
+                    "ok": False,
+                    "message": f"Could not escape using {_shown_name(item_name)}.",
+                }
             if name in self.poke_balls:
                 return self.Handle_Pokeball(
                     item_name,
+                    quiet=True,
                     from_reviewer=from_reviewer,
                     expected_chance=expected_chance,
                 )
@@ -1001,8 +1011,9 @@ class ItemWindow(QWidget):
             self._item_action_in_progress = False
 
     @changes_encounter
-    def Handle_EscapeItem(self, item_name: str, *, from_reviewer: bool = False) -> bool:
+    def Handle_EscapeItem(self, item_name: str, *, quiet: bool = False) -> bool:
         """Spend an escape item, replace the encounter, and record its outcome."""
+        message = self._got_away_message()
         if self.main_pokemon is None or not has_live_encounter(
             services.db, self.enemy_pokemon
         ):
@@ -1067,11 +1078,14 @@ class ItemWindow(QWidget):
                 self.logger.log(
                     "warning", f"Could not record the escaped encounter: {exc}"
                 )
-        self._report_item_use(
-            f"You used the {item_name} and successfully escaped the battle!",
-            from_reviewer,
-        )
+        self._report_item_use(message, quiet)
         return True
+
+    def _got_away_message(self) -> str:
+        """Made before the escape, which puts another Pokémon in its place."""
+        enemy = self.enemy_pokemon
+        name = getattr(enemy, "display_name", None) or getattr(enemy, "name", "")
+        return services.translator.translate("flee_success", pokemon_name=name)
 
     def _return_item(self, item: dict, item_name: str, action: str, exc) -> None:
         """Give back an item whose effect failed, and tell the player."""
@@ -1084,24 +1098,24 @@ class ItemWindow(QWidget):
                 f"Could not return {item_name} after the failure: {refund_exc}",
             )
             message = (
-                f"Could not {action}. Your {item_name} could not be returned "
+                f"Could not {action}. Your {_shown_name(item_name)} could not be returned "
                 "to your bag. Please report this problem before using "
                 "another one."
             )
         else:
             message = (
-                f"Could not {action}. Your {item_name} was returned to your bag. "
+                f"Could not {action}. Your {_shown_name(item_name)} was returned to your bag. "
                 "Please try again."
             )
         self._refresh_bag()
         services.ui.warn(message)
 
-    def _report_item_use(self, message: str, from_reviewer: bool) -> None:
+    def _report_item_use(self, message: str, quiet: bool) -> None:
         # showEvent rebuilds the grid on open. Avoid building widgets for the
         # entire inventory when only the compact picker was visible.
-        if not from_reviewer or (is_alive(self) and self.isVisible()):
+        if not quiet or (is_alive(self) and self.isVisible()):
             self._refresh_bag()
-        if from_reviewer:
+        if quiet:
             self.logger.log("info", message)
         else:
             self.logger.log_and_showinfo("info", message)
@@ -1129,42 +1143,52 @@ class ItemWindow(QWidget):
             caught=caught,
         )
 
+    def _why_no_throw(self) -> str:
+        """Why the wild Pokémon can't be thrown at now, or nothing if it can."""
+        enemy = self.enemy_pokemon
+        translate = services.translator.translate
+        if self.main_pokemon is None or not has_live_encounter(services.db, enemy):
+            return "There is no wild Pokémon to catch."
+        if enemy.hp < 1:
+            # Manual mode is waiting for a decision, and that catch is free.
+            return translate("flee_enemy_fainted")
+        if enemy.already_caught:
+            return "You have already caught this Pokémon."
+        return translate("ball_wait") if enemy.ball_thrown else ""
+
+    def throw_state(self, item_name: str) -> dict:
+        """What the web Bag shows for a ball: the chance, or why it has to wait."""
+        why = self._why_no_throw()
+        chance = "" if why else f"{chance_text(self.catch_chance(item_name))}%"
+        return {"use_disabled": bool(why), "use_note": why, "catch_chance": chance}
+
     @changes_encounter
     def Handle_Pokeball(
         self,
         item_name: str,
         *,
+        quiet: bool = False,
         from_reviewer: bool = False,
         expected_chance: Optional[float] = None,
     ) -> dict:
         """Throw a ball at the wild Pokémon, which doesn't have to faint first.
 
-        Each battle turn allows one throw, as in the games.
-        Returns {ok, message, caught}. A throw that misses is still ``ok``: it
+        Each battle turn allows one throw, as in the games. A ``quiet`` one leaves
+        the message to the caller. Returns {ok, message, caught}. A throw that misses is still ``ok``: it
         used up the ball, unless Ball Fetch brought it back.
         """
 
         def refuse(message):
-            self.logger.log_and_showinfo("error", message)
+            show = self.logger.log if quiet else self.logger.log_and_showinfo
+            show("error", message)
             return {"ok": False, "message": message, "caught": False}
 
         enemy = self.enemy_pokemon
-        if self.main_pokemon is None or not has_live_encounter(services.db, enemy):
-            return refuse("There is no wild Pokémon to catch.")
-        if enemy.hp < 1:
-            # Manual mode is waiting for a decision, and that catch is free.
-            return refuse(
-                "The wild Pokémon has fainted. You can catch it without a Poké Ball."
-            )
-
-        if enemy.already_caught:
-            return refuse("You have already caught this Pokémon.")
-
-        if enemy.ball_thrown:
-            return refuse(services.translator.translate("ball_wait"))
-
+        why = self._why_no_throw()
+        if why:
+            return refuse(why)
         if not self._in_stock(item_name):
-            return refuse(f"You have no {_item_title(item_name)} left.")
+            return refuse(f"You have no {_shown_name(item_name)} left.")
 
         # Resolve imports before spending the ball, as for an escape item.
         from .. import reviewer_ui
@@ -1196,7 +1220,7 @@ class ItemWindow(QWidget):
                     "Could not save the throw. No ball was used. Please try again."
                 )
             if not saved:
-                return refuse(f"You have no {_item_title(item_name)} left.")
+                return refuse(f"You have no {_shown_name(item_name)} left.")
             enemy.ball_missed = enemy.ball_thrown = True
             if fetched:
                 message = translate(
@@ -1207,7 +1231,7 @@ class ItemWindow(QWidget):
                 )
             else:
                 message = translate("ball_missed", pokemon_name=name)
-            self._report_item_use(message, from_reviewer)
+            self._report_item_use(message, quiet)
             return {"ok": True, "message": message, "caught": False}
 
         error = None
@@ -1216,7 +1240,8 @@ class ItemWindow(QWidget):
             catch_pokemon(
                 enemy,
                 tracker,
-                self.logger,
+                # With a logger it can show a pop-up, which would repeat our message.
+                self.logger if from_reviewer else None,
                 "",
                 reviewer_ui._collected_pokemon_ids,
                 self.achievements,
@@ -1227,9 +1252,9 @@ class ItemWindow(QWidget):
         if not enemy.already_caught:
             tracker.caught = 0  # Or the next catch would count as a repeat.
             self.logger.log("error", f"Could not catch {name}: {error}")
-            message = f"Could not catch {name}. No ball was used. Please try again."
-            services.ui.warn(message)
-            return {"ok": False, "message": message, "caught": False}
+            return refuse(
+                f"Could not catch {name}. No ball was used. Please try again."
+            )
         if error is not None:
             # A badge or the PC grid can fail after the save. It is still caught.
             self.logger.log("error", f"Error after saving {name}: {error}")
@@ -1243,9 +1268,7 @@ class ItemWindow(QWidget):
             self.logger.log("error", f"Error after catching {name}: {exc}")
         run_catch_hooks()
         message = translate("caught_wild_pokemon", enemy_pokemon_name=name)
-        # catch_pokemon has already shown its own pop-up if that setting is on.
-        shown = self.settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True
-        self._report_item_use(message, from_reviewer or shown)
+        self._report_item_use(message, quiet)
         return {"ok": True, "message": message, "caught": True}
 
     def _refresh_bag(self):
@@ -1329,7 +1352,7 @@ class ItemWindow(QWidget):
         item_name: str,
         achievements,
         *,
-        from_reviewer: bool = False,
+        quiet: bool = False,
     ) -> bool:
         """Heal the main Pokemon with ``item_name``, consuming one from the bag.
 
@@ -1464,9 +1487,7 @@ class ItemWindow(QWidget):
         if check is False:
             receive_badge(20, achievements)
         play_effect_sound(self.settings_obj, "HpHeal")
-        self._report_item_use(
-            f"{prevo_name} was healed for {actual_heal} HP.", from_reviewer
-        )
+        self._report_item_use(f"{prevo_name} was healed for {actual_heal} HP.", quiet)
         return True
 
     def _heal_main_pokemon(self, item_name: str, heal_points: int) -> bool:

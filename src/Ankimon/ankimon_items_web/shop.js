@@ -97,6 +97,12 @@
         preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), render);
     };
 
+    // The battle went on while this page was open.
+    window.refreshBalls = function (balls) {
+        for (const item of state.data?.items || []) Object.assign(item, balls[item.name.toLowerCase()]);
+        render();
+    };
+
     function preloadImages(urls, callback) {
         Promise.all(urls.map((url) => new Promise((done) => {
             const image = new Image();
@@ -318,7 +324,7 @@
         $('det-balance').classList.toggle('short', short);
 
         $('use-btn').classList.toggle('hidden', !owned || item.is_tm || isCharm(item));
-        paintButton($('use-btn'), item.use_disabled ? item.unavailable_label
+        paintButton($('use-btn'), item.unavailable_label ? item.unavailable_label
             : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
             : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled);
 
@@ -328,7 +334,7 @@
         if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny);
 
         $('det-note').textContent = inShop || !owned ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
-            : isCharm(item) ? 'It works on its own in your bag.' : '';
+            : isCharm(item) ? 'It works on its own in your bag.' : item.use_note || '';
 
         // The main action comes first: buying in the shop, using in the bag.
         const main = inShop ? $('buy-box') : $('use-btn');
@@ -354,7 +360,7 @@
             ['Power', item.move_power],
             ['Accuracy', item.move_accuracy],
             ['PP', item.move_pp],
-        ].filter(([, value]) => value) : [];
+        ].filter(([, value]) => value) : item.catch_chance ? [['Chance to catch', item.catch_chance]] : [];
         $('det-stats').replaceChildren(...stats.map(([name, value]) => {
             const row = element('div');
             row.append(element('dt', '', name), element('dd', '', value));

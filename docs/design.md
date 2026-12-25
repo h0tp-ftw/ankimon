@@ -137,7 +137,10 @@ and tiles.
   have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
   in fragments beside it.
 - Show what an action leaves before the player takes it. When it can't be done,
-  turn the button off and say what is missing: "You need 2,140¥ more."
+  turn the button off and say what is missing: "You need 2,140¥ more." A Poké Ball
+  shows its chance against the wild Pokémon, and both follow the battle while the
+  window is open.
+- Say what happened once, in the message at the top. No pop-up repeats it.
 - The categories open under the list that you are in. The other list opens at the
   same category. While a category is open, the arrow on its list leads back to
   everything. A narrow window has one menu for all of it.

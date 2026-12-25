@@ -404,6 +404,12 @@ def notify_stats_changed():
         print(f"[Ankimon] notify_stats_changed failed: {e}")
 
 
+def show_ball_odds():
+    """Keep the Bag right if it is open while the battle goes on beside it."""
+    if is_alive(_items_web_window):
+        _items_web_window.refresh_balls()
+
+
 def show_in_pc(individual_id):
     """``notify_stats_changed()`` after this Pokémon changed into another one.
 

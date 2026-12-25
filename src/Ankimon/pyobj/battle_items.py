@@ -786,9 +786,9 @@ class BattleItemsDialog(PixelDialog):
                 reviewer_tooltip(f"{failed} {updated}")
                 return
             done = result["ok"]
-            if done and choice.action == "ball":
+            if choice.action == "ball":
                 # A catch has shown its own message already.
-                if not result["caught"]:
+                if not result.get("caught"):
                     reviewer_tooltip(result["message"])
                 return
         message = {

@@ -196,6 +196,12 @@ class Reviewer_Manager:
                 refresh_battle_buttons()
         except Exception:
             pass
+        try:
+            from ..singletons import show_ball_odds
+
+            show_ball_odds()
+        except Exception:
+            pass
 
     def _resolve_addon_package(self):
         """Return the add-on package name for building /_addons/ media URLs."""

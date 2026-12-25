@@ -441,6 +441,32 @@ def _run(directory):
             settle()
         assert owned("potion") == 1 and main.hp > 1
 
+        # A Poké Ball: the panel says how likely the catch is, or why it has to wait,
+        # and follows the battle while the page is open.
+        from harness.fixtures import set_enemy
+
+        wild = set_enemy(driver.services, driver.events, {"species": "Magikarp", "level": 5})
+        with patch("Ankimon.pyobj.item_window.has_live_encounter", return_value=True):
+            db.add_item("great-ball", 3)
+            window.update_ui_data()
+            wait(f"!!document.querySelector({json.dumps(tile('great-ball'))})")
+            click(tile("great-ball"))
+            assert text("#det-stats") == "Chance to catch87%"
+            assert text("#use-btn") == "Throw at wild Pokémon ×3"
+            screenshot("ball")
+            with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
+                click("#use-btn")
+                wait("document.querySelector('#use-btn').disabled")
+            assert text("#toast") == "Magikarp broke free!"
+            assert text("#det-stats") == "" and owned("great-ball") == 2
+            assert "one ball each turn" in text("#det-note")
+            screenshot("ball-wait")
+            wild.ball_thrown, wild.hp = False, wild.max_hp // 2  # As after a battle turn
+            driver.services.reviewer.refresh_hud()
+            wait("!document.querySelector('#use-btn').disabled")
+            assert text("#det-stats") == "Chance to catch92%" and text("#det-note") == ""
+            assert js("document.querySelector('[aria-current=\"true\"].item-tile').dataset.itemName") == "great-ball"
+
         # Search covers names with and without spaces, and counts each category.
         db.save_item(None, "swordsdance", 1, category_id=37)
         window.update_ui_data()

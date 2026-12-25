@@ -59,6 +59,7 @@ def _exercise_bag(profile):
     _check_one_ball_each_turn(driver, bag, db)
     _check_ball_fetch(driver, bag, db)
     _check_escape_items(driver, bag, db)
+    _check_the_bag_says_it_once(driver, bag, db)
 
 
 def _check_evolution(driver, bag, db, singletons):
@@ -804,6 +805,48 @@ def _check_escape_items(driver, bag, db):
         assert bag.dispatch_use(item, from_reviewer=True)["ok"], item
         assert wild._ankimon_encounter_token is not token
         assert db.get_item(item) is None and db.get_pokemon_count() == total
+
+
+def _check_the_bag_says_it_once(driver, bag, db):
+    """The web Bag shows the returned message, so no pop-up may repeat it."""
+    from Ankimon.pyobj import item_window
+    from harness.fixtures import set_enemy
+
+    services = driver.services
+    wild = services.enemy_pokemon
+    db.add_item("great-ball", 9)
+    db.add_item("poke-toy", 1)
+    turned_off = {"use_disabled": True, "catch_chance": ""}
+
+    def use(item, roll=0.999):
+        with (
+            patch.object(bag.logger, "log_and_showinfo") as pop_up,
+            patch.object(item_window.random, "random", return_value=roll),
+        ):
+            result = bag.dispatch_use(item)
+        pop_up.assert_not_called()
+        return result["message"]
+
+    # Also with the pop-up for each catch and defeat turned on
+    services.settings.set("gui.pop_up_dialog_message_on_defeat", True)
+    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
+    state = bag.throw_state("great-ball")
+    assert state == {"use_disabled": False, "use_note": "", "catch_chance": "27%"}
+    assert use("great-ball") == "Snorlax broke free!"
+    state = bag.throw_state("great-ball")
+    assert state == dict(turned_off, use_note=use("great-ball"))
+    assert "one ball each turn" in state["use_note"]
+    wild.ball_thrown = False  # As after a battle turn
+    assert "Snorlax" in use("great-ball", roll=0)
+
+    set_enemy(services, driver.events, {"species": "Snorlax", "level": 9})
+    assert use("poke-toy") == "Got away safely from Snorlax!"
+    wild.ball_thrown, wild.hp = False, 0
+    state = bag.throw_state("great-ball")
+    assert state == dict(turned_off, use_note=use("great-ball"))
+    assert "fainted" in state["use_note"]
+    services.settings.set("gui.pop_up_dialog_message_on_defeat", False)
+    set_enemy(services, driver.events, {"species": "Pidgey"})
 
 
 if __name__ == "__main__":

@@ -2683,6 +2683,23 @@ class AnkimonItemsWeb(QDialog):
         # triggering gameplay logic finish (DB writes are already committed).
         QTimer.singleShot(0, self._run_live_refresh)
 
+    def refresh_balls(self):
+        """Keep the odds and the Throw button right while the Bag is open in a review.
+
+        Runs after every card. It sends only the balls: the whole bag would read
+        each Pokémon in the collection."""
+        if (
+            self.current_screen != SCREEN_ITEMS
+            or not self.isVisible()
+            or SCREEN_ITEMS not in self.ready_screens
+        ):
+            return
+        bag = self.item_window
+        balls = {name: bag.throw_state(name) for name in bag.poke_balls}
+        self.webview_items.page().runJavaScript(
+            f"if (window.refreshBalls) window.refreshBalls({json.dumps(balls)});"
+        )
+
     def show_waiting_updates(self):
         """Mark the updates in update_notice on every page, as each stays loaded."""
         script = (
@@ -3147,6 +3164,8 @@ class AnkimonItemsWeb(QDialog):
             # The flavor text quotes the classic flat amount; healing items
             # scale with max HP here. The summary is in English, so other
             # languages keep the flavor text too.
+            if entry["category"] == "pokeball":
+                entry.update(self.item_window.throw_state(name))
             heal_summary = heal_item_summary(name.lower())
             if heal_summary and _lang_code() == "en":
                 entry["description"] = heal_summary
