@@ -292,7 +292,8 @@ def _plain_side(battler, settings):
     formats = {"id": "[#{}]", "shiny": "⭐", "gen": "(Gen {})", "level": "Lv {}"}
     parts = [formats.get(key, "{}").format(text) for key, text in facts.items()]
     types = "/".join(escape(name) for _, name in _types(battler, settings))
-    line = " ".join([*parts, types] if types else parts)
+    # Dashes set the types apart from what is beside them.
+    line = " - ".join(filter(None, (" ".join(parts), types)))
 
     condition = captured = ""
     show_status = _status_shown(battler, settings)
@@ -304,7 +305,7 @@ def _plain_side(battler, settings):
         and battler.owned
         and _shown(settings, "owned_indicator")
     ):
-        captured = " " + _CAPTURED.format("")
+        captured = (" - " if types else " ") + _CAPTURED.format("")
 
     if line:
         line += captured

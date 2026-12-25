@@ -625,12 +625,30 @@ def test_wild_types_stand_before_its_condition():
     ) in _painted(mgr)
 
 
-def test_plain_types_end_the_wild_ones_name_line():
+def _plain_line(mgr):
+    html = _painted(mgr)
+    assert "Electric" not in html, "only the wild one's types are shown"
+    line = re.search(r'<div id="name-display".*?</div>', html).group()
+    return " ".join(re.sub(r"<[^>]*>", "", line).split())
+
+
+def test_plain_types_have_dashes_around_them():
     mgr = _type_manager("Fire", "Flying")
     mgr.settings.values["gui.hud_styling"] = False
-    html = _painted(mgr)
-    assert "Lv 5 Fire/Flying </div>" in html
-    assert "Electric" not in html
+    assert _plain_line(mgr).endswith("Lv 5 - Fire/Flying")
+    mgr._ownership_cache[mgr.enemy_pokemon.id] = True
+    mgr.enemy_pokemon.battle_status = "brn"
+    assert _plain_line(mgr).endswith("Lv 5 - Fire/Flying - [CAPTURED] | *BURNED")
+    mgr.settings.values["gui.hud_enemy_type"] = False
+    assert _plain_line(mgr).endswith("Lv 5 [CAPTURED] | *BURNED")
+
+
+def test_plain_types_alone_start_without_a_dash():
+    mgr = _type_manager("Fire")
+    mgr.settings.values["gui.hud_styling"] = False
+    for part in ("id", "gen", "lvl", "name", "gender"):
+        mgr.settings.values[f"gui.hud_pokemon_{part}"] = False
+    assert _plain_line(mgr) == "Fire"
 
 
 @pytest.mark.parametrize("styled", [True, False])

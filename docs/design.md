@@ -524,7 +524,8 @@ the styles.
 - The wild Pokémon's types are off by default (**Enemy Type**). They stand beside its
   sprite, before a condition. That comes and goes, and the types stay where they are.
   Each is a word in its own color, not a `px-type`: a condition's box stands out because
-  it is the only one. With **Styling** off, they end the name line.
+  it is the only one. With **Styling** off, they come after the level. Dashes set them
+  apart from what is beside them on that line: `Lv 48 - Fire/Flying - [CAPTURED]`.
 - A type that changes in battle, as with Protean, changes here too (`current_wild_types`).
 - By default, a condition is in a small box of its own color, the `--status-` colors in
   `pixel-ui.css`. **Status style** can turn it into plain text like the boosts. Nothing
