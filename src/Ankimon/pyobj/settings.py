@@ -52,6 +52,8 @@ DEFAULT_CONFIG = {
     "gui.ankidex_type_colors": True,
     "gui.gif_in_collection": True,
     "gui.gif_mode_override": False,
+    # The switch in the Pokémon PC. Settings has "gui.gif_in_collection" for every window.
+    "gui.pc_disable_animations": False,
     "gui.show_sprites_across_ankimon": True,
     "gui.hud_styling": True,
     "gui.web_theme": "auto",
@@ -214,13 +216,14 @@ class Settings:
 
     def load_config(self):
         config = {}
+        repaired = False
 
         # First, try to load from database
         if services.db is not None:
             try:
                 if services.db.has_config():
                     config = services.db.get_all_config()
-                    self._apply_type_coercion(config)
+                    repaired = self._apply_type_coercion(config)
             except Exception as e:
                 print(f"Ankimon: Error loading config from database: {e}")
 
@@ -310,7 +313,10 @@ class Settings:
             config["gui.gif_mode_override"] = True
 
         modified = (
-            bool(renamed) or legacy_sprite_mode_migrated or gif_mode_override_migrated
+            repaired
+            or bool(renamed)
+            or legacy_sprite_mode_migrated
+            or gif_mode_override_migrated
         )
         # Present one three-way choice to both settings windows. The boolean
         # from an older build remains authoritative if it hides the buttons.
@@ -373,7 +379,10 @@ class Settings:
         return self.config
 
     def _apply_type_coercion(self, config):
-        """Restore setting types after decoding SQLite scalars."""
+        """Restore setting types after decoding SQLite scalars.
+
+        Returns whether a number was repaired and has to be saved again.
+        """
         # Numeric hotkeys would otherwise become number fields in web settings,
         # preventing a switch from e.g. 5 to a letter or key combination.
         for key in (
@@ -406,6 +415,29 @@ class Settings:
                     print(
                         f"Ankimon: Warning: Could not convert '{config[key]}' for key '{key}' to int."
                     )
+
+        # Start-up can't go on without these. The repaired number is saved too,
+        # because phone rewards and AnkiSync read the stored text with int().
+        repaired = False
+        for key in (
+            "misc.language",
+            "trainer.cash",
+            "trainer.level",
+            "trainer.total_xp",
+            "trainer.xp",
+        ):
+            if key not in config or type(config[key]) is int:
+                continue
+            try:
+                number = int(config[key])
+            except (TypeError, ValueError, OverflowError):
+                number = DEFAULT_CONFIG.get(key, 0)
+                print(
+                    f"Ankimon: Warning: '{config[key]}' is not a number for key '{key}'. Using {number}."
+                )
+            config[key] = number
+            repaired = True
+        return repaired
 
     def _apply_hud_toggle_autosync(
         self, config, previous_value=None, explicit_overrides=None

@@ -224,6 +224,24 @@ def test_new_default_config_keys_present(isolated_env):
     assert cfg["controls.team_cycle_count"] == 3
 
 
+def test_the_pc_animation_switch_outlives_restarts_and_updates(isolated_env):
+    """It is off for a save from before it, and later defaults never replace a choice."""
+    key = "gui.pc_disable_animations"
+    settings_mod = isolated_env["settings_mod"]
+    settings, db = _settings_with_real_db(isolated_env)
+    db.delete_config_value(key)  # As an older version left it
+    assert settings_mod.Settings().get(key) is False
+
+    for choice in (True, False, True):
+        settings_mod.Settings().set(key, choice)
+        db = isolated_env["db_mod"].AnkimonDB()  # Anki starts again.
+        isolated_env["services"].db = db
+        # An update brings other new settings, so the whole config is saved again.
+        db.delete_config_value("gui.web_theme")
+        assert settings_mod.Settings().get(key) is choice
+        assert settings_mod.Settings().get(key) is choice
+
+
 def test_main_economy_schema_preserved(isolated_env):
     """GUARD: keep main's cash-reward design (amount=40 + earned-today/last-date);
     do NOT regress to exp's amount=100 / missing keys."""
@@ -571,7 +589,7 @@ def test_gif_visibility_ui_and_setting_copy_are_wired():
 
     assert names["gui.gif_in_collection"] == "Show GIFs Across Ankimon"
     assert descriptions["gui.gif_in_collection"] == (
-        "Use GIFs in the PC Box, reviews and other windows."
+        "Use GIFs in the Pokémon PC, reviews and other windows."
     )
     assert descriptions["gui.show_sprites_across_ankimon"] == (
         "Turn off to hide sprites, GIFs and HP/XP bars.\n"

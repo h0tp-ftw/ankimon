@@ -11,7 +11,6 @@
 	height: calc(56 * var(--px));
 	pointer-events: none;
 }
-.ankimon-sprites-hidden .porygon { display: none; }
 
 .porygon b, .porygon i::before, .porygon i::after {
 	content: "";
@@ -33,6 +32,11 @@
 .porygon.loose .head {
 	clip-path: polygon(0 var(--chin), var(--neck) var(--chin), var(--neck) var(--h), var(--w) var(--h), var(--w) 0, 0 0);
 	transform-origin: calc(17.5 * var(--px)) calc(13 * var(--px));
+}
+.porygon.disk.loose {
+	--side: calc(11 * var(--px));  /* To the shutter */
+	& b { clip-path: polygon(0 0, var(--side) 0, var(--side) var(--h), calc(100% - var(--side)) var(--h), calc(100% - var(--side)) 0, 100% 0, 100% 100%, 0 100%); }
+	& .head { clip-path: inset(0 var(--side) calc(100% - var(--h)) var(--side)); transform-origin: 50% calc(17.5 * var(--px)); }
 }
 
 /* Every piece has the old picture and the new one. The old one is gray while it waits

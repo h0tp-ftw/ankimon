@@ -4,7 +4,7 @@ harness/real_env.py — boot the REAL Ankimon add-on headless, under offscreen Q
 This is Tier 2: it runs the genuine `import Ankimon` (the real __init__.py ->
 singletons.py -> every real Qt window), with only the Anki *host* faked
 (harness/fake_aqt.py) and real PyQt6 in offscreen mode. So the real widgets,
-real memory, real PC box, real everything are exercised — just not rendered to a
+real memory, real windows, real everything are exercised — just not rendered to a
 screen — which is what makes real-Qt glitches / memory behaviour reproducible.
 
 PREREQUISITE: must run under a Python that has PyQt6 + requests + markdown, with
@@ -157,7 +157,13 @@ def start_real_session(
             webengine = False
 
     # Real PyQt6 first (needs the offscreen platform + native libs already loadable).
-    from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QInputDialog
+    from PyQt6.QtWidgets import (
+        QApplication,
+        QDialog,
+        QFileDialog,
+        QInputDialog,
+        QMessageBox,
+    )
 
     app = QApplication.instance() or QApplication(["ankimon-harness"])
 
@@ -188,6 +194,10 @@ def start_real_session(
         )
     except Exception:
         pass
+
+    # The native file dialogs block as well. The player cancels them.
+    for name in ("getSaveFileName", "getOpenFileName"):
+        setattr(QFileDialog, name, staticmethod(lambda *a, **k: ("", "")))
 
     # QInputDialog.* are blocking static modals too (e.g. item_window's "Select
     # Pokemon" getItem). Auto-accept with a valid default so a real boot / a GUI

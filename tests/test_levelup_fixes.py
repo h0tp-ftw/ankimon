@@ -491,6 +491,37 @@ def test_xp_share_exact_threshold_keeps_stored_xp(monkeypatch):
     assert record["xp"] == needed
 
 
+# --- Saved CP: it moves with the level and EVs (#1409) ----------------------
+
+
+@pytest.mark.parametrize("reward", ["level-up", "evs", "xp-share"])
+def test_a_reward_updates_the_saved_cp(monkeypatch, no_levelup_moves, reward):
+    """The deck list and the Team screen show the CP saved with the Pokémon."""
+    from Ankimon.business import calculate_cp_from_dict
+    from Ankimon.functions.mobile_sync import _calculate_mobile_reward
+
+    record = _reward_record(50, 0)
+    before = record["cp"] = calculate_cp_from_dict(record)
+    if reward == "xp-share":
+        _grant(monkeypatch, record, 9000)
+    else:
+        xp, evs = (9000, {}) if reward == "level-up" else (0, {"attack": 40})
+        _calculate_mobile_reward(
+            record, xp, evs, _cap_settings(False), 1, xp_share=False
+        )
+    assert record["level"] == (50 if reward == "evs" else 51)
+    assert record["cp"] == calculate_cp_from_dict(record) > before
+
+
+@pytest.mark.parametrize("field", ["iv", "ev", "base_stats"])
+def test_unusable_numbers_cost_no_shared_xp(monkeypatch, field):
+    """CP is only shown, so failing to work it out must not lose the reward."""
+    record = _reward_record(50, 0, cp=1234, **{field: {"hp": None}})
+    _grant(monkeypatch, record, 9000)
+    assert record["level"] == 51
+    assert record["cp"] == 1234
+
+
 def _defeat(monkeypatch, level, xp, remove_cap=False, popups=False, in_bulk=False):
     """Defeat a wild Magikarp; return the live Pokémon, the messages and the pop-ups."""
     from Ankimon.functions import encounter_functions as ef

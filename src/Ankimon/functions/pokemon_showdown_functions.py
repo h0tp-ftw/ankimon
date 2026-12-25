@@ -14,9 +14,19 @@ from ..singletons import main_pokemon, logger
 from ..services import services
 from ..pyobj.error_handler import show_warning_with_traceback
 
+SHOWDOWN_DIALOG_OBJECT_NAME = "AnkimonShowdownExportDialog"
+
+
 def export_to_pkmn_showdown():
+    if mw is not None:
+        for existing in mw.findChildren(QDialog, SHOWDOWN_DIALOG_OBJECT_NAME):
+            existing.close()
+            existing.deleteLater()
+
     # Create a main window
     window = QDialog(mw)
+    window.setObjectName(SHOWDOWN_DIALOG_OBJECT_NAME)
+    window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
     set_window_icon(window)
     window.setWindowTitle("Export Pokemon to Pkmn Showdown")
     for stat, value in main_pokemon.ev.items():

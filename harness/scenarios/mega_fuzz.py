@@ -15,9 +15,11 @@ over auto-discovered targets, until something breaks or N steps pass.
   ACTION space  (rng per step, weighted) — every verb a user has:
     gameplay : answer(ease) · catch · defeat · encounter · set_setting
     GUI      : open-menu · click-button · type-weird · close-window
-    RIGHT-CLICK → context-menu   (PC box: favorite/give-item/release/trade/rename/evolve)
+    PC       : what the page of the Pokémon PC can ask its bridge for (favorite, rename,
+               moves and locks, items, make active, evolve, trade, release)
   Targets auto-discover from live widgets — a window that opens mid-run is fuzzed for
-  free; a PokemonSlotButton that appears becomes right-clickable.
+  free. The pages of the web shell stay empty (no Chromium), so clicks inside them
+  aren't covered; harness/checks/probe_real_pc.py does that for the PC.
 
 Built for reproducibility, because a bad GUI action can HARD-crash the process (a
 C++ Qt abort uncatchable from Python):
@@ -61,7 +63,7 @@ WEIRD = [
 EASES = ["again", "hard", "good", "easy"]
 
 # A populated save for the seeded/corrupt worlds — a main + a teamful + a boxful, so
-# the PC box has plenty of slots to right-click and plenty of data to render.
+# the PC has plenty of Pokémon to work with and plenty of data to load.
 BIG_TEAM = {
     "main": {"species": "Gengar", "level": 50, "nickname": "Spooky"},
     "team": [
@@ -84,7 +86,7 @@ BIG_TEAM = {
             ]
         )
     ],
-    "items": {"Pokeball": 25, "Potion": 10, "Rare Candy": 5},
+    "items": {"Pokeball": 25, "Potion": 10, "Rare Candy": 5, "leftovers": 2},
 }
 
 
@@ -140,15 +142,49 @@ def _candidates(app):
     return btns, edits
 
 
-def _rightclickables(app):
-    """Any live widget exposing a ``rightClicked`` signal — PC box slots, etc."""
-    out = [
-        w
-        for w in app.allWidgets()
-        if w.isVisible() and w.isEnabled() and hasattr(type(w), "rightClicked")
-    ]
-    out.sort(key=lambda w: (w.objectName(), _describe(w)))
-    return out
+def _pc_bridge():
+    """What the page of the Pokémon PC talks to, once the web shell was opened."""
+    from Ankimon import singletons
+
+    window = singletons._items_web_window
+    return window.pc_bridge if singletons.is_alive(window) else None
+
+
+def _pc_action(rng, ask):
+    """A random (name, arguments) that the PC page can send to its bridge."""
+    query = {
+        "search": rng.choice([""] * 6 + WEIRD),
+        "sort": rng.choice(["cp", "date", "id", "name", "level", "friendship", "iv"]),
+        "descending": rng.random() < 0.5,
+        "box": rng.choice([0, 0, 0, 1, -1, 99]),
+    }
+    found = ask("getBox", json.dumps(query)).get("pokemon")
+    found = found or ask("getBox", "").get("pokemon")
+    # The page can still show a Pokemon that is gone.
+    stale = not found or rng.random() < 0.1
+    iid = "gone" if stale else rng.choice(found)["id"]
+    details = ask("getDetails", iid)
+    choices = ask("getMoveChoices", iid)
+    items = ask("getItemChoices").get("items", [])
+    known = [move["m"] for move in details.get("moves", [])]
+    offered = [move["m"] for key in ("level", "tms") for move in choices.get(key, [])]
+    slot, shown = rng.randint(-1, 4), json.dumps(known)
+    return rng.choice(
+        [
+            ("setFavorite", iid, rng.random() < 0.5),
+            ("rename", iid, rng.choice(WEIRD)),
+            ("lockMove", iid, rng.choice(known + ["splash"]), rng.random() < 0.7),
+            ("teachMove", iid, slot, rng.choice(offered + ["splash"]), shown),
+            ("forgetMove", iid, slot, shown),
+            ("takeBack", iid),
+            ("giveItem", iid, rng.choice([i["item"] for i in items] + ["potion"])),
+            ("takeItem", iid),
+            ("makeActive", iid),
+            ("evolve", iid),
+            ("trade", iid),
+            ("release", iid),
+        ]
+    )
 
 
 def _menu_actions(mw):
@@ -175,7 +211,7 @@ def _corrupt_one(db, rng, log):
     """Mangle ONE saved Pokemon to valid-JSON-but-broken-values — the realistic
     'part of my save is corrupt' a normal user can hit (a half-finished write, a
     bad migration). Stays valid JSON so it passes the generated virtual columns;
-    the damage surfaces when the game LOADS/renders it (PC box, battle, HUD)."""
+    the damage surfaces when the game LOADS/renders it (PC, battle, HUD)."""
     rows = db.execute("SELECT individual_id, data FROM captured_pokemon").fetchall()
     if not rows:
         log("  (corrupt: no rows to mangle)")
@@ -217,7 +253,7 @@ def _run(seed, steps, journal_path, world=None, verbose=False):
     import random
     from harness.real_driver import RealDriver
     from harness.fixtures import seed_db
-    from PyQt6.QtWidgets import QApplication, QMenu
+    from PyQt6.QtWidgets import QApplication
     from PyQt6.QtTest import QTest
 
     rng = random.Random(seed)
@@ -246,27 +282,24 @@ def _run(seed, steps, journal_path, world=None, verbose=False):
     if world in ("seeded", "corrupt"):
         seed_db(
             BIG_TEAM, d.services.db
-        )  # PC box reads the DB live, so this populates it
+        )  # The PC reads the DB live, so this populates it
     if world == "corrupt":
         _corrupt_one(d.services.db, rng, log)
+    if world in ("seeded", "corrupt"):
+        # The save was opened before it had an active Pokémon, so load that now.
+        from Ankimon.functions.update_main_pokemon import update_main_pokemon
 
-    # Right-click pops a QMenu via menu.exec() (blocks). Neuter it to AUTO-pick and
-    # trigger a random context action (its actions are pre-wired via .triggered) and
-    # journal the choice — so favorite/give-item/release/trade/rename/evolve all fire.
-    def _fuzz_menu_exec(self, *a, **k):
-        acts = [
-            x
-            for x in self.actions()
-            if x.isEnabled() and x.text() and not x.isSeparator()
-        ]
-        if acts:
-            c = rng.choice(acts)
-            log("    CONTEXT-ACTION '%s'" % c.text())
-            c.trigger()
-        return None
+        try:
+            update_main_pokemon(d.services.main_pokemon)
+        except Exception as ex:
+            log("  CAUGHT exception in load: %s: %s" % (type(ex).__name__, ex))
 
-    QMenu.exec = _fuzz_menu_exec
-    QMenu.exec_ = _fuzz_menu_exec
+    def ask_pc(name, *args):
+        """Call the bridge of the PC. A refusal is fine, an error inside it isn't."""
+        answer = getattr(_pc_bridge(), name)(*args)
+        if str(answer.get("message", "")).startswith("Something went wrong"):
+            log("  CAUGHT error in the PC: %s%r" % (name, args))
+        return answer
 
     config = dict(d.services.settings.config)  # all ~63 real setting keys + defaults
 
@@ -281,7 +314,7 @@ def _run(seed, steps, journal_path, world=None, verbose=False):
         + ["click"] * 3
         + ["type"] * 2
         + ["close"] * 1
-        + ["rightclick"] * 3
+        + ["pc"] * 3
     )
 
     def check(ret):
@@ -294,16 +327,20 @@ def _run(seed, steps, journal_path, world=None, verbose=False):
                     message = "%s %s" % (message, exception)
                 log("  CAUGHT error event: %s" % message)
 
-    # Worlds with a populated box: open the PC box once up front so its slots are
-    # live for right-click AND so a corrupt row is actually LOADED/rendered — else
-    # the mangled row sits dormant in the DB and the corrupt world tests nothing.
-    # (If rendering a corrupt row hard-crashes, this warm-up line is the culprit.)
+    # Worlds with a populated box: open the Pokémon PC once up front and look at every
+    # Pokémon, so that a corrupt row is actually LOADED — else the mangled row sits
+    # dormant in the DB and the corrupt world tests nothing.
     if world in ("seeded", "corrupt"):
-        pc = [a for a in _menu_actions(mw) if a.text() == "Pokémon PC"]
-        if pc:
+        menu = [a for a in _menu_actions(mw) if a.text() == "Pokémon PC"]
+        if menu:
             log("warmup: open 'Pokémon PC' (load the seeded/corrupt box)")
             try:
-                pc[0].trigger()
+                menu[0].trigger()
+                check(None)
+                box = ask_pc("getBox", json.dumps({"size": 200}))
+                for mon in box.get("pokemon", []):
+                    ask_pc("getDetails", mon["id"])
+                    ask_pc("getMoveChoices", mon["id"])
                 check(None)
             except Exception as ex:
                 log(
@@ -378,17 +415,13 @@ def _run(seed, steps, journal_path, world=None, verbose=False):
                 w = rng.choice(wins)
                 log("step %d: CLOSE window '%s'" % (i, w.windowTitle()))
                 w.close()
-            elif kind == "rightclick":
-                rc = _rightclickables(app)
-                if not rc:
-                    log(
-                        "step %d: noop (nothing right-clickable — PC box not open yet)"
-                        % i
-                    )
+            elif kind == "pc":
+                if _pc_bridge() is None:
+                    log("step %d: noop (Ankimon window not open yet)" % i)
                     continue
-                w = rng.choice(rc)
-                log("step %d: RIGHT-CLICK %s" % (i, _describe(w)))
-                w.rightClicked.emit()  # -> context menu -> _fuzz_menu_exec triggers an action
+                name, *args = _pc_action(rng, ask_pc)
+                log("step %d: PC %s%r" % (i, name, tuple(args)))
+                ask_pc(name, *args)
             check(ret)
         except Exception as ex:
             log("  CAUGHT exception: %s: %s" % (type(ex).__name__, str(ex)[:160]))
@@ -454,7 +487,7 @@ def _signature(caught_line):
 
 def _last_action(lines):
     """Return the last journaled user/teardown action, not trailing diagnostics."""
-    prefixes = ("step ", "warmup:", "teardown:", "CONTEXT-ACTION")
+    prefixes = ("step ", "warmup:", "teardown:")
     for line in reversed(lines):
         if line.strip().startswith(prefixes):
             return line
@@ -515,14 +548,13 @@ def sweep(n_seeds=12, steps=80, world=None, parallel=1):
         journal_survived = bool(lines) and lines[-1].startswith("SURVIVED")
         survived = journal_survived and rc == 0
         if survived:
-            rc_count = sum(1 for l in lines if "RIGHT-CLICK" in l)
-            ctx_count = sum(1 for l in lines if "CONTEXT-ACTION" in l)
+            pc_count = sum(1 for l in lines if l.startswith("step ") and ": PC " in l)
             if delta is not None:
                 footprints.append((seed, w, delta))
             mem = (" | RSS %+.0f MB" % delta) if delta is not None else ""
             print(
-                "  seed %3d [%-9s]: survived %d steps  (%d right-clicks, %d context-actions, %d soft errors)%s"
-                % (seed, w, steps, rc_count, ctx_count, len(caught), mem)
+                "  seed %3d [%-9s]: survived %d steps  (%d PC actions, %d soft errors)%s"
+                % (seed, w, steps, pc_count, len(caught), mem)
             )
         else:
             if journal_survived:

@@ -251,13 +251,14 @@ def read_local_file(file_path):
     try:
         with open(file_path, "r", encoding="utf-8") as file:
             return file.read()
-    except FileNotFoundError:
+    except (FileNotFoundError, UnicodeDecodeError):
+        # A copy that was cut off while it was saved is as good as none.
         return None
 
 
 # Function to check if the file exists on GitHub and read its content
 def read_github_file(url):
-    response = requests.get(url)
+    response = requests.get(url, timeout=(5, 10))
 
     if response.status_code == 200:
         # File exists, parse the Markdown content
@@ -1210,16 +1211,6 @@ def has_tier(value, tier: str) -> bool:
     """Whether ``value`` carries ``tier`` (case-insensitive, overlap-aware)."""
     wanted = str(tier).strip().lower()
     return any(name.lower() == wanted for name in split_tiers(value))
-
-
-def sql_tier_membership_clause(column: str = "json_extract(data, '$.tier')") -> str:
-    """SQL predicate (one ``?`` bind) matching a tier inside a stored field.
-
-    The stored ``tier`` may hold several memberships (``"Paradox, Legendary"``),
-    so an equality test hides every Paradox Legendary from both filters. This
-    compares against each comma-separated name instead.
-    """
-    return f"instr(',' || replace({column}, ' ', '') || ',', ',' || ? || ',') > 0"
 
 
 def missing_tiers(stored, canonical) -> list[str]:

@@ -29,11 +29,21 @@
 @keyframes ditto-breath { 50% { transform: translateY(1px); } }
 @keyframes ditto-glance { 50% { transform: none; } }
 
-/* Without sprites only the number is left, in the color of a value. */
+/* Without sprites a crayon writes the number, in the color of a value. */
 body.ankimon-sprites-hidden .ditto.ditto { fill: var(--value); }
-.ankimon-sprites-hidden :is(.ditto:not(.done) .ditto-blob, .ditto-face) { display: none; }
+.ditto-crayon, .ankimon-sprites-hidden :is(.ditto:not(.done) .ditto-blob, .ditto-face) { display: none; }
+.ankimon-sprites-hidden .ditto:not(.done) .ditto-crayon { display: inline; }
+.ditto-paper { fill: color-mix(in srgb, var(--value) 45%, white); }
+.ditto-dark { fill: color-mix(in srgb, var(--value) 60%, black); }
+@media (prefers-reduced-motion: no-preference) { .ditto.installing .ditto-crayon { animation: ditto-scribble 0.8s steps(1) infinite; } }
+@keyframes ditto-scribble { 25% { transform: translate(1px, 0); } 50% { transform: translate(1px, -1px); } 75% { transform: translate(0, -1px); } }
 
+.ditto[data-above] { --floor: 36px; }
 @media (max-width: 950px) { .ditto { right: 14px; } }
-@media (max-width: 535px) { .ditto { --floor: 73px; } }
-/* Nothing moves: the letters come in at their final place. */
-@media (prefers-reduced-motion: reduce) { .ditto.installing .ditto-blob { display: none; } }
+/* Here the date is beside the heading, so a very long name ends earlier instead. */
+@media (max-width: 535px) {
+	.ditto.ditto { --floor: 73px; }
+	#installed-version:has(+ .ditto[data-above]) { margin-right: 110px; }
+}
+/* Nothing moves: the letters come in at their final place, and nobody stands in their way. */
+@media (prefers-reduced-motion: reduce) { .ditto.installing .ditto-word:not(:empty) ~ g { display: none; } }

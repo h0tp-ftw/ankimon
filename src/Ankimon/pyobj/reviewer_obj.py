@@ -10,6 +10,7 @@ from ..functions.create_gui_functions import (
     sprite_html,
     styled_hud_html,
 )
+from ..functions.hp_values import safe_hp_pair
 from ..functions.pokemon_functions import find_experience_for_level
 from ..services import services
 
@@ -214,23 +215,6 @@ class Reviewer_Manager:
                 pass
         return addon_package or "1908235722"
 
-    @staticmethod
-    def _safe_hp_pair(hp, max_hp):
-        """Return numeric HP values that are safe for HUD rendering."""
-        try:
-            safe_hp = int(hp) if hp is not None else 0
-        except (TypeError, ValueError, OverflowError):
-            safe_hp = 0
-
-        try:
-            safe_max_hp = int(max_hp) if max_hp is not None else 1
-        except (TypeError, ValueError, OverflowError):
-            safe_max_hp = 1
-
-        safe_max_hp = max(1, safe_max_hp)
-        safe_hp = min(max(0, safe_hp), safe_max_hp)
-        return safe_hp, safe_max_hp
-
     def _persist_live_hp(self, individual_id, saved, hp, max_hp):
         """Write the live battle HP back to the DB so the HUD and item checks
         read the current value instead of a stale saved row.
@@ -372,7 +356,7 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
-        enemy_hp, enemy_max_hp = self._safe_hp_pair(
+        enemy_hp, enemy_max_hp = safe_hp_pair(
             self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
         )
 
@@ -402,7 +386,7 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
-        main_hp, main_max_hp = self._safe_hp_pair(main_hp, main_max)
+        main_hp, main_max_hp = safe_hp_pair(main_hp, main_max)
 
         # The Pokeball records a previous catch, including released or evolved
         # Pokemon. Keep exact form IDs and cache the result for this encounter.

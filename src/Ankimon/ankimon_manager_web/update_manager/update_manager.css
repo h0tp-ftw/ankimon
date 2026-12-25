@@ -249,7 +249,7 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 	color: var(--text-muted);
 }
 .token-editor input { flex: 1 1 260px; height: 38px; }
-.token-editor p { width: 100%; min-height: 1.4em; }
+.token-after { display: flex; flex-wrap: wrap; gap: 2px 12px; width: 100%; min-height: 1.4em; }
 
 #code-error pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 0.82rem/1.5 ui-monospace, Menlo, Consolas, monospace; color: var(--text-main); }
 
@@ -264,6 +264,16 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 #modal-message summary { cursor: pointer; color: var(--value); }
 .check-row { display: flex; align-items: center; gap: 11px; margin-inline: -8px; padding: 8px; font-weight: 550; color: var(--text-bright); cursor: pointer; }
 .check-row input { display: flex; appearance: none; }
+/* The rows are the buttons, and their cursor hangs in the space on the left. */
+[data-step="keep-token"] .modal-actions { display: none; }
+.update-modal-card[data-step="keep-token"] > * { padding-inline: 26px; }
+[data-step="keep-token"] #modal-title { margin-top: 16px; }
+[data-step="keep-token"] #modal-message { padding-bottom: 14px; }
+[data-step="keep-token"] #modal-message > * { margin: 0; }
+[data-step="keep-token"] .px-name { flex: 1; flex-direction: column; align-items: flex-start; gap: 3px; }
+[data-step="keep-token"] .px-name:disabled { color: var(--text-muted); }
+[data-step="keep-token"] .px-name::before { top: 3px; }
+[data-step="keep-token"] small { font-size: 0.94rem; font-weight: 400; color: var(--text-muted); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; padding-block: 14px 16px; }
 
 /* Toast */

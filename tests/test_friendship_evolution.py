@@ -647,26 +647,6 @@ def test_level_cache_returns_same_immutable_object():
 
 
 # --------------------------------------------------------------------------- #
-# current_time_label — manual time zone offset rendering
-# --------------------------------------------------------------------------- #
-def test_current_time_label_includes_offset_when_manual_tz():
-    settings.values["evolution.timezone_auto"] = False
-    settings.values["evolution.timezone_offset"] = -5
-    label = fe.current_time_label(datetime(2024, 1, 1, 9, 0))
-    assert "Day" in label
-    assert "UTC-5" in label
-
-
-def test_current_time_label_bad_offset_does_not_crash():
-    settings.values["evolution.timezone_auto"] = False
-    settings.values["evolution.timezone_offset"] = "not-a-number"
-    # Bad offset must not raise; the offset suffix is simply omitted.
-    label = fe.current_time_label(datetime(2024, 1, 1, 9, 0))
-    assert "Day" in label
-    assert "UTC" not in label
-
-
-# --------------------------------------------------------------------------- #
 # Friendship evolution via the real pokedex.json / CSV data (added forms)
 # --------------------------------------------------------------------------- #
 def test_pichu_evolution_readiness():
@@ -1014,9 +994,6 @@ def _eevee(friendship, attacks):
 
 def test_readiness_reports_the_hidden_sylveon_gate():
     # The structured keys are the contract; status_text is one rendering of them.
-    # (Note the details panel only draws status_text while ready is False — see
-    # test_readiness_hint_also_shows_while_still_gaining_friendship for the
-    # variant a user actually reads.)
     result = fe.evolution_readiness(
         _eevee(220, ["Tackle", "Swift"]), now=datetime(2024, 1, 1, 9, 0)
     )
@@ -1030,8 +1007,7 @@ def test_readiness_reports_the_hidden_sylveon_gate():
 
 
 def test_readiness_hint_also_shows_while_still_gaining_friendship():
-    # This is the branch the details panel actually renders (it draws
-    # status_text only when ready is False), and it covers the whole 0..159
+    # This covers the whole 0..159
     # friendship climb — i.e. the entire window in which the player can still
     # choose to teach a Fairy move.
     result = fe.evolution_readiness(
@@ -1053,7 +1029,7 @@ def test_readiness_hint_disappears_once_the_gate_is_met():
 
 
 def test_readiness_keys_exist_on_every_path():
-    # Consumers (PC box overlays, the details panel) read the dict positionally
+    # Consumers such as the Pokémon PC read the dict
     # by key; every return path must carry the same shape.
     for pokemon in (
         _eevee(220, ["Tackle"]),  # friendship path
@@ -1138,8 +1114,8 @@ def test_all_gated_fallback_becomes_ready_once_the_move_is_known(monkeypatch):
 # CSV gender_id gates on the MANUAL level path (_level_readiness)
 #
 # check_evolution_for_pokemon gained the gate on the automatic level-up path,
-# but evolution_readiness feeds the PC box's "Evolve now" button, its ✨ badge
-# and the details-panel status line. Without the same gate there, the manual
+# but evolution_readiness feeds the Evolve button and the marks of the Pokémon PC.
+# Without the same gate there, the manual
 # path is a way around it: a male Combee could still be evolved into Vespiquen,
 # and a male Burmy was offered Wormadam (lowest evo_id) rather than Mothim.
 # Real bundled data throughout — Burmy 412 -> Wormadam 413 (F) / Mothim 414 (M),
@@ -1266,10 +1242,6 @@ def test_evolution_readiness_survives_an_unbound_settings_seam(no_settings):
     assert result["evo_name"] == "Espeon"
 
 
-def test_current_time_label_survives_an_unbound_settings_seam(no_settings):
-    assert "Day" in fe.current_time_label(datetime(2024, 1, 1, 9, 0))
-
-
 def test_check_friendship_evolution_survives_an_unbound_settings_seam(no_settings):
     # The toggle defaults to True, so the checker proceeds instead of raising.
     class _Win:
@@ -1301,7 +1273,7 @@ def test_settings_helper_falls_back_to_defaults(no_settings):
 # --------------------------------------------------------------------------- #
 # The same gender split, on the MANUAL readiness path. The two paths must agree:
 # a female Espurr the automatic level-up offers Meowstic-F must not be offered
-# the male Meowstic by the PC box's "Evolve now" button.
+# the male Meowstic by the Evolve button of the PC.
 # --------------------------------------------------------------------------- #
 def test_female_espurr_readiness_offers_the_female_meowstic_form():
     result = fe.evolution_readiness(_lvl(677, 30, "F"), now=_NOON)
@@ -1399,7 +1371,7 @@ def test_level_gender_gate_delegates_to_the_shared_helper(monkeypatch):
     """One gate, one implementation — the PC path must not keep a private copy.
 
     ``check_evolution_for_pokemon`` (automatic) and ``_level_readiness`` (the
-    PC's manual "Evolve now") have to answer identically or the button becomes a
+    PC's Evolve button) have to answer identically or the button becomes a
     way around the gate. Force the shared helper to refuse and require the manual
     path to follow; a re-inlined copy would keep saying yes.
     """

@@ -1,10 +1,17 @@
-/* The sand lies under everything in the main part of the page, and Sandslash walks over it. */
-.main-content:has(> .garden) { position: relative; isolation: isolate; }
-.garden, .garden-bit { position: absolute; pointer-events: none; image-rendering: pixelated; }
-.garden { z-index: -1; top: 0; left: 0; }
+/* The sand lies under the whole window, and Sandslash walks over it. */
+.garden, .garden-bit { pointer-events: none; image-rendering: pixelated; }
+.garden { position: fixed; z-index: -1; top: 0; left: 0; }
 .garden.stage { z-index: 3; }
+
+/* The sidebar lets the sand through, so its color moves behind it. */
+.app-container:has(> .garden) { isolation: isolate; }
+.app-container:has(> .garden) .sidebar { background: none; border-color: transparent; }
+.app-container:has(> .garden)::before { content: ""; position: fixed; z-index: -2; inset: 0 auto 0 0; width: var(--sidebar-width); background: var(--bg-side); }
+@media (max-width: 760px) {
+	.app-container:has(> .garden)::before { bottom: auto; width: 100%; height: calc(var(--heading-height) + 1px); }
+}
 
 /* Before an install a little sand lies there. */
 .pair { --under: -16px; }
-.garden-bit { left: 44px; bottom: var(--under); }
+.garden-bit { position: absolute; left: 44px; bottom: var(--under); }
 @media (max-width: 950px) { .pair { --under: -12px; } }

@@ -62,7 +62,7 @@ input { user-select: text; -webkit-user-select: text; }
 
 /* A ball marks how far the bar has come. It stays inside the ends of the bar. */
 .progress { position: relative; display: block; grid-column: 1 / -1; }
-.progress .px-meter { height: 4px; }
+.progress .px-meter { height: 4px; clip-path: none; }  /* Too low for steps, and the ball is over it */
 .progress img {
     position: absolute;
     top: 50%;
@@ -201,21 +201,7 @@ body:not(.ankimon-sprites-hidden) :is(.caught-mark, .marks .locked, .marks .foss
 
 .types { display: flex; flex-wrap: wrap; gap: 4px; }
 
-/* A word the player hasn't earned yet. ankidex.js draws the eight frames. */
-.hidden-word {
-    --pixel: 2px;
-    display: inline-block;
-    width: calc((var(--letters) * 6 - 1) * var(--pixel));
-    height: calc(7 * var(--pixel));
-    vertical-align: middle;
-    background: var(--text-muted);
-    -webkit-mask: var(--hidden-word) calc(var(--shift) * -6 * var(--pixel)) 0 / calc(96 * var(--pixel)) calc(56 * var(--pixel));
-    image-rendering: pixelated;
-    animation: hidden-word 16s steps(8) infinite;
-}
-@keyframes hidden-word { to { -webkit-mask-position-y: calc(-56 * var(--pixel)); } }
-#det-name .hidden-word { --pixel: 3px; }
-@media (prefers-reduced-motion: reduce) { .hidden-word { animation: none; } }
+#det-name .px-unknown { --pixel: 3px; }
 /* Never larger than its place. Animated sprites come in many sizes. */
 .picture { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .picture img { width: 100%; height: 100%; object-fit: scale-down; image-rendering: pixelated; }
@@ -227,10 +213,6 @@ body:not(.ankimon-sprites-hidden) :is(.caught-mark, .marks .locked, .marks .foss
 .seal { width: 100%; height: 100%; object-fit: scale-down; image-rendering: pixelated; pointer-events: none; }
 .list .dex-tile .seal { image-rendering: auto; }
 .in-rock:not(.visitor) img, .visitor .seal { visibility: hidden; }
-
-/* A silhouette until the player catches it. Seen ones are lighter. */
-:is(.unseen .picture, .unseen.picture) img { filter: brightness(0) invert(var(--silhouette, 1)); opacity: 0.13; }
-:is(.seen .picture, .seen.picture) img { filter: brightness(0) invert(var(--silhouette, 1)); opacity: 0.38; }
 
 /* One Pokémon on each line. Full-width rows get the cursor alone. */
 .list .dex-tiles { grid-template-columns: 1fr; gap: 0; }
@@ -296,16 +278,7 @@ body:not(.details-open) .detail-panel { display: none; }
 .detail-panel .current .px-name::before { left: -16px; width: 7px; height: 11px; }
 .detail-panel:has(.current .px-name) .detail-body { margin-left: -18px; padding-left: 18px; }
 
-.stat-chart { display: block; }
-.stat-chart :is(polygon, line, rect) { shape-rendering: crispEdges; }
-.stat-chart .ring { fill: none; stroke: var(--line); stroke-width: 1; }
-.stat-chart .shape { fill: var(--accent-blue); fill-opacity: 0.35; stroke: var(--accent-blue); stroke-width: 2; }
-.stat-chart rect { fill: var(--text-bright); }
-.stat-chart text { font-size: 0.84rem; fill: var(--text-main); }
-.stat-chart .value { font-weight: 650; font-variant-numeric: tabular-nums; fill: var(--text-bright); }
-#det-stats { padding-top: 8px; }
-.chart-total { position: absolute; margin-top: calc(var(--line-y) - 15px); font-size: 0.84rem; line-height: 20px; color: var(--text-main); }
-.chart-total b { margin-left: 7px; font-weight: 650; color: var(--text-bright); }
+#det-stats { margin-top: 8px; }
 
 .evo-node { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 4px 8px; text-align: left; }
 .evo-node .picture { flex: none; width: 56px; height: 56px; }
@@ -335,37 +308,8 @@ body:not(.details-open) .detail-panel { display: none; }
 #discovery-map-content { position: relative; }
 #discovery-svg { display: block; }
 
-/* A link is dashed until the player catches the Pokémon it comes from. */
-.discovery-line { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 8 8; stroke-dashoffset: var(--from); shape-rendering: crispEdges; }
-.discovery-line.line-active { stroke: var(--line-hover); stroke-width: 4; }
-.discovery-line.line-met { stroke: var(--selection-line); stroke-width: 4; stroke-dasharray: none; }
-.discovery-line.line-met.line-active { stroke: var(--accent-blue); }
-
-/* Pixel comets. ankidex.js sets their size, their color and where they start. */
-.discovery-spark {
-    fill: none;
-    stroke: var(--value);
-    stroke-width: var(--width);
-    shape-rendering: crispEdges;
-    animation: discovery-spark 4s steps(64) infinite;
-}
 /* Only the chosen chain has sparks. */
-.discovery-spark.line-active { stroke: var(--text-active, white); stroke-width: calc(var(--width) + 2px); animation-duration: 3.2s; }
-.has-active .discovery-spark:not(.line-active) { visibility: hidden; }
-@keyframes discovery-spark {
-    from { stroke-dashoffset: var(--from); }
-    to { stroke-dashoffset: calc(var(--from) - var(--gap)); }
-}
-@media (prefers-reduced-motion: reduce) { .discovery-spark { display: none; } }
-
-/* Links in the colors of the types, unless the player wants them blue. An older
-   Anki can't mix colors and shows them at full strength. */
-.type-colors .discovery-line.line-met,
-.type-colors .discovery-spark:not(.line-active) { stroke: var(--type); }
-@supports (color: color-mix(in srgb, red, blue)) {
-    .type-colors .discovery-line.line-met:not(.line-active) { stroke: color-mix(in srgb, var(--type) 42%, var(--bg-dark)); }
-    .type-colors .discovery-spark:not(.line-active) { stroke: color-mix(in srgb, var(--type) 72%, var(--text-active, white)); }
-}
+.has-active .px-spark:not(.active) { visibility: hidden; }
 
 .discovery-node {
     --line: var(--line-soft, #2a3543);

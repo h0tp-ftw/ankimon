@@ -26,6 +26,7 @@
 			</g>
 		</svg>
 		<path class="drop" d="M24 0h1v2h-1zM23 2h3v1h-3zM22 3h5v2h-5zM23 5h3v1h-3z"/>
+		<path class="shelf" d="M-2 21h42v1h-42z"/>
 		<path class="glass" d="M0 0h3v1h-3zM31 0h3v1h-3zM1 1h1v19h-1zM32 1h1v19h-1zM2 20h30v1h-30zM28 8h4v1h-4zM30 11h2v1h-2zM29 14h3v1h-3zM30 17h2v1h-2z"/>
 		<path class="shine" d="M3 2h1v5h-1z"/>
 		<path class="tube"/><path class="tube filling" pathLength="1"/>
@@ -41,7 +42,7 @@
 	// The next drop waits until the percentage has moved on, so an install that
 	// hangs stops dripping. Without a percentage nobody can tell, and it goes on.
 	function drip(delay = 0) {
-		if (falling || still.matches || lab.classList.contains('crowded')) return;
+		if (falling || still.matches) return;
 		const from = state.percent;
 		const heights = [-6, -6, -6, -5, -3, 0, 3, 6, 8, 9, 10, 11, 12, 13, 14, 14];
 		const step = (name, frames) => part(name).animate(frames.map((frame) => ({ ...frame, easing: 'steps(1)' })), { duration: 960, delay });
@@ -54,21 +55,39 @@
 		};
 	}
 
-	// Uses the arrow's pixels, or smaller ones, and steps aside for a long name.
+	// Uses the arrow's pixels, or smaller ones. Where the last line leaves no room beside
+	// it, the beaker stands above that line on a shelf, or below it on the next panel.
+	// Beside a long name there is only room for a small one, next to the heading.
 	function place() {
 		const words = ['installed-version', 'installed-from'].map((id) => {
+			const text = document.getElementById(id);
 			const range = document.createRange();
-			range.selectNodeContents(document.getElementById(id));
-			return range.getBoundingClientRect();
+			range.selectNodeContents(text);
+			const line = text.getBoundingClientRect();
+			const { left, right, bottom } = range.getBoundingClientRect();
+			return { left, right: Math.min(right, line.right), top: line.top, bottom };  // A long name is cut off.
 		});
-		const crowded = () => {
+		const crowded = () => {  // The tube can come up beside the glass.
 			const box = lab.getBoundingClientRect();
-			return words.some((word) => word.right + 4 > box.left && word.left < box.right && word.bottom > box.top);
+			return words.some((word) => word.right + 4 > box.left && word.left < box.right + 5 * size && word.bottom > box.top);
 		};
 		let size = arrow.offsetWidth / 9;
+		lab.classList.remove('moved', 'small');
 		do lab.style.setProperty('--u', `${size}px`); while (crowded() && --size > 1);
-		lab.classList.toggle('crowded', size < 2);
-		arrow.classList.toggle('dripping', state.phase === 'installing' && size > 1);
+		if (size < 2) {
+			const above = (line, pixel) => {
+				lab.style.setProperty('--u', `${pixel}px`);
+				lab.style.setProperty('--shelf', `${Math.ceil(lab.parentElement.getBoundingClientRect().bottom - line.top) + 1 + 2 * pixel}px`);
+			};
+			lab.classList.add('moved');
+			above(words[1], 2);
+			const box = lab.getBoundingClientRect();
+			if (words[0].right + 4 > box.left && box.bottom < words[1].bottom) {
+				lab.classList.add('small');
+				above(words[0], 1);
+			}
+		}
+		arrow.classList.toggle('dripping', state.phase === 'installing');
 	}
 
 	window.updateAnimations['experimental-beaker'] = (now) => {
@@ -89,7 +108,7 @@
 			lab.className = 'lab';
 			lab.setAttribute('aria-hidden', 'true');
 			lab.innerHTML = DRAWING;
-			document.querySelector('.pair > .side').append(lab);
+			document.querySelector('.pair .side-frame').after(lab);
 			addEventListener('resize', place);
 			if (now.section === 'pre-release') words.observe(document.getElementById('installed-from'), { childList: true, characterData: true, subtree: true });
 		} else if (before.offer.name !== now.offer.name && !still.matches) {

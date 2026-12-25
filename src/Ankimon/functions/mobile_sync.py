@@ -57,28 +57,6 @@ def _mobile_battle_language() -> str:
         return "en"
 
 
-def _mobile_sync_configured(settings) -> bool:
-    """Whether the durable desktop-processed dedup record must be written.
-
-    This MUST match the condition under which mobile-review detection actually
-    runs. Detection is registered unconditionally (setup_ankimon_sync_hooks) and
-    self-gates only on ``mobile.enabled`` — it is driven by Anki's native AnkiWeb
-    sync, which is independent of the legacy ``misc.ankiweb_sync`` file-sync
-    toggle. Gating this durable write on ``misc.ankiweb_sync`` (default False)
-    while detection ignores it meant that, in the default config, a restart lost
-    the in-memory desktop-session set and detection re-queued already-battled
-    desktop reviews as phantom mobile battles (double XP/catches). So gate the
-    record on the same flag detection uses: ``mobile.enabled``."""
-    if settings is None:
-        # Unknown config: keep the safe de-dupe record rather than risk a mobile
-        # double-process on the next sync.
-        return True
-    try:
-        return bool(settings.get("mobile.enabled", True))
-    except Exception:
-        return True
-
-
 def record_desktop_review(revlog_id: int, card_id: int = None) -> None:
     """Record a revlog.id that Ankimon handled on desktop this inter-sync interval.
 
@@ -101,14 +79,9 @@ def record_desktop_review(revlog_id: int, card_id: int = None) -> None:
             from ..services import services
 
             db = services.db
-            # A paired computer can have mobile detection enabled even when
-            # this one doesn't. It needs the same exclusions with the game.
-            sync = getattr(services, "_save_sync", None)
-            if db is not None and (
-                _mobile_sync_configured(services.settings)
-                or db.db_path in getattr(sync, "paired_targets", ())
-                or db.db_path == getattr(sync, "pairing", None)
-            ):
+            # Also while mobile reviews are off here. They can be switched on
+            # later, or be on at a paired computer that gets this save.
+            if db is not None:
                 db.record_desktop_processed_review(revlog_id, card_id)
         except Exception:
             pass
@@ -1148,6 +1121,7 @@ def _mobile_transaction(db, *, kind=None, expected=None):
         raise StaleMobileReplay("The game changed. Refresh and try again.")
     conn = db._get_connection()
     conn._disable_commit = True
+    conn._moves_before_rewards = {}
     # sync_resolutions_to_other_db commits on a separate connection, so firing
     # it inside this transaction would leave the mirror DB resolved=1 even if
     # this transaction later rolls back.
@@ -1174,6 +1148,7 @@ def _mobile_transaction(db, *, kind=None, expected=None):
         db.flush_deferred_mirror_sync()
     finally:
         conn._disable_commit = False
+        conn._moves_before_rewards = None
         # Drop mirror resolutions that were not flushed (rolled back).
         db.discard_deferred_mirror_sync()
         # Left set, it would silently suppress level-up tooltips, evolution
@@ -1326,11 +1301,8 @@ def _run_after_commit(callbacks, logger=None):
                     logger.log("warning", f"Could not refresh a mobile reward: {error}")
                 continue
             if isinstance(change, tuple):
-                individual_id, name, before, after = change
-                # One batch can reward a Pokémon twice. Compare its first moves
-                # with its last, or a move that is gone again would be named.
-                before = changes.get(individual_id, (name, before))[1]
-                changes[individual_id] = name, before, after
+                # A later reward of the same batch has the same moves before it.
+                changes[change[0]] = change[1:]
         # One tooltip for the whole batch, or each would cover the last.
         show_learned_moves(*(learned_moves_message(*c) for c in changes.values()))
 
@@ -2968,6 +2940,11 @@ def _attribute_xp_and_evs_to_companion(
             return
         old_id = pokemon.get("id")
         moves_before = saved_moves(pokemon)
+        batch = db._get_connection()._moves_before_rewards
+        if batch is not None:
+            # One batch can reward a Pokémon twice. Its message and Take back are
+            # about the whole batch, not about a set it only had for a moment.
+            moves_before = batch.setdefault(companion_id, moves_before)
         messages, learned, pending = _calculate_mobile_reward(
             pokemon,
             xp_gained,
@@ -2976,6 +2953,7 @@ def _attribute_xp_and_evs_to_companion(
             battles_fought,
             xp_share=xp_share,
             defeated_id=defeated_id,
+            moves_before=moves_before,
         )
         if pending:
             db.queue_mobile_moves(pokemon, pending)
@@ -3081,12 +3059,14 @@ def _calculate_mobile_reward(
     *,
     xp_share,
     defeated_id=None,
+    moves_before=None,
 ):
     """Mutate a locked current record; return notifications and deferred choices.
 
     ``defeated_id`` is the last Pokémon it defeated, which decides Burmy's cloak.
-
-    No UI or live singleton mutations may happen until the database write succeeds.
+    ``moves_before`` are the moves from before an earlier reward in the same
+    transaction. No UI or live singleton mutations may happen until the database
+    write succeeds.
     """
     from .. import utils
     from .burmy import change_cloak
@@ -3100,7 +3080,9 @@ def _calculate_mobile_reward(
         auto_move_replacement_enabled,
         saved_moves,
     )
+    from .move_locks import change_moves
     from .trainer_functions import auto_learn_moves
+    from ..business import update_saved_cp
     from ..pyobj.pokemon_obj import PokemonObject
 
     raw_current_hp = pkmndata.get("current_hp")
@@ -3290,6 +3272,9 @@ def _calculate_mobile_reward(
         # record arrived with, which the dropped legacy key may have held.
         pkmndata["current_hp"] = saved_current_hp
 
+    # The level, EVs, IVs and base stats are final from here on.
+    update_saved_cp(pkmndata)
+
     friendship = int(pkmndata.get("friendship", 0))
     friendship_gain = random.randint(1, 2) if xp_share else random.randint(5, 9)
     if pkmndata.get("held_item") == "soothe-bell":
@@ -3313,11 +3298,12 @@ def _calculate_mobile_reward(
             # Mobile offers can wait until the moves are readable again.
             return messages, learned, list(dict.fromkeys(offered))
         chosen = None
-        if auto_move_replacement_enabled(settings_obj):
+        automatic = auto_move_replacement_enabled(settings_obj)
+        if automatic:
             chosen = auto_learn_moves(pkmndata, attacks, offered)
         if chosen is not None:
             learned = [move for move in chosen if move not in attacks]
-            pkmndata["attacks"] = chosen
+            attacks = chosen
         else:
             for move in offered:
                 if move in attacks or move in pending:
@@ -3327,6 +3313,6 @@ def _calculate_mobile_reward(
                     learned.append(move)
                 else:
                     pending.append(move)
-            pkmndata["attacks"] = attacks
+        change_moves(pkmndata, attacks, automatic=automatic, before=moves_before)
 
     return messages, learned, pending

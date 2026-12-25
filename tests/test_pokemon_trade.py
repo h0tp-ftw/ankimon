@@ -95,6 +95,10 @@ def test_a_saved_trade_says_so_once_and_closes_the_window(trade):
 
     assert trade.messages == [SAVED]
     assert names_on_disk(trade.db) == ["Eevee"]
+    (eevee,) = trade.db.get_all_pokemon()
+    assert eevee["captured_date"] and "capture_date" not in eevee
+    # Without these, switching to it could copy them from the active Pokémon.
+    assert eevee["held_item"] is None and eevee["is_favorite"] is False
     assert trade.config["trainer.xp_share"] is None
     assert trade.refreshed
     assert not trade.window.trade_window.isVisible()
@@ -168,3 +172,35 @@ def test_the_main_pokemon_cannot_be_traded_after_a_battle_changed_it(
     trade.db.save_main_pokemon({**stale, "individual_id": "twin", "level": 20})
     trade.window.check_and_trade()
     assert opened == ["trade"]
+
+
+def test_the_main_pokemon_is_refused_however_old_the_window_is(trade):
+    """The window compared level, EVs and moves, which every defeat changes (#1312)."""
+    trade.db.save_main_pokemon(
+        {"individual_id": "traded", "id": 25, "name": "Pikachu", "level": 21}
+    )
+    trade.window.password_button.click()
+
+    (message,) = trade.messages
+    assert message.startswith("You can't trade your Main Pokémon!")
+    assert_nothing_changed(trade)
+
+    trade.messages.clear()
+    trade.window.trade_window.close()
+    trade.window.check_and_trade()
+    assert trade.messages == [message]
+    assert not trade.window.trade_window.isVisible()
+
+
+@pytest.mark.parametrize("window_open", [True, False])
+def test_a_gift_shows_up_in_an_open_pc(trade, monkeypatch, window_open):
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    told = []
+    singletons = types.ModuleType("Ankimon.singletons")
+    if window_open:
+        singletons.notify_stats_changed = lambda: told.append(True)
+    monkeypatch.setitem(sys.modules, "Ankimon.singletons", singletons)
+    module._refresh_collection(lambda: told.append("callback"))
+    assert told == (["callback", True] if window_open else ["callback"])
+    # The gift is saved, so a screen that can't refresh is not worth a message.
+    assert trade.messages == []

@@ -12,6 +12,7 @@ three window sizes that docs/design-system.md asks for.
 import json
 import os
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -228,7 +229,7 @@ def main():
         patch.object(updater, "_download_branch_zip", return_value=None) as branch,
         patch.object(updater, "_fetch_gitignore_patterns", return_value=[]),
         patch.object(updater, "_fetch_submodule_sha", return_value=None),
-        patch.object(updater, "_download_and_extract_submodule"),
+        patch.object(updater, "_engine_files", return_value=nullcontext({})),
         patch.object(updater, "stamp_addon_mod"),
         patch.object(
             sprite_updater, "update_sprites_with_version", return_value=True
@@ -470,6 +471,178 @@ def main():
         click('[data-tab="releases"]')
         assert js("document.querySelector('#github-token').value") == ""
         click('[data-tab="developer"]')
+
+        # A Mac whose keychain is locked: the page asks before macOS does.
+        api_module = web.github_api
+        keep, refusal, entries = "#github-token-keep", [], {}
+
+        def credential(account, value=None):
+            if value and refusal:
+                raise refusal[0]
+            if value:
+                entries[account] = value
+            return entries.pop(account, "") if value == "" else entries.get(account, "")
+
+        def unlock_keychain(lock_first=False):
+            if refusal and str(refusal[-1]) != "Keychain locked":
+                raise refusal[-1]
+            refusal.clear()
+
+        def save_token():
+            js("""(() => {
+                const field = document.querySelector('#github-token');
+                field.value = 'example';
+                field.dispatchEvent(new Event('input'));
+            })()""")
+            wait("!document.querySelector('#github-token-save').disabled")
+            click("#github-token-save")
+
+        closed = "document.querySelector('#update-modal').classList.contains('hidden')"
+        focused = "document.activeElement.id"
+        with (
+            patch.object(api_module, "credential", credential),
+            patch.object(api_module, "unlock_keychain", unlock_keychain),
+            patch.object(
+                api_module,
+                "change_token",
+                lambda token: api_module.access.replace(token) or "",
+            ),
+        ):
+            # Another system's store has nothing to unlock, and no password helps
+            # after another error of the keychain.
+            for reason in ("Secret Service error 1", "Keychain error -25307"):
+                refusal[:] = [api_module.StoreError(reason)]
+                save_token()
+                wait(
+                    f"document.querySelector('#github-token-feedback').textContent.includes({json.dumps(reason)})"
+                )
+                wait("!document.querySelector('#github-token-remove').disabled")
+                assert js(closed) and not shown(keep), reason
+
+            refusal[:] = [api_module.StoreError("Keychain locked")]
+            save_token()
+            wait("!" + closed)
+            assert text("#modal-title") == "How long should Ankimon keep it?"
+            assert js(focused) == "keep-forever"
+            for width, height in SIZES:
+                window.resize(width, height)
+                wait(f"innerWidth === {width}")
+                assert js("""['.update-modal-card', '#keep-until-restart'].every((part) => {
+                    const box = document.querySelector(part).getBoundingClientRect();
+                    return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+                })"""), ("keep token", width, height)
+            window.resize(1180, 720)
+            wait("innerWidth === 1180")
+            capture("keep-token")
+            for key_name, row in (
+                ("ArrowDown", "until-restart"),
+                ("ArrowUp", "forever"),
+            ):
+                press(key_name)
+                assert js(focused) == f"keep-{row}"
+                assert (
+                    js("document.querySelector('#modal-message .current button').id")
+                    == f"keep-{row}"
+                )
+
+            # Refused for another reason, cancelled, closed, and asked again.
+            for number, answer, line in (
+                (-25308, "-25308", "Could not save the token (Keychain error -25308)."),
+                (-128, "Your keychain is still locked", "Saved until Anki restarts."),
+            ):
+                refusal[1:] = [api_module.StoreError(f"Keychain error {number}")]
+                click("#keep-forever")
+                wait(
+                    f"document.querySelector('#keep-note').textContent.includes({json.dumps(answer)})"
+                )
+                assert js(focused) == "keep-forever"
+                assert text("#github-token-feedback").startswith(line)
+                capture(f"keep-token{number}")
+            press("Escape")
+            assert js(closed)
+            fits("token until restart")
+            capture("token-until-restart")
+            click(keep)
+            stays, refused = "Your keychain stays locked", "Your Mac refused to save it"
+            assert text("#keep-until-restart small") == stays
+            click("#keep-until-restart")
+            assert js(closed) and shown(keep)
+            assert api_module.access.current() == "example" and not entries
+
+            refusal[1:] = []
+            click(keep)
+            click("#keep-forever")
+            wait(closed)
+            wait(
+                "document.querySelector('#github-token-state').textContent === 'Saved'"
+            )
+            assert list(entries.values()) == ["example"]
+            assert text("#toast") == "GitHub token saved"
+            assert js(focused) == "token-row"
+            assert not js("document.querySelector('#github-access').open")
+
+            # What the pop-up says depends on why the keychain did not take it.
+            for reason, first, second in (
+                ("Keychain locked", "Your Mac asks for your keychain password", stays),
+                (
+                    "Keychain error -128",
+                    "Your Mac asks for your keychain password",
+                    stays,
+                ),
+                (
+                    "Keychain error -25293",
+                    "Your Mac locks your keychain, then asks for its password",
+                    refused,
+                ),
+            ):
+                js("window.onGitHubAccess({ state: 'anonymous' })")
+                status = {"state": "session", "reason": reason}
+                js(f"window.onGitHubAccess({json.dumps(status)})")
+                click(keep)
+                assert text("#keep-note") == first, reason
+                assert text("#keep-until-restart small") == second, reason
+                press("Escape")
+            # And what it says after another try, also without a known reason.
+            js("window.onGitHubAccess({ state: 'anonymous' })")
+            js("window.onGitHubAccess({ state: 'session', reason: 'Keychain locked' })")
+            click(keep)
+            for status, said in (
+                ({"reason": "Keychain error -25293"}, "To try again, your Mac locks"),
+                ({"reason": "Keychain locked"}, "Your keychain is still locked"),
+                ({}, "Your Mac did not save it"),
+            ):
+                js(
+                    f"window.onGitHubAccess({json.dumps({'state': 'session', **status})})"
+                )
+                js("window.onKeychainAnswer({})")
+                assert said in text("#keep-note") and "undefined" not in text(
+                    "#keep-note"
+                )
+                assert js("""(() => {
+                    const box = document.querySelector('.update-modal-card').getBoundingClientRect();
+                    return box.top >= 0 && box.bottom <= innerHeight;
+                })()""")
+            press("Escape")
+            # A late answer leaves another token that is being entered alone.
+            js("""(() => {
+                const field = document.querySelector('#github-token');
+                field.value = 'another';
+                field.focus();
+                window.onGitHubAccess({ state: 'saved' });
+                window.onKeychainAnswer({});
+            })()""")
+            QTest.qWait(60)
+            assert js("document.querySelector('#github-token').value") == "another"
+            assert js(focused) == "github-token" and not shown(keep)
+            js("document.querySelector('#github-token').value = ''")
+            wait("!document.querySelector('#github-token-remove').disabled")
+            click("#github-token-remove")
+            click("#modal-confirm")
+            wait(
+                "document.querySelector('#github-token-state').textContent === 'Not set'"
+            )
+            assert not entries and not shown(keep)
+        wait("!document.querySelector('#source-target-trigger').disabled")
         choose("pr", "1111")
         click("#developer-install-btn")
         assert (
@@ -925,9 +1098,19 @@ def main():
             click("#modal-confirm")
             assert shown("#update-progress")
             look_around()
-        assert _wait_until(lambda: turns() == before_install + 1), "it is one turn"
+        # A failure is no turn: whoever saw only that has not seen the animation.
+        js("window.onUpdateFinished({ success: false, message: 'Stopped.' })")
+        updater.resume_sounds_after_update()
+        QTest.qWait(80)
+        assert turns() == before_install, "it has not been seen to the end"
+        with patch.object(window.update_bridge, "_start_query", return_value=True):
+            click("#latest-release-btn")
+            click("#modal-confirm")
+            assert shown("#update-progress")
+            look_around()
         js("window.onUpdateFinished({ success: true, message: 'Update complete' })")
         updater.resume_sounds_after_update()
+        assert _wait_until(lambda: turns() == before_install + 1), "it is one turn"
         window.update_bridge.loadData()  # As after every install
         look_around()
         assert turns() == before_install + 1

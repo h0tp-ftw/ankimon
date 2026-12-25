@@ -47,7 +47,8 @@ whenever you need an exact signature or the full surface. (Prose/architecture:
 - **Tier 2** — `from harness.real_driver import RealDriver`. Boots the genuine
   add-on with real Qt windows offscreen (needs the `.tier2` env: `bash
   harness/setup_tier2.sh`). Use for: real-window behavior/memory/glitches,
-  window-internal logic (PC box), and offscreen screenshots.
+  window-internal logic (bag, evolution, the web shell and its bridges), and offscreen
+  screenshots.
 - **Honest limit:** logic / state / data → yes. *How it looks* (pixels/CSS) and
   *how fast it feels on a user's machine* → needs a human or real Anki. The harness
   finds the **cause** (e.g. an N+1 query, deepcopy churn), not the felt milliseconds.
@@ -85,8 +86,8 @@ python3 harness/scenarios/mega_fuzz.py --replay 7 80 corrupt             # re-ru
 Boots the real add-on into a random **world** (`first_run`=sprites/empty · `blank`=no
 sprites, i.e. user declined the download · `seeded`=full box · `corrupt`=one save row
 mangled) and loops random **actions** over auto-discovered targets: gameplay
-(answer/catch/defeat/encounter/setting) + GUI (open-menu/click/type/close) +
-**right-click→context-menu** (PC box release/give-item/favorite/…). Each action is
+(answer/catch/defeat/encounter/setting) + GUI (open-menu/click/type/close) + the
+bridge of the **Pokémon PC** (release/give-item/favorite/moves/…). Each action is
 journaled+fsync'd BEFORE it runs and each seed runs in its own child process, so a C++
 Qt abort becomes a reproducible finding (last journal line = culprit + a `--replay`).
 One ranked report: **hard crashes + soft error-events + footprint** (RSS growth/world).
@@ -101,10 +102,9 @@ The fuzzer proves *no crash*; this proves *correctness*. `harness/scenarios/feat
 is the template (3 worked checks, all green) — drive the real feature like a user, then
 assert the intended OUTCOME + no error event:
 ```python
-# e.g. the "Rename Pokémon" feature, driven through the real PC-box widgets:
-pc.show_pokemon_details(db.get_pokemon(iid)); app.processEvents()
-edit = _find(app, QLineEdit, placeholderText="Nickname"); edit.clear(); QTest.keyClicks(edit, "Sparky")
-_find(app, QPushButton, text="Rename").click(); app.processEvents()
+# e.g. "Rename" in the Pokémon PC, through the bridge that the page calls:
+answer = pc.rename(iid, "Sparky")
+assert answer["details"]["name"] == "Sparky"
 assert db.get_pokemon(iid)["nickname"] == "Sparky"      # intended behavior held
 ```
 `python3 harness/scenarios/feature_check.py` runs the suite. **When asked to check a new
@@ -155,7 +155,7 @@ Use any settings key (see `DEFAULT_CONFIG` in `src/Ankimon/pyobj/settings.py`).
 ### Open every real window + screenshot + memory (Tier 2)
 ```bash
 bash harness/setup_tier2.sh          # one-time (sudo-free; venv + local Qt libs)
-python3 -m harness.scenarios.screenshots    # PNGs of the real battle window + PC box
+python3 -m harness.scenarios.screenshots    # PNG of the real battle window
 python3 -m harness.scenarios.soak 5000      # boot real windows, drive N reviews, watch RSS
 ```
 `harness/screenshot.py:grab(widget, path)` renders any real widget offscreen.

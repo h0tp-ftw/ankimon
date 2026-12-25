@@ -102,7 +102,7 @@ class SaveSync:
         self.generation = getattr(services, "_background_generation", 0)
 
     def paired(self, path):
-        # Cache for record_desktop_review. Never stat the pairing on a card.
+        # Remembered, so mobile_permission can tell when the pairing file is lost.
         if os.path.lexists(pairing_path(path)):
             self.paired_targets.add(path)
             return True

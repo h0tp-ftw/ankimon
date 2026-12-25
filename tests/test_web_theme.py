@@ -15,6 +15,7 @@ SHELL_DIRS = (
     "ankimon_items_web",
     "ankidex",
     "ankimon_mobile_web",
+    "ankimon_pc_web",
     "ankimon_profile_web",
     "ankimon_manager_web",
 )
@@ -34,6 +35,7 @@ PIXEL_FILES = (
     "profile.",
     "backup_manager.",
     "team.",
+    "pc.",
     "mobile.",
     "history.",
     "menu.",
@@ -169,6 +171,7 @@ def test_fallback_variables_exist():
             set(),
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
+        (SRC / "ankimon_pc_web" / "pc.css", set()),
         (SRC / "ankimon_mobile_web" / "mobile.css", set()),
         # Eyes, highlights and shading of the little figures in the animations.
         *(
@@ -219,6 +222,59 @@ def test_light_text_is_readable_on_every_surface(text, surface):
 def test_button_text_is_readable_on_accent_fills(color):
     for fill in (f"--accent-{color}", f"--accent-{color}-hover"):
         assert _contrast(LIGHT["--on-accent"], LIGHT[fill]) >= 4.5
+
+
+@pytest.mark.parametrize(
+    "theme, text",
+    [(':root:not([data-theme="light"])', "#ffffff"), (':root[data-theme="light"]', "")],
+    ids=["dark", "light"],
+)
+def test_every_type_is_readable_on_its_own_color(theme, text):
+    """White on dark and black on light, on the shades that a px-type has there."""
+    shared = _variables(PIXEL, ":root")
+    own = _variables(PIXEL, f"{theme} .px-type")
+    types = {n: c for n, c in shared.items() if re.match("--type-(?!ink|paper)", n)}
+    assert len(types) == 18 and own and set(own) < set(types)
+    for name, color in {**types, **own}.items():
+        assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
+
+
+def _card_colors(theme):
+    """In the Pokémon PC. Its stylesheet has the dark ones, as the page falls back to them."""
+    pc = (SRC / "ankimon_pc_web" / "pc.css").read_text("utf-8")
+    colors = _variables(PIXEL, ":root")
+    colors.update(re.findall(r"var\((--(?:favorite|friend)-\w+), (#\w{6})\)", pc))
+    if theme == "light":
+        colors.update(PIXEL_LIGHT)
+    return colors
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_a_favorite_is_readable_on_its_card(theme):
+    """Also while the light crosses the card."""
+    colors = _card_colors(theme)
+    for surface in ("plate", "light"):
+        for text in ("text-bright", "text-main", "text-muted", "shiny"):
+            found = _contrast(colors[f"--{text}"], colors[f"--favorite-{surface}"])
+            assert found >= 4.5, f"{text} on {surface}: {found:.2f}"
+    assert _contrast(colors["--favorite-line"], colors["--bg-dark"]) >= 3
+    assert _contrast(colors["--favorite"], colors["--bg-side"]) >= 3
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_best_friend_is_readable_on_its_card(theme):
+    """``gold`` is the name of a shiny one. The pink light crosses it in a moment, but the
+    teal one of a favorite can stand still."""
+    colors = _card_colors(theme)
+    for surface, text, least in (
+        *((surface, "ink", 4.5) for surface in ("plate", "light", "favorite")),
+        ("plate", "gold", 4.5),
+        ("light", "gold", 4),
+        ("favorite", "gold", 4.5),
+    ):
+        found = _contrast(colors[f"--friend-{text}"], colors[f"--friend-{surface}"])
+        assert found >= least, f"{text} on {surface}: {found:.2f}"
+    assert _contrast(colors["--friend-line"], colors["--bg-dark"]) >= 3
 
 
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])

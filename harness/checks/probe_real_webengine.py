@@ -922,6 +922,18 @@ def _check_ankidex(window, settings):
     )
     assert dragged == [], dragged
 
+    # The tabs for seen and unseen ones show a silhouette, although Pikachu is caught.
+    silhouettes = run(
+        """
+        ['caught', 'seen', 'unseen'].map(status => {
+            tell('', '', '25', status);
+            const { filter, opacity } = getComputedStyle(document.getElementById('dialogue-sprite'));
+            return [filter !== 'none', Number(opacity)];
+        })
+        """
+    )
+    assert silhouettes == [[False, 1], [True, 0.38], [True, 0.13]], silhouettes
+
     # `current` is where the pointer was last. Only the chosen tile keeps a fill.
     fill = run(
         """
@@ -982,7 +994,7 @@ def _check_ankidex(window, settings):
         """
         document.querySelector('[data-dex="discovery"]').click();
         document.querySelector('.discovery-node[data-id="249"]').click();
-        [...new Set(Array.from(document.querySelectorAll('.discovery-line.line-active'), line => line.dataset.from).join(' ').split(' '))].sort()
+        [...new Set(Array.from(document.querySelectorAll('.px-path.active'), line => line.dataset.from).join(' ').split(' '))].sort()
         """
     )
     assert lines == ["144", "145", "146"], lines

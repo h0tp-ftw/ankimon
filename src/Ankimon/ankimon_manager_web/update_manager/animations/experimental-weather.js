@@ -14,9 +14,9 @@
 		className: 'forecast',
 		ariaHidden: 'true',
 		innerHTML: '<svg class="cloud" shape-rendering="crispEdges"><path/><path class="lit"/><path class="shade"/></svg>'
-			+ '<div class="castform"></div><svg class="rain" shape-rendering="crispEdges"><path/></svg>',
+			+ '<div class="castform"></div><svg class="sun" shape-rendering="crispEdges"><path d="M17 2h2v5h-2zM7 7h2v2h-2zM27 7h2v2h-2zM9 9h2v2h-2zM15 9h6v1h-6zM25 9h2v2h-2zM13 10h10v1h-10zM12 11h12v1h-12zM11 12h14v1h-14zM10 13h16v2h-16zM9 15h18v6h-18zM2 17h5v2h-5zM29 17h5v2h-5zM10 21h16v2h-16zM11 23h14v1h-14zM12 24h12v1h-12zM9 25h2v2h-2zM13 25h10v1h-10zM25 25h2v2h-2zM15 26h6v1h-6zM7 27h2v2h-2zM27 27h2v2h-2zM17 29h2v5h-2z"/></svg><svg class="rain" shape-rendering="crispEdges"><path/></svg>',
 	});
-	const [cloud, castform, rain] = scene.children;
+	const [cloud, castform, , rain] = scene.children;
 	// One frame later, because its own place can change the size of the panel.
 	const resized = new ResizeObserver(() => requestAnimationFrame(() => scene.isConnected && place()));
 	const reworded = new MutationObserver(place);
@@ -39,25 +39,44 @@
 			.flatMap(([x, y]) => [-1, 0, 1, 2].map((n) => `M${x} ${y + n * FALL}${snow ? 'h1v1h1v1h-1v1h-1v-1h-1v-1h1z' : 'h1v4h-1z'}`)).join(''));
 	}
 
-	// The scene takes free space beside the panel's text, as large as it fits,
-	// or steps aside for a long text.
+	// The scene takes free space beside the panel's text, as large as it fits. Where the last
+	// line is too long, it stays above it, or goes down to the next panel when they are stacked.
+	// Where the name is too long as well, that moves down for it.
 	function place() {
+		scene.classList.remove('over');
+		if (fit()) return;
+		scene.classList.add('over');
+		fit();
+	}
+
+	function fit() {
 		const box = panel.getBoundingClientRect();
 		const texts = [...panel.querySelectorAll('.px-heading, .side-name, .side-foot')].map((text) => {
 			const range = document.createRange();
 			range.selectNodeContents(text);
-			return range.getBoundingClientRect();
-		}).filter((text) => text.width);
-		const spot = [2, 1].flatMap((pixel) => [box.right - 2, ...texts.map((text) => text.left - 6)].map((right) => ({ pixel, right })))
-			.find(({ pixel, right }) => {
-				const left = right - WIDTH * pixel;
-				return box.height >= 57 * pixel + 4 && left > box.left && texts.every((text) => text.right + 6 <= left || text.left >= right);
-			});
+			const { left, right, top, bottom } = range.getBoundingClientRect();
+			return { left, right: Math.min(right, text.getBoundingClientRect().right), top, bottom };  // A long name is cut off.
+		}).filter((text) => text.right > text.left);
+		const last = texts.at(-1);
+		const next = panel.parentElement.querySelector('.offer:not([hidden])').getBoundingClientRect();
+		const beside = { top: box.top + 2, bottom: box.bottom - 2 };
+		const spot = [
+			...[2, 1].flatMap((pixel) => [box.right - 2, ...texts.map((text) => text.left - 6)].map((right) => ({ ...beside, pixel, right }))),
+			{ ...beside, pixel: 1, right: box.right - 2, bottom: last?.top - 4 },
+			{ ...beside, pixel: 1, right: box.right - 2, bottom: texts.at(-2)?.top - 1 },
+			{ pixel: 1, right: box.right - 14, top: last?.bottom + 2, bottom: next.top },
+		].find(({ pixel, right, top, bottom }) => {
+			const left = right - WIDTH * pixel;
+			return bottom - top >= 57 * pixel && left > box.left
+				&& texts.every((text) => text.right + 6 <= left || text.left >= right || text.top >= bottom || text.bottom <= top);
+		});
 		scene.hidden = !spot;
-		if (!spot) return;
+		if (!spot) return false;
+		scene.style.top = `${Math.round(spot.top - box.top)}px`;
 		scene.style.right = `${Math.round(box.right - spot.right)}px`;
-		scene.style.height = `${Math.floor((box.height - 4) / spot.pixel)}px`;
+		scene.style.height = `${Math.floor((spot.bottom - spot.top) / spot.pixel)}px`;
 		scene.style.transform = `scale(${spot.pixel})`;
+		return true;
 	}
 
 	// The old form stays beside the new one, so that the CSS can swap them.
