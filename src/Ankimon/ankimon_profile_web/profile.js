@@ -535,10 +535,12 @@
 
     function closeChooser() {
         if (!chooserIsOpen()) return;
-        $('#sprite-modal').classList.add('hidden');
+        const modal = $('#sprite-modal');
+        window.closePixelMenuIn?.(modal);
+        modal.classList.add('hidden');
         $('.app-container').inert = false;
         // A live update can replace what opened the chooser.
-        (opener?.isConnected ? opener : $('[data-action="sprite"]')).focus({preventScroll: true});
+        (opener?.isConnected ? opener : $('[data-action="sprite"]'))?.focus({preventScroll: true});
     }
 
     function buildChooser({sprites = [], categories = [], generations = [], genders = []}) {
@@ -691,6 +693,8 @@
 
     // ---------------- Start ----------------
     const openTeam = () => nav?.openTeam?.();
+
+    window.closeChooser = closeChooser;
 
     window.initializeProfile = function (data) {
         state.data = data || {};

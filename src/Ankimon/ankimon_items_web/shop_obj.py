@@ -2433,6 +2433,8 @@ class AnkimonItemsWeb(QDialog):
         def do_load():
             if self.current_screen == SCREEN_BACKUP and screen != SCREEN_BACKUP:
                 self._retire_backup_confirmation()
+            if self.current_screen == SCREEN_PROFILE and screen != SCREEN_PROFILE:
+                self._close_profile_sprite_chooser()
             self.current_screen = screen
             if screen == SCREEN_ITEMS:
                 target_view = self.webview_items
@@ -2831,12 +2833,25 @@ class AnkimonItemsWeb(QDialog):
             "if (window.retireBackupConfirmation) window.retireBackupConfirmation();"
         )
 
+    def _close_profile_sprite_chooser(self):
+        # The first getProfile() may still be waiting for the page to load.
+        if self._pending_profile_action == "sprite":
+            self._pending_profile_action = None
+        # Running JS on an unused page starts a Chromium renderer.
+        if SCREEN_PROFILE not in self.loaded_screens:
+            return
+        view = getattr(self, "webview_profile", None)
+        page = view.page() if view is not None else None
+        if page is not None:
+            page.runJavaScript("window.closeChooser && window.closeChooser();")
+
     def closeEvent(self, event):
         self.update_bridge.forget_prompt()  # Before the close can be put off
         if self.update_bridge.defer_close_for_sprite_update():
             event.ignore()
             return
         self._retire_backup_confirmation()
+        self._close_profile_sprite_chooser()
         if self.current_screen == SCREEN_ANKIDEX:
             self._save_ankidex_prefs()
         self._save_geometry()
@@ -2846,6 +2861,8 @@ class AnkimonItemsWeb(QDialog):
         if not event.spontaneous():  # Minimized is still open.
             self.update_bridge.forget_prompt()
         self._retire_backup_confirmation()
+        if not event.spontaneous():
+            self._close_profile_sprite_chooser()
         self._save_geometry()
         super().hideEvent(event)
 
