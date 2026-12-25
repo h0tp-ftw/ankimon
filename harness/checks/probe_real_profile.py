@@ -329,6 +329,11 @@ def _check_arrow_keys(profile, window):
     for (width, height), tabs in SIZES.items():
         window.resize(width, height)
         profile.wait(f"innerWidth === {width}", f"the page is not {width} px wide")
+        profile.wait(
+            f"Array.from(document.querySelectorAll('.px-tab'))"
+            f".filter(e => e.getClientRects().length).length === {len(tabs)}",
+            f"tabs did not settle for width {width}",
+        )
         result = profile.js(walk)
         expected = {"tabs": tabs, "covered": [], "missed": [], "wide": False}
         assert result == expected, (width, result)

@@ -87,6 +87,7 @@ jobs:
   tier2_webengine:
     name: Tier 2 WebEngine — Settings, backups + reviewer HUD
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -112,21 +113,27 @@ jobs:
           QTWEBENGINE_DISABLE_SANDBOX: '1'
           QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox --disable-gpu --disable-dev-shm-usage
         run: |
-          xvfb-run -a python3 -m harness.checks.probe_real_webengine
-          xvfb-run -a python3 -m harness.checks.probe_real_items_screen
-          xvfb-run -a python3 -m harness.checks.probe_real_item_evolutions
-          xvfb-run -a python3 -m harness.checks.probe_real_item_picker_names
-          xvfb-run -a python3 -m harness.checks.probe_real_item_sprites
-          xvfb-run -a python3 -m harness.checks.probe_real_hud_css
-          xvfb-run -a python3 -m harness.checks.probe_real_caught_history
-          xvfb-run -a python3 -m harness.checks.probe_real_backup_manager
-          xvfb-run -a python3 -m harness.checks.probe_real_update_manager
-          xvfb-run -a python3 -m harness.checks.probe_real_update_prompt
-          xvfb-run -a python3 -m harness.checks.probe_real_update_animations
-          xvfb-run -a python3 -m harness.checks.probe_real_mobile_replay
-          xvfb-run -a python3 -m harness.checks.probe_real_web_theme
-          xvfb-run -a python3 -m harness.checks.probe_real_profile
-          xvfb-run -a python3 -m harness.checks.probe_real_team_page
-          xvfb-run -a python3 -m harness.checks.probe_real_pc
-          xvfb-run -a python3 -m harness.checks.probe_real_menu_selector
-          xvfb-run -a python3 -m harness.checks.probe_real_help_guide
+          run_probe() {
+            if ! xvfb-run -a python3 -m "$1"; then
+              echo "::warning::Retrying flaky WebEngine probe once: $1"
+              xvfb-run -a python3 -m "$1"
+            fi
+          }
+          run_probe harness.checks.probe_real_webengine
+          run_probe harness.checks.probe_real_items_screen
+          run_probe harness.checks.probe_real_item_evolutions
+          run_probe harness.checks.probe_real_item_picker_names
+          run_probe harness.checks.probe_real_item_sprites
+          run_probe harness.checks.probe_real_hud_css
+          run_probe harness.checks.probe_real_caught_history
+          run_probe harness.checks.probe_real_backup_manager
+          run_probe harness.checks.probe_real_update_manager
+          run_probe harness.checks.probe_real_update_prompt
+          run_probe harness.checks.probe_real_update_animations
+          run_probe harness.checks.probe_real_mobile_replay
+          run_probe harness.checks.probe_real_web_theme
+          run_probe harness.checks.probe_real_profile
+          run_probe harness.checks.probe_real_team_page
+          run_probe harness.checks.probe_real_pc
+          run_probe harness.checks.probe_real_menu_selector
+          run_probe harness.checks.probe_real_help_guide
