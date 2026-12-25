@@ -521,10 +521,10 @@ the styles.
 - A condition such as Burned stands above the name, beside the sprite and before the
   stat boosts with their arrows. Both Pokémon can have one, each with its own switch.
   Nothing says that a Pokémon is battling.
-- The wild Pokémon's types stand beside its sprite, before a condition. That comes and
-  goes, and the types stay where they are. Each is a word in its own color, not a
-  `px-type`: a condition's box stands out because it is the only one. With **Styling**
-  off, they end the name line.
+- The wild Pokémon's types are off by default (**Enemy Type**). They stand beside its
+  sprite, before a condition. That comes and goes, and the types stay where they are.
+  Each is a word in its own color, not a `px-type`: a condition's box stands out because
+  it is the only one. With **Styling** off, they end the name line.
 - A type that changes in battle, as with Protean, changes here too (`current_wild_types`).
 - By default, a condition is in a small box of its own color, the `--status-` colors in
   `pixel-ui.css`. **Status style** can turn it into plain text like the boosts. Nothing

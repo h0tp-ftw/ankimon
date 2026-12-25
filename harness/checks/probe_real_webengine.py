@@ -437,7 +437,8 @@ def _check_settings_hud_picture(page):
     assert result == {
         "box": ["box", "hud-preview", "box left", "box right"],
         "minimal": ["minimal", "hud-preview-minimal", "minimal left", "minimal right"],
-        "off": ["gui.hud_enemy_status_badge"],
+        # Enemy Type is off by default.
+        "off": ["gui.hud_enemy_type", "gui.hud_enemy_status_badge"],
         "plain": ["minimal", "hud-preview-plain", True, True],
         "back": ["box", False],
     }, result

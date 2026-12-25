@@ -85,7 +85,7 @@ DEFAULT_CONFIG = {
     "gui.hud_pokemon_gender": True,
     "gui.hud_pokemon_lvl": True,
     "gui.hud_pokemon_name": True,
-    "gui.hud_enemy_type": True,
+    "gui.hud_enemy_type": False,
     "gui.hud_player_status_badge": True,
     "gui.hud_enemy_status_badge": True,
     "gui.hud_status_style": "box",

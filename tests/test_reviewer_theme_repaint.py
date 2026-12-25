@@ -608,6 +608,7 @@ def test_nothing_says_that_the_wild_pokemon_is_battling():
 def _type_manager(*types):
     _, mgr, _, _ = _manager()
     mgr.settings.values["gui.show_mainpkmn_in_reviewer"] = 1
+    mgr.settings.values["gui.hud_enemy_type"] = True
     mgr.enemy_pokemon.type = list(types)
     mgr.main_pokemon.type = ["Electric"]
     return mgr
@@ -633,12 +634,12 @@ def test_plain_types_end_the_wild_ones_name_line():
 
 
 @pytest.mark.parametrize("styled", [True, False])
-def test_the_type_switch_hides_the_types(styled):
+def test_the_types_show_only_when_switched_on(styled):
     mgr = _type_manager("Fire")
     mgr.settings.values["gui.hud_styling"] = styled
     html = _painted(mgr)
     assert "Fire" in html and "Electric" not in html
-    mgr.settings.values["gui.hud_enemy_type"] = False
+    del mgr.settings.values["gui.hud_enemy_type"]  # Off by default.
     assert "Fire" not in _painted(mgr)
 
 

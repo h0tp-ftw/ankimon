@@ -1211,6 +1211,7 @@ def main():
             "gui.hud_hp_bars": True,
             "gui.hud_hp_text": True,
             "gui.hud_pokemon_name": True,
+            "gui.hud_enemy_type": True,
         },
     )
     from Ankimon.functions.pokemon_functions import find_experience_for_level
