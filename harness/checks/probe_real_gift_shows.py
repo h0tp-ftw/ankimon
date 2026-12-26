@@ -85,6 +85,8 @@ def play(profile, name, size, theme, hidden):
 
 def main(names):
     session = start_real_session(webengine=True, require_webengine=True)
+    from PyQt6.QtTest import QTest
+
     from Ankimon.ankimon_profile_web import gift_bridge
     from Ankimon.singletons import get_items_window
 
@@ -139,18 +141,74 @@ def main(names):
             assert profile.js(f"{LAYERS}.length + {STYLED}.length") == 0, f"{where}: a refusal leaves it"
             assert not profile.js("GiftShow.running")
             print(f"  {where}: OK")
-    # A show that breaks never keeps the gift away.
-    broken = "{load() { throw Error('load'); }}", "{open() { throw Error('open'); }}", "{load: () => Promise.reject(Error('late')), open() {}}"
+    # With reduced motion nothing moves, and only the last picture shows.
+    step = "document.getElementById('gift-dialog').dataset.step"
+    profile.js("window.motion = matchMedia; window.matchMedia = () => ({matches: true}); 0")
+    for name in names:
+        with patch.object(gift_bridge, "run_query"), only(name):
+            profile.js(SEND)
+            profile.wait("GiftShow.state?.phase === 'wait'", f"{name}: does not load")
+            blank = profile.js(SCENE)
+            QTest.qWait(200)
+            assert profile.js("GiftShow.state.count") == 0 and profile.js(SCENE) == blank, f"{name}: moves"
+            profile.js(f"showGift({json.dumps({**GIFT, 'sprite': SPRITE})}); 0")
+            profile.wait(f"{step} === 'open' && GiftShow.state?.phase === 'over'", f"{name}: no gift")
+            assert profile.js(SCENE) != blank, f"{name}: no last picture"
+        window.gift_bridge._busy = False
+        profile.js(close)
+        profile.wait(f"{LAYERS}.length + {STYLED}.length === 0", f"{name}: closing leaves it")
+    profile.js("window.matchMedia = window.motion; 0")
+    # One that takes long to load: a click, and two new sizes of the window, come before it is there.
+    profile.js("""
+        window.drawn = [];
+        GiftShow.add('slow', {
+            async load(stage) { await new Promise(done => setTimeout(done, 400)); stage.layer(true); stage.set(stage.dom.box, {opacity: 1}); stage.state.there = true; },
+            open(stage) { stage.done(); }, still(stage) { drawn.push(Boolean(stage.state.there)); },
+        }); 0""")
+    click = "document.getElementById('gift-dialog').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); document.getElementById('gift-dialog').click(); 0"
+    with patch.object(gift_bridge, "run_query"), only("slow"):
+        profile.js(SEND)
+        profile.wait("GiftShow.state?.phase === 'load'", "slow: does not begin")
+        profile.js(f"showGift({json.dumps(GIFT)}); 0")
+        QTest.qWait(100)
+        profile.js(click)
+        profile.wait(f"{step} === 'open' && !GiftShow.running", "slow: no gift")
+        window.resize(900, 640)
+        QTest.qWait(350)
+        window.resize(980, 660)
+        profile.wait("drawn.length === 2 && !GiftShow.running", "slow: not drawn again")
+        assert profile.js("drawn") == [True, True] and profile.js(f"{LAYERS}.length") == 1
+        window.gift_bridge._busy = False
+        profile.js(close)
+        # A refusal that comes before it has loaded
+        profile.js(SEND)
+        profile.wait("GiftShow.state?.phase === 'load'", "slow: does not begin again")
+        profile.js("showGift({problem: 'No gift.'}); 0")
+        QTest.qWait(500)
+        assert profile.js(f"{LAYERS}.length + {STYLED}.length") == 0, "slow: a refusal leaves it"
+        window.gift_bridge._busy = False
+    # A show that breaks or never ends doesn't keep the gift away.
+    broken = "{load() { throw Error('load'); }}", "{open() { throw Error('open'); }}", "{load: () => Promise.reject(Error('late')), open() {}}", "{wait() { throw Error('wait'); }, open(stage) { stage.done(); }}"
     for number, show in enumerate(broken):
         profile.js(f"GiftShow.add('broken-{number}', {show}); 0")
         with patch.object(gift_bridge, "run_query"), only(f"broken-{number}"):
             profile.js(SEND)
-            profile.wait("document.getElementById('gift-dialog').dataset.step === 'busy'", "busy")
+            profile.wait(f"{step} === 'busy'", "busy")
+            if "wait()" in show:
+                profile.wait("problems.length === 4 && GiftShow.state.count > 5", "wait does not fail once")
             profile.js(f"showGift({json.dumps(GIFT)}); 0")
-            profile.wait("document.getElementById('gift-dialog').dataset.step === 'open' && !GiftShow.running", f"broken show {number} keeps the gift")
+            profile.wait(f"{step} === 'open' && !GiftShow.running", f"broken show {number} keeps the gift")
         window.gift_bridge._busy = False
+    profile.js("GiftShow.add('endless', {open() {}}); GiftShow.byHand = true; 0")
+    with patch.object(gift_bridge, "run_query"), only("endless"):
+        profile.js(SEND)
+        profile.wait("GiftShow.state?.phase === 'wait'", "endless: does not begin")
+        profile.js(f"showGift({json.dumps(GIFT)}); 0")
+        profile.wait("GiftShow.state?.phase === 'open'", "endless: no gift")
+        profile.js("GiftShow.turn('open', 60000); 0")
+        assert profile.js(step) == "open" and not profile.js("GiftShow.running")
     problems = profile.js("problems")
-    assert len(problems) == 3 and all("broken-" in problem for problem in problems), problems
+    assert len(problems) == len(broken) and all("broken-" in problem for problem in problems), problems
     errors = [event for event in session.events.drain() if event["type"] == "error"]
     assert not errors, errors
     print(f"probe_real_gift_shows: OK, {len(names)} shows")

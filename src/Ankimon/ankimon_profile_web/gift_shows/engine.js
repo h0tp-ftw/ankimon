@@ -115,7 +115,7 @@ window.GiftShow = (() => {
             target.className = 'gift-layer';
             target.setAttribute('aria-hidden', 'true');
             target.style.cssText = `width: ${target.width * size}px; height: ${target.height * size}px; z-index: ${over ? 3 : 1}`;
-            popUp.append(target);
+            if (!it.ended) popUp.append(target);  // A `load` can still be busy then.
             const g = context(target);
             layers.push({target, g, over});
             return g;
@@ -146,6 +146,7 @@ window.GiftShow = (() => {
             dom: {popUp, box, page: document.querySelector('.app-container'), title: $('gift-title'), form: $('gift-form'), codes: [...document.querySelectorAll('#gift-code input')],
                 status: $('gift-status'), present: $('present'), opened: $('gift-opened')},
             set(element, styles) {
+                if (it.ended) return;
                 if (!touched.has(element)) touched.set(element, element.getAttribute('style'));
                 Object.assign(element.style, styles);
             },
@@ -214,6 +215,7 @@ window.GiftShow = (() => {
             broken(error);
             own.show = {};  // The gift opens without it.
         }
+        own.loaded = true;
     }
 
     // A broken show must never keep the gift away.
@@ -221,8 +223,8 @@ window.GiftShow = (() => {
 
     function start(phase) {
         Object.assign(run, {phase, count: 0, began: performance.now()});
-        if (run.gift && phase === 'wait') return ready();
-        if (!GiftShow.byHand) requestAnimationFrame(loop);
+        if (phase === 'wait' && run.gift) ready();
+        else if (!GiftShow.byHand && !stage.calm) requestAnimationFrame(loop);
     }
 
     const active = () => run && ['wait', 'open', 'rest'].includes(run.phase);
@@ -233,9 +235,12 @@ window.GiftShow = (() => {
         run.count += 1;
         try {
             run.show[run.phase]?.(stage, run.count * pace(), run.count);
+            if (run?.phase === 'open' && run.count * TICK > 20000) done();  // None takes this long.
         } catch (error) {
             broken(error);
-            if (run.phase === 'rest') run.phase = 'over'; else done();
+            if (run.phase === 'rest') run.phase = 'over';
+            else if (run.phase === 'wait') run.show = {};
+            else done();
         }
     }
 
@@ -257,7 +262,7 @@ window.GiftShow = (() => {
         if (run !== mine) return;
         run.gift = gift;
         measure();
-        if (run.phase === 'wait' || stage.calm) ready();
+        if (run.phase === 'wait') ready();
     }
 
     function ready() {
@@ -276,7 +281,7 @@ window.GiftShow = (() => {
 
     // The end of a show, also when the player skips it. Its place stays behind the pop-up, and lives on.
     function done() {
-        if (!run?.finish || ['rest', 'over'].includes(run.phase)) return;
+        if (!run?.finish || !run.loaded || ['rest', 'over'].includes(run.phase)) return;
         const {show} = run;
         reveal(true);
         run.phase = 'over';
@@ -293,6 +298,7 @@ window.GiftShow = (() => {
         if (!run.gift) return void (run.finish ? setTimeout(fit, 200) : begin());  // Not while the gift is on its way
         done();
         const {show, gift} = run, [old, mine] = [stage, makeStage(show)];
+        old.ended = true;
         [stage, run] = [mine, {show, gift, phase: 'load', count: 0, began: 0, finish() {}}];
         Object.assign(stage, {gift, art: old.art});
         await choosePicture(gift);
@@ -300,7 +306,8 @@ window.GiftShow = (() => {
         measure();
         await prepare(run);
         if (stage !== mine) return;
-        old.layers.forEach(({target}) => target.remove());
+        const own = new Set(mine.layers.map(({target}) => target));
+        for (const target of mine.dom.popUp.querySelectorAll('.gift-layer')) if (!own.has(target)) target.remove();
         done();
     }
     let resized = 0;
@@ -313,6 +320,7 @@ window.GiftShow = (() => {
     function end() {
         if (!stage) return;
         stage.takeBack();
+        stage.ended = true;
         stage.dom.popUp.querySelectorAll('.gift-layer').forEach(target => target.remove());
         stage.dom.popUp.classList.remove('staged', 'landed');
         [stage, run, spoken, landed] = [null, null, false, false];

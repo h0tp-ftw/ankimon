@@ -418,6 +418,7 @@ def _check_gift_code(profile, session):
         profile.window.close()
         profile.window.show()
         assert profile.js(is_open), "the pop-up did not wait for the server"
+        assert _wait_until(lambda: query.called), "the server was not asked"
         query.assert_called_once()
         refuse = query.call_args.args[2]
         refuse(gift_bridge.GiftProblem("choose"))
