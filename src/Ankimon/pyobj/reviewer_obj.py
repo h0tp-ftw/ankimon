@@ -115,14 +115,14 @@ class Reviewer_Manager:
     def refresh_sync_warning(self):
         """Update only the warning strip, without a HUD repaint or a save read."""
         sync = getattr(services, "_save_sync", None)
-        hint = ""
+        warning = None
         if (
             getattr(mw, "state", None) == "review"
             and sync is not None
             and services.db is not None
         ):
-            hint = sync.out_of_sync_targets.get(services.db.db_path, "")
-        if not hint:
+            warning = sync.out_of_sync_targets.get(services.db.db_path)
+        if not warning:
             self._clear_sync_warning()
             return
         if self._sync_warning is None:
@@ -139,7 +139,7 @@ class Reviewer_Manager:
             )
             layout.insertWidget(index, self._sync_warning)
             self._sync_warning.show()
-        self._sync_warning.set_hint(hint)
+        self._sync_warning.set_warning(*warning)
 
     def _clear_sync_warning(self):
         if self._sync_warning is not None:

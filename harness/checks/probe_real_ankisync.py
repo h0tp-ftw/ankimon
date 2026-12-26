@@ -406,6 +406,7 @@ def main(folder=None):
 
 def strip(session, folder):
     """The strip sits between the card and the grading buttons."""
+    from Ankimon.pyobj.ankiweb_sync import NEWER, UNDECIDED
     from Ankimon.pyobj.sync_warning import SyncWarning
 
     app, mw = session.app, session.aqt.mw
@@ -425,20 +426,21 @@ def strip(session, folder):
     reviewer = session.services.reviewer
     target = session.services.db.db_path
     sync = SimpleNamespace(
-        out_of_sync_targets={target.with_name("other.db"): "Choose"}, scan=Mock()
+        out_of_sync_targets={target.with_name("other.db"): NEWER}, scan=Mock()
     )
     session.services._save_sync = sync
     reviewer.refresh_sync_warning()
     assert mw.mainLayout.count() == 2, "Another save's warning is showing"
     looks = []
-    for hint in ("Restart Anki to load the newer save", "Choose which save to keep"):
-        sync.out_of_sync_targets[target] = hint
+    for hint, tip in (NEWER, UNDECIDED):
+        sync.out_of_sync_targets[target] = hint, tip
         reviewer.refresh_sync_warning()
         app.processEvents()
         assert mw.mainLayout.count() == 3
         warning = mw.mainLayout.itemAt(1).widget()
         assert isinstance(warning, SyncWarning) and warning.isVisible()
         assert warning.accessibleName() == f"Out of sync. {hint}."
+        assert warning.toolTip() == tip
         looks.append(warning.grab().toImage())
         if folder:
             warning.grab().save(str(folder / f"strip-{len(looks)}.png"))

@@ -16,6 +16,15 @@ from ..sync_code import collection_seed
 
 _PENDING_SYNC = object()
 
+# What the red strip in the reviewer says, and its tip
+_LOST = "What you do here from now on is lost if you pick the other save."
+NEWER = "Restart Anki to load the newer save", _LOST
+UNDECIDED = "Choose which save to keep", _LOST
+CHOSEN = (
+    "Restart Anki to load the save you chose",
+    "If you play on here first, it won’t load.",
+)
+
 
 class _BattleChanged(RuntimeError):
     """The game moved on while a worker was reading its snapshot."""
@@ -130,6 +139,13 @@ def _comparison(view, choices, joining):
             "reason": "first",
             "title": "Which save do you want to play here?",
         }
+    if view.elsewhere:
+        return {
+            **step,
+            "reason": "elsewhere",
+            "title": "Your other computer chose another save",
+            "message": "Pick the same one here to go on with it.",
+        }
     if view.conflict:
         return {
             **step,
@@ -169,6 +185,8 @@ def _standing(view):
     """The shared save in a few words, a second line, and whether to compare it."""
     if not view.heads:
         return "No shared save has arrived", "", True
+    if view.elsewhere:
+        return "Your other computer chose another save", "", True
     if view.conflict:
         return "Your saves are out of sync", "", True
     if view.overlap:
@@ -195,8 +213,10 @@ class SaveSync:
         self.paired_targets = set()
         self.out_of_sync_targets = {}  # Each with what the player can do about it
         self.pairing = None
+        self.unsent = None  # The save that Anki has not sent since it was shared
         self._pending_sync = None
         self._sync_media_started = False
+        self._media_ran = False
         self.mobile_ready = None
         self.mobile_compare = None
         self.mobile_wait = "Finish syncing in Anki before resolving mobile reviews."
@@ -213,13 +233,13 @@ class SaveSync:
     def active(self):
         return services.db is not None and self.paired(services.db.db_path)
 
-    def _set_out_of_sync(self, target, hint):
+    def _set_out_of_sync(self, target, warning):
         # Only a current comparison can establish a mismatch. Dismissing a
         # dialog or staging a save for restart leaves the live game unchanged.
-        if self.out_of_sync_targets.get(target, "") == hint:
+        if self.out_of_sync_targets.get(target) == warning:
             return
-        if hint:
-            self.out_of_sync_targets[target] = hint
+        if warning:
+            self.out_of_sync_targets[target] = warning
         else:
             del self.out_of_sync_targets[target]
         reviewer = getattr(services, "reviewer", None)
@@ -437,6 +457,7 @@ class SaveSync:
         if running:
             # A later transfer can replace the logged result before we go idle.
             self._sync_media_started = self._pending_sync is not None
+            self._media_ran = True
         if running and not self.closing and self.mobile_ready:
             services.ui.refresh_mobile()
         elif not running:
@@ -450,7 +471,7 @@ class SaveSync:
         self._pending_sync = None
         self.pairing = None
         for target in tuple(self.out_of_sync_targets):
-            self._set_out_of_sync(target, "")
+            self._set_out_of_sync(target, None)
 
     def scan(self, *, manual=False, history=False, joining=False):
         """A stop includes errors and aborts. Inspect only what arrived."""
@@ -473,6 +494,8 @@ class SaveSync:
                                 "Wait for Anki to finish syncing media, then try again."
                             )
                         return
+                    if self._media_ran and _media_completed(self.mw.media_syncer):
+                        self.unsent = None  # The player synced without this window.
                     store = self._capture()
 
                     def display(view):
@@ -481,21 +504,18 @@ class SaveSync:
                         if view is _PENDING_SYNC:
                             # Reloading an add-on can replace this session
                             # without installing the save chosen for restart.
-                            self._set_out_of_sync(
-                                services.db.db_path,
-                                "Restart Anki to load the save you chose",
-                            )
+                            self._set_out_of_sync(services.db.db_path, CHOSEN)
                             return
                         if view.heads:
                             # Use the guarded live path, which may have an add-on
                             # symlink. The reviewer must not resolve paths on a card.
                             self._set_out_of_sync(
                                 services.db.db_path,
-                                ""
+                                None
                                 if not view.incoming
-                                else "Restart Anki to load the newer save"
+                                else NEWER
                                 if view.can_receive
-                                else "Choose which save to keep",
+                                else UNDECIDED,
                             )
                         ready = bool(view.heads) and not view.incoming
                         if ready:
@@ -595,10 +615,16 @@ class SaveSync:
         )
 
     def _send_first(self, store, code, local):
+        self.unsent, self._media_ran = store.target, False
+
+        def sent(_):
+            self.unsent = None
+            self._show_words(code, local)
+
         self._sync_then(
             store,
             lambda _: None,
-            lambda _: self._show_words(code, local),
+            sent,
             retry=lambda: self._send_first(self._capture(), code, local),
         )
 
@@ -734,6 +760,8 @@ class SaveSync:
             view, error = result
             if view is None:
                 self._show_menu(None, "AnkiSync is paused", str(error))
+            elif self.unsent == store.target:
+                self._show_menu(view, "Your save hasn’t been sent yet", "")
             else:
                 self._show_menu(view, *_standing(view))
 
@@ -741,7 +769,9 @@ class SaveSync:
 
     def _show_menu(self, view, title, message, compare=False):
         entries = []
-        if compare:
+        if self.unsent == services.db.db_path:
+            entries.append(("Sync now", lambda: self._find_words(view)))
+        elif compare:
             entries.append(("Compare saves", lambda: self.scan(manual=True)))
         automatic, toggle = automatic_enabled(services.db.db_path), len(entries)
         entries += [
@@ -776,10 +806,19 @@ class SaveSync:
 
     def _find_words(self, view):
         store = self._capture()
+        local = view.local if view else None
+
+        def found(code):
+            # Nobody can join with them before Anki has sent the save.
+            if self.unsent == store.target:
+                self._send_first(store, code, local)
+            else:
+                self._show_words(code, local)
+
         self._run(
             store,
             lambda _: store.pairing_code(),
-            lambda code: self._show_words(code, view.local if view else None),
+            found,
             manual=True,
             read_only=True,
             uses_collection=True,
@@ -799,7 +838,8 @@ class SaveSync:
             return
 
         def disconnected(_):
-            self._set_out_of_sync(services.db.db_path, "")
+            self._set_out_of_sync(services.db.db_path, None)
+            self.unsent = None
             services.ui.sync_notice("AnkiSync is disconnected on this computer.")
 
         self._run(
@@ -827,7 +867,8 @@ class SaveSync:
         if not view.incoming and not view.changed:
             services.ui.sync_notice("Your shared save is up to date.")
             return
-        choices = [r for r in view.heads if view.changed or r.id != view.base]
+        # This computer's own last save only matters while there is no other one.
+        choices = [r for r in view.heads if r.id != view.base] or list(view.heads)
         step = _comparison(view, choices, joining)
         reason = step["reason"]
         index = self._ask(
@@ -961,9 +1002,7 @@ class SaveSync:
 
             events.emit("save_sync_staged", revision=choice.id)
             services.ui.refresh_mobile()
-            self._set_out_of_sync(
-                services.db.db_path, "Restart Anki to load the save you chose"
-            )
+            self._set_out_of_sync(services.db.db_path, CHOSEN)
             try:
                 close_anki(raise_on_error=True)
             except Exception:

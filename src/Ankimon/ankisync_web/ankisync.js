@@ -219,7 +219,11 @@
         compare: () => beside(null, '', text(), compareSaves()),
         history() {
             const shown = card(step.saves[0], 'Earlier save'), { saves } = step;
-            const rows = el('div', 'rows start', saves.map((save, index) => row(el('span', '', mainName(save), ` Lv ${save.main_level}`), index)));
+            const rows = el('div', 'rows start', saves.map((save, index) => {
+                const line = row(el('span', '', mainName(save), ` Lv ${save.main_level}`), index);
+                line.firstChild.setAttribute('aria-label', `${line.textContent}. ${CARD.map(name => `${name} ${FACTS[name].text(save)}`).join(', ')}`);
+                return line;
+            }));
             pointed = node => {
                 const at = [...rows.children].indexOf(node);
                 if (at >= 0) shown.replaceChildren(...el('div', '', cardParts(saves[at], 'Earlier save')).childNodes);

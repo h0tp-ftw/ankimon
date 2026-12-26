@@ -9,7 +9,6 @@ from ..pixel_theme import colors
 from .pixel_qt import pixel_font
 
 TITLE = "Out of sync"
-TIP = "What you do here from now on is lost if you pick the other save."
 HEIGHT, GAP, EDGE = 32, 10, 12
 
 
@@ -24,12 +23,12 @@ class SyncWarning(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(TIP)
-        self.setAccessibleDescription(TIP)
 
-    def set_hint(self, hint):
-        """What the player can do about it, such as "Choose which save to keep"."""
+    def set_warning(self, hint, tip):
+        """What the player can do about it, and what happens if they don't."""
         self._hint = hint
+        self.setToolTip(tip)
+        self.setAccessibleDescription(tip)
         self.setAccessibleName(f"{TITLE}. {hint}.")
         self.update()
 

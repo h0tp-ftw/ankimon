@@ -15,7 +15,7 @@ Open **Ankimon → Saves & Backups → AnkiSync…** on both computers.
 
 1. **Share.** On the computer that has the save you want to share, choose **Share
    this save**. Anki syncs it, and then six words show up. If the sync fails, choose
-   **Try again**. Nobody sees the words before the save has been sent.
+   **Try again**, or **Sync now** in this window later.
 2. **Join.** On the other computer, choose **Join a shared save** and type the words,
    one in each box. **Space** or **Tab** moves to the next box. You can also use **Copy
    words** and paste all six into any box. Anki syncs this computer by itself.
@@ -140,8 +140,8 @@ to review every incoming save on this computer. Sending still follows Anki’s s
 
 Choose the save to use, or close the window to leave both alone. If you choose the other
 one, Anki quits and loads it at the next start. If you keep this one, Anki syncs it. The
-other computer then asks once more, because it never replaces a save of its own without
-asking. Pick the same save there.
+other computer then says that you chose another save, because it never replaces its own
+without asking. Pick the same one there.
 
 ![Compare the local save with a newer one](screenshots/ankisync/continue-game.png)
 

@@ -431,6 +431,17 @@ class View:
         return any(h.id != self.base for h in self.heads)
 
     @property
+    def elsewhere(self):
+        """Another computer replaced this save, and nobody has played here since."""
+        return (
+            self.incoming
+            and not self.changed
+            and bool(self.base)
+            and len(self.heads) == 1
+            and not self.heads[0].continues(self.base)
+        )
+
+    @property
     def conflict(self):
         return len(self.heads) > 1 or (
             self.incoming and (self.changed or not self.heads[0].continues(self.base))

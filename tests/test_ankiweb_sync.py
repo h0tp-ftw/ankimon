@@ -268,6 +268,80 @@ def test_menu_says_how_the_shared_save_stands(host, tmp_path, state, title):
     assert menu.args[2][menu.kwargs["toggle"]] == "Load newer saves at start"
 
 
+def test_own_last_save_is_not_offered_as_another_one(host, tmp_path):
+    h = host
+    store = _remote_progress(h, tmp_path)
+    change(store, 111)
+    store.publish()  # Both sent a save, so there are two.
+    change(store, 150)
+    h.session.scan(manual=True)
+    h.drain()
+    choice = h.ui.choose_sync.call_args
+    assert choice.args[0] == "Merge Conflict" and "both computers" in choice.args[1]
+    assert choice.kwargs["names"] == ["This computer", "Other computer"]
+    remote = [r.cash for r in store.inspect().heads if r.cash != 111]
+    assert [s["cash"] for s in choice.kwargs["saves"]] == [150, *remote]
+
+
+def test_a_choice_on_the_other_computer_is_not_called_a_conflict(host, tmp_path):
+    h = host
+    store = h.session._capture()
+    remote = make_peer(tmp_path / "remote", 300, media=h.peer.media)
+    remote.account = store.account
+    remote.join(store.create())
+    remote.choose(remote.inspect(), None)  # Keeps its own save instead of this one.
+    h.session.scan(manual=True)
+    h.drain()
+    choice = h.ui.choose_sync.call_args
+    assert choice.args[0] == "Your other computer chose another save"
+    assert choice.kwargs["reason"] == "elsewhere" and "tone" not in choice.kwargs
+    assert h.session.out_of_sync_targets == {store.target: integration.UNDECIDED}
+    h.session.menu()
+    h.drain()
+    assert h.ui.choose_sync.call_args.args[0] == choice.args[0]
+    change(store, 105)  # Now somebody has played on both.
+    h.session.scan(manual=True)
+    h.drain()
+    assert h.ui.choose_sync.call_args.args[0] == "Merge Conflict"
+
+
+@pytest.mark.parametrize("later", ["menu", "sync"])
+def test_words_wait_until_an_unsent_save_is_sent(host, later):
+    h = host
+    h.finish_sync()  # An earlier sync that worked says nothing about this one.
+    h.ui.choose_sync.side_effect = [0]
+    h.session.menu()
+    h.drain()
+    h.finish_collection()  # Offline, and the player closes the error.
+    h.drain()
+    h.ui.sync_error.assert_called_once()
+    assert h.session.pairing is None and h.session.active()
+    h.session.scan()
+    h.drain()
+    if later == "sync":
+        h.finish_sync()  # The player syncs without this window.
+        h.drain()
+        h.ui.choose_sync.side_effect = [2, None]
+        h.session.menu()
+        h.drain()
+        h.mw.on_sync_button_clicked.assert_called_once_with()
+    else:
+        h.ui.choose_sync.side_effect = [3, None]  # Pairing words
+        h.session.menu()
+        h.drain()
+        menu = h.ui.choose_sync.call_args
+        assert menu.args[0] == "Your save hasn’t been sent yet"
+        assert menu.args[2][0] == "Sync now" and menu.args[2][3] == "Pairing words"
+        assert h.mw.on_sync_button_clicked.call_count == 2
+        h.finish_sync()
+        h.drain()
+    assert h.ui.choose_sync.call_args.kwargs["step"] == "words"
+    h.ui.choose_sync.side_effect = [None]
+    h.session.menu()
+    h.drain()
+    assert h.ui.choose_sync.call_args.args[0] == "Your shared save is up to date"
+
+
 def test_missing_shared_save_can_be_sent_again(host):
     h = host
     store = h.session._capture()
@@ -551,9 +625,7 @@ def test_join_prompts_for_choice_but_only_flags_a_real_fork(host, tmp_path, fork
     assert choice.kwargs["reason"] == ("conflict" if fork else "first")
     assert (choice.args[0] == "Merge Conflict") is fork
     assert len(choice.args[2]) == len(choice.kwargs["saves"]) == (3 if fork else 2)
-    assert h.session.out_of_sync_targets == {
-        h.db.db_path: "Choose which save to keep"
-    }
+    assert h.session.out_of_sync_targets == {h.db.db_path: integration.UNDECIDED}
     h.mw.on_sync_button_clicked.assert_called_once_with()
 
 
@@ -808,7 +880,7 @@ def test_warning_survives_dismissal_and_clears_on_confirmed_local_choice(
         h.drain()
     h.ui.choose_sync.assert_called_once()
     assert h.ui.choose_sync.call_args.kwargs["reason"] == "conflict"
-    assert h.session.out_of_sync_targets == {store.target: "Choose which save to keep"}
+    assert h.session.out_of_sync_targets == {store.target: integration.UNDECIDED}
     h.services.reviewer.refresh_sync_warning.assert_called_once_with()
     h.ui.choose_sync.side_effect = [0, 0]  # keep local, confirm
     h.session.scan(manual=True)
@@ -827,8 +899,8 @@ def test_download_warning_stays_until_restart_even_after_staging(host, tmp_path)
     h.session.scan()
     h.drain()
     h.ui.sync_notice.assert_called_once()
-    newer = {store.target: "Restart Anki to load the newer save"}
-    chosen = {store.target: "Restart Anki to load the save you chose"}
+    newer = {store.target: integration.NEWER}
+    chosen = {store.target: integration.CHOSEN}
     assert h.session.out_of_sync_targets == newer
     h.ui.choose_sync.side_effect = [1, None]  # select, but don't quit
     h.session.scan(manual=True)
