@@ -462,6 +462,7 @@ def test_the_bag_and_the_mobile_team_know_a_gift(shop_obj):
         ),
         _serialize_item=lambda **item: item,
         _get_skip_reroll_today=lambda _today: False,
+        _wishlist_setting_ids=lambda: [],
     )
     with patch.object(shop_obj, "services", services):
         (item,) = shop_obj.AnkimonItemsWeb.get_inventory_data(host)["items"]

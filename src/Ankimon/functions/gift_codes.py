@@ -44,6 +44,8 @@ from .pokemon_functions import pick_random_gender
 
 # Without a "/" at the end. Empty: gifts are not set up yet, and the menu hides them.
 GIFT_SERVER_URL = "https://ankimon-gifts.ankimon.workers.dev"
+# Where players can get one. The PC shows it to those who have none.
+GIFT_DISCORD_URL = "https://discord.gg/p7hNh2YjUt"
 
 PROBLEMS = {
     "not_set_up": "Gifts aren't ready yet.",

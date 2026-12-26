@@ -114,6 +114,15 @@ def test_slots_reach_the_save(pc):
     assert saved["is_favorite"] is True and saved["locked_moves"] == ["tackle"]
 
 
+def test_the_page_can_open_the_discord(pc, monkeypatch):
+    browser = MagicMock(side_effect=[True, False])
+    monkeypatch.setattr(pc_bridge.QDesktopServices, "openUrl", browser)
+    assert pc.bridge.openDiscord() == {"ok": True}
+    assert browser.call_args.args[0].toString() == "https://discord.gg/p7hNh2YjUt"
+    answer = pc.bridge.openDiscord()
+    assert not answer["ok"] and "discord.gg/p7hNh2YjUt" in answer["message"]
+
+
 def test_the_page_can_save_its_switch(pc, monkeypatch):
     saved = {}
     settings = SimpleNamespace(get=saved.get, set=saved.__setitem__)

@@ -482,6 +482,7 @@ class PcData:
         best = max(entries.values(), key=lambda e: (e.friendship, -e.row), default=None)
         return {
             "total": len(entries),
+            "gifts": any(entry.gift for entry in entries.values()),
             "shown": len(shown),
             "box": box,
             "boxes": boxes,
@@ -510,16 +511,24 @@ class PcData:
         }
         for key, holds in (
             ("s", entry.shiny),
-            ("g", entry.gift),
             ("fav", entry.favorite),
             ("bff", bff),
         ):
             if holds:
                 tile[key] = 1
+        if entry.gift:
+            tile["g"] = self._gift(record)
         mark = self._safely(None, self._evolution_mark, record, entry)
         if mark:
             tile["evo"] = mark
         return tile
+
+    def _gift(self, record):
+        """Who gave it, and what they wrote."""
+        return {
+            "from": giver_name(record.get("gift_from")),
+            "note": self._safely("", services.db.get_gift_note, record["gift_id"]),
+        }
 
     def _evolution_mark(self, record, entry):
         """``"ready"``, or the time of day that is all an evolution waits for."""
@@ -576,11 +585,7 @@ class PcData:
             "species": species,
             "number": f"{entry.number:03}",
             "shiny": entry.shiny,
-            "gift": {
-                "id": str(record["gift_id"]),
-                "from": giver_name(record.get("gift_from")),
-                "note": services.db.get_gift_note(record["gift_id"]),
-            }
+            "gift": {"id": str(record["gift_id"]), **self._gift(record)}
             if entry.gift
             else None,
             "kept": why_not_traded(record),
@@ -1145,6 +1150,7 @@ def _arrange(entries, query, sort):
         and (not gen or gen == entry.gen)
         and (not tier or tier in entry.tiers)
         and (not query.get("favorite") or entry.favorite)
+        and (not query.get("gift") or entry.gift)
         and (not query.get("shiny") or entry.shiny)
         and (not query.get("holding") or entry.held)
         and (

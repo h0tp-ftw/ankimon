@@ -341,6 +341,10 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   If it is both, there are two stripes, the teal one 36px behind the pink. Without
   animations the stripes stand still in the middle, too. Words on the purple are white, or
   nearly black in light mode, and the foil of the name has a purple that can be read on it.
+  Its tip says who gave it and shows the note, so that nobody has to guess what purple means.
+- **Gifts** shows only those. A player who has none sees where they are given away, with a
+  button for the Discord (`GIFT_DISCORD_URL` in `gift_codes.py`). It is gone with the first
+  gift. The marks of **Favorites** and **Gifts** get the color of their cards when they are on.
 - The color of every card gets deeper toward the bottom, in four steps of the sky's pixel
   pattern. One flat pink looked like a part of another program. The steps end where the words
   begin, so that these are not on the pixels. Without sprites the words are in the middle,
