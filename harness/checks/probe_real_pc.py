@@ -1084,7 +1084,9 @@ def gold_frame(pc):
     pc.shows("#panel", False)
     framed(order[2])
     pc.click(tile(order[4]), button=RIGHT)
+    pc.shows("#menu")
     pc.press(Key.Key_Escape)
+    pc.shows("#menu", False)
     pc.focused(order[4])
     framed()
     # Page Down takes the focus along, but not the frame.
