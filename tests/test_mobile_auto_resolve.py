@@ -189,7 +189,50 @@ def test_auto_mode_resolves_via_bridge(wired):
     hook()
     assert mock_bridge.resolveAll.called
     tooltip.assert_called_with(
-        "⚔ Auto-resolved 3 mobile/web reviews! +100 XP, +50¥. Caught: Pikachu."
+        "⚔ Auto-resolved 3 mobile/web battles! +100 XP, +50¥. Caught: Pikachu."
+    )
+
+
+@pytest.mark.parametrize(
+    "resolved, kept, message",
+    [
+        (
+            0,
+            3,
+            "⚔ Mobile/web reviews synced: 3 in Normal! They can't finish a battle "
+            "yet, so they wait in the queue.",
+        ),
+        (
+            2,
+            1,
+            "⚔ Auto-resolved 2 mobile/web battles! +100 XP, +50¥. Caught: Pikachu. "
+            "The last battle isn't over, so 1 review waits in the queue.",
+        ),
+    ],
+)
+def test_auto_mode_says_that_an_unfinished_battle_waits(wired, resolved, kept, message):
+    """#1443"""
+    _db, build, tooltip, mock_bridge = wired
+    mock_bridge.resolveAll.return_value |= {
+        "resolved": resolved,
+        "unfinished_reviews": kept,
+    }
+    build([1, 2, 3], resolution_mode="auto")()
+    tooltip.assert_called_with(message)
+
+
+def test_auto_mode_leaves_a_paused_replay_to_the_player(wired, monkeypatch):
+    """#1306: one new phone review finished every battle the player had paused."""
+    from Ankimon.functions import mobile_sync
+
+    db, build, tooltip, mock_bridge = wired
+    monkeypatch.setattr(mobile_sync, "replay_in_progress", lambda save: save is db)
+    build([1, 2, 3], resolution_mode="auto")()
+    assert db.get_pending_mobile_count() == 3
+    assert not mock_bridge.resolveAll.called
+    tooltip.assert_called_with(
+        "⚔ Mobile/web reviews synced: 3 in Normal! Auto-resolve is waiting for the "
+        "replay you paused. Finish it in Ankimon → Mobile & Web Reviews."
     )
 
 
@@ -622,6 +665,22 @@ def test_mobile_worker_never_reads_anki_collection(
     assert result == {"done": True}
 
 
+def _record_sync_idles(scheduled):
+    """A ``call_when_anki_idle`` recorder for the mobile-sync callbacks.
+
+    A profile open also hands the Item Wishlist's once-a-day shop check to the
+    same scheduler; those callbacks are not this module's business, so the
+    recorder leaves them out and they never fire.
+    """
+
+    def record(callback, *args, **kwargs):
+        if getattr(callback, "__module__", "").endswith("item_wishlist"):
+            return
+        scheduled.append(callback)
+
+    return record
+
+
 def _open_mobile_profile(
     monkeypatch, review_ids, save_sync=None, *, mobile_enabled=True
 ):
@@ -725,7 +784,7 @@ def test_contended_profile_initializes_once_before_either_sync_callback(
     monkeypatch.setattr(
         background_ops,
         "call_when_anki_idle",
-        lambda callback, reason, **kwargs: scheduled.append(callback),
+        _record_sync_idles(scheduled),
     )
     profile, sync_hook = _open_mobile_profile(monkeypatch, [100])
     assert len(scheduled) == 1
@@ -801,7 +860,7 @@ def test_contended_initialization_keeps_desktop_answers_during_wait(
     monkeypatch.setattr(
         background_ops,
         "call_when_anki_idle",
-        lambda callback, reason, **kwargs: scheduled.append(callback),
+        _record_sync_idles(scheduled),
     )
     profile, _ = _open_mobile_profile(monkeypatch, [100])
     profile.mw.col.db = _FakeCol([100, 101, 102]).db

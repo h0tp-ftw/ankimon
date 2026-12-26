@@ -8,6 +8,7 @@ from aqt.utils import showWarning
 from .resources import addon_ver, addon_dir
 from .utils import read_github_file, read_local_file, compare_files, write_local_file
 from .pyobj.error_handler import show_warning_with_traceback
+from . import update_notice
 from .services import services
 from .background_ops import call_when_anki_idle, run_query
 
@@ -156,6 +157,33 @@ def check_and_show_changelog(online_connectivity: bool, ssh: bool, no_more_news:
     run_query(download_changelog, done, done)
 
 
+# How long an update pop-up waits for Ankimon to start.
+_START_WAIT_SECONDS = 60
+
+
+def _offer_update(show, reason: str) -> None:
+    """Open an update pop-up as soon as Ankimon can also install the update.
+
+    Start-up builds the window that installs it. If that fails or never ends, the
+    pop-up comes anyway, because the update may be what repairs it.
+    """
+    started = time.monotonic()
+
+    def check():
+        ready = getattr(services, "startup_finished", False)
+        if not (
+            ready
+            or getattr(services, "_start_failed", False)
+            or time.monotonic() - started >= _START_WAIT_SECONDS
+        ):
+            call_when_anki_idle(check, reason=reason, delay_ms=250)
+        # It may have been installed in the Update Manager by now.
+        elif update_notice.waiting().get("version"):
+            show()
+
+    call_when_anki_idle(check, reason=reason)
+
+
 def _is_snoozed(state: dict) -> bool:
     """True while a weekly ``skip_until`` snooze (set from either the branch or
     release update prompt) is still active. ``skip_until`` lives in the
@@ -165,11 +193,11 @@ def _is_snoozed(state: dict) -> bool:
     return isinstance(skip_until, (int, float)) and time.time() < skip_until
 
 
-def open_help_window(online_connectivity):
+def open_help_window():
     try:
         from .pyobj.help_window import HelpWindow
 
-        help_dialog = HelpWindow(online_connectivity)
+        help_dialog = HelpWindow()
         help_dialog.exec()
     except Exception as e:
         show_warning_with_traceback(
@@ -220,8 +248,14 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
         # Initialize branch check tracking silently
         def bg_init():
             try:
-                from .pyobj.update_manager import fetch_branch_sha, save_update_state
+                from .pyobj.update_manager import (
+                    fetch_branch_sha,
+                    forget_source,
+                    save_update_state,
+                )
 
+                # Recorded as the installed commit, so a saved one is too old.
+                forget_source("branch", branch_name)
                 remote_sha = fetch_branch_sha(branch_name)
                 if remote_sha:
                     save_update_state("branch", branch_name, remote_sha)
@@ -267,7 +301,8 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
             remote_sha = fetch_branch_sha(source_name)
             commits = []
             if remote_sha and local_sha != remote_sha:
-                commits = fetch_branch_commits(source_name, local_sha)
+                # By commit: that answer never changes, so it is only asked for once.
+                commits = fetch_branch_commits(remote_sha, local_sha)
             return remote_sha, commits
         except Exception as e:
             return e
@@ -289,10 +324,11 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
         if not remote_sha:
             return
 
+        update_notice.set_waiting("version", local_sha != remote_sha)
         if local_sha != remote_sha:
             from .pyobj.update_dialog import show_branch_update_prompt
 
-            call_when_anki_idle(
+            _offer_update(
                 lambda: show_branch_update_prompt(source_name, remote_sha, commits),
                 reason="branch update notification",
             )
@@ -366,10 +402,12 @@ def _poll_release_channel(channel: str):
             return
         release = result
         tag = release.get("name")
-        if tag and is_newer_version(tag, addon_ver):
+        is_newer = bool(tag) and is_newer_version(tag, addon_ver)
+        update_notice.set_waiting("version", is_newer)
+        if is_newer:
             from .pyobj.update_dialog import show_release_update_prompt
 
-            call_when_anki_idle(
+            _offer_update(
                 lambda: show_release_update_prompt(channel, release),
                 reason="release update notification",
             )
@@ -385,7 +423,8 @@ def schedule_branch_update_check(online_connectivity: bool, ssh: bool):
     Boot scheduling goes through the gui_hooks seam (profile-open path)
     rather than running as a module-level side effect at addon import time.
     The branch updater retains its connectivity gate. The sprite updater runs
-    independently because its background request path handles network failures.
+    without it because its background request path handles network failures.
+    Neither runs when "Allow Background Checks" (``ssh``) is off.
     """
 
     def _on_profile_open() -> None:
@@ -404,12 +443,14 @@ def schedule_branch_update_check(online_connectivity: bool, ssh: bool):
                 check_for_update(online_connectivity, ssh)
             except Exception as e:
                 _log_info(f"Failed to start update check: {e}")
+        if not ssh:
+            return
         try:
-            from .pyobj.sprite_updater import trigger_sprites_update_check
+            from .pyobj.sprite_updater import check_for_new_sprites
 
-            trigger_sprites_update_check(parent=mw, silent=True)
+            check_for_new_sprites()
         except Exception as e:
-            _log_info(f"Failed to start silent sprite update check: {e}")
+            _log_info(f"Failed to start sprite update check: {e}")
 
     gui_hooks.profile_did_open.append(_on_profile_open)
     return _on_profile_open

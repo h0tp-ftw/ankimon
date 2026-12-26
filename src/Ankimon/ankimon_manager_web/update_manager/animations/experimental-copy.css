@@ -1,0 +1,49 @@
+/* Experimental: Ditto copies the new version number. Beside the installed version,
+   out of the flow. --cell is the size of a pixel, --floor is what it stands on. */
+.ditto {
+	--floor: 72px;
+	position: absolute;
+	top: calc(var(--floor) - 12 * var(--cell));
+	right: 18px;
+	width: calc(64 * var(--cell));
+	height: calc(12 * var(--cell));
+	fill: var(--type-fairy);
+	pointer-events: none;
+}
+.ditto-shade { fill: var(--type-poison); }
+.ditto-shine { fill: var(--text-bright); fill-opacity: 0.55; }
+.ditto-face { fill: var(--bg-darker); }
+/* Pink letters are too pale on white. */
+:root[data-theme="light"] .ditto { fill: var(--type-poison); }
+:root[data-theme="light"] .ditto-shade { fill: var(--type-ghost); }
+:root[data-theme="light"] .ditto-shine { fill: var(--type-fairy); fill-opacity: 1; }
+:root[data-theme="light"] .ditto-face { fill: var(--text-bright); }
+
+/* It looks at the new version, and while it copies, back at its own work.
+   A breath and a glance are one cell each. */
+.ditto:is(.idle, .installing) .ditto-face { transform: translateX(1px); }
+@media (prefers-reduced-motion: no-preference) {
+	.ditto.installing .ditto-head { animation: ditto-breath 1.2s steps(1) infinite; }
+	.ditto.installing .ditto-face { animation: ditto-glance 2.4s steps(1) infinite; }
+}
+@keyframes ditto-breath { 50% { transform: translateY(1px); } }
+@keyframes ditto-glance { 50% { transform: none; } }
+
+/* Without sprites a crayon writes the number, in the color of a value. */
+body.ankimon-sprites-hidden .ditto.ditto { fill: var(--value); }
+.ditto-crayon, .ankimon-sprites-hidden :is(.ditto:not(.done) .ditto-blob, .ditto-face) { display: none; }
+.ankimon-sprites-hidden .ditto:not(.done) .ditto-crayon { display: inline; }
+.ditto-paper { fill: color-mix(in srgb, var(--value) 45%, white); }
+.ditto-dark { fill: color-mix(in srgb, var(--value) 60%, black); }
+@media (prefers-reduced-motion: no-preference) { .ditto.installing .ditto-crayon { animation: ditto-scribble 0.8s steps(1) infinite; } }
+@keyframes ditto-scribble { 25% { transform: translate(1px, 0); } 50% { transform: translate(1px, -1px); } 75% { transform: translate(0, -1px); } }
+
+.ditto[data-above] { --floor: 36px; }
+@media (max-width: 950px) { .ditto { right: 14px; } }
+/* Here the date is beside the heading, so a very long name ends earlier instead. */
+@media (max-width: 535px) {
+	.ditto.ditto { --floor: 73px; }
+	#installed-version:has(+ .ditto[data-above]) { margin-right: 110px; }
+}
+/* Nothing moves: the letters come in at their final place, and nobody stands in their way. */
+@media (prefers-reduced-motion: reduce) { .ditto.installing .ditto-word:not(:empty) ~ g { display: none; } }

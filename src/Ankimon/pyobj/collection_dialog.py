@@ -54,6 +54,17 @@ def _resolve_persisted_hp(pokemon_data):
         return None
 
 
+def _name_of(pokemon):
+    """The name that the Pokémon PC shows: a nickname, or the species with its form."""
+    from ..functions.pokedex_functions import add_form_to_name, saved_pokemon_name
+
+    record = {key: getattr(pokemon, key, None) for key in ("id", "name", "nickname")}
+    shown = saved_pokemon_name(record)
+    if shown == saved_pokemon_name({**record, "nickname": ""}):
+        return add_form_to_name(shown, record["id"])
+    return shown
+
+
 def MainPokemon(
     pokemon_data: dict,
     main_pokemon: PokemonObject,
@@ -61,7 +72,11 @@ def MainPokemon(
     translator: Translator,
     reviewer_obj: Reviewer_Manager,
     test_window: TestWindow,
-):
+) -> dict:
+    """Make a saved Pokémon the active one: ``{"ok": bool, "message": str}``.
+
+    The message is a sentence for the player. The caller shows it.
+    """
     from ..functions.migration import migrate_starter_individual_id
     from ..battle_loop import (
         _cancel_main_faint_deferral,
@@ -76,7 +91,11 @@ def MainPokemon(
     # cancelling the deferral would strand the pending enemy choice without
     # the main's faint recovery. Keep this selection inert until that choice.
     if _main_faint_pending_for(main_pokemon, pokemon_data.get("individual_id")):
-        return
+        return {
+            "ok": False,
+            "message": f"{_name_of(main_pokemon)} has fainted. First decide what "
+            "happens to the wild Pokémon.",
+        }
 
     db = services.db
     outgoing_id = getattr(main_pokemon, "individual_id", None)
@@ -96,18 +115,16 @@ def MainPokemon(
                 raise RuntimeError("The outgoing Pokémon was not saved")
     except Exception as exc:
         # Do not switch away from an active Pokémon whose latest state was not saved.
-        # Two lines on purpose: the exception text is diagnostic, and dropping a
-        # raw repr into a message box tells the player nothing they can act on.
-        # Keep it in the log file and show a message that names the Pokemon and
-        # says what to check.
+        # The exception text is diagnostic, and a raw repr tells the player nothing
+        # they can act on. Keep it in the log file, and answer with a message that
+        # names the Pokemon and says what to check.
         logger.log("error", f"Could not save outgoing main pokemon: {exc}")
-        logger.log_and_showinfo(
-            "error",
-            f"Could not save {getattr(main_pokemon, 'name', 'your previous main')} "
-            "before switching, so the switch was cancelled. Recent progress may "
-            "be lost. See the Ankimon log for details.",
-        )
-        return
+        return {
+            "ok": False,
+            "message": f"{_name_of(main_pokemon)} could not be saved, so it stays "
+            "your active Pokémon. Recent progress may be lost. See the Ankimon log "
+            "for details.",
+        }
 
     # The PC read this snapshot before the outgoing save above. Re-selecting
     # the same individual must retain its live HP when a busy HUD save had
@@ -182,6 +199,8 @@ def MainPokemon(
         # Add common extra fields if constructor supports them
         friendship=pokemon_data.get("friendship", 0),
         evo_condition=pokemon_data.get("evo_condition"),
+        gift_id=pokemon_data.get("gift_id"),
+        gift_from=pokemon_data.get("gift_from"),
         pokemon_defeated=pokemon_data.get("pokemon_defeated", 0),
         everstone=pokemon_data.get("everstone", False),
         evolution_rejected=pokemon_data.get("evolution_rejected", False),
@@ -212,10 +231,11 @@ def MainPokemon(
             raise RuntimeError("The incoming Pokémon was not saved as main")
     except Exception as exc:
         logger.log("error", f"Could not switch the main Pokémon: {exc}")
-        logger.log_and_showinfo(
-            "error", "Could not save the selected Pokémon as main; switch cancelled."
-        )
-        return
+        return {
+            "ok": False,
+            "message": f"The change could not be saved, so {_name_of(main_pokemon)} "
+            "stays your active Pokémon.",
+        }
 
     _cancel_main_faint_deferral()
     if not same_individual:
@@ -228,16 +248,6 @@ def MainPokemon(
         publish_active_hp(main_pokemon)
         mark_swap_turn_lost()
 
-    logger.log_and_showinfo(
-        "info",
-        translator.translate(
-            "picked_main_pokemon",
-            main_pokemon_name=getattr(
-                main_pokemon, "display_name", main_pokemon.name.capitalize()
-            ),
-        ),
-    )
-
     # Update UI components. refresh_hud() is Reviewer_Manager's single entry
     # point for a repaint: it builds the reviewer shim itself and is guarded, so
     # no reviewer/webview is a silent no-op rather than an AttributeError on
@@ -247,9 +257,19 @@ def MainPokemon(
     # _clear_reviewer_ownership_cache().
     reviewer_obj.refresh_hud()
 
-    if test_window.isVisible():
+    if test_window is not None and test_window.isVisible():
         test_window.display_first_encounter()
 
-    from ..singletons import pokemon_pc
+    try:
+        from ..singletons import notify_stats_changed
 
-    pokemon_pc.refresh_pokemon_grid()
+        notify_stats_changed()
+    except Exception as exc:
+        logger.log("warning", f"Could not refresh the open Ankimon window: {exc}")
+
+    return {
+        "ok": True,
+        "message": translator.translate(
+            "picked_main_pokemon", main_pokemon_name=_name_of(main_pokemon)
+        ),
+    }

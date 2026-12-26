@@ -279,14 +279,19 @@ class StantlerBashOnMobile(_StantlerProbe):
         from harness.fixtures import _species_data
 
         self.mobile = mobile_sync
-        wild = _species_data({"species": "Snorlax", "level": 60, "moves": ["splash"]})
+        self.wild = _species_data({"species": "Snorlax", "level": 60, "moves": ["splash"]})
         patcher = patch.object(
-            mobile_sync, "_generate_encounter", lambda *args, **kwargs: dict(wild)
+            mobile_sync, "_generate_encounter", lambda *args, **kwargs: dict(self.wild)
         )
         patcher.start()
         self.addCleanup(patcher.stop)
         self.reviews = 0
         self.db.save_team([{"individual_id": self.player.individual_id}])
+
+    def queue_a_won_battle(self):
+        """Only a battle that ends can be saved: a weaker Snorlax, reviews to spare."""
+        self.wild["level"] = 12
+        self.queue(40)
 
     def queue(self, count):
         reviews = []
@@ -315,7 +320,7 @@ class StantlerBashOnMobile(_StantlerProbe):
 
     def test_a_mobile_replay_completes_the_count_and_the_next_battle_offers_it(self):
         self.driver.set_setting("misc.active_region", "Hisui")
-        self.queue(4)
+        self.queue_a_won_battle()
         outcome, uses = self.preview()
         self.assertGreater(uses, 0)
         self.set_counter(20 - uses)
@@ -336,15 +341,28 @@ class StantlerBashOnMobile(_StantlerProbe):
     def test_a_bulk_resolve_counts_landed_uses(self):
         s = self.driver.services
         self.set_counter(3)
+
+        def resolve_all(limit=None):
+            result = self.mobile.resolve_all(
+                self.db, s.settings, s.tracker, s.trainer_card, self.player,
+                day_cutoff=1, limit=limit,
+            )
+            self.assertTrue(result["success"], result)
+
+        # Four reviews can't beat this Snorlax. The battle waits, and so do its uses.
         self.queue(4)
-        _, uses = self.preview()  # the bulk run replays this very battle
-        result = self.mobile.resolve_all(
-            self.db, s.settings, s.tracker, s.trainer_card, self.player, day_cutoff=1,
-        )
-        self.assertTrue(result["success"], result)
+        self.assertGreater(self.preview()[1], 0)
+        resolve_all()
+        self.assertEqual(self.saved(), 3)
+        self.assertEqual(self.db.get_pending_mobile_count(), 4)
+
+        self.queue_a_won_battle()
+        outcome, uses = self.preview()  # the bulk run replays this very battle
+        battle = len(outcome["review_ids"])
+        resolve_all(limit=battle)
         self.assertEqual(self.saved(), 3 + uses)
         self.assertEqual(self.player.evo_condition, 3 + uses)
-        self.assertEqual(self.db.get_pending_mobile_count(), 0)
+        self.assertEqual(self.db.get_pending_mobile_count(), 44 - battle)
 
     def test_a_refused_desktop_use_and_a_mobile_replay_add_up(self):
         self.set_counter(5)
@@ -363,7 +381,7 @@ class StantlerBashOnMobile(_StantlerProbe):
             self.play()
         self.assertEqual((self.saved(), self.player.evo_condition), (5, 5))
 
-        self.queue(4)
+        self.queue_a_won_battle()
         outcome, uses = self.preview()
         self.assertTrue(self.commit(outcome)["success"])
         self.assertEqual(self.saved(), 5 + uses)

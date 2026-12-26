@@ -1,5 +1,6 @@
 """Exercise the shipped Qt menu in a clean process, outside pytest's Anki mocks."""
 
+import inspect
 import json
 import os
 from pathlib import Path
@@ -81,6 +82,7 @@ def _exercise_menu(profile, ready):
     assert ("Pokémon PC" in groups["Collection"]) == ready
     assert ("Flee from Wild Pokémon" in groups["Game"]) == ready
     assert ("Monthly Challenge" in groups["Profile"]) == ready
+    assert "Use a Gift Code" in groups["Profile"]
     assert "Verify and Repair Database" in groups["Tools"]
     assert "Download Resources" in groups["Tools"]
     assert groups["Tools"]["View Logs"].shortcut() == QKeySequence("Ctrl+Shift+L")
@@ -125,8 +127,32 @@ def _exercise_menu(profile, ready):
     menu_buttons.update_mobile_badge(0)
     assert _entries(menu)["Mobile & Web Reviews"] is mobile
 
+    # Check for Updates is in the Help menu, so that is marked too.
+    update = groups["Help"]["Check for Updates"]
+    assert update.data() == "Check for Updates", "marked while the menu was built"
+    menu_buttons.update_update_badge(2)
+    assert _entries(menu)["(2) Help"].menu().actions().count(update) == 1
+    assert update.text() == "(2) Check for Updates"
+    menu_buttons.update_update_badge(0)
+    assert update.text() == "Check for Updates" and "Help" in _entries(menu)
+
     _check_help_and_links(groups)
     _check_web_destinations(root, groups, singletons)
+
+    # The check for updates can answer before the menu is there.
+    from Ankimon import update_notice
+
+    parts = {
+        name: Mock()
+        for name in inspect.signature(menu_buttons.create_menu_actions).parameters
+    }
+    with (
+        patch.dict(update_notice._waiting, {"version": True}),
+        patch.object(menu_buttons.gift_codes, "GIFT_SERVER_URL", ""),
+    ):
+        menu_buttons.create_menu_actions(**parts | {"database_complete": False})
+    assert "(1) Help" in _entries(mw.pokemenu)
+    assert "Use a Gift Code" not in _entries(menu_buttons.profile_menu)
 
 
 def _check_help_and_links(groups):
@@ -172,7 +198,14 @@ def _check_help_and_links(groups):
         ),
     ):
         groups["Help"]["Version & Release Notes"].trigger()
-        assert version.text_browser.toPlainText() == f"Ankimon {gui_entities.addon_ver}"
+        text = version.text_browser.toPlainText()
+        assert text.startswith(f"Ankimon {gui_entities.addon_ver}\n")
+        assert "No release notes downloaded yet" in text
+        assert (
+            'href="https://github.com/h0tp-ftw/ankimon/releases"'
+            in version.text_browser.toHtml()
+        )
+        assert version.text_browser.openExternalLinks()
         groups["Help"]["Version & Release Notes"].trigger()
         assert version.text_browser.toPlainText() == "Release notes"
 
@@ -202,6 +235,8 @@ def _check_web_destinations(root, groups, singletons):
         groups["Profile"]["Trainer Card"].trigger()
         assert shell._pending_profile_action == "card"
         shell.push_screen_data.assert_called_once()
+        groups["Profile"]["Use a Gift Code"].trigger()
+        assert shell._pending_profile_action == "gift"
         if "Achievements" in groups["Profile"]:
             groups["Profile"]["Achievements"].trigger()
             assert shell._pending_profile_action == "badges"
@@ -209,7 +244,9 @@ def _check_web_destinations(root, groups, singletons):
             assert shell.current_screen == "items" and shell.pending_view == "owned"
             groups["Game"]["Item Shop"].trigger()
             assert shell.pending_view == "in_shop"
-            assert shell.push_screen_data.call_count == 3
+            assert shell.push_screen_data.call_count == 4
+            groups["Collection"]["Pokémon PC"].trigger()
+            assert shell.current_screen == "pc"
 
 
 if __name__ == "__main__":

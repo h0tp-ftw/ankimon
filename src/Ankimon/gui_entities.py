@@ -1,6 +1,6 @@
 import markdown
 import json
-from PyQt6.QtGui import QMovie, QIcon
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QLabel,
     QVBoxLayout,
@@ -38,31 +38,6 @@ from .utils import (
 from .pyobj.error_handler import show_warning_with_traceback
 from .services import services
 from .functions.gui_functions import set_window_icon
-
-
-class MovieSplashLabel(QLabel):
-    def __init__(self, gif_path, parent=None):
-        super().__init__(parent)
-        self.movie = QMovie(gif_path)
-        self.movie.jumpToFrame(0)
-        self.setMovie(self.movie)
-        self.movie.frameChanged.connect(self.repaint)
-
-    def showEvent(self, event):
-        # During widget/interpreter teardown the QMovie's underlying C++ object can
-        # already be deleted when a show/hide event fires, which raises
-        # "wrapped C/C++ object of type QMovie has been deleted" and aborts on
-        # Anki shutdown. Guard both so a normal close is clean.
-        try:
-            self.movie.start()
-        except RuntimeError:
-            pass
-
-    def hideEvent(self, event):
-        try:
-            self.movie.stop()
-        except RuntimeError:
-            pass
 
 
 class UpdateNotificationWindow(QDialog):
@@ -104,6 +79,7 @@ class AgreementDialog(QDialog):
     def __init__(self):
         super().__init__()
         set_window_icon(self)
+        self.setWindowTitle("Ankimon")
 
         # Setup the dialog layout
         layout = QVBoxLayout()
@@ -172,7 +148,12 @@ class Version_Dialog(QDialog):
                 self.loaded = True
             else:
                 # Retry on the next open if the background fetch was still running.
-                self.text_browser.setPlainText(f"Ankimon {addon_ver}")
+                self.text_browser.setHtml(
+                    f"<p>Ankimon {addon_ver}</p>"
+                    "<p>No release notes downloaded yet. "
+                    '<a href="https://github.com/h0tp-ftw/ankimon/releases">'
+                    "Read them on GitHub</a></p>"
+                )
         self.exec()
 
 
@@ -183,7 +164,7 @@ class License(QWidget):
         self.initialized = False
 
     def initUI(self):
-        self.setWindowTitle("AnkiMon License")
+        self.setWindowTitle("Ankimon License")
 
         # Create a label and set HTML content
         label = QLabel()

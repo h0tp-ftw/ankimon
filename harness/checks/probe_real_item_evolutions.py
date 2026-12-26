@@ -60,12 +60,10 @@ def _run(directory, fixtures):
         get_items_window,
         get_item_window,
         get_evo_window,
-        get_pokemon_pc,
     )
     from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS
     from Ankimon.pyobj import ankimon_shop
-    from Ankimon.pyobj.pc_box import GiveItemWindow
 
     db = d.services.db
     utils.items_path.mkdir(parents=True, exist_ok=True)
@@ -157,7 +155,7 @@ def _run(directory, fixtures):
     assert not window.handle_buy("Psychic-Gem", False)["ok"]
     assert d.services.settings.get("trainer.cash") == 20000
     click('[data-item-name="linking-cord"]')
-    click(".det-action-btn.buy")
+    click("#buy-btn")
     assert _wait_until(lambda: db.get_item("linking-cord")["quantity"] == 13)
     assert d.services.settings.get("trainer.cash") == 20000 - cord["price"]
     screenshot("linking-cord-shop")
@@ -165,7 +163,7 @@ def _run(directory, fixtures):
     # A paid reroll and its confirmation preference share the stock's study day.
     click("#reroll-btn")
     assert _wait_until(
-        lambda: js("!!document.querySelector('#confirm-modal:not(.hidden)')")
+        lambda: js("!!document.querySelector('#confirm-modal[open]')")
     )
     click("#confirm-skip")
     click("#confirm-ok")
@@ -183,7 +181,7 @@ def _run(directory, fixtures):
     def open_picker(item):
         """Select an owned item and open its populated evolution picker."""
         # Bag view includes the Oval Stone, which need not be in today's stock.
-        click('.nav-item[data-filter="owned"]')
+        click('.view[data-view="owned"]')
         assert _wait_until(
             lambda: js(
                 f"Boolean(document.querySelector('[data-item-name=\"{item}\"]'))"
@@ -191,19 +189,19 @@ def _run(directory, fixtures):
         )
         click(f'[data-item-name="{item}"]')
         assert "Evolve a Pokémon" in js(
-            "document.querySelector('.det-action-btn.use')?.textContent || ''"
+            "document.querySelector('#use-btn')?.textContent || ''"
         )
-        click(".det-action-btn.use")
+        click("#use-btn")
         assert _wait_until(
             lambda: (
-                js("document.querySelectorAll('#picker-grid .pokemon-card').length") > 0
+                js("document.querySelectorAll('#picker-grid .item-tile').length") > 0
             )
         )
 
     def choose(mon):
         """Select a fixture Pokemon and wait for its native evolution prompt."""
         assert js(
-            f"(() => {{ const c = [...document.querySelectorAll('#picker-grid .pokemon-card')].find(c => c.textContent.includes({json.dumps(mon['nickname'])})); if (!c) return false; c.click(); return true; }})()"
+            f"(() => {{ const c = [...document.querySelectorAll('#picker-grid .item-tile')].find(c => c.textContent.includes({json.dumps(mon['nickname'])})); if (!c) return false; c.click(); return true; }})()"
         ), mon["id"]
         assert _wait_until(lambda: get_evo_window().isVisible())
 
@@ -220,7 +218,7 @@ def _run(directory, fixtures):
 
     # Cancellation must preserve both the selected Pokemon and its item.
     open_picker("linking-cord")
-    assert js("document.querySelectorAll('#picker-grid .pokemon-card').length") == 12
+    assert js("document.querySelectorAll('#picker-grid .item-tile').length") == 12
     screenshot("linking-cord-picker")
     mon, _, _ = records[0]
     choose(mon)
@@ -345,19 +343,19 @@ def _run(directory, fixtures):
     for item in (*unavailable, "Scroll-of-Darkness", "scroll-of-waters", "leftovers"):
         assert db.add_item(item, 1)
     window.update_ui_data()
-    click('.nav-item[data-filter="owned"]')
+    click('.view[data-view="owned"]')
     target_id = records[0][0]["individual_id"]
     for item in unavailable:
         selector = f'[data-item-name="{item}"]'
         assert _wait_until(lambda: js(f"!!document.querySelector('{selector}')"))
         click(selector)
-        assert js("document.querySelector('.det-action-btn.use').disabled")
+        assert js("document.querySelector('#use-btn').disabled")
         assert (
-            js("document.querySelector('.det-action-btn.use span').textContent")
+            js("document.querySelector('#use-btn span').textContent")
             == "Unavailable"
         )
         assert (
-            js(f"document.querySelector('{selector} .cat-pill').textContent")
+            js(f"document.querySelector('{selector} .tile-note').textContent")
             == "Unavailable"
         )
         assert js(
@@ -373,20 +371,23 @@ def _run(directory, fixtures):
         native_card.deleteLater()
         assert db.get_item(item)["quantity"] == 1
 
-    buttons = {}
-
-    def capture_give_buttons(dialog):
-        for button in dialog.findChildren(QPushButton):
-            name = button.parentWidget().findChild(QLabel).text()
-            buttons[name] = button.text(), button.isEnabled()
-        return 0
-
-    with patch.object(GiveItemWindow, "exec", capture_give_buttons):
-        get_pokemon_pc().give_held_item(db.get_pokemon(target_id))
-    for item in unavailable:
-        assert buttons[item.replace("-", " ").title()] == ("Unavailable", False)
-    assert buttons["Leftovers"] == ("Give Leftovers", True)
-    assert not any("Scroll" in label for label in buttons)
+    # The PC says why it can't give a berry or a gem yet, and doesn't list what no
+    # Pokémon holds: the ability items and the scrolls.
+    pc = window.pc_bridge
+    offered = {choice["item"]: choice["blocked"] for choice in pc.getItemChoices()["items"]}
+    reason = d.services.translator.translate("item_effect_unavailable")
+    assert offered["Rowap-Berry"] == offered["psychic-gem"] == reason, offered
+    assert offered["leftovers"] == "", offered
+    assert not offered.keys() & {"ability-capsule", "Ability-Patch"}, offered
+    assert not any("scroll" in item.lower() for item in offered), offered
+    for item in (*unavailable, "Scroll-of-Darkness"):
+        assert not pc.giveItem(target_id, item)["ok"], item
+        assert db.get_item(item)["quantity"] == 1, item
+    assert not db.get_pokemon(target_id).get("held_item")
+    assert pc.giveItem(target_id, "leftovers")["ok"]
+    assert db.get_pokemon(target_id)["held_item"] == "leftovers"
+    assert pc.takeItem(target_id)["ok"]
+    assert db.get_item("leftovers")["quantity"] == 1
     assert not db.get_pokemon(target_id).get("held_item")
 
     # A gem equipped before the restriction can still be returned to the Bag.

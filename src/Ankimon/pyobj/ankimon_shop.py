@@ -1,10 +1,12 @@
+import heapq
 import random
 import json
+from functools import lru_cache
 
 from ..services import services
 from ..study_day import study_day_key
 from ..utils import daily_item_list
-from ..resources import pokemon_tm_learnset_path
+from ..resources import items_path, pokemon_tm_learnset_path
 
 # Daily Rotating Items Pool, built on first use rather than at import time.
 #
@@ -16,14 +18,82 @@ from ..resources import pokemon_tm_learnset_path
 # surface a download dialog from inside a stats notification, and a headless
 # run (the agent harness) aborted outright on the QWidget construction.
 _DAILY_ITEMS_POOL = None
+# Bumped by invalidate_daily_items_pool(). A build commits only while the
+# generation is still the one it started in.
+_DAILY_ITEMS_POOL_GENERATION = 0
+
+# Sold every day beside the random stock, and how many of each. In the random stock
+# alone, a cure would hardly ever be there on the day that a player needs it, and a new
+# trainer would have no ball to throw.
+DAILY_LIMITS = {
+    "poke-ball": 10,
+    "antidote": 3,
+    "burn-heal": 3,
+    "ice-heal": 3,
+    "awakening": 3,
+    "paralyze-heal": 3,
+}
+
+# The balls worth saving up for. Heal and Luxury Balls catch no better than a Poké Ball,
+# and Nest and Timer Balls hardly ever beat an Ultra Ball.
+_BETTER_BALLS = frozenset(
+    {
+        "great-ball",
+        "ultra-ball",
+        "quick-ball",
+        "net-ball",
+        "dive-ball",
+        "dusk-ball",
+        "repeat-ball",
+    }
+)
 
 
 def get_daily_items_pool():
-    """Return the daily-shop item pool, building it once on first call."""
+    """Return the daily-shop item pool, building it once on first call.
+
+    ``daily_item_list()`` can open the sprite-download agreement, and a
+    finished download invalidates this pool while the build is still running.
+    A build that returns after that describes the sprites from before the
+    download, so it is not committed: the loop builds again. Without this, a
+    download from the agreement left an empty shop until Anki restarted
+    (#1025). After a failed download there is still nothing to build from, and
+    building again would only ask for the download again.
+    """
     global _DAILY_ITEMS_POOL
-    if _DAILY_ITEMS_POOL is None:
-        _DAILY_ITEMS_POOL = daily_item_list() or []
-    return _DAILY_ITEMS_POOL
+    for _ in range(3):
+        if _DAILY_ITEMS_POOL is not None:
+            break
+        generation = _DAILY_ITEMS_POOL_GENERATION
+        built = [
+            i for i in daily_item_list() or [] if i["name"] not in DAILY_LIMITS
+        ]
+        if generation == _DAILY_ITEMS_POOL_GENERATION or not items_path.is_dir():
+            _DAILY_ITEMS_POOL = built
+    return _DAILY_ITEMS_POOL or []
+
+
+def invalidate_daily_items_pool():
+    """Drop the cached daily-shop pool so the next call rebuilds it.
+
+    Call it when the item sprites change, such as after a download, so the
+    shop and the Item Wishlist see the new items without an Anki restart.
+    """
+    global _DAILY_ITEMS_POOL, _DAILY_ITEMS_POOL_GENERATION
+    _DAILY_ITEMS_POOL = None
+    _DAILY_ITEMS_POOL_GENERATION += 1
+
+
+@lru_cache(maxsize=1)
+def tm_move_names() -> frozenset[str]:
+    """The moves the shop sells as TMs, named as in the bundled learnsets.
+
+    The Item Wishlist stores a TM by this name, so this is also how to tell
+    a TM from an item.
+    """
+    with open(pokemon_tm_learnset_path, "r") as f:
+        pokemon_tm_learnset = json.load(f)
+    return frozenset(tm for tms in pokemon_tm_learnset.values() for tm in tms)
 
 
 class PokemonShopManager:
@@ -55,6 +125,38 @@ class PokemonShopManager:
         slots = 3 + (trainer_level // 5)
         return slots
 
+    def bought_today(self, today):
+        """How many of each everyday item the player bought today.
+
+        It is saved with the stock, so it follows the save to other devices.
+        """
+        shop_data = services.db.get_user_data("todays_shop") or {}
+        bought = shop_data.get("bought")
+        if shop_data.get("date") != today or not isinstance(bought, dict):
+            return {}
+        # A damaged count must not keep the whole Items screen from opening.
+        return {k: n for k, n in bought.items() if isinstance(n, int) and n > 0}
+
+    def stock_left(self, today):
+        """How many of each everyday item the shop still has today."""
+        bought = self.bought_today(today)
+        return {
+            name: max(0, limit - bought.get(name, 0))
+            for name, limit in DAILY_LIMITS.items()
+        }
+
+    def count_purchase(self, name):
+        """Take one everyday item out of today's stock."""
+        today = study_day_key()
+        bought = self.bought_today(today)
+        bought[name] = bought.get(name, 0) + 1
+        shop_data = services.db.get_user_data("todays_shop") or {}
+        if shop_data.get("date") != today:
+            shop_data = {}  # Yesterday's
+        services.db.set_user_data(
+            "todays_shop", {**shop_data, "date": today, "bought": bought}
+        )
+
     def get_daily_items(self, today=None):
         """Generate daily items based on the current date."""
         today = today or study_day_key()
@@ -62,10 +164,20 @@ class PokemonShopManager:
         if shop_data.get("date") == today and shop_data.get("items"):
             return shop_data["items"]
 
-        rng = random.Random(today)
-        pool = get_daily_items_pool()
-        num_items = min(self.number_of_daily_items, len(pool))
-        return rng.sample(pool, num_items)
+        return self.pick_items(random.Random(today))
+
+    def pick_items(self, rng):
+        """A random stock without repeats. Every item is equally likely, except that
+        every 5 trainer levels, up to 50, make the better balls more so: twice as
+        likely as another item at level 5 and 11 times at level 50.
+        """
+        slots = self.number_of_daily_items
+        weight = min(slots - 2, 11)
+
+        def key(item):
+            return rng.random() ** (1 / (weight if item["name"] in _BETTER_BALLS else 1))
+
+        return heapq.nlargest(slots, get_daily_items_pool(), key=key)
 
     def get_daily_tms(self, today=None):
         """Works like get_daily_items, but for TMs"""
@@ -86,23 +198,15 @@ class PokemonShopManager:
         if cached is not None:
             return cached
 
-        with open(pokemon_tm_learnset_path, "r") as f:
-            pokemon_tm_learnset = json.load(f)
-
-        def flatten(xss):
-            return [x for xs in xss for x in xs]
-
-        all_tms = flatten(pokemon_tm_learnset.values())
-        all_tms = set(all_tms)
-        all_tms = list(
+        all_tms = [
             {
                 "name": tm,
                 "description": f"Allows a Pokemon to be taught the move {tm} (if able).",
                 "price": self.tm_price,
                 "item_type": "TM",
             }
-            for tm in all_tms
-        )
+            for tm in tm_move_names()
+        ]
 
         # Ensure deterministic order
         all_tms.sort(key=lambda tm: tm["name"])

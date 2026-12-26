@@ -1,0 +1,55 @@
+/* Experimental: the weather over the installed version. It lies on the panel's
+   frame and under its text. One px here is one pixel of the picture: the script
+   doubles the whole scene where there is room. */
+.forecast {
+	position: absolute;
+	z-index: -1;
+	width: 72px;
+	overflow: hidden;
+	transform-origin: 100% 0;
+	pointer-events: none;
+}
+.forecast.over ~ .side-name { margin-top: 16px; }  /* A long name goes down a little for the scene over it. */
+@media (max-width: 535px) { .forecast ~ .side-name { margin-right: 78px; } }  /* A very long one ends before it. */
+.forecast > * { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.cloud { fill: var(--line-hover); }
+.cloud .lit { fill: var(--text-main); }
+.cloud .shade { fill: var(--line); }
+[data-theme="light"] .cloud { fill: var(--line); }
+[data-theme="light"] .cloud .lit { fill: var(--line-soft); }
+[data-theme="light"] .cloud .shade { fill: var(--line-hover); }
+
+/* A failed install stops the rain in the air, as snow. */
+.forecast .rain { top: 8px; clip-path: inset(var(--cloud-base) 0 0); fill: var(--value); visibility: hidden; }
+:is([data-phase="installing"], [data-phase="failed"]) > .rain { visibility: visible; }
+[data-phase="failed"] > .rain { fill: var(--text-bright); }
+[data-theme="light"] [data-phase="failed"] > .rain { fill: var(--type-water); }
+
+.castform img { position: absolute; bottom: -24px; left: -11px; width: 96px; height: 96px; image-rendering: pixelated; }
+.castform img:not(:last-child) { visibility: hidden; }
+.ankimon-sprites-hidden .castform { display: none; }
+/* Without Castform the sun waits behind the cloud. */
+.forecast .sun { display: none; z-index: -1; left: 18px; fill: var(--type-electric); }
+:is(.ankimon-sprites-hidden .castform, .castform:empty) + .sun { display: block; }
+:is(.ankimon-sprites-hidden .castform, .castform:empty) ~ .rain { z-index: -2; }
+
+@media (prefers-reduced-motion: no-preference) {
+	/* It falls three pixels at a time. */
+	.rain path { animation: rain-fall 0.75s steps(15) infinite paused; }
+	[data-phase="installing"] > .rain { animation: rain-start 0.6s steps(12); }
+	[data-phase="installing"] > .rain path { animation-play-state: running; }
+
+	/* Castform jumps and lands in its new form. When an install failed, it shivers. */
+	.castform img:not(:only-child) { animation: form-jump 0.6s 0.4s step-end, form-new 0.6s 0.4s step-end backwards; }
+	.castform img:not(:last-child) { animation-name: form-jump, form-old; }
+	[data-phase="failed"] .castform img:not(:only-child) { animation-name: form-shiver, form-new; animation-duration: 1.6s, 0.1s; }
+	[data-phase="failed"] .castform img:not(:last-child) { animation-name: none, form-old; }
+	/* The result's pop-up comes first. Castform waits until it is closed. */
+	body:has(#update-modal:not(.hidden)) .castform img { animation-play-state: paused; }
+}
+@keyframes rain-start { from { clip-path: inset(var(--cloud-base) 0 100%); } }
+@keyframes rain-fall { to { transform: translateY(45px); } }
+@keyframes form-jump { 10%, 60% { translate: 0 -3px; } 20% { translate: 0 -5px; } 40% { translate: 0 -6px; } 75% { translate: none; } }
+@keyframes form-old { from { visibility: visible; } 40% { visibility: hidden; } }
+@keyframes form-new { from { visibility: hidden; } 40% { visibility: visible; } }
+@keyframes form-shiver { 10%, 40%, 70% { translate: -1px 0; } 25%, 55%, 85% { translate: 1px 0; } }

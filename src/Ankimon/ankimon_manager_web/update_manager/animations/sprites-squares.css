@@ -1,0 +1,44 @@
+/* Sprites: your set and the newest one, each as a small picture made of squares.
+   section_animation.js colors the squares and carries them over. */
+.mosaic, .mosaic-lost {
+	--square: 8px;
+	position: absolute;
+	z-index: -1;  /* Over the panel's frame, under its text. */
+	pointer-events: none;
+}
+.mosaic { top: 14px; right: 18px; width: calc(12 * var(--square)); height: calc(8 * var(--square)); }
+.mosaic svg { display: block; width: 100%; height: 100%; }
+/* A square changes at once, but --wait later: when the bar passes it or when
+   its new version lands. */
+.mosaic rect { fill: var(--color); transition: fill 0s var(--wait, 0s); }
+.mosaic .old { fill: var(--line); }
+.mosaic .missing { fill: var(--bg-darker); }
+
+/* Compares both pictures, column by column. It rests outside the picture. */
+.mosaic .mosaic-bar { fill: var(--value); transform: translateX(-1px); }
+.mosaic.checking .mosaic-bar { animation: mosaic-wait 1.2s step-end infinite; }
+@keyframes mosaic-wait { 50% { opacity: 0.5; } }
+
+.mosaic-piece, .mosaic-lost { position: absolute; width: var(--square); height: var(--square); background: var(--color); }
+.mosaic-piece { left: calc(var(--x) * var(--square)); top: calc(var(--y) * var(--square)); }
+/* The sprite that didn't make it lies on the floor between the panels. */
+.mosaic-lost { bottom: 0; left: calc(-4px - var(--square)); }
+
+/* The sprites come to you, so the arrow turns round and stays in its place. */
+.pair:has(.mosaic) .pair-arrow.moving { rotate: 180deg; animation-name: arrow-light; }
+
+@media (max-width: 950px) {
+	.mosaic, .mosaic-lost { --square: 6px; }
+	.mosaic { top: 17px; right: 14px; }
+	.mosaic-lost { left: -9px; }
+}
+@media (max-width: 535px) {
+	.mosaic, .mosaic-lost { --square: 4px; }
+	.mosaic { top: auto; bottom: 11px; }
+	.offer .mosaic { top: 13px; bottom: auto; }
+	.mosaic-lost { inset: -4px 36px auto auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.mosaic rect { transition: none; }
+	.mosaic .mosaic-bar { display: none; }
+}

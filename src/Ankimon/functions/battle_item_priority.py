@@ -3,8 +3,9 @@
 from typing import NamedTuple, Optional
 
 from ..services import services
+from .status_cures import STATUS_CURE_ITEMS, item_key
 from ..poke_engine_hooks import BattleItemMatch, battle_item_matchups
-from ..poke_engine_hooks.patches.abilities import traps_player
+from ..poke_engine_hooks.patches.abilities import held_item_works, traps_player
 
 
 class BattleItemChoice(NamedTuple):
@@ -15,15 +16,45 @@ class BattleItemChoice(NamedTuple):
     heal: int = 0
     waste: int = 0
     match: Optional[BattleItemMatch] = None
+    chance: float = 0  # Percent, for a Poké Ball
+    cures: tuple = ()  # The status conditions that it would cure now
 
     @property
     def usable(self):
-        return self.action in ("escape", "equip") or self.heal > 0
+        # An equipped item can be taken off.
+        return (
+            self.action in ("escape", "ball", "equip", "equipped")
+            or self.heal > 0
+            or bool(self.cures)
+        )
+
+    @property
+    def is_ball(self):
+        # Also while it has to wait for the next turn. It keeps its row then, or the
+        # number that threw it would use another item.
+        return self.action in ("ball", "ball_wait")
 
     def heal_order(self):
         # Restore as much as possible, wasting as little as possible. Break
         # equal-strength ties by spending from the larger stack first.
         return (-self.heal, self.waste, -self.quantity, self.key.casefold(), self.key)
+
+    def ball_order(self):
+        # The best chance first, but never suggest wasting a Master Ball.
+        master = self.key.lower() == "master-ball"
+        return (master, -self.chance, -self.quantity, self.key)
+
+    def cure_order(self):
+        # Confusion costs nothing here and ends with the battle, so it comes last.
+        # Keep a Full Restore for its HP, and a Full Heal for other conditions.
+        return (
+            self.cures == ("confusion",),
+            self.action == "heal",
+            len(STATUS_CURE_ITEMS[item_key(self.key)]),
+            -self.quantity,
+            self.key.casefold(),
+            self.key,
+        )
 
 
 def _xp_opportunity(main, enemy, battle):
@@ -33,6 +64,7 @@ def _xp_opportunity(main, enemy, battle):
         auto_catch_uses_collection,
         get_auto_battle_override,
         get_auto_battle_setting,
+        is_on_catch_wishlist,
     )
 
     if enemy.hp * 4 > enemy.max_hp:
@@ -45,7 +77,7 @@ def _xp_opportunity(main, enemy, battle):
     if override:
         return override == "defeat" and not _enemy_protected_by_auto_catch(enemy)
     wishlist = settings.get("battle.auto_catch_wishlist", [])
-    if isinstance(wishlist, list) and enemy.id in wishlist:
+    if is_on_catch_wishlist(enemy.id, wishlist):
         return False
     if not auto:
         return True
@@ -105,8 +137,8 @@ def _equipment(choices, main, enemy, battle, poison_type):
         # be able to heal, escape, equip and search the full bag.
         matches = {}
     held = (main.held_item or "").lower()
-    recovery = {"leftovers"}
-    if poison_type:
+    recovery = {"leftovers"} if held_item_works(main, enemy) else set()
+    if recovery and poison_type:
         recovery.add("black-sludge")
     money = {"amulet-coin", "luck-incense"}
     for key in keys:
@@ -126,19 +158,31 @@ def rank_battle_items(choices, main, enemy, page_size, battle=None):
     best_heal = min(
         (c for c in choices if c.heal), key=BattleItemChoice.heal_order, default=None
     )
+    best_ball = min(
+        (c for c in choices if c.is_ball),
+        key=BattleItemChoice.ball_order,
+        default=None,
+    )
+    best_cure = min(
+        (c for c in choices if c.cures), key=BattleItemChoice.cure_order, default=None
+    )
     poison_type = any(t.lower() == "poison" for t in main.type or ())
     matches = _equipment(choices, main, enemy, battle, poison_type)
     injured = main.current_hp < main.max_hp
 
     def priority(choice):
+        if choice.is_ball:
+            return (7 if choice is best_ball else 8, 1, choice.ball_order())
         if not choice.usable:
             return (10,)
         if choice.action == "escape":
-            return (0 if trapped else 7, -choice.quantity, choice.key)
+            return (0 if trapped else 7, 0, -choice.quantity, choice.key)
         if choice is best_heal:
             return (1,)
-        if choice.heal:
-            return (8, choice.heal_order())
+        if choice is best_cure:
+            return (1, 1)  # Right after the best heal
+        if choice.heal or choice.cures:
+            return (8, 0, choice.heal_order())
         match = matches.get(choice.key)
         if not match:
             # HP-costing gear is still available, below other equipment.
@@ -160,15 +204,23 @@ def rank_battle_items(choices, main, enemy, page_size, battle=None):
 
     choices.sort(key=lambda c: (priority(c), c.label.casefold(), c.key))
     # A four-move set can have a dozen power boosters. Keep the best of
-    # each effect, a heal and an escape reachable without paging. Preserve
+    # each effect, a heal, a ball and an escape reachable without paging. Preserve
     # the usual order whenever all useful choices already fit.
     featured = [
-        c for c in choices if c is best_heal or c.action == "escape" or c.key in matches
+        c
+        for c in choices
+        if c is best_heal
+        or c is best_cure
+        or c is best_ball
+        or c.action == "escape"
+        or c.key in matches
     ]
     if len(featured) > page_size:
         first = {}
         for c in featured:
             role = matches[c.key].kind if c.key in matches else c.action
+            if c is best_cure and c is not best_heal:
+                role = "cure"
             if trapped and role == "escape":
                 role = c.key
             first.setdefault(role, c)

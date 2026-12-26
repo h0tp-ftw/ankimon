@@ -1,0 +1,28 @@
+/* Developer: Aipom saws off the branch it sits on. See developer-saw.js.
+   A pixel of the picture is two on the screen. */
+.app-container, .main-content { position: relative; }
+.sawn {
+	position: absolute;
+	inset: 0 auto auto 0;
+	z-index: 0;
+	width: 2px;
+	height: 2px;
+	overflow: visible;
+	pointer-events: none;
+}
+.app-container > .sawn { z-index: 1; }
+
+.sawn .black { fill: black; }
+.sawn .white { fill: white; }
+.sawn .fur { fill: var(--type-poison); }
+.sawn .skin { fill: var(--type-fire); }
+.sawn .bark { fill: var(--type-dark); }
+.sawn .leaf { fill: var(--type-grass); }
+.sawn .steel { fill: var(--type-steel); }
+.sawn .red { fill: var(--type-fighting); }
+.sawn .mark { fill: var(--text-bright); }
+.sawn .blue { fill: var(--type-dragon); opacity: 0.42; }
+.sawn .pale { fill: white; opacity: 0.62; }
+.sawn .light { fill: white; opacity: 0.3; }
+.sawn .dim { fill: black; opacity: 0.32; }
+.sawn-low #installed-from { justify-content: start; text-align: left; }  /* It makes room for the ears. */

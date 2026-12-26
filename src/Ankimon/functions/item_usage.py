@@ -1,9 +1,17 @@
 """Item restrictions shared by the Bag, PC and held-item persistence."""
 
+from .status_cures import STATUS_CURE_ITEMS, cures_status, item_key
+
 KUBFU_SCROLLS = ("scroll-of-darkness", "scroll-of-waters")
 
 # These work from the Bag itself, even if the inventory row lacks a category.
-BAG_ONLY_ITEMS = frozenset({"shiny-charm", *KUBFU_SCROLLS})
+# A Full Restore is like the potions, which a Pokémon can hold.
+BAG_ONLY_ITEMS = frozenset(
+    {"shiny-charm", "rotom-catalog", *KUBFU_SCROLLS, *STATUS_CURE_ITEMS}
+) - {"full-restore"}
+
+# These are never used up, so the Mart sells each of them once and none drop.
+ONE_TIME_ITEMS = frozenset({"shiny-charm", "rotom-catalog"})
 
 # These consumables have no held effect and cannot change abilities yet.
 UNIMPLEMENTED_ABILITY_ITEMS = frozenset({"ability-capsule", "ability-patch"})
@@ -22,19 +30,26 @@ _UNAVAILABLE_EQUIPMENT = frozenset(
 )
 
 
-def is_berry_or_gem(name: str) -> bool:
-    """Temporary restriction until the effects tracked in #1174 are available."""
+def is_unavailable_berry_or_gem(name: str) -> bool:
+    """Temporary restriction until the effects tracked in #1174 are available.
+
+    Berries that cure a status condition already work from the bag.
+    """
+    if cures_status(name):
+        return False
     # Legacy stacks can use the display name instead of the catalogue key.
     return name.strip().lower().endswith(("-berry", "-gem", " berry", " gem"))
 
 
 def is_unavailable_consumable(name: str) -> bool:
-    return name.lower() in UNIMPLEMENTED_ABILITY_ITEMS or is_berry_or_gem(name)
+    return name.lower() in UNIMPLEMENTED_ABILITY_ITEMS or is_unavailable_berry_or_gem(
+        name
+    )
 
 
 def is_non_holdable(name: str) -> bool:
     """Reject new assignments without preventing removal from older saves."""
-    return name.lower() in BAG_ONLY_ITEMS or is_unavailable_consumable(name)
+    return item_key(name) in BAG_ONLY_ITEMS or is_unavailable_consumable(name)
 
 
 def is_unavailable_in_picker(name: str) -> bool:

@@ -122,8 +122,17 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                 pokemon_name = search_pokedex_by_id(main_pokemon_data["id"])
                 main_pokemon_data["name"] = pokemon_name
 
+            saved_base_stats = PokemonObject.sanitize_base_stats(
+                main_pokemon_data.get("base_stats")
+            )
             resolved_base_stats = _apply_looked_up_base_stats(
                 pokemon_name, main_pokemon_data
+            )
+            # Save corrected stats, or the HUD would take its max HP from the old
+            # ones: some Oinkologne-F were saved with those of the male.
+            corrected = (
+                saved_base_stats is not None
+                and saved_base_stats != main_pokemon_data["base_stats"]
             )
             if "stats" in main_pokemon_data:
                 del main_pokemon_data["stats"]
@@ -138,7 +147,7 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                 publish_active_status(main_pokemon)
 
             current_hp = _apply_loaded_hp(main_pokemon, main_pokemon_data)
-            if original_current_hp != current_hp and resolved_base_stats:
+            if (original_current_hp != current_hp or corrected) and resolved_base_stats:
                 save_main_pokemon(main_pokemon)
             return main_pokemon, mainpokemon_empty
         else:

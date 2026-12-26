@@ -1,0 +1,35 @@
+/* Stable: Magikarp's water ballet. The drawing is in the script. This puts the sheets in their
+   places and makes the words of the panel the mosaic on the pool floor. */
+.ballet { position: absolute; z-index: 0; image-rendering: pixelated; pointer-events: none; }
+.ballet-floor { z-index: -1; }
+.ballet-show { position: fixed; z-index: 1400; }
+.ballet-wave { z-index: 1; }
+.ballet-wave ~ :is(.pair-arrow, .ballet-cap) { z-index: 2; }  /* They ride over the wave. */
+.ballet-ladder { top: -8px; right: 134px; }
+/* The cap hangs in the arrow's cell, which lies under the first panel when they are stacked. */
+.ballet-cap { --up: -40px; grid-area: 1 / 2 / 2 / 3; inset: var(--up) -9px 0; margin: auto; }
+.same ~ .ballet-cap { --up: -34px; }
+
+.ballet-pool .custom-select-trigger:not(:focus-visible) { background: none; box-shadow: none; }
+.ballet-pool .custom-select-trigger:disabled { color: var(--text-bright); }
+.ballet-pool .custom-select-trigger::after { visibility: hidden; }
+.ballet-pool #release-notes { transition: translate 0.6s steps(14); }
+.ballet-pool :focus-visible { box-shadow: 0 0 0 6px var(--bg-dark); }  /* The gold ring shows on this, not on the pale tiles. */
+.ballet-ink.px-badge { visibility: hidden; }
+:root:not([data-theme="light"]) .ballet-ink { --value: var(--selection); --value-hover: var(--bg-dark); }
+:root:not([data-theme="light"]) .ballet-ink:not(button) { color: var(--selection); }
+:root:not([data-theme="light"]) .ballet-ink.custom-select-value { color: var(--bg-dark); }
+:root:not([data-theme="light"]) .ballet-ink.side-name { --value: var(--bg-dark); }  /* The commit of a pre-release */
+
+/* At rest the picker is back, on the left half, and those who float have the other one. */
+.ballet-rest .custom-select-trigger { width: max(50%, 150px); }
+
+/* In the other sections the names are longer, so they stay above whoever swims there. */
+.ballet-guest :is(.custom-select, .side-name) { position: relative; z-index: 1; }
+
+/* The old version stays in view until the wave has come through. */
+.ballet-held { position: absolute; opacity: 0; }
+.ballet-copy span { display: inline-block; white-space: pre; }
+
+@media (max-width: 950px) { .ballet-cap { --up: -31px; } .same ~ .ballet-cap { --up: -26px; } }
+@media (max-width: 535px) { .ballet-cap { grid-area: 2 / 1 / 3 / 2; } }

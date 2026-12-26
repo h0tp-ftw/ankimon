@@ -61,6 +61,7 @@ class LevelupStatsTests(unittest.TestCase):
         self.assertEqual(row["ev"], self.mp.ev)
         self.assertEqual(row["stats"], self.mp.stats)
         self.assertEqual(row["base_stats"], self.mp.base_stats)
+        self.assertEqual(row["cp"], self.mp.cp, "The saved CP must match (#1409)")
 
     def desktop_award(self, xp, hp_ev):
         from Ankimon.functions.encounter_functions import save_main_pokemon_progress
@@ -128,6 +129,10 @@ class LevelupStatsTests(unittest.TestCase):
         self.assertEqual(saved["ev"]["hp"], 8)
         self.assertEqual(saved["stats"]["hp"], 115)
         self.assertEqual(saved["current_hp"], 115)
+        self.assertEqual(
+            saved["cp"],
+            build_pokemon({"species": "Pikachu", "level": 52, "evs": {"hp": 8}}).cp,
+        )
 
     def test_defeat_excludes_active_pokemon_from_xp_share(self):
         from Ankimon.functions.encounter_functions import kill_pokemon
@@ -163,6 +168,9 @@ class LevelupStatsTests(unittest.TestCase):
         self.assertEqual(shared["level"], 51)
         # Pikachu (base HP 35, IV 31) at level 51 has 112 max HP.
         self.assertEqual(shared["current_hp"], 10 + 51 + (2 * 35 + 31) * 51 // 100)
+        self.assertEqual(
+            shared["cp"], build_pokemon({"species": "Pikachu", "level": 51}).cp
+        )
         self.assertEqual(self.mp.to_dict(), before)
 
 

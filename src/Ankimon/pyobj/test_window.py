@@ -34,10 +34,11 @@ from ..utils import get_item_sprite_path, random_item, load_custom_font
 
 from ..functions.drawing_utils import draw_gender_symbols, draw_stat_boosts
 
+from ..functions.hp_values import safe_hp_pair
+
 from ..functions.pokedex_functions import (
     get_pokemon_diff_lang_name,
     get_pretty_name_for_name,
-    search_pokedex,
 )
 
 from ..functions.pokemon_functions import find_experience_for_level
@@ -62,7 +63,6 @@ from ..resources import (
     icon_path,
     battlescene_path,
     battle_ui_path,
-    frontdefault,
     badges_list_path,
     pokedex_image_path,
 )
@@ -167,7 +167,7 @@ class TestWindow(QWidget):
             self.main_label.setPixmap(scaled_pixmap)
 
         self.setStyleSheet("background-color: rgb(44,44,44);")
-        self._reset_window_title()
+        self.setWindowTitle("Ankimon")
         self.setWindowIcon(QIcon(str(icon_path)))
         # Pin the width to the battle scenes' own width (the art is 556x371 with
         # the dialog box, 555x258 without) and let the layout own the height.
@@ -374,17 +374,7 @@ class TestWindow(QWidget):
         message_box_text = f"{self.translator.translate('wild_pokemon_appeared', enemy_pokemon_name=lang_name.capitalize())}"
         self.last_message_text = message_box_text
 
-        # Always the background WITH the dialog box baked in. The boxless
-        # variant used to be selected here whenever pokemon_encounter > 0,
-        # but display_first_encounter() — this method's only caller — sets
-        # that counter to 0 on the line before it calls us, so the branch
-        # could never be taken; pokemon_display_battle stopped switching
-        # backgrounds turn to turn for the same reason.
-        bckgimage_path = battlescene_path / self.ankimon_tracker_obj.battlescene_file
-
-        image_label = self.window_show(bckgimage_path, lang_name)
-
-        return image_label
+        return self._render_battle_scene(tip_fainted=False)
 
     # Message text geometry — inset within the dialog box baked into the
     # background art (pkmnbattlescene.png et al), not a box drawn in code.
@@ -537,183 +527,8 @@ class TestWindow(QWidget):
         painter.drawPixmap(int(-w / 2), int(-h / 2), pixmap)
         painter.restore()
 
-    def window_show(self, bckgimage_path, lang_name):
-        """Composite the first-encounter frame (background, sprites, HP bars,
-        CP/BP, message box) into a pixmap for the Ankimon Window."""
-        pixmap_ui = self._cached_pixmap(battle_ui_path)
-
-        # Load the background image
-        pixmap_bckg = self._cached_pixmap(bckgimage_path)
-
-        # Display the Pokémon image
-        image_label = QLabel()
-
-        # Scaled to fit a fixed box, aspect preserved. Reading the dimensions
-        # back off the scaled pixmaps keeps the draw offsets correct even when
-        # a sprite is missing and cannot be scaled at all.
-        pixmap = self._scaled_sprite(self.enemy_pokemon, "front")
-
-        # Display the Main Pokémon image
-        pixmap2 = self._scaled_sprite(self.main_pokemon, "back")
-
-        new_width, new_height = pixmap.width(), pixmap.height()
-        new_width2, new_height2 = pixmap2.width(), pixmap2.height()
-
-        # Merge the background image and the Pokémon image
-        merged_pixmap = QPixmap(pixmap_bckg.size())
-        # merged_pixmap.fill(Qt.transparent)
-        merged_pixmap.fill(QColor(0, 0, 0, 0))
-        # RGBA where A (alpha) is 0 for full transparency
-
-        # merge both images together
-        painter = QPainter(merged_pixmap)
-
-        # Create rounded rectangle path for clipping
-        path = QPainterPath()
-        path.addRoundedRect(0, 0, merged_pixmap.width(), merged_pixmap.height(), 10, 10)
-        painter.setClipPath(path)
-
-        # draw background to a specific pixel
-        painter.drawPixmap(0, 0, pixmap_bckg)
-
-        enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
-        )
-        main_hp, main_max_hp = self._safe_hp_pair(
-            self.main_pokemon.hp, self.main_pokemon.max_hp
-        )
-
-        painter = self.draw_hp_bar(
-            118, 76, 8, 116, enemy_hp, enemy_max_hp, painter
-        )  # enemy pokemon hp_bar
-
-        painter = self.draw_hp_bar(
-            401, 208, 8, 116, main_hp, main_max_hp, painter
-        )  # main pokemon hp_bar
-
-        painter.drawPixmap(0, 0, pixmap_ui)
-
-        # Find the Pokemon Images Height and Width
-        wpkmn_width = new_width // 2
-        wpkmn_height = new_height
-
-        mpkmn_width = new_width2 // 2
-        mpkmn_height = new_height2
-
-        # draw pokemon image to a specific pixel
-        painter.drawPixmap((410 - wpkmn_width) + self._enemy_shake_offset[0], (170 - wpkmn_height) + self._enemy_shake_offset[1], pixmap)
-        painter.drawPixmap((144 - mpkmn_width) + self._main_shake_offset[0], (275 - mpkmn_height) + self._main_shake_offset[1], pixmap2)
-
-        experience = int(
-            find_experience_for_level(
-                self.main_pokemon.growth_rate,
-                self.main_pokemon.level,
-                self.settings_obj.get("misc.remove_level_cap"),
-            )
-        )
-
-        mainxp_bar_width = 5
-        # Guard the divisor: a 0 out of the exp-table lookup would take the
-        # whole render down with a ZeroDivisionError, so draw an empty bar
-        # instead (issue #101).
-        mainpokemon_xp_value = (
-            int(((self.main_pokemon.xp or 0) / experience) * 148) if experience else 0
-        )
-
-        # Paint XP Bar
-        painter.setBrush(QColor(58, 155, 220))
-        painter.drawRect(366, 246, int(mainpokemon_xp_value), int(mainxp_bar_width))
-
-        # custom font
-        custom_font = load_custom_font(26, int(self.settings_obj.get("misc.language")))
-        hp_enemy_text_font = load_custom_font(
-            18, int(self.settings_obj.get("misc.language"))
-        )
-
-        # Draw the text on top of the image
-        # Adjust the font size as needed
-        painter.setFont(custom_font)
-        painter.setPen(QColor(31, 31, 39))  # Text color
-
-        enemy_name = self._get_display_name(self.enemy_pokemon)
-        main_name = self._get_display_name(self.main_pokemon)
-
-        if self.enemy_pokemon.shiny:
-            enemy_name += " 🌠 "
-
-        if self.main_pokemon.shiny:
-            main_name += " 🌠 "
-
-        painter.drawText(48, 67, enemy_name)
-        painter.drawText(326, 200, main_name)
-
-        # Drawing the gender of each Pokemon
-        draw_gender_symbols(
-            self.main_pokemon, self.enemy_pokemon, painter, (457, 196), (175, 64)
-        )
-
-        draw_stat_boosts(
-            self.main_pokemon, self.enemy_pokemon, painter, (326, 155), (48, 25)
-        )
-
-        painter.drawText(208, 67, f"{self.enemy_pokemon.level}")
-        # painter.drawText(55, 85, gender_text)
-        painter.drawText(490, 199, f"{self.main_pokemon.level}")
-
-        hp_x = 442 if main_hp < 100 else 430  # Shift left if 3 digits
-        max_hp_x = 487 if main_max_hp < 100 else 480  # Shift left if 3 digits
-
-        painter.drawText(max_hp_x, 238, str(main_max_hp))
-        painter.drawText(hp_x, 238, str(main_hp))
-
-        painter.setFont(hp_enemy_text_font)
-        painter.setPen(QColor(31, 31, 39))  # Text color
-        enemy_hp_x = 41 if enemy_max_hp < 100 else 40  # Shift left if 3 digits
-        enemy_max_hp_x = 64 if enemy_max_hp < 100 else 56  # Shift left if 3 digits
-        painter.drawText(
-            enemy_hp_x,
-            84 if enemy_max_hp < 100 else 80,
-            str(enemy_hp) + "/",
-        )
-        painter.drawText(
-            enemy_max_hp_x,
-            84 if enemy_max_hp < 100 else 88,
-            str(enemy_max_hp),
-        )
-
-        self._draw_cp_pp(painter)
-
-        # Repaint the message box as the topmost layer — see
-        # _draw_message_box_layer's docstring for why this is drawn fresh
-        # here instead of trusting sprite sizing to stay clear of it.
-        self._draw_message_box_layer(painter)
-
-        painter.end()
-
-        # Set the merged image as the pixmap for the QLabel
-        image_label.setPixmap(merged_pixmap)
-
-        return image_label
-
-    @staticmethod
-    def _safe_hp_pair(hp, max_hp):
-        """Return numeric HP values that are safe for rendering."""
-        try:
-            safe_hp = int(hp) if hp is not None else 0
-        except (TypeError, ValueError, OverflowError):
-            safe_hp = 0
-
-        try:
-            safe_max_hp = int(max_hp) if max_hp is not None else 1
-        except (TypeError, ValueError, OverflowError):
-            safe_max_hp = 1
-
-        safe_max_hp = max(1, safe_max_hp)
-        safe_hp = min(max(0, safe_hp), safe_max_hp)
-        return safe_hp, safe_max_hp
-
     def draw_hp_bar(self, x, y, h, w, hp, max_hp, painter):
-        hp, max_hp = self._safe_hp_pair(hp, max_hp)
+        hp, max_hp = safe_hp_pair(hp, max_hp)
         hp_ratio = max(0, min(hp / max_hp, 1))
         pokemon_hp_percent = int(hp_ratio * 100)
         hp_bar_value = int(w * hp_ratio)
@@ -734,10 +549,18 @@ class TestWindow(QWidget):
         return painter
 
     def pokemon_display_battle(self):
-        """Composite this turn's battle scene (sprites, HP, message box) into
-        a pixmap for the Ankimon Window."""
+        """Render this turn's frame."""
         # No pokemon_encounter increment here — the battle loop owns the
         # per-round counter; incrementing per render double-counted rounds.
+        return self._render_battle_scene(tip_fainted=True)
+
+    def _render_battle_scene(self, *, tip_fainted):
+        """Composite the battle scene (background, sprites, HP bars, CP/BP,
+        message box) into a pixmap for the Ankimon Window.
+
+        ``tip_fainted`` lays a Pokémon with no HP on its side. The first frame
+        of an encounter leaves it standing.
+        """
         # Always keep the dialog-box background (never switch to the
         # boxless variant) — only the Pokémon sprites/HP/text should change
         # turn to turn, not the box itself.
@@ -779,10 +602,10 @@ class TestWindow(QWidget):
         # draw background to a specific pixel
         painter.drawPixmap(0, 0, pixmap_bckg)
 
-        enemy_hp, enemy_max_hp = self._safe_hp_pair(
+        enemy_hp, enemy_max_hp = safe_hp_pair(
             self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
         )
-        main_hp, main_max_hp = self._safe_hp_pair(
+        main_hp, main_max_hp = safe_hp_pair(
             self.main_pokemon.hp, self.main_pokemon.max_hp
         )
 
@@ -803,19 +626,16 @@ class TestWindow(QWidget):
         mpkmn_width = new_width2 // 2
         mpkmn_height = new_height2
 
-        # draw pokemon image to a specific pixel — same spot as the intro
-        # frame, since the dialog box (and thus the available space) no
-        # longer changes turn to turn. Tipped on its side when fainted (hp
-        # <= 0) rather than just standing there under an empty HP bar.
+        # draw pokemon image to a specific pixel
         self._draw_pokemon_sprite(
             painter, pixmap,
             (410 - wpkmn_width) + self._enemy_shake_offset[0], (170 - wpkmn_height) + self._enemy_shake_offset[1],
-            new_width, new_height, enemy_hp <= 0, tip_direction=1,
+            new_width, new_height, tip_fainted and enemy_hp <= 0, tip_direction=1,
         )
         self._draw_pokemon_sprite(
             painter, pixmap2,
             (144 - mpkmn_width) + self._main_shake_offset[0], (275 - mpkmn_height) + self._main_shake_offset[1],
-            new_width2, new_height2, main_hp <= 0, tip_direction=-1,
+            new_width2, new_height2, tip_fainted and main_hp <= 0, tip_direction=-1,
         )
 
         experience = int(
@@ -1033,7 +853,8 @@ class TestWindow(QWidget):
             with open(badges_list_path, "r", encoding="utf-8") as json_file:
                 badges = json.load(json_file)
 
-            message_box_text2 = f"{badges[str(badge_number)]}!"
+            # The pixel font has no "é".
+            message_box_text2 = f"{badges[str(badge_number)]}!".replace("é", "e")
 
             # Draw the text on top of the image
             # Adjust the font size as needed
@@ -1073,29 +894,10 @@ class TestWindow(QWidget):
         # Create the dialog
         lang_name = self._get_display_name(self.enemy_pokemon)
 
-        self.setWindowTitle(
-            f"{self.translator.translate('catch_or_free', enemy_pokemon_name=lang_name.capitalize())}"
-        )
-
-        # Display the Pokémon image. ``search_pokedex`` returns ``[]`` when the
-        # name has no match (or on any lookup error), so guard the ``int()`` —
-        # falling back to the species id, then to the substitute sprite.
-        species_id = search_pokedex(self.enemy_pokemon.name.lower(), "species_id")
-        if isinstance(species_id, list) or species_id is None:
-            species_id = self.enemy_pokemon.id
-        try:
-            pkmnimage_file = f"{int(species_id)}.png"
-        except (ValueError, TypeError):
-            pkmnimage_file = "substitute.png"
-        pkmnimage_path = frontdefault / pkmnimage_file
-
+        # The same picture as in the battle, so that a Spinda keeps its spots, a
+        # shiny its colours and a form its looks while the player decides.
+        pkmnpixmap = self._load_sprite(self.enemy_pokemon, "front")
         pkmnimage_label = QLabel()
-        pkmnpixmap = QPixmap()
-
-        try:
-            pkmnpixmap.load(str(pkmnimage_path))
-        except:
-            pkmnpixmap.load(str(self.default_path))
 
         pkmnpixmap_bckg = QPixmap()
 
@@ -1158,7 +960,7 @@ class TestWindow(QWidget):
         # catch_button.setFixedWidth(150)
         qconnect(
             catch_button.clicked,
-            lambda: self._reset_window_title(self._trigger_catch_pokemon),
+            lambda: self._trigger_catch_pokemon(),
         )
 
         kill_button = QPushButton(self.translator.translate("defeat_button"))
@@ -1170,7 +972,7 @@ class TestWindow(QWidget):
         # kill_button.setFixedWidth(150)
         qconnect(
             kill_button.clicked,
-            lambda: self._reset_window_title(self._trigger_defeat_pokemon),
+            lambda: self._trigger_defeat_pokemon(),
         )
 
         # Set the merged image as the pixmap for the QLabel
@@ -1352,6 +1154,7 @@ class TestWindow(QWidget):
 
     def rate_display_item(self, item):
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowTitle("Ankimon")
         Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
@@ -1366,12 +1169,16 @@ class TestWindow(QWidget):
         Receive_Window.setLayout(layout)
         Receive_Window.show()
 
-    def display_item(self):
-        item_name = random_item()
+    def display_item(self, item_name=None):
+        # Without an item, roll and grant the reward here. With one, show the
+        # item the caller already rolled and granted.
+        if item_name is None:
+            item_name = random_item()
         if item_name is None:
             return
 
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowTitle("Ankimon")
         Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
@@ -1415,11 +1222,11 @@ class TestWindow(QWidget):
             pass  # nothing was connected yet
         qconnect(
             self.kill_button.clicked,
-            lambda: self._reset_window_title(self._trigger_defeat_pokemon),
+            lambda: self._trigger_defeat_pokemon(),
         )
         qconnect(
             self.catch_button.clicked,
-            lambda: self._reset_window_title(self._trigger_catch_pokemon),
+            lambda: self._trigger_catch_pokemon(),
         )
 
         self.button_widget.show()
@@ -1440,8 +1247,3 @@ class TestWindow(QWidget):
         # — and leaves the offsets frozen for the next time it is reopened.
         self._cancel_shakes()
         self.pkmn_window = False
-
-    def _reset_window_title(self, callback_func=None):
-        self.setWindowTitle("Ankimon Window")
-        if callback_func:
-            callback_func()

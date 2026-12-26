@@ -208,6 +208,12 @@ def test_new_default_config_keys_present(isolated_env):
         "mobile.enabled",
         "mobile.resolution_mode",
         "mobile.inactive_companions",
+        "mobile.automatic_battle",
+        "mobile.auto_catch_rare",
+        "mobile.entrances_seen",
+        "mobile.entrances_off",
+        "mobile.entrances_destructive",
+        "mobile.entrances_more_lines",
         "trainer.mobile_reviews_resolved_since_payout",
     ):
         assert key in cfg, f"DEFAULT_CONFIG missing new F28 key {key!r}"
@@ -216,6 +222,24 @@ def test_new_default_config_keys_present(isolated_env):
     assert cfg["misc.active_region"] is None
     assert cfg["controls.team_cycle_key"] == "9"
     assert cfg["controls.team_cycle_count"] == 3
+
+
+def test_the_pc_animation_switch_outlives_restarts_and_updates(isolated_env):
+    """It is off for a save from before it, and later defaults never replace a choice."""
+    key = "gui.pc_disable_animations"
+    settings_mod = isolated_env["settings_mod"]
+    settings, db = _settings_with_real_db(isolated_env)
+    db.delete_config_value(key)  # As an older version left it
+    assert settings_mod.Settings().get(key) is False
+
+    for choice in (True, False, True):
+        settings_mod.Settings().set(key, choice)
+        db = isolated_env["db_mod"].AnkimonDB()  # Anki starts again.
+        isolated_env["services"].db = db
+        # An update brings other new settings, so the whole config is saved again.
+        db.delete_config_value("gui.web_theme")
+        assert settings_mod.Settings().get(key) is choice
+        assert settings_mod.Settings().get(key) is choice
 
 
 def test_main_economy_schema_preserved(isolated_env):
@@ -293,6 +317,21 @@ def test_active_region_none_survives_db_roundtrip(isolated_env):
     assert reloaded.get("misc.active_region") is None
 
 
+def test_no_xp_share_holder_survives_db_roundtrip(isolated_env):
+    """Without a holder, the active Pokémon gets all the XP (#1325). As the text
+    "None", the setting looked like a holder, and half the XP went to nobody."""
+    env = isolated_env
+    settings, _ = _settings_with_real_db(env)
+    settings.set("trainer.xp_share", "some-individual-id")
+    env["services"].db = env["db_mod"].AnkimonDB()  # simulate a restart
+    reloaded = env["settings_mod"].Settings()
+    assert reloaded.get("trainer.xp_share") == "some-individual-id"
+
+    reloaded.set("trainer.xp_share", None)
+    env["services"].db = env["db_mod"].AnkimonDB()
+    assert env["settings_mod"].Settings().get("trainer.xp_share") is None
+
+
 def test_team_cycle_count_str_coerced_to_int(isolated_env):
     env = isolated_env
     db = env["db_mod"].AnkimonDB()
@@ -311,6 +350,30 @@ def test_save_config_preserves_dict_identity(isolated_env):
     settings.save_config(new_cfg)
     assert settings.config is original_ref, "config dict identity was not preserved"
     assert settings.config["battle.auto_catch_legendary"] is False
+
+
+def test_a_save_that_reaches_no_store_says_so(isolated_env):
+    """A failing database write with no legacy config.obf to fall back on
+    persists nothing: save_config and set report it, so a caller (the web
+    settings save) can keep the edit up for a retry instead of acking only an
+    in-memory change."""
+    env = isolated_env
+    settings, db = _settings_with_real_db(env)
+
+    def refusing(rows):
+        raise RuntimeError("the database is busy")
+
+    db.save_all_config = refusing
+    db.set_config_value = refusing
+    assert (
+        settings.save_config({**settings.config, "trainer.name": "Misty"}) is False
+    ), "a save that reached no store reported success"
+    assert settings.set("trainer.name", "Brock") is False
+
+    # A working store persists again, and says so.
+    del db.save_all_config
+    del db.set_config_value
+    assert settings.set("trainer.name", "Ash") is True
 
 
 def test_new_keys_roundtrip_through_db(isolated_env):
@@ -550,7 +613,7 @@ def test_gif_visibility_ui_and_setting_copy_are_wired():
 
     assert names["gui.gif_in_collection"] == "Show GIFs Across Ankimon"
     assert descriptions["gui.gif_in_collection"] == (
-        "Use GIFs in the PC Box, reviews and other windows."
+        "Use GIFs in the Pokémon PC, reviews and other windows."
     )
     assert descriptions["gui.show_sprites_across_ankimon"] == (
         "Turn off to hide sprites, GIFs and HP/XP bars.\n"
@@ -631,31 +694,10 @@ def test_sprite_visibility_updates_mobile_svg_and_shell_navigation():
     assert ".pokeball-icon" in shop_obj
     assert "visibility: hidden !important;" in shop_obj
     assert "body.ankimon-sprites-hidden .nav-trigger .app-logo" in nav_css
-    hidden_title_style = nav_css.split(
-        "body.ankimon-sprites-hidden .nav-trigger h1 {", 1
-    )[1].split("}", 1)[0]
-    assert "text-align: left;" in hidden_title_style
-    assert "font-size:" not in hidden_title_style
     assert '<svg class="pokeball-icon"' in mobile_html
 
 
-def test_shop_action_and_purchase_buttons_use_standard_font():
-    shop_js = (_src / "Ankimon" / "ankimon_items_web" / "shop.js").read_text(
-        encoding="utf-8"
-    )
-    shop_css = (_src / "Ankimon" / "ankimon_items_web" / "shop.css").read_text(
-        encoding="utf-8"
-    )
-
-    assert "use.className = 'det-action-btn use'" in shop_js
-    assert ".det-action-btn.use.standard-label" not in shop_css
-    assert shop_css.count("font-size: 0.92rem;") >= 2
-    assert shop_css.count("font-weight: 400;") >= 2
-    assert "font-size: inherit;" in shop_css
-    assert "font-weight: inherit;" in shop_css
-
-
-def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
+def test_sprite_visibility_hides_web_placeholders_and_keeps_mobile_headings():
     shop_css = (_src / "Ankimon" / "ankimon_items_web" / "shop.css").read_text(
         encoding="utf-8"
     )
@@ -676,13 +718,15 @@ def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
     )
 
     assert "body.ankimon-sprites-hidden #detail-placeholder" in shop_css
-    assert "body.ankimon-sprites-hidden #briefing-placeholder" in ankidex_css
+    # The Ankidex keeps its words and closes up the space of every hidden picture.
+    # Only the visitor of a rare sighting still shows.
+    assert (
+        ".ankimon-sprites-hidden :is(.picture:not(.visitor), .progress img) { display: none"
+        in ankidex_css
+    )
     assert "mobile-reviews-page" in mobile_html
     assert "mobile-history-page" in history_html
-    assert "#state-empty .empty-content > h2" in mobile_css
-    assert ".mobile-history-page .top-bar-titles > h2" in mobile_css
-    assert "body.ankimon-sprites-hidden .rail-avatar img" in profile_css
-    assert (
-        "body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }"
-        in profile_css
-    )
+    # The pixel UI must make sense without sprites, so its titles stay.
+    assert ".ankimon-sprites-hidden .pokeball-icon { display: none; }" in mobile_css
+    assert not re.search(r"ankimon-sprites-hidden[^{]*page-title", mobile_css)
+    assert ".ankimon-sprites-hidden :is(.portrait, .slot, .mon img," in profile_css

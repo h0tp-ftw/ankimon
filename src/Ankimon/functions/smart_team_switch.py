@@ -124,7 +124,7 @@ def pick_best(candidates, enemy, current_id=None, margin=_SWITCH_MARGIN, scores=
 
 
 def _with_row_defaults(data):
-    """The record with the defaults the PC box applies for keys it may lack.
+    """The record with defaults for keys it may lack.
 
     Candidates and the incoming Pokémon are built on a copy of the live main,
     and update_stats() skips keys the record lacks, so a missing key would
@@ -364,8 +364,8 @@ def smart_switch_for_new_enemy(main_pokemon, enemy_pokemon, settings):
         name = getattr(main_pokemon, "display_name", None) or data.get("name", "?")
         level = data.get("level", "?")
         if benched:
-            return f"Smart Battle: Go, {name}! (Lv. {level}, levelling up the team)"
-        return f"Smart Battle: Go, {name}! (Lv. {level})"
+            return f"Smart Battle: Go, {name}! (Lv {level}, levelling up the team)"
+        return f"Smart Battle: Go, {name}! (Lv {level})"
     except Exception as e:
         print(f"[Ankimon] Smart team switch skipped: {e}")
         return None

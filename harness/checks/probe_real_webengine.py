@@ -17,6 +17,7 @@ import os
 import pathlib
 import sys
 import time
+from unittest.mock import patch
 
 # WebEngine must be configured and imported before QApplication is constructed.
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -36,14 +37,18 @@ from harness.real_env import start_real_session
 
 
 def _wait_until(predicate, timeout_seconds=15.0):
+    """Run the event loop until something is true.
+
+    ``processEvents`` in between sleeps isn't enough for the browser of Qt 6.5 (Anki
+    2.1.66): pages that load in half a second don't get done in 15.
+    """
     deadline = time.monotonic() + timeout_seconds
-    app = QApplication.instance()
     while time.monotonic() < deadline:
         if predicate():
             return True
-        if app is not None:
-            app.processEvents()
-        time.sleep(0.02)
+        loop = QEventLoop()
+        QTimer.singleShot(20, loop.quit)
+        loop.exec()
     return bool(predicate())
 
 
@@ -199,9 +204,14 @@ def _check_settings_menu(page, settings):
     assert config["audio.volume"] == 0.45, config["audio.volume"]
     assert config["gui.show_mainpkmn_in_reviewer"] == 0
     # A sprite removes itself, and the picker puts it back from a search.
-    wishlist = """
-        Array.from(document.querySelectorAll('.wishlist-item'), tile => tile.title || tile.textContent)
-    """
+    # The queries stay inside the catch wishlist's row: the Item Wishlist row
+    # keeps tiles of the same class, and only this row's own ones count here.
+    row = '.setting-row[data-key="battle.auto_catch_wishlist"] '
+    wishlist = (
+        "Array.from(document.querySelectorAll('"
+        + row
+        + ".wishlist-item'), tile => tile.title || tile.textContent)"
+    )
     assert _run_javascript(page, wishlist) == [
         "Remove Pikachu (#25)",
         "Remove Eevee (#133)",
@@ -209,12 +219,12 @@ def _check_settings_menu(page, settings):
     ]
     _run_javascript(
         page,
-        """
-        document.querySelector('.wishlist-item').click();
-        document.querySelector('.wishlist-add').click();
+        f"""
+        document.querySelector('{row}.wishlist-item').click();
+        document.querySelector('{row}.wishlist-add').click();
         const search = document.querySelector('.wishlist-modal-content input');
         search.value = 'pikachu';
-        search.dispatchEvent(new Event('input', {bubbles: true}));
+        search.dispatchEvent(new Event('input', {{bubbles: true}}));
         """,
     )
     assert _run_javascript(page, wishlist) == ["Remove Eevee (#133)", "Add"]
@@ -241,7 +251,7 @@ def _check_settings_menu(page, settings):
     assert _wait_until(lambda: _run_javascript(page, f"Boolean({eevee})"))
     picked = _run_javascript(page, wishlist)
     assert picked == ["Remove Pikachu (#25)", "Add"], picked
-    _run_javascript(page, "document.querySelector('.wishlist-modal-close').click()")
+    _run_javascript(page, "document.querySelector('.wishlist-modal-header button').click()")
     _run_javascript(page, "document.getElementById('discard-btn').click()")
 
 
@@ -327,14 +337,125 @@ def _check_settings_hud_picture(page):
         "help": "Current and full HP as numbers.",
         "dimmed": ["gui.hud_hp_text"] * 2,
         "plain": True,
-        "grouped": 17,
+        "grouped": 21,
         "after": True,
-        "total": 16,  # Styling has no place of its own.
+        "total": 20,  # Styling has no place of its own.
+    }, result
+    # A shiny Pokémon's name loses its gold there, but it doesn't disappear.
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const marks = key => Array.from(document.querySelectorAll(`.hud-picture i[data-part="gui.${key}"]`));
+            const [mark] = marks('hud_player_shiny_indicator');
+            const look = () => [mark.classList.contains('off'), getComputedStyle(mark).backdropFilter.startsWith('grayscale(1)')];
+            const over = marks('hud_pokemon_name').some(name => name.style.cssText === mark.style.cssText);
+            const before = look();
+            document.querySelector('.setting-chip[data-key="gui.hud_player_shiny_indicator"]').click();
+            const off = look();
+            document.querySelector('#discard-btn').click();
+            return {over, before, off};
+        })()
+        """,
+    )
+    assert result == {
+        "over": True,
+        "before": [False, False],
+        "off": [False, True],
+    }, result
+    # Battle Log stands for the moves and the effects, and both need it.
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const chip = name => document.querySelector(`.setting-chip[data-key="gui.${name}"]`);
+            const marks = state => Array.from(document.querySelectorAll('.hud-picture i.' + state));
+            const places = list => [...new Set(list.map(mark => mark.style.cssText))].sort();
+            const outlined = name => {
+                chip(name).focus();
+                const found = places(marks('hot'));
+                chip(name).blur();
+                return found;
+            };
+            const [log, moves, effects] = ['reviewer_text_message_box', 'battle_log_moves', 'battle_log_effects'];
+            const whole = outlined(log);
+            const parts = [outlined(moves), outlined(effects)];
+            const split = JSON.stringify(parts.flat().sort()) === JSON.stringify(whole);
+            const on = name => chip(name).classList.contains('active');
+            const blocked = name => chip(name).getAttribute('aria-disabled');
+            chip(moves).click();
+            const movesOff = [on(moves), on(effects), places(marks('off').filter(m => m.dataset.part === 'gui.battle_log_moves')).length];
+            chip(log).click();
+            const needs = [blocked(moves), blocked(effects)];
+            chip(effects).click();
+            const kept = on(effects);
+            const toast = document.getElementById('toast').textContent;
+            chip(log).click();
+            const again = [blocked(moves), blocked(effects)];
+            document.querySelector('#discard-btn').click();
+            return {counts: [whole.length, ...parts.map(part => part.length)], split, movesOff, needs, kept, toast, again,
+                back: on(moves)};
+        })()
+        """,
+    )
+    assert result == {
+        "counts": [4, 2, 2],  # Both Pokémon have a move and an HP change.
+        "split": True,
+        "movesOff": [False, True, 2],
+        "needs": ["true", "true"],
+        "kept": True,
+        "toast": "Please enable Battle Log to show effects",
+        "again": ["false", "false"],
+        "back": True,
+    }, result
+    # Status style changes the picture, and each side's switch marks its own box or text.
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const chip = key => document.querySelector(`.setting-chip[data-key="gui.${key}"]`);
+            const row = document.querySelector('.setting-row[data-key="gui.hud_status_style"]');
+            const picture = document.querySelector('.hud-picture');
+            const image = () => getComputedStyle(picture).backgroundImage.match(/hud-preview[a-z-]*/)[0];
+            const shown = side => {
+                chip(`hud_${side}_status_badge`).focus();
+                const found = Array.from(picture.querySelectorAll('i.hot'))
+                    .filter(mark => mark.getClientRects().length)
+                    .map(mark => [mark.classList[0], mark.offsetLeft < picture.clientWidth / 2 ? 'left' : 'right'].join(' '));
+                chip(`hud_${side}_status_badge`).blur();
+                return found.join();
+            };
+            const look = () => [row.querySelector('select').value, image(), shown('player'), shown('enemy')];
+            const next = () => row.querySelector('.step-next').click();
+            const box = look();
+            next();
+            const minimal = look();
+            chip('hud_enemy_status_badge').click();
+            const off = Array.from(picture.querySelectorAll('i.off.minimal'), mark => mark.dataset.part);
+            chip('hud_styling').click();
+            next();
+            row.querySelector('.setting-label').click();
+            const plain = [row.querySelector('select').value, image(), row.classList.contains('unavailable'), row.querySelector('.step-next').disabled];
+            chip('hud_styling').click();
+            next();
+            const back = [row.querySelector('select').value, row.classList.contains('unavailable')];
+            document.querySelector('#discard-btn').click();
+            return {box, minimal, off, plain, back};
+        })()
+        """,
+    )
+    assert result == {
+        "box": ["box", "hud-preview", "box left", "box right"],
+        "minimal": ["minimal", "hud-preview-minimal", "minimal left", "minimal right"],
+        # Enemy Type is off by default.
+        "off": ["gui.hud_enemy_type", "gui.hud_enemy_status_badge"],
+        "plain": ["minimal", "hud-preview-plain", True, True],
+        "back": ["box", False],
     }, result
     _run_javascript(
         page,
         """
-        window.hudImages = ['hud-preview.png', 'hud-preview-plain.png'].map(name => {
+        window.hudImages = ['hud-preview.png', 'hud-preview-minimal.png', 'hud-preview-plain.png'].map(name => {
             const image = new Image();
             image.src = name;
             return image;
@@ -343,13 +464,16 @@ def _check_settings_hud_picture(page):
     )
     assert _wait_until(
         lambda: _run_javascript(
-            page, "window.hudImages.every(image => image.naturalWidth === 1800)"
+            page,
+            "window.hudImages.every(image => image.naturalWidth === 1800 && image.naturalHeight === 300)",
         )
     )
 
 
 def _check_settings_key_row(page, settings):
-    """Click an action and press a key. Taken keys refuse, and used keys swap."""
+    """Click an action and press a key. Taken keys refuse, and used keys swap.
+    Catch and Defeat start without a key, and any action can lose its key, also when
+    it is dragged off the keyboard."""
     script = """
         (() => {
             const find = selector => document.querySelector(selector);
@@ -360,12 +484,30 @@ def _check_settings_key_row(page, settings):
             const token = action => find(`.key-token[data-key="controls.${action}_key"]`);
             const keys = () => ['defeat', 'catch', 'team_cycle'].map(action =>
                 token(action).parentElement.dataset.cap || token(action).parentElement.querySelector('b').textContent);
+            const own = () => ['defeat_only', 'catch_only'].map(action =>
+                token(action).parentElement.dataset.cap || token(action).parentElement.querySelector('b').textContent);
             const put = (action, ...key) => {
                 token(action).focus();
                 press('Enter');
                 press(...key);
                 return [...keys(), find('#help-text').textContent];
             };
+            // From the middle of an action to the middle of each target, then let go.
+            const drag = (action, ...targets) => {
+                const point = (type, target) => {
+                    const box = target.getBoundingClientRect();
+                    const [clientX, clientY] = [box.x + box.width / 2, box.y + box.height / 2];
+                    (type === 'pointerdown' ? target : window).dispatchEvent(
+                        new PointerEvent(type, {clientX, clientY, button: 0, bubbles: true}));
+                };
+                point('pointerdown', token(action));
+                targets.forEach(target => point('pointermove', target));
+                const told = find('#help-text').textContent;
+                point('pointerup', targets.at(-1));
+                return [told, find('#help-text').textContent, ...own()];
+            };
+            const cap = name => find(`.keycap[data-cap="${name}"]`);
+            const away = find('#page-title, .page-title');
             return {
                 start: keys(),
                 taken: put('defeat', '4'),
@@ -373,6 +515,18 @@ def _check_settings_key_row(page, settings):
                 unusable: put('catch', 'ArrowDown'),
                 custom: (press('Escape'), put('catch', 'K', 'KeyK', {shiftKey: true})),
                 free: put('catch', '0'),
+                own: own(),
+                bound: [put('catch_only', '7').at(-1), ...own()],
+                noKeyToSwap: [put('defeat_only', '0').at(-1), ...own(), keys()[1]],
+                removed: [put('defeat_only', 'Backspace').at(-1), ...own()],
+                refused: [put('defeat_only', '4').at(-1), find('#help-detail').textContent],
+                dragged: drag('defeat_only', cap('0')).slice(1),
+                draggedBack: drag('defeat_only', away, cap('0')).slice(2),
+                draggedOff: drag('defeat_only', away),
+                noKeyToDragOff: drag('defeat_only', away).slice(2),
+                deleted: (token('team_cycle').focus(), press('Delete'), keys()[2]),
+                restored: put('team_cycle', '5')[2],
+                items: put('catch', '0')[1],
             };
         })()
     """
@@ -387,11 +541,34 @@ def _check_settings_key_row(page, settings):
     assert result["swap"][:3] == ["9", "6", "5"], result
     assert result["unusable"][1] == "6" and "can't use" in result["unusable"][3], result
     assert result["custom"][1] == "Shift+K" and result["free"][1] == "0", result
+    assert result["own"] == ["No key", "No key"], result
+    assert result["bound"] == ["Manual Catch is on 7.", "No key", "7"], result
+    # Defeat had no key to give back, so Items waits for a new one.
+    assert result["noKeyToSwap"] == ["Manual Defeat is on 0.", "0", "7", "No key"], result
+    assert result["removed"] == ["Manual Defeat has no key now.", "No key", "7"], result
+    assert result["refused"] == [
+        "4 grades cards Easy, so it can't be used.",
+        "Manual Defeat still has no key.",
+    ], result
+    assert result["dragged"] == ["Manual Defeat is on 0.", "0", "7"], result
+    assert result["draggedBack"] == ["0", "7"], result
+    assert result["draggedOff"] == [
+        "Let go to take Manual Defeat off 0.",
+        "Manual Defeat has no key now.",
+        "No key",
+        "7",
+    ], result
+    assert result["noKeyToDragOff"] == ["No key", "7"], result
+    assert result["deleted"] == "No key" and result["restored"] == "5", result
+    assert result["items"] == "0", result
     _run_javascript(page, "document.getElementById('save-btn').click()")
     assert _wait_for_saved(page)
     config = settings.load_config()
     saved = [config[f"controls.{key}_key"] for key in ("defeat", "catch", "team_cycle")]
     assert saved == ["9", "0", "5"], saved
+    # Numbers come back from the save as text, and no key stays empty.
+    own = [config[f"controls.{key}_key"] for key in ("defeat_only", "catch_only")]
+    assert own == ["", "7"], own
 
 
 def _check_settings_search(page):
@@ -407,7 +584,7 @@ def _check_settings_search(page):
                 return Array.from(document.querySelectorAll('.setting-row:not(.hidden)'), row => row.dataset.key);
             };
             const queries = ['how do I mute the game?', 'volmue', 'earn more money', 'use on iphone',
-                'the popup covers my card', 'Battle Log Position', 'qqqq'];
+                'the popup covers my card', 'learn new moves automatically', 'Battle Log Position', 'qqqq'];
             const found = Object.fromEntries(queries.map(query => [query, find(query)]));
             find('');
             return found;
@@ -420,6 +597,7 @@ def _check_settings_search(page):
         "earn more money": "trainer.cash_reward_amount",
         "use on iphone": "mobile.enabled",
         "the popup covers my card": "gui.battle_log_position",
+        "learn new moves automatically": "battle.auto_move_replacement",
     }
     for query, key in expected.items():
         assert key in found[query] and len(found[query]) <= 6, (query, found[query])
@@ -552,6 +730,13 @@ def _check_auto_catch_scope(page, settings):
     assert settings.get("battle.automatic_battle") == 3
     mode.setCurrentIndex(mode.findData(3))
     assert scope.isVisible() and scope.currentData() == "history"
+    # Plain text has no boxes, so Styling off leaves no style to choose.
+    style = native.input_widgets["gui.hud_status_style"]
+    styling = native.input_widgets["gui.hud_styling"]
+    assert style.isEnabled() and style.currentData() == "box"
+    for on in (0, 1):
+        styling.button(on).click()
+        assert style.isEnabled() == bool(on), on
     native.close()
 
 
@@ -610,6 +795,41 @@ def _check_reviewer_buttons(page, settings):
     native.close()
 
 
+def _check_move_replacement(page, settings):
+    """Save the opt-in through the web switch and check the native setting."""
+    from Ankimon.singletons import get_settings_window
+
+    key = "battle.auto_move_replacement"
+    assert settings.get(key) is False
+    switched = _run_javascript(
+        page,
+        """
+        (() => {
+            const search = document.getElementById('settings-search');
+            search.value = 'Move Replacement';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            const row = document.querySelector('[data-key="battle.auto_move_replacement"]');
+            if (!row?.getClientRects().length) return null;
+            const toggle = row.querySelector('.setting-toggle');
+            const initial = toggle.getAttribute('aria-checked');
+            row.querySelector('.setting-label').click();
+            const switched = toggle.getAttribute('aria-checked');
+            document.getElementById('save-btn').click();
+            return [initial, switched];
+        })()
+        """,
+    )
+    assert switched == ["false", "true"], switched
+    assert _wait_for_saved(page)
+    assert settings.load_config()[key] is True
+    native = get_settings_window()
+    native.show_window()
+    native.search_bar.setText("Move Replacement")
+    assert native.input_widgets[key].button(1).isVisible()
+    assert native.input_widgets[key].checkedId() == 1
+    native.close()
+
+
 def _check_mobile_companion_names(window, db):
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
     from harness.fixtures import build_pokemon
@@ -637,16 +857,211 @@ def _check_mobile_companion_names(window, db):
             return {{
                 grid: names('.team-name'),
                 picker: names('.replay-member-name'),
-                selected: names('.active-selected .replay-member-name'),
+                selected: names('.chosen .replay-member-name'),
             }};
         }})()
     """,
     )
     assert labels == {
-        "grid": [nickname, "✨ " + nickname],
-        "picker": [nickname, "✨ " + nickname],
-        "selected": ["✨ " + nickname],
+        "grid": [nickname, "Shiny " + nickname],
+        "picker": [nickname, "Shiny " + nickname],
+        "selected": ["Shiny " + nickname],
     }, labels
+
+
+def _check_ankidex(window, settings):
+    """The Ankidex lists, explains and maps Pokémon, and keeps its view choices."""
+    from Ankimon.ankimon_items_web.shop_obj import SCREEN_ANKIDEX, SCREEN_ITEMS
+
+    window.load_screen(SCREEN_ANKIDEX)
+    assert _wait_until(lambda: SCREEN_ANKIDEX in window.ready_screens)
+    page = window.webview_ankidex.page()
+
+    def run(script):
+        return _run_javascript(page, script)
+
+    assert _wait_until(
+        lambda: run("document.querySelectorAll('.dex-tile').length > 1000")
+    )
+    # The details take their space from the list and give it back. The chosen Pokémon
+    # keeps its height, and the focus goes back to it.
+    panel = run(
+        """
+        (() => {
+            const grid = document.getElementById('pokemon-grid');
+            const tile = document.querySelector('.dex-tile[data-id="31"]');
+            tile.scrollIntoView({ block: 'center' });
+            const look = () => [grid.clientWidth, Math.round(tile.getBoundingClientRect().top)];
+            const before = look();
+            tile.click();
+            const open = look();
+            document.getElementById('close-detail').focus();
+            document.getElementById('close-detail').click();
+            return { before, open, after: look(), focus: document.activeElement.dataset.id };
+        })()
+        """
+    )
+    assert panel["open"][0] < panel["before"][0], panel
+    assert abs(panel["open"][1] - panel["before"][1]) <= 2, panel
+    # Older Qt versions scroll by whole pixels only.
+    assert abs(panel["after"][1] - panel["before"][1]) <= 1, panel
+    assert panel["after"][0] == panel["before"][0] and panel["focus"] == "31", panel
+
+    details = run(
+        """
+        document.querySelector('.dex-tile[data-id="3"]').click();
+        document.querySelector('[data-tab="catch"]').click();
+        ({
+            number: document.getElementById('det-id').textContent,
+            needs: document.querySelector('#requirement-list [data-id]').dataset.id,
+            status: document.querySelector('#catch-facts dd').textContent,
+            lock: document.querySelector('.dex-tile[data-id="3"] .locked')?.getAttribute('aria-label'),
+            dialogue: document.getElementById('dialogue-text').textContent,
+        })
+        """
+    )
+    assert details["number"] == "#0003" and details["needs"] == "2", details
+    assert details["dialogue"], details
+
+    # No picture can be dragged, as that would show the sprite behind a silhouette.
+    dragged = run(
+        """
+        ['.dex-tile.unseen .picture img', '#det-sprite', '#dialogue-sprite'].filter(
+            picture => document.querySelector(picture).dispatchEvent(
+                new DragEvent('dragstart', { bubbles: true, cancelable: true })
+            )
+        )
+        """
+    )
+    assert dragged == [], dragged
+
+    # The tabs for seen and unseen ones show a silhouette, although Pikachu is caught.
+    silhouettes = run(
+        """
+        ['caught', 'seen', 'unseen'].map(status => {
+            tell('', '', '25', status);
+            const { filter, opacity } = getComputedStyle(document.getElementById('dialogue-sprite'));
+            return [filter !== 'none', Number(opacity)];
+        })
+        """
+    )
+    assert silhouettes == [[False, 1], [True, 0.38], [True, 0.13]], silhouettes
+
+    # `current` is where the pointer was last. Only the chosen tile keeps a fill.
+    fill = run(
+        """
+        (() => {
+            const tile = document.querySelector('.dex-tile:not([aria-current])');
+            tile.classList.add('current');
+            const color = getComputedStyle(tile).backgroundColor;
+            tile.classList.remove('current');
+            return color;
+        })()
+        """
+    )
+    assert fill == "rgba(0, 0, 0, 0)", fill
+
+    # A fossil says so, and which item brings it back.
+    fossil = run(
+        """
+        (() => {
+            selectPokemon(138);
+            return {
+                mark: document.getElementById('det-seal').textContent,
+                tab: document.querySelector('#det-tabs [aria-current]').dataset.tab,
+                item: document.getElementById('source-item').textContent,
+                tile: document.querySelector('.dex-tile[data-id="138"] .seal').dataset.seal,
+            };
+        })()
+        """
+    )
+    assert fossil["mark"] == "Fossil" and fossil["tab"] == "catch", fossil
+    assert "Helix Fossil" in fossil["item"] and fossil["tile"] == "fossil", fossil
+    halves = run(
+        "selectPokemon(882); document.getElementById('source-item').textContent"
+    )
+    assert "Fossilized Fish" in halves and "Fossilized Drake" in halves, halves
+    run("selectPokemon(3); document.querySelector('[data-tab=\"catch\"]').click(); 1")
+
+    # For a caught one, the tab says whether another can appear.
+    statuses = run(
+        """
+        (() => {
+            const look = () => document.querySelector('#catch-facts dd').textContent;
+            const had = [16, 3].filter(id => state.collection.owned.has(id));
+            const seen = [16, 3].map(id => {
+                state.collection.owned.add(id);
+                selectPokemon(id);
+                if (!had.includes(id)) state.collection.owned.delete(id);
+                return look();
+            });
+            selectPokemon(3);
+            return seen;
+        })()
+        """
+    )
+    assert statuses == ["Can appear now", "Can't appear now"], statuses
+
+    # The map lights up the whole chain of the chosen Pokémon.
+    lines = run(
+        """
+        document.querySelector('[data-dex="discovery"]').click();
+        document.querySelector('.discovery-node[data-id="249"]').click();
+        [...new Set(Array.from(document.querySelectorAll('.px-path.active'), line => line.dataset.from).join(' ').split(' '))].sort()
+        """
+    )
+    assert lines == ["144", "145", "146"], lines
+
+    # The name of a shiny is in foil on the map, in the details and in the dialogue
+    # box. The dots of one that is too long are part of the foil.
+    foil = run(
+        """
+        (() => {
+            const { owned, shinies } = state.collection;
+            const isNew = !owned.has(144);
+            owned.add(144);
+            shinies.add(144);
+            renderDiscoveryMap();
+            selectPokemon(144);
+            showHelp(null);
+            const looks = ['.discovery-node[data-id="144"] .name', '#det-name', '#dialogue-text'].map(place => {
+                const name = document.querySelector(place + ' .px-shiny');
+                return [name.textContent, getComputedStyle(name).color, name.firstChild.offsetWidth];
+            });
+            if (isNew) owned.delete(144);
+            shinies.delete(144);
+            renderDiscoveryMap();
+            closeDetails();
+            return looks;
+        })()
+        """
+    )
+    assert foil == [["Shiny Articuno", "rgba(0, 0, 0, 0)", 1]] * 3, foil
+
+    # A rare sighting awards its secret badges once, and nothing else can be earned.
+    def record(kind):
+        run(
+            f"window.newBadges = null; dexBridge.recordSighting('{kind}', n => {{ window.newBadges = n; }}); 1"
+        )
+        assert _wait_until(lambda: run("window.newBadges") is not None), kind
+        return run("window.newBadges")
+
+    assert [record(kind) for kind in ("mew", "hooh", "hooh", "ditto", "1")] == [
+        1,
+        1,
+        0,
+        1,
+        0,
+    ]
+
+    run(
+        """
+        document.querySelector('[data-dex="national"]').click();
+        document.querySelector('[data-view="list"]').click();
+        """
+    )
+    window.load_screen(SCREEN_ITEMS)
+    assert _wait_until(lambda: settings.get("ankidex.viewMode") == "list")
 
 
 def _check_menu_navigation(window):
@@ -672,7 +1087,8 @@ def _check_menu_navigation(window):
         "Achievements",
         "profile",
         hidden
-        + " && document.getElementById('badges-section').getBoundingClientRect().top < innerHeight",
+        + " && document.querySelector('.badge').getBoundingClientRect().height > 0"
+        + " && document.querySelector('.badge').getBoundingClientRect().bottom < innerHeight",
     )
     visit(
         profile,
@@ -682,15 +1098,16 @@ def _check_menu_navigation(window):
     )
 
     game = menu_buttons.game_menu
-    active = "document.querySelector('.nav-item.active')?.dataset.filter"
+    active = "document.querySelector('.view[aria-expanded=\"true\"]')?.dataset.view"
     visit(game, "Item Shop", "items", active + " === 'in_shop'")
     page = window.stack.currentWidget().page()
     # Open the confirmation without buying a reroll, even on a new trainer's budget.
     assert _wait_until(
         lambda: _run_javascript(
             page,
-            """document.getElementById('reroll-btn').dispatchEvent(new MouseEvent('click'));
-            !document.getElementById('confirm-modal').classList.contains('hidden')""",
+            """document.getElementById('reroll-btn').disabled = false;
+            document.getElementById('reroll-btn').click();
+            document.getElementById('confirm-modal').open""",
         )
     )
     visit(
@@ -698,8 +1115,83 @@ def _check_menu_navigation(window):
         "Item Bag",
         "items",
         active
-        + " === 'owned' && document.getElementById('confirm-modal').classList.contains('hidden')",
+        + " === 'owned' && !document.getElementById('confirm-modal').open",
     )
+
+
+def _check_item_wishlist_popup(services):
+    """The shop's notice in its real window: it opens at its page's height,
+    stays away after "Remind me later" and never opens over a card."""
+    from aqt import gui_hooks, mw
+    from Ankimon.dialog_boxes.item_wishlist import wishlist_popup
+    from Ankimon.functions import item_wishlist
+
+    class Shop:
+        def get_daily_items(self):
+            return [{"name": "linking-cord"}]
+
+        def get_daily_tms(self):
+            return []
+
+    def forget_today():
+        item_wishlist.on_profile_close()
+        services.db.set_user_data("wishlist_shop_checked_day", None)
+
+    def popup_visible():
+        popup = wishlist_popup._popup
+        # While its page loads, the window is laid out but not drawn.
+        hidden = Qt.WidgetAttribute.WA_DontShowOnScreen
+        return popup is not None and popup.isVisible() and not popup.testAttribute(hidden)
+
+    def stays_hidden():
+        return not _wait_until(popup_visible, timeout_seconds=1.0)
+
+    services.settings.set("gui.item_wishlist", ["linking-cord"])
+    forget_today()
+    state = getattr(mw, "state", None)
+    with (
+        patch.object(item_wishlist, "_shop_manager", Shop),
+        patch.object(item_wishlist, "item_sprites_installed", lambda: True),
+    ):
+        try:
+            # A review begins while the first notice's page is still loading.
+            item_wishlist._check_shop()
+            mw.state = "review"
+            assert _wait_until(lambda: wishlist_popup._popup._ready)
+            assert stays_hidden(), "the shop's notice opened over a card"
+            item_wishlist._check_shop()
+            assert stays_hidden(), "the shop's notice opened over a card"
+
+            # It ends, and the notice opens.
+            mw.state = "overview"
+            gui_hooks.state_did_change("overview", "review")
+            assert _wait_until(popup_visible), "the review's end brought no notice"
+            forget_today()
+            wishlist_popup._popup.close()
+
+            # The first notice of a session, in a window that was never shown.
+            wishlist_popup._popup = None
+            item_wishlist._check_shop()
+            assert _wait_until(popup_visible)
+            popup = wishlist_popup._popup
+            page = popup.view.page()
+            height = "document.getElementById('wishlist-popup').getBoundingClientRect().height"
+            assert _wait_until(
+                lambda: abs(popup.height() - _run_javascript(page, height)) <= 1
+            ), (popup.height(), _run_javascript(page, height))
+
+            # "Remind me later" holds when the retry armed before it comes due.
+            assert _run_javascript(
+                page,
+                "(() => { const later = document.getElementById('wishlist-close');"
+                " later.click(); return later.textContent; })()",
+            ) == "Remind me later"
+            assert _wait_until(lambda: not popup.isVisible())
+            item_wishlist._check_shop()
+            assert stays_hidden(), "the notice came back after Remind me later"
+        finally:
+            mw.state = state
+            forget_today()
 
 
 def main() -> int:
@@ -887,8 +1379,11 @@ def main() -> int:
     _check_settings_arrow_keys(page, session.services)
     _check_auto_catch_scope(page, session.services.settings)
     _check_reviewer_buttons(page, session.services.settings)
+    _check_move_replacement(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     _check_menu_navigation(window)
+    _check_ankidex(window, session.services.settings)
+    _check_item_wishlist_popup(session.services)
     print(
         "probe_real_webengine: OK "
         f"({page_state['rowCount']} settings rows, real QWebEngine, "

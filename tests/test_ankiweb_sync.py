@@ -468,6 +468,7 @@ def test_reload_open_profile_replaces_session_and_publishes_without_prompts(
     h = host
     h.session._capture().create()
     h.hooks.profile_did_open = []
+    h.hooks.state_did_change = []
     profile = _exec_profile_hooks(monkeypatch, h.hooks)
     profile.services, profile.mw = h.services, h.mw
     h.services._is_reloading = True
@@ -1024,7 +1025,7 @@ def test_paired_desktop_review_is_excluded_even_when_mobile_disabled(host, monke
     h.drain()
     assert not h.session.paired_targets
     mobile_sync.record_desktop_review(202, 2002)
-    assert 202 not in h.db.get_desktop_processed_revlog_ids()
+    assert 202 in h.db.get_desktop_processed_revlog_ids()
 
 
 @pytest.mark.parametrize("submit_error", [True, False])

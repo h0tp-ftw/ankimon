@@ -183,6 +183,35 @@ class HeadlessPresenter:
         """A would-be info/warning/error popup. Recorded, not shown."""
         events.emit("notify", level=level, message=message)
 
+    def show_anki_update(self, news: dict) -> None:
+        """A would-be window about updating Anki, with what
+        ``functions.anki_update.status()`` said. Recorded, not shown."""
+        events.emit("dialog", dialog="anki_update", **news)
+
+    def show_wishlist_popup(
+        self, message: str, *, detail: str = "", items=(), shop_button: bool = False
+    ) -> bool:
+        """A would-be Item Wishlist pop-up. Recorded, not shown.
+
+        ``items`` are the item identifiers it shows. ``shop_button`` asks for
+        a button that opens the Item Shop. Returns True: the record is the
+        delivery, so the caller may count the notice as out.
+        """
+        # Lazy: the wishlist module reads `services`, which is still being
+        # built the first time this module is imported.
+        from .functions.item_wishlist import POPUP_TITLE
+
+        events.emit(
+            "dialog",
+            dialog="item_wishlist",
+            title=POPUP_TITLE,
+            message=message,
+            detail=detail,
+            items=list(items),
+            shop_button=shop_button,
+        )
+        return True
+
     def warn(self, message: str) -> None:
         """A would-be warning popup."""
         events.emit("notify", level="warning", message=message)

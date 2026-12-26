@@ -8,10 +8,9 @@ reset nature were *persisted* -- a free full restore on every PC-box swap.
 These pin the persisted round-trip, not just the in-memory object.
 
 ``collection_dialog.py`` is loaded in isolation with its module-level Qt/aqt and
-sibling-window dependencies stubbed (mirroring ``test_pc_box_cp_migration.py``),
-except that the *real* ``pokemon_obj`` is installed because ``PokemonObject``'s
-HP normalisation is exactly what is under test (mirroring that file's use of the
-real ``business`` module).  Runs Qt-free in the Tier-1 env.
+sibling-window dependencies stubbed, except that the *real* ``pokemon_obj`` is
+installed because ``PokemonObject``'s HP normalisation is exactly what is under
+test.  Runs Qt-free in the Tier-1 env.
 """
 
 import importlib.util
@@ -96,9 +95,8 @@ def collection_dialog():
     business.pokemon_go_raw_stats.return_value = (100, 100, 100)
     business.calculate_pokemon_go_cp.return_value = 500
 
-    singletons = _make_module(
-        "Ankimon.singletons", pokemon_pc=MagicMock(name="pokemon_pc")
-    )
+    # Only this. A switch must never build a window.
+    singletons = _make_module("Ankimon.singletons", notify_stats_changed=MagicMock())
 
     to_install = {
         # Qt/aqt runtime: MagicMock modules satisfy `from PyQt6.QtWidgets import *`
@@ -129,6 +127,10 @@ def collection_dialog():
             "Ankimon.functions.pokedex_functions",
             search_pokedex_by_id=lambda pkmn_id: "mewtwo",
             search_pokedex=lambda name, key: dict(_BASE_STATS),
+            saved_pokemon_name=lambda record: (
+                record["nickname"] or str(record["name"]).capitalize()
+            ),
+            add_form_to_name=lambda name, pkmn_id: name,
         ),
         # Imported (unused) at the top of MainPokemon's body.
         "Ankimon.functions.migration": _make_module(
@@ -234,7 +236,11 @@ def _call(module, stored, db=None):
     test_window = MagicMock()
     test_window.isVisible.return_value = False
 
-    module.MainPokemon(stored, outgoing, logger, translator, reviewer_obj, test_window)
+    result = module.MainPokemon(
+        stored, outgoing, logger, translator, reviewer_obj, test_window
+    )
+    assert result == {"ok": True, "message": "picked"}
+    logger.log_and_showinfo.assert_not_called()  # The caller shows the message.
     return outgoing, db
 
 
@@ -276,6 +282,53 @@ def test_switch_stantlers_keeps_each_individuals_saved_uses(
         assert "evo_condition" not in reopened.get_pokemon("legacy")
     finally:
         reopened.close()
+
+
+def test_switching_and_a_restart_keep_the_move_locks(collection_dialog, tmp_path):
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    path = tmp_path / "locks.db"
+    db = AnkimonDB(db_path=path)
+    collection_dialog.services.db = db
+    change = {"before": ["psychic"], "after": ["psychic", "swift"]}
+    fields = {
+        "locked": {"locked_moves": ["psychic"], "last_auto_moves": change},
+        "unlocked": {"locked_moves": []},
+        "older": {},
+    }
+    live = collection_dialog._PokemonObject(
+        **_stored_pokemon(individual_id="locked"), base_stats=dict(_BASE_STATS)
+    )
+    try:
+        for individual_id, extra in fields.items():
+            db.save_pokemon(_stored_pokemon(
+                individual_id=individual_id, attacks=["psychic", "swift"], **extra
+            ))
+        for individual_id in (*fields, *fields):
+            collection_dialog.MainPokemon(
+                db.get_pokemon(individual_id), live, MagicMock(), MagicMock(),
+                MagicMock(), MagicMock(),
+            )
+            assert db.get_main_pokemon()["individual_id"] == individual_id
+    finally:
+        db.close()
+
+    reopened = AnkimonDB(db_path=path)
+    try:
+        for individual_id, extra in fields.items():
+            saved = reopened.get_pokemon(individual_id)
+            kept = {k: saved[k] for k in ("locked_moves", "last_auto_moves") if k in saved}
+            assert kept == extra
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize("gift", [("one", "Oura"), (None, None)])
+def test_the_live_pokemon_knows_if_it_is_a_gift(collection_dialog, gift):
+    """The HUD shows the name of a gift in purple."""
+    record = _stored_pokemon(gift_id=gift[0], gift_from=gift[1])
+    main, _db = _call(collection_dialog, record)
+    assert (main.gift_id, main.gift_from) == gift
 
 
 def test_switch_preserves_wounded_hp(collection_dialog):
@@ -406,57 +459,55 @@ def test_special_form_does_not_leak_from_the_outgoing_main(collection_dialog):
     assert db.saved_main[-1]["special_form"] is None
 
 
-def test_outgoing_save_failure_is_shown_to_the_player(collection_dialog):
-    """This save is now the only thing preserving the outgoing Pokemon's HP.
+def _pikachu(module):
+    return module._PokemonObject(
+        name="pikachu", id=25, shiny=False, level=5, ability="Static",
+        type=["Electric"], gender="M", growth_rate="medium", captured_date=None,
+        tier="Normal", individual_id="outgoing-uuid", base_stats=dict(_BASE_STATS),
+    )
+
+
+@pytest.mark.parametrize("step", ["update_pokemon_current_hp", "save_main_pokemon"])
+def test_a_failed_save_cancels_the_switch_and_says_so(collection_dialog, step):
+    """Saving the outgoing Pokemon is the only thing preserving its HP.
 
     A line in the log file is not a report: the switch overwrites the outgoing
     Pokemon's in-memory state a few lines later, so a player who is never told
     cannot know to go and re-check their old main.
     """
-    class _BoomDB(_FakeDB):
-        def update_pokemon_current_hp(self, individual_id, hp, wait_ms=0):
-            raise RuntimeError("disk on fire")
-
-    PokemonObject = collection_dialog._PokemonObject
-    outgoing = PokemonObject(
-        name="pikachu", id=25, shiny=False, level=5, ability="Static",
-        type=["Electric"], gender="M", growth_rate="medium", captured_date=None,
-        tier="Normal", individual_id="outgoing-uuid", base_stats=dict(_BASE_STATS),
-    )
-    db = _BoomDB(existing_main=outgoing.to_dict())
+    outgoing = _pikachu(collection_dialog)
+    db = _FakeDB(existing_main=outgoing.to_dict())
+    setattr(db, step, MagicMock(side_effect=RuntimeError("disk on fire")))
     collection_dialog.services.db = db
     logger = MagicMock()
-    test_window = MagicMock()
-    test_window.isVisible.return_value = False
 
-    collection_dialog.MainPokemon(
-        _stored_pokemon(), outgoing, logger, MagicMock(), MagicMock(), test_window
+    result = collection_dialog.MainPokemon(
+        _stored_pokemon(), outgoing, logger, MagicMock(), MagicMock(), None
     )
 
-    # The successful-switch "picked" notice is the LAST log_and_showinfo call,
-    # so look through every call rather than only the most recent one.
-    errors = [
-        call.args[1]
-        for call in logger.log_and_showinfo.call_args_list
-        if call.args and call.args[0] == "error"
-    ]
-    assert errors, "the save failure never reached the player"
-    assert "pikachu" in errors[0].lower(), "the message must name what failed to save"
-    # Naming the Pokemon is only half of it. What makes the message worth
-    # showing is that it tells the player something happened to their data --
-    # drop the warning and this test must not keep passing.
-    assert "may be lost" in errors[0].lower(), \
-        "the message must warn that recent progress may be lost"
-    # And it must stay a message the player can act on: the backend exception
-    # goes to the log, not into a dialog box.
-    assert "disk on fire" not in errors[0].lower(), \
-        "the raw backend exception must not be shown to the player"
-    logged = " ".join(
-        str(call.args[1]) for call in logger.log.call_args_list if len(call.args) > 1
-    )
-    assert "disk on fire" in logged, "the exception must still be diagnosable from the log"
+    assert result["ok"] is False
+    assert "pikachu" in result["message"].lower(), "name who stays active"
+    if step == "update_pokemon_current_hp":
+        assert "may be lost" in result["message"].lower()
+    # The backend exception goes to the log, not into a message for the player.
+    assert "disk on fire" not in result["message"].lower()
+    logged = " ".join(str(call.args[1]) for call in logger.log.call_args_list)
+    assert "disk on fire" in logged, "the exception must still be diagnosable"
     assert not db.saved_main, "the switch must be cancelled when saving fails"
     assert outgoing.individual_id == "outgoing-uuid"
+
+
+def test_a_pending_faint_explains_why_nothing_happens(collection_dialog):
+    sys.modules["Ankimon.battle_loop"]._main_faint_pending_for.return_value = True
+    outgoing = _pikachu(collection_dialog)
+    db = collection_dialog.services.db = _FakeDB(existing_main=outgoing.to_dict())
+
+    result = collection_dialog.MainPokemon(
+        outgoing.to_dict(), outgoing, MagicMock(), MagicMock(), MagicMock(), None
+    )
+
+    assert result["ok"] is False and "has fainted" in result["message"]
+    assert not db.saved_main and not db.saved_party
 
 
 def test_missing_hp_falls_back_to_current_hp(collection_dialog):
@@ -543,26 +594,24 @@ def test_outgoing_main_is_saved_before_replacement(collection_dialog):
     assert [row["individual_id"] for row in db.saved_party] == ["outgoing-uuid"]
 
 
-def test_hud_refresh_and_grid_refresh_are_triggered(collection_dialog):
-    """The HUD repaint goes through the guarded ``refresh_hud`` seam."""
-    PokemonObject = collection_dialog._PokemonObject
-    outgoing = PokemonObject(
-        name="pikachu", id=25, shiny=False, level=5, ability="Static",
-        type=["Electric"], gender="M", growth_rate="medium", captured_date=None,
-        tier="Normal", individual_id="outgoing-uuid", base_stats=dict(_BASE_STATS),
-    )
-    db = _FakeDB(existing_main=outgoing.to_dict())
-    collection_dialog.services.db = db
-    reviewer_obj = MagicMock()
-    test_window = MagicMock()
-    test_window.isVisible.return_value = False
+def test_the_hud_and_the_open_screen_are_refreshed(collection_dialog):
+    """The HUD repaint goes through the guarded ``refresh_hud`` seam, and a screen
+    that cannot be refreshed does not undo the switch."""
+    notify = collection_dialog._singletons.notify_stats_changed
+    for problem in (None, RuntimeError("deleted")):
+        notify.reset_mock(side_effect=True)
+        notify.side_effect = problem
+        outgoing = _pikachu(collection_dialog)
+        collection_dialog.services.db = _FakeDB(existing_main=outgoing.to_dict())
+        reviewer_obj = MagicMock()
 
-    collection_dialog.MainPokemon(
-        _stored_pokemon(), outgoing, MagicMock(), MagicMock(), reviewer_obj, test_window
-    )
+        result = collection_dialog.MainPokemon(
+            _stored_pokemon(), outgoing, MagicMock(), MagicMock(), reviewer_obj, None
+        )
 
-    reviewer_obj.refresh_hud.assert_called_once_with()
-    collection_dialog._singletons.pokemon_pc.refresh_pokemon_grid.assert_called_once_with()
+        assert result["ok"] is True and outgoing.individual_id == "incoming-uuid"
+        reviewer_obj.refresh_hud.assert_called_once_with()
+        notify.assert_called_once_with()
 
 
 def test_pc_switch_preserves_newer_stored_attacks_and_metadata(collection_dialog):
@@ -724,7 +773,7 @@ def test_switch_missing_pokedex_with_corrupt_base_stats_does_not_crash(
     assert db.saved_main[-1]["base_stats"] == main.base_stats
 
 
-def test_a_pc_box_switch_keeps_each_pokemons_own_status(collection_dialog):
+def test_a_switch_keeps_each_pokemons_own_status(collection_dialog):
     """The PC box builds the incoming Pokemon from scratch, so the switch has
     to bench the outgoing Pokemon's lasting status and bring back the incoming
     one's, as the reviewer's cycle does."""

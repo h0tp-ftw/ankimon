@@ -16,6 +16,7 @@ import weakref
 import shutil
 import time
 import contextlib
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
@@ -135,6 +136,8 @@ class ConnectionWrapper:
     def __init__(self, conn, db_mgr=None):
         self._conn = conn
         self._disable_commit = False
+        # Each Pokémon's moves before its first reward in a mobile transaction.
+        self._moves_before_rewards = None
         self._db_mgr = db_mgr
         self._db_path = db_mgr.db_path if db_mgr is not None else None
         self._txn_depth = 0
@@ -1642,6 +1645,19 @@ class AnkimonDB:
             )
         """)
 
+        # Which animations of the Update Manager have played. "section" lists the
+        # sections that one may play in, with spaces between them. A row with
+        # times_used 0 has not been used yet. Stays on this computer: save sync
+        # copies only the tables it names.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS update_animations (
+                name       TEXT PRIMARY KEY,
+                section    TEXT NOT NULL,
+                times_used INTEGER NOT NULL DEFAULT 0,
+                last_used  INTEGER
+            )
+        """)
+
         conn.commit()
         self._log("info", "AnkimonDB: Database schema initialized.")
         try:
@@ -1693,6 +1709,37 @@ class AnkimonDB:
                 conn.commit()
         except Exception as e:
             self._log("error", f"Failed to refresh species abilities on startup: {e}")
+
+        try:
+            self._restore_gift_marks()
+        except Exception as e:
+            self._log("error", f"Failed to restore the marks of gifts on startup: {e}")
+
+    def _restore_gift_marks(self):
+        """Mark the Pokemon of a gift again if an older Ankimon saved it without that.
+
+        Versions from before gifts drop the mark of the active Pokemon. The save can have
+        been in one after a downgrade, or on another computer that shares it.
+        """
+        conn = self._get_connection()
+        claims = conn.execute(
+            "SELECT data FROM pokemon_history WHERE individual_id GLOB 'gift-claim:*'"
+        ).fetchall()
+        for claim in (self._deobfuscate(row["data"]) for row in claims):
+            row = conn.execute(
+                "SELECT data FROM captured_pokemon WHERE individual_id = ?",
+                (claim["gift_pokemon"],),
+            ).fetchone()
+            pokemon = self._deobfuscate(row["data"]) if row else None
+            if not isinstance(pokemon, dict) or pokemon.get("gift_id"):
+                continue
+            pokemon["gift_id"] = claim["individual_id"].removeprefix("gift-claim:")
+            pokemon["gift_from"] = claim.get("gift_from", "")
+            conn.execute(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+                (self._obfuscate(pokemon), claim["gift_pokemon"]),
+            )
+            conn.commit()
 
     def _refresh_species_abilities(self):
         """Give each stored Pokemon the ability its form must have (#1145).
@@ -1877,11 +1924,39 @@ class AnkimonDB:
             pokemon_data = dict(pokemon_data, evo_condition=saved)
         return pokemon_data
 
+    def _carry_locks_and_gift(self, cursor, pokemon_data):
+        """Keep the saved move locks, undo data and gift when a record lacks them.
+
+        ``gift_id`` marks a Pokemon from a gift code, and ``gift_from`` names who gave
+        it. Runs first of the carries: write intent is taken before the read, so no lock
+        set by another writer can slip in between.
+        """
+        from ..functions.move_locks import carry
+
+        cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
+        cursor.execute(
+            "SELECT data FROM captured_pokemon WHERE individual_id = ?",
+            (pokemon_data.get("individual_id"),),
+        )
+        row = cursor.fetchone()
+        stored = self._deobfuscate(row["data"]) if row else None
+        if not isinstance(stored, dict):
+            return pokemon_data
+        gift = {key: stored[key] for key in ("gift_id", "gift_from") if stored.get(key)}
+        return carry(stored, {**pokemon_data, **gift})
+
     def save_pokemon(
-        self, pokemon_data: Dict[str, Any], *, accept_monthly_challenge=False
+        self,
+        pokemon_data: Dict[str, Any],
+        *,
+        accept_monthly_challenge=False,
+        user_data: Optional[Dict[str, Any]] = None,
+        spend_item: Optional[str] = None,
     ):
         """Save a Pokemon, optionally accepting its monthly challenge atomically.
 
+        ``user_data`` is stored, and one ``spend_item`` paid, in the same commit.
+        Raises, and saves nothing, if there is no such item left to pay with.
         Preserve an existing Pokemon's is_main flag. Cache invalidation and
         Pokedex updates happen only after the collection/state commit succeeds.
         """
@@ -1895,6 +1970,7 @@ class AnkimonDB:
         cursor = conn.cursor()
 
         try:
+            pokemon_data = self._carry_locks_and_gift(cursor, pokemon_data)
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
@@ -1919,6 +1995,10 @@ class AnkimonDB:
                 )
             if accept_monthly_challenge:
                 self._write_monthly_challenge_state(cursor, individual_id, 1)
+            for key, value in (user_data or {}).items():
+                self._write_user_data(cursor, key, value)
+            if spend_item is not None and not self._spend_item(cursor, spend_item):
+                raise RuntimeError(f"No {spend_item} left to pay with")
             conn.commit()
         except Exception:
             conn.rollback()
@@ -1939,6 +2019,100 @@ class AnkimonDB:
                 self._log("error", f"Failed to mark saved pokemon as caught: {e}")
 
         return True
+
+    def _save_with_claim(
+        self, pokemon_data: Dict[str, Any], claim_id: str, claim: Dict[str, Any]
+    ) -> bool:
+        """Save a Pokemon, and a row that it was given out, in one transaction.
+
+        Return False, and add nothing, if this save has the row already. It stays when
+        the Pokemon is released. It is in pokemon_history, because AnkiSync refuses a
+        save with a new user_data key. A release writes a row with the Pokemon's own id,
+        so this one has another. Without a species "id" it doesn't count as a released
+        Pokemon in the Ankidex.
+        """
+        claim = {
+            "individual_id": claim_id,
+            **claim,
+            "opened_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        with self.lease_connection() as conn:
+            try:
+                added = conn.execute(
+                    "INSERT OR IGNORE INTO pokemon_history (individual_id, data) "
+                    "VALUES (?, ?)",
+                    (claim_id, self._obfuscate(claim)),
+                )
+                # save_pokemon() commits both.
+                saved = bool(added.rowcount) and self.save_pokemon(pokemon_data)
+                if not saved:
+                    conn.rollback()
+                return saved
+            except BaseException:
+                conn.rollback()
+                raise
+
+    def save_gift_pokemon(
+        self,
+        pokemon_data: Dict[str, Any],
+        gift_id: str,
+        note: str = "",
+        tradable: bool = True,
+    ) -> bool:
+        """Save the Pokemon of a gift, once for each gift. See _save_with_claim().
+
+        The ``note`` of the giver, and whether they let it be traded, are only in the
+        row of the claim. get_gift_note() and is_gift_tradable() read them.
+        """
+        claim = {
+            "gift_pokemon": pokemon_data["individual_id"],
+            "gift_from": pokemon_data.get("gift_from", ""),
+            "gift_note": note,
+            "gift_tradable": tradable,
+        }
+        return self._save_with_claim(pokemon_data, f"gift-claim:{gift_id}", claim)
+
+    def save_reward_pokemon(self, pokemon_data: Dict[str, Any], reward: str) -> bool:
+        """Save the Pokemon of a reward, once for each reward. See _save_with_claim().
+
+        Its row is no gift-claim, or _restore_gift_marks() would make it a gift.
+        """
+        claim = {"reward_pokemon": pokemon_data["individual_id"]}
+        return self._save_with_claim(pokemon_data, f"reward:{reward}", claim)
+
+    def count_opened_gifts(self) -> int:
+        """How many gifts this save has opened."""
+        return self.execute(
+            "SELECT COUNT(*) FROM pokemon_history WHERE individual_id GLOB 'gift-claim:*'"
+        ).fetchone()[0]
+
+    def _gift_claim(self, gift_id: str) -> Dict[str, Any]:
+        """The row of save_gift_pokemon() for a gift that this save opened, or {}."""
+        row = self.execute(
+            "SELECT data FROM pokemon_history WHERE individual_id = ?",
+            (f"gift-claim:{gift_id}",),
+        ).fetchone()
+        claim = self._deobfuscate(row["data"]) if row else None
+        return claim if isinstance(claim, dict) else {}
+
+    def is_reward_opened(self, reward: str) -> bool:
+        """Whether this save has opened the reward of save_reward_pokemon()."""
+        return (
+            self.execute(
+                "SELECT 1 FROM pokemon_history WHERE individual_id = ?",
+                (f"reward:{reward}",),
+            ).fetchone()
+            is not None
+        )
+
+    def get_gift_note(self, gift_id: str) -> str:
+        """What the giver wrote with a gift that this save opened, or ""."""
+        note = self._gift_claim(gift_id).get("gift_note")
+        return note if isinstance(note, str) else ""
+
+    def is_gift_tradable(self, gift_id: str) -> bool:
+        """Whether the giver lets it be traded. They do unless they said no."""
+        return self._gift_claim(gift_id).get("gift_tradable") is not False
 
     @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
@@ -2022,13 +2196,19 @@ class AnkimonDB:
         attacks: List[str],
         *,
         expected_db_identity: Optional[tuple] = None,
+        automatic: bool = False,
+        before: Optional[List[str]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Patch moves on an existing, unchanged species/moveset after a dialog.
 
         Return the updated record, or None if the recipient disappeared, evolved,
-        or had its moves edited. Preserve every other current field and is_main.
+        or had its moves edited. Preserve every other current field and is_main,
+        except that locks have to fit the new moves (see move_locks.change_moves).
+        ``automatic`` means that nobody was asked, so the player can take it back.
         Own only the transaction started here; a caller's transaction stays open.
         """
+        from ..functions.move_locks import change_moves
+
         if (
             not individual_id
             or str(expected_pokemon.get("individual_id")) != str(individual_id)
@@ -2089,7 +2269,9 @@ class AnkimonDB:
                         and isinstance(stored_attacks, list)
                         and all(isinstance(move, str) for move in stored_attacks)
                     ):
-                        current["attacks"] = list(attacks)
+                        change_moves(
+                            current, attacks, automatic=automatic, before=before
+                        )
                         cursor.execute(
                             "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
                             (self._obfuscate(current), individual_id),
@@ -2230,16 +2412,20 @@ class AnkimonDB:
 
         # You passed all the checks. Full steam ahead!
         # Replace the row in-place
-        cursor.execute(
-            """
-            UPDATE captured_pokemon
-            SET individual_id = ?, is_main = ?, data = ?
-            WHERE individual_id = ?
-            """,
-            (new_individual_id, is_main, obfuscated_data, old_individual_id),
-        )
-
-        conn.commit()
+        try:
+            cursor.execute(
+                """
+                UPDATE captured_pokemon
+                SET individual_id = ?, is_main = ?, data = ?
+                WHERE individual_id = ?
+                """,
+                (new_individual_id, is_main, obfuscated_data, old_individual_id),
+            )
+            conn.commit()
+        except Exception:
+            # A swap left pending would be saved by the next unrelated commit.
+            conn.rollback()
+            raise
         self._clear_reviewer_ownership_cache()
         replaced = cursor.rowcount > 0
         # Trades acquire the incoming species just like a catch. Record it now
@@ -2338,6 +2524,7 @@ class AnkimonDB:
         try:
             cursor.execute(f"SAVEPOINT {savepoint}")
             savepoint_active = True
+            pokemon_data = self._carry_locks_and_gift(cursor, pokemon_data)
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
@@ -2882,6 +3069,36 @@ class AnkimonDB:
         conn.commit()
         return new_qty
 
+    @staticmethod
+    def _spend_item(cursor, item_name: str, count: int = 1) -> bool:
+        """Take units inside the caller's transaction. False if there are too few."""
+        cursor.execute(
+            "UPDATE items SET quantity = quantity - ? "
+            "WHERE item_name = ? AND quantity >= ?",
+            (count, item_name, count),
+        )
+        if cursor.rowcount != 1:
+            return False
+        cursor.execute(
+            "DELETE FROM items WHERE item_name = ? AND quantity <= 0",
+            (item_name,),
+        )
+        return True
+
+    def save_ball_miss(self, encounter: Dict[str, Any], *, spend_item: str) -> bool:
+        """Record the miss and pay for the ball together."""
+        from ..functions.encounter_persistence import ENCOUNTER_KEY
+
+        with self.lease_connection() as conn:
+            # Only report a miss once our own transaction has committed.
+            if conn.in_transaction or conn._disable_commit:
+                raise RuntimeError("Cannot record a throw inside another transaction.")
+            with conn, conn.cursor() as cursor:
+                if not self._spend_item(cursor, spend_item):
+                    return False
+                self._write_user_data(cursor, ENCOUNTER_KEY, encounter)
+        return True
+
     def consume_item(self, item_name: str, count: int = 1) -> bool:
         """Spend ``count`` units of ``item_name``. Returns whether they were.
 
@@ -2919,17 +3136,7 @@ class AnkimonDB:
         conn = self._get_connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "UPDATE items SET quantity = quantity - ? "
-                "WHERE item_name = ? AND quantity >= ?",
-                (count, item_name, count),
-            )
-            consumed = cursor.rowcount == 1
-            if consumed:
-                cursor.execute(
-                    "DELETE FROM items WHERE item_name = ? AND quantity <= 0",
-                    (item_name,),
-                )
+            consumed = self._spend_item(cursor, item_name, count)
             conn.commit()
         except Exception:
             try:
@@ -2949,7 +3156,7 @@ class AnkimonDB:
 
     def consume_item_and_save_main_pokemon(
         self,
-        item_name: str,
+        item_name: Optional[str],
         pokemon_data: Dict[str, Any],
         *,
         expected_pokemon_data: Optional[Dict[str, Any]] = None,
@@ -2966,8 +3173,12 @@ class AnkimonDB:
         When supplied, the expected persisted record must still match after
         acquiring the writer lock; a concurrent reward/edit is never overwritten.
         A held-item swap also returns the old item to the bag in this transaction.
+        Without an ``item_name`` it only does that: the Pokemon gives its item back.
         """
-        if not isinstance(item_name, str) or not item_name:
+        if item_name is None:
+            if return_held_item is None:
+                return False
+        elif not isinstance(item_name, str) or not item_name:
             return False
         if not isinstance(pokemon_data, dict):
             return False
@@ -3031,18 +3242,19 @@ class AnkimonDB:
                     ):
                         conn.rollback()
                         return False
-                    cursor.execute(
-                        "UPDATE items SET quantity = quantity - 1 "
-                        "WHERE item_name = ? AND quantity >= 1",
-                        (item_name,),
-                    )
-                    if cursor.rowcount != 1:
-                        conn.rollback()
-                        return False
-                    cursor.execute(
-                        "DELETE FROM items WHERE item_name = ? AND quantity = 0",
-                        (item_name,),
-                    )
+                    if item_name is not None:
+                        cursor.execute(
+                            "UPDATE items SET quantity = quantity - 1 "
+                            "WHERE item_name = ? AND quantity >= 1",
+                            (item_name,),
+                        )
+                        if cursor.rowcount != 1:
+                            conn.rollback()
+                            return False
+                        cursor.execute(
+                            "DELETE FROM items WHERE item_name = ? AND quantity = 0",
+                            (item_name,),
+                        )
                     if return_held_item is not None:
                         self._restore_item_units(cursor, return_held_item, 1)
                     cursor.execute(
@@ -3140,18 +3352,24 @@ class AnkimonDB:
         conn = self._get_connection()
         cursor = conn.cursor()
 
-        # clear existing team
-        cursor.execute("DELETE FROM team")
+        try:
+            # clear existing team
+            cursor.execute("DELETE FROM team")
 
-        for i, member in enumerate(team_list):
-            individual_id = member.get("individual_id")
-            if individual_id:
-                cursor.execute(
-                    "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
-                    (i + 1, individual_id),
-                )
-        if commit:
-            conn.commit()
+            for i, member in enumerate(team_list):
+                individual_id = member.get("individual_id")
+                if individual_id:
+                    cursor.execute(
+                        "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
+                        (i + 1, individual_id),
+                    )
+            if commit:
+                conn.commit()
+        except Exception:
+            # A team left half written would be saved by the next unrelated commit.
+            if commit:
+                conn.rollback()
+            raise
         return True
 
     def get_team(self) -> List[Dict[str, Any]]:
@@ -3197,19 +3415,23 @@ class AnkimonDB:
 
     # --- User Data Operations ---
 
-    def set_user_data(self, key: str, value: Any):
-        """Sets a user data key-value pair."""
+    @staticmethod
+    def _write_user_data(cursor, key: str, value: Any):
+        """Write one user data pair inside the caller's transaction."""
         # Store as simple string if possible, or JSON string for complex objects
         str_value = (
             json.dumps(value) if isinstance(value, (dict, list, bool)) else str(value)
         )
-
-        conn = self._get_connection()
-        cursor = conn.cursor()
         cursor.execute(
             "INSERT OR REPLACE INTO user_data (key, value) VALUES (?, ?)",
             (key, str_value),
         )
+
+    def set_user_data(self, key: str, value: Any):
+        """Sets a user data key-value pair."""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        self._write_user_data(cursor, key, value)
         conn.commit()
         return True
 
@@ -3800,6 +4022,56 @@ class AnkimonDB:
             except Exception:
                 pass
 
+    def next_update_animations(
+        self, animations: dict[str, tuple[str, ...]], openings: dict[str, str]
+    ) -> dict[str, str]:
+        """The animation to show next in every section of the updater.
+
+        ``animations`` names the sections that each one may play in, the one it was
+        made for first, and ``openings`` the one that a section starts with. No other
+        section shows that one before. After it, those that have never played come
+        first, at random, the section's own before its guests. Then it is the one
+        whose last turn is the longest ago, no matter in which section it was.
+        """
+        with self._get_connection() as conn:
+            conn.executemany(
+                """INSERT INTO update_animations (name, section) VALUES (?, ?)
+                   ON CONFLICT (name) DO UPDATE SET section = excluded.section
+                   WHERE section != excluded.section""",
+                [(name, " ".join(places)) for name, places in animations.items()],
+            )
+        rows = self.execute(
+            """SELECT name, last_used FROM update_animations
+               ORDER BY last_used IS NOT NULL, last_used, RANDOM()"""
+        ).fetchall()
+        upcoming = {}
+        for section in {place for places in animations.values() for place in places}:
+            opening = openings.get(section)
+            kept = set(openings.values()) - {opening}
+            mine = [
+                row
+                for row in rows
+                if section in animations.get(row["name"], ())
+                and not (row["name"] in kept and row["last_used"] is None)
+            ]
+            fresh = [row["name"] for row in mine if row["last_used"] is None]
+            own = [name for name in fresh if animations[name][0] == section]
+            upcoming[section] = (
+                opening if opening in fresh else [*own, *fresh, mine[0]["name"]][0]
+            )
+        return upcoming
+
+    def record_update_animation(self, name: str) -> None:
+        """Count a turn. The time only moves forward, even if the clock doesn't."""
+        with self._get_connection() as conn:
+            conn.execute(
+                """UPDATE update_animations SET times_used = times_used + 1,
+                       last_used = MAX(?, 1 + (
+                           SELECT COALESCE(MAX(last_used), 0) FROM update_animations))
+                   WHERE name = ?""",
+                (int(time.time()), name),
+            )
+
     def record_desktop_processed_review(
         self, revlog_id: int, card_id: Optional[int] = None
     ) -> None:
@@ -3879,7 +4151,9 @@ class AnkimonDB:
                 "SELECT id, individual_id, pokemon_id, move FROM pending_mobile_moves ORDER BY id"
             ).fetchall()
 
-    def settle_mobile_moves(self, rows, pokemon, attacks, *, expected_db_identity):
+    def settle_mobile_moves(
+        self, rows, pokemon, attacks, *, expected_db_identity, automatic=False
+    ):
         """Consume exactly the offered choices together with any moveset change.
 
         None for attacks means the offers were declined or no longer apply.
@@ -3901,6 +4175,7 @@ class AnkimonDB:
                         pokemon,
                         attacks,
                         expected_db_identity=expected_db_identity,
+                        automatic=automatic,
                     )
                     if updated is None:
                         return False
@@ -4016,7 +4291,11 @@ class AnkimonDB:
                             1 if entry.get("enemy_shiny") else 0,
                             str(_clean_val(entry.get("companion_name"), "")),
                             _clean_val(entry.get("companion_level"), 0),
-                            bool(entry.get("companion_shiny")),
+                            # 2 is a gift from a maintainer and 3 a shiny one. AnkiSync
+                            # refuses a save with a column that it doesn't know. An
+                            # Ankimon from before gifts shows both as shiny.
+                            bool(entry.get("companion_shiny"))
+                            + 2 * bool(entry.get("companion_gift")),
                             str(_clean_val(entry.get("outcome"), "")),
                             _clean_val(entry.get("xp_gained"), 0),
                             _clean_val(entry.get("trainer_xp_gained"), 0),
@@ -4069,7 +4348,9 @@ class AnkimonDB:
             for r in rows:
                 item = dict(zip(keys, r))
                 item["enemy_shiny"] = bool(item["enemy_shiny"])
-                item["companion_shiny"] = bool(item["companion_shiny"])
+                look = item["companion_shiny"]
+                item["companion_shiny"] = bool(look) and look != 2
+                item["companion_gift"] = look in (2, 3)
                 result.append(item)
             return result
         except Exception as e:

@@ -164,7 +164,6 @@ _RUNTIME_GLOBALS = {
         "settings_obj": "settings",
         "translator": "translator",
         "ankimon_db": "db",
-        "pokemon_pc": "pokemon_pc",
     },
     "Ankimon.battle_loop": {
         "main_pokemon": "main_pokemon",
@@ -191,7 +190,7 @@ def bind_runtime_globals() -> None:
 
     Call this from the composition root AFTER every service (core *and* the GUI
     windows / fakes) has been registered, since some bound names (test_window,
-    evo_window, pokemon_pc, reviewer) are populated only after build_core().
+    evo_window, reviewer) are populated only after build_core().
     """
     import importlib
 

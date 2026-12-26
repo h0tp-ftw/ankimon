@@ -50,7 +50,9 @@ def _fresh_services(monkeypatch):
 
 def _fresh_gui_hooks():
     """gui_hooks stub: plain lists, so an unmatched remove() fails loudly."""
-    return SimpleNamespace(profile_did_open=[], profile_will_close=[])
+    return SimpleNamespace(
+        profile_did_open=[], profile_will_close=[], state_did_change=[]
+    )
 
 
 def _exec_profile_hooks(monkeypatch, gui_hooks):
@@ -206,9 +208,13 @@ def test_on_profile_close_clears_all_caches(monkeypatch):
     _fresh_services(monkeypatch)
     gui_hooks = _fresh_gui_hooks()
     profile_hooks = _exec_profile_hooks(monkeypatch, gui_hooks)
+    # The next profile can follow another update channel.
+    clear_waiting = MagicMock(name="clear_waiting")
+    monkeypatch.setattr(profile_hooks, "clear_waiting", clear_waiting)
 
     profile_hooks._on_profile_close()
 
+    clear_waiting.assert_called_once_with()
     profile_hooks._clears[0].assert_called_once_with(preserve_evolution=True)
     for clear in profile_hooks._clears[1:-1]:
         clear.assert_called_once_with()
@@ -289,6 +295,8 @@ def test_cache_clear_hook_idempotent_on_module_reexec(monkeypatch):
 
     assert gui_hooks.profile_will_close.count(mod2._on_profile_close) == 1
     assert mod1._on_profile_close not in gui_hooks.profile_will_close
+    # The end of a review brings the shop news that waited for it, once.
+    assert len(gui_hooks.state_did_change) == 1
 
 
 # --- Mobile-review sync wiring (decoupling fix) ------------------------------

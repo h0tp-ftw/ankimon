@@ -1,3 +1,4 @@
+import sqlite3
 import sys
 import unittest.mock as mock
 from pathlib import Path
@@ -79,6 +80,13 @@ with isolated_modules("Ankimon", "aqt"):
     ef.settings_obj = mock.MagicMock()
     ef.ankimon_tracker_obj = mock.MagicMock()
     ef.trainer_card = mock.MagicMock()
+
+
+@pytest.fixture(autouse=True)
+def _known_encounter_state():
+    """The tier odds read the main Pokemon's level, then remember the answer."""
+    ef.main_pokemon.level = 50
+    ef.clear_encounter_cache()
 
 
 def test_modify_percentages_does_not_raise_nameerror():
@@ -459,9 +467,7 @@ def test_base_form_accepts_base_form_actual_id(monkeypatch, collected_ids, expec
     "collected_ids,expected",
     [({678}, True), ({10025}, True), ({10314}, False), (set(), False)],
 )
-def test_mega_meowstic_accepts_female_base_form(
-    monkeypatch, collected_ids, expected
-):
+def test_mega_meowstic_accepts_female_base_form(monkeypatch, collected_ids, expected):
     unread = mock.Mock(side_effect=AssertionError("must use the supplied snapshot"))
     monkeypatch.setattr(ef, "load_collected_pokemon_ids", unread)
     monkeypatch.setattr(
@@ -515,9 +521,15 @@ class _FakeRewardDB:
 
         @contextlib.contextmanager
         def transaction():
-            stored_id = None if self.record is None else self.record.get("individual_id")
+            stored_id = (
+                None if self.record is None else self.record.get("individual_id")
+            )
             # Like SQL's "individual_id = ?", a missing id never matches.
-            if stored_id is None or individual_id is None or str(stored_id) != str(individual_id):
+            if (
+                stored_id is None
+                or individual_id is None
+                or str(stored_id) != str(individual_id)
+            ):
                 yield None
                 return
             work = copy.deepcopy(self.record)
@@ -878,16 +890,18 @@ def test_soothe_bell_boosts_friendship_gain_by_half(monkeypatch):
         enemy = types.SimpleNamespace(ev_yield={})
 
         def _save(held_item):
-            return _FakeRewardDB({
-                "individual_id": "iid",
-                "name": "Pikachu",
-                "level": 50,
-                "xp": 0,
-                "friendship": 300,
-                "held_item": held_item,
-                "attacks": ["Tackle"],
-                "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
-            })
+            return _FakeRewardDB(
+                {
+                    "individual_id": "iid",
+                    "name": "Pikachu",
+                    "level": 50,
+                    "xp": 0,
+                    "friendship": 300,
+                    "held_item": held_item,
+                    "attacks": ["Tackle"],
+                    "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+                }
+            )
 
         main_no_item = _make_main(None)
         ef.services.db = save = _save(None)
@@ -1083,3 +1097,28 @@ def test_auto_catch_refreshes_history_once(
     new.assert_called_once()
     assert tracker.faint_processed is True
     refresh.assert_called_once_with()
+
+
+def test_a_catch_that_could_not_be_saved_can_be_tried_again(monkeypatch):
+    refused = sqlite3.OperationalError("attempt to write a readonly database")
+    save = mock.Mock(side_effect=[refused, None])
+    monkeypatch.setattr(ef, "save_caught_pokemon", save)
+    monkeypatch.setattr(ef, "translator", mock.Mock())
+    tracker = types.SimpleNamespace(caught=0)
+    enemy = types.SimpleNamespace(id=25, name="pikachu", tier="Normal", shiny=False)
+    collected_ids = set()
+
+    def press_catch():
+        ef.catch_pokemon(enemy, tracker, None, "", collected_ids, {})
+
+    with pytest.raises(sqlite3.OperationalError):
+        press_catch()
+    assert tracker.caught == 0
+    assert collected_ids == set()
+
+    press_catch()
+    assert save.call_count == 2
+    assert collected_ids == {25}
+
+    press_catch()
+    assert save.call_count == 2, "a saved catch must not be saved again"

@@ -94,7 +94,7 @@ place. Choosing the other save takes effect when you restart Anki.
 3. Sync the result before switching computers. The other computer picks up
    the rewards and the remaining reviews with the game.
 
-![The shared game is ready to resolve 12 reviews](screenshots/ankisync/mobile-ready.png)
+![The shared game is ready to resolve 24 reviews](screenshots/ankisync/mobile-ready.png)
 
 If a newer game arrives during play, **Mobile rewards paused** protects the
 queue. Restart Anki to load that game, or use **Compare saves** to choose
@@ -110,7 +110,7 @@ The option travels with the game. You can resolve on one computer and undo
 on the other after sync. Confirm to return those reviews to the queue, then
 sync again. Anki keeps your answers and card schedule.
 
-![Undo remains available after the 12 reviews are resolved](screenshots/ankisync/mobile-undo.png)
+![Undo remains available after the 24 reviews are resolved](screenshots/ankisync/mobile-undo.png)
 
 ![Undo asks before it returns the reviews to the queue](screenshots/ankisync/confirm-undo.png)
 

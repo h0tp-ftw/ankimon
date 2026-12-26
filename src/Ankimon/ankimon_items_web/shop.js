@@ -1,40 +1,75 @@
-// Ankimon Items — unified Mart + Bag web UI.
-// Talks to Python via QWebChannel (window.bridge) for buy / reroll / use.
+// Items: today's shop and the player's bag, with the same search, categories
+// and tiles. Talks to Python over QWebChannel (window.bridge) to buy, reroll
+// and use items. Python pushes fresh data after every action.
 
 (function () {
     'use strict';
 
-    const TYPE_COLORS = {
-        normal: '#A8A77A', fire: '#EE8130', water: '#6390F0',
-        electric: '#F7D02C', grass: '#7AC74C', ice: '#96D9D6',
-        fighting: '#C22E28', poison: '#A33EA1', ground: '#E2BF65',
-        flying: '#A98FF3', psychic: '#F95587', bug: '#A6B91A',
-        rock: '#B6A136', ghost: '#735797', dragon: '#6F35FC',
-        dark: '#705746', steel: '#B7B7CE', fairy: '#D685AD',
+    // The two lists. They head the sidebar, and the categories open under one.
+    const VIEWS = [
+        {id: 'in_shop', label: 'In Shop Today', short: 'Shop', icon: 'nugget'},
+        {id: 'owned', label: 'In Your Bag', short: 'Bag', icon: 'max-potion'},
+    ];
+
+    // Categories of both lists. `types` holds the item categories that Python sends.
+    const CATEGORIES = [
+        {id: 'heal', label: 'Healing', icon: 'potion', types: ['heal']},
+        {id: 'pokeball', label: 'Poké Balls', icon: 'poke-ball', types: ['pokeball']},
+        {id: 'evolution', label: 'Evolution', icon: 'fire-stone', types: ['evolution']},
+        {id: 'ev', label: 'EV training', icon: 'protein', types: ['ev']},
+        {id: 'fossil', label: 'Fossils', icon: 'helix-fossil', types: ['fossil']},
+        {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape', 'form']},
+        {id: 'tm', label: 'TMs', icon: 'Bag_TM_normal_SV_Sprite', types: ['tm']},
+    ];
+
+    // What kind of item this is, under its name in the panel.
+    const KINDS = {
+        tm: 'TM', heal: 'Healing', pokeball: 'Poké Ball', escape: 'Escape',
+        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training', form: 'Form change',
     };
 
-    const CATEGORY_LABELS = {
-        tm: 'TM',
-        heal: 'Heal',
-        pokeball: 'Ball',
-        escape: 'Escape',
-        evolution: 'Evolution',
-        fossil: 'Fossil',
-        ev: 'EV Training',
-        other: '',
+    const USE_LABELS = {
+        heal: 'Use on active Pokémon', fossil: 'Revive fossil', escape: 'Escape from battle',
+        pokeball: 'Throw at wild Pokémon', evolution: 'Evolve a Pokémon', ev: 'Train active Pokémon',
+        form: 'Change a Rotom',
     };
+
+    const ITEM_SPRITES = '../user_files/sprites/items/';
+    const POKEMON_SPRITES = '../user_files/sprites/front_default/';
+
+    // Long-time players can have 10,000 or more Pokémon. Search finds the rest.
+    const PICKER_LIMIT = 60;
+
+    // Where the goal slider can stop. It shows the next ones after what the player has.
+    const GOALS = [1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 40, 50, 75, 99, 150, 200, 300, 500, 999];
+    const GOAL_STOPS = 14;
+    // A reached goal, in milliseconds: the tick breaks, then the button is an ordinary one
+    // again. The rest of the times are in items.css.
+    const GOAL_BREAKS = 1100;
+    const GOAL_ENDS = 1800;
+    // The tick's pixels, each 2px. The same shape is a clip-path in items.css.
+    const TICK = ['       ##', '      ###', '##   ### ', '### ###  ', ' #####   ', '  ###    ', '   #     '];
 
     const state = {
         data: null,
-        filter: 'in_shop',     // in_shop | owned
-        category: 'all',       // all | tm | heal | pokeball | evolution | fossil
+        view: 'in_shop',       // in_shop | owned
+        category: 'all',       // all | an id from CATEGORIES
         search: '',
+        list: '',              // the view, category and search on screen
         selected: null,        // item name
+        last: null,            // the item picked last, where the keyboard goes on
+        wish: null,            // the item just put on the wishlist: its tick is stamped once
+        draft: null,           // {name, goal} from the slider, until Python has it
+        reached: null,         // {name, goal} while the panel shows that a goal is reached
+        busy: false,           // an action is waiting for Python
+        tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
+        balls: new Map(),      // item name -> its row in the catch odds
+        intro: null,           // the outline of the bars is being explained. null until Python was asked
         picker: {
-            open: false,
-            item: null,        // item being applied
-            choices: null,     // null = not yet loaded, [] = empty team, [...] = cached
-            choicesContext: null, // Tracks item name or '__base__' to prevent stale stone data
+            item: null,
+            taking: false,         // taking the item back instead of giving it
+            choices: null,         // null until Python answers
+            choicesContext: null,  // the item the choices were made for, or '__base__'
             requestId: 0,
             refreshOnShow: false,
             search: '',
@@ -42,7 +77,12 @@
     };
 
     let bridge = null;
-    let nav = null;
+
+    const $ = (id) => document.getElementById(id);
+    const money = (amount) => (amount || 0).toLocaleString() + '¥';
+    const holders = (item) => item.equipped_instances || [];
+    const openCategory = () => CATEGORIES.find((c) => c.id === state.category);  // undefined for all
+    const openPlace = () => openCategory() || VIEWS.find((v) => v.id === state.view);
 
     function initChannel(callback) {
         if (typeof qt === 'undefined' || !qt.webChannelTransport) {
@@ -53,1147 +93,991 @@
         new QWebChannel(qt.webChannelTransport, function (channel) {
             bridge = channel.objects.bridge;
             bridge.pokemonChoicesChanged.connect(invalidatePickerChoices);
-            nav = channel.objects && channel.objects.nav;
             window.bridge = bridge;
-            window.nav = nav;
-            callback(bridge);
-        });
-    }
-
-    function preloadImages(urls, callback) {
-        if (!urls || urls.length === 0) {
-            callback();
-            return;
-        }
-        let loaded = 0;
-        const target = urls.length;
-        urls.forEach((url) => {
-            const img = new Image();
-            img.onload = img.onerror = () => {
-                loaded++;
-                if (loaded === target) {
-                    callback();
-                }
-            };
-            img.src = url;
-        });
-    }
-
-    // Switch the View filter (in_shop | owned) and sync the sidebar buttons.
-    // Used both by the nav clicks and by a Python-forced initial view.
-    function setView(filter) {
-        if (filter !== 'in_shop' && filter !== 'owned') return;
-        state.filter = filter;
-        document.querySelectorAll('.nav-item[data-filter]').forEach((b) => {
-            b.classList.toggle('active', b.dataset.filter === filter);
+            window.nav = channel.objects.nav;
+            callback(window.nav);
         });
     }
 
     // Entry from Python
     window.initializeItems = function (data) {
+        noticeGoal(state.data, data);
         state.data = data;
-        // A menu entry (Mart vs Item Bag) can request a starting view. This
-        // is a one-shot from Python — it's only present on the push that
-        // follows a menu click, so it won't override the user's own filtering.
-        if (data && data.initial_view) {
-            // A dialog from the previous view can still cover the requested one.
-            closeConfirm();
-            if (state.picker.open) closePicker();
-            setView(data.initial_view);
+        state.busy = false;
+        // The Mart and Item Bag menu entries ask for a view, once. A pop-up
+        // from the previous view would cover the requested one.
+        if (data.initial_view) {
+            document.querySelectorAll('dialog[open]').forEach((popUp) => popUp.close());
+            state.view = data.initial_view;
         }
-        const urls = (data.items || []).map((i) => i.image_url).filter(Boolean);
-        preloadImages(urls, function () {
-            render();
-        });
+        preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), render);
     };
 
-    // ---------- Rendering ----------
+    // The battle went on while this page was open.
+    window.refreshBalls = function (throwing, owned, wishes) {
+        if (!state.data) return;
+        const before = state.data;
+        state.data = {...before, ...wishes, throw: throwing};
+        for (const item of state.data.items) {
+            // A review can give the last item that a goal needs, so those count too.
+            if (item.category === 'pokeball' || before.wishlist_goals?.[item.name]) item.owned_quantity = owned[item.name] || 0;
+        }
+        noticeGoal(before, state.data);
+        render();
+    };
+
+    function preloadImages(urls, callback) {
+        Promise.all(urls.map((url) => new Promise((done) => {
+            const image = new Image();
+            image.onload = image.onerror = done;
+            image.src = url;
+        }))).then(callback);
+    }
+
+    // ---------- Filters ----------
+    function isOwned(item) {
+        return item.owned_quantity > 0 || holders(item).length > 0;
+    }
+
+    function matches(item, view, category) {
+        if (view === 'in_shop' ? !item.in_shop : !isOwned(item)) return false;
+        const types = CATEGORIES.find((c) => c.id === category)?.types;
+        if (types && !types.includes(item.category)) return false;
+        return [item.ui_name, item.name, item.move_type, item.move_type_label, item.category]
+            .filter(Boolean).join(' ').toLowerCase().includes(state.search.toLowerCase());
+    }
+
+    function openList(view, category) {
+        Object.assign(state, {view, category});
+        render();
+    }
+
+    function setSearch(text) {
+        $('shop-search').value = text;
+        $('clear-search').classList.toggle('hidden', !text);
+        state.search = text.trim();
+        render();
+    }
+
+    // ---------- Page ----------
     function render() {
         if (!state.data) return;
         const items = state.data.items || [];
 
-        document.getElementById('currency-value').textContent =
-            formatMoney(state.data.cash) + '¥';
+        const {cash, reroll_cost: rerollCost} = state.data;
+        $('currency-value').textContent = money(cash);
+        $('reroll-btn').disabled = cash < rerollCost;
+        $('reroll-cost').textContent = cash < rerollCost ? money(rerollCost - cash) + ' short' : money(rerollCost);
 
-        const rerollBtn = document.getElementById('reroll-btn');
-        const rerollCost = state.data.reroll_cost || 0;
-        document.getElementById('reroll-cost-label').textContent = rerollCost + '¥';
-        rerollBtn.disabled = state.data.cash < rerollCost;
-
-        const counts = countItems(items);
-        document.getElementById('count-in-shop').textContent = counts.in_shop;
-        document.getElementById('count-owned').textContent = counts.owned;
-        document.getElementById('stat-shop').textContent = counts.in_shop;
-        document.getElementById('stat-owned').textContent = counts.owned;
-
-        const visible = items.filter(matchesFilters);
-        const grid = document.getElementById('items-grid');
-        const empty = document.getElementById('empty-state');
-
-        if (visible.length === 0) {
-            grid.replaceChildren();
-            empty.classList.remove('hidden');
-            refreshDetailPanel();
-            return;
+        const focused = document.activeElement;  // Moving its row takes the focus away.
+        for (const row of document.querySelectorAll('#categories .px-nav')) {
+            const {view = state.view, category = 'all'} = row.dataset;
+            const isOpen = view === state.view;
+            row.setAttribute('aria-current', String(isOpen && category === state.category));
+            row.querySelector('.count').textContent = items.filter((item) => matches(item, view, category)).length;
+            if (!row.dataset.view) continue;
+            row.setAttribute('aria-expanded', String(isOpen));
+            if (isOpen && row.nextElementSibling !== $('category-list')) row.after($('category-list'));
         }
-        empty.classList.add('hidden');
-        // Keyed DOM Reconciliation to completely eliminate visual flicker:
-        // Instead of destroying and rebuilding all card DOM elements (which
-        // destroys <img> instances and triggers asynchronous image-decoding layout passes),
-        // we map existing cards by their item name and update/reorder them in-place.
-        const existingCards = Array.from(grid.querySelectorAll('.shop-card'));
-        const cardMap = new Map();
-        existingCards.forEach(card => {
-            const name = card.getAttribute('data-item-name');
-            if (name) cardMap.set(name, card);
-        });
+        $('category-title').textContent = openPlace().label;
+        $('category-select').value = state.view + ' ' + state.category;
 
-        const itemEntries = visible.filter((i) => !i.is_tm);
-        const tmEntries = visible.filter((i) => i.is_tm);
-        const splitSections = state.category === 'all'
-            && itemEntries.length > 0
-            && tmEntries.length > 0;
-
-        const targetElements = [];
-
-        if (splitSections) {
-            targetElements.push({type: 'header', kind: 'items', label: 'Items', count: itemEntries.length});
-            itemEntries.forEach((item) => targetElements.push({type: 'card', item}));
-            targetElements.push({type: 'header', kind: 'tms', label: 'TMs', count: tmEntries.length});
-            tmEntries.forEach((item) => targetElements.push({type: 'card', item}));
-        } else {
-            visible.forEach((item) => targetElements.push({type: 'card', item}));
-        }
-
-        const elementsList = targetElements.map(target => {
-            if (target.type === 'card') {
-                const existing = cardMap.get(target.item.name);
-                if (existing) {
-                    updateCard(existing, target.item);
-                    return existing;
-                } else {
-                    return buildCard(target.item);
-                }
-            } else {
-                // Find existing header or create a new one
-                let headerEl = grid.querySelector(`.shop-section-header .shop-section-title.${target.kind}`);
-                if (headerEl) {
-                    headerEl = headerEl.closest('.shop-section-header');
-                    const countEl = headerEl.querySelector('.shop-section-sub');
-                    if (countEl) {
-                        countEl.textContent = target.count + ' ' + (target.count === 1 ? 'entry' : 'entries');
-                    }
-                    return headerEl;
-                } else {
-                    return buildSectionHeader(target.label, target.kind, target.count);
-                }
+        const visible = items.filter((item) => matches(item, state.view, state.category));
+        const inShop = state.view === 'in_shop';
+        const everyDay = inShop ? state.data.every_day || [] : [];
+        const groups = [
+            everyDay.map((name) => visible.find((item) => item.name === name)).filter(Boolean),
+            visible.filter((item) => !item.is_tm && !everyDay.includes(item.name)),
+            visible.filter((item) => item.is_tm),
+        ];
+        const titled = groups.filter((group) => group.length).length > 1;
+        document.querySelectorAll('#items-grid section').forEach((section, index) => {
+            section.classList.toggle('hidden', !groups[index].length);
+            section.querySelector('.px-heading').classList.toggle('hidden', !titled);
+            const list = section.querySelector('.item-tiles');
+            const tiles = groups[index].map(paintTile);
+            if (tiles.length !== list.childElementCount || tiles.some((tile, i) => tile !== list.children[i])) {
+                list.replaceChildren(...tiles);
             }
         });
+        document.querySelectorAll('#items-grid .px-heading')[1].textContent = inShop ? 'Only today' : 'Items';
+        $('empty-state').classList.toggle('hidden', visible.length > 0);
+        $('empty-state').textContent = emptyText();
 
-        // Remove obsolete elements
-        const activeSet = new Set(elementsList);
-        Array.from(grid.childNodes).forEach(node => {
-            if (!activeSet.has(node)) {
-                node.remove();
-            }
-        });
-
-        // Order elements in the grid in-place
-        elementsList.forEach((el, index) => {
-            if (grid.childNodes[index] !== el) {
-                grid.insertBefore(el, grid.childNodes[index] || null);
-            }
-        });
-
-        refreshDetailPanel();
+        const item = visible.find((entry) => entry.name === state.selected);
+        const last = state.tiles.get(item?.name ?? state.last);
+        const entry = last?.isConnected ? last : document.querySelector('.item-tile');
+        for (const tile of document.querySelectorAll('#items-grid .item-tile')) {
+            tile.setAttribute('aria-current', String(tile.dataset.itemName === item?.name));
+            tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
+        }
+        explain(item);
+        const list = [state.view, state.category, state.search].join();
+        if (list !== state.list) {
+            state.list = list;
+            $('items-grid').parentElement.scrollTop = 0;
+            showSelected();
+            document.querySelector('#categories [aria-current="true"]').scrollIntoView({block: 'nearest'});
+        }
+        keepFocus(focused, item);
     }
 
-    function buildSectionHeader(label, kind, count) {
-        const header = document.createElement('div');
-        header.className = 'shop-section-header inline';
-        header.innerHTML =
-            '<span class="shop-section-title ' + kind + '">' + label + '</span>' +
-            '<span class="shop-section-sub">' + count + ' ' +
-                (count === 1 ? 'entry' : 'entries') + '</span>';
-        return header;
+    function showSelected() {
+        currentTile()?.scrollIntoView({block: 'nearest'});
     }
 
-    function countItems(items) {
-        const counts = {all: items.length, in_shop: 0, owned: 0};
-        items.forEach((i) => {
-            if (i.in_shop) counts.in_shop++;
-            if ((i.owned_quantity || 0) > 0 || (i.equipped_instances && i.equipped_instances.length > 0)) counts.owned++;
-        });
-        return counts;
+    function emptyText() {
+        if (state.search) return `Nothing matches “${state.search}” here.`;
+        if (state.view === 'in_shop') return 'Nothing in this category today.';
+        return state.category === 'all' ? 'Your bag is empty.' : 'You have nothing in this category.';
     }
 
-    function matchesFilters(item) {
-        if (state.filter === 'in_shop' && !item.in_shop) return false;
-        if (state.filter === 'owned' && (item.owned_quantity || 0) <= 0 && (!item.equipped_instances || item.equipped_instances.length === 0)) return false;
-        if (state.category !== 'all' && item.category !== state.category) return false;
-        if (state.search) {
-            const q = state.search.toLowerCase();
-            const hay = [
-                item.ui_name, item.name, item.move_type, item.category
-            ].filter(Boolean).join(' ').toLowerCase();
-            if (!hay.includes(q)) return false;
-        }
-        return true;
-    }
-
-    function cardStateClass(item) {
-        const inShop = item.in_shop;
-        const owned = (item.owned_quantity || 0) > 0 || (item.equipped_instances && item.equipped_instances.length > 0);
-        if (inShop && owned) return 'in-shop-and-owned';
-        if (inShop) return 'in-shop-only';
-        if (owned) return 'owned-only';
-        return '';
-    }
-
-    // Returns {label, cls} or null. Tag is suppressed when the filter context
-    // already communicates everything (e.g. "OWNED" tag in the Bag filter).
-    function cardTagFor(item) {
-        if (item.is_tm) return {label: 'TM', cls: 'tm'};
-
-        const owned = (item.owned_quantity || 0) > 0;
-        const inShop = !!item.in_shop;
-
-        if (inShop) {
-            return {
-                label: 'STOCK',
-                cls: owned ? 'in-shop-and-owned' : 'in-shop-only'
-            };
-        }
-        return null;
-    }
-
-    function updateCard(card, item) {
-        // Reset and update class list
-        card.className = 'shop-card pokemon-card-equivalent';
-        const stateCls = cardStateClass(item);
-        if (stateCls) card.classList.add(stateCls);
-        if (item.is_tm && (item.owned_quantity || 0) > 0) card.classList.add('owned');
-        if (item.in_shop && state.data.cash < (item.price || 0) &&
-            (!item.is_tm || (item.owned_quantity || 0) === 0)) {
-            card.classList.add('unaffordable');
-        }
-        if (item.equipped_instances && item.equipped_instances.length > 0) card.classList.add('equipped');
-        if (state.selected === item.name) card.classList.add('selected');
-
-        // Update tag
-        let tag = card.querySelector('.shop-card-tag');
-        const tagText = cardTagFor(item);
-        if (tagText) {
-            if (!tag) {
-                tag = document.createElement('div');
-                card.insertBefore(tag, card.firstChild);
-            }
-            tag.className = 'shop-card-tag ' + tagText.cls;
-            tag.textContent = tagText.label;
-        } else if (tag) {
-            tag.remove();
-        }
-
-        // Update badges
-        let badges = card.querySelector('.shop-card-badges');
-        if (!badges) {
-            badges = document.createElement('div');
-            badges.className = 'shop-card-badges';
-            const refNode = card.querySelector('.shop-card-tag') ? card.querySelector('.shop-card-tag').nextSibling : card.firstChild;
-            card.insertBefore(badges, refNode);
-        }
-        badges.innerHTML = '';
-        if ((item.owned_quantity || 0) > 0) {
-            if (item.is_tm) {
-                if (state.filter !== 'owned') {
-                    const badge = document.createElement('span');
-                    badge.className = 'shop-card-badge owned';
-                    badge.textContent = 'OWNED';
-                    badges.appendChild(badge);
-                }
-            } else {
-                const badge = document.createElement('span');
-                badge.className = 'shop-card-badge qty';
-                badge.textContent = 'x' + item.owned_quantity;
-                badges.appendChild(badge);
-            }
-        }
-        if (item.equipped_instances && item.equipped_instances.length > 0) {
-            const badge = document.createElement('span');
-            badge.className = 'shop-card-badge equipped';
-            badge.textContent = 'E x' + item.equipped_instances.length;
-            badges.appendChild(badge);
-        }
-
-        // Update sprite src if different (preserves img DOM instance to avoid flickering)
-        const img = card.querySelector('.shop-card-sprite img');
-        if (img && img.getAttribute('src') !== (item.image_url || '')) {
-            img.style.opacity = '1';
-            img.onerror = () => {
-                img.onerror = () => { img.style.opacity = '0.25'; };
-                img.src = '../user_files/sprites/front_default/0.png';
-                img.style.opacity = '0.25';
-            };
-            img.src = item.image_url || '';
-        }
-
-        // Update name
-        const nameEl = card.querySelector('.shop-card-name');
-        if (nameEl) {
-            nameEl.textContent = item.ui_name || item.name;
-        }
-        const category = card.querySelector('.cat-pill');
-        if (category) category.textContent = item.unavailable_label || CATEGORY_LABELS[item.category];
-
-        // Update price pill
-        let priceEl = card.querySelector('.shop-card-price-pill');
-        if (item.in_shop) {
-            if (!priceEl) {
-                priceEl = document.createElement('div');
-                priceEl.className = 'shop-card-price-pill';
-                card.appendChild(priceEl);
-            }
-            priceEl.textContent = formatMoney(item.price || 0) + '¥';
-        } else if (priceEl) {
-            priceEl.remove();
+    // An action can remove the tile or turn off the button that has the focus.
+    // Never move on to another item: a second press would use that one instead.
+    function keepFocus(focused, item) {
+        if (!focused.matches('.item-tile, #det-actions button, #ball-list button, #reroll-btn, #categories .px-nav')) return;
+        if (focused.isConnected && !focused.disabled && focused.getClientRects().length) {
+            focused.focus({preventScroll: true});
+        } else if (!focusOn(state.tiles.get(item?.name))) {
+            focusCategory();
         }
     }
 
-    function buildCard(item) {
-        const card = document.createElement('div');
-        card.className = 'shop-card pokemon-card-equivalent';
-        card.setAttribute('data-item-name', item.name);
-        const stateCls = cardStateClass(item);
-        if (stateCls) card.classList.add(stateCls);
-        if (item.is_tm && (item.owned_quantity || 0) > 0) card.classList.add('owned');
-        if (item.in_shop && state.data.cash < (item.price || 0) &&
-            (!item.is_tm || (item.owned_quantity || 0) === 0)) {
-            card.classList.add('unaffordable');
-        }
-        if (item.equipped_instances && item.equipped_instances.length > 0) card.classList.add('equipped');
-        if (state.selected === item.name) card.classList.add('selected');
+    function element(tag, className = '', text) {
+        const node = document.createElement(tag);
+        node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
 
-        // Top-left tag — only show information the filter doesn't already imply.
-        const tag = document.createElement('div');
-        const tagText = cardTagFor(item);
-        if (tagText) {
-            tag.className = 'shop-card-tag ' + tagText.cls;
-            tag.textContent = tagText.label;
-            card.appendChild(tag);
-        }
+    // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+    const pokemonSprite = (id, folder = '') =>
+        `${id > 20000 ? '../addon_sprites/pokemon/front_default/' : POKEMON_SPRITES}${folder}${id}.png`;
 
-        // Top-right badges. TMs are binary (owned or not), so we surface a
-        // word "OWNED" instead of a redundant "x1" quantity — and suppress
-        // it entirely in the Bag view where every visible card is owned.
-        const badges = document.createElement('div');
-        badges.className = 'shop-card-badges';
-        if ((item.owned_quantity || 0) > 0) {
-            if (item.is_tm) {
-                if (state.filter !== 'owned') {
-                    const badge = document.createElement('span');
-                    badge.className = 'shop-card-badge owned';
-                    badge.textContent = 'OWNED';
-                    badges.appendChild(badge);
-                }
-            } else {
-                const badge = document.createElement('span');
-                badge.className = 'shop-card-badge qty';
-                badge.textContent = 'x' + item.owned_quantity;
-                badges.appendChild(badge);
-            }
-        }
-        if (item.equipped_instances && item.equipped_instances.length > 0) {
-            const badge = document.createElement('span');
-            badge.className = 'shop-card-badge equipped';
-            badge.textContent = 'E x' + item.equipped_instances.length;
-            badges.appendChild(badge);
-        }
-        card.appendChild(badges);
-
-        // Sprite
-        const spriteWrap = document.createElement('div');
-        spriteWrap.className = 'shop-card-sprite';
-        const img = document.createElement('img');
-        img.decoding = 'sync';
-        img.src = item.image_url || '';
-        img.alt = item.ui_name || item.name;
-        img.onerror = () => {
-            img.onerror = () => { img.style.opacity = '0.25'; };
-            img.src = '../user_files/sprites/front_default/0.png';
-            img.style.opacity = '0.25';
+    // Show the first picture that loads. A faint placeholder is the last resort.
+    function setSprite(image, ...urls) {
+        if (image.dataset.sprite === urls[0]) return;
+        image.dataset.sprite = urls[0];
+        const sources = [...urls, POKEMON_SPRITES + '0.png'];
+        const next = () => {
+            image.style.opacity = sources.length > 1 ? '' : '0.25';
+            image.src = sources.shift();
         };
-        spriteWrap.appendChild(img);
-        card.appendChild(spriteWrap);
+        image.onerror = () => sources.length && next();
+        next();
+    }
 
-        // Name
-        const name = document.createElement('div');
-        name.className = 'shop-card-name';
+    function buildTile() {
+        const tile = element('button', 'item-tile px-tile');
+        const image = element('img');
+        image.alt = '';
+        image.decoding = 'sync';
+        const facts = element('span', 'tile-facts');
+        facts.append(element('span', 'tile-figure'), element('span', 'tile-note'));
+        tile.append(image, element('span', 'tile-name'), facts);
+        return tile;
+    }
+
+    function paintTile(item) {
+        let tile = state.tiles.get(item.name);
+        if (!tile) {
+            tile = buildTile();
+            tile.dataset.itemName = item.name;
+            state.tiles.set(item.name, tile);
+        }
+        const [image, name, facts] = tile.children;
+        const [figure, note] = facts.children;
+        const owned = item.owned_quantity;
+        const held = holders(item).length;
+        const type = item.move_type_label || item.move_type;
+        setSprite(image, item.image_url || '');
         name.textContent = item.ui_name || item.name;
-        card.appendChild(name);
-
-        // Tags row: TM type + category
-        const tagsRow = document.createElement('div');
-        tagsRow.className = 'shop-card-tags-row';
-        if (item.is_tm && item.move_type) {
-            const t = document.createElement('span');
-            t.className = 'mini-type';
-            t.textContent = item.move_type_label || item.move_type;
-            t.style.background = TYPE_COLORS[item.move_type.toLowerCase()] || 'var(--border-main)';
-            tagsRow.appendChild(t);
-        } else if (item.unavailable_label || CATEGORY_LABELS[item.category]) {
-            const c = document.createElement('span');
-            c.className = 'cat-pill';
-            c.textContent = item.unavailable_label || CATEGORY_LABELS[item.category];
-            tagsRow.appendChild(c);
+        facts.children[2]?.remove();
+        tile.classList.toggle('limited', state.view === 'in_shop' && item.left >= 0);
+        if (state.view === 'in_shop') {
+            const own = owned ? 'Own ' + owned : '';
+            figure.textContent = isSoldOut(item) ? 'Sold out' : money(item.price);
+            note.textContent = item.is_tm ? (owned ? 'Owned' : type) : item.left ? item.left + ' left' : own;
+            if (item.left && own) facts.append(element('span', 'tile-note', own));
+        } else {
+            figure.textContent = item.is_tm ? type : owned ? '×' + owned : 'Held ×' + held;
+            note.textContent = item.unavailable_label || (owned && held ? 'Held ×' + held : item.in_shop && !isSoldOut(item) ? 'In shop' : '');
         }
-        card.appendChild(tagsRow);
-
-        // Price pill (only if in_shop)
-        if (item.in_shop) {
-            const price = document.createElement('div');
-            price.className = 'shop-card-price-pill';
-            price.textContent = formatMoney(item.price || 0) + '¥';
-            card.appendChild(price);
-        }
-
-        card.addEventListener('click', () => selectItem(item.name));
-        return card;
+        const short = state.view === 'in_shop' && isShort(item);
+        tile.classList.toggle('short', short || (state.view === 'in_shop' && isSoldOut(item)));
+        tile.title = short ? 'Not enough money' : '';
+        return tile;
     }
 
-    function formatMoney(n) {
-        return (n || 0).toLocaleString();
+    // ---------- Panel ----------
+    // TMs and items that are never used up can only be bought once.
+    function isComplete(item) {
+        return item.owned_quantity > 0 && (item.is_tm || isCharm(item) || item.category === 'form');
     }
 
-    // ---------- Detail panel ----------
-    function selectItem(name) {
+    function isShort(item) {
+        return item.in_shop && !isComplete(item) && !isSoldOut(item) && state.data.cash < item.price;
+    }
+
+    // Only what the shop has every day has a limit, and so a `left`.
+    function isSoldOut(item) {
+        return item.left === 0;
+    }
+
+    function isCharm(item) {
+        return item.name.toLowerCase() === 'shiny-charm';
+    }
+
+    function select(name) {
+        if (state.selected === name) return;
+        // The panel changes the width of the list, so the tiles move to other rows. Keep
+        // the item that the player is on at the same height.
+        const tile = state.tiles.get(name) || currentTile();
+        const top = tile?.getBoundingClientRect().top;
+        state.last = name ?? state.selected;
+        state.wish = null;
+        state.reached = null;
+        saveGoal();
         state.selected = name;
         render();
+        if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
+        document.body.classList.add('tiles-moved');
+        showSelected();  // In a narrow window a longer description makes the panel taller.
     }
 
-    function refreshDetailPanel() {
-        const placeholder = document.getElementById('detail-placeholder');
-        const content = document.getElementById('detail-content');
-        const closeBtn = document.getElementById('close-detail');
+    function explain(item) {
+        const inShop = state.view === 'in_shop';
+        $('item-panel').classList.toggle('hidden', !item);
+        if (state.intro && item?.category !== 'pokeball') endIntro();
+        if (!item) return;
+        setSprite($('det-sprite'), item.image_url || '');
+        $('det-name').textContent = item.ui_name || item.name;
+        $('det-kind').textContent = kind(item);
+        $('det-description').textContent = item.description;
+        paintStats(item);
+        paintOdds(item);
 
-        if (!state.selected) {
-            placeholder.classList.remove('hidden');
-            content.classList.add('hidden');
-            closeBtn.classList.add('hidden');
-            return;
-        }
+        const wait = item.category === 'pokeball' ? state.data.throw?.why : '';  // Why no ball can be thrown now
+        const owned = item.owned_quantity;
+        const {cash} = state.data;
+        const complete = isComplete(item);
+        const short = isShort(item);
+        $('buy-box').classList.toggle('hidden', !item.in_shop);
+        const soldOut = isSoldOut(item);
+        paintButton($('buy-btn'), complete ? 'Already owned' : soldOut ? 'Sold out' : 'Buy',
+            complete || soldOut ? '' : money(item.price), !complete && !soldOut && !short);
+        $('det-balance').textContent = complete ? '' : soldOut ? 'The shop has more tomorrow.' : short
+            ? `You need ${money(item.price - cash)} more.` : `You will have ${money(cash - item.price)} left.`;
+        $('det-balance').classList.toggle('short', short);
 
-        const item = (state.data.items || []).find((i) => i.name === state.selected);
-        if (!item) {
-            state.selected = null;
-            placeholder.classList.remove('hidden');
-            content.classList.add('hidden');
-            closeBtn.classList.add('hidden');
-            return;
-        }
+        $('use-btn').classList.toggle('hidden', !owned || item.is_tm || isCharm(item));
+        paintButton($('use-btn'), item.use_disabled ? item.unavailable_label
+            : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
+            : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled && !wait);
 
-        placeholder.classList.add('hidden');
-        content.classList.remove('hidden');
-        closeBtn.classList.remove('hidden');
-        renderDetail(item);
+        const held = holders(item);
+        $('take-btn').classList.toggle('hidden', !held.length);
+        paintButton($('take-btn'), 'Take back', '×' + held.length, true);
+        if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny, held[0].gift);
+
+        $('det-note').textContent = !owned ? '' : wait ? wait
+            : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
+            : isCharm(item) ? 'It works on its own in your bag.' : '';
+
+        paintWish(item);
+
+        // The main action comes first: buying in the shop, using in the bag.
+        const main = inShop ? $('buy-box') : $('use-btn');
+        if (main !== $('det-actions').firstElementChild) $('det-actions').prepend(main);
+        $('buy-btn').classList.toggle('primary', inShop);
+        $('use-btn').classList.toggle('primary', !inShop);
     }
 
-    function renderDetail(item) {
-        document.getElementById('det-id').textContent =
-            item.is_tm ? 'TM' : (CATEGORY_LABELS[item.category] || 'ITEM').toUpperCase();
-        document.getElementById('det-name').textContent = item.ui_name || item.name;
+    // Below the other actions: the wish, and how many the player wants. An item that the
+    // wishlist cannot hold has no button.
+    function paintWish(item) {
+        const button = $('wishlist-btn');
+        const reached = state.reached?.name === item.name;
+        const wished = (state.data.item_wishlist || []).includes(item.name) || reached;
+        const goal = reached ? state.reached.goal
+            : state.draft?.name === item.name ? state.draft.goal : state.data.wishlist_goals?.[item.name] || 0;
+        button.classList.toggle('hidden', !item.wishable);
+        button.classList.toggle('reached', reached);
+        paintButton(button, reached ? 'Goal reached' : wished ? 'Remove from item wishlist' : 'Add to item wishlist',
+            wished && goal ? `${item.owned_quantity}/${goal}` : '', true);
+        const tick = button.children[1];
+        tick.classList.toggle('wish-tick', wished && !goal);
+        tick.classList.toggle('new', wished && !goal && state.wish === item.name);
 
-        const statusRow = document.getElementById('det-status-row');
-        statusRow.innerHTML = '';
+        const steps = goalSteps(item);
+        $('goal-box').classList.toggle('hidden', !wished || !item.takes_goal || !steps.length);
+        const slider = $('goal');
+        slider.max = steps.length;
+        slider.value = reached ? steps.length : goal && steps.filter((step) => step <= goal).length;
+        slider.style.setProperty('--level', `${100 * slider.value / steps.length}%`);
+        slider.setAttribute('aria-valuetext', goal ? `Until you have ${goal}` : 'None');
+        $('goal-value').textContent = goal || 'None';
+    }
 
-        if (item.in_shop) {
-            const p = document.createElement('span');
-            p.className = 'det-pill price';
-            p.textContent = formatMoney(item.price || 0) + '¥';
-            statusRow.appendChild(p);
-        }
-        if ((item.owned_quantity || 0) > 0) {
-            const o = document.createElement('span');
-            o.className = 'det-pill owned';
-            o.textContent = item.is_tm ? 'Owned' : 'Owned x' + item.owned_quantity;
-            statusRow.appendChild(o);
-        }
-        if (item.is_tm && item.move_type) {
-            const t = document.createElement('span');
-            t.className = 'det-pill move-type';
-            t.textContent = item.move_type_label || item.move_type;
-            t.style.background = TYPE_COLORS[item.move_type.toLowerCase()] || 'var(--border-main)';
-            statusRow.appendChild(t);
-        }
+    function goalSteps(item) {
+        return GOALS.filter((step) => step > item.owned_quantity).slice(0, GOAL_STOPS);
+    }
 
-        const sprite = document.getElementById('det-sprite');
-        sprite.style.opacity = '1';
-        sprite.src = item.image_url || '';
-        sprite.alt = item.ui_name || item.name;
-        sprite.onerror = () => {
-            sprite.onerror = null;
-            sprite.src = '../user_files/sprites/front_default/0.png';
-            sprite.style.opacity = '0.25';
-        };
+    let goalTimer = null;
+    function saveGoal() {
+        clearTimeout(goalTimer);
+        if (!state.draft) return;
+        const {name, goal} = state.draft;
+        bridge?.setWishlistGoal(name, goal, (result) => {
+            if (state.draft?.name === name && state.draft.goal === goal) state.draft = null;
+            if (result?.message) showToast(result.message, !result.ok);
+            render();
+        });
+    }
 
-        const glow = document.getElementById('det-glow');
-        const glowColor = item.is_tm && item.move_type
-            ? (TYPE_COLORS[item.move_type.toLowerCase()] || '#58a6ff')
-            : (item.in_shop ? '#d29922' : '#3fb950');
-        glow.style.background = `radial-gradient(circle, ${glowColor}55, transparent 70%)`;
+    // Python took the open item off the wishlist because the bag holds its goal.
+    let reachedTimer = null;
+    function noticeGoal(before, after) {
+        const name = state.selected;
+        const goal = before?.wishlist_goals?.[name];
+        const item = (after.items || []).find((one) => one.name === name);
+        if (!goal || !item || after.item_wishlist.includes(name) || item.owned_quantity < goal) return;
+        const reached = state.reached = {name, goal};
+        const still = () => state.reached === reached;
+        clearTimeout(reachedTimer);
+        reachedTimer = setTimeout(() => {
+            if (!still()) return;
+            state.reached = null;
+            render();
+        }, GOAL_ENDS);
+        setTimeout(() => still() && breakTick(), GOAL_BREAKS);
+    }
 
-        document.getElementById('det-description').textContent =
-            item.description || 'No description available.';
-
-        // Move stats (TMs)
-        const moveSection = document.getElementById('det-move-section');
-        const moveStats = document.getElementById('det-move-stats');
-        moveStats.innerHTML = '';
-        if (item.is_tm && (item.move_power || item.move_accuracy || item.move_pp)) {
-            moveSection.classList.remove('hidden');
-            const rows = [
-                {label: 'Power', value: item.move_power, max: 250},
-                {label: 'Accuracy', value: item.move_accuracy, max: 100},
-                {label: 'PP', value: item.move_pp, max: 40},
-            ];
-            if (item.move_damage_class) {
-                rows.push({label: 'Category', value: item.move_damage_class, max: null});
-            }
-            rows.forEach((row) => {
-                if (row.value === null || row.value === undefined || row.value === '') return;
-                moveStats.appendChild(buildStatRow(row));
+    // The tick comes apart. Each pixel flies off on its own way and falls.
+    function breakTick() {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const from = $('wishlist-btn').children[1].getBoundingClientRect();
+        const page = $('det-actions').getBoundingClientRect();
+        const left = from.right - 18 - page.left;
+        const top = from.top + from.height / 2 - 7 - page.top;
+        const colors = ['--accent-blue', '--text-bright', '--hp', '--reward'];
+        TICK.forEach((row, y) => [...row].forEach((filled, x) => {
+            if (filled === ' ') return;
+            const pixel = element('i', 'goal-pixel');
+            Object.assign(pixel.style, {left: `${left + 2 * x}px`, top: `${top + 2 * y}px`, background: `var(${colors[(x + 2 * y) % 4]})`});
+            const across = (x - 5) * 9 + (Math.random() - 0.5) * 40;
+            const up = 34 + Math.random() * 40;
+            const snap = (number) => 2 * Math.round(number / 2);
+            const frames = Array.from({length: 13}, (_, step) => {
+                const time = step / 12;
+                return {transform: `translate(${snap(across * time)}px, ${snap(150 * time * time - 2 * up * time)}px) scale(${1 + (x + y) % 2})`,
+                    opacity: time < 0.8 ? 1 : 0.5, easing: 'steps(1)'};
             });
-            setTimeout(() => {
-                moveStats.querySelectorAll('.stat-bar-fill').forEach((el) => {
-                    el.style.width = el.dataset.targetWidth || '0%';
-                });
-            }, 50);
-        } else {
-            moveSection.classList.add('hidden');
-        }
-
-        // Equipped section
-        const equippedSection = document.getElementById('det-equipped-section');
-        const equippedList = document.getElementById('det-equipped-list');
-        equippedList.innerHTML = '';
-        if (item.equipped_instances && item.equipped_instances.length > 0) {
-            equippedSection.classList.remove('hidden');
-            item.equipped_instances.forEach((inst) => {
-                const row = document.createElement('div');
-                row.className = 'equipped-row';
-                
-                const name = document.createElement('span');
-                name.className = 'equipped-poke-name';
-                name.textContent = inst.name;
-                
-                const btn = document.createElement('button');
-                btn.className = 'equipped-unequip-btn';
-                btn.textContent = 'Unequip';
-                btn.onclick = () => onUnequip(inst.individual_id, item.name);
-                
-                row.appendChild(name);
-                row.appendChild(btn);
-                equippedList.appendChild(row);
-            });
-        } else {
-            equippedSection.classList.add('hidden');
-        }
-
-        // Actions
-        const actions = document.getElementById('det-actions');
-        actions.innerHTML = '';
-        const hint = document.getElementById('det-hint');
-        hint.textContent = '';
-        hint.className = 'affordability-hint';
-
-        const ownedQty = item.owned_quantity || 0;
-        // TMs and the Shiny Charm can only be bought once.
-        const alreadyOwned = ownedQty > 0 && (item.is_tm || item.name.toLowerCase() === 'shiny-charm');
-        const unaffordable = state.data.cash < (item.price || 0);
-
-        if (item.in_shop) {
-            const buy = document.createElement('button');
-            buy.className = 'det-action-btn buy';
-            if (alreadyOwned) {
-                buy.disabled = true;
-                buy.innerHTML = '<span>Already Owned</span>';
-            } else if (unaffordable) {
-                buy.disabled = true;
-                buy.innerHTML = '<span>Buy</span><span class="det-action-meta">Not Enough ¥</span>';
-            } else {
-                buy.innerHTML = '<span>Buy</span><span class="det-action-meta">' + formatMoney(item.price || 0) + '¥</span>';
-                buy.onclick = () => onBuy(item);
-            }
-            actions.appendChild(buy);
-        }
-
-        if (ownedQty > 0 && !item.is_tm) {
-            const use = document.createElement('button');
-            use.className = 'det-action-btn use';
-            use.disabled = !!item.use_disabled;
-            const label = document.createElement('span');
-            label.textContent = use.disabled ? item.unavailable_label : useLabelFor(item);
-            const count = document.createElement('span');
-            count.className = 'det-action-meta';
-            count.textContent = 'x' + ownedQty;
-            use.append(label, count);
-            if (!use.disabled) use.onclick = () => onUse(item);
-            actions.appendChild(use);
-        }
-
-        if (actions.childElementCount === 0) {
-            hint.textContent = 'Nothing to do for this item right now.';
-        } else if (item.in_shop && unaffordable && !alreadyOwned) {
-            const shortBy = (item.price || 0) - state.data.cash;
-            hint.textContent = `Need ${formatMoney(shortBy)}¥ more to buy.`;
-            hint.classList.add('error');
-        } else if (item.in_shop && !alreadyOwned) {
-            const after = state.data.cash - (item.price || 0);
-            hint.textContent = `Balance after buy: ${formatMoney(after)}¥`;
-        }
+            $('det-actions').append(pixel);
+            pixel.animate(frames, {duration: 700}).finished.then(() => pixel.remove(), () => pixel.remove());
+        }));
     }
 
-    function useLabelFor(item) {
-        if (item.name.toLowerCase() === 'fresh-start-mochi') return 'Reset EVs';
-        if (item.name.toLowerCase() === 'shiny-charm') return 'Passive (Key Item)';
-        switch (item.category) {
-            case 'heal': return 'Use on Active Pokémon';
-            case 'fossil': return 'Revive Fossil';
-            case 'escape': return 'Escape from Battle';
-            case 'pokeball': return 'Throw at Wild Pokémon';
-            case 'evolution': return 'Evolve a Pokémon';
-            case 'ev': return 'Train Active Pokémon';
-            default: return 'Give to a Pokémon';
-        }
+    function kind(item) {
+        return item.is_tm ? `${item.move_type_label || item.move_type} TM` : KINDS[item.category] || '';
     }
 
-    function buildStatRow({label, value, max}) {
-        const row = document.createElement('div');
-        row.className = 'stat-item';
-        const labelEl = document.createElement('div');
-        labelEl.className = 'stat-label';
-        const lbl = document.createElement('span');
-        lbl.textContent = label;
-        const val = document.createElement('span');
-        val.className = 'stat-val';
-        val.textContent = value;
-        labelEl.appendChild(lbl);
-        labelEl.appendChild(val);
-        row.appendChild(labelEl);
+    // A button with its number on the right: a price, a quantity or a holder.
+    function paintButton(button, label, figure, enabled) {
+        button.children[0].textContent = label;
+        button.children[1].textContent = figure;
+        button.disabled = !enabled;
+    }
 
-        if (max !== null) {
-            const bg = document.createElement('div');
-            bg.className = 'stat-bar-bg';
-            const fill = document.createElement('div');
-            fill.className = 'stat-bar-fill';
-            const numVal = typeof value === 'number' ? value : 0;
-            const pct = Math.max(0, Math.min(100, (numVal / max) * 100));
-            fill.dataset.targetWidth = pct + '%';
-            bg.appendChild(fill);
-            row.appendChild(bg);
+    function paintStats(item) {
+        const stats = item.is_tm ? [
+            ['Class', item.move_damage_class],
+            ['Power', item.move_power],
+            ['Accuracy', item.move_accuracy],
+            ['PP', item.move_pp],
+        ].filter(([, value]) => value) : [];
+        $('det-stats').replaceChildren(...stats.map(([name, value]) => {
+            const row = element('div');
+            row.append(element('dt', '', name), element('dd', '', value));
+            return row;
+        }));
+    }
+
+    // ---------- Catch odds ----------
+    const BALLS_SHOWN = 5;
+    const isMaster = (item) => item.name.toLowerCase() === 'master-ball';
+
+    // The best balls that the player owns, and always the one that is picked. A Master
+    // Ball comes last, or it would look like the one to throw at everything.
+    function ballsToCompare(picked) {
+        const now = (item) => state.data.throw.balls[item.name.toLowerCase()].now;
+        const balls = state.data.items
+            .filter((item) => item.category === 'pokeball' && (item.owned_quantity > 0 || item === picked))
+            .sort((a, b) => isMaster(a) - isMaster(b) || now(b) - now(a));
+        const shown = balls.slice(0, BALLS_SHOWN);
+        if (!shown.includes(picked)) shown[BALLS_SHOWN - 1] = picked;
+        return shown;
+    }
+
+    function paintOdds(item) {
+        const wild = item.category === 'pokeball' && state.data.throw?.wild;
+        $('catch-odds').classList.toggle('hidden', !wild);
+        if (!wild) return state.intro && endIntro();
+        setSprite($('wild-sprite'), ...(wild.shiny ? ['shiny/', ''] : ['']).map((folder) => pokemonSprite(wild.id, folder)));
+        setPokemonName($('wild-name'), wild.name, wild.shiny);
+        const rows = ballsToCompare(item).map((ball) => paintBall(ball, ball === item));
+        const list = $('ball-list');
+        if (rows.length !== list.childElementCount || rows.some((row, i) => row !== list.children[i])) list.replaceChildren(...rows);
+
+        if (state.intro) placeIntro();
+        if (state.intro !== null || !widestOutline()) return;
+        state.intro = false;
+        bridge?.isFirstCatchOdds((isFirst) => {
+            state.intro = isFirst && !!widestOutline();
+            $('catch-odds').classList.toggle('intro', state.intro);
+            $('odds-intro').classList.toggle('hidden', !state.intro);
+            if (!state.intro) return;
+            widestOutline().bar.scrollIntoView({block: 'nearest'});
+            placeIntro();
+        });
+    }
+
+    // The bar that shows best what an outline is. None if every ball is near its best.
+    function widestOutline() {
+        const bars = Array.from(ballRows(), (row) => {
+            const bar = row.querySelector('.reach');
+            const [from, to] = ['--level', '--reach'].map((name) => parseFloat(bar.style.getPropertyValue(name)));
+            return {bar, from, to};
+        });
+        return bars.filter(({from, to}) => to - from > 5).sort((a, b) => (b.to - b.from) - (a.to - a.from))[0];
+    }
+
+    // Its arrow points at the middle of the hollow part, from above if there is no room below.
+    function placeIntro() {
+        const example = widestOutline();
+        if (!example) return endIntro();
+        const intro = $('odds-intro');
+        const box = example.bar.getBoundingClientRect();
+        const {offsetWidth: width, offsetHeight: height} = intro;
+        const above = box.bottom + height + 10 > innerHeight;
+        // From above it goes further right, or it would cover the name over the bar.
+        const share = example.from + (example.to - example.from) * (above ? 0.85 : 0.5);
+        const point = box.left + box.width * share / 100;
+        const left = Math.round(Math.max(8, Math.min(point - width / 2, innerWidth - width - 8)));
+        intro.classList.toggle('above', above);
+        intro.style.left = left + 'px';
+        intro.style.top = Math.round(above ? box.top - height - 8 : box.bottom + 4) + 'px';
+        intro.style.setProperty('--arrow', Math.round(point - left) + 'px');
+    }
+
+    function endIntro() {
+        state.intro = false;
+        $('catch-odds').classList.remove('intro');
+        $('odds-intro').classList.add('hidden');
+    }
+
+    function paintBall(ball, isPicked) {
+        let row = state.balls.get(ball.name);
+        if (!row) {
+            row = element('button', 'px-tile');
+            const middle = element('span');
+            middle.append(element('span', 'ball-name'), element('span', 'px-meter reach'));
+            row.append(element('img'), middle, element('b'));
+            row.children[0].alt = '';
+            row.addEventListener('click', () => pickBall(ball.name));
+            state.balls.set(ball.name, row);
         }
+        const {now, most, text} = state.data.throw.balls[ball.name.toLowerCase()];
+        const [image, middle, figure] = row.children;
+        setSprite(image, ball.image_url);
+        middle.children[0].textContent = ball.ui_name;
+        const meter = middle.children[1].style;
+        meter.setProperty('--level', now + '%');
+        meter.setProperty('--reach', most + '%');
+        meter.setProperty('--fill', now >= 75 ? 'var(--hp)' : now >= 35 ? 'var(--hp-half)' : 'var(--line-hover)');
+        figure.textContent = text;
+        row.classList.toggle('chosen', isPicked);
+        row.setAttribute('aria-pressed', String(isPicked));
+        row.setAttribute('aria-label', `${ball.ui_name}, ${text}, ${Math.round(most)}% at 1 HP`);
         return row;
     }
 
-    function onUnequip(individualId, itemName) {
-        if (!bridge || !bridge.unequipItem) return;
-        bridge.unequipItem(individualId, itemName, function (result) {
-            if (!result) return;
-            showToast(result.message || (result.ok ? 'Unequipped!' : 'Unequip failed.'), !result.ok);
-            state.picker.choicesContext = null;
-        });
+    // The ball can be hidden by the open list, category or search.
+    function pickBall(name) {
+        if (!matches(itemNamed(name), state.view, state.category)) {
+            setSearch('');
+            openList('owned', 'all');
+        }
+        select(name);
     }
 
     // ---------- Actions ----------
-    function onBuy(item) {
-        if (!bridge) return;
-        bridge.buy(item.name, !!item.is_tm, function (result) {
-            if (!result) return;
-            showToast(result.message || (result.ok ? 'Purchased!' : 'Purchase failed.'), !result.ok);
+    // One click, one request: ignore more clicks until Python answers.
+    function request(method, ...args) {
+        if (!bridge || state.busy) return;
+        state.busy = true;
+        bridge[method](...args, function (result) {
+            state.busy = false;
+            if (result && result.message) showToast(result.message, !result.ok);
         });
     }
 
-    function onUse(item) {
-        if (!bridge) return;
-        // Evolution items and held items need a Pokémon target — open the
-        // in-shell picker instead of calling useItem (which would trigger
-        // the legacy QInputDialog in Python).
-        if (item.name.toLowerCase() !== 'shiny-charm' &&
-            (item.category === 'evolution' || item.category === 'other')) {
-            openPicker(item);
-            return;
-        }
-        bridge.useItem(item.name, function (result) {
-            if (!result) return;
-            if (result.message) showToast(result.message, !result.ok);
-        });
+    function itemNamed(name) {
+        return (state.data?.items || []).find((item) => item.name === name);
     }
 
-    function onReroll() {
-        if (!bridge) return;
-        bridge.reroll(function (result) {
-            if (!result) return;
-            showToast(result.message || (result.ok ? 'Stock rerolled!' : 'Reroll failed.'), !result.ok);
-        });
+    function onUse() {
+        const item = itemNamed(state.selected);
+        // These need a Pokémon. The rest act on the active or the wild one.
+        if (isPicky(item) || item.category === 'other') openPicker(item);
+        else request('useItem', item.name);
+    }
+
+    function onTake() {
+        const item = itemNamed(state.selected);
+        const held = holders(item);
+        if (held.length > 1) openPicker(item, true);
+        else request('unequipItem', held[0].individual_id, item.name);
     }
 
     function showToast(message, isError) {
-        if (!message) return;
-        const toast = document.getElementById('toast');
+        const toast = $('toast');
         toast.textContent = message;
-        toast.classList.toggle('error', !!isError);
+        toast.classList.toggle('error', isError);
         toast.classList.add('visible');
         clearTimeout(toast._timer);
-        toast._timer = setTimeout(() => toast.classList.remove('visible'), 2400);
+        toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
     }
 
-    // ---------- UI plumbing ----------
-    function bindUI() {
-        document.querySelectorAll('.nav-item[data-filter]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                setView(btn.dataset.filter);
-                render();
-            });
-        });
-
-        document.querySelectorAll('.nav-item[data-category]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.nav-item[data-category]').forEach((b) =>
-                    b.classList.remove('active'));
-                btn.classList.add('active');
-                state.category = btn.dataset.category;
-                render();
-            });
-        });
-
-        const searchInput = document.getElementById('shop-search');
-        const clearBtn = document.getElementById('clear-search');
-        searchInput.addEventListener('input', (e) => {
-            state.search = e.target.value.trim();
-            clearBtn.classList.toggle('hidden', !state.search);
-            render();
-        });
-        clearBtn.addEventListener('click', () => {
-            searchInput.value = '';
-            state.search = '';
-            clearBtn.classList.add('hidden');
-            render();
-        });
-
-        document.getElementById('reroll-btn').addEventListener('click', openRerollConfirm);
-        document.getElementById('confirm-cancel').addEventListener('click', closeConfirm);
-        document.getElementById('confirm-modal').addEventListener('click', (e) => {
-            if (e.target.classList.contains('confirm-backdrop')) closeConfirm();
-        });
-        document.getElementById('confirm-ok').addEventListener('click', () => {
-            const skip = document.getElementById('confirm-skip');
-            if (skip && skip.checked && bridge && bridge.setSkipRerollConfirm) {
-                bridge.setSkipRerollConfirm(true, function () {});
-                // Optimistic — push_screen_data() will overwrite, but this
-                // keeps the flag set if the next click happens to land before
-                // the round-trip completes.
-                if (state.data) state.data.skip_reroll_confirm = true;
-            }
-            closeConfirm();
-            onReroll();
-        });
-
-        document.getElementById('close-detail').addEventListener('click', () => {
-            state.selected = null;
-            render();
-        });
-
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                const picker = document.getElementById('picker-modal');
-                const modal = document.getElementById('confirm-modal');
-                if (!picker.classList.contains('hidden')) {
-                    closePicker();
-                } else if (!modal.classList.contains('hidden')) {
-                    closeConfirm();
-                } else if (state.selected) {
-                    state.selected = null;
-                    render();
-                }
-            } else if (e.key === '/' && document.activeElement !== searchInput) {
-                // Don't grab '/' while typing in the picker search box.
-                const pickerSearch = document.getElementById('picker-search');
-                if (document.activeElement === pickerSearch) return;
-                e.preventDefault();
-                searchInput.focus();
-            } else if (e.key === 'Enter') {
-                const modal = document.getElementById('confirm-modal');
-                if (!modal.classList.contains('hidden')) {
-                    const ok = document.getElementById('confirm-ok');
-                    if (!ok.disabled) ok.click();
-                }
-            }
-        });
-    }
-
-    function openRerollConfirm() {
-        if (!state.data) return;
-        const cost = state.data.reroll_cost || 0;
-        const after = (state.data.cash || 0) - cost;
-        const insufficient = after < 0;
-
-        // "Don't ask again today" — skip the modal entirely when affordable.
-        // The insufficient case still falls through so the user sees the
-        // "Not Enough ¥" disabled-button feedback.
-        if (state.data.skip_reroll_confirm && !insufficient) {
-            onReroll();
+    // ---------- Reroll ----------
+    function onReroll() {
+        const {cash, reroll_cost: cost, skip_reroll_confirm: skip} = state.data;
+        if (skip) {
+            reroll();
             return;
         }
-
-        document.getElementById('confirm-cost').textContent = formatMoney(cost) + '¥';
-        const balance = document.getElementById('confirm-balance');
-        document.getElementById('confirm-balance-value').textContent = formatMoney(after) + '¥';
-        balance.classList.toggle('insufficient', insufficient);
-
-        const okBtn = document.getElementById('confirm-ok');
-        okBtn.disabled = insufficient;
-        okBtn.textContent = insufficient ? 'Not Enough ¥' : 'Confirm Reroll';
-
-        const skipCheckbox = document.getElementById('confirm-skip');
-        if (skipCheckbox) skipCheckbox.checked = false;
-
-        document.getElementById('confirm-modal').classList.remove('hidden');
+        $('confirm-cost').textContent = money(cost);
+        $('confirm-balance').textContent = money(cash - cost);
+        $('confirm-skip').setAttribute('aria-pressed', 'false');
+        $('confirm-modal').showModal();
+        $('confirm-ok').focus();
     }
 
-    function closeConfirm() {
-        document.getElementById('confirm-modal').classList.add('hidden');
+    function confirmReroll() {
+        if ($('confirm-skip').getAttribute('aria-pressed') === 'true') {
+            bridge?.setSkipRerollConfirm(true, function () {});
+        }
+        $('confirm-modal').close();
+        reroll();
     }
 
-    // ---------- Pokémon picker (evolution items + held items) ----------
+    function reroll() {
+        openList('in_shop', state.category);  // Show the new stock, also from the bag.
+        request('reroll');
+    }
+
+    // ---------- Pokémon picker ----------
     // Keep the roster in the page until its source changes.
     function invalidatePickerChoices() {
         state.picker.requestId++;
         state.picker.choices = null;
-        if (state.picker.open) loadPickerChoices();
+        if ($('picker-modal').open) loadPickerChoices();
     }
 
-    function openPicker(item) {
-        const isEvo = item.category === 'evolution';
-        const targetContext = isEvo ? item.name : '__base__';
-        
-        // If the current cache doesn't match the required context (specific stone
-        // or base list), we must fetch fresh data.
-        if (state.picker.choicesContext !== targetContext) {
-            state.picker.choices = null;
-        }
-        
-        state.picker.item = item;
-        state.picker.search = '';
-        state.picker.open = true;
+    function openPicker(item, taking = false) {
+        const picker = state.picker;
+        const evolving = item.category === 'evolution' && !taking;
+        if (picker.choicesContext !== choicesContext(item)) picker.choices = null;
+        Object.assign(picker, {item, taking, search: ''});
+        $('picker-title').textContent = item.category === 'form' ? 'Change which Pokémon?'
+            : evolving ? 'Evolve which Pokémon?'
+            : taking ? 'Take it back from which Pokémon?' : 'Give it to which Pokémon?';
+        $('picker-subtitle').textContent = item.ui_name || item.name;
+        $('picker-search').value = '';
+        // Draw a known roster before the pop-up shows, so that it doesn't flicker.
+        if (picker.choices) renderPicker();
+        else loadPickerChoices();
+        $('picker-modal').showModal();
+        $('picker-search').focus();
+    }
 
-        document.getElementById('picker-title').textContent =
-            item.category === 'evolution' ? 'Evolve which Pokémon?' : 'Give to which Pokémon?';
-        document.getElementById('picker-subtitle').textContent =
-            (item.ui_name || item.name || '').toUpperCase();
+    // Only some Pokémon can use it.
+    function isPicky(item) {
+        return item.category === 'evolution' || item.category === 'form';
+    }
 
-        const searchEl = document.getElementById('picker-search');
-        searchEl.value = '';
-
-        if (state.picker.choices === null) {
-            document.getElementById('picker-modal').classList.remove('hidden');
-            loadPickerChoices();
-        } else {
-            // Render grid *before* showing the modal to avoid flicker
-            renderPickerGrid();
-            document.getElementById('picker-modal').classList.remove('hidden');
-        }
-        
-        // Auto-focus the search box so the user can type to filter.
-        setTimeout(() => searchEl.focus(), 0);
+    function choicesContext(item) {
+        return isPicky(item) ? item.name : '__base__';
     }
 
     function loadPickerChoices() {
-        // The persistent shell can be closed or showing another screen while
-        // this modal is still open. Defer the collection read until it is shown.
-        state.picker.refreshOnShow = document.hidden;
-        if (state.picker.refreshOnShow) return;
-        renderPickerLoading();
-        if (!bridge || !bridge.getPokemonChoices) return;
-        const item = state.picker.item;
-        const requestId = ++state.picker.requestId;
-        bridge.getPokemonChoices(item.name, function (result) {
-            if (requestId !== state.picker.requestId) return;
-            state.picker.choices = (result && result.choices) || [];
-            state.picker.choicesContext = item.category === 'evolution' ? item.name : '__base__';
-            if (state.picker.open) renderPickerGrid();
+        // The window can be closed or on another screen while the picker is
+        // still open. Wait until it shows again before reading the collection.
+        const {picker} = state;
+        picker.refreshOnShow = document.hidden;
+        if (picker.refreshOnShow) return;
+        renderPicker();
+        const {item} = picker;
+        const requestId = ++picker.requestId;
+        bridge?.getPokemonChoices(item.name, function (result) {
+            if (requestId !== picker.requestId) return;
+            picker.choices = (result && result.choices) || [];
+            picker.choicesContext = choicesContext(item);
+            if ($('picker-modal').open) renderPicker();
         });
     }
 
-    function renderPickerLoading() {
-        const grid = document.getElementById('picker-grid');
-        const empty = document.getElementById('picker-empty');
-        const countEl = document.getElementById('picker-count');
-        empty.textContent = 'Loading your team…';
-        empty.classList.remove('hidden');
-        grid.replaceChildren();
-        grid.style.display = 'none';
-        countEl.textContent = '…';
-        countEl.classList.remove('truncated');
+    // Compact fields from get_pokemon_choices in shop_obj.py: id, p (Pokédex id),
+    // b (base species id), n (localized species), nk (nickname), a (search alias),
+    // l (level), cp, s (shiny), g (gift), m (active), h (held item), e (can evolve with it).
+    function renderPicker() {
+        const {taking, choices} = state.picker;
+        const item = itemNamed(state.picker.item.name) || state.picker.item;  // Its holders can change.
+        const held = new Set(holders(item).map((holder) => holder.individual_id));
+        const eligible = (choices || []).filter((choice) => (
+            taking ? held.has(choice.id) : !isPicky(item) || choice.e === 1
+        ));
+        const query = state.picker.search.trim().toLowerCase();
+        const found = eligible.filter((choice) => (
+            [choice.nk, choice.n, choice.a, choice.h, choice.l, choice.p].filter(Boolean).join(' ').toLowerCase().includes(query)
+        ));
+        const shown = found.slice(0, PICKER_LIMIT);
+
+        const grid = $('picker-grid');
+        grid.replaceChildren(...shown.map(buildPickerTile));
+        if (grid.firstChild) grid.firstChild.tabIndex = 0;
+        grid.parentElement.scrollTop = 0;
+        $('picker-count').textContent = shown.length < found.length
+            ? `${shown.length} of ${found.length.toLocaleString()}. Search to narrow it down.` : '';
+
+        // A female Kirlia can't use a Dawn Stone, so the list can be empty before
+        // the player searches. Say that instead of blaming the search.
+        $('picker-search').classList.toggle('hidden', Boolean(choices) && !eligible.length);
+        $('picker-empty').classList.toggle('hidden', found.length > 0);
+        $('picker-empty').textContent = !choices ? 'Loading your Pokémon…'
+            : !choices.length ? 'You have no Pokémon yet.'
+            : !eligible.length && taking ? 'None of your Pokémon hold this item now.'
+            : !eligible.length ? 'None of your Pokémon can use this item right now. It stays in your bag.'
+            : 'No Pokémon match your search.';
+        // The search that had the focus is gone if nobody can use the item.
+        if (choices && !eligible.length && $('picker-modal').open) $('picker-close').focus();
     }
 
-    function closePicker() {
-        state.picker.open = false;
-        state.picker.item = null;
-        state.picker.search = '';
-        document.getElementById('picker-modal').classList.add('hidden');
+    function buildPickerTile(choice) {
+        const tile = buildTile();
+        const [image, name, facts] = tile.children;
+        const [figure, note] = facts.children;
+        // Regional and Mega forms without a picture use their base species. A shiny one
+        // uses the shiny base species before its own normal colors, as on Team.
+        const ids = [choice.p || 0, choice.b].filter((id) => id !== undefined);
+        setSprite(image, ...(choice.s ? ['shiny/', ''] : ['']).flatMap((folder) => ids.map((id) => pokemonSprite(id, folder))));
+        tile.dataset.id = choice.id;
+        tile.tabIndex = -1;
+        setPokemonName(name, choice.nk || choice.n || 'Unknown', choice.s, choice.g);
+        if (choice.l != null) addFact(figure, 'Lv', choice.l);
+        if (choice.cp != null) addFact(figure, 'CP', choice.cp.toLocaleString());
+        if (choice.nk) addFact(note, choice.n);
+        if (choice.m) addFact(note, 'Active');
+        if (choice.h) addFact(note, 'Holds', titleCase(choice.h));
+        tile.addEventListener('click', () => onPick(choice));
+        return tile;
     }
 
-    // Hard cap on rendered cards — long-time players can have 10k+
-    // captured Pokémon, and rendering all of them blows out the DOM, the
-    // lazy-image queue, and any hope of a smooth open. Past the cap we
-    // require search to drill down (which is the natural UX for "pick
-    // one of many" anyway).
-    const PICKER_RENDER_CAP = 60;
+    // The name of a shiny Pokémon or a gift is in foil. Only screen readers get the words.
+    function setPokemonName(label, name, shiny, gift) {
+        label.textContent = shiny || gift ? '' : name;
+        if (!shiny && !gift) return;
+        const foil = element('span', [shiny && 'px-shiny', gift && 'px-gift'].filter(Boolean).join(' '));
+        foil.append(element('span', 'sr-only', `${shiny ? 'Shiny ' : ''}${gift ? 'Gift ' : ''}`), name);
+        label.append(foil);
+    }
 
-    function renderPickerGrid() {
-        const grid = document.getElementById('picker-grid');
-        const empty = document.getElementById('picker-empty');
-        const countEl = document.getElementById('picker-count');
-        let choices = state.picker.choices || [];
+    // A quiet label, and its value if it has one.
+    function addFact(line, label, value) {
+        const fact = element('span', '', label);
+        if (value !== undefined) fact.append(' ', element('b', '', value));
+        if (line.firstChild) line.append(' ');
+        line.append(fact);
+    }
 
-        if (state.picker.choices === null) {
-            renderPickerLoading();
+    function titleCase(text) {
+        return text.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+    }
+
+    function onPick(choice) {
+        const {item, taking} = state.picker;
+        $('picker-modal').close();
+        if (taking) request('unequipItem', choice.id, item.name);
+        else request('useItemOnPokemon', item.name, choice.id);
+    }
+
+    // ---------- Keyboard ----------
+    function focusOn(target) {
+        if (!target?.getClientRects().length) return false;
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        return true;
+    }
+
+    // The closest element in the direction of an arrow key, as on a D-pad.
+    function neighbor(from, elements, key) {
+        const vertical = key === 'ArrowUp' || key === 'ArrowDown';
+        const sign = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
+        const [along, across] = vertical ? ['top', 'left'] : ['left', 'top'];
+        const start = from.getBoundingClientRect();
+        return Array.from(elements, (target) => {
+            const box = target.getBoundingClientRect();
+            return {target, ahead: (box[along] - start[along]) * sign, aside: Math.abs(box[across] - start[across])};
+        }).filter((step) => step.ahead > 5 && (vertical || step.aside < 5))
+            .sort((a, b) => a.ahead - b.ahead || a.aside - b.aside)[0]?.target;
+    }
+
+    const currentTile = () => document.querySelector('#items-grid .item-tile[aria-current="true"]');
+    const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
+    const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
+    const ballRows = () => $('catch-odds').classList.contains('hidden') ? [] : $('ball-list').children;
+    const actionButtons = () => Array.from(document.querySelectorAll(
+        '#det-actions button:enabled:not(.hidden), #goal-box:not(.hidden) #goal'));
+    const focusMainAction = () => focusOn(actionButtons().find((button) => button.matches('.primary')));
+
+    // The lists and categories are on the left, search is above, tiles are in the
+    // middle and the selected item's actions are on the right, or below in a narrow
+    // window. Returns true if the key did something.
+    function onPageKey(key, target) {
+        const search = $('shop-search');
+        if (key === '/' && target !== search) {
+            search.focus();
+            search.select();
+            return true;
+        }
+        if (key === 'Escape') {
+            if (state.search) {
+                setSearch('');
+                return focusOn(search);
+            }
+            if (target.matches('#det-actions *, #ball-list *')) return focusTile();
+            if (!currentTile()) return false;  // The window closes.
+            target.blur();
+            select(null);
+            return true;
+        }
+        if (target === search) return key === 'ArrowDown' && focusTile();
+        if (target.matches('.item-tile') && (key === 'Enter' || key === ' ')) {
+            select(target.dataset.itemName);
+            // Only the main action. When Buy turns off because the money ran out,
+            // pressing Enter again must not go on to use or take back the item.
+            return focusMainAction();
+        }
+        if (!key.startsWith('Arrow') || target.matches('select')) return false;
+
+        const vertical = key === 'ArrowUp' || key === 'ArrowDown';
+        const step = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
+        if (target.matches('.px-nav')) {
+            if (!vertical) return step > 0 && focusTile();
+            const rows = Array.from(document.querySelectorAll('#categories .px-nav'));
+            const next = rows[rows.indexOf(target) + step];
+            if (!next) return step > 0 && !$('reroll-btn').disabled && focusOn($('reroll-btn'));
+            openList(next.dataset.view || state.view, next.dataset.category || 'all');
+            return focusOn(next);
+        }
+        if (target.id === 'reroll-btn') {
+            return key === 'ArrowUp' ? focusCategory() : key === 'ArrowRight' && focusTile();
+        }
+        if (target.matches('.item-tile')) {
+            return focusOn(neighbor(target, document.querySelectorAll('#items-grid .item-tile'), key))
+                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) || focusOn($('close-panel')) : vertical ? focusOn(search) : focusCategory());
+        }
+        if ($('item-panel').contains(target)) {
+            if (target.id === 'goal' && !vertical) return false;  // Moves the slider.
+            return focusOn(neighbor(target, [$('close-panel'), ...ballRows(), ...actionButtons()], key)) || (step < 0 && focusTile())
+                || target.id === 'goal';  // Or Down would lower the goal.
+        }
+        return target === document.body && focusTile();
+    }
+
+    function onPopUpKey(popUp, key, target) {
+        if (target.matches('input')) {
+            if (key === 'Enter') key = 'ArrowDown';
+            if (key !== 'ArrowDown' && key !== 'ArrowUp') return false;
+        }
+        if (!key.startsWith('Arrow')) return false;
+        // Go through the tiles first. The rest can be closer when they scroll.
+        const stops = Array.from(popUp.querySelectorAll('button, input')).filter((stop) => stop.getClientRects().length);
+        const tiles = stops.filter((stop) => stop.matches('.item-tile'));
+        return (target.matches('.item-tile') && focusOn(neighbor(target, tiles, key)))
+            || focusOn(neighbor(target, stops, key));
+    }
+
+    function onKeyDown(event) {
+        const {key} = event;
+        const target = document.activeElement;
+        if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (state.intro && !event.repeat) {
+            endIntro();
+            // It covers the buttons, so these keys only close it.
+            if (key === 'Enter' || key === ' ' || key === 'Escape') {
+                event.preventDefault();
+                return;
+            }
+        }
+        // Holding Enter must not buy, use or reroll again and again.
+        if (event.repeat && (key === 'Enter' || key === ' ') && target.matches('button')) {
+            event.preventDefault();
             return;
         }
-
-        // Only show eligible Pokémon for evolution items.
-        if (state.picker.item && state.picker.item.category === 'evolution') {
-            choices = choices.filter((c) => c.e === 1);
+        const popUp = document.querySelector('dialog[open]');
+        if (popUp) {
+            // An Escape that the page leaves alone also closes the window.
+            if (key === 'Escape') popUp.close();
+            else if (!onPopUpKey(popUp, key, target)) return;
+            event.preventDefault();
+        } else if ($('nav-menu').classList.contains('hidden') && onPageKey(key, target)) {
+            event.preventDefault();
         }
-
-        const q = state.picker.search.trim().toLowerCase();
-        // Compact field names from Python — see get_pokemon_choices:
-        //   id=individual_id, p=pokedex_id, n=localized species, l=level,
-        //   s=shiny, m=is_main, h=held_item, nk=custom nickname,
-        //   a=optional internal species search alias
-        const matched = q
-            ? choices.filter((c) => {
-                const hay = [c.nk, c.n, c.a, c.h, String(c.l || ''), String(c.p || '')]
-                    .filter(Boolean).join(' ').toLowerCase();
-                return hay.includes(q);
-            })
-            : choices;
-
-        const visible = matched.slice(0, PICKER_RENDER_CAP);
-
-        // Count chip — show "60 / 16,626" when we capped, plain count otherwise.
-        if (matched.length > visible.length) {
-            countEl.textContent = `${visible.length} / ${matched.length.toLocaleString()}`;
-            countEl.title = `Showing ${visible.length} of ${matched.length} — type to narrow down`;
-            countEl.classList.add('truncated');
-        } else {
-            countEl.textContent = String(matched.length);
-            countEl.title = '';
-            countEl.classList.remove('truncated');
-        }
-
-        if (matched.length === 0) {
-            grid.replaceChildren();
-            // Three distinct empty states. The middle one matters because the
-            // eligibility filter above can empty the list on its own, with the
-            // search box untouched: a player whose only Kirlia is female sees
-            // zero Dawn Stone candidates, and blaming a search they never typed
-            // reads as a broken picker rather than an answer.
-            const eligibilityEmptied = !q && choices.length === 0
-                && state.picker.choices.length > 0;
-            empty.textContent = state.picker.choices.length === 0
-                ? "You don't have any Pokémon yet."
-                : eligibilityEmptied
-                    ? 'None of your Pokémon can use this item.'
-                    : 'No Pokémon match that search.';
-            empty.classList.remove('hidden');
-            grid.style.display = 'none';
-            return;
-        }
-        empty.classList.add('hidden');
-        grid.style.display = '';
-
-        const frag = document.createDocumentFragment();
-        visible.forEach((choice) => frag.appendChild(buildPickerCard(choice)));
-
-        // Footer row when truncated — gives the user an obvious "more
-        // exist, refine to see them" cue instead of leaving them guessing.
-        if (matched.length > visible.length) {
-            const more = document.createElement('div');
-            more.className = 'picker-more-hint';
-            more.textContent =
-                `+ ${(matched.length - visible.length).toLocaleString()} more — type a name or level to find a specific Pokémon`;
-            frag.appendChild(more);
-        }
-
-        grid.replaceChildren(frag);
-        grid.scrollTop = 0;
     }
 
-    function buildPickerCard(choice) {
-        // n is the localized species; nk is a meaningful custom nickname.
-        // Other compact fields: id, p, b (base_id), l, cp, s, m, h, a (search alias).
-        // Match the Ankidex `.pokemon-card` shape so it picks up the same
-        // hover/sprite/border treatment automatically. Team-specific bits
-        // (level, CP, active/shiny marks, held item) layer on top.
-        const isMain = !!choice.m;
-        const isShiny = !!choice.s;
-        const isEligible = !!choice.e;
-        const heldItem = choice.h || '';
-        const nickname = choice.nk || '';
-        const name = choice.n || '';
-        const displayName = nickname || name || 'Unknown';
-
-        const card = document.createElement('div');
-        card.className = 'pokemon-card team-card state-caught';
-        if (isMain) card.classList.add('is-main');
-        if (isEligible) card.classList.add('is-eligible');
-
-        if (choice.l !== null && choice.l !== undefined) {
-            const lvl = document.createElement('div');
-            lvl.className = 'team-card-level';
-            lvl.textContent = 'Lv ' + choice.l;
-            card.appendChild(lvl);
-        }
-
-        if (choice.cp !== null && choice.cp !== undefined) {
-            const cp = document.createElement('div');
-            cp.className = 'team-card-cp';
-            cp.textContent = 'CP ' + choice.cp.toLocaleString();
-            card.appendChild(cp);
-        }
-
-        if (isMain || isShiny) {
-            const marks = document.createElement('div');
-            marks.className = 'team-card-marks';
-            if (isMain) {
-                const m = document.createElement('span');
-                m.className = 'mark mark-main';
-                m.textContent = '★';
-                m.title = 'Active Pokémon';
-                marks.appendChild(m);
-            }
-            if (isShiny) {
-                const s = document.createElement('span');
-                s.className = 'mark mark-shiny';
-                s.textContent = '✦';
-                s.title = 'Shiny';
-                marks.appendChild(s);
-            }
-            card.appendChild(marks);
-        }
-
-        const spriteWrap = document.createElement('div');
-        spriteWrap.className = 'card-sprite';
-        const img = document.createElement('img');
-        // Explicit width/height attrs lock layout space before the
-        // sprite request fires — without them, the img collapses to 0
-        // and the card's column-flex shrinks to just the level pill.
-        img.width = 96;
-        img.height = 96;
-        // Reconstruct sprite path on the JS side — avoids shipping a
-        // ~100-byte URL per Pokémon in the inventory payload.
-        img.src = `../user_files/sprites/front_default/${choice.p || 0}.png`;
-        img.alt = displayName;
-        let baseFallbackTried = false;
-        img.onerror = () => {
-            // Stage 1 Fallback: Try the base species ID (choice.b) if different from choice.p.
-            // This handles regional/mega forms that don't have their own sprites.
-            if (!baseFallbackTried && choice.b && choice.b !== choice.p) {
-                baseFallbackTried = true; // Prevent infinite loop if baseId also fails
-                img.src = `../user_files/sprites/front_default/${choice.b}.png`;
-            } else {
-                // Stage 2 Fallback: Placeholder, then dim if even that fails.
-                img.onerror = () => { img.style.opacity = '0.25'; };
-                img.src = '../user_files/sprites/front_default/0.png';
-            }
-        };
-        spriteWrap.appendChild(img);
-        card.appendChild(spriteWrap);
-
-        const info = document.createElement('div');
-        info.className = 'card-info';
-        const nameEl = document.createElement('div');
-        nameEl.className = 'card-name';
-        nameEl.textContent = displayName;
-        info.appendChild(nameEl);
-
-        // Second line: held item (or species when nickname differs).
-        const metaParts = [];
-        if (heldItem) {
-            metaParts.push(`<span class="meta-held">Holds ${esc(titleCase(heldItem))}</span>`);
-        } else if (nickname && name && nickname.toLowerCase() !== name.toLowerCase()) {
-            metaParts.push(esc(name));
-        }
-        if (metaParts.length > 0) {
-            const meta = document.createElement('div');
-            meta.className = 'team-card-meta';
-            meta.innerHTML = metaParts.join(' · ');
-            info.appendChild(meta);
-        }
-        card.appendChild(info);
-
-        card.addEventListener('click', () => onPickerChoose(choice));
-        return card;
+    // ---------- Wiring ----------
+    function navRow(className, {label, icon}, open) {
+        const row = element('button', 'px-nav ' + className);
+        const image = element('img', 'icon-item-sprite');
+        image.alt = '';
+        image.src = ITEM_SPRITES + icon + '.png';
+        row.append(image, label, element('span', 'count'));
+        // Opening a list moves the rows, so the second click of a double click
+        // would land on another one.
+        row.addEventListener('click', (e) => e.detail < 2 && open());
+        return row;
     }
 
-    function titleCase(s) {
-        return String(s || '').replace(/-/g, ' ').replace(
-            /\w\S*/g, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase()
-        );
-    }
+    function buildSidebar() {
+        const select = $('category-select');
+        for (const view of VIEWS) {
+            const row = navRow('view', view, () => {
+                // The other list opens at the same category. The open list leads
+                // back to everything in it, which its arrow shows.
+                openList(view.id, view.id === state.view ? 'all' : state.category);
+            });
+            row.dataset.view = view.id;
+            row.prepend(element('span', 'px-arrow previous'));
+            $('categories').append(row);
 
-    function esc(s) {
-        return String(s == null ? '' : s)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-    }
-
-    function onPickerChoose(choice) {
-        const item = state.picker.item;
-        if (!item || !bridge || !bridge.useItemOnPokemon) {
-            closePicker();
-            return;
+            // A narrow window has one menu for both lists in place of the sidebar.
+            const group = element('optgroup');
+            group.label = view.label;
+            group.append(new Option(view.label, view.id + ' all'),
+                ...CATEGORIES.map(({id, label}) => new Option(`${view.short}: ${label}`, view.id + ' ' + id)));
+            select.append(group);
         }
-        closePicker();
-        // Held-item / evolution might change the team — invalidate so
-        // the next open re-fetches fresh data.
-        state.picker.choices = null;
-        // choice.id == individual_id in the compact payload.
-        bridge.useItemOnPokemon(item.name, choice.id, function (result) {
-            if (!result) return;
-            if (result.message) showToast(result.message, !result.ok);
+        const list = element('div');
+        list.id = 'category-list';
+        for (const category of CATEGORIES) {
+            const row = navRow('', category, () => openList(state.view, category.id));
+            row.dataset.category = category.id;
+            list.append(row);
+        }
+        $('categories').append(list);
+        select.addEventListener('change', () => openList(...select.value.split(' ')));
+    }
+
+    function bindUI() {
+        // Picking an item opens the panel and moves the tiles, so the second half of a
+        // double click could land on Buy or on another item. It only counts where the
+        // first half was. The keyboard has no `detail`.
+        let started = null;
+        for (const type of ['mousedown', 'click']) {
+            document.addEventListener(type, (e) => {
+                const button = e.target.closest('button');
+                if (e.detail < 2) {
+                    if (type === 'mousedown') started = button;
+                } else if (button !== started) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+        }
+
+        $('shop-search').addEventListener('input', (e) => setSearch(e.target.value));
+        $('clear-search').addEventListener('click', () => {
+            setSearch('');
+            $('shop-search').focus();
         });
-    }
 
-    function bindPickerUI() {
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && state.picker.open && state.picker.refreshOnShow) {
-                loadPickerChoices();
-            }
+        for (const type of ['focusin', 'click']) {
+            $('items-grid').addEventListener(type, (e) => {
+                const tile = e.target.closest('.item-tile');
+                if (tile) select(tile.dataset.itemName);
+            });
+        }
+        $('close-panel').addEventListener('click', () => {
+            $('close-panel').blur();
+            select(null);
         });
-        document.getElementById('picker-close').addEventListener('click', closePicker);
-        document.getElementById('picker-cancel').addEventListener('click', closePicker);
-        document.getElementById('picker-modal').addEventListener('click', (e) => {
-            if (e.target.classList.contains('picker-backdrop')) closePicker();
+        document.addEventListener('pointermove', () => document.body.classList.remove('tiles-moved'));
+        // A press on the intro itself doesn't reach the button under it. The second half
+        // of the double click that picked the ball doesn't count.
+        document.addEventListener('mousedown', (e) => state.intro && e.detail < 2 && endIntro(), true);
+        for (const type of ['resize', 'scroll']) window.addEventListener(type, () => state.intro && placeIntro(), true);
+        $('buy-btn').addEventListener('click', () => {
+            const item = itemNamed(state.selected);
+            saveGoal();  // The last one goes first, so that this purchase counts.
+            request('buy', item.name, item.is_tm);
         });
-        // Debounce search re-renders — typing fast in a 16k-row list
-        // shouldn't kick a full filter+render on every keystroke.
+        $('use-btn').addEventListener('click', onUse);
+        $('take-btn').addEventListener('click', onTake);
+        $('wishlist-btn').addEventListener('click', () => {
+            const item = itemNamed(state.selected);
+            if (!item || state.reached) return;
+            saveGoal();
+            state.wish = (state.data.item_wishlist || []).includes(item.name) ? null : item.name;
+            request('toggleWishlist', item.name);
+        });
+        $('goal').addEventListener('input', () => {
+            const item = itemNamed(state.selected);
+            if (state.reached) return paintWish(item);  // It is off the wishlist already.
+            state.draft = {name: item.name, goal: [0, ...goalSteps(item)][$('goal').value]};
+            paintWish(item);
+            clearTimeout(goalTimer);
+            goalTimer = setTimeout(saveGoal, 250);
+        });
+
+        $('reroll-btn').addEventListener('click', onReroll);
+        $('confirm-skip').addEventListener('click', (e) => {
+            const skip = e.currentTarget;
+            skip.setAttribute('aria-pressed', String(skip.getAttribute('aria-pressed') !== 'true'));
+        });
+        $('confirm-cancel').addEventListener('click', () => $('confirm-modal').close());
+        $('confirm-ok').addEventListener('click', confirmReroll);
+        $('picker-close').addEventListener('click', () => $('picker-modal').close());
+        for (const popUp of document.querySelectorAll('dialog')) {
+            // A click on the shade around the box closes it. Selecting text and
+            // letting go of the mouse out there does not.
+            let pressed = null;
+            popUp.addEventListener('pointerdown', (e) => { pressed = e.target; });
+            popUp.addEventListener('click', (e) => {
+                if (e.target === popUp && pressed === popUp) popUp.close();
+            });
+        }
+
+        // Typing fast in a list of 16,000 must not redraw it for every letter.
         let searchTimer = null;
-        document.getElementById('picker-search').addEventListener('input', (e) => {
-            state.picker.search = e.target.value || '';
+        $('picker-search').addEventListener('input', (e) => {
+            state.picker.search = e.target.value;
             clearTimeout(searchTimer);
-            searchTimer = setTimeout(renderPickerGrid, 80);
+            searchTimer = setTimeout(renderPicker, 80);
         });
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && $('picker-modal').open && state.picker.refreshOnShow) loadPickerChoices();
+        });
+        document.addEventListener('keydown', onKeyDown);
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+        buildSidebar();
         bindUI();
-        bindPickerUI();
-        // Dropdown nav: wire from the shared switcher once the channel resolves
-        // so it has the live NavBridge. See ankimon_items_web/nav-switcher.js.
-        initChannel(() => {
-            if (window.wireNavSwitcher) window.wireNavSwitcher(window.nav);
+        // The page has one channel, so it hands its NavBridge to the shared
+        // screen menu. See nav-switcher.js.
+        initChannel((nav) => {
+            if (window.wireNavSwitcher) window.wireNavSwitcher(nav);
         });
     });
 })();

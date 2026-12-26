@@ -254,6 +254,7 @@ class SettingsWindow(QMainWindow):
             if key == "battle.automatic_battle":
                 combo.currentIndexChanged.connect(self._update_auto_catch_scope)
             self.input_widgets[key] = combo
+            self.setting_control_widgets[key] = combo
             layout.addWidget(combo)
             created_widgets.append(combo)
             return created_widgets, friendly_name, description
@@ -362,6 +363,7 @@ class SettingsWindow(QMainWindow):
                     "Technical Settings": {
                         "settings": [
                             "Allow Background Checks",
+                            "Allow AnkiWeb Updates",
                             "Prevent Ankimon News on Startup",
                             "Developer Mode",
                         ]
@@ -404,6 +406,8 @@ class SettingsWindow(QMainWindow):
                         "settings": [
                             "Key for Flee or Defeat",
                             "Key for Items or Catch",
+                            "Key for Defeat",
+                            "Key for Catch",
                             "Key for Team Cycling",
                             "Key for Opening/Closing Ankimon",
                             "Allow Choosing Moves",
@@ -412,6 +416,7 @@ class SettingsWindow(QMainWindow):
                     "Level Settings": {
                         "settings": [
                             "Remove Level Cap",
+                            "Auto Move Replacement",
                         ]
                     },
                 },
@@ -419,6 +424,7 @@ class SettingsWindow(QMainWindow):
             "Styling": {
                 "settings": [
                     "Team Overview in Deck Overview",
+                    "Color Map Links by Type",
                     "Animate Time",
                     "Show GIFs Across Ankimon",
                     "Show Sprites Across Ankimon",
@@ -442,6 +448,7 @@ class SettingsWindow(QMainWindow):
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
                     "Pop-Up on Item Receive",
+                    "Pop-Up on Wishlist Item Receive",
                 ],
                 "subgroups": {
                     "HUD Element Toggles": {
@@ -457,11 +464,16 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
-                            "Show Status Badge",
+                            "Show Enemy Type",
+                            "Show Player Status",
+                            "Show Enemy Status",
+                            "Status Style",
                             "Show Pokéball Icon",
-                            "Show Enemy Shiny Star",
-                            "Show Player Shiny Star",
+                            "Show Enemy Shiny Name",
+                            "Show Player Shiny Name",
                             "Show Text Message Box in Reviewer",
+                            "Show Moves in Battle Log",
+                            "Show Effects in Battle Log",
                             "Styling",
                         ]
                     }
@@ -480,6 +492,7 @@ class SettingsWindow(QMainWindow):
                     "Goal of Daily Average Cards",
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
+                    "Item Wishlist",
                 ]
             },
             "Generations": {
@@ -614,12 +627,6 @@ class SettingsWindow(QMainWindow):
         from .. import singletons
 
         try:
-            if is_alive(services.pokemon_pc):
-                services.pokemon_pc.refresh_gui()
-        except Exception:
-            pass
-
-        try:
             if is_alive(services.reviewer):
                 services.reviewer.refresh_hud()
         except Exception:
@@ -647,8 +654,7 @@ class SettingsWindow(QMainWindow):
             pass
 
         # Refresh the live AnkimonItemsWeb view if it is open. The web shell
-        # displays the reviewer and PC box content, both of which depend on
-        # the sprite visibility setting.
+        # shows sprites on most screens, such as the Pokémon PC.
         try:
             items_web = singletons._items_web_window
             if is_alive(items_web):
@@ -714,7 +720,7 @@ class SettingsWindow(QMainWindow):
             else bool(self.config.get("gui.hud_styling", True))
         )
 
-        for key in ("gui.hud_xp_bar", "gui.hud_hp_bars"):
+        for key in ("gui.hud_xp_bar", "gui.hud_hp_bars", "gui.hud_status_style"):
             for button in getattr(self.input_widgets.get(key), "buttons", lambda: [])():
                 button.setEnabled(styling_enabled)
             for widgets in (

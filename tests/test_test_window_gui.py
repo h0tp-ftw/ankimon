@@ -26,8 +26,7 @@ Pins the OBSERVABLE contract of the ported encounter display:
   ``hook_registry`` seam (not ``mw.catchpokemon``/``mw.defeatpokemon``).
 
 These need real PyQt6 (a QApplication), so they run in the Qt / Tier-2 env;
-the whole module skips cleanly where PyQt6 is absent — mirroring
-``test_pokemon_details_gui.py``. Run standalone with::
+the whole module skips cleanly where PyQt6 is absent. Run standalone with::
 
     pytest tests/test_test_window_gui.py
 """
@@ -252,7 +251,7 @@ def test_init_ui_builds_persistent_scaffolding(make_window):
     # The Ankimon logo landed on the persistent label
     assert win.main_label.pixmap() is not None
     assert not win.main_label.pixmap().isNull()
-    assert win.windowTitle() == "Ankimon Window"
+    assert win.windowTitle() == "Ankimon"
 
 
 @pytest.mark.parametrize("view", ["first_encounter", "battle", "death"])
@@ -347,9 +346,6 @@ def test_hp_none_values_render_in_encounter_and_battle_views(make_window):
     enemy = _FakePokemon("charizard", 6, hp=None, max_hp=None, type=["fire", "flying"])
     win = make_window(main=main, enemy=enemy)
 
-    assert win._safe_hp_pair(None, None) == (0, 1)
-    assert win._safe_hp_pair("invalid", 0) == (0, 1)
-
     win.display_first_encounter()
     assert win.current_view == "battle"
     assert not win.main_label.pixmap().isNull()
@@ -358,13 +354,6 @@ def test_hp_none_values_render_in_encounter_and_battle_views(make_window):
     win.display_battle()
     assert win.current_view == "battle"
     assert not win.main_label.pixmap().isNull()
-
-
-def test_hp_values_are_clamped_to_normalized_maximum(make_window):
-    win = make_window()
-
-    assert win._safe_hp_pair(150, 100) == (100, 100)
-    assert win._safe_hp_pair(10**400, 1) == (1, 1)
 
 
 def test_first_encounter_resets_counter_and_battle_does_not_increment(make_window):
@@ -487,17 +476,28 @@ def test_new_encounter_clears_debounce_carryover(make_window, monkeypatch):
     assert win.current_view == "battle"
 
 
-def test_death_screen_survives_missing_pokedex_species_id(make_window, monkeypatch):
-    """``search_pokedex`` returns ``[]`` on an unknown name; the death screen
-    must not crash with ``int([])`` — it falls back to the species id."""
+def test_death_screen_survives_a_name_the_pokedex_does_not_know(make_window):
     win = make_window(enemy=_FakePokemon("nonexistentmon", 6))
-    monkeypatch.setattr(
-        sys.modules[_MODULE_NAME], "search_pokedex", lambda name, var: []
-    )
-    # Should render without raising TypeError.
     win.display_pokemon_death()
     assert win.current_view == "death"
     assert not win.main_label.pixmap().isNull()
+
+
+def test_death_screen_shows_the_same_sprite_as_the_battle(make_window, tmp_path):
+    """Built from the species id, it lost a Spinda's spots and a shiny's colours."""
+    from PyQt6.QtGui import QColor, QImage
+
+    own = tmp_path / "327-of-this-individual.png"
+    image = QImage(96, 96, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#12ab34"))
+    assert image.save(str(own))
+
+    win = make_window(enemy=_FakePokemon("spinda", 327, sprite_path=own))
+    win.display_pokemon_death()
+
+    # The card draws the sprite 230 pixels wide, 15 from its top left corner.
+    card = win.main_label.pixmap().toImage()
+    assert card.pixelColor(130, 130).name() == "#12ab34"
 
 
 def test_death_buttons_route_through_hook_registry_seam(make_window, monkeypatch):
@@ -520,11 +520,10 @@ def test_death_buttons_route_through_hook_registry_seam(make_window, monkeypatch
     )
 
     win.display_pokemon_death()
-    assert win.windowTitle() != "Ankimon Window"  # death title shows catch_or_free
+    assert win.windowTitle() == "Ankimon"  # the death screen keeps the title
 
     win.catch_button.click()
     assert calls == [("catch", {6, 25})]
-    assert win.windowTitle() == "Ankimon Window"  # reset before the callback runs
 
     win.kill_button.click()
     assert calls == [("catch", {6, 25}), ("defeat",)]
@@ -645,8 +644,7 @@ def test_zero_experience_does_not_crash_the_xp_bar(
     ``find_experience_for_level`` return value, so this pins the divisor guard
     itself and stays valid however that lookup behaves — main clamps its
     sub-100 result to ``max(1, experience)``, so no real growth rate reaches 0
-    today. Both renders compute the divisor (``window_show`` for the first
-    encounter, ``pokemon_display_battle`` for the rest), so both are driven.
+    today. The first encounter and later turns share one render; both are driven.
     """
     monkeypatch.setattr(tw_module, "find_experience_for_level", lambda *a, **kw: 0)
 
@@ -845,6 +843,29 @@ def test_pokemon_display_battle_tips_the_fainted_side(make_window):
     # calculation blowing up the paint pass, not a specific pixel assertion.
     win.display_battle()
     assert not win.main_label.pixmap().isNull()
+
+
+@pytest.mark.parametrize(
+    "render, tips",
+    [("pokemon_display_first_encounter", []), ("pokemon_display_battle", [1, -1])],
+)
+def test_only_later_turns_tip_fainted_sprites(make_window, monkeypatch, render, tips):
+    """The first frame leaves a Pokémon with no HP standing; each side tips its own way."""
+    win = make_window(
+        main=_FakePokemon("pikachu", 25, hp=0),
+        enemy=_FakePokemon("charizard", 6, hp=0),
+    )
+    tipped = []
+
+    def draw(painter, pixmap, x, y, w, h, fainted, tip_direction=1):
+        if fainted:
+            tipped.append(tip_direction)
+
+    monkeypatch.setattr(win, "_draw_pokemon_sprite", draw)
+
+    getattr(win, render)()
+
+    assert tipped == tips
 
 
 # ---------------------------------------------------------------------------

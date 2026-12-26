@@ -1,0 +1,16 @@
+/* Developer: the panels arm wrestle. The referee and the arms are two pictures. */
+.wrestle { position: absolute; width: 380px; pointer-events: none; image-rendering: pixelated; }
+.wrestle:nth-last-child(2) { z-index: -2; }  /* He stands behind the panels. */
+
+/* The panels step aside, and what is empty in the player's one folds away. */
+.apart > .pair-arrow { visibility: hidden; }
+.apart > .side:not(.offer) { translate: calc(-1 * var(--out)); rotate: var(--sulk); }
+.apart > .offer { translate: var(--out); }
+.apart > .side:not(.offer) > .side-frame { right: var(--tuck); }
+
+@media (max-width: 950px) { .apart > .side > .source-details { visibility: hidden; } }
+@media (max-width: 535px) {
+	.wrestle:nth-last-child(2) { z-index: auto; }  /* Here he stands on one panel, in front of the other. */
+	.apart > .side:not(.offer) > .side-frame { right: 0; bottom: var(--tuck); }
+	.pair:has(> .wrestle) #installed-from { justify-content: start; text-align: left; }  /* In Releases it leaves them the corner. */
+}

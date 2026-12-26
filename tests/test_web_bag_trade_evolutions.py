@@ -239,6 +239,24 @@ def test_rhydon_is_offered_the_protector(shop_obj):
     assert choices[rhydon["individual_id"]].get("e") == 1
 
 
+def test_only_a_rotom_can_use_the_rotom_catalog(shop_obj):
+    wash, gloom = _pokemon("rotomwash", 10009), _pokemon("gloom", 44)
+
+    class CatalogHost(_StubHost):
+        _categorize = lambda self, name, is_tm: "form"  # noqa: E731
+
+    host = CatalogHost()
+    monkeypatched = shop_obj.services.db
+    shop_obj.services.db = types.SimpleNamespace(get_all_pokemon=lambda: [wash, gloom])
+    try:
+        choices = shop_obj.AnkimonItemsWeb.get_pokemon_choices(host, "rotom-catalog")
+    finally:
+        shop_obj.services.db = monkeypatched
+    assert [c["id"] for c in choices["choices"] if c.get("e")] == [
+        wash["individual_id"]
+    ]
+
+
 def test_use_item_evolutions_are_still_offered(shop_obj):
     """The other branch of the predicate must keep working (Gloom + Leaf Stone)."""
     gloom = _pokemon("gloom", 44)
@@ -252,7 +270,12 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
     [
         ("Peat-Block", "evolution"),
         ("Super-Potion", "heal"),
+        ("Antidote", "heal"),
+        ("Lum Berry", "heal"),
+        ("Oran-Berry", "other"),
         ("Helix-Fossil", "fossil"),
+        ("Fossilized-Bird", "fossil"),
+        ("Rotom-Catalog", "form"),
         ("Net-Ball", "pokeball"),
         ("Smoke-Ball", "escape"),
         ("Fresh-Start-Mochi", "ev"),
@@ -264,13 +287,31 @@ def test_web_bag_recognizes_sprite_cased_items(shop_obj, name, category):
         evolution_items={"peat-block"},
         hp_heal_items={"super-potion": 60},
         fossil_pokemon={"helix-fossil": 138},
-        pokeball_chances={"net-ball": 12, "smoke-ball": 1},
+        poke_balls={"net-ball": 12, "smoke-ball": 1},
         escape_items={"smoke-ball": True},
         ev_items={"fresh-start-mochi"},
     )
     host = types.SimpleNamespace(item_window=bag)
     assert shop_obj.AnkimonItemsWeb._categorize(host, name, False) == category
     assert shop_obj.AnkimonItemsWeb._categorize(host, name, True) == "tm"
+
+
+def test_web_bag_does_not_promise_that_a_held_berry_works(shop_obj, monkeypatch):
+    from Ankimon.localized_text import item_description
+    from Ankimon.pyobj.translator import Translator
+
+    german = types.SimpleNamespace(get=lambda key, default=None: 6)
+    monkeypatch.setattr(shop_obj.services, "settings", german)
+    monkeypatch.setattr(shop_obj.services, "translator", Translator(6))
+    assert "zum Tragen" in item_description("lum-berry")
+
+    host = types.SimpleNamespace(
+        _categorize=lambda name, is_tm: "heal", _lookup_description=lambda name: ""
+    )
+    entry = shop_obj.AnkimonItemsWeb._serialize_item(
+        host, "lum-berry", False, True, 350, "", 1
+    )
+    assert entry["description"] == "Behebt alle Statusprobleme."
 
 
 @pytest.mark.parametrize(
@@ -379,6 +420,60 @@ def test_species_without_an_item_evolution_is_not_offered(shop_obj):
     assert "e" not in choices[pikachu["individual_id"]]
 
 
+def test_the_picker_knows_a_shiny_one_and_a_gift(shop_obj):
+    looks = {
+        "plain": {"shiny": False},
+        "shiny": {"shiny": True},
+        "gift": {"shiny": False, "gift_id": "one"},
+        "both": {"shiny": True, "gift_id": "two"},
+    }
+    mons = [
+        {**_pokemon("pikachu", 25), **look, "individual_id": key}
+        for key, look in looks.items()
+    ]
+    choices = _choices(shop_obj, mons, "protector")
+    found = {key: choice.keys() & {"s", "g"} for key, choice in choices.items()}
+    assert found == {"plain": set(), "shiny": {"s"}, "gift": {"g"}, "both": {"s", "g"}}
+
+
+def test_the_bag_and_the_mobile_team_know_a_gift(shop_obj):
+    from Ankimon.functions.gift_codes import build_gift_pokemon
+
+    look = {"id": 25, "level": 5, "shiny": False}
+    gift = {**build_gift_pokemon({"id": "one", "pokemon": look}), "held_item": "leftovers"}
+    mons = {
+        "caught": {**gift, "individual_id": "caught", "gift_id": None},
+        "gift": {**gift, "individual_id": "gift"},
+    }
+    services = _stub_services([])
+    services.db = types.SimpleNamespace(
+        get_all_pokemon=lambda: list(mons.values()),
+        get_all_items=lambda: [],
+        get_team=lambda: [{"individual_id": key} for key in mons],
+        get_pokemon=mons.get,
+    )
+    host = types.SimpleNamespace(
+        shop_manager=types.SimpleNamespace(
+            get_daily_items=lambda _today: [],
+            get_daily_tms=lambda _today: [],
+            stock_left=lambda _today: {},
+            get_callback=lambda _key: 0,
+            daily_items_reroll_cost=0,
+        ),
+        _serialize_item=lambda **item: item,
+        _get_skip_reroll_today=lambda _today: False,
+        _wishlist_setting_ids=lambda: [],
+        item_window=None,
+    )
+    with patch.object(shop_obj, "services", services):
+        (item,) = shop_obj.AnkimonItemsWeb.get_inventory_data(host)["items"]
+        team = shop_obj.MobileBridge.getTeamStatus(None)
+    assert "error" not in team, team
+    for shown in (item["equipped_instances"], team["team"]):
+        gifts = {mon["individual_id"]: mon["gift"] for mon in shown}
+        assert gifts == {"caught": False, "gift": True}
+
+
 @pytest.mark.parametrize("language,species_name", [(9, "Pikachu"), (1, "ピカチュウ")])
 def test_custom_nickname_keeps_a_separate_searchable_species(
     shop_obj, language, species_name
@@ -398,6 +493,24 @@ def test_custom_nickname_keeps_a_separate_searchable_species(
         assert choice["a"] == "pikachu"
     else:
         assert "a" not in choice
+
+
+@pytest.mark.parametrize(
+    "nickname,shown",
+    [
+        ("", None),
+        ("Pumpkaboo", None),
+        ("pumpkaboosuper", None),
+        ("Super Pumpkaboo", None),
+        ("Pie", "Pie"),
+    ],
+)
+def test_a_form_can_be_told_from_the_others_of_its_species(shop_obj, nickname, shown):
+    """Large and Super Pumpkaboo have the same picture."""
+    mon = _pokemon("pumpkaboosuper", 10029)
+    mon["nickname"] = nickname
+    choice = _choices(shop_obj, [mon], "linking-cord")[mon["individual_id"]]
+    assert (choice["n"], choice.get("nk")) == ("Super Pumpkaboo", shown)
 
 
 @pytest.mark.parametrize("nickname", ["", "PIKACHU", "ピカチュウ"])

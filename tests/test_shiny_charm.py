@@ -142,7 +142,7 @@ def test_maybe_grant_shiny_charm_never_raises(monkeypatch):
     fake_db.get_item.side_effect = None
     fake_db.add_item.side_effect = None
     monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour",
+        "Ankimon.functions.drawing_utils.show_message",
         MagicMock(side_effect=RuntimeError("reviewer closed")),
     )
     assert pokedex_functions.maybe_grant_shiny_charm(fake_db) is True
@@ -221,9 +221,7 @@ def test_maybe_grant_shiny_charm_grants_and_notifies_when_complete(monkeypatch):
     fake_db.get_item.return_value = None
     monkeypatch.setattr(pokedex_functions, "is_pokedex_complete", lambda db: True)
     tooltip_mock = MagicMock()
-    monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour", tooltip_mock
-    )
+    monkeypatch.setattr("Ankimon.functions.drawing_utils.show_message", tooltip_mock)
 
     assert pokedex_functions.maybe_grant_shiny_charm(fake_db) is True
     fake_db.add_item.assert_called_once_with("shiny-charm", 1)
@@ -235,9 +233,7 @@ def test_maybe_grant_shiny_charm_silent_skips_tooltip(monkeypatch):
     fake_db.get_item.return_value = None
     monkeypatch.setattr(pokedex_functions, "is_pokedex_complete", lambda db: True)
     tooltip_mock = MagicMock()
-    monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour", tooltip_mock
-    )
+    monkeypatch.setattr("Ankimon.functions.drawing_utils.show_message", tooltip_mock)
 
     assert pokedex_functions.maybe_grant_shiny_charm(fake_db, silent=True) is True
     fake_db.add_item.assert_called_once_with("shiny-charm", 1)
@@ -304,9 +300,7 @@ def test_save_caught_pokemon_grants_shiny_charm_on_final_new_species(monkeypatch
     monkeypatch.setattr(pokedex_functions, "is_pokedex_complete", lambda db: True)
     monkeypatch.setattr(encounter_functions, "_in_bulk_resolve", lambda: False)
     tooltip_mock = MagicMock()
-    monkeypatch.setattr(
-        "Ankimon.functions.drawing_utils.tooltipWithColour", tooltip_mock
-    )
+    monkeypatch.setattr("Ankimon.functions.drawing_utils.show_message", tooltip_mock)
 
     encounter_functions.save_caught_pokemon(_make_enemy(25))
 
@@ -355,6 +349,13 @@ def test_save_caught_pokemon_scans_dex_on_first_catch_for_a_save(monkeypatch):
     monkeypatch.setattr(services, "db", fake_db)
     grant_mock = MagicMock(return_value=False)
     monkeypatch.setattr(encounter_functions, "maybe_grant_shiny_charm", grant_mock)
+
+    # A failed payment must leave the first-catch scan available for the retry.
+    fake_db.save_pokemon.side_effect = OSError("failed ball payment")
+    with pytest.raises(OSError, match="failed ball payment"):
+        encounter_functions.save_caught_pokemon(_make_enemy(25), spend_item="poke-ball")
+    grant_mock.assert_not_called()
+    fake_db.save_pokemon.side_effect = None
 
     encounter_functions.save_caught_pokemon(_make_enemy(25))
 
@@ -637,6 +638,49 @@ def test_handle_buy_shiny_charm_succeeds_once_and_blocks_duplicate(
     assert "already owned" in res2["message"].lower()
     assert w.shop_manager._state["trainer.cash"] == 50_000
     give_mock.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["Black-Augurite", "Peat-Block"])
+def test_mart_charges_for_items_with_capitalized_sprite_names(
+    shop_obj, monkeypatch, name
+):
+    """The Mart stocks items by sprite filename, and these two are capitalized.
+
+    This goes through the Mart's own stock, price and purchase code. It once
+    matched items.csv by the raw name, missed, and sold both for 0.
+    """
+    # The window's real methods on a plain object: a QDialog needs a QApplication.
+    methods = {
+        key: value
+        for key, value in vars(shop_obj.AnkimonItemsWeb).items()
+        if not key.startswith("__")
+    }
+    w = type("Mart", (), methods)()
+    w.item_window = None
+    w.shop_manager = _make_stub_shop(cash=5000).shop_manager
+    w.shop_manager.settings_obj = None
+    w.shop_manager.get_daily_items = lambda day: [{"name": name}]
+    w.shop_manager.get_daily_tms = lambda day: []
+    w.shop_manager.stock_left = lambda day: {}
+    db = MagicMock()
+    db.get_all_items.return_value = []
+    db.get_all_pokemon.return_value = []
+    db.get_user_data.return_value = None
+    monkeypatch.setattr(shop_obj.services, "db", db)
+    give_mock = MagicMock()
+    monkeypatch.setattr(shop_obj, "give_item", give_mock)
+
+    (item,) = w.get_inventory_data()["items"]
+    assert (item["name"], item["price"]) == (name, 3000)
+
+    assert w.handle_buy(name, False)["ok"] is True
+    assert w.shop_manager._state["trainer.cash"] == 2000
+    give_mock.assert_called_once_with(name, None)
+
+    # 2000 left is not enough for a second one.
+    assert w.handle_buy(name, False)["ok"] is False
+    assert w.shop_manager._state["trainer.cash"] == 2000
+    give_mock.assert_called_once()
 
 
 def test_handle_use_blocks_shiny_charm(shop_obj):

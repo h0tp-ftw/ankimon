@@ -12,7 +12,9 @@ from .battle import simulate_battle_with_poke_engine
 from .battle_state import (
     COMPANION_SWITCH,
     _AnkimonEngineState,
+    clear_active_pokemon_confusion,
     clear_active_pokemon_status,
+    current_wild_types,
     diff_states,
     locked_in_moves,
     pending_two_turn_moves,
@@ -28,6 +30,7 @@ from .battle_state import (
 from .ankimon_mechanics import (
     BattleItemMatch,
     battle_item_matchups,
+    move_learning_data,
 )
 from .patches.abilities import _apply_entry_ability
 from .patches.conditions import _track_paradox_field_changes

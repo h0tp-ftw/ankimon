@@ -1,44 +1,71 @@
-"""Structural guard for the reviewer HUD's inline stylesheet.
+"""Structural guard for the reviewer HUD's stylesheet.
 
-The HUD stylesheet is a triple-quoted literal in ``reviewer_obj.py`` handed to a
-``<style>`` element inside the HUD's shadow root. A malformed rule in there
-raises nothing, breaks no import and trips no linter: the browser just drops
-what it cannot parse. An unclosed block is worse than that — it swallows every
-rule written after it. That is how a stray ``.night_mode #xp_text {`` came to sit
-above ``.night_mode #ankimon-hud #xp_text {`` with only one closing brace between
-them, which nothing in the suite noticed. These read the literal and check its
-shape.
+The stylesheet goes into the HUD's shadow root. A malformed rule in there raises
+nothing, breaks no import and trips no linter: the browser just drops what it
+cannot parse. An unclosed block is worse than that — it swallows every rule
+written after it. These read the stylesheet that the add-on really emits and
+check its shape. ``harness/checks/probe_real_hud_css.py`` renders it.
 """
 
+import importlib
 import re
+import sys
+import types
 from pathlib import Path
 
-REVIEWER_OBJ = (
-    Path(__file__).parent.parent / "src" / "Ankimon" / "pyobj" / "reviewer_obj.py"
-)
+import pytest
+
+SRC = Path(__file__).parent.parent / "src" / "Ankimon"
+
+# A package of its own, so that the mocks of other tests can't reach it.
+_package = types.ModuleType("_hud_css")
+_package.__path__ = [str(SRC)]
+sys.modules["_hud_css"] = _package
+create_css = importlib.import_module(
+    "_hud_css.functions.create_css_for_reviewer"
+).create_css_for_reviewer
+markup = importlib.import_module("_hud_css.functions.create_gui_functions")
+
+STYLED = create_css(True, False)
+PLAIN_DARK = create_css(False, True)
+SHEETS = pytest.mark.parametrize("css", [STYLED, PLAIN_DARK], ids=["styled", "plain"])
 
 
-def _hud_css_literal():
-    source = REVIEWER_OBJ.read_text(encoding="utf-8")
-    match = re.search(r'hud_css \+= """(.*?)"""', source, re.S)
-    assert match, "could not find the hud_css literal in reviewer_obj.py"
-    return match.group(1)
+def _rules(css):
+    """Every (selector, body) pair, also of the rules inside an @media block."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"@keyframes [\w-]+ \{(?:[^{}]*\{[^{}]*\})*\s*\}", "", css)
+    return [
+        (" ".join(selector.split()), body)
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    ]
 
 
-def test_hud_css_braces_are_balanced():
-    css = _hud_css_literal()
+def _split(selector):
+    """The parts of a selector list. A comma inside :is() doesn't separate them."""
+    return [part.strip() for part in re.split(r",(?![^(]*\))", selector)]
+
+
+def _colors_of(selector):
+    body = next(body for name, body in _rules(STYLED) if name == selector)
+    return dict(re.findall(r"--([\w-]+):\s*([^;]+);", body))
+
+
+@SHEETS
+def test_hud_css_braces_are_balanced(css):
     assert css.count("{") == css.count("}"), (
         "unbalanced braces in the HUD stylesheet — an unclosed rule silently "
         "swallows every rule that follows it"
     )
 
 
-def test_no_selector_opens_a_block_it_never_fills():
+@SHEETS
+def test_no_selector_opens_a_block_it_never_fills(css):
     """Two selector lines stacked back to back mean the first block is never
     closed (or, worse, parses as CSS nesting and quietly matches nothing).
     An at-rule such as ``@media`` legitimately wraps a selector, so it is the
     one opener allowed to be followed by another."""
-    lines = [line.strip() for line in _hud_css_literal().splitlines() if line.strip()]
+    lines = [line.strip() for line in css.splitlines() if line.strip()]
     for first, second in zip(lines, lines[1:]):
         if not first.endswith("{") or first.startswith("@"):
             continue
@@ -48,128 +75,136 @@ def test_no_selector_opens_a_block_it_never_fills():
         )
 
 
-def _create_css_source():
-    """The other half of the HUD stylesheet, built by create_css_for_reviewer."""
-    path = (
-        Path(__file__).parent.parent
-        / "src"
-        / "Ankimon"
-        / "functions"
-        / "create_css_for_reviewer.py"
-    )
-    return path.read_text(encoding="utf-8")
-
-
-# A selector that leads with any of these needs an element OUTSIDE the HUD's
-# shadow root to match. The stylesheet is injected into a closed shadow root
-# whose host is appended to <html>, so such a selector is doubly unreachable:
-# it cannot cross the shadow boundary, and <body> is not even an ancestor of
-# the host. Anki's theme reaches the HUD as a class on #ankimon-hud instead.
-_ANCESTOR_THEME_PREFIXES = (
-    ".night_mode ",
-    ".theme-dark ",
-    "html.",
-    "body.",
-    "html[",
-    "body[",
-)
-
-
-def _selector_lines(css):
-    for line in css.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith(("/*", "*", "@")):
-            continue
-        # selector lines either open a block or continue a comma-separated list
-        if stripped.endswith("{") or stripped.endswith(","):
-            yield stripped
-
-
-def test_no_rule_depends_on_an_ancestor_outside_the_shadow_root():
-    for source_name, css in (
-        ("reviewer_obj.py", _hud_css_literal()),
-        ("create_css_for_reviewer.py", _create_css_source()),
-    ):
-        for selector in _selector_lines(css):
-            for prefix in _ANCESTOR_THEME_PREFIXES:
-                assert not selector.startswith(prefix), (
-                    f"{source_name}: selector {selector!r} matches on an ancestor "
-                    "outside the HUD's shadow root, so it can never apply. "
-                    "Anchor it on #ankimon-hud (e.g. '#ankimon-hud.night_mode')."
-                )
+@SHEETS
+def test_every_rule_hangs_off_the_hud_itself(css):
+    """The stylesheet is injected into a closed shadow root whose host is
+    appended to <html>. A selector that leans on Anki's page (``.night_mode x``,
+    ``body.dark x``) can't cross the shadow boundary, and <body> is not even an
+    ancestor of the host, so it would never match. Anki's theme reaches the HUD
+    as a class on #ankimon-hud instead."""
+    rules = _rules(css)
+    assert rules
+    for selector, _ in rules:
+        for part in _split(selector.split("{")[-1]):
+            assert re.match(r"#ankimon-hud(\.night_mode)?($|[ .])", part), part
 
 
 def test_hud_markup_carries_ankis_theme_as_a_class():
     """The night-mode class must be on #ankimon-hud itself — that is the only
     theme signal that survives the shadow boundary."""
-    source = REVIEWER_OBJ.read_text(encoding="utf-8")
+    source = (SRC / "pyobj" / "reviewer_obj.py").read_text(encoding="utf-8")
     assert '<div id="ankimon-hud" class="night_mode">' in source, (
         "the HUD no longer emits Anki's theme as a class on #ankimon-hud"
     )
-    assert "#ankimon-hud.night_mode" in _hud_css_literal(), (
-        "no rule consumes the night_mode class, so dark mode styles nothing"
-    )
-
-
-def test_xp_text_is_not_overridden_by_the_display_pill_group():
-    """#xp_text has its own cyan-on-black pill in create_css_for_reviewer.
-    Listing it in reviewer_obj's later display-pill rules silently overrode
-    that (equal specificity, later wins), which is what made the colour fix
-    in #795 invisible."""
-    for selector in _selector_lines(_hud_css_literal()):
-        assert "#xp_text" not in selector, (
-            f"selector {selector!r} re-styles #xp_text after "
-            "create_css_for_reviewer already did; the later rule wins and the "
-            "dedicated XP styling is lost"
+    for css in (STYLED, PLAIN_DARK):
+        assert "#ankimon-hud.night_mode" in css, (
+            "no rule consumes the night_mode class, so dark mode styles nothing"
         )
 
 
-def _without_comments(css):
-    """Rules only. Both files *explain* in comments why the OS media query is
-    gone, and a naive substring search would read those explanations as the
-    thing they warn about."""
-    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+@SHEETS
+def test_no_hud_rule_keys_off_the_operating_system_theme(css):
+    """``prefers-color-scheme`` reports the OS, never Anki. The HUD takes its
+    theme from ``theme_manager.night_mode`` (the resolved flag, which already
+    folds in the OS for Anki's "Automatic"), so a media query would be a second,
+    contradicting source of truth: it darkened the HUD for a user who
+    deliberately ran Anki light on a dark desktop."""
+    assert "prefers-color-scheme" not in css
 
 
-def test_no_hud_rule_keys_off_the_operating_system_theme():
-    """``prefers-color-scheme`` reports the OS, never Anki. Once the HUD takes
-    its theme from ``theme_manager.night_mode`` (the resolved flag, which
-    already folds in the OS for Anki's "Automatic"), any surviving media query
-    is a second, contradicting source of truth: it darkened the HUD for a user
-    who deliberately ran Anki light on a dark desktop."""
-    for source_name, css in (
-        ("reviewer_obj.py", _hud_css_literal()),
-        ("create_css_for_reviewer.py", _create_css_source()),
+def test_both_themes_give_every_color_the_hud_uses():
+    """A color that only one theme sets would keep the other theme's value, as
+    the outline of the old pills once did."""
+    light, dark = _colors_of("#ankimon-hud"), _colors_of("#ankimon-hud.night_mode")
+    assert light.keys() == dark.keys()
+    assert light != dark
+    styled = Path(SRC / "functions" / "create_gui_functions.py").read_text("utf-8")
+    used = set(re.findall(r"var\(--([\w-]+)", STYLED + styled))
+    # These come with a part: from its own rule or from its markup. The page's
+    # script sets the card's color. "status-" and "word-" are the start of the colors
+    # of a condition and of a type's name.
+    parts = {"step", "fill", "level", "bar", "card", "edge", "type"}
+    parts |= {"status-", "word-"}
+    assert used - light.keys() == parts
+
+
+def test_every_condition_has_a_box_that_its_name_can_be_read_on():
+    def light(color):
+        parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (
+            p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts
+        )
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    palette = _colors_of("#ankimon-hud") | {"type-paper": "#ffffff"}
+    assert set(markup._DARK_BOXES) < set(markup.status_names)
+    for status in markup.status_names:
+        ink = "type-paper" if status in markup._DARK_BOXES else "type-ink"
+        low, high = sorted(light(palette[key]) for key in (ink, f"status-{status}"))
+        assert (high + 0.05) / (low + 0.05) >= 4.5, status
+
+
+def test_a_shiny_name_has_the_foil_of_the_pixel_ui():
+    """The HUD can't link pixel-ui.css, so it repeats ``px-shiny`` and ``px-gift``."""
+    sheet = (SRC / "web" / "pixel-ui.css").read_text("utf-8")
+
+    def foil(css):
+        gradient = re.search(
+            r"linear-gradient\(105deg,(.*?55%, var\(--shiny\) 0)\)", css, re.S
+        )
+        steps = re.search(r"@keyframes [\w-]*shiny-glint \{(.*?\})\s*\}", css, re.S)
+        timing = re.search(r"shiny-glint (5s steps\(\d+\) infinite)", css)
+        return [" ".join(part[1].split()) for part in (gradient, steps, timing)]
+
+    assert foil(STYLED) == foil(sheet)
+    for part in (
+        r"{ (--shiny: var\(--gift\); --shiny-glint: var\(--gift-glint\);) }",
+        r"gift-pulse (2\.4s steps\(12\) infinite alternate)",
+        r"(brightness\(1\.25\) drop-shadow\(0 0 var\(--gift-blur)",
     ):
-        css = _without_comments(css)
-        assert "prefers-color-scheme" not in css, (
-            f"{source_name}: a rule still keys off the OS colour scheme. "
-            "The HUD's theme is Anki's resolved night_mode flag — see the "
-            "night_mode class on #ankimon-hud."
+        assert re.search(part, STYLED)[1] == re.search(part, sheet)[1]
+
+    def shiny_gift(css):
+        found = [
+            re.search(part, css, re.S)[1]
+            for part in (
+                r"(background-image: linear-gradient\([^;]*--gift-gold[^;]*;.*?)\}",
+                r"@keyframes [\w-]*gift-flow \{ (.*?\}) \}",
+                r"gift-flow (9s steps\(\d+\) infinite)",
+                r"gift-glow (2\.4s steps\(12\) infinite alternate)",
+            )
+        ]
+        return [" ".join(part.split()) for part in found]
+
+    assert shiny_gift(STYLED) == shiny_gift(sheet)
+    # Brighter, the gold would be white.
+    for css in (STYLED, sheet):
+        glow = css[css.index("gift-glow {") :].split("@keyframes")[0]
+        assert "drop-shadow" in glow and "brightness" not in glow
+    for name in ("shiny-glint", "gift-flow"):
+        moving = STYLED.index(f"animation: ankimon-{name}")
+        before = STYLED[:moving].rindex("@media")
+        assert STYLED[before:].startswith(
+            "@media (prefers-reduced-motion: no-preference)"
         )
 
 
-def test_the_outline_variable_follows_the_same_theme_as_everything_else():
-    """--ankimon-outline feeds every pill and bar outline. When it was the one
-    property still driven by the OS it disagreed with the pills it outlined:
-    Anki light on a dark desktop drew a #1F1F1F ring around a white pill."""
-    css = _create_css_source()
-    for selector in ("#ankimon-hud {", "#ankimon-hud.night_mode {"):
-        assert any(
-            "--ankimon-outline" in block for block in _blocks_for(css, selector)
-        ), (
-            f"no {selector!r} block defines --ankimon-outline; the light and "
-            "dark values must both hang off the HUD's own theme class, or the "
-            "outline goes back to disagreeing with the pill it outlines"
-        )
+def test_the_stylesheet_adds_no_color_and_no_round_corner_of_its_own():
+    palette = {*_colors_of("#ankimon-hud").values()}
+    palette |= {*_colors_of("#ankimon-hud.night_mode").values()}
+    assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", STYLED)) <= palette
+    assert "border-radius" not in STYLED
 
 
-def _blocks_for(css, selector):
-    """Every block opened by ``selector``, body only. A selector can legitimately
-    appear more than once (``#ankimon-hud`` also carries the filter reset), so
-    callers check whether ANY of its blocks declares what they are after."""
-    start = css.find(selector)
-    while start != -1:
-        body_start = start + len(selector)
-        yield css[body_start : css.find("}", body_start)]
-        start = css.find(selector, body_start)
+def test_the_xp_label_has_one_look():
+    """A later rule for #xp_text once overrode its own styling. Nothing styles it
+    by its id."""
+    assert "#xp_text" not in STYLED
+    source = (SRC / "functions" / "create_gui_functions.py").read_text("utf-8")
+    assert '<span id="xp_text" class="label">' in source
+
+
+def test_styling_off_emits_css_only_to_be_readable_in_dark_mode():
+    assert create_css(False, False) == ""
+    assert "!important" in PLAIN_DARK  # The status has its own inline color.
+    assert len(_rules(PLAIN_DARK)) == 1

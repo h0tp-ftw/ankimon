@@ -56,7 +56,9 @@ def main():
                 {"species": "Chansey", "level": 100, "moves": ["Splash"]}
             ).to_dict()
         )
-        db.save_main_pokemon(main_pokemon.to_dict())
+        # A gift from a maintainer stays one, and its name in the HUD stays purple.
+        main_pokemon.update_stats(gift_id="probe")
+        db.save_main_pokemon({**main_pokemon.to_dict(), "gift_id": "probe"})
         bag = get_item_window()
         battle_loop._state.new_state = None
         battle_loop._state.mutator_full_reset = 1
@@ -71,17 +73,18 @@ def main():
             if "window.__ankimonHudData =" in js:
                 arguments = js.rsplit("})(", 1)[1]
                 decoder = json.JSONDecoder()
-                html, end = decoder.raw_decode(arguments)
-                css, _ = decoder.raw_decode(arguments[end:].lstrip(", "))
+                html, _ = decoder.raw_decode(arguments)
                 hp = re.search(r'id="myhp-display"[^>]*>([^<]*)<', html)
-                width = re.search(r"#mylife-bar\s*\{\s*width:\s*([^;]+)", css)
+                width = re.search(
+                    r'id="mylife-bar"[^>]*--level: max\(5px, (\d+%)\)', html
+                )
                 assert hp and width, "The real reviewer omitted the player HP HUD"
                 hud_updates.append((hp.group(1), width.group(1)))
             original_eval(js)
 
         web.eval = record_hud
         driver.answer(3)
-        assert hud_updates[-1] == ("HP: 211/211", "50%")
+        assert hud_updates[-1] == ("HP 211/211", "100%")
         active = battle_loop._state.new_state.user.active
         active.attack_boost = 2
         active.speed_boost = -1
@@ -108,11 +111,11 @@ def main():
             train.click()
             QApplication.processEvents()
             assert main_pokemon.max_hp == active.maxhp == 213
-            assert hud_updates[-1] == ("HP: 211/213", "49%"), hud_updates[-1]
+            assert hud_updates[-1] == ("HP 211/213", "99%"), hud_updates[-1]
             assert db.get_item("hp-up") is None
             assert bag.dispatch_use("health-candy-xl")["ok"]
             QApplication.processEvents()
-            assert hud_updates[-1] == ("HP: 211/274", "38%"), hud_updates[-1]
+            assert hud_updates[-1] == ("HP 211/274", "77%"), hud_updates[-1]
         assert main_pokemon.stats["atk"] == active.attack == 209
         assert main_pokemon.max_hp == active.maxhp == 274
         assert main_pokemon.hp == main_pokemon.current_hp == active.hp == before_hp
@@ -120,6 +123,7 @@ def main():
         assert active.status == "par" and "substitute" in active.volatile_status
         assert battle_loop._state.new_state.user.side_conditions["reflect"] == 3
         assert db.get_main_pokemon()["ev"] == main_pokemon.ev
+        assert db.get_main_pokemon()["gift_id"] == main_pokemon.gift_id == "probe"
         driver.answer(3)
         assert battle_loop._state.new_state.user.active.attack == 209
         assert battle_loop._state.new_state.user.active.maxhp == 274

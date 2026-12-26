@@ -7,14 +7,27 @@ Catch. It checks the replay-commit protocol end to end:
 * the click commits the battle once (a second click while saving does not),
   with its XP and its Psyshield Bash uses (Stantler -> Wyrdeer), and the page
   shows the result and the Next button;
+* the reviews left on the page match the queue after every battle, and after
+  pausing and resuming, although one battle can use several rounds of reviews;
+* a battle that runs out of reviews offers no Catch or Defeat, and its reviews
+  survive Pause & Save and Sync & Refresh until there are enough to finish it, also
+  when Auto-resolve is on and the sync brings new reviews;
+* a lost battle says that another attacker can try, if there is one, and saves nothing
+  before Continue;
+* the HP bars and numbers end on the HP of the simulated battle;
 * the result may reach the page before the slot's ``{loading: true}`` reply
   (the harness runs queries synchronously) or after it (a real worker thread);
 * a battle resolved behind the page's back is refused as stale: nothing is
   awarded twice and the page leaves the replay, then replays the queue again;
 * Catch saves the catch and the uses; a failed commit saves nothing and lets
   the player click again;
+* a rare wild Pokémon gets its entrance once, then the battle starts as usual;
+* Auto-Battle and Always catch rare on the page are saved apart from the battle
+  settings;
 * Resolve All on its worker thread publishes to the live main Pokémon only
-  after the commit, on the GUI thread, level-up stats included.
+  after the commit, on the GUI thread, level-up stats included;
+* Auto-Resolve All keeps the reviews of a battle that they can't finish, says so, and
+  finishes the battle once there are more.
 
 Run (Tier-2 environment; xvfb-run on Linux):
     python -m harness.checks.probe_real_mobile_replay
@@ -28,6 +41,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 # WebEngine must be configured and imported before QApplication is constructed.
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -68,6 +82,7 @@ def main() -> int:
         from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
         from Ankimon.functions import mobile_sync
         from Ankimon.functions.update_main_pokemon import update_main_pokemon
+        from Ankimon.pyobj.ankimon_sync import setup_ankimon_sync_hooks
         from Ankimon.singletons import get_items_window
         from harness.fixtures import _species_data, seed_db
 
@@ -85,7 +100,7 @@ def main() -> int:
             db,
         )
         with db.pokemon_reward_transaction(STANTLER) as record:
-            record["evo_condition"] = 2
+            record.update(evo_condition=2, gift_id="probe")
         update_main_pokemon(services.main_pokemon)
         main = services.main_pokemon
         assert main.individual_id == STANTLER and main.evo_condition == 2, (
@@ -119,6 +134,12 @@ def main() -> int:
                     {"id": next_review[0], "cid": 7, "ease": 3, "time": 900, "type": 1}
                 )
             assert db.queue_mobile_battles(reviews) == count
+
+        def queue_enough():
+            """With fewer reviews a battle can stop before anyone faints."""
+            waiting = db.get_pending_mobile_count()
+            if waiting < 12:
+                queue(12 - waiting)
 
         def saved():
             record = db.get_pokemon(STANTLER)
@@ -184,17 +205,19 @@ def main() -> int:
             """Click OK on every notification the page raised; their text."""
             return js(
                 """(() => {
-                    const alerts = Array.from(document.querySelectorAll('.modal-overlay'))
-                        .filter(overlay => overlay.textContent.includes('Notification'));
+                    const alerts = Array.from(document.querySelectorAll('dialog[data-kind="alert"]'));
                     const text = alerts.map(overlay => overlay.textContent).join(' | ');
                     alerts.forEach(overlay => overlay.querySelector('.modal-foot button').click());
                     return text;
                 })()"""
             )
 
+        def reviews_left():
+            label = js("document.getElementById('replay-battle-counter').textContent")
+            return int("".join(filter(str.isdigit, label)))
+
         def next_battle():
-            if db.get_pending_mobile_count() == 0:
-                queue(4)
+            queue_enough()
             if js("_replayRunning"):
                 js("nextReplayBattle(); true")
                 wait_for_choices()
@@ -203,6 +226,63 @@ def main() -> int:
 
         def captured():
             return db.execute("SELECT COUNT(*) FROM captured_pokemon").fetchone()[0]
+
+        def check_health():
+            """The plates end on the HP of the real battle, down to the last point."""
+            wild_mon = bridge._current_pending_outcome["enemy_pokemon"]
+            wild_hp = [max(0, wild_mon.hp), wild_mon.max_hp]
+
+            def plates():
+                return js(
+                    """(() => ['enemy', 'player'].map(side => {
+                        const bar = document.getElementById(`replay-${side}-hp`);
+                        const fill = parseFloat(getComputedStyle(bar, '::before').width);
+                        return [document.getElementById(`replay-${side}-hp-text`).textContent,
+                            [Number(bar.ariaValueNow), Number(bar.ariaValueMax)],
+                            fill / bar.getBoundingClientRect().width];
+                    }))()"""
+                )
+
+            def settled():
+                return all(
+                    (fill > 0) == (hp > 0) and (not hp or abs(fill - hp / most) < 0.03)
+                    for _text, (hp, most), fill in plates()
+                )
+
+            name = js("document.querySelector('#replay-player-name .px-gift').textContent")
+            assert name == "Gift Stantler", name  # In purple, for a gift
+            assert _wait_until(settled), plates()
+            (wild_text, wild, _), (text, mine, _) = plates()
+            left = js("_currentReplayResult.turns.at(-1).comp_hp")
+            assert wild == wild_hp and mine == [left, main.max_hp], (plates(), left)
+            assert wild_text == "{}/{} HP".format(*wild), wild_text
+            assert text == "HP {}/{}".format(*mine), text
+            print(f"PASS: the replay ends on the real HP: {wild_text}, {text}")
+
+            # A wild Pokémon that hits first and then faints still did its damage.
+            js(
+                """renderReplayBattle({..._currentReplayResult, turns: [
+                    {..._currentReplayResult.turns.at(-1), comp_hp: 1, enemy_hp: 0}]}); true"""
+            )
+            wait_for_choices()
+            assert _wait_until(settled), plates()
+            assert [hp for _text, (hp, _most), _fill in plates()] == [0, 1], plates()
+            print("PASS: damage taken in the last turn shows, down to 1 HP")
+
+            # A shorter number must not move up beside a long name during a battle.
+            jumps = js(
+                """(() => {
+                    const plate = document.querySelector('.player-side .battle-plate');
+                    const height = hp => { setHp('player', hp, 1714); return plate.offsetHeight; };
+                    return Array.from({length: 24}, (_, i) => 'm'.repeat(i + 1)).filter(name => {
+                        document.getElementById('replay-player-name').textContent = name;
+                        const full = height(1714);
+                        return [857, 99, 1, 0].some(hp => height(hp) !== full);
+                    });
+                })()"""
+            )
+            assert jumps == [], jumps
+            print("PASS: the plates keep their size during a battle")
 
         def check_committed(before, outcome):
             uses = sum(n for _, n in outcome["move_uses"].values())
@@ -221,6 +301,10 @@ def main() -> int:
                 after,
             )
             assert after["history"] == before["history"] + 1
+            # A gift from a maintainer stays one, and Battle History knows it.
+            assert db.get_pokemon(STANTLER)["gift_id"] == "probe"
+            assert db.get_mobile_history(1)[0]["companion_gift"] is True
+            assert reviews_left() == after["pending"], (reviews_left(), after)
             # The live main shows the committed count once the commit lands.
             assert services.main_pokemon.evo_condition == after["uses"], (
                 services.main_pokemon.evo_condition
@@ -233,11 +317,12 @@ def main() -> int:
 
         # 1. Harness QueryOps run synchronously: the result reaches the page
         #    before the slot's own {loading: true} reply.
-        queue(6)
+        queue_enough()
         start_replay()
         outcome = bridge._current_pending_outcome
         before = saved()
         assert outcome["move_uses"], outcome  # the seeded battle lands Bash
+        check_health()
         order.clear()
         click_defeat_twice()
         wait_for_result()
@@ -246,6 +331,109 @@ def main() -> int:
         print(
             f"PASS: synchronous commit saved once: {counted} Bash uses, XP and history"
         )
+
+        # A pause saves nothing more, and the next replay starts from the queue.
+        queue_enough()
+        paused = saved()
+        js("pauseReplay(); true")
+        start_replay()
+        assert saved() == paused, (paused, saved())
+        assert reviews_left() == paused["pending"], (reviews_left(), paused)
+        print(
+            f"PASS: a resumed replay starts from the {paused['pending']} reviews left"
+        )
+
+        # A lost battle is over only after Continue.
+        page_text = "document.getElementById('narration-text').textContent"
+        page_detail = "document.getElementById('narration-detail').textContent"
+        lose = """renderReplayBattle({..._currentReplayResult, turns: [
+            {..._currentReplayResult.turns.at(-1), comp_hp: 0, enemy_hp: 1}]}); true"""
+        js(lose)
+        wait_for_choices()
+        assert "fainted" in js(page_text)
+        assert js(page_detail) == "Continue ends the battle and uses up its reviews."
+        js(
+            """(() => {
+                const card = document.querySelector('.replay-member-card');
+                card.after(card.cloneNode(true));
+                return true;
+            })()"""
+        )
+        js(lose)
+        wait_for_choices()
+        assert js(page_detail).startswith("Another attacker can still try.")
+        js("document.querySelectorAll('.replay-member-card')[1].remove(); true")
+        assert saved() == paused, (paused, saved())
+        print(
+            "PASS: a lost battle says what Continue does, and saves nothing before it"
+        )
+
+        # The reviews run out before anyone faints. Nothing is saved, so the player
+        # can pause and sync, and finish the same battle later (#1306).
+        js("pauseReplay(); true")
+        services.settings.set("mobile.resolution_mode", "auto")
+        mobile_sync.dismiss_mobile_reviews(db)
+        queue(1)
+        waiting = saved()
+        js("startReplay(); true")
+        assert _wait_until(
+            lambda: "still standing" in (js(page_text) or ""), REPLAY_TIMEOUT
+        ), js(page_text)
+        assert js(
+            "document.getElementById('replay-choice-controls').classList.contains('hidden')"
+        ), "an unfinished battle can be caught or defeated"
+        # The team has nobody else, so the page doesn't suggest another attacker.
+        advice = js(page_detail)
+        assert "AnkiWeb" in advice and "attacker" not in advice, advice
+        unfinished = bridge._current_pending_outcome["enemy_pokemon"]
+        assert unfinished.hp > 0 and reviews_left() == 1
+        js("chooseOutcome('defeat'); true")
+        assert _wait_until(lambda: js("_replayCommit === null"))
+        assert "still waiting" in dismiss_alerts()
+        js("document.querySelector('.command.pause .px-name').click(); true")
+        shows_queue = (
+            "document.getElementById('state-pending').classList.contains('active')"
+        )
+        assert _wait_until(lambda: js(shows_queue)), js("document.body.innerText")
+        js("document.getElementById('sync-btn').click(); true")
+        assert _wait_until(lambda: js("_syncing === false"))
+        dismiss_alerts()
+        assert js(shows_queue) and saved() == waiting, (waiting, saved())
+
+        # The next sync brings more reviews. Auto-resolve must not finish the battle
+        # with them (#1443).
+        phone = [
+            (next_review[0] + n, 7, 3, 900, 1)
+            for n in range(1, 13 - waiting["pending"])
+        ]
+        next_review[0] = phone[-1][0]
+        col = services.col
+        services.col = SimpleNamespace(
+            db=SimpleNamespace(
+                all=lambda *args: phone,
+                scalar=lambda *args: next_review[0],
+                list=lambda *args: [],
+            )
+        )
+        try:
+            setup_ankimon_sync_hooks(services.settings, services.logger)()
+            assert _wait_until(
+                lambda: db.get_pending_mobile_count() != waiting["pending"]
+            )
+        finally:
+            services.col = col
+        synced = {**waiting, "pending": waiting["pending"] + len(phone)}
+        assert saved() == synced, (synced, saved())
+        services.settings.set("mobile.resolution_mode", "manual")
+        start_replay()
+        outcome = bridge._current_pending_outcome
+        assert outcome["enemy_pokemon"].name == unfinished.name
+        assert outcome["enemy_pokemon"].level == unfinished.level
+        before = saved()
+        click_defeat_twice()
+        wait_for_result()
+        check_committed(before, outcome)
+        print("PASS: an unfinished battle keeps its reviews through a pause and syncs")
 
         # 2. A real worker thread: the reply arrives first, the result later.
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mobile-commit")
@@ -401,6 +589,121 @@ def main() -> int:
             f"PASS: a failed commit saves nothing, re-enables the choice and retries once ({counted} uses)"
         )
 
+        # A Legendary makes an entrance, once, before the battle starts by itself.
+        queue_enough()
+        rare_wild = _species_data(
+            {"species": "Mewtwo", "level": 5, "moves": ["splash"]}
+        )
+        rare_wild["tier"] = "Legendary"
+        generate = mobile_sync._generate_encounter
+        mobile_sync._generate_encounter = lambda *args, **kwargs: dict(rare_wild)
+        try:
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            scene = "document.querySelector('.battle-scene').classList"
+            assert _wait_until(lambda: js(f"{scene}.contains('rare-charge')")), (
+                "a Legendary appeared without its entrance"
+            )
+            assert _wait_until(lambda: js(f"{scene}.contains('rare-burst')"))
+            assert js("document.getElementById('rare-banner').textContent") == (
+                "Legendary"
+            )
+            wait_for_choices()
+            assert js("document.getElementById('rare-banner').hidden") is True
+
+            # The third entrance uncovers the hidden menu once its battle is over.
+            settings = services.settings
+            assert settings.get("mobile.entrances_seen") == 1
+            settings.set("mobile.entrances_seen", 2)
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            wait_for_choices()
+            click_defeat_twice()
+            opened = "document.getElementById('{}-modal').open"
+            assert _wait_until(lambda: js(opened.format("entrances"))), "no menu"
+            row = "[...document.querySelectorAll('#entrance-list .px-name')]"
+            js(f"{row}.find(r => r.textContent === 'Legendary').click(); true")
+            assert _wait_until(
+                lambda: settings.get("mobile.entrances_off") == ["Legendary"]
+            )
+
+            # Diancie hides at the end of the list and comes with a badge.
+            from Ankimon.functions.badges_functions import (
+                DIANCIE_BADGE,
+                get_achieved_badges,
+            )
+
+            assert DIANCIE_BADGE not in get_achieved_badges()
+            assert js(f"{row}.at(-1).textContent") == "???"
+            js(f"{row}.at(-1).click(); true")
+            assert _wait_until(lambda: DIANCIE_BADGE in get_achieved_badges())
+            assert js(opened.format("secret"))
+            assert "You have found the Diancie" in js(
+                "document.getElementById('secret-text').textContent"
+            )
+            assert settings.get("mobile.entrances_off") == ["Legendary"]
+            js(
+                "document.querySelectorAll('dialog[open]').forEach(d => d.close()); true"
+            )
+
+            # A Diancie as the third entrance finds both at once. The message is the
+            # pop-up in sight, so it has to be the one that takes the click.
+            js("noteDiscovery({menu: true, diancie: true}); showDiscovery(); true")
+            assert _wait_until(lambda: js(opened.format("secret")))
+            assert js(opened.format("entrances"))
+            assert js(
+                "(() => { const b = document.querySelector('#secret-modal .px-button'),"
+                " r = b.getBoundingClientRect(); return b.contains(document"
+                ".elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"
+            ), "the Diancie message cannot be clicked"
+            js(
+                "document.querySelectorAll('dialog[open]').forEach(d => d.close()); true"
+            )
+
+            # Turned off, the next Legendary simply appears.
+            queue_enough()
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            wait_for_choices()
+            assert bridge._current_pending_outcome is not None
+            assert not js(f"{scene}.contains('rare-charge')")
+            assert settings.get("mobile.entrances_seen") == 3
+            js("pauseReplay(); true")
+        finally:
+            mobile_sync._generate_encounter = generate
+        print("PASS: a Legendary makes its entrance, then battles as usual")
+        print("PASS: the third entrance uncovers the menu, and Diancie gives a badge")
+
+        # The page's two Auto-Resolve settings never touch the battle settings.
+        settings = services.settings
+        battle = {
+            key: settings.get(key)
+            for key in ("battle.automatic_battle", "battle.auto_catch_legendary")
+        }
+        assert battle["battle.automatic_battle"] == 2, battle
+        assert settings.get("mobile.automatic_battle") is None
+        js("pauseReplay(); true")
+        if db.get_pending_mobile_count() == 0:
+            queue(4)
+            js("loadStatus(); true")
+        assert _wait_until(
+            lambda: js("document.getElementById('auto-battle').value === '2'")
+        ), "the page does not follow the battle setting until it has its own"
+        js("document.querySelector('#auto-battle-row .next').click(); true")
+        assert _wait_until(lambda: settings.get("mobile.automatic_battle") == 3)
+        js("document.getElementById('catch-rare').click(); true")
+        assert _wait_until(lambda: settings.get("mobile.auto_catch_rare") is False)
+        assert {key: settings.get(key) for key in battle} == battle
+        assert _wait_until(
+            lambda: js(
+                "document.getElementById('auto-battle').value === '3' && "
+                "document.getElementById('catch-rare').getAttribute('aria-checked') === 'false'"
+            )
+        ), "the page forgot its own settings"
+        settings.set("mobile.automatic_battle", None)
+        settings.set("mobile.auto_catch_rare", None)
+        print("PASS: the page keeps its own Auto-Battle and rare-catch settings")
+
         # 6. Resolve All on its worker thread: rewards and uses reach the live
         #    main Pokémon only after the commit, on the GUI thread, and its
         #    level-up stats reach the battle in progress.
@@ -438,7 +741,10 @@ def main() -> int:
             condition_evolutions.refresh_live_move_uses = refresh_live_move_uses
         assert refreshes == [True], refreshes
         after = saved()
-        assert after["pending"] == 0 and after["uses"] > before["uses"], (before, after)
+        # A last battle that ran out of reviews keeps them.
+        assert after["history"] > before["history"], (before, after)
+        assert after["pending"] < before["pending"], (before, after)
+        assert after["uses"] > before["uses"], (before, after)
         # Published from the committed record before anything reloads it.
         assert main.evo_condition == after["uses"], (main.evo_condition, after)
         assert main.level == db.get_pokemon(STANTLER)["level"] > level_before
@@ -454,7 +760,9 @@ def main() -> int:
         assert _wait_until(
             lambda: bridge.getBulkResolveProgress()["done"], REPLAY_TIMEOUT
         )
-        assert bridge.getBulkResolveProgress()["error"] is None
+        progress = bridge.getBulkResolveProgress()
+        assert progress["error"] is None
+        assert progress["unfinished_reviews"] == after["pending"], (progress, after)
         print(
             f"PASS: Resolve All on a worker published {after['uses'] - before['uses']} uses "
             f"and level {main.level} on the GUI thread after commit"
@@ -500,6 +808,42 @@ def main() -> int:
         print(
             "PASS: cancelling preserves the reward and Undo restores the queue, history and battle"
         )
+
+        # 8. The player's own Auto-Resolve All on Manual: a battle that its reviews
+        #    can't finish stays in the queue. It used to escape with all of them (#1443).
+        def auto_resolve_all():
+            js("loadStatus(); true")
+            pending = db.get_pending_mobile_count()
+            assert _wait_until(
+                lambda: js("_currentMobileStatus.pending_count") == pending
+            )
+            js("resolveAll(); true")
+            assert _wait_until(lambda: js("!!document.querySelector('dialog[open]')"))
+            js(
+                "[...document.querySelectorAll('dialog[open] button')]"
+                ".find(b => b.textContent === 'Auto-Resolve All').click(); true"
+            )
+            assert _wait_until(lambda: js("byId('summary-modal').open"), REPLAY_TIMEOUT)
+            text = js("byId('summary-text').textContent")
+            js("closeSummaryModal(); true")
+            return text
+
+        assert services.settings.get("mobile.resolution_mode") == "manual"
+        mobile_sync.dismiss_mobile_reviews(db)
+        queue(1)
+        waiting = saved()
+        text = auto_resolve_all()
+        assert text == (
+            "The first battle isn’t over, so its 1 review stays in the queue."
+        ), text
+        assert saved() == waiting, (waiting, saved())
+        queue_enough()
+        text = auto_resolve_all()
+        assert text.startswith("These rewards are now in your game."), text
+        after = saved()
+        assert after["history"] > waiting["history"] and after["pending"] < 12, after
+        assert "escaped" not in {row["outcome"] for row in db.get_mobile_history()}
+        print("PASS: Auto-Resolve All keeps the reviews of a battle it can't finish")
 
         mobile_sync.commit_replay_outcome = commit_replay_outcome
         window.close()

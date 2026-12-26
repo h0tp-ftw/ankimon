@@ -14,9 +14,19 @@ from ..singletons import main_pokemon, logger
 from ..services import services
 from ..pyobj.error_handler import show_warning_with_traceback
 
+SHOWDOWN_DIALOG_OBJECT_NAME = "AnkimonShowdownExportDialog"
+
+
 def export_to_pkmn_showdown():
+    if mw is not None:
+        for existing in mw.findChildren(QDialog, SHOWDOWN_DIALOG_OBJECT_NAME):
+            existing.close()
+            existing.deleteLater()
+
     # Create a main window
     window = QDialog(mw)
+    window.setObjectName(SHOWDOWN_DIALOG_OBJECT_NAME)
+    window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
     set_window_icon(window)
     window.setWindowTitle("Export Pokemon to Pkmn Showdown")
     for stat, value in main_pokemon.ev.items():
@@ -87,7 +97,7 @@ def export_all_pkmn_showdown():
     # Create a main window
     export_window = QDialog()
     set_window_icon(export_window)
-    #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
+    export_window.setWindowTitle("Ankimon")
 
     # Information label
     info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into Teambuilder in PokemonShowdown. \nNote: Fight in the [Gen 7] Anything Goes - Battle Mode"
@@ -192,7 +202,7 @@ def flex_pokemon_collection():
     # Create a main window
     export_window = QDialog()
     set_window_icon(export_window)
-    #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
+    export_window.setWindowTitle("Ankimon")
 
     # Information label
     info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into https://pokepast.es/.\nAfter pasting the infos in your clipboard and submitting the needed infos on the right,\n you will receive a link to send friends to flex."

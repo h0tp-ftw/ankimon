@@ -22,7 +22,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, QObject, QTimer
-from PyQt6.QtGui import QColor, QHideEvent, QImage, QPixmap
+from PyQt6.QtGui import QColor, QHideEvent, QImage, QPalette, QPixmap
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QLabel, QPushButton
 
@@ -508,6 +508,62 @@ class EvolutionSpriteTests(unittest.TestCase):
             starter.close()
             starter.deleteLater()
 
+    def test_starter_names_are_readable_in_light_mode(self):
+        from Ankimon.pyobj.starter_window import StarterWindow
+
+        app = self.driver.env.app
+        theme = app.palette()
+        light = QPalette(theme)
+        light.setColor(QPalette.ColorRole.ButtonText, QColor("#020202"))
+        starter = StarterWindow(SimpleNamespace(), self.driver.services.settings)
+        app.setPalette(light)
+        try:
+            for button in starter.pokemon_display_starter_buttons(
+                "squirtle", "charmander", "bulbasaur"
+            ):
+                button.ensurePolished()
+                colors = button.palette()
+                text = colors.color(QPalette.ColorRole.ButtonText).lightness()
+                fill = colors.color(QPalette.ColorRole.Button).lightness()
+                self.assertGreater(text - fill, 150, button.text())
+        finally:
+            app.setPalette(theme)
+            starter.close()
+            starter.deleteLater()
+
+    def test_every_screen_is_readable_in_light_mode(self):
+        app = self.driver.env.app
+        theme = app.palette()
+        light = QPalette(theme)
+        for role in (QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
+            light.setColor(role, QColor("#020202"))
+        app.setPalette(light)
+        self.addCleanup(app.setPalette, theme)
+
+        def check(*names):
+            self.assertEqual(set(self.buttons()), set(names))
+            labels = self.window.findChildren(QLabel)
+            for widget in [*self.buttons().values(), *filter(QLabel.text, labels)]:
+                widget.ensurePolished()
+                text = widget.palette().color(widget.foregroundRole()).lightness()
+                fill = widget.palette().color(widget.backgroundRole()).lightness()
+                self.assertGreater(text - fill, 150, widget.text())
+
+        self.window.ask_pokemon_evo(self.pokemon(False), 1, 2)
+        check("Close")  # While it loads
+        self.finish_latest()
+        check("Evolve Pokémon", "Cancel Evolution")
+
+        self.window.display_evo_complete(1, 2, False)
+        self.finish_latest()
+        check("Close")
+        fill = self.buttons()["Close"].palette().color(QPalette.ColorRole.Button).name()
+        self.assertNotEqual(fill, self.window.palette().color(QPalette.ColorRole.Window).name())
+
+        self.window.ask_pokemon_evo("missing", 1, 2)
+        self.finish_latest()
+        check("Retry", "Close")
+
     def test_lookup_error_is_logged_and_retry_recovers_without_false_ordinary_sprite(
         self,
     ):
@@ -606,12 +662,12 @@ class EvolutionSpriteTests(unittest.TestCase):
         get_pokemon = self.db.get_pokemon
         with (
             patch.object(self.db, "get_pokemon", wraps=get_pokemon) as get,
-            patch.object(singletons, "pokemon_pc") as pc,
+            patch.object(singletons, "show_in_pc") as show_in_pc,
         ):
-            pc.isVisible.return_value = False
             self.buttons()["Evolve Pokémon"].click()
             self.assertFalse(self.errors, self.errors)
             get.assert_called_once_with(iid)
+            show_in_pc.assert_called_once_with(iid)
             self.finish_latest()
             get.assert_called_once_with(iid)
             self.complete_color(self.SHINY[2])

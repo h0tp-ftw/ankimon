@@ -210,6 +210,23 @@ def test_history_add_get_clear_and_none_safety(mobile_db):
     assert db.get_mobile_history() == []
 
 
+def test_history_knows_a_gift_without_a_new_column(mobile_db):
+    """AnkiSync refuses a save with a column that the other computer doesn't have."""
+    from Ankimon.save_sync import _TABLES
+
+    db, _ = mobile_db
+    looks = [(False, False), (True, False), (False, True), (True, True)]
+    for time, (shiny, gift) in enumerate(looks):
+        db.add_mobile_history_entry({
+            "timestamp": -time, "outcome": "caught",
+            "companion_shiny": shiny, "companion_gift": gift,
+        })
+    rows = db.get_mobile_history()
+    assert [(r["companion_shiny"], r["companion_gift"]) for r in rows] == looks
+    columns = db.execute("PRAGMA table_info(mobile_battle_history)").fetchall()
+    assert [c[1] for c in columns] == _TABLES["mobile_battle_history"].split(",")
+
+
 def test_legacy_mobile_history_keeps_rows_after_upgrade(tmp_path):
     import sqlite3
 
@@ -281,43 +298,43 @@ def test_record_desktop_review_durably_records_without_advancing_watermark(mobil
         ms.clear_desktop_session()
 
 
-def test_record_desktop_review_durable_write_follows_mobile_enabled(mobile_db):
+@pytest.mark.parametrize("enabled", [True, False])
+def test_record_desktop_review_is_durable_whether_mobile_is_on_or_off(mobile_db, enabled):
     db, _ = mobile_db
     prev_settings = services.settings
-    # Detection runs whenever mobile.enabled — it is driven by Anki's native
-    # AnkiWeb sync and is DECOUPLED from the legacy misc.ankiweb_sync file-sync
-    # toggle — so the durable de-dupe record must be written in that same config.
-    # Gating it on misc.ankiweb_sync (off by default) while detection ignored the
-    # flag meant a restart lost the in-memory set and re-queued already-battled
-    # desktop reviews as phantom mobile battles (double XP).
-    services.settings = _Settings({"mobile.enabled": True})
+    # The setting can be switched on later, so it must not decide what is saved.
+    services.settings = _Settings({"mobile.enabled": enabled})
     try:
         ms.record_desktop_review(2000)
-        assert 2000 in ms.get_desktop_session_revlog_ids()
-        # Durable write happens even with misc.ankiweb_sync off (the fix):
         assert db.get_desktop_processed_revlog_ids() == {2000}
         # It survives an in-memory clear (a mid-session restart):
         ms.clear_desktop_session()
         assert 2000 in ms.get_desktop_session_revlog_ids()
     finally:
         services.settings = prev_settings
-        db.clear_desktop_processed_reviews()
-        ms.clear_desktop_session()
 
 
-def test_record_desktop_review_skips_durable_write_when_mobile_disabled(mobile_db):
+def test_desktop_reviews_stay_out_of_the_queue_after_mobile_is_switched_on(mobile_db):
     db, _ = mobile_db
     prev_settings = services.settings
-    # With mobile disabled, detection never runs, so the durable record (an fsync)
-    # is pointless and skipped; the in-memory session set still de-dupes.
-    services.settings = _Settings({"mobile.enabled": False})
+    settings = services.settings = _Settings({"mobile.enabled": False})
+    db.set_mobile_watermark(10)
+    # 20 and 40 are answered on this computer, 30 on the phone.
+    col = _FakeCol([(20, 1, 3, 100, 1), (30, 2, 3, 100, 1), (40, 3, 3, 100, 1)])
     try:
-        ms.record_desktop_review(2000)
-        assert 2000 in ms.get_desktop_session_revlog_ids()
+        ms.record_desktop_review(20, card_id=1)
+        ms.record_desktop_review(40, card_id=3)
+        assert ms.process_mobile_reviews_after_sync(col, db, settings, _Logger()) == 0
+        ms.clear_desktop_session()  # Anki is restarted
+
+        settings.set("mobile.enabled", True)
+        ms.process_mobile_reviews_after_sync(col, db, settings, _Logger())
+        batch = db.get_next_pending_mobile_batch(limit=10)
+        assert [r["revlog_id"] for r in batch] == [30]
+        # The list is no longer needed and is emptied.
         assert db.get_desktop_processed_revlog_ids() == set()
     finally:
         services.settings = prev_settings
-        ms.clear_desktop_session()
 
 
 def test_get_desktop_session_resolves_card_ids_via_col(mobile_db):
@@ -420,6 +437,15 @@ def test_xp_share_split_classic(earned, earner, holder, expected):
     assert ms._xp_share_split(earned, earner, settings) == expected
 
 
+def test_xp_share_split_classic_without_the_holder_shares_nothing():
+    settings = _Settings({"trainer.xp_share": "gone", "trainer.xp_share_mode": "classic"})
+    db = MagicMock()
+    db.get_pokemon.side_effect = {"B": {"individual_id": "B"}}.get
+    assert ms._xp_share_split(100, "A", settings, db=db) == (100, {})
+    settings = _Settings({"trainer.xp_share": "B", "trainer.xp_share_mode": "classic"})
+    assert ms._xp_share_split(100, "A", settings, db=db) == (50, {"B": 50})
+
+
 def test_xp_share_split_oras_grants_full_xp_to_every_other_team_member():
     settings = _Settings({"trainer.xp_share_mode": "oras"})
     db = MagicMock()
@@ -462,7 +488,7 @@ def test_commit_replay_defeat_applies_xp_share(monkeypatch, fixed_cp):
     monkeypatch.setattr(
         ms, "_attribute_xp_and_evs_to_companion",
         lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None,
-        *, xp_share=False, after_commit=None: calls.append((str(cid), xp, xp_share)),
+        *, xp_share=False, after_commit=None, defeated_id=None: calls.append((str(cid), xp, xp_share)),
     )
 
     settings = _S({"trainer.xp_share": "TARGET"})
@@ -502,7 +528,7 @@ def test_commit_replay_defeat_no_share_when_unset(monkeypatch, fixed_cp):
     monkeypatch.setattr(
         ms, "_attribute_xp_and_evs_to_companion",
         lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None,
-        *, xp_share=False, after_commit=None: calls.append((str(cid), xp, xp_share)),
+        *, xp_share=False, after_commit=None, defeated_id=None: calls.append((str(cid), xp, xp_share)),
     )
 
     settings = _S({})  # no trainer.xp_share
@@ -934,11 +960,16 @@ def friendship_companion(tmp_path, monkeypatch):
             db.close()
 
 
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("gift", [False, True])
 @pytest.mark.parametrize("shiny", [False, True])
-def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny):
+def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny, gift, known):
     state = friendship_companion
     main = state.create(active=True, shiny=not shiny)
+    main.gift_id = None if gift else "two"
     selected = state.create(individual_id="OTHER", shiny=shiny)
+    if gift:
+        state.db.save_pokemon({**selected.to_dict(), "gift_id": "one"})
     state.db.save_team([{"individual_id": p.individual_id} for p in (main, selected)])
     state.db.queue_mobile_battles([{"id": 100, "cid": 10, "ease": 3, "time": 5000, "type": 1}])
     host = types.ModuleType("aqt")
@@ -947,18 +978,24 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     encounter = main.to_dict()
     encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+    _bash_turns(monkeypatch, state, lambda turn: False, win_on=1)
     settings = _Settings({"battle.cards_per_round": 1})
     replay = state.sync.resolve_next(
         selected.individual_id, state.db, settings, None, None, main, day_cutoff=1,
     )
     assert replay["result"]["companion_id"] == selected.individual_id
     assert replay["result"]["companion_shiny"] is shiny
+    assert replay["result"]["companion_gift"] is gift
+    if not known:  # The active Pokemon stands in for a companion without a name.
+        replay["current_pending_outcome"]["companion_name"] = ""
     result = state.sync.commit_replay_outcome(
         "defeat", replay["current_pending_outcome"], state.db, settings, None, main,
     )
     assert result.get("success"), result
     row, = state.db.get_mobile_history()
-    assert row["companion_shiny"] is shiny
+    look = (shiny, gift) if known else (not shiny, not gift)
+    assert (row["companion_shiny"], row["companion_gift"]) == look
+    assert ("gift_id" in state.db.get_pokemon("OTHER")) is gift
     assert state.db.get_pending_mobile_count() == 0
 
 
@@ -1054,8 +1091,8 @@ def test_mobile_counts_landed_uses_once_with_the_battle(
     db.save_team([{"individual_id": battler.individual_id}])
     _queue(db, 3)
     _encounter(monkeypatch, state, battler)
-    # A miss, then two hits; nobody faints.
-    tracked = _bash_turns(monkeypatch, state, lambda turn: turn != 1)
+    # A miss, then two hits. The last one wins.
+    tracked = _bash_turns(monkeypatch, state, lambda turn: turn != 1, win_on=3)
     settings = _Settings({"battle.cards_per_round": 1})
 
     pending = _preview(state, battler.individual_id, main, settings)
@@ -1086,6 +1123,62 @@ def test_mobile_counts_landed_uses_once_with_the_battle(
     assert again["success"] is False and again["stale"] is True
     assert db.get_pokemon(battler.individual_id)["evo_condition"] == 20
     assert len(db.get_mobile_history()) == history
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["replay", "bulk"])
+@pytest.mark.parametrize(
+    ("damage", "faint_on", "win_on", "counts"),
+    [
+        ([30, 19], None, 2, True),
+        ([30, 18], None, 2, False),
+        ([30, -10, 19], None, 3, True),  # Pain Split's healing gives none back
+        ([30, 30], 2, None, False),
+        ([30, 30], None, 1, False),  # two battles
+    ],
+    ids=["enough", "too-little", "healed", "fainted", "two-battles"],
+)
+def test_mobile_counts_the_hp_a_galarian_yamask_loses(
+    friendship_companion, monkeypatch, bulk, damage, faint_on, win_on, counts,
+):
+    import importlib
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    yamask = state.create(individual_id="YAMASK", active=True)
+    yamask.id, yamask.name = 10179, "yamaskgalar"
+    db.save_main_pokemon(yamask.to_dict())
+    db.save_team([{"individual_id": "YAMASK"}])
+    _queue(db, len(damage))
+    _encounter(monkeypatch, state, yamask)
+    turns = iter(damage)
+
+    def simulate(companion, enemy, user_move, enemy_move, reset, engine_state, grade,
+                 track_move=None):
+        turn = (engine_state or 0) + 1
+        if turn == faint_on:
+            companion.hp = 0
+        if turn == win_on:
+            enemy.hp = 0
+        info = {"instructions": [["damage", "user", next(turns)], ["damage", "opponent", 99]]}
+        return info, turn, 0, 1, 0, []
+
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", simulate)
+    monkeypatch.setattr(state.sync, "_mobile_turn_moves", lambda *args: ("tackle", "tackle"))
+    settings = _Settings({"battle.cards_per_round": 1})
+
+    if bulk:
+        result = state.sync.resolve_all(db, settings, None, None, yamask, day_cutoff=1)
+        assert result.get("success"), result
+    else:
+        while db.get_pending_mobile_count():
+            pending = _preview(state, "YAMASK", yamask, settings)
+            result = state.sync.commit_replay_outcome(
+                "defeat", pending, db, settings, None, yamask
+            )
+            assert result.get("success"), result
+    assert (db.get_pokemon("YAMASK").get("evo_condition") or 0) == int(counts)
 
 
 @pytest.mark.parametrize("ending", ["catch", "lost"])
@@ -1286,7 +1379,7 @@ def test_a_preview_resolved_by_a_bulk_run_is_stale(friendship_companion, monkeyp
     db.save_team([{"individual_id": main.individual_id}])
     _queue(db, 2)
     _encounter(monkeypatch, state, main)
-    _bash_turns(monkeypatch, state, lambda turn: True)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=2)
     settings = _Settings({"battle.cards_per_round": 1})
 
     pending = _preview(state, main.individual_id, main, settings)
@@ -1420,10 +1513,10 @@ def test_the_real_engine_reports_the_landed_uses_mobile_counts(
     main.level = 30
     db.save_main_pokemon(main.to_dict())
     db.save_team([{"individual_id": main.individual_id}])
-    _queue(db, 6)
+    _queue(db, 60)  # more than the battle needs, so that it ends
     encounter = main.to_dict()
     encounter.update(
-        id=143, name="snorlax", level=60, attacks=["splash"], base_experience=7,
+        id=143, name="snorlax", level=30, attacks=["splash"], base_experience=7,
         battle_status="fighting", ev_yield={}, individual_id="WILD",
         base_stats={"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30},
         type=["Normal"], ability="thickfat",
@@ -1442,6 +1535,7 @@ def test_the_real_engine_reports_the_landed_uses_mobile_counts(
     settings = _Settings({"battle.cards_per_round": 1})
     pending = _preview(state, main.individual_id, main, settings)
 
+    assert not pending["unfinished"]
     assert landed and all(move == "psyshieldbash" for move, _ in landed)
     hits = sum(1 for _, hit in landed if hit)
     assert pending["move_uses"].get(main.individual_id, [234, 0])[1] == hits

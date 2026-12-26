@@ -1,0 +1,85 @@
+/* Sprites: the fitting room in the corner of the right panel. 1 pixel of its art is 2px. */
+.fitting {
+	--post: var(--line-hover);
+	position: absolute;
+	top: 12px;
+	right: 18px;
+	width: 92px;
+	height: 66px;
+	pointer-events: none;
+}
+.fitting-booth {
+	position: absolute;
+	inset: 0 8px;
+	border: solid var(--post);
+	border-width: 4px 2px 2px;
+	overflow: hidden;
+	background: var(--bg-darker);
+}
+.fitting-booth > * { position: absolute; }
+.fitting :is(svg, img) { visibility: hidden; }
+.fitting-booth > svg { top: 6px; height: 34px; }
+.fitting-shirt { left: 0; width: 72px; }
+.fitting-clothes { left: 0; width: 312px; transform: translateX(calc(var(--shirt, 0) * -24px)); transition: transform 0.24s steps(4); }
+.fitting[data-look="clothes"] .fitting-clothes,
+.fitting:is([data-look="shirt"], [data-look="hanger"]) .fitting-shirt,
+.fitting[data-look="picture"] img { visibility: visible; }
+.fitting[data-look="hanger"] .cloth { display: none; }
+/* Pokémon pictures have wide empty edges, so they are cut instead of shrunk. */
+.fitting-booth > img { inset: 0; width: 72px; height: 60px; object-fit: none; image-rendering: pixelated; }
+.fitting-booth > img.whole { object-fit: scale-down; object-position: bottom; }
+.ankimon-sprites-hidden .fitting img { display: none; }
+.ankimon-sprites-hidden .fitting[data-look="picture"] .fitting-shirt { visibility: visible; }
+
+/* Four folds to each half, which get narrower as it opens. A ring holds each one. */
+.fitting-curtain {
+	--cloth: var(--type-fairy);
+	--fold: var(--type-ghost);
+	top: 0;
+	left: 0;
+	width: 36px;
+	height: 58px;
+	background:
+		linear-gradient(90deg, var(--text-muted) 34%, transparent 0) 0 0/25% 2px,
+		linear-gradient(90deg, var(--cloth) 67%, transparent 0) 0 2px/25% 56px,
+		linear-gradient(90deg, transparent 67%, var(--fold) 0) 0 2px/25% 54px;
+	background-repeat: repeat-x;
+}
+.fitting-curtain + .fitting-curtain { left: auto; right: 0; transform: scaleX(-1); }
+.fitting.open .fitting-curtain { width: 8px; }
+/* Somebody is changing. */
+.fitting[data-phase="installing"]:not(.open) .fitting-curtain { animation: fitting-sway 0.9s steps(3) infinite alternate; }
+@keyframes fitting-sway { to { background-position-x: 3px; } }
+
+/* Half of the curtain comes off its rings and lies on the floor. */
+.fitting.fallen .fitting-curtain + .fitting-curtain {
+	top: 46px;
+	min-width: 36px;
+	height: 14px;
+	clip-path: polygon(0 100%, 0 72%, 11% 72%, 11% 43%, 28% 43%, 28% 15%, 45% 15%, 45% 0, 78% 0, 78% 29%, 100% 29%, 100% 100%);
+	animation: fitting-fall 0.48s steps(6);
+}
+@keyframes fitting-fall { from { top: 0; height: 60px; } }
+
+/* Ten bulbs, one for each tenth of the update, from the floor up. */
+.fitting-bulb {
+	position: absolute;
+	bottom: calc(var(--row) * 12px + 2px);
+	left: 0;
+	width: 6px;
+	height: 6px;
+	box-shadow: inset 0 0 0 2px var(--line);
+}
+.fitting-bulb:nth-of-type(even) { left: auto; right: 0; }
+.fitting-bulb.on { background: var(--accent-blue); box-shadow: none; }
+.fitting[data-phase="failed"] .on { background: var(--danger); }
+.fitting[data-phase="done"] .fitting-bulb { animation: fitting-cheer 0.4s calc(var(--n) * 0.06s) steps(1) 2; }
+@keyframes fitting-cheer { 50% { background: var(--text-bright); } }
+
+/* The booth is what moves here, so the arrow keeps still. */
+.update-content:has(.fitting) .pair-arrow.moving { background: var(--value); animation: none; }
+@media (max-width: 950px) { .fitting { right: 8px; width: 88px; } .fitting-booth { inset: 0 6px; } }
+@media (max-width: 535px) { .fitting { top: 5px; } }
+/* Under the rows, where the panel has no room for it. */
+.update-content > .fitting { position: relative; inset: auto; margin: 22px 0 0 auto; }
+@media (prefers-reduced-motion: reduce) { .fitting, .fitting * { animation: none !important; transition: none !important; } }

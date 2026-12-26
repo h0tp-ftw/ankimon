@@ -56,8 +56,8 @@ def test_opponent_dig_completes_on_correct_review():
         {"species": "Snorlax", "moves": ["splash"]},
         {"species": "Diglett", "moves": ["dig"]},
     )
-    # First review in the session uses the initial multiplier of 1.
-    review(driver, "again")
+    # The wild Pokemon does not attack after a correct answer.
+    review(driver, "good")
     turn, state, _ = review(driver, "again")
     assert turn["enemy_move"] == "dig"
     assert "dig" in state.opponent.active.volatile_status
@@ -79,7 +79,7 @@ def test_both_sides_finish_their_moves_and_the_picker_resumes():
         settings={"controls.allow_to_choose_moves": True},
     )
     driver.set_move("splash")
-    review(driver, "again")
+    review(driver, "good")
 
     driver.set_move("bounce")
     turn, state, _ = review(driver, "again")
@@ -107,7 +107,7 @@ def test_opponent_dig_ends_even_when_the_target_is_immune():
         {"species": "Rotom", "ability": "Levitate", "moves": ["splash"]},
         {"species": "Diglett", "moves": ["dig"]},
     )
-    review(driver, "again")
+    review(driver, "good")
     _, state, _ = review(driver, "again")
     assert "dig" in state.opponent.active.volatile_status
 
@@ -147,7 +147,7 @@ def test_leaf_guard_blocks_paralysis_only_while_sunny():
         {"species": "Jumpluff", "ability": "Leaf Guard", "moves": ["splash"]},
         {"species": "Arbok", "moves": ["glare"]},
     )
-    _, state, _ = review(driver, "again")
+    _, state, _ = review(driver, "good")
     state.weather = "sunnyday"
 
     turn, state, _ = review(driver, "again")
@@ -175,11 +175,11 @@ def test_swapping_to_same_species_does_not_transfer_the_outgoing_move():
     assert "dig" in state.user.active.volatile_status
 
     services = driver.services
-    lead_id, bench_id = [row["individual_id"] for row in services.db.get_team()]
+    ids = lead_id, bench_id = [row["individual_id"] for row in services.db.get_team()]
     profile = ProfileData(None, None, services.settings, services.logger)
 
     def switch_to(individual_id):
-        result = profile.handle_save_team([lead_id, bench_id], None, individual_id)
+        result = profile.handle_save_team(ids, None, individual_id, ids)
         assert result["ok"], result
         assert services.main_pokemon.individual_id == individual_id
 
@@ -214,7 +214,7 @@ def test_team_switch_preserves_the_wild_pokemon_and_its_pending_move():
     from Ankimon.ankimon_profile_web.profile_data import ProfileData
     from Ankimon.functions.smart_move_selection import _build_state
 
-    _, state, _ = review(driver, "again")
+    _, state, _ = review(driver, "good")
     assert state.user.active.attack_boost == -1
     assert state.opponent.active.attack_boost == -1
     _, state, _ = review(driver, "again")
@@ -224,7 +224,7 @@ def test_team_switch_preserves_the_wild_pokemon_and_its_pending_move():
     services = driver.services
     ids = [row["individual_id"] for row in services.db.get_team()]
     profile = ProfileData(None, None, services.settings, services.logger)
-    assert profile.handle_save_team(ids, None, ids[1])["ok"]
+    assert profile.handle_save_team(ids, None, ids[1], ids)["ok"]
     preview = _build_state(
         services.main_pokemon, services.enemy_pokemon, state, battle_loop._state.mutator_full_reset
     )
@@ -255,7 +255,7 @@ def test_spent_terrain_seed_stays_spent_until_the_next_encounter():
     _, state, _ = review(driver, "good")
     assert state.user.active.defense_boost == 1
     for individual_id, expected_boost in ((ids[1], 1), (ids[0], 0)):
-        assert profile.handle_save_team(ids, None, individual_id)["ok"]
+        assert profile.handle_save_team(ids, None, individual_id, ids)["ok"]
         _, state, _ = review(driver, "good")
         assert state.user.active.item is None
         assert state.user.active.defense_boost == expected_boost

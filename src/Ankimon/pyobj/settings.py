@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "battle.ignore_learning_cards": False,
     "battle.heal_on_swap": False,
     "battle.hp_regeneration": True,
+    "battle.auto_move_replacement": False,
     "evolution.friendship_time_enabled": True,
     "evolution.count_missed_move_uses": False,
     "evolution.day_start_hour": 6,
@@ -40,25 +41,37 @@ DEFAULT_CONFIG = {
     "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
+    # Keys that only defeat or only catch, at any time. Empty means no key.
+    "controls.defeat_only_key": "",
+    "controls.catch_only_key": "",
     "controls.team_cycle_key": "9",
     "controls.team_cycle_count": 3,
     "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+P",
     "controls.allow_to_choose_moves": False,
     "gui.animate_time": True,
+    "gui.ankidex_type_colors": True,
     "gui.gif_in_collection": True,
     "gui.gif_mode_override": False,
+    # The switch in the Pokémon PC. Settings has "gui.gif_in_collection" for every window.
+    "gui.pc_disable_animations": False,
     "gui.show_sprites_across_ankimon": True,
     "gui.hud_styling": True,
     "gui.web_theme": "auto",
+    # Item identifiers. A wishlisted item in the daily shop gets a pop-up.
+    "gui.item_wishlist": ["linking-cord"],
     "gui.pop_up_dialog_message_on_defeat": False,
     "gui.pop_up_dialog_message_on_encounter": False,
     "gui.pop_up_dialog_message_on_item": True,
+    # Still pop up for a wishlisted item while the item pop-up is off.
+    "gui.pop_up_dialog_message_wishlist_override": True,
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
     "gui.show_reviewer_popups": True,
     "gui.battle_log_position": "overlay",
     "gui.show_missed_and_blocked_attacks": False,
     "gui.reviewer_text_message_box": True,
+    "gui.battle_log_moves": True,
+    "gui.battle_log_effects": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,
     "gui.hud_hidden_on_startup": False,
@@ -76,7 +89,10 @@ DEFAULT_CONFIG = {
     "gui.hud_pokemon_gender": True,
     "gui.hud_pokemon_lvl": True,
     "gui.hud_pokemon_name": True,
-    "gui.hud_status_badge": True,
+    "gui.hud_enemy_type": False,
+    "gui.hud_player_status_badge": True,
+    "gui.hud_enemy_status_badge": True,
+    "gui.hud_status_style": "box",
     "gui.hud_owned_indicator": True,
     "gui.hud_enemy_shiny_indicator": True,
     "gui.hud_player_shiny_indicator": True,
@@ -97,6 +113,8 @@ DEFAULT_CONFIG = {
     "misc.remove_level_cap": False,
     "misc.language": 9,
     "misc.ssh": True,
+    # Whether Anki may offer Ankimon updates from AnkiWeb (ankiweb_updates.py).
+    "misc.ankiweb_updates": False,
     "misc.leaderboard": False,
     "misc.YouShallNotPass_Ankimon_News": False,
     "misc.show_tip_on_startup": True,  # Added default for Tip of the Day
@@ -113,6 +131,8 @@ DEFAULT_CONFIG = {
     # share, no holder to pick. Defaults to "classic" so existing saves keep
     # their current behavior until the player opts in.
     "trainer.xp_share_mode": "classic",
+    # The holder's individual_id in "classic" mode. None: nobody holds it.
+    "trainer.xp_share": None,
     "trainer.cash_reward_amount": 40,
     "trainer.cash_reward_interval": 10,
     "trainer.cash_earned_today": 0,
@@ -125,8 +145,26 @@ DEFAULT_CONFIG = {
     "mobile.enabled": True,
     "mobile.resolution_mode": "manual",
     "mobile.inactive_companions": [],
+    # Chosen on the Mobile & Web Reviews page. None follows the battle setting.
+    "mobile.automatic_battle": None,
+    "mobile.auto_catch_rare": None,
+    # Rare entrances in battle replays: how many were seen, and the kinds turned off.
+    "mobile.entrances_seen": 0,
+    "mobile.entrances_off": [],
+    "mobile.entrances_destructive": True,
+    "mobile.entrances_more_lines": False,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
+}
+
+# Switches that got a new name or were split in two. The stored value goes to every
+# new key once. From then on, only the new ones count.
+RENAMED_KEYS = {
+    "gui.styling_in_reviewer": ("gui.hud_styling",),
+    "gui.hud_status_badge": (
+        "gui.hud_player_status_badge",
+        "gui.hud_enemy_status_badge",
+    ),
 }
 
 HUD_TOGGLE_AUTO_SYNC_KEYS = (
@@ -134,7 +172,8 @@ HUD_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.hud_enemy_sprite",
     "gui.hud_xp_bar",
     "gui.hud_hp_bars",
-    "gui.hud_status_badge",
+    "gui.hud_player_status_badge",
+    "gui.hud_enemy_status_badge",
     "gui.hud_owned_indicator",
     "gui.hud_enemy_shiny_indicator",
     "gui.hud_player_shiny_indicator",
@@ -182,13 +221,14 @@ class Settings:
 
     def load_config(self):
         config = {}
+        repaired = False
 
         # First, try to load from database
         if services.db is not None:
             try:
                 if services.db.has_config():
                     config = services.db.get_all_config()
-                    self._apply_type_coercion(config)
+                    repaired = self._apply_type_coercion(config)
             except Exception as e:
                 print(f"Ankimon: Error loading config from database: {e}")
 
@@ -249,14 +289,16 @@ class Settings:
             if default is None and config.get(key) == "None":
                 config[key] = None
 
-        # gui.styling_in_reviewer was renamed to gui.hud_styling when the
-        # setting moved into the HUD Element Toggles group. Carry the stored
-        # value across once; the new key is authoritative from then on, so a
-        # legacy row that somehow reappears can never overwrite it.
-        styling_migrated = "gui.styling_in_reviewer" in config
-        if styling_migrated:
-            legacy_styling = config.pop("gui.styling_in_reviewer")
-            config.setdefault("gui.hud_styling", legacy_styling)
+        # Carry the value of a renamed key across once. The new keys are
+        # authoritative from then on, so a legacy row that somehow reappears can
+        # never overwrite them.
+        renamed = [key for key in RENAMED_KEYS if key in config]
+        for legacy_key in renamed:
+            value = config.pop(legacy_key)
+            if isinstance(value, str):  # An old build stored the switch as text.
+                value = value.lower() == "true"
+            for key in RENAMED_KEYS[legacy_key]:
+                config.setdefault(key, value)
 
         # Ensure all default settings are present. A stored value of ``None``
         # is treated as "unset" and reseeded from the DEFAULT_CONFIG value —
@@ -276,7 +318,8 @@ class Settings:
             config["gui.gif_mode_override"] = True
 
         modified = (
-            styling_migrated
+            repaired
+            or bool(renamed)
             or legacy_sprite_mode_migrated
             or gif_mode_override_migrated
         )
@@ -311,22 +354,23 @@ class Settings:
             # GIF preferences must survive newly introduced master keys.
             self.save_config(config, apply_visibility_autosync=False)
 
-        # Drop the renamed key's row, but only once gui.hud_styling is really
-        # in the store. save_all_config upserts and never deletes, so a row left
-        # behind is read back on every load: it would re-seed the migration
-        # forever and revert the user's own Styling choice at every startup.
-        # save_config swallows a failed DB write, though, so "it returned" is
-        # not "it persisted" — deleting on a failed save would destroy the
-        # stored value outright, where leaving the row simply retries the
-        # migration on the next load.
-        if styling_migrated and services.db is not None:
+        # Drop a renamed key's row, but only once its new keys are really in the
+        # store. save_all_config upserts and never deletes, so a row left behind
+        # is read back on every load: it would re-seed the migration forever and
+        # revert the user's own choice at every startup. save_config swallows a
+        # failed DB write, though, so "it returned" is not "it persisted" —
+        # deleting on a failed save would destroy the stored value outright,
+        # where leaving the row simply retries the migration on the next load.
+        for legacy_key in renamed if services.db is not None else ():
             try:
-                if services.db.get_config_value("gui.hud_styling") is not None:
-                    services.db.delete_config_value("gui.styling_in_reviewer")
+                if all(
+                    services.db.get_config_value(key) is not None
+                    for key in RENAMED_KEYS[legacy_key]
+                ):
+                    services.db.delete_config_value(legacy_key)
             except Exception as e:
                 print(
-                    "Ankimon: Failed to delete legacy config key "
-                    f"'gui.styling_in_reviewer': {e}"
+                    f"Ankimon: Failed to delete legacy config key '{legacy_key}': {e}"
                 )
 
         # Preserve the identity of ``self.config`` across (re)loads: external
@@ -340,12 +384,17 @@ class Settings:
         return self.config
 
     def _apply_type_coercion(self, config):
-        """Restore setting types after decoding SQLite scalars."""
+        """Restore setting types after decoding SQLite scalars.
+
+        Returns whether a number was repaired and has to be saved again.
+        """
         # Numeric hotkeys would otherwise become number fields in web settings,
         # preventing a switch from e.g. 5 to a letter or key combination.
         for key in (
             "controls.defeat_key",
             "controls.catch_key",
+            "controls.defeat_only_key",
+            "controls.catch_only_key",
             "controls.team_cycle_key",
         ):
             if isinstance(config.get(key), int):
@@ -371,6 +420,29 @@ class Settings:
                     print(
                         f"Ankimon: Warning: Could not convert '{config[key]}' for key '{key}' to int."
                     )
+
+        # Start-up can't go on without these. The repaired number is saved too,
+        # because phone rewards and AnkiSync read the stored text with int().
+        repaired = False
+        for key in (
+            "misc.language",
+            "trainer.cash",
+            "trainer.level",
+            "trainer.total_xp",
+            "trainer.xp",
+        ):
+            if key not in config or type(config[key]) is int:
+                continue
+            try:
+                number = int(config[key])
+            except (TypeError, ValueError, OverflowError):
+                number = DEFAULT_CONFIG.get(key, 0)
+                print(
+                    f"Ankimon: Warning: '{config[key]}' is not a number for key '{key}'. Using {number}."
+                )
+            config[key] = number
+            repaired = True
+        return repaired
 
     def _apply_hud_toggle_autosync(
         self, config, previous_value=None, explicit_overrides=None
@@ -464,7 +536,10 @@ class Settings:
 
     def save_config(
         self, config, explicit_overrides=None, apply_visibility_autosync=True
-    ):
+    ) -> bool:
+        """Apply and persist ``config``. Returns whether a store took the
+        write — the database, or the legacy file on a pre-migration profile —
+        so a caller can tell a durable save from an in-memory one."""
         previous_value = None
         previous_gif_value = None
         was_regenerating = None
@@ -480,9 +555,11 @@ class Settings:
             )
 
         # 1. Always save to database if available
+        persisted = False
         if services.db is not None:
             try:
                 services.db.save_all_config(_stored_config(config))
+                persisted = True
             except Exception as e:
                 print(f"Ankimon: Failed to save config to database: {e}")
 
@@ -494,18 +571,33 @@ class Settings:
         if self.config is not config:
             self.config.clear()
             self.config.update(config)
-        self._save_legacy_obf_if_present()
+        persisted = self._save_legacy_obf_if_present() or persisted
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
+            self._settle_waiting_moves()
+        return persisted
 
-    def _save_legacy_obf_if_present(self):
+    def _settle_waiting_moves(self):
+        """Let Auto Move Replacement decide about mobile offers that still wait.
+
+        Left until after the next replay, the change would block that replay's
+        Undo. This does nothing if no offers are waiting.
+        """
+        if services.db is None or not self.config.get("battle.auto_move_replacement"):
+            return
+        from ..functions.mobile_moves import schedule_mobile_moves
+
+        schedule_mobile_moves(services.db)
+
+    def _save_legacy_obf_if_present(self) -> bool:
         """Mirror self.config into a legacy config.obf, only if one still exists
         (pre-migration profiles). Migrated profiles archived it, so this is a no-op.
-        Note: once moved to the archive folder this file is no longer found here."""
+        Note: once moved to the archive folder this file is no longer found here.
+        Returns whether the file was actually written."""
         obfuscated_config_path = user_path / "config.obf"
         if not obfuscated_config_path.is_file():
-            return
+            return False
         try:
             # Imported lazily, and only when a legacy config.obf is present, so this
             # module never drags in ankimon_sync (and thus aqt) at import time.
@@ -519,6 +611,8 @@ class Settings:
                 f.write(file_content)
         except Exception as e:
             print(f"Ankimon: Could not save obfuscated config: {e}")
+            return False
+        return True
 
     def get(self, key, default=None):
         # Resolve a None (unset) value to the caller default, then to the schema
@@ -526,11 +620,17 @@ class Settings:
         value = self.config.get(key)
         if value is not None:
             return value
+        if key in RENAMED_KEYS:
+            # Onigiri's HUD has one switch where Ankimon has two now, and asks for it by
+            # its old name.
+            return any(self.get(new) for new in RENAMED_KEYS[key])
         if default is not None:
             return default
         return DEFAULT_CONFIG.get(key)
 
-    def set(self, key, value, explicit_overrides=None):
+    def set(self, key, value, explicit_overrides=None) -> bool:
+        """Set ``key`` and persist it. Returns whether a store took the write,
+        like :meth:`save_config`."""
         if key == "controls.pokemon_buttons":
             value = reviewer_button_mode(value)
         previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
@@ -559,6 +659,7 @@ class Settings:
         # Persist ONLY the changed key. The previous implementation re-saved the
         # entire config (~60 rows + a commit) on every set; the battle loop awards
         # cash per review, so a single battle rewrote all of config dozens of times.
+        persisted = False
         if services.db is not None:
             try:
                 if key == "controls.pokemon_buttons":
@@ -568,15 +669,16 @@ class Settings:
                     services.db.set_config_value(key, value)
                 for changed_key in changed_keys:
                     services.db.set_config_value(changed_key, self.config[changed_key])
+                persisted = True
             except Exception as e:
                 print(f"Ankimon: Failed to save config key '{key}': {e}")
         else:
             # No DB yet (very early boot / legacy) — fall back to the full save.
-            self.save_config(self.config, explicit_overrides)
-            return
-        self._save_legacy_obf_if_present()
+            return self.save_config(self.config, explicit_overrides)
+        persisted = self._save_legacy_obf_if_present() or persisted
         self.compute_gui_config()
         self._restart_rest_clocks_if_toggled(was_regenerating)
+        return persisted
 
     def compute_gui_config(self):
         # Manage conditional GUI settings
@@ -620,36 +722,6 @@ class Settings:
         elif key == "animate_time":
             animate_time = self.config.get("gui.animate_time", False)
             return 0.8 if animate_time else 0
-
-        elif key == "xp_bar_location":
-            xp_bar_config = self.config.get("gui.hud_xp_bar", True)
-            xp_bar_location = int(self.config.get("gui.xp_bar_location", 2))
-
-            if xp_bar_config:
-                if xp_bar_location == 1:
-                    return "top"
-                elif xp_bar_location == 2:
-                    return "bottom"
-            return None  # Default when XP bar is disabled
-
-        elif key == "xp_bar_spacer":
-            xp_bar_config = self.config.get("gui.hud_xp_bar", True)
-            xp_bar_location = self.config.get("gui.xp_bar_location", 0)
-
-            if xp_bar_config:
-                if xp_bar_location == 2:  # Bottom
-                    return 20
-                elif xp_bar_location == 1:  # Top
-                    return 0
-            return 0  # Default spacer
-
-        elif key == "hp_only_spacer":
-            hp_bar_config = self.config.get("gui.hud_hp_bars", True)
-            return 15 if not hp_bar_config else 0
-
-        elif key == "wild_hp_spacer":
-            hp_bar_config = self.config.get("gui.hud_hp_bars", True)
-            return 65 if not hp_bar_config else 0
 
         else:
             raise ValueError(f"Unknown key: {key}")

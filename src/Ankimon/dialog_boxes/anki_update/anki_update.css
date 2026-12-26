@@ -1,0 +1,89 @@
+/* The window about updating Anki. Colors and shared parts are in ../../web/pixel-ui.css. */
+:root {
+    --edge: 16px;
+}
+
+body { margin: 0; overflow: hidden; color: var(--text-main); user-select: none; }  /* No background: the window shows only the box. */
+
+#window { box-sizing: border-box; display: flex; flex-direction: column; height: 100vh; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: none; padding: 0 4px 10px 16px; }
+h1 { margin: 0; font-size: 1.2rem; font-weight: 700; color: var(--text-bright); }
+
+/* The landscape fills the box, and the dialogue box stands on its ground. */
+main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0 var(--edge) var(--edge); overflow: clip; }
+#view { position: absolute; top: 0; left: 0; image-rendering: pixelated; }
+
+#dialogue { box-sizing: border-box; position: relative; width: 100%; max-height: 100%; padding: 8px 14px 8px 18px; gap: 28px; }
+.words { flex: 1; min-width: 0; min-height: 55px; display: flex; flex-direction: column; justify-content: center; }
+#detail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+#detail:empty { display: none; }
+#detail.refused { color: var(--danger); }
+#points { margin: 9px 0 0; padding: 0; list-style: none; font-size: 0.94rem; font-weight: 400; color: var(--text-main); }
+#points:empty { display: none; }
+#points li { position: relative; padding-left: 16px; }
+#points li + li { margin-top: 2px; }
+#points li::before { content: ""; position: absolute; left: 0; top: 9px; width: 6px; height: 6px; background: var(--line-hover); }
+#act { flex: none; min-width: 168px; min-height: 46px; padding-inline: 20px; font-size: 1rem; font-weight: 600; }
+#act[hidden] { display: none; }
+/* While the Pokémon comes, there is nothing to press. The button keeps the focus, but the
+   line has the box for itself. */
+.busy #act { position: absolute; opacity: 0; pointer-events: none; }
+.busy #leave { visibility: hidden; }
+body:not(.drawn) main { visibility: hidden; }  /* No empty box before the first picture */
+#detail .types { display: flex; gap: 6px; }
+#detail .level { color: var(--text-bright); }
+
+/* What anki_update.js paints with, each from dark to light. Night here, day below. */
+#view {
+    --sky: #0a1130 #101b45 #192a5c #274275 #42618f #7d8fa8;
+    --star: #f1f5ff #8b9ccf;
+    --orb: #f8f4e0 #d5d6cb #2c4378;
+    --cloud: #1a2a59 #22386a #2f4a7c;
+    --far: #1a2b57 #22386a #2e4a7d;
+    --hill: #10264a #17345a #21466a;
+    --grass: #0b2333 #113341 #17444c #205757 #2f6f63;
+    --road: #3a4558 #55606d #77807f #969b8f;
+    --leaf: #071a2b #0d2b39 #164247 #246056 #3d8066;
+    --blade: #0a2733 #14463f #23694f #3f9160 #7dc27a;
+    --wood: #1a1214 #4a3230 #80583f #b28355 #d9b27c;
+    --ink: #1a1214;
+    --shade: #050a16;
+    --shape: #152a52 #a9c8f2 #5f82b8;
+    --flower: #8fb3e6 #c9d8f0;
+    --lamp: #ffd9a0 #f0935a;
+    --glow: #35684f #4f8560 #82a271;
+    --leaves: #4fa06a #7dc27a #b4e398;
+    --ball: #0c1118 #e5484d #ff9aa0 #ffffff #c3ccd8;
+    --spark: #ffffff #b9e4ff;
+    --fly: #f0ffc4 #7fae7e #5c9a6c;
+}
+:root[data-theme="light"] #view {
+    --sky: #4a9be6 #68b0ee #8ac6f4 #aed9f8 #cfeafb #e8f6fc;
+    --star: transparent transparent;
+    --orb: #fffbe0 #ffeeb0 #d9f0fd;
+    --cloud: #c4e1f5 #e3f2fc #ffffff;
+    --far: #7fb3d9 #97c5e4 #b9dcf0;
+    --hill: #59a48a #6fb893 #92cf9f;
+    --grass: #4f9e52 #63b159 #7ac462 #93d36f #b2e085;
+    --road: #b98f5c #d5ae74 #e8c98f #f4deae;
+    --leaf: #1f5c43 #2c7a4c #429a56 #64b765 #97d57c;
+    --blade: #1c6b3c #2c8a45 #46a94e #74c75c #b5e67c;
+    --wood: #3a2316 #7a4c2b #a9713f #cf9a5d #edc48a;
+    --ink: #2c190e;
+    --shade: #14382a;
+    --shape: #14382a #14382a #14382a;
+    --flower: #ffffff #ff8fa3;
+    --lamp: #fff0c0 #ffb46a;
+    --glow: #93d36f #b2e085 #cdec9c;
+    --leaves: #1f7a3c #3a9c46 #d6f5a4;
+    --spark: #ffffff #ffffff;
+    --fly: #ffffff #5d8f4a #ffffff;
+}
+
+@media (max-width: 535px) {
+    :root { --edge: 10px; }
+    #dialogue { flex-direction: column; align-items: stretch; gap: 14px; padding: 4px 6px 6px; }
+    .words { flex: none; }
+    .busy .words { flex: 1; }
+    #act { width: 100%; }
+}

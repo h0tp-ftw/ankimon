@@ -18,8 +18,8 @@ from .patches.abilities import (
     _refresh_booster_energy,
     clear_abandoned_strong_weather,
 )
+from .ability_rules.suppression import effective_ability, keeps_off
 from .patches.items import _apply_entry_item
-from .patches.conditions import _ability_after_gas
 
 COMPANION_SWITCH = 2
 
@@ -204,12 +204,36 @@ def _apply_switch_in_effects(mutator, *, both_enter):
             not both_enter and state.user.active.ability == "neutralizinggas"
         ):
             _apply_entry_item(mutator, other, side)
+    _cure_what_abilities_keep_off(state)
     _refresh_booster_energy(mutator)
+
+
+def _cure_what_abilities_keep_off(state):
+    """Take off what landed on an Immunity or Limber holder under Neutralizing Gas,
+    once the gas has left with its holder."""
+    for side, foe in ((state.user, state.opponent), (state.opponent, state.user)):
+        ability = effective_ability(side.active, foe.active)
+        if keeps_off(ability, side.active.status):
+            side.active.status = None
+        for volatile in list(side.active.volatile_status):
+            if keeps_off(ability, volatile):
+                side.active.volatile_status.remove(volatile)
+
+
+def _enemy_key(enemy_pokemon):
+    return (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+
+
+def current_wild_types(state, enemy_pokemon):
+    """The types of the wild Pokemon now, which Protean and Libero change."""
+    if getattr(state, "_ankimon_enemy_key", None) == _enemy_key(enemy_pokemon):
+        return state.opponent.active.types
+    return enemy_pokemon.type
 
 
 def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_changes=None):
     """Prepare a new encounter, a companion switch, or an ordinary review turn."""
-    enemy_key = (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+    enemy_key = _enemy_key(enemy_pokemon)
     same_encounter = (
         state is not None
         and reset in (0, COMPANION_SWITCH)
@@ -235,6 +259,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         )
         if previous_item is not None and previous_item[0] == equipped_item:
             player.item = previous_item[1]
+        if state.user.future_sight[1] == state.user.active.id:
+            # Its attack can still be on the way, and hits with its own stats.
+            state._ankimon_future_sight_user = reset_stat_boosts(state.user.active)
         state.user.active = player
         # The badly-poisoned counter restarts on a switch (the engine's own
         # switch-out ends it; this swap bypasses that).
@@ -245,6 +272,7 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         # Mobile sync reuses a companion for its next fight without the old state.
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
         player.volatile_status.discard("curse")
+        player.volatile_status.discard("flashfire")
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         wild.volatile_status.discard("curse")
         if state is not None:
@@ -276,6 +304,7 @@ class _AnkimonEngineState(State):
         "_ankimon_bench_items",
         "_ankimon_enemy_key",
         "_ankimon_booster_sides",
+        "_ankimon_future_sight_user",
     )
 
 
@@ -357,6 +386,20 @@ def clear_active_pokemon_status(state, main_pokemon):
         return False
     state.user.active.status = None
     state.user.side_conditions[constants.TOXIC_COUNT] = 0
+    return True
+
+
+def clear_active_pokemon_confusion(state, main_pokemon):
+    """End the confusion in this individual's ongoing battle, if any."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    state.user.active.volatile_status.discard(constants.CONFUSION)
     return True
 
 
@@ -466,7 +509,7 @@ def switch_out_ability(state, pokemon, reset):
     """Use the battler's current ability without changing its saved ability."""
     if not _continues_battle(state, pokemon, reset):
         return pokemon.ability
-    return _ability_after_gas(state.user.active, state.opponent.active)
+    return effective_ability(state.user.active, state.opponent.active)
 
 
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):

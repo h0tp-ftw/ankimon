@@ -7,14 +7,12 @@ highest Pokémon, XP bar and "Recently Caught" list as you review.
 This document is the contract for that mechanism so it can be reused (a future
 **Stats** screen, a live **Team** view, etc.).
 
-> **Status: NOT wired yet.** This is the *intended design/contract*, not shipped
-> behavior. `singletons.notify_stats_changed()` does not exist on this tip, and
-> the gameplay write sites do **not** call it — so ordinary catches / XP / cash
-> during review do not live-refresh an open shell today. The only in-process
-> caller of `refresh_live_screen()` is `getBulkResolveProgress` (after a bulk
-> mobile auto-resolve). Wiring the `notify_stats_changed()` bridge into the real
-> write sites is a deferred web-shell seam; treat everything below as the plan
-> for that leaf, not a description of current runtime behavior.
+The screens with live updates are **Profile**, **Pokémon PC**, **Mobile & Web
+Reviews** and its **History** (`AnkimonItemsWeb._live_refreshers`). The others load
+their data again each time they are opened. Items also keeps its Poké Balls right during
+a battle: `Reviewer_Manager.refresh_hud()` calls `singletons.show_ball_odds()`, which sends
+only `ItemWindow.throw_state()`, the quantities and the Item Wishlist to
+`window.refreshBalls`.
 
 ---
 
@@ -58,10 +56,10 @@ pieces (a refresher method, a dict entry, a JS receiver) — see
 | Layer | Symbol | Responsibility |
 |-------|--------|----------------|
 | Write site | (call) | After a stat-changing write, fire `notify_stats_changed()` (deferred import, wrapped in `try/except`). |
-| Bridge | `singletons.notify_stats_changed()` | Look up the live shell (`getattr(mw, "items_web_window", None)`), and if `is_alive`, call `win.refresh_live_screen()`. Never creates the window. |
+| Bridge | `singletons.notify_stats_changed()` | If the shell is alive, call its `refresh_live_screen()`. Never creates the window. It also sends the player's public leaderboard entry, if that is on. |
 | Shell entry | `AnkimonItemsWeb.refresh_live_screen()` | Guard (visible + current screen loaded + has a refresher), then coalesce and schedule `_run_live_refresh` on the next event-loop turn. |
 | Shell dispatch | `AnkimonItemsWeb._live_refreshers` | `{screen: bound method}`. Only listed screens react. |
-| Shell push | `AnkimonItemsWeb._push_profile_live()` (etc.) | Build the payload and `runJavaScript("window.liveRefreshX(<json>)")`. |
+| Shell push | `AnkimonItemsWeb._push_profile_live()` (etc.) | Build the payload and `runJavaScript("window.liveRefreshX(<json>)")`. The PC gets no payload: `window.liveRefreshPc()` asks its bridge for the open box and the chosen Pokémon. |
 | Screen JS | `window.liveRefreshProfile(data)` (etc.) | Apply the fresh data to the DOM. |
 
 ---
@@ -72,8 +70,8 @@ The hooks are designed so they cost essentially **nothing** unless you're
 actually looking at a live screen:
 
 1. **Off-screen = near-free.** When the relevant screen isn't open/visible, the
-   whole chain is: a `getattr` on `mw`, an `is_alive()` (one `obj.objectName()`
-   call), and a few boolean checks in `refresh_live_screen()` — microseconds.
+   whole chain is: an `is_alive()` (one `obj.objectName()` call) and a few boolean
+   checks in `refresh_live_screen()` — microseconds.
    During normal review the reviewer is showing, not the shell, so this is the
    usual path.
 2. **Coalesced.** Multiple `notify_stats_changed()` calls in the same event-loop
@@ -82,9 +80,9 @@ actually looking at a live screen:
    `_live_refresh_pending`.
 3. **Deferred.** The refresh runs on the next event-loop turn, after the
    triggering gameplay logic has finished and its DB writes have committed.
-4. **Diffed DOM.** `renderRecent` skips the rebuild when the list is unchanged,
-   so stat-only refreshes (cash/XP) don't churn the grid or interrupt the
-   in-flight "NEW" badge animation.
+4. **Diffed DOM.** `renderList` in `profile.js` skips the rebuild when a list is
+   unchanged, so stat-only refreshes (cash/XP) don't churn the grid, move the
+   cursor or interrupt the animation of a new catch.
 
 The only non-trivial work — `get_profile_data()` (~a handful of small DB queries
 + sprite-path resolution + one `runJavaScript`) — happens **only when the screen
@@ -99,14 +97,14 @@ turn per gameplay event you're watching. That's imperceptible at human pace.
 
 ## Rules / gotchas
 
-- **GUI thread only.** `refresh_live_screen()` uses Qt (`QTimer`, `runJavaScript`)
-  so call `notify_stats_changed()` from the main/GUI thread (gameplay code
-  already runs there).
+- **GUI thread only.** `refresh_live_screen()` uses Qt (`QTimer`, `runJavaScript`),
+  so `notify_stats_changed()` does nothing on another thread. Call it from the
+  main/GUI thread (gameplay code already runs there).
 - **Best-effort, always.** Every call site wraps the import + call in
   `try/except: pass`. A UI failure must never break a catch/defeat/save.
-- **Never create the window.** The bridge uses `getattr(mw, "items_web_window",
-  None)` + `is_alive` — it must not call `get_items_window()` (that would *open*
-  the shell as a side effect of gameplay).
+- **Never create the window.** The bridge only looks at the cached shell
+  (`_items_web_window` + `is_alive`). It must not call `get_items_window()`, which
+  would build the shell as a side effect of gameplay.
 - **Deferred import.** Import inside the function, not at module top:
   `singletons` imports many gameplay modules, so a top-level import from those
   modules back into `singletons` risks a circular import.
@@ -160,22 +158,27 @@ except Exception:
     pass
 ```
 
-Intended trigger sites (deferred — **not yet wired**; none of these call
-`notify_stats_changed()` today): `functions/encounter_functions.py:save_caught_pokemon`
-(catches), `pyobj/trainer_card.py:gain_xp` (XP/level/total XP),
-`battle_loop.py` cash-reward block (in-review cash). Stat changes that happen
-*inside* a shell screen (shop purchases, team edits) don't need a trigger — you
-navigate to see them, which reloads that screen.
+Current triggers: a catch (`save_caught_pokemon`), trainer XP (`gain_xp`), the cash
+reward in `battle_loop.py`, mobile battles (`functions/mobile_sync.py`), another active
+Pokémon (`MainPokemon`), a canceled evolution, a monthly or gift Pokémon
+(`pyobj/pokemon_trade.py`), items that are given, used or turned into a Pokémon
+(`pyobj/item_window.py`), Burmy's new cloak (`functions/burmy.py`), and moves that change
+after a level-up (`encounter_functions.py`, `trainer_functions.py`, `mobile_moves.py`). Stat changes that happen *inside* a shell screen (shop
+purchases, team edits) don't need a trigger — you navigate to see them, which reloads
+that screen.
+
+After an evolution, call `singletons.show_in_pc(individual_id)` instead. It does the same,
+and an open Pokémon PC also opens the Pokémon that evolved.
 
 ## Animating "new" items in a live list
 
-See `renderRecent` in `ankimon_profile_web/profile.js`:
+See `renderRecent` and `renderList` in `ankimon_profile_web/profile.js`:
 
-- Each item has a stable key (`id:` + `individual_id`, falling back to a
-  content key). A `shownRecentKeys` set tracks what's currently on screen.
-- On refresh, only keys **not** previously shown get the entrance class
-  (`.just-caught` → CSS `recent-pop` / `recent-ring` / `recent-tag`).
-- The initial render passes `animateNew=false` so re-opening the screen doesn't
-  spuriously animate.
-- `renderRecent` returns early when the ordered key list is unchanged, so the
-  badge animation runs uninterrupted across stat-only refreshes.
+- `state.recent` holds the ids that are on screen. In a live update, a Pokémon
+  whose id is not in it gets the class `just-caught`, and the dialogue box names it.
+- `initializeProfile` renders without `live`, so opening the screen again animates
+  nothing.
+- `renderList` compares the items with the last ones and leaves the list alone if
+  nothing changed. The animation then runs on through stat-only updates.
+- The class is removed when the animation ends, so that it doesn't play again each
+  time the tab opens.

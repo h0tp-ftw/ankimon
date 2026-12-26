@@ -16,7 +16,9 @@ graph TD
     D -->|Compare SHAs| E{Update Available?}
     E -->|No| F[Proceed to normal load]
     E -->|Yes| G[BranchUpdatePromptDialog]
-    G -->|Update Now| H[BranchUpdateProgressDialog]
+    G -->|Update Now| H[Update Manager]
+    H -.->|Page doesn't load| J[BranchUpdateProgressDialog]
+    J -->|apply_update| I
     H -->|apply_update| I[Replace Addon Files]
     I -->|Save metadata| C
 ```

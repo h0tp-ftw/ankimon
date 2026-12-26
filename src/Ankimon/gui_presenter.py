@@ -12,7 +12,7 @@ never be imported headless. See :mod:`Ankimon.ui_port` for the contract.
 
 from __future__ import annotations
 
-from aqt import mw
+from aqt import gui_hooks, mw
 from aqt.qt import QDialog, QTimer
 from aqt.utils import showInfo, showWarning
 
@@ -66,6 +66,11 @@ class QtPresenter:
     def __init__(self):
         self._battle_items = None
         self._sync_window = None
+        gui_hooks.reviewer_will_end.append(self._close_battle_items)
+
+    def _close_battle_items(self) -> None:
+        if self._battle_items is not None:
+            self._battle_items.reject()
 
     def show_battle_items(self) -> None:
         """Open one picker without blocking the reviewer's WebEngine callback."""
@@ -77,7 +82,8 @@ class QtPresenter:
         dialog = BattleItemsDialog(get_item_window(), parent=mw)
         self._battle_items = dialog
         dialog.finished.connect(self._battle_items_closed)
-        dialog.open()
+        dialog.show()
+        dialog.activateWindow()
 
     def _battle_items_closed(self) -> None:
         self._battle_items.deleteLater()
@@ -280,6 +286,25 @@ class QtPresenter:
             showWarning(str(message))
         else:
             showInfo(str(message))
+
+    def show_anki_update(self, news):
+        """Open the window about updating Anki. Its page loads first."""
+        from .dialog_boxes.anki_update.anki_update_window import AnkiUpdateWindow
+
+        AnkiUpdateWindow(news)
+
+    def show_wishlist_popup(self, message, *, detail="", items=(), shop_button=False):
+        """Open the Item Wishlist pop-up. It never blocks a review.
+
+        Returns True once the notice went to a loaded page, so the caller can
+        tell a delivered alert from one still waiting for the window."""
+        from .dialog_boxes.item_wishlist.wishlist_popup import show_wishlist_popup
+
+        return bool(
+            show_wishlist_popup(
+                message, detail=detail, items=items, shop_button=shop_button
+            )
+        )
 
     def warn(self, message):
         showWarning(str(message))

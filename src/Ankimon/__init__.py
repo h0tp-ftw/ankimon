@@ -21,8 +21,10 @@ from aqt import gui_hooks, mw
 from aqt.gui_hooks import webview_will_set_content
 from aqt.webview import WebContent
 
+from . import older_anki
 from .resources import ensure_ankimon_infrastructure, user_path, addon_dir
 
+older_anki.prepare()
 ensure_ankimon_infrastructure(addon_dir, user_path)
 
 
@@ -38,9 +40,11 @@ def _start_ankimon(*, profile_open=False):
     # (test_window, item_window, …) are F31 lazy factories: importing their names
     # constructs them, so those imports are deferred into the async-boot success
     # callback below and the boot never builds a window before Anki is up.
+    from .engine_install import MissingEngineError, ensure_engine
     from .save_import import ImportUnsafeToOpenError
 
     try:
+        ensure_engine(addon_dir)
         from .singletons import (
             settings_obj,
             logger,
@@ -49,7 +53,7 @@ def _start_ankimon(*, profile_open=False):
             shop_manager,
             trainer_card,
         )
-    except ImportUnsafeToOpenError as error:
+    except (ImportUnsafeToOpenError, MissingEngineError) as error:
         from aqt.addons import AbortAddonImport
         from aqt.qt import QTimer
 
@@ -57,6 +61,7 @@ def _start_ankimon(*, profile_open=False):
         # loop runs, and stop before any database-dependent hooks are registered.
         QTimer.singleShot(0, lambda message=str(error): aqt.utils.showWarning(message))
         if profile_open:
+            start_failed(mw)
             return
         raise AbortAddonImport() from error
 
@@ -102,7 +107,8 @@ def _start_ankimon(*, profile_open=False):
 
     # --- Web exports for reviewer UI ---
     mw.addonManager.setWebExports(
-        __name__, r"(web|user_files)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)"
+        __name__,
+        r"(web|user_files|addon_sprites/pokemon)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)",
     )
 
     def on_webview_will_set_content(web_content: WebContent, context) -> None:
@@ -267,12 +273,10 @@ def _start_ankimon(*, profile_open=False):
                 credits,
                 item_window,
                 version_dialog,
-                pokemon_pc,
             )
 
             create_menu_actions(
                 database_complete,
-                online_connectivity,
                 item_window,
                 test_window,
                 achievement_bag,
@@ -300,7 +304,6 @@ def _start_ankimon(*, profile_open=False):
                 open_leaderboard_url,
                 settings_obj,
                 addon_dir,
-                pokemon_pc,
                 backup_manager,
             )
 
@@ -369,6 +372,9 @@ def _start_ankimon(*, profile_open=False):
                     # deduplicates submissions for the same profile context.
                     if not getattr(services, "_is_reloading", False):
                         backup_manager.schedule_profile_backup_tasks()
+                except Exception:
+                    start_failed(mw)
+                    raise
                 finally:
                     clear_startup_lifecycle_flags()
 
@@ -382,7 +388,7 @@ def _start_ankimon(*, profile_open=False):
         def on_startup_failed(exc):
             # QueryOp offers no automatic recovery: if the background half raises
             # (e.g. a locked/corrupt ankimon.db in one of the unguarded is_migrated /
-            # load_collected_pokemon_ids / get_pokemon_count reads), on_startup_complete
+            # load_collected_pokemon_ids / get_main_pokemon reads), on_startup_complete
             # never runs, so services.startup_finished stays False — every answered
             # card is silently dropped and the Ankimon menu is never built. Without a
             # .failure() handler that state is invisible to the user. Surface it.
@@ -400,6 +406,7 @@ def _start_ankimon(*, profile_open=False):
                 )
 
             call_when_anki_idle(show_failure, "startup failure", profile_bound=False)
+            start_failed(mw)
 
         try:
             run_query(
@@ -425,11 +432,27 @@ def _start_ankimon(*, profile_open=False):
         check_updates()
         for callback in profile_callbacks:
             callback()
+        repeat_skipped_check(mw)
 
     # Start the background boot last, once every module-scope hook is registered.
     start_asynchronous_startup()
 
 
+from .ankiweb_updates import (
+    leave_out_of_anki_updates,
+    repeat_skipped_check,
+    start_failed,
+)
 from .pyobj.sync_startup import start_after_sync
 
-start_after_sync(mw, gui_hooks, user_path, _start_ankimon)
+
+def _start(**kwargs):
+    try:
+        _start_ankimon(**kwargs)
+    except Exception:
+        start_failed(mw)
+        raise
+
+
+start_after_sync(mw, gui_hooks, user_path, _start)
+leave_out_of_anki_updates(mw.addonManager, mw.addonManager.addonFromModule(__name__))

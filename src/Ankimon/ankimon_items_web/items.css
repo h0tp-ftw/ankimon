@@ -1,0 +1,263 @@
+/* Layout of the Items page. Colors and shared parts are in ../web/pixel-ui.css
+ * and the layout that screens share is in pixel-shell.css. */
+
+
+/* Everything scrolls without a bar. Older Qt versions need the second rule. */
+:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list) { scrollbar-width: none; }
+:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list)::-webkit-scrollbar { display: none; }
+
+/* Wallet and reroll */
+.sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
+.wallet { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.wallet output { font-size: 1.2rem; font-weight: 650; color: var(--text-bright); }
+output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
+
+.count { font-size: 0.85rem; font-weight: 450; color: var(--text-muted); }
+.sidebar-nav .count { margin-left: auto; }
+
+/* Shop and bag are the parents. The categories open under one of them. While a
+   category is open, the parent's picture turns into an arrow that leads back. */
+.sidebar-nav .view { min-height: 46px; margin-bottom: 6px; font-size: 1.06rem; font-weight: 650; color: var(--text-bright); }
+.sidebar-nav .view[aria-current="true"] { color: var(--value); }
+.sidebar-nav .px-arrow { flex: none; width: 21px; }
+.view:not([aria-expanded="true"][aria-current="false"]) .px-arrow, .view[aria-expanded="true"][aria-current="false"] img { display: none; }
+#category-list { margin: 0 0 8px 16px; }
+#items-grid { padding-top: 4px; }
+
+/* Tiles: a picture and a name over a figure and a note */
+#items-grid section:not(.hidden) ~ section:not(.hidden) { margin-top: 22px; }
+#items-grid .px-heading { margin-bottom: 8px; font-size: 1.12rem; line-height: 1.3; }
+.item-tiles {
+    display: grid;
+    /* Room for a price and a type side by side. The panel leaves two columns or more. */
+    grid-template-columns: repeat(auto-fill, minmax(min(186px, 50% - 2px), 1fr));
+    gap: 4px;
+    margin-inline: -8px;
+}
+.item-tile {
+    display: grid;
+    grid-template: auto auto / 48px minmax(0, 1fr);
+    align-content: center;
+    gap: 1px 12px;
+    min-height: 66px;
+    padding: 8px;
+    font-size: 0.88rem;
+    line-height: 1.3;
+    text-align: left;
+    color: var(--text-muted);
+    scroll-margin-block: 34px 8px;
+}
+.item-tile img { grid-row: 1 / 3; align-self: center; width: 48px; height: 48px; object-fit: scale-down; }
+/* TM discs are 30px pixel art. Twice that size keeps them sharp. */
+.item-tile > img[src*="Bag_TM"] { width: 60px; height: 60px; margin: -6px; object-fit: contain; image-rendering: pixelated; }
+.tile-name { align-self: end; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
+[aria-current="true"] .tile-name { font-weight: 600; }
+/* Opening or closing the panel can move another item under a mouse that isn't moving. */
+.tiles-moved #items-grid .item-tile:hover:not([aria-current="true"]) { background: none; }
+.item-tile span, #det-name { min-width: 0; overflow-wrap: anywhere; }  /* Long German names */
+/* A note that doesn't fit beside the figure goes under it in one piece. */
+.tile-facts { display: flex; flex-wrap: wrap; column-gap: 12px; }
+.tile-figure { font-weight: 600; color: var(--text-bright); }
+/* A narrow tile hides "Own 2", which the panel says too, so that it keeps two lines. */
+.limited .tile-facts { height: 1.3em; overflow: hidden; }
+.item-tile.short img { opacity: 0.45; }
+.item-tile.short :is(.tile-name, .tile-figure) { font-weight: 400; color: var(--text-muted); }
+.ankimon-sprites-hidden .item-tile { grid-template-columns: minmax(0, 1fr); min-height: 54px; }
+.ankimon-sprites-hidden :is(.item-tile img, #det-sprite) { display: none; }
+
+#empty-state, #picker-empty { padding-top: 24px; color: var(--text-muted); }
+
+/* Panel: the item, then its actions. Three lines of room for the description
+   keep the buttons in one place for most items. */
+#item-panel { position: relative; display: flex; flex-direction: column; gap: 18px; }
+#close-panel { position: absolute; z-index: 1; top: 18px; right: 18px; display: grid; place-items: center; width: 34px; height: 34px; color: var(--text-muted); --step: 4px; }
+#close-panel:hover { background: var(--bg-card); color: var(--text-bright); }
+#close-panel:focus-visible { --plate: var(--bg-side); --line: var(--cursor); outline: none; background: var(--box); }
+#close-panel svg { width: 14px; height: 14px; fill: currentColor; shape-rendering: crispEdges; }
+#item-text { font-size: 1rem; line-height: 1.5; }
+#det-sprite { display: block; width: 90px; height: 90px; margin: 8px auto 20px; object-fit: contain; image-rendering: auto; }
+#det-sprite[src*="Bag_TM"] { image-rendering: pixelated; }
+#det-name { font-size: 1.3rem; line-height: 1.25; font-weight: 700; color: var(--text-bright); }
+#det-kind { font-size: 0.94rem; color: var(--text-bright); }
+#det-description { margin-top: 12px; }
+
+#det-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#det-stats:empty { display: none; }
+#det-stats dt { font-size: 0.82rem; color: var(--text-muted); }
+#det-stats dd { font-size: 1.06rem; font-weight: 600; color: var(--text-bright); }
+
+/* The chance of each ball. A sprite is 96px with a wide empty edge, so it overlaps. */
+#wild { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 4px; font-size: 0.94rem; line-height: 1.35; color: var(--text-muted); }
+#wild img { width: 72px; height: 72px; margin: -14px -8px -14px -14px; object-fit: contain; image-rendering: pixelated; }
+#wild b { font-weight: 600; color: var(--text-bright); }
+#ball-list { display: grid; gap: 2px; margin-inline: -8px; }
+#ball-list button { display: grid; grid-template-columns: 28px minmax(0, 1fr) 2.9em; align-items: center; gap: 9px; min-height: 42px; padding: 4px 8px; text-align: left; }
+#ball-list img { width: 28px; height: 28px; object-fit: contain; }
+#ball-list .ball-name { display: block; margin-bottom: 3px; overflow: hidden; font-size: 0.85rem; line-height: 1.3; color: var(--text-bright); text-overflow: ellipsis; white-space: nowrap; }
+#ball-list b { font-weight: 600; color: var(--text-bright); text-align: right; font-variant-numeric: tabular-nums; }
+.ankimon-sprites-hidden :is(#wild, #ball-list) img { display: none; }
+.ankimon-sprites-hidden #ball-list button { grid-template-columns: minmax(0, 1fr) 2.9em; }
+
+/* In a small window the button comes first, and the list is what runs on below. */
+@media (max-width: 760px), (max-height: 700px) { #catch-odds { order: 1; } }
+
+/* The first time, a callout points at an outline, and each bar goes up to its own and back. */
+#odds-intro { position: fixed; z-index: 5; display: flex; flex-direction: column; width: 272px; cursor: pointer; }
+#odds-intro.hidden { display: none; }
+#odds-intro svg { width: 33px; height: 33px; margin: 0 0 4px calc(var(--arrow) - 16.5px); fill: var(--text-bright); shape-rendering: crispEdges; }
+#odds-intro p { padding: 10px 16px 12px; font-size: 1.3rem; font-weight: 650; line-height: 1.3; color: var(--text-bright); text-align: center; text-wrap: balance; }
+#catch-odds.intro ~ #det-actions { opacity: 0.3; }  /* The box covers part of it. */
+#odds-intro.above { flex-direction: column-reverse; }
+#odds-intro.above svg { margin-block: 4px 0; transform: scaleY(-1); }
+@keyframes reach { 0%, 12% { --filled: var(--level); } 42%, 68% { --filled: var(--reach); } 100% { --filled: var(--level); } }
+@keyframes point { 50% { translate: 0 6px; } }
+@media (prefers-reduced-motion: no-preference) {
+    #catch-odds.intro .px-meter { animation: reach 3.4s steps(8) 1.8s; }  /* Time to see the outline first */
+    #odds-intro svg { animation: point 1.6s steps(1) infinite; }
+}
+
+#det-actions { display: grid; gap: 10px; }
+#det-actions button { width: 100%; }
+#det-balance, #det-note { font-size: 0.88rem; color: var(--text-muted); }
+/* It belongs to Buy, so the next button keeps its distance. */
+#det-balance { margin-top: 10px; padding-bottom: 12px; }
+#det-balance.short { color: var(--danger); }
+:is(#det-balance, #det-note):empty { display: none; }
+/* The tick of a wish, in pixels of 2px. A new one is stamped on the button. */
+:is(.wish-tick, .reached > span:last-child) { position: relative; }
+.wish-tick { width: 18px; height: 14px; }
+:is(.wish-tick, .reached > span:last-child)::before {
+    content: "";
+    position: absolute;
+    top: calc(50% - 7px);
+    right: 0;
+    width: 18px;
+    height: 14px;
+    background: var(--accent-blue);
+    clip-path: polygon(14px 0, 18px 0, 18px 4px, 16px 4px, 16px 6px, 14px 6px, 14px 8px, 12px 8px, 12px 10px, 10px 10px, 10px 12px, 8px 12px, 8px 14px, 6px 14px, 6px 12px, 4px 12px, 4px 10px, 2px 10px, 2px 8px, 0 8px, 0 4px, 4px 4px, 4px 6px, 6px 6px, 6px 8px, 8px 8px, 8px 6px, 10px 6px, 10px 4px, 12px 4px, 12px 2px, 14px 2px);
+}
+/* The goal is reached: the button fills up, the tick lands, and shop.js breaks it into
+   pixels when the item leaves the wishlist. The times are GOAL_BREAKS and GOAL_ENDS there. */
+#wishlist-btn.reached { --line: var(--accent-blue); color: var(--text-bright); cursor: default; }
+#wishlist-btn.reached::before { background: linear-gradient(var(--tile-on, #22405f) 0 0) 0 0 / 100% 100% no-repeat var(--bg-darker); }
+.reached > span:last-child::before { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .wish-tick.new::before { animation: stamp 0.2s steps(4) backwards; }
+    #wishlist-btn:has(.new) { animation: hit 0.24s steps(1) 0.18s; }
+    #wishlist-btn.reached { animation: hit 0.24s steps(1) 0.68s; }
+    #wishlist-btn.reached::before { animation: goal-fill 1.8s both; }
+    .reached > span:last-child { animation: goal-count 1.8s steps(1) both; }
+    .reached > span:last-child::before { animation: stamp 0.2s steps(4) 0.5s, goal-tick 1.8s steps(1) both; }
+}
+@keyframes stamp { from { transform: translateY(-6px) scale(3); opacity: 0.2; } to { opacity: 1; } }
+@keyframes hit {
+    0% { transform: translateY(2px); --line: var(--accent-blue); }
+    35% { transform: translateY(-1px); --line: var(--accent-blue); }
+    70% { transform: none; --line: var(--accent-blue); }
+}
+@keyframes goal-fill {  /* In from the left, out to the right */
+    0% { background-size: 0 100%; animation-timing-function: steps(14); }
+    26% { background-size: 100% 100%; background-position: 0 0; }
+    80% { background-size: 100% 100%; background-position: 100% 0; animation-timing-function: steps(10); }
+    100% { background-size: 0 100%; background-position: 100% 0; }
+}
+@keyframes goal-count { 0% { color: inherit; } 27.8%, 100% { color: transparent; } }
+@keyframes goal-tick { 0% { opacity: 0; } 27.8% { opacity: 1; } 61.2%, 100% { opacity: 0; } }
+.goal-pixel { position: absolute; z-index: 2; width: 2px; height: 2px; pointer-events: none; }
+
+/* A goal, chosen on a slider */
+#det-actions { position: relative; }
+#goal-box { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin-top: 8px; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
+#goal-box.hidden { display: none; }
+#goal-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+#goal { grid-column: 1 / -1; width: 100%; cursor: pointer; }
+
+/* The label can wrap, but its number stays whole. Only a holder's name gives way. */
+.with-figure { display: flex; align-items: center; justify-content: space-between; gap: 12px; line-height: 1.25; text-align: left; }
+.with-figure > span:last-child { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#take-btn > span:first-child { flex: none; }
+#take-btn > span:last-child, #take-btn :is(.px-shiny, .px-gift) { flex: 0 1 auto; min-width: 0; overflow: clip; overflow-clip-margin: 8px; text-overflow: ellipsis; }
+#take-btn :is(.px-shiny, .px-gift) { display: block; width: fit-content; max-width: 100%; }  /* Its dots are in foil too. */
+
+.button-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
+/* Pop-ups. The dialog itself is the shade behind the box. */
+.pop-up {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    max-height: none;
+    padding: 12px;
+    border: 0;
+    color: inherit;
+    background: var(--scrim, rgba(4, 7, 11, 0.78));
+}
+.pop-up[open] { display: flex; align-items: center; justify-content: center; }
+.pop-up .px-box { display: flex; flex-direction: column; width: min(100%, 420px); max-height: 100%; padding: 12px 16px 14px; }
+.pop-up h3 { margin-bottom: 8px; font-size: 1.2rem; line-height: 1.3; color: var(--text-bright); }
+.pop-up p { line-height: 1.5; }
+#confirm-modal b { font-weight: 600; color: var(--text-bright); }
+#confirm-skip { display: flex; align-items: center; gap: 11px; min-height: 36px; margin: 12px -8px 18px; padding: 5px 8px; }
+
+#picker-modal .px-box { width: min(100%, 760px); }
+#picker-modal .px-box:has(#picker-search:not(.hidden)) { height: min(100%, 580px); }
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.picker-head h3 { margin: 0; }
+#picker-subtitle { color: var(--text-detail, #afc4dc); }
+#picker-search { flex: none; margin-block: 14px 8px; }
+.picker-list { position: relative; flex: 1; overflow-y: auto; overscroll-behavior: contain; margin-inline: -8px; padding: 2px 8px; }
+
+/* Pokémon sprites are 96px with a wide empty edge, so they overlap the padding. */
+#picker-grid { grid-template-columns: repeat(auto-fill, minmax(218px, 1fr)); }
+#picker-grid .item-tile { grid-template: auto auto minmax(1.3em, auto) / 64px minmax(0, 1fr); min-height: 78px; }
+#picker-grid img { grid-row: 1 / 4; width: 96px; height: 96px; margin: -16px; image-rendering: pixelated; }
+#picker-grid .tile-facts { display: contents; }
+#picker-grid :is(.tile-figure, .tile-note) { display: flex; flex-wrap: wrap; gap: 0 10px; font-weight: 400; color: inherit; }
+#picker-grid b { font-weight: 600; color: var(--text-bright); }
+.ankimon-sprites-hidden #picker-grid .item-tile { grid-template-columns: minmax(0, 1fr); }
+#picker-count { font-size: 0.88rem; color: var(--text-muted); }
+#picker-count:not(:empty) { padding-top: 12px; }
+
+@media (min-width: 761px) {
+    .ankimon-sprites-hidden #det-name { padding-right: 36px; }  /* The X is beside the name. */
+    #item-text:has(+ #det-stats:empty) #det-description { min-height: 4.5em; }
+}
+
+@media (max-height: 625px) {
+    #item-panel { gap: 14px; }
+    #det-sprite { width: 60px; height: 60px; margin: 0 auto 12px; }
+}
+
+@media (max-width: 1160px) {
+    .sidebar-nav .view { padding-inline: 8px; gap: 8px; font-size: 0.95rem; }
+    #category-list { margin-left: 8px; }
+    #category-list .px-nav { padding-inline: 8px; gap: 8px; }
+}
+
+/* The panel moves under the list, with the picture beside the text. */
+@media (max-width: 760px) {
+    .sidebar-actions { flex-direction: row; align-items: center; }
+    .wallet span { display: none; }
+    .wallet output { font-size: 1.06rem; }
+    .shop-toast { top: calc(var(--heading-height) + 6px); }  /* Below the wallet */
+    #item-panel { min-height: 178px; gap: 12px; }
+    #close-panel { top: 10px; right: 10px; }
+    #item-text { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-content: start; padding-right: 32px; font-size: 0.94rem; line-height: 1.4; }
+    #item-text > :not(img) { grid-column: 2; }
+    #det-sprite { grid-row: 1 / 4; width: 45px; height: 45px; margin: 2px 0 0; }
+    #det-name { font-size: 1.12rem; }
+    #det-description { margin-top: 5px; }
+    #det-balance { padding-bottom: 6px; }
+    #goal-box { margin-top: 0; }
+    .ankimon-sprites-hidden #item-text { display: block; }
+    #det-stats { grid-template-columns: repeat(4, auto); justify-content: space-between; }
+    #det-actions { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; }
+    #det-note { grid-column: 1 / -1; }  /* Under the button, not beside it */
+    #ball-list { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+}
+
+@media (max-width: 535px) {
+    .item-tile { column-gap: 11px; grid-template-columns: 40px minmax(0, 1fr); }
+    .item-tile img { width: 40px; height: 40px; }
+    .item-tile > img[src*="Bag_TM"] { margin: -10px; }
+}
