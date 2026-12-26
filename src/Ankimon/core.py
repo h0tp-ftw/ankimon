@@ -35,7 +35,10 @@ from .pyobj.pokemon_obj import PokemonObject
 from .pyobj.trainer_card import TrainerCard
 from .pyobj.ankimon_tracker import AnkimonTracker
 from .functions.update_main_pokemon import update_main_pokemon
-from .functions.badges_functions import populate_achievements_from_badges
+from .functions.badges_functions import (
+    LAST_BADGE,
+    populate_achievements_from_badges,
+)
 
 
 def _build_placeholder_enemy() -> PokemonObject:
@@ -118,7 +121,7 @@ def build_core() -> SimpleNamespace:
     ankimon_tracker_obj.set_enemy_pokemon(enemy_pokemon)
 
     achievements = populate_achievements_from_badges(
-        {str(i): False for i in range(1, 69)}
+        {str(i): False for i in range(1, LAST_BADGE + 1)}
     )
 
     services.populate(
