@@ -2014,12 +2014,12 @@ def level_lock(pc):
         pc.open("mew")
         pc.until(lambda: pc.read(off), ["true", "px-button"], "Make active")
         assert pc.tile("mew")["marks"] == [why], pc.tile("mew")["marks"]
-        assert pc.read("document.querySelector('.mon[data-id=mew]').dataset.tip").endswith(lines)
+        assert pc.read("document.querySelector('.mon[data-id=mew]').dataset.tip").startswith(lines)
         assert pc.read("document.querySelector('#trade').ariaDisabled") == "false"
         # Chains over both pictures, and the trainer level in the place of the XP
         chained = "[...document.querySelectorAll('.px-chains')].filter(e => e.checkVisibility()).map(e => e.closest('.mon')?.dataset.id ?? 'details')"
         assert pc.read(chained) == ["mew", "details"], pc.read(chained)
-        assert pc.all("#pc-lock span") == ["Lv 1", "Your trainer level", "Lv 50", "You are at 49"], pc.all("#pc-lock span")
+        assert [*pc.all("#pc-lock span"), pc.text("#lock-now")] == ["Lv 1", "Your trainer level", "Lv 50", "You are at 49"], pc.all("#pc-lock p")
         assert pc.read("document.querySelector('#pc-lock').style.getPropertyValue('--level')").startswith("97.9")
         assert not pc.visible("#pc-xp") and pc.text("#pc-level") == "50"
         # Pointing at it says nothing. A click does at once, and so does Enter.

@@ -329,9 +329,9 @@
             const mon = state.page.pokemon[slot];
             tile.dataset.tip = [
                 name.scrollWidth > name.clientWidth && mon?.n,
+                mon?.unusable && inLines(mon.unusable),
                 ...(mon?.g ? [giftFrom(mon.g), mon.g.note && `“${mon.g.note}”`] : []),
                 mon?.bff && 'Your best friend: nobody has more friendship.',
-                mon?.unusable && inLines(mon.unusable),
             ].filter(Boolean).join('\n');
             const {clientWidth: width, clientHeight: height} = picture;
             if (!height) continue;  // Sprites are hidden.
@@ -674,7 +674,8 @@
         const {now, need} = mon.trainer;
         $('pc-lock').style.setProperty('--level', `${Math.max(0, (now - 1) / (need - 1)) * 100}%`);
         $('lock-need').textContent = need;
-        $('lock-now').replaceChildren(el('span', {text: `You are at ${now}`}));
+        $('lock-now').textContent = `You are at ${now}`;
+        $('lock-now').style.setProperty('--digits', String(now).length);  // For its width
     }
 
     // Whole sizes keep the pixels square: twice as large, or as it is. The Pokémon

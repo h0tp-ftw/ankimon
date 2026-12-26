@@ -239,15 +239,16 @@ body:not(.ankimon-sprites-hidden) .marks .locked { position: absolute; width: 1p
 #pc-sprite { position: absolute; left: 50%; bottom: 0; max-width: none; image-rendering: pixelated; transform: translateX(-50%); }
 #figures { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; font-size: 0.85rem; color: var(--text-muted); }
 #figures b { margin-left: 2px; font-size: 1rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text-bright); }
-/* From Lv 1 to the trainer level that a locked gift waits for. The arrow is where the player is,
-   and the words under it never go past the ends of the bar. */
-#pc-lock { margin-top: 5px; font-size: 0.85rem; color: var(--text-muted); }
-#pc-lock p:first-child { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; }
-#pc-lock b { margin-left: 2px; font-size: 1rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text-bright); }
-#pc-lock span:nth-child(2) { color: var(--text-bright); }
-#lock-now { position: relative; padding-top: 6px; }
-#lock-now::before { content: ""; position: absolute; top: 1px; left: var(--level); width: 10px; height: 5px; margin-left: -5px; background: var(--text-bright); clip-path: polygon(40% 0, 60% 0, 60% 40%, 80% 40%, 80% 80%, 100% 80%, 100% 100%, 0 100%, 0 80%, 20% 80%, 20% 40%, 40% 40%); }
-#lock-now span { position: relative; left: var(--level); display: inline-block; font-weight: 600; color: var(--text-bright); transform: translateX(calc(-1 * var(--level))); }
+/* From Lv 1 to the trainer level that a locked gift waits for. The ball of the Ankidex is where
+   the player is, with the words under it. Neither goes past the ends of the bar. */
+#pc-lock { margin-top: 5px; font-size: 0.85rem; line-height: 16px; color: var(--text-muted); }
+#pc-lock p:first-child { display: flex; justify-content: space-between; align-items: baseline; }
+#pc-lock b { margin-left: 2px; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-bright); }
+#pc-lock :is(span:nth-child(2), #lock-now) { color: var(--text-bright); }
+#pc-lock div { position: relative; padding-block: 8px 7px; }
+#pc-lock .px-meter { height: 4px; clip-path: none; }  /* Too low for steps, and the ball is over it */
+#pc-lock img { position: absolute; top: 10px; left: clamp(9px, var(--level), 100% - 9px); width: 20px; height: 20px; transform: translate(-50%, -50%); }
+#lock-now { --half: calc(2.26em + 0.28em * var(--digits)); position: relative; left: clamp(var(--half), var(--level), 100% - var(--half)); width: max-content; font-weight: 600; transform: translateX(-50%); }
 #pc-xp { margin-top: 5px; font-size: 0.82rem; color: var(--text-muted); }
 #pc-xp p { margin-top: 5px; }
 /* Twice as large, like the sprite. In a low window, both are as large as in the box. */
@@ -403,7 +404,7 @@ body:not(.ankimon-sprites-hidden) .marks .locked { position: absolute; width: 1p
 .item[aria-disabled="true"] > * { opacity: 0.5; }
 
 /* Without sprites */
-.ankimon-sprites-hidden :is(.mon .picture, #empty img, #pc-picture, .evo-tile, .item img, #held-item img) { display: none; }
+.ankimon-sprites-hidden :is(#pc-lock img, .mon .picture, #empty img, #pc-picture, .evo-tile, .item img, #held-item img) { display: none; }
 .ankimon-sprites-hidden .evo-tree .evo-stage b { grid-column: 2; margin-left: 0; }
 .ankimon-sprites-hidden { --rows: 7; }  /* Lower tiles */
 .ankimon-sprites-hidden .mon { grid-template: auto auto / minmax(0, 1fr); align-content: center; }

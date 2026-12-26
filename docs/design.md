@@ -469,12 +469,13 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   (`get_gift_note`), so it needs nothing from the code that saves a Pokémon.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
   **Trade** for a gift that the giver wants the player to keep.
-- A gift that waits for a trainer level is in the chains of the Ankidex (`px-chains`), on its
-  tile and in the details. They shake under the mouse. It earns no XP, so in place of that
-  a bar goes from Lv 1 to the level that it waits for, with an arrow where the player is, and
-  the Pokémon's own level is under it. The words always say "your trainer level" and where the
-  player is, or it could be taken for the level of the Pokémon. **Make active** is off, and a
-  click on it opens the tip that says why (`tipNow`). Pointing at it doesn't.
+- A gift that waits for a trainer level is in the chains of the Ankidex (`px-chains`), on
+  its tile and in the details. They shake under the mouse. It earns no XP, so in place of
+  that a bar goes from Lv 1 to the level that it waits for, with the Ankidex's ball where
+  the player is, and the Pokémon's own level is under it. The words always say "your trainer
+  level" and where the player is, or it could be taken for the level of the Pokémon. **Make
+  active** is off, and a click on it opens the tip that says why (`tipNow`). Pointing at it
+  doesn't.
 
 The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
 moves goes through `change_moves` there. See also the

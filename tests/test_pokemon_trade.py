@@ -301,7 +301,7 @@ def test_the_trade_window_opens_alone(open_window, qapp):
         def eventFilter(self, thing, event):
             if event.type() == QEvent.Type.Show and isinstance(thing, QWidget):
                 if thing.isWindow():
-                    self.shown.append(type(thing).__name__)
+                    self.shown.append(thing.windowTitle())
             return False
 
     watch = Watch()
@@ -310,7 +310,7 @@ def test_the_trade_window_opens_alone(open_window, qapp):
         open_window()
     finally:
         qapp.removeEventFilter(watch)
-    assert watch.shown == ["QDialog"]
+    assert watch.shown == ["Trade Pokémon: Pikachu"]
 
 
 def test_a_trade_without_a_lock_has_the_codes_and_passwords_it_always_had(open_window):
