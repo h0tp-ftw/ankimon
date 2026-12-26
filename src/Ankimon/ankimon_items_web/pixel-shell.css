@@ -61,6 +61,15 @@ input { user-select: text; -webkit-user-select: text; }
     height: 37px;
     font-size: 0.88rem;
     color: var(--text-muted);
+}
+
+.search-label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: inherit;
+    align-self: stretch;
+    min-width: 0;
     cursor: text;
 }
 
