@@ -175,6 +175,11 @@ class HeadlessPresenter:
         """A would-be info/warning/error popup. Recorded, not shown."""
         events.emit("notify", level=level, message=message)
 
+    def show_anki_update(self, news: dict) -> None:
+        """A would-be window about updating Anki, with what
+        ``functions.anki_update.status()`` said. Recorded, not shown."""
+        events.emit("dialog", dialog="anki_update", **news)
+
     def show_wishlist_popup(
         self, message: str, *, detail: str = "", items=(), shop_button: bool = False
     ) -> bool:

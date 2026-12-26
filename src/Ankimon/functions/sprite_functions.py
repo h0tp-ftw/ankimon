@@ -362,12 +362,13 @@ def get_relative_sprite_path(
     sprite_type: str = "png",
     individual=None,
     wait: bool = False,
+    side: str = "front",
 ) -> str:
     """Return a sprite path relative to the web pages (../user_files/sprites/...)."""
     try:
         abs_path = str(
             get_sprite_path(
-                "front",
+                side,
                 sprite_type,
                 pokemon_id,
                 bool(shiny),

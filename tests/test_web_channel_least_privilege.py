@@ -24,6 +24,8 @@ EXPECTED_BRIDGES = {
     "update_manager": ("update", "nav"),
     # The pop-up reaches no screen of the shell: only itself and the shop.
     "wishlist_popup": ("popup",),
+    # It only opens the download, the reward and the Pokémon PC.
+    "anki_update": ("anki",),
 }
 
 
@@ -52,6 +54,7 @@ def test_each_screen_receives_only_its_required_bridges(screen_id, expected_name
             "backup",
             "update",
             "popup",
+            "anki",
         )
     }
     channel = RecordingChannel()

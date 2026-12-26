@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Update Anki</title>
+    <!-- Python sends the content with window.showAnkiUpdate(). -->
+    <link rel="stylesheet" href="../../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261226.7">
+    <link rel="stylesheet" href="anki_update.css?v=20261226">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <div id="window" class="px-box" role="dialog" aria-labelledby="title" aria-describedby="line">
+        <header>
+            <h1 id="title"></h1>
+            <button id="leave" class="px-button" type="button"></button>
+        </header>
+        <main>
+            <canvas id="view" role="img" aria-label=""></canvas>
+            <section id="dialogue" class="px-box px-dialogue" aria-label="Dialogue">
+                <div class="words">
+                    <div role="status">
+                        <p id="line"></p>
+                        <p id="detail"></p>
+                    </div>
+                    <ul id="points"></ul>
+                </div>
+                <button id="act" class="px-button primary" type="button"></button>
+            </section>
+        </main>
+    </div>
+    <script src="anki_update.js?v=20261226"></script>
+</body>
+</html>

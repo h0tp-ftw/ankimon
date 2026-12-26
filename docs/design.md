@@ -276,6 +276,33 @@ Compare [light mode](screenshots/update-manager/light.png) and
 [a small window without sprites](screenshots/update-manager/small.png). The picker
 is in [this picture](screenshots/update-manager/picker.png).
 
+## Update Anki
+
+![The window on Anki 25.09.5](screenshots/anki-update/old.png)
+
+A window that opens by itself when Anki starts, and nowhere else. It asks players with an
+Anki older than 26.11 to update. Those who did get a Pokémon, once in each save. It is the
+one exception to [news that can wait](design-system.md#opening-and-closing), because
+Ankimon can't do this update by itself.
+
+- The rules are in `functions/anki_update.py` and need no Qt. The window and its page are
+  in `dialog_boxes/anki_update/`.
+- It opens at most once while Anki runs, never over a card, and one pop-up at a time.
+  **Remind me later** means in a week, on this computer. The reward comes back at each
+  start until it is opened.
+- **Only an update is rewarded.** Whoever had 26.11 already, or is new and starts with it,
+  gets nothing. At each start on an older Anki, Ankimon notes that in Anki's preferences
+  of this computer, which an update keeps.
+- A computer that certainly can't run 26.11 gets no window.
+- **Claim nothing else about the new Anki.** No source calls it the fastest one, so the
+  page recommends it. Anki 25.07 to 25.09 can't update to it from the Tools menu.
+- Each trainer level adds 1% to the chance of a rare Pokémon, up to 50%. The others are
+  common or baby Pokémon. It has the level of the active one, and as in the wild, that
+  level decides which rare ones there are.
+- The road is longer for an older version. The signs on it are versions in between, and
+  the shapes in the grass are only Pokémon that can come out.
+- The page runs on the oldest Anki that Ankimon supports, so it uses no newer CSS.
+
 ## Backup Manager
 
 Each row shows when a backup was made, its lead Pokémon, trainer, cash and

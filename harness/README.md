@@ -390,13 +390,14 @@ for _ in range(50):
 | `release` | a Pokémon is released in the PC | pokemon, id, individual_id |
 | `levelup` | the main levels up | pokemon, level |
 | `gift` | a gift code is opened | pokemon, id, level, shiny, individual_id |
+| `reward` | the reward for a new Anki is opened | pokemon, id, level, shiny, individual_id |
 | `regen` | the main regenerates HP between rounds | pokemon, gained, hp |
 | `evolution_offered` | evolution eligible | pokemon, trigger (`level`/`friendship`), evo_id |
 | `tooltip` | on-screen battle/level text | message, color |
 | `sound` | a cry/effect would play | kind, sound / pokemon_id |
 | `hud` | HUD repaint | action |
 | `log` / `notify` | log line / would-be popup | level, message |
-| `dialog` | a move/attack/evolution choice point | dialog, options, chosen |
+| `dialog` | a move/attack/evolution choice point, or a pop-up | dialog, options, chosen, or what the pop-up shows |
 | `error` | an exception in the game loop (= Anki's error dialog) | message, exception, traceback |
 | `buy` | shop purchase | item, ok, price/reason |
 | `badge` | the hidden Settings badge is earned | badge |

@@ -53,6 +53,13 @@ SCREENS = {
             "wishlist_popup.css",
         ),
         (
+            "anki_update",
+            "dialog_boxes/anki_update",
+            "anki_update.html",
+            "anki_update.js",
+            "anki_update.css",
+        ),
+        (
             "update_manager",
             "ankimon_manager_web/update_manager",
             "update_manager.html",
