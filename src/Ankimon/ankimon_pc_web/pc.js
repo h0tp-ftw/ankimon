@@ -273,7 +273,7 @@
         const image = el('img', {alt: '', decoding: 'sync'});
         return el('button', {class: 'mon px-tile', 'data-slot': String(slot), tabindex: '-1'},
             el('span', {class: 'picture'}, image), el('span', {class: 'marks'}),
-            el('span', {class: 'name'}), el('span', {class: 'numbers'}));
+            el('span', {class: 'name'}), el('span', {class: 'numbers'}), el('span', {class: 'card'}));
     }
 
     function paintTile(tile, mon) {

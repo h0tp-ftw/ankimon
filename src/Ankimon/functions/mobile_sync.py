@@ -1050,31 +1050,26 @@ def replay_in_progress(db) -> bool:
     )
 
 
-def _remember_replay(db, unfinished):
+def _remember_replay(db):
     """Save which reviews this replay covers, for ``replay_in_progress``.
 
     Queue ids only grow, so this never needs clearing once they are resolved, and
-    Undo brings a paused replay back with its reviews. A battle that ran out of
-    reviews used all of them, so the player has nothing left to play by hand.
+    Undo brings a paused replay back with its reviews. That includes a battle that
+    ran out of reviews: the page tells the player to come back with more (#1443).
     """
-    end = None
-    if not unfinished:
-        end = db.execute(
-            "SELECT MAX(id) FROM pending_mobile_battles WHERE resolved = 0"
-        ).fetchone()[0]
+    end = db.execute(
+        "SELECT MAX(id) FROM pending_mobile_battles WHERE resolved = 0"
+    ).fetchone()[0]
     saved = db.execute(
         "SELECT value FROM metadata WHERE key = 'mobile_replay_end'"
     ).fetchone()
-    if (saved and saved[0]) == (None if end is None else str(end)):
+    if end is None or (saved and saved[0] == str(end)):
         return
     with db._get_connection() as conn:
-        if end is None:
-            conn.execute("DELETE FROM metadata WHERE key = 'mobile_replay_end'")
-        else:
-            conn.execute(
-                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('mobile_replay_end', ?)",
-                (str(end),),
-            )
+        conn.execute(
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES ('mobile_replay_end', ?)",
+            (str(end),),
+        )
 
 
 class StaleMobileReplay(ValueError):
@@ -1464,7 +1459,7 @@ def run_mobile_battles(
                         and settings_obj.get("mobile.resolution_mode") == "auto"
                     ):
                         try:
-                            _remember_replay(db, outcome["unfinished"])
+                            _remember_replay(db)
                         except sqlite3.Error as error:
                             if logger:
                                 logger.log(

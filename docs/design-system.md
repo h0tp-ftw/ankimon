@@ -254,7 +254,7 @@ none of these has the right meaning.
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, only through `px-shiny` |
-| `--gift`, `--gift-glint`, `--gift-gold`, `--gift-glow` | The name of a Pokémon from a maintainer, only through `px-gift`. The gold is the glint of a shiny one. Its card in the Pokémon PC has its own shades, such as `--gift-plate` |
+| `--gift`, `--gift-glint`, `--gift-gold`, `--gift-glow` | The name of a Pokémon from a maintainer, only through `px-gift`. The gold is the glint of a shiny one. Its card in the Pokémon PC has its own shades, such as `--gift-top` |
 | `--favorite` | A favorite Pokémon: its bookmark, and its card in the Pokémon PC |
 | `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
 | `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |

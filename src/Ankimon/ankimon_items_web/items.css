@@ -25,7 +25,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #items-grid { padding-top: 4px; }
 
 /* Tiles: a picture and a name over a figure and a note */
-#items-grid section + section:not(.hidden) { margin-top: 22px; }
+#items-grid section:not(.hidden) ~ section:not(.hidden) { margin-top: 22px; }
 #items-grid .px-heading { margin-bottom: 8px; font-size: 1.12rem; line-height: 1.3; }
 .item-tiles {
     display: grid;
@@ -58,6 +58,8 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 /* A note that doesn't fit beside the figure goes under it in one piece. */
 .tile-facts { display: flex; flex-wrap: wrap; column-gap: 12px; }
 .tile-figure { font-weight: 600; color: var(--text-bright); }
+/* A narrow tile hides "Own 2", which the panel says too, so that it keeps two lines. */
+.limited .tile-facts { height: 1.3em; overflow: hidden; }
 .item-tile.short img { opacity: 0.45; }
 .item-tile.short :is(.tile-name, .tile-figure) { font-weight: 400; color: var(--text-muted); }
 .ankimon-sprites-hidden .item-tile { grid-template-columns: minmax(0, 1fr); min-height: 54px; }

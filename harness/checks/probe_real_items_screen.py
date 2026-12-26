@@ -318,6 +318,53 @@ def _run(directory):
         settle()
         assert cash() == 700
 
+        # What the shop has every day sells out. A reroll doesn't refill it.
+        driver.services.settings.set("trainer.cash", 1000)
+        window.update_ui_data()
+        wait("document.querySelector('#currency-value').textContent === '1,000¥'")
+        headings = (
+            "[...document.querySelectorAll('#items-grid section:not(.hidden) .px-heading')]"
+            ".map(heading => heading.textContent)"
+        )
+        assert js(headings) == ["Every day", "Only today", "TMs"], js(headings)
+        click(tile("antidote"))
+        for left in (2, 1):
+            click("#buy-btn")
+            wait(f"document.querySelector('{tile('antidote')} .tile-note').textContent === '{left} left'")
+        screenshot("limit")
+        # Two clicks before Python answers still buy only the last one.
+        js("document.querySelector('#buy-btn').click(); document.querySelector('#buy-btn').click()")
+        wait("document.querySelector('#buy-btn').textContent.trim() === 'Sold out'")
+        settle()
+        assert js("document.querySelector('#buy-btn').disabled")
+        assert js("document.activeElement.dataset.itemName") == "antidote"
+        assert text("#det-balance") == "The shop has more tomorrow."
+        assert text(tile("antidote") + " .tile-figure") == "Sold out"
+        assert (cash(), owned("antidote")) == (400, 3)
+        refused = window.handle_buy("antidote", False)
+        assert refused == {"ok": False, "message": "Antidote is sold out until tomorrow."}
+        assert window.handle_reroll()["ok"]
+        assert manager.stock_left(study_day_key())["antidote"] == 0
+        assert (cash(), owned("antidote")) == (300, 3)
+        screenshot("sold-out")
+        # A big number doesn't fit beside it in a narrow tile, which still keeps two lines.
+        db.save_item(None, "antidote", 888)
+        db.save_item(None, "awakening", 888)
+        window.resize(840, 590)
+        window.update_ui_data()
+        for name, facts in (("antidote", "Sold outOwn 888"), ("awakening", "200¥3 leftOwn 888")):
+            wait(f"document.querySelector('{tile(name)} .tile-facts').textContent === '{facts}'")
+            assert js(f"document.querySelector('{tile(name)} .tile-facts').offsetHeight") < 25, name
+        assert js(f"document.querySelector('{tile('antidote')}').classList.contains('short')")
+        js("document.querySelector('.view[data-view=\"owned\"]').click()")
+        assert text(tile("antidote") + " .tile-note") == ""
+        assert text(tile("awakening") + " .tile-note") == "In shop"
+        js("document.querySelector('.view[data-view=\"in_shop\"]').click()")
+        window.resize(1180, 720)
+        for name in ("antidote", "awakening"):
+            db.save_item(None, name, 0)
+        window.update_ui_data()
+
         # Nobody can use the stone: say so, and keep it.
         # The other list opens at the same category. A second click on the open
         # list leads back to everything.
@@ -496,6 +543,7 @@ def _run(directory):
                 assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, height])
                 js("document.querySelector('.item-tile').click()")
                 js(f"document.querySelector({json.dumps(tile('swordsdance'))}).click()")
+                current = js(LAYOUT)["current"]  # The long names below move the tiles.
                 # Some translated names are one long word.
                 js(
                     "for (const name of document.querySelectorAll('#items-grid .tile-name'))"
@@ -506,7 +554,7 @@ def _run(directory):
                     "(() => { const l = document.querySelector('.content-scroll');"
                     " return l.scrollWidth <= l.clientWidth; })()"
                 ), (width, height, show, "the list scrolls sideways")
-                layout = js(LAYOUT)
+                layout = {**js(LAYOUT), "current": current}
                 fits = {"sideways": False, "panel": True, "buy": True, "tiles": True, "current": True}
                 assert layout == fits, (width, height, show, layout)
                 window.update_ui_data()  # Puts the names back
