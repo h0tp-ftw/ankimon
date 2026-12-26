@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/HelpInfos/ankimon_logo.png" alt="Ankimon Logo" width="144" />
+<img src="docs/screenshots/readme/ankimon-logo.png" alt="Ankimon Logo" width="156" />
 
 # Ankimon
 
@@ -10,7 +10,7 @@ Pokémon battles inside Anki. Review flashcards to deal damage, catch wild Poké
   <a href="https://github.com/h0tp-ftw/ankimon/releases/latest"><img src="https://img.shields.io/github/v/release/h0tp-ftw/ankimon?label=Release&color=3b82f6" alt="Latest Release" /></a>
   <a href="https://github.com/h0tp-ftw/ankimon/releases"><img src="https://img.shields.io/github/downloads/h0tp-ftw/ankimon/total?label=Downloads&color=10b981" alt="Total Downloads" /></a>
   <img src="https://img.shields.io/badge/Anki-2.1.66%2B%20(PyQt6)-1e293b" alt="Anki 2.1.66+ PyQt6" />
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/h0tp-ftw/ankimon?label=License&color=6366f1" alt="GPL-3.0 License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-6366f1" alt="GPL-3.0 License" /></a>
 </p>
 
 <p>
