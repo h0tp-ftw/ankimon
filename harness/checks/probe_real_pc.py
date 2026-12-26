@@ -23,6 +23,7 @@ import tempfile
 import time
 import traceback
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 # WebEngine must be configured and imported before QApplication is constructed.
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -636,7 +637,7 @@ def filters(pc):
         assert not pc.visible("#clear-filters") and not pc.visible("#clear-search")
         chosen = "[...document.querySelectorAll('#type, #gen, #tier')].map(e => e.selectedIndex)"
         assert pc.read(chosen) == [0, 0, 0]
-        assert pc.all("[data-filter]", "aria-pressed") == ["false"] * 3
+        assert pc.all("[data-filter]", "aria-pressed") == ["false"] * 4
 
     pc.click("#previous-box")  # A filter starts at the first box.
     pc.says("#box-number", str(-(-len(records) // pc.room())))
@@ -654,6 +655,7 @@ def filters(pc):
         lists_everyone()
     for switch, rule, some in (
         ("favorite", lambda p: p.get("is_favorite"), ("ember", "mew")),
+        ("gift", lambda p: p.get("gift_id"), ("lapras",)),
         ("shiny", lambda p: p["shiny"], ("ember", "raichu")),
         ("holding", lambda p: p.get("held_item"), ("ember", "snorlax", "tangela")),
     ):
@@ -696,9 +698,45 @@ def filters(pc):
     pc.search("zzz")
     pc.box([])
     pc.says("#empty p", "No Pokémon match.")
+    # Whoever has a gift isn't told where to get one.
+    pc.click('[data-filter="gift"]')
+    pc.box([])
+    pc.says("#empty p", "No Pokémon match.")
+    assert not pc.visible("#join-discord") and not pc.visible("#empty img")
+    pc.click('[data-filter="gift"]')
     pc.click("#clear-search")
     lists_everyone()
     pc.focused("search")
+
+
+def no_gifts(pc):
+    """The Gifts filter without a gift tells where they come from, and opens the Discord."""
+    from Ankimon.ankimon_pc_web import pc_bridge
+
+    pc.press(Key.Key_Escape)  # The menu
+    pc.click('[data-filter="gift"]')
+    pc.says("#empty p", "No gifts yet, we give them away on Discord for bug reports and events.")
+    pc.shows("#join-discord")
+    chansey = "../user_files/sprites/front_default/113.png"
+    assert pc.read("document.querySelector('#empty img').getAttribute('src')") == chansey
+    if (pc.window.addon_dir / "ankimon_pc_web" / chansey).exists():
+        pc.shows("#empty img")
+    pc.picture("no-gifts")
+    with patch.object(pc_bridge.QDesktopServices, "openUrl", side_effect=(True, False)) as browser:
+        pc.read("document.querySelector('#empty button').focus()")
+        pc.press(Key.Key_Right)
+        pc.focused("join-discord")
+        pc.press(Key.Key_Return)
+        pc.until(lambda: browser.call_count, 1, "browser")
+        assert browser.call_args.args[0].toString() == pc_bridge.GIFT_DISCORD_URL
+        assert not pc.visible("#toast.visible")
+        pc.press(Key.Key_Return)
+        pc.says("#toast.visible", "Your browser didn't open. Go to discord.gg/p7hNh2YjUt")
+    # The buttons go away, and the focus is somewhere that shows.
+    pc.press(Key.Key_Left, Key.Key_Return)
+    pc.says("#empty p", "Your PC is empty. Catch a Pokémon while you review.")
+    assert not pc.visible("#empty button") and not pc.visible("#join-discord")
+    pc.focused("sort")
 
 
 def choosing(pc):
@@ -2008,6 +2046,7 @@ def html_names(pc):
     pc.click("#release")
     pc.says("#confirm-title", f"Release {HTML_NAME}?")
     pc.press(Key.Key_Escape)
+    pc.gone("#confirm")
     pc.click("#held-item")
     pc.says("#item-title", f"Give {HTML_NAME} an item")
     pc.click('.item[data-item="everstone"]')
@@ -2068,6 +2107,18 @@ def shiny_names(pc):
         gold("#tip", "\n".join((*names, friend)), *names)
     pc.save("raichu", friendship=0, nickname="")
     pc.load()
+    # That of a gift says who gave it, with the note. So does the name in the details.
+    note = "<b>Thanks</b> & bye"
+    claim = {"individual_id": "gift-claim:seeded", "gift_note": note}
+    pc.db.execute("INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+                  (claim["individual_id"], pc.db._obfuscate(claim)))
+    pc.load()
+    pc.point('.mon[data-id="lapras"]')
+    pc.says("#tip", f"A gift from Oura.\n“{note}”")
+    pc.open("lapras")
+    pc.point("#pc-name .px-gift")
+    pc.says("#tip", "A gift from Oura.")
+    pc.db.execute("DELETE FROM pokemon_history WHERE individual_id = 'gift-claim:seeded'")
     pc.open("crab")
 
     # A tip is as wide as its longest line, so both sides have the same space.
@@ -2188,6 +2239,7 @@ def another_save(pc):
         pc.press(Key.Key_Down, Key.Key_PageDown, Key.Key_Return)
         pc.says("#box-number", "1")
         pc.picture("empty")
+        no_gifts(pc)
     finally:
         with quiet():
             swap_ankimon_account()
@@ -2556,7 +2608,7 @@ def filters_pop_up(pc, look):
     pc.press(Key.Key_Return)
     pc.click('[data-filter="favorite"]')
     pc.until(lambda: len(pc.ids()), pc.room(), "Pokémon in the box")
-    pc.click(".page-title")
+    QTest.mouseClick(pc.hands, LEFT, NO_KEY, QPoint(4, 300))  # Beside it, at the edge of the window
     pc.shows("#filters", False)
 
 

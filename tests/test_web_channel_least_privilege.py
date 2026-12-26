@@ -22,6 +22,8 @@ EXPECTED_BRIDGES = {
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),
     "update_manager": ("update", "nav"),
+    # The pop-up reaches no screen of the shell: only itself and the shop.
+    "wishlist_popup": ("popup",),
 }
 
 
@@ -49,6 +51,7 @@ def test_each_screen_receives_only_its_required_bridges(screen_id, expected_name
             "mobile",
             "backup",
             "update",
+            "popup",
         )
     }
     channel = RecordingChannel()

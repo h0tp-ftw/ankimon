@@ -31,6 +31,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .sidebar .px-switch { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 5px 10px; font-size: 0.94rem; font-weight: 500; text-align: left; white-space: nowrap; color: var(--text-nav, #bbc6d4); }
 .sidebar .px-switch:is(:hover, [aria-pressed="true"]) { color: var(--text-bright); }
 .switches svg { width: 13px; height: 13px; margin-left: auto; color: var(--text-muted); }
+.switches [aria-pressed="true"] svg { color: var(--favorite); }
+.switches [data-filter="gift"][aria-pressed="true"] svg { color: var(--gift); }
 
 .sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
 /* The sky at the foot of the sidebar, as wide as the fields above it (sky.js) */
@@ -180,7 +182,14 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .marks .wait { color: var(--text-muted); }
 .mon .numbers .level:not(:last-child) { display: none; }  /* One number for each, the one that they are sorted by */
 
-#empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; color: var(--text-bright); }
+#empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; text-align: center; color: var(--text-bright); }
+#empty:not(.no-gifts) :is(img, #join-discord) { display: none; }
+#empty.no-gifts { grid-template-columns: auto auto; gap: 14px 10px; }
+#empty.no-gifts :is(img, p) { grid-column: 1 / -1; }
+#empty img { width: 192px; height: 192px; margin-block: -34px -38px; image-rendering: pixelated; }  /* Without the empty edge of Chansey */
+#empty.no-gifts p { max-width: 330px; }
+#empty.no-gifts button { justify-self: end; }
+#empty.no-gifts #join-discord { justify-self: start; }
 
 /* The chosen Pokémon: who it is, tabs that scroll if they have to, then what you can do */
 #panel { display: flex; flex-direction: column; width: var(--panel-width); padding: 0 22px 18px; overflow: hidden; }
@@ -370,7 +379,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .item[aria-disabled="true"] > * { opacity: 0.5; }
 
 /* Without sprites */
-.ankimon-sprites-hidden :is(.mon .picture, #pc-picture, .evo-tile, .item img, #held-item img) { display: none; }
+.ankimon-sprites-hidden :is(.mon .picture, #empty img, #pc-picture, .evo-tile, .item img, #held-item img) { display: none; }
 .ankimon-sprites-hidden .evo-tree .evo-stage b { grid-column: 2; margin-left: 0; }
 .ankimon-sprites-hidden { --rows: 7; }  /* Lower tiles */
 .ankimon-sprites-hidden .mon { grid-template: auto auto / minmax(0, 1fr); align-content: center; }
@@ -422,7 +431,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     #filters { gap: 5px; }
     #still { margin-top: 7px; }
     #filters .px-heading ~ .px-heading { margin-top: 12px; }
-    .sidebar .px-switch { min-height: 32px; }
+    .sidebar .px-switch { min-height: 31px; }
     .sidebar-actions { gap: 4px; }
     #clear-filters { min-height: 34px; padding-block: 5px; }
 }
@@ -453,10 +462,11 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     #page { position: relative; }
     #open-filters { display: block; min-height: 34px; padding-block: 5px; }
     .sidebar-actions, #filters { display: none; }
-    .filters-open #filters { display: flex; position: fixed; z-index: 150; top: calc(var(--heading-height) + 4px); right: var(--gutter); width: 250px; max-height: calc(100vh - var(--heading-height) - 12px); padding: 6px 10px; }
+    .filters-open #filters { display: flex; position: fixed; z-index: 150; top: calc(var(--heading-height) + 4px); right: var(--gutter); width: 344px; max-height: calc(100vh - var(--heading-height) - 12px); padding: 6px 10px; }
     #filters .sidebar-actions { display: flex; margin-top: 8px; padding: 0; }
     #filters #sky.timeless { padding-block: 2px 8px; }
     #filters .idle { display: none; }
+    .switches { grid-template-columns: 1fr auto; column-gap: 14px; }
     :root { --columns: 6; --box-width: calc(100vw - 2 * var(--gutter) + 16px); }
     .panel-open .main-content .top-bar { margin-right: var(--gutter); }
     .panel-open .main-content .content-scroll { margin-right: 0; }

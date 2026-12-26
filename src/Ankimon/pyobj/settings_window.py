@@ -448,6 +448,7 @@ class SettingsWindow(QMainWindow):
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
                     "Pop-Up on Item Receive",
+                    "Pop-Up on Wishlist Item Receive",
                 ],
                 "subgroups": {
                     "HUD Element Toggles": {
@@ -491,6 +492,7 @@ class SettingsWindow(QMainWindow):
                     "Goal of Daily Average Cards",
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
+                    "Item Wishlist",
                 ]
             },
             "Generations": {

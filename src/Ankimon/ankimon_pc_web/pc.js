@@ -34,7 +34,7 @@
         'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
     const TIERS = ['Normal', 'Legendary', 'Mythical', 'Baby', 'Ultra', 'Paradox', 'Fossil', 'Starter', 'Mega', 'Gmax'];
-    const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, shiny: false, holding: false};
+    const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, gift: false, shiny: false, holding: false};
 
     const MARKS = {
         ready: ['ready', 'Ready to evolve.'],
@@ -220,7 +220,7 @@
         $('search').value = '';
         await filter({...NO_FILTERS});
         // The button is gone now.
-        if (hadFocus) focusOn(button.id ? $('sort') : tiles()[0]);
+        if (hadFocus) focusOn(button.id ? $('sort') : tiles()[0]) || focusOn($('sort')) || focusOn($('open-filters'));
     }
 
     function flip(offset) {
@@ -298,6 +298,8 @@
         numbers.replaceChildren(level, ...(mon.v != null ? [el('span', {}, short && `${short} `, el('b', {text: mon.v}))] : []));
     }
 
+    const giftFrom = (gift) => (gift.from ? `A gift from ${gift.from}.` : 'A gift.');
+
     // Center what the eye sees. Sprites have an empty edge, and `art` says where the
     // Pokémon is in its picture. One that is too large for its tile is made smaller.
     function fitTiles() {
@@ -310,6 +312,7 @@
             const mon = state.page.pokemon[slot];
             tile.dataset.tip = [
                 name.scrollWidth > name.clientWidth && mon?.n,
+                ...(mon?.g ? [giftFrom(mon.g), mon.g.note && `“${mon.g.note}”`] : []),
                 mon?.bff && 'Your best friend: nobody has more friendship.',
             ].filter(Boolean).join('\n');
             const {clientWidth: width, clientHeight: height} = picture;
@@ -358,11 +361,27 @@
         for (const light of grid.getAnimations({subtree: true})) {
             if (light.animationName === 'card-light') light.startTime = 0;
         }
-        $('empty').firstElementChild.textContent = page.total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
-        $('empty').lastElementChild.classList.toggle('hidden', !page.total);
+        paintEmpty(page);
         // The focus was on a slot that is empty now.
         if (document.activeElement === document.body && grid.dataset.focus) focusOn(tileFor(state.details?.id) || tiles[0]);
         delete grid.dataset.focus;
+    }
+
+    // Why there is nothing in the box. Who looks for gifts and has none learns where they are.
+    function paintEmpty({shown, total, gifts}) {
+        const wantsGift = !shown && state.query.gift && !gifts;
+        const [picture, words, clear] = $('empty').children;
+        $('empty').classList.toggle('no-gifts', wantsGift);
+        picture.onerror = () => { picture.hidden = true; };
+        if (wantsGift) picture.src = '../user_files/sprites/front_default/113.png';  // Chansey
+        words.textContent = wantsGift ? 'No gifts yet, we give them away on Discord for bug reports and events.'
+            : total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
+        clear.classList.toggle('hidden', !total && !wantsGift);
+    }
+
+    async function joinDiscord() {
+        const {ok, message} = await call('openDiscord');
+        if (!ok && message) toast(message, true);
     }
 
     function paintClock(clock = state.clock) {
@@ -495,6 +514,7 @@
             el('span', {text: `No. ${mon.number}`}),
         ].filter(Boolean));
         $('pc-name').replaceChildren(...nameNodes(mon.name, mon.shiny, mon.gift), ...(gender ? [el('span', {class: 'gender', role: 'img', 'aria-label': gender}, icon(gender.toLowerCase()))] : []));
+        if (mon.gift) $('pc-name').firstElementChild.dataset.tip = giftFrom(mon.gift);
         $('pc-types').replaceChildren(...mon.types.map(({t, n}) => typeLabel(t, n)));
         $('favorite').setAttribute('aria-pressed', String(mon.favorite));
         $('favorite').dataset.tip = mon.favorite ? 'One of your favorites.' : 'Add it to your favorites.';
@@ -1208,7 +1228,8 @@
             button.addEventListener('click', () => filter({[button.dataset.filter]: !state.query[button.dataset.filter]}));
         }
         onClick('clear-filters', clearFilters);
-        $('empty').lastElementChild.addEventListener('click', clearFilters);
+        $('empty').querySelector('button').addEventListener('click', clearFilters);
+        onClick('join-discord', joinDiscord);
         onClick('still', toggleStill);
         onClick('open-filters', () => toggleFilters(!document.body.classList.contains('filters-open')));
 
