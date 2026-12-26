@@ -1,5 +1,6 @@
 import json
 import time
+import weakref
 
 from aqt import mw
 
@@ -155,7 +156,7 @@ class TestWindow(QWidget):
         # Per-window render caches — see _cached_pixmap()/_scaled_sprite().
         self._pixmap_cache = {}
         self._sprite_cache = {}
-        self._item_dialogs = set()
+        self._item_dialogs = {}
 
         self.init_ui()
         # self.update()
@@ -1186,9 +1187,17 @@ class TestWindow(QWidget):
             QTimer.singleShot(step_ms * i, lambda offset=offset: _step(offset))
 
     def _show_item_dialog(self, item_name):
-        dialog = _ItemRewardDialog(
-            mw, icon=self.windowIcon(), on_close=self._item_dialogs.discard
-        )
+        dialog = _ItemRewardDialog(mw, icon=self.windowIcon())
+        dialog_id = id(dialog)
+        win_ref = weakref.ref(self)
+
+        def _discard_dialog(_obj=None):
+            win = win_ref()
+            if win is not None:
+                win._item_dialogs.pop(dialog_id, None)
+
+        dialog._on_close = _discard_dialog
+        dialog.destroyed.connect(_discard_dialog)
 
         layout = QHBoxLayout()
         item_widget = self.pokemon_display_item(item_name)
@@ -1199,7 +1208,7 @@ class TestWindow(QWidget):
         dialog.setMaximumHeight(320)
         dialog.setLayout(layout)
 
-        self._item_dialogs.add(dialog)
+        self._item_dialogs[dialog_id] = dialog
         dialog.show()
         dialog._auto_close_timer.start(_ITEM_REWARD_TIMEOUT_MS)
 

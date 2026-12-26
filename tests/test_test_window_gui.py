@@ -1402,3 +1402,25 @@ def test_display_item_stays_alive_when_mw_is_none(
         for dialog in opened:
             dialog.close()
         qapp.processEvents()
+
+
+def test_display_item_discards_dialog_ref_when_parent_destroyed(
+    make_window, tw_module, qapp, monkeypatch
+):
+    from PyQt6 import sip
+    from PyQt6.QtWidgets import QWidget
+
+    win = make_window()
+    fake_mw = QWidget()
+    fake_mw.show()
+    monkeypatch.setattr(tw_module, "mw", fake_mw)
+
+    win.display_item("potion")
+    qapp.processEvents()
+    assert len(win._item_dialogs) == 1
+
+    # Deleting the C++ parent destroys the child dialog without firing closeEvent.
+    sip.delete(fake_mw)
+    qapp.processEvents()
+
+    assert win._item_dialogs == {}
