@@ -207,6 +207,27 @@ def test_buying_a_wished_item_says_how_far_its_goal_is(shop_obj, monkeypatch):
     assert host.handle_buy("potion", False)["message"] == "Bought Potion for 20¥"
 
 
+def test_a_wish_that_the_shop_has_every_day_counts_for_its_goal_and_its_limit(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
+    item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 1, "left": 1}
+    bought = []
+    monkeypatch.setattr(shop_obj, "give_item", lambda name, item_type=None: None)
+    monkeypatch.setattr(wishlist, "goals", lambda: {"antidote": 5})
+    monkeypatch.setattr(wishlist, "is_wished", lambda name: True)
+    host.shop_manager = SimpleNamespace(
+        get_callback=lambda key: 9999, set_callback=lambda key, value: None, count_purchase=bought.append)
+    host._find_serialized = lambda name: item
+
+    assert host.handle_buy("antidote", False)["message"] == "Bought Antidote for 200¥, you have 2 now out of 5"
+    assert bought == ["antidote"]
+    item["left"] = 0
+    assert host.handle_buy("antidote", False) == {"ok": False, "message": "Antidote is sold out until tomorrow."}
+    assert bought == ["antidote"]
+
+
 def test_the_bridge_exposes_exactly_the_two_picker_calls():
     bridge = (Path(__file__).parent.parent / "src" / "Ankimon" / "ankimon_items_web" / "shop_obj.py").read_text(
         encoding="utf-8"

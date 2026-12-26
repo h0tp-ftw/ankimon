@@ -233,7 +233,11 @@ def describe(item_id: str) -> dict:
 
 
 def shop_stock(shop_manager) -> set[str]:
-    """The identifiers in today's shop: its items and its TMs."""
+    """The identifiers in today's shop: its items and its TMs.
+
+    What the shop has every day (``DAILY_LIMITS``) is left out. It would be news
+    every single day, and it doesn't disappear when the shop refreshes.
+    """
     names = set()
     for stock in (shop_manager.get_daily_items(), shop_manager.get_daily_tms()):
         for item in stock or []:

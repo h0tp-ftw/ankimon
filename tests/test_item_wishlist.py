@@ -252,6 +252,24 @@ def test_shop_check_names_the_wished_items_in_the_shop_once_a_study_day(wishlist
         events.disable()
 
 
+def test_what_the_shop_has_every_day_can_be_wished_for_but_is_no_news(wishlist, monkeypatch):
+    from Ankimon.pyobj import ankimon_shop
+
+    _install(wishlist, "antidote", "potion")
+    monkeypatch.setattr(ankimon_shop, "_DAILY_ITEMS_POOL", None)
+    services = wishlist.services
+    services.settings.set("gui.item_wishlist", ["antidote", "potion"])
+    today = wishlist.study_day_key()
+    services.db.set_user_data("todays_shop", {"date": today, "items": [{"name": "potion"}]})
+    shop = ankimon_shop.PokemonShopManager(None, services.settings, None, None)
+
+    # The random stock leaves it out, but a review can still give the player one.
+    assert "antidote" not in {item["name"] for item in ankimon_shop.get_daily_items_pool()}
+    assert "antidote" in wishlist.item_pool()
+    assert shop.stock_left(today)["antidote"] > 0
+    assert wishlist.notify_shop_wishlist(shop) == ["potion"]
+
+
 def test_shop_check_waits_for_the_sprites_and_does_not_count_as_the_days_check(wishlist, monkeypatch):
     from Ankimon.events import events
 
