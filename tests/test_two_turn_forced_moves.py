@@ -175,11 +175,11 @@ def test_swapping_to_same_species_does_not_transfer_the_outgoing_move():
     assert "dig" in state.user.active.volatile_status
 
     services = driver.services
-    lead_id, bench_id = [row["individual_id"] for row in services.db.get_team()]
+    ids = lead_id, bench_id = [row["individual_id"] for row in services.db.get_team()]
     profile = ProfileData(None, None, services.settings, services.logger)
 
     def switch_to(individual_id):
-        result = profile.handle_save_team([lead_id, bench_id], None, individual_id)
+        result = profile.handle_save_team(ids, None, individual_id, ids)
         assert result["ok"], result
         assert services.main_pokemon.individual_id == individual_id
 
@@ -224,7 +224,7 @@ def test_team_switch_preserves_the_wild_pokemon_and_its_pending_move():
     services = driver.services
     ids = [row["individual_id"] for row in services.db.get_team()]
     profile = ProfileData(None, None, services.settings, services.logger)
-    assert profile.handle_save_team(ids, None, ids[1])["ok"]
+    assert profile.handle_save_team(ids, None, ids[1], ids)["ok"]
     preview = _build_state(
         services.main_pokemon, services.enemy_pokemon, state, battle_loop._state.mutator_full_reset
     )
@@ -255,7 +255,7 @@ def test_spent_terrain_seed_stays_spent_until_the_next_encounter():
     _, state, _ = review(driver, "good")
     assert state.user.active.defense_boost == 1
     for individual_id, expected_boost in ((ids[1], 1), (ids[0], 0)):
-        assert profile.handle_save_team(ids, None, individual_id)["ok"]
+        assert profile.handle_save_team(ids, None, individual_id, ids)["ok"]
         _, state, _ = review(driver, "good")
         assert state.user.active.item is None
         assert state.user.active.defense_boost == expected_boost

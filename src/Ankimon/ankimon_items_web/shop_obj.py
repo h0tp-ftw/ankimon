@@ -359,16 +359,17 @@ class TeamBridge(QObject):
         return self._w.profile_data.get_member_stats(individual_id)
 
     # JSON string in (PyQt QVariant-list unwrap is unreliable on first call).
-    @pyqtSlot(str, str, str, result="QVariant")
-    def saveTeam(self, team_json, xp_share_id, companion_id):
+    @pyqtSlot(str, str, str, str, result="QVariant")
+    def saveTeam(self, team_json, xp_share_id, companion_id, loaded_json):
         try:
             team_ids = json.loads(team_json) if team_json else []
             if not isinstance(team_ids, list):
                 raise ValueError("team payload must be a list")
+            loaded_ids = json.loads(loaded_json)  # None if the page has no team
         except (TypeError, ValueError) as e:
             return {"ok": False, "message": f"Invalid team payload: {e}"}
         return self._w.profile_data.handle_save_team(
-            team_ids, xp_share_id or None, companion_id or None
+            team_ids, xp_share_id or None, companion_id or None, loaded_ids
         )
 
 

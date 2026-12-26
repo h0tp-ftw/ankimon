@@ -18,6 +18,7 @@
         team: [],              // One Pokémon or null for each slot
         xpShare: null,         // The holder, who may be outside the team
         saved: { team: [], xpShare: null },
+        savedIds: null,        // The saved team as the shell sent it, or null if it could not be read
         activeId: null,        // The Pokémon in battle
         wholeTeamXp: false,    // ORAS mode: everyone gets XP, so the holder is ignored
         rotation: 3,           // The rotation key steps through this many members
@@ -214,9 +215,11 @@
         const members = team.filter(Boolean);
         const result = bridge?.saveTeam
             // The third argument is for a future picker of the active Pokémon.
-            ? await bridge.saveTeam(JSON.stringify(members.map((m) => String(m.id))), String(xpShare?.id ?? ''), '')
+            ? await bridge.saveTeam(JSON.stringify(members.map((m) => String(m.id))), String(xpShare?.id ?? ''), '', JSON.stringify(state.savedIds))
             : { ok: true };
         if (!result?.ok) {
+            // The page doesn't show the saved team, so show that first.
+            if (result?.outdated) window.initializeTeam(await bridge.getTeam());
             toast(result?.message || 'Your team was not saved.', true);
             return false;
         }
@@ -225,6 +228,7 @@
         const stored = team.map((_, slot) => members[slot] || null);
         if (state.team === team) state.team = stored;
         state.saved = { team: stored, xpShare };
+        state.savedIds = result.saved_ids;
         render();
         if (!changeCount()) $('save-btn').textContent = 'Saved';
         return true;
@@ -842,6 +846,7 @@
         // A holder that cannot be looked up right now must not get lost in the next save.
         state.xpShare = data?.xp_share_info || (data?.xp_share ? { id: data.xp_share, n: 'Unknown Pokémon' } : null);
         state.saved = { team: state.team, xpShare: state.xpShare };
+        state.savedIds = data?.saved_ids ?? null;
         state.activeId = data?.companion ?? null;
         state.foe = null;
         state.wholeTeamXp = data?.xp_share_mode === 'oras';
@@ -850,6 +855,7 @@
         state.spriteMode = data?.sprite_mode || 'static';
         state.roster = null;  // Pokémon may have been caught or released since.
         render();
+        if (!state.savedIds) toast('Your team could not be read. Close this window and open it again.', true);
     };
 
     // Animations were painted, so load them where the static sprite stood in. Only the
