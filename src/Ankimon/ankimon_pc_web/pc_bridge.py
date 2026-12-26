@@ -93,6 +93,16 @@ class PcBridge(QObject):
         return self._data.take_item(individual_id)
 
     @pyqtSlot(str, result="QVariant")
+    def addToTeam(self, individual_id):
+        """Put a Pokémon on the team, if there is room."""
+        return self._data.add_to_team(individual_id)
+
+    @pyqtSlot(str, result="QVariant")
+    def removeFromTeam(self, individual_id):
+        """Take a Pokémon off the team. It stays in the PC."""
+        return self._data.remove_from_team(individual_id)
+
+    @pyqtSlot(str, result="QVariant")
     def release(self, individual_id):
         return self._data.release(individual_id)
 

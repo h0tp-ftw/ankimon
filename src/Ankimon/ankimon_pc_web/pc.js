@@ -68,7 +68,10 @@
         moves: null,      // While the move picker is open: {mon, slot, old, level, tms, source, sort, up}
         items: null,      // While the item picker is open: {mon, list}
         busy: false,      // An action is waiting for Python
+        follow: null,     // The last one that was clicked in the box, until the box is sure to have it
+        closed: null,     // The one whose details just closed, so that the box still has it
         slot: 0,          // Where the last chosen Pokémon is in its box
+        fromTeam: false,  // It was chosen in the team, so the keyboard goes back there
         outdated: false,  // The details have to be read again after the open pop-up
     };
     let bridge = null;
@@ -167,12 +170,20 @@
     }
 
     // ---------------- Boxes ----------------
-    let asked = 0;  // Only the newest answer counts.
+    let asked = 0;    // Only the newest answer counts.
+    let painted = 0;  // The request that is on the page
 
     // As many Pokémon as the window has room for. The stylesheet knows how many that are.
     function roomInBox() {
-        const style = getComputedStyle($('box'));
-        return style.getPropertyValue('--columns') * style.getPropertyValue('--rows');
+        const style = getComputedStyle(document.body);  // The box itself can still have the last ones.
+        const columns = state.details && !isNarrow() ? '--beside' : '--columns';
+        return style.getPropertyValue(columns) * style.getPropertyValue('--rows');
+    }
+
+    // The columns change together with the Pokémon in them, or these would jump twice.
+    function fitBox() {
+        if (state.page && roomInBox() !== state.query.size) loadBox();
+        else $('box').classList.toggle('beside', Boolean(state.details));
     }
 
     // With `show`, the box that has this Pokémon. A resize or a catch can overtake that
@@ -182,18 +193,21 @@
     // of another size has the same one in it, so most of the others stay in view too. The
     // first box stays the first.
     let middle = 0;
+    let middleBefore = null;  // The same when the details opened. The player comes back to it.
     const middleOf = (box, size, held = size) => box && box * size + Math.floor(held / 2);
     async function loadBox(changes = {}, show = null) {
         const {query} = state;
         const asks = Object.keys(changes).length > 0;
         const room = roomInBox();
         const resized = room !== query.size;
-        const chosen = tileFor(wanted);  // Its details can still be on the way.
+        const chosen = tileFor(wanted || state.closed);  // Its details can still be on the way.
+        state.closed = null;
         showing = asks ? null : show || showing || (resized && chosen ? chosen.dataset.id : null);
         if (resized) Object.assign(query, {size: room, box: Math.floor(middle / room)});
         Object.assign(query, changes);
         if (asks) middle = middleOf(query.box, query.size);
-        if (asks || resized) slidByHand = false;
+        if (asks || show) middleBefore = null;
+        if (asks) state.follow = null;
         paintFilters();
         const request = ++asked;
         const page = await call('getBox', JSON.stringify({...state.query, show: showing}));
@@ -202,13 +216,28 @@
             toast(page.message || 'Your Pokémon could not be loaded.', true);
             return;
         }
-        await loaded(page.pokemon.map((mon) => mon.sprite));
+        // The player has clicked another one while this was on its way.
+        const {follow} = state;
+        state.follow = null;
+        if (follow && follow === wanted && !page.pokemon.some((mon) => mon.id === follow)) {
+            showing = follow;
+            loadBox();
+            return;
+        }
+        state.follow = follow;
+        await loaded([...page.pokemon, ...page.team || []].map((mon) => mon.sprite));
         if (request !== asked) return;
+        if (state.follow !== follow) {
+            loadBox();
+            return;
+        }
+        painted = request;
+        state.follow = null;
         state.page = page;
         state.query.box = page.box;
         paintBox();
-        if (asks || show) middle = middleOf(page.box, page.size, page.pokemon.length);
-        uncover(tileFor(showing));
+        // It can also have moved on to the chosen one, away from where the middle was.
+        if (asks || show || Math.floor(middle / page.size) !== page.box) middle = middleOf(page.box, page.size, page.pokemon.length);
         showing = null;
     }
 
@@ -243,9 +272,13 @@
             button.setAttribute('aria-pressed', String(query[button.dataset.filter]));
         }
         $('clear-search').classList.toggle('hidden', !query.search);
-        $('clear-filters').classList.toggle('idle', !isFiltered());
+        $('clear-filters').disabled = !isFiltered();
+        // The funnel is blue while it holds something back. The search shows that itself.
         const count = Object.entries(NO_FILTERS).filter(([key, value]) => key !== 'search' && query[key] !== value).length;
-        $('open-filters').textContent = count ? `Filters (${count})` : 'Filters';
+        const funnel = $('open-filters');
+        funnel.classList.toggle('lit', count > 0);
+        funnel.dataset.tip = count ? `${count} ${count === 1 ? 'filter is' : 'filters are'} on.` : 'Sort and filter';
+        funnel.setAttribute('aria-label', count ? `Sort and filter, ${count} on` : 'Sort and filter');
     }
 
     // Sprites come from Python as still pictures then, and pc.css and sky.js stop the rest.
@@ -297,8 +330,7 @@
         marks.replaceChildren(...[
             mon.bff && el('span', {class: 'sr-only', text: 'Best friend'}),
             mon.fav && el('span', {class: 'sr-only', text: 'Favorite'}),
-            mon.unusable ? el('span', {class: 'wait locked', role: 'img', 'aria-label': mon.unusable}, icon('lock'))
-                : mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'),
+            markOf(mon),
         ].filter(Boolean));
         name.replaceChildren(...nameNodes(mon.n, mon.s, mon.g));
         // The number that the boxes are sorted by. A name or a date leaves room for the level.
@@ -306,6 +338,10 @@
         const level = el('span', {class: 'level'}, 'Lv ', el('b', {text: String(mon.l)}));
         numbers.replaceChildren(level, ...(mon.v != null ? [el('span', {}, short && `${short} `, el('b', {text: mon.v}))] : []));
     }
+
+    // A lock, or an evolution that is ready or waits for a time of day
+    const markOf = (mon) => (mon.unusable ? el('span', {class: 'wait locked', role: 'img', 'aria-label': mon.unusable}, icon('lock'))
+        : mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'));
 
     // Each sentence on its own line
     const inLines = (text) => text.replaceAll('. ', '.\n');
@@ -318,6 +354,14 @@
 
     const giftFrom = (gift) => (gift.from ? `A gift from ${gift.from}.` : 'A gift.');
 
+    // What its place in the box or the team has no room for
+    const tipOf = (mon, name) => [
+        name.scrollWidth > name.clientWidth && mon?.n,
+        mon?.unusable && inLines(mon.unusable),
+        ...(mon?.g ? [giftFrom(mon.g), mon.g.note && `“${mon.g.note}”`] : []),
+        mon?.bff && 'Your best friend: nobody has more friendship.',
+    ].filter(Boolean).join('\n');
+
     // Center what the eye sees. Sprites have an empty edge, and `art` says where the
     // Pokémon is in its picture. One that is too large for its tile is made smaller.
     function fitTiles() {
@@ -328,23 +372,79 @@
             tile.style.setProperty('--wave', (slot % columns) + Math.floor(slot / columns));
             const [name, picture] = [tile.querySelector('.name'), tile.querySelector('.picture')];
             const mon = state.page.pokemon[slot];
-            tile.dataset.tip = [
-                name.scrollWidth > name.clientWidth && mon?.n,
-                mon?.unusable && inLines(mon.unusable),
-                ...(mon?.g ? [giftFrom(mon.g), mon.g.note && `“${mon.g.note}”`] : []),
-                mon?.bff && 'Your best friend: nobody has more friendship.',
-            ].filter(Boolean).join('\n');
-            const {clientWidth: width, clientHeight: height} = picture;
-            if (!height) continue;  // Sprites are hidden.
-            const [x, y, w, h, fullWidth, fullHeight] = mon?.art || [0, 0, 96, 96, 96, 96];
-            const scale = Math.min(1, (width - 8) / w, height / h);
-            const {style} = tile.querySelector('img');
-            style.width = `${fullWidth * scale}px`;
-            style.height = `${fullHeight * scale}px`;
-            style.left = `${Math.round(width / 2 - (x + w / 2) * scale)}px`;
-            style.top = `${Math.round(height / 2 - (y + h / 2) * scale)}px`;
-            // A sprite that is shrunk loses whole lines of pixels unless it is smoothed.
-            style.imageRendering = scale < 1 ? 'auto' : '';
+            tile.dataset.tip = tipOf(mon, name);
+            fitPicture(picture, mon?.art, 8);
+        }
+    }
+
+    function fitPicture(picture, art, edge) {
+        const {clientWidth: width, clientHeight: height} = picture;
+        if (!height) return;  // Sprites are hidden.
+        const [x, y, w, h, fullWidth, fullHeight] = art || [0, 0, 96, 96, 96, 96];
+        const scale = Math.min(1, (width - edge) / w, height / h);
+        const {style} = picture.firstElementChild;
+        style.width = `${fullWidth * scale}px`;
+        style.height = `${fullHeight * scale}px`;
+        style.left = `${Math.round(width / 2 - (x + w / 2) * scale)}px`;
+        style.top = `${Math.round(height / 2 - (y + h / 2) * scale)}px`;
+        // A sprite that is shrunk loses whole lines of pixels unless it is smoothed.
+        style.imageRendering = scale < 1 ? 'auto' : '';
+    }
+
+    // ---------------- Team ----------------
+    const slots = () => [...document.querySelectorAll('.slot:not(:disabled)')];
+    const slotFor = (id) => slots().find((slot) => slot.dataset.id === String(id));
+
+    function buildSlot(place) {
+        return el('button', {class: 'slot px-tile', 'data-place': String(place), tabindex: '-1'},
+            el('span', {class: 'picture'}, el('img', {alt: '', decoding: 'sync'})),
+            el('span', {class: 'words'}, el('span', {class: 'name'}), el('span', {class: 'numbers'})),
+            el('span', {class: 'marks'}));
+    }
+
+    // Six places, or a line that says why there are none. `team` is null if it can't be read.
+    function paintTeam(team) {
+        const active = document.activeElement;
+        $('slots').classList.toggle('hidden', !team);
+        $('team-note').classList.toggle('hidden', Boolean(team));
+        if (!team) {
+            if (active?.matches('.slot')) focusOn(tiles()[0]);
+            return;
+        }
+        const list = $('slots');
+        while (list.childElementCount < 6) list.append(buildSlot(list.childElementCount));
+        for (const slot of list.children) {
+            const mon = team[slot.dataset.place];
+            const [picture, words, marks] = slot.children;
+            const [name, numbers] = words.children;
+            slot.disabled = !mon;
+            slot.dataset.id = mon?.id || '';
+            slot.classList.toggle('damaged', Boolean(mon?.damaged));
+            setSprite(picture.firstElementChild, mon?.sprite);
+            name.replaceChildren(...(mon ? nameNodes(mon.n, mon.s, mon.g) : ['Empty']));
+            numbers.replaceChildren(...(mon && !mon.damaged ? [el('span', {}, 'Lv ', el('b', {text: String(mon.l)}))] : []),
+                ...(mon?.main ? [el('span', {class: 'main', text: 'In battle'})] : []));
+            marks.replaceChildren(...[mon && markOf(mon)].filter(Boolean));
+        }
+        fitSlots();
+        enterTeamAt(slots().find((slot) => slot.tabIndex === 0) || slots()[0]);
+        // The last member moved up or is gone, and the keyboard was on its place.
+        if (active?.matches('.slot') && active.disabled) focusOn(last(slots()) || tiles()[0]);
+    }
+
+    // Tab goes to one slot, as in the box, and the arrow keys to the others.
+    function enterTeamAt(entry) {
+        for (const slot of $('slots').children) slot.tabIndex = slot === entry ? 0 : -1;
+    }
+
+    function fitSlots() {
+        for (const slot of $('slots').children) {
+            const mon = state.page?.team?.[slot.dataset.place];
+            const name = slot.querySelector('.name');
+            slot.dataset.tip = mon?.damaged ? 'Its data is damaged. Click it to remove it from the team.'
+                : mon ? tipOf(mon, name)
+                    : 'Right-click a Pokémon in the box to add it to your team.';
+            fitPicture(slot.firstElementChild, mon?.art, 4);
         }
     }
 
@@ -352,22 +452,30 @@
         const {page} = state;
         paintStill(page.still);
         const grid = $('box');
+        grid.classList.toggle('beside', Boolean(state.details));
+        // The cursor goes with its Pokémon to the new place, unless that is in another box.
+        const active = document.activeElement;
+        const focused = grid.contains(active) && active.dataset.id;
         while (grid.childElementCount > page.size) grid.lastElementChild.remove();
         while (grid.childElementCount < page.size) grid.append(buildTile(grid.childElementCount));
         const tiles = [...grid.children];
-        // The cursor goes with the chosen Pokémon to its new place.
-        const chosen = state.details && document.activeElement === tileFor(state.details.id) && state.details.id;
+        paintTeam(page.team);
         tiles.forEach((tile, slot) => paintTile(tile, page.pokemon[slot]));
         // The tile of the open commands can have another Pokémon now.
-        if (commands && commands.tile.dataset.id !== commands.id) closeMenu();
+        if (commands && (commands.tile.dataset.id !== commands.id || !commands.tile.isConnected)) closeMenu();
         markChosen();
-        if (chosen) tileFor(chosen)?.focus({preventScroll: true});
+        if (focused) (tileFor(focused) || (active.isConnected && !active.disabled ? null : last(tiles.filter((tile) => tile.dataset.id))))?.focus({preventScroll: true});
 
         $('box-number').textContent = page.box + 1;
         $('box-count').textContent = page.boxes > 1 ? `of ${number(page.boxes)}` : '';
         // Room for the longest title, so that the arrow stays under the mouse
-        $('box-title').querySelector('.page-title').dataset.longest = page.boxes > 1 ? `Box ${page.boxes} of ${number(page.boxes)}` : '';
-        for (const arrow of [$('previous-box'), $('next-box')]) arrow.classList.toggle('hidden', page.boxes < 2);
+        // and the funnel where it is with every filter
+        const most = Math.ceil(page.stored / page.size);
+        $('box-title').querySelector('.page-title').dataset.longest = most > 1 ? `Box ${most} of ${number(most)}` : '';
+        for (const arrow of [$('previous-box'), $('next-box')]) {
+            arrow.classList.toggle('hidden', most < 2);
+            arrow.classList.toggle('absent', page.boxes < 2);
+        }
         // With a filter, a low window has no room for the word.
         $('count').replaceChildren(`${isFiltered() ? `${number(page.shown)} of ` : ''}${number(page.total)}`,
             el('span', {class: isFiltered() && 'word', text: ' Pokémon'}));
@@ -387,15 +495,17 @@
     }
 
     // Why there is nothing in the box. Who looks for gifts and has none learns where they are.
-    function paintEmpty({shown, total, gifts}) {
+    function paintEmpty({shown, total, gifts, on_team: onTeam}) {
         const wantsGift = !shown && state.query.gift && !gifts;
         const [picture, words, clear] = $('empty').children;
         $('empty').classList.toggle('no-gifts', wantsGift);
         picture.onerror = () => { picture.hidden = true; };
         if (wantsGift) picture.src = '../user_files/sprites/front_default/113.png';  // Chansey
         words.textContent = wantsGift ? 'No gifts yet, we give them away on Discord for bug reports and events.'
-            : total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
-        clear.classList.toggle('hidden', !total && !wantsGift);
+            : !total ? 'Your PC is empty. Catch a Pokémon while you review.'
+                : !isFiltered() ? 'All your Pokémon are on your team.'
+                    : onTeam ? `No Pokémon in the boxes match, but ${onTeam} on your team ${onTeam === 1 ? 'does' : 'do'}.` : 'No Pokémon match.';
+        clear.classList.toggle('hidden', !isFiltered() && !wantsGift);
     }
 
     async function joinDiscord() {
@@ -405,7 +515,7 @@
 
     function paintClock(clock = state.clock) {
         state.clock = clock;
-        // The filters come first where there is little room.
+        // The team comes first where there is little room, and so do the filters.
         const isLow = innerHeight < (isNarrow() ? 750 : 719);
         $('sky').classList.toggle('low', isLow);
         $('sky').classList.toggle('timeless', innerHeight < (isNarrow() ? 640 : 590));
@@ -424,6 +534,7 @@
         const chosen = tileFor(state.details?.id);
         if (chosen) state.slot = Number(chosen.dataset.slot);
         for (const tile of $('box').children) tile.setAttribute('aria-current', String(tile === chosen));
+        for (const slot of $('slots').children) slot.setAttribute('aria-current', String(!slot.disabled && slot.dataset.id === state.details?.id));
         const entry = chosen || tiles()[0];
         if (!tiles().some((tile) => tile.tabIndex === 0) || chosen) {
             for (const tile of $('box').children) tile.tabIndex = tile === entry ? 0 : -1;
@@ -433,10 +544,12 @@
     // ---------------- The chosen Pokémon ----------------
     let wanted = null;
 
-    async function select(id, quietly = false) {
+    // `next` is the one that the box should have after the details have closed.
+    async function select(id, quietly = false, next = state.details?.id) {
         wanted = id;
         if (id === null) {
             closePopUps();
+            state.closed = next;
             state.details = null;
             showPanel(false);
             return;
@@ -460,6 +573,14 @@
         return tab !== 'note' || Boolean(mon.gift?.note);
     }
 
+    // A click or an arrow key on a tile of the box or the team
+    function choose(tile) {
+        if (tile.matches('.damaged')) return;
+        state.fromTeam = tile.matches('.slot');
+        state.follow = state.fromTeam ? null : tile.dataset.id;
+        select(tile.dataset.id);
+    }
+
     function setDetails(details) {
         const other = details.id !== state.details?.id;
         // A pop-up is about the last one. Without one, it came from a right click.
@@ -469,8 +590,8 @@
         if (!hasTab(details, state.tab)) state.tab = 'moves';
         paintPanel();
         if (other) $('panel-body').scrollTop = 0;
-        if (other) slidByHand = false;
         showPanel(true);
+        if (asked === painted) state.follow = null;
     }
 
     // Beside the details, a small window has no room for the long hint.
@@ -479,89 +600,10 @@
         $('search').placeholder = isShort ? 'Search' : 'Name or number';
     }
 
-    // The details cover the last columns of the box, so it can slide. Where the player has
-    // slid it, it stays until they choose another Pokémon or box.
-    let slidByHand = false;
-    let at = 0;         // The first column in sight, for a window that gets wider columns
-    let swiped = null;  // The timer that waits for the end of a swipe
-    let glide = null;
-
-    // `width` is that of a column with its gap. The box has `all`, and `shown` of them are in
-    // sight, from `first` on.
-    function measureColumns() {
-        const list = $('box').parentElement;
-        const [left, next] = [...$('box').children].map((tile) => tile.getBoundingClientRect().left);
-        const width = next - left;
-        const all = Number(getComputedStyle($('box')).getPropertyValue('--columns'));
-        return {width, all, shown: Math.round(list.clientWidth / width), first: list.scrollLeft / width || 0};
-    }
-
-    // It is there at once, and only looks as if it glides: Qt has no smooth scrolling.
-    function slideTo(column, gently = false) {
-        const list = $('box').parentElement;
-        at = column;
-        const before = list.scrollLeft;
-        const left = column * measureColumns().width;
-        if (Math.abs(left - before) < 1) return;  // Or already on its way there
-        glide?.cancel();
-        list.scrollLeft = left;
-        const still = document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (!gently || still) return;
-        const way = list.scrollLeft - before;
-        glide = $('box').animate([{transform: `translateX(${way}px)`}, {transform: 'none'}], {duration: 220, easing: 'ease-out'});
-    }
-
-    // The player takes over from a glide.
-    function swipe() {
-        glide?.cancel();
-        slidByHand = true;
-    }
-
-    function slideByHand(side) {
-        const {all, shown} = measureColumns();
-        // The last box can have empty columns, which nobody has to see.
-        const end = Math.max(...tiles().map((tile) => tile.dataset.slot % all)) + 1;
-        slideTo(side === 'left' ? 0 : Math.max(0, end - shown), true);
-        slidByHand = true;
-    }
-
-    // An arrow on each side that has Pokémon out of sight
-    function paintSlides() {
-        const {all, shown, first} = measureColumns();
-        const columns = state.details && !isNarrow() ? tiles().map((tile) => tile.dataset.slot % all) : [];
-        const covered = {
-            left: columns.filter((column) => column < Math.round(first)).length,
-            right: columns.filter((column) => column >= Math.round(first) + shown).length,
-        };
-        for (const [side, count] of Object.entries(covered)) {
-            const arrow = $(`slide-${side}`);
-            arrow.classList.toggle('hidden', !count);
-            arrow.dataset.tip = `${count} more in this box`;
-        }
-    }
-
-    // The box slides just far enough to show the tile that matters, and back if there is
-    // none. It always stops at a whole column.
-    function uncover(tile = null, gently = false) {
-        const list = $('box').parentElement;
-        const active = document.activeElement;
-        const wantedTile = tile || tileFor(state.details?.id) || (active.matches('.mon') ? active : null);
-        if (tile) slidByHand = false;
-        if (!isNarrow() && list.scrollWidth > list.clientWidth) {
-            const {all, shown, first} = measureColumns();
-            const column = wantedTile ? wantedTile.dataset.slot % all : 0;
-            const inSight = wantedTile && column >= Math.round(first) && column < Math.round(first) + shown;
-            if (slidByHand || inSight) slideTo(Math.round(first));
-            else slideTo(Math.max(0, column + 1 - shown), gently);
-        }
-        paintSlides();
-    }
-
     function showPanel(open) {
         const changed = $('panel').classList.contains('blank') === open;
         $('panel').classList.toggle('blank', !open);
         document.body.classList.toggle('panel-open', open);
-        if (changed) glide?.cancel();
         fitSearch();
         markChosen();
         fitPortrait();
@@ -570,22 +612,28 @@
             fitEntry();
             fitEvolutions();
         }
-        // The player sees where the others go.
-        if (changed && open) uncover(tileFor(state.details.id), true);
-        paintSlides();
         coverBox();
+        if (!changed) return;
+        if (open) middleBefore = middle;
+        else if (middleBefore !== null) {
+            middle = middleBefore;
+            middleBefore = null;
+        }
+        fitBox();
     }
 
     // In a narrow window the details cover the box, so the keyboard has to leave it.
     function coverBox() {
         const covered = Boolean(state.details) && isNarrow();
-        const inBox = document.querySelector('.main-content').contains(document.activeElement);
-        document.querySelector('.main-content').inert = covered;
+        const parts = [document.querySelector('.main-content'), $('team')];
+        const inBox = parts.some((part) => part.contains(document.activeElement));
+        for (const part of parts) part.inert = covered;
         if (covered && inBox) $('close-panel').focus({preventScroll: true});
     }
 
     function closePanel() {
-        const tile = tileFor(state.details?.id);
+        const id = state.details?.id;
+        const tile = state.fromTeam ? slotFor(id) || tileFor(id) : tileFor(id) || slotFor(id);
         select(null);
         focusOn(tile || tiles()[0]);
     }
@@ -907,11 +955,16 @@
         const mon = state.details;
         const text = mon.held ? `It leaves for good. Your bag gets its ${mon.held.n} back.` : 'It leaves for good.';
         if (!await confirm(['Release ', ...nameNodes(mon.name, mon.shiny, mon.gift), '?'], [text], 'Release')) return;
+        // The keyboard goes to the one after it, or before the last one.
+        const [list, slot] = [tiles(), slotFor(mon.id)];
+        const at = list.indexOf(tileFor(mon.id));
+        const next = at >= 0 && (list[at + 1] || list[at - 1])?.dataset.id;
         const answer = await act(mon, 'release');
         if (!answer?.ok) return;
-        select(null);
-        await loadBox();
-        focusOn(tiles().find((tile) => Number(tile.dataset.slot) >= state.slot) || last(tiles()));
+        select(null, false, next || null);
+        await loadBox({}, next || null);
+        const place = slot && Number(slot.dataset.place);
+        focusOn(slot ? slots()[place] || last(slots()) || tiles()[0] : tileFor(next) || tiles()[0]);
     }
 
     let answerConfirm = null;
@@ -1102,14 +1155,18 @@
     async function openCommands(tile, x, y) {
         closeMenu();
         tipFor(null);
-        const mon = await call('getDetails', tile.dataset.id);
+        // A damaged member has no details, and leaving the team is all it can do.
+        const {id} = tile.dataset;
+        const mon = tile.matches('.damaged') ? {ok: true, id, name: 'Unreadable', damaged: true} : await call('getDetails', id);
         if (!mon.ok || mon.id !== tile.dataset.id) return;
         tile.setAttribute('aria-expanded', 'true');
         commands = {
             tile,
             id: mon.id,
-            list: [
+            list: mon.damaged ? [['Remove from team', () => toggleTeam({...mon, team: true})]] : [
                 !mon.main && !mon.unusable && ['Make active', () => act(mon, 'makeActive').then(refresh)],
+                mon.team && ['Remove from team', () => toggleTeam(mon)],
+                mon.team === false && !mon.unusable && ['Add to team', () => toggleTeam(mon)],
                 [mon.favorite ? 'Remove from favorites' : 'Add to favorites', () => toggleFavorite(mon)],
                 [mon.held ? 'Change item' : 'Give an item', () => openItems(mon)],
                 mon.held && [`Take back ${mon.held.n}`, () => act(mon, 'takeItem').then(refresh)],
@@ -1138,6 +1195,7 @@
     }
 
     const refresh = () => loadBox();
+    const toggleTeam = (mon) => (mon.team ? act(mon, 'removeFromTeam') : act(mon, 'addToTeam')).then(refresh);
     const toggleFavorite = (mon) => act(mon, 'setFavorite', !mon.favorite).then(refresh);
 
     const ACTIONS = {
@@ -1216,7 +1274,6 @@
 
     function focusOn(target) {
         if (!target?.getClientRects().length) return false;
-        glide?.cancel();  // Or it is measured on its way.
         target.focus({preventScroll: true});
         target.scrollIntoView({block: 'nearest', inline: 'nearest'});
         return true;
@@ -1226,13 +1283,13 @@
     // or a box, its own rows and columns come first.
     function step(key) {
         const [dx, dy] = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[key];
-        const scope = last(openPopUps()) || $('page');
+        const scope = last(openPopUps()) || (document.body.classList.contains('filters-open') ? $('filters') : $('page'));
         const active = document.activeElement;
         // A click beside the controls of a pop-up gives the focus to the pop-up itself.
         const from = active !== scope && scope.contains(active) ? active : null;
         if (!from) return scope === $('page') && !document.querySelector('.main-content').inert
             ? tileFor(state.details?.id) || tiles()[0] || scope.querySelector('button')
-            : scope.querySelector('input, button:not(:disabled)');
+            : scope.querySelector('select, input, button:not(:disabled)');
         const start = from.getBoundingClientRect();
         const closest = (controls) => {
             let best = null;
@@ -1259,7 +1316,7 @@
             if (near && (dy || !near.aside)) return near.control;
         }
         const controls = [...scope.querySelectorAll('button:not(:disabled), select, input')].filter((control) => (
-            isVisible(control) && !control.closest('[inert]') && !control.matches('.slide')
+            isVisible(control) && !control.closest('[inert]')
             // One way into the box, the lists and the tabs: the current one.
             && (control.tabIndex >= 0 || !control.matches('.mon, #move-list .px-name, .item'))
             && (from.matches('.px-tab') || !control.matches('.px-tab[aria-current="false"]'))
@@ -1290,7 +1347,7 @@
         if (next.matches('.px-tab') && target.matches('.px-tab')) next.click();
         focusOn(next);
         // An open panel shows the Pokémon under the cursor, as in the games.
-        if (next.matches('.mon') && state.details && !isNarrow()) select(next.dataset.id);
+        if (next.matches('.mon, .slot') && state.details && !isNarrow()) choose(next);
     }
 
     function onKeyDown(event) {
@@ -1335,7 +1392,7 @@
             event.preventDefault();
             if (target.matches('.mon')) $('box').dataset.focus = 'true';
             flip(key === 'PageDown' ? 1 : -1);
-        } else if (!popUp && (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) && target.matches('.mon')) {
+        } else if (!popUp && (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) && target.matches('.mon, .slot')) {
             event.preventDefault();
             openCommands(target);
         }
@@ -1347,13 +1404,25 @@
         filter({search: text.trim()});
     }
 
-    function toggleFilters(open) {
+    // Under the funnel, or as far up as a low window needs.
+    function placeFilters() {
+        if (!document.body.classList.contains('filters-open')) return;
+        const {left, bottom} = $('open-filters').getBoundingClientRect();
+        const {offsetWidth: width, offsetHeight: height, style} = $('filters');
+        style.left = `${Math.round(Math.max(8, Math.min(left, innerWidth - width - 8)))}px`;
+        style.top = `${Math.round(Math.max(8, Math.min(bottom + 4, innerHeight - height - 8)))}px`;
+    }
+
+    function toggleFilters(open, focus = true) {
         document.body.classList.toggle('filters-open', open);
-        const filters = $('filters');
-        filters.classList.toggle('px-box', open);
-        // The count and Clear filters go with them.
-        filters[open ? 'append' : 'after'](document.querySelector('.sidebar-actions'));
+        $('filters').classList.toggle('hidden', !open);
+        $('open-filters').setAttribute('aria-expanded', String(open));
+        // A narrow window has no other place for the time and the count.
+        (open && isNarrow() ? $('filters') : document.querySelector('.sidebar')).append(document.querySelector('.sidebar-actions'));
         paintClock();  // The sky is as wide as its place.
+        placeFilters();
+        tipFor(null);
+        if (!focus) return;
         if (open) focusOn($('sort'));
         else focusOn($('open-filters'));
     }
@@ -1413,21 +1482,6 @@
         onClick('clear-search', () => { setSearch(''); $('search').focus(); });
         onClick('previous-box', () => flip(-1));
         onClick('next-box', () => flip(1));
-        for (const side of ['left', 'right']) {
-            onClick(`slide-${side}`, () => slideByHand(side));
-            // The keyboard stays where it is, because the arrow can be gone after the click.
-            $(`slide-${side}`).addEventListener('mousedown', (e) => e.preventDefault());
-        }
-        // A swipe can end between two columns.
-        $('box').parentElement.addEventListener('scroll', () => {
-            paintSlides();
-            clearTimeout(swiped);
-            swiped = setTimeout(() => {
-                swiped = null;
-                slideTo(Math.round(measureColumns().first), true);
-            }, 150);
-        }, {passive: true});
-        $('box').parentElement.addEventListener('touchmove', swipe, {passive: true});
 
         // One turn of the wheel or one swipe is one box. A trackpad goes on after the
         // fingers have left it, always slower. So the next box needs a pause, the other
@@ -1436,7 +1490,6 @@
         let turned = 0;
         $('box').parentElement.addEventListener('wheel', (e) => {
             const list = e.currentTarget;
-            if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) swipe();
             if (list.scrollHeight > list.clientHeight + 2 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
             const now = performance.now();
             const [size, before] = [Math.abs(e.deltaY), Math.abs(last.delta)];
@@ -1452,13 +1505,21 @@
 
         $('box').addEventListener('click', (e) => {
             const tile = e.target.closest('.mon');
-            if (tile) select(tile.dataset.id);
+            if (tile) choose(tile);
         });
-        $('box').addEventListener('contextmenu', (e) => {
-            const tile = e.target.closest('.mon');
-            e.preventDefault();
-            if (tile) openCommands(tile, e.clientX, e.clientY);
+        $('slots').addEventListener('click', (e) => {
+            const slot = e.target.closest('.slot');
+            if (slot?.matches('.damaged')) openCommands(slot);  // It has no details to show.
+            else if (slot) choose(slot);
         });
+        $('slots').addEventListener('focusin', (e) => enterTeamAt(e.target.closest('.slot')));
+        for (const list of [$('box'), $('slots')]) {
+            list.addEventListener('contextmenu', (e) => {
+                const tile = e.target.closest('.mon, .slot:not(:disabled)');
+                e.preventDefault();
+                if (tile) openCommands(tile, e.clientX, e.clientY);
+            });
+        }
         $('box').addEventListener('focusin', (e) => {
             const tile = e.target.closest('.mon');
             if (tile) for (const other of $('box').children) other.tabIndex = other === tile ? 0 : -1;
@@ -1493,16 +1554,14 @@
         addEventListener('resize', () => {
             fitPortrait();
             fitTiles();
+            fitSlots();
+            placeFilters();
             fitChart();
             fitEntry();
             fitEvolutions();
             fitSearch();
             paintClock();
-            if (state.page && roomInBox() !== state.query.size) loadBox();
-            else {
-                if (!swiped) slideTo(at);
-                uncover();
-            }
+            fitBox();
         });
         matchMedia('(max-width: 760px)').addEventListener('change', (e) => {
             if (document.body.classList.contains('filters-open')) toggleFilters(false);
@@ -1592,6 +1651,10 @@
             if (e.pointerType === 'mouse' && !e.buttons) point(e);
         });
         document.addEventListener('focusin', point);
+        // The keyboard can leave the filters, with Tab or a slash. They don't stay open behind it.
+        document.addEventListener('focusin', (e) => {
+            if (!e.target.closest('#filters, #open-filters, .px-menu') && document.body.classList.contains('filters-open')) toggleFilters(false, false);
+        });
         document.documentElement.addEventListener('pointerleave', () => tipFor(null));
         document.addEventListener('mousedown', (e) => {
             if (!$('menu').contains(e.target)) closeMenu();
@@ -1638,9 +1701,7 @@
         await loadBox({}, show);
         if (show || wanted) await select(show || wanted, true);
         if (!show) return;
-        uncover(tileFor(show));
-        // The keyboard goes with it, or it would be on a tile that can be covered now.
-        if (document.activeElement.matches('.mon')) focusOn(tileFor(show));
+        if (document.activeElement.matches('.mon, .slot')) focusOn(tileFor(show) || slotFor(show));
     };
 
     // Something changed while the page is open: a catch, XP, a trade.

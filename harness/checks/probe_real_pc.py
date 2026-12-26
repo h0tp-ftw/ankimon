@@ -15,6 +15,7 @@ ANKIMON_SPRITE_CACHE uses downloaded sprites.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -50,6 +51,7 @@ LEFT, RIGHT = Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton
 NO_BUTTON = Qt.MouseButton.NoButton
 NO_KEY, SHIFT = Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier
 
+IN_THE_FUNNEL = ("#sort", "#order", "#type", "#gen", "#tier", "[data-filter", "#still", "#clear-filters")
 PICTURES = os.environ.get("ANKIMON_PROOF_SCREENSHOTS")
 SIZES = ((1180, 720), (840, 590), (420, 640))
 SIX = ("hp", "atk", "def", "spa", "spd", "spe")
@@ -240,14 +242,15 @@ class Player:
         self.until(self.ids, list(expected), "Pokémon in the box")
 
     def in_sight(self, *keys):
-        """Whether these tiles can be seen as the page is, between whole columns."""
+        """Whether these are in the box, and nothing covers their tiles."""
         return self.read(f"""(() => {{
-            const list = document.querySelector('.content-scroll'), place = list.getBoundingClientRect();
-            const [first, second] = [...document.querySelectorAll('.mon')].map(tile => tile.getBoundingClientRect().left);
-            const columns = list.scrollLeft / (second - first);
-            return Math.abs(columns - Math.round(columns)) < 0.03 && {json.dumps(keys)}.every(key => {{
-                const tile = document.querySelector(`.mon[data-id="${{key}}"]`)?.getBoundingClientRect();
-                return tile && tile.left >= place.left - 1 && tile.right <= place.right + 1;
+            const place = document.querySelector('.content-scroll').getBoundingClientRect();
+            return {json.dumps(keys)}.every(key => {{
+                const tile = document.querySelector(`.mon[data-id="${{key}}"]`);
+                if (!tile) return false;
+                const box = tile.getBoundingClientRect();
+                const top = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+                return tile.contains(top) && box.left >= place.left - 1 && box.right <= place.right + 1 && box.bottom <= place.bottom + 1;
             }});
         }})()""")
 
@@ -303,7 +306,23 @@ class Player:
         assert reachable, f"{selector} {containing} is under {cover}"
         return QPoint(x, y)
 
+    @contextlib.contextmanager
+    def funnel(self, selector):
+        """Open the pop-up under the funnel for a part of it, if it isn't open."""
+        inside = selector.startswith(IN_THE_FUNNEL) and not self.visible("#filters")
+        if inside:
+            self.click("#open-filters")
+            self.shows("#filters")
+        yield
+        if inside:
+            self.press(Key.Key_Escape)  # In a small window the pop-up covers the funnel.
+            self.shows("#filters", False)
+
     def click(self, selector, containing="", button=LEFT):
+        with self.funnel(selector):
+            self.click_on(selector, containing, button)
+
+    def click_on(self, selector, containing, button):
         QTest.mouseClick(self.hands, button, NO_KEY, self.spot(selector, containing))
         QTest.qWait(30)
 
@@ -348,9 +367,10 @@ class Player:
 
     def pick(self, dropdown, name):
         """Choose from a dropdown, in the menu that the page draws for it."""
-        self.click(dropdown)
-        self.click(".px-menu [role=option]", name)
-        self.shows(".px-menu", False)
+        with self.funnel(dropdown):
+            self.click(dropdown)
+            self.click(".px-menu [role=option]", name)
+            self.shows(".px-menu", False)
 
     def search(self, words):
         self.gone()
@@ -498,7 +518,7 @@ def pictures_stay(pc):
         pc.click("#panel-tabs .px-tab", tab)
         pc.says('#panel-tabs [aria-current="true"]', tab)
     pc.window.resize(1241, 800)
-    pc.until(pc.room, 50, "tiles")
+    pc.until(pc.room, 35, "tiles")  # Beside the details
     assert not pc.read("replaced"), pc.read("replaced")
     pc.click('.mon[data-id="snorlax"]')
     pc.says("#pc-name", pc.name("snorlax"))
@@ -550,7 +570,6 @@ def animations(pc):
         pc.picture("still")
         # It is not a filter.
         pc.click('[data-filter="holding"]')
-        pc.shows("#clear-filters")
         pc.click("#clear-filters")
         pc.box(box)
         switch(True)
@@ -566,6 +585,7 @@ def animations(pc):
         assert (gifs(), pc.read(sparks)) == (0, 0)
 
         # With the keyboard, below the filters
+        pc.click("#open-filters")
         pc.js("document.querySelector('[data-filter=\"holding\"]').focus()")
         pc.press(Key.Key_Down)
         pc.focused("still")
@@ -608,6 +628,7 @@ def sorting(pc):
     records = {key: pc.saved(key) for key in pc.order()}
     pc.click("#next-box")
     pc.says("#box-number", "2")
+    pc.click("#open-filters")
     for name, (short, value) in sorts.items():
         pc.pick("#sort", name)
         usual = name != "Name"  # Names start at A, and everything else at the top.
@@ -648,10 +669,11 @@ def filters(pc):
     def lists_everyone():
         pc.box(list(records)[: pc.room()])
         pc.says("#count", f"{len(records)} Pokémon")
-        assert not pc.visible("#clear-filters") and not pc.visible("#clear-search")
+        assert pc.read("document.querySelector('#clear-filters').disabled") and not pc.visible("#clear-search")
+        assert pc.all("#open-filters", "data-tip") == ["Sort and filter"] and not pc.visible("#open-filters.lit")
         chosen = "[...document.querySelectorAll('#type, #gen, #tier')].map(e => e.selectedIndex)"
         assert pc.read(chosen) == [0, 0, 0]
-        assert pc.all("[data-filter]", "aria-pressed") == ["false"] * 4
+        assert pc.read("[...document.querySelectorAll('[data-filter]')].map(e => e.ariaPressed)") == ["false"] * 4
 
     pc.click("#previous-box")  # A filter starts at the first box.
     pc.says("#box-number", str(-(-len(records) // pc.room())))
@@ -673,11 +695,16 @@ def filters(pc):
         ("shiny", lambda p: p["shiny"], ("ember", "raichu")),
         ("holding", lambda p: p.get("held_item"), ("ember", "snorlax", "tangela")),
     ):
+        pc.click("#open-filters")
         pc.click(f'[data-filter="{switch}"]')
         lists(rule, *some)
+        assert pc.all("#open-filters.lit", "data-tip") == ["1 filter is on."]
         assert pc.all(f'[data-filter="{switch}"]', "aria-pressed") == ["true"]
         pc.press(Key.Key_Space)
         lists_everyone()
+        pc.press(Key.Key_Escape)
+        pc.shows("#filters", False)
+        pc.focused("open-filters")
 
     # Together they let through what fits all of them.
     heights = pc.read(HEIGHTS)
@@ -723,6 +750,43 @@ def filters(pc):
     pc.focused("search")
 
 
+def funnel(pc):
+    """The funnel and its pop-up never move, and the keyboard can't be behind it."""
+    places = "['#open-filters', '#filters'].map(e => { const {left, top} = document.querySelector(e).getBoundingClientRect(); return [left, top]; })"
+    for size in SIZES:
+        pc.window.resize(*size)
+        pc.load()
+        pc.click('[data-filter="favorite"]')  # One box and no arrows
+        pc.until(lambda: pc.visible("#next-box"), False, "arrows")
+        pc.click("#open-filters")
+        before = pc.read(places)
+        pc.click("#clear-filters")
+        pc.shows("#next-box")
+        pc.focused("sort")
+        assert pc.read(places) == before, (size, before, pc.read(places))
+        pc.click('[data-filter="favorite"]')
+        pc.until(lambda: pc.visible("#next-box"), False, "arrows")
+        assert pc.read(places) == before, (size, before, pc.read(places))
+        pc.click("#clear-filters")
+        pc.press(Key.Key_Escape)
+        pc.focused("open-filters")
+
+    # The arrow keys stay in it. Tab and the slash leave it, and it closes.
+    pc.window.resize(*SIZES[0])
+    pc.load()
+    pc.click("#open-filters")
+    pc.press(Key.Key_Up)
+    pc.focused("sort")
+    pc.press(Key.Key_Slash)
+    pc.focused("search")
+    pc.shows("#filters", False)
+    pc.click("#open-filters")
+    pc.read("document.querySelector('#still').focus()")
+    pc.press(Key.Key_Tab)
+    pc.shows("#filters", False)
+    pc.focused("search")  # The next control on the page
+
+
 def no_gifts(pc):
     """The Gifts filter without a gift tells where they come from, and opens the Discord."""
     from Ankimon.ankimon_pc_web import pc_bridge
@@ -750,232 +814,130 @@ def no_gifts(pc):
     pc.press(Key.Key_Left, Key.Key_Return)
     pc.says("#empty p", "Your PC is empty. Catch a Pokémon while you review.")
     assert not pc.visible("#empty button") and not pc.visible("#join-discord")
-    pc.focused("sort")
+    pc.focused("open-filters")
 
 
-def slid_by_hand(pc):
-    """The details cover three columns. An arrow or a swipe shows the Pokémon there."""
+def beside_the_details(pc):
+    """The box gets narrower for the details, and its Pokémon move together. None is covered."""
     from Ankimon.singletons import notify_stats_changed
 
-    def arrows(left=None, right=None):
-        """How many Pokémon each arrow says are out of sight. Without any it is gone."""
-        pc.until(
-            lambda: pc.read("['left', 'right'].map(side => document.getElementById(`slide-${side}`))"
-                            ".map(arrow => arrow.getClientRects().length ? arrow.dataset.tip : null)"),
-            [count and f"{count} more in this box" for count in (left, right)], "arrows")
+    columns = "getComputedStyle(document.querySelector('#box')).gridTemplateColumns.split(' ').length"
+    tile = "(box => [box.width, box.height].map(Math.round))(document.querySelector('.mon').getBoundingClientRect())"
 
-    def in_sight(*keys):
-        pc.until(lambda: pc.in_sight(*keys), True, f"{keys} in sight")
-
-    def refresh():
-        """What a caught Pokémon or a won battle does while the page is open."""
-        with quiet():
-            notify_stats_changed()
-        QTest.qWait(300)
-
-    def choose(key):
-        pc.click(f'.mon[data-id="{key}"]')
-        pc.says("#pc-name", pc.name(key))
-
-    def slide(side):
-        pc.click(f"#slide-{side}")
-        pc.until(lambda: pc.read("document.querySelector('#box').getAnimations().length"), 0, "glides on their way")
+    def all_in_sight():
+        pc.until(lambda: pc.in_sight(*pc.ids()), True, "every tile in sight")
+        assert pc.problems() == [], pc.problems()
 
     order = pc.order()
-    first, last = order[0], order[8]  # Of the first row
-    arrows()
-    choose(order[4])
-    in_sight(first)
-    arrows(right=15)
-    pc.click("#slide-right")
-    in_sight(order[3], last)
-    arrows(left=15)
-    assert pc.chosen() == order[4], "an arrow has chosen another Pokémon"
-    pc.focused(order[4])
-    refresh()
-    in_sight(last)
-    pc.click("#slide-left")
-    in_sight(first, order[4])
-    arrows(right=15)
-    # A refresh in the middle of the way doesn't stop it there.
-    pc.click("#slide-right")
-    with quiet():
-        notify_stats_changed()
-    in_sight(last)
-    choose(last)
-    pc.click("#slide-left")
-    in_sight(first)
-    # The arrow keys go on from the chosen one, and never to an arrow.
-    pc.press(Key.Key_Left)
-    pc.until(pc.chosen, order[7], "chosen tile")
-    in_sight(order[7])
-    arrows(left=10, right=5)
-    pc.press(Key.Key_Right)
-    pc.until(pc.chosen, last, "chosen tile")
-    arrows(left=15)
-    slide("left")
-    choose(order[23])  # Level with the tabs, and with the arrow between them
-    arrows(right=15)
-    pc.click("#panel-tabs .px-tab", "Moves")
-    pc.press(Key.Key_Left)
-    pc.focused(order[23])
-    slide("right")
-    choose(last)
-    # An arrow key in the middle of a glide
-    pc.click(".mon")
-    pc.says("#pc-name", pc.name(first))
-    pc.click("#slide-right")
-    pc.press(Key.Key_Right)
-    pc.until(pc.chosen, order[1], "chosen tile")
-    QTest.qWait(300)
-    in_sight(order[1])
-    slide("right")
-    choose(last)
-    # A swipe does the same. It ends at a whole column, and a refresh leaves it there.
-    pc.wheel(0, sideways=600)
-    in_sight(first)
-    refresh()
-    in_sight(first)
-    pc.wheel(0, sideways=-600)
-    in_sight(last)
-    pc.wheel(0, sideways=140)
-    arrows(left=10, right=5)
-    in_sight(order[2], order[7])  # Only true between whole columns
-    # So does a finger, which turns no wheel.
-    choose(order[7])
-    pc.js("const list = document.querySelector('.content-scroll');"
-          "list.dispatchEvent(new Event('touchmove')); list.scrollLeft = 0;")
-    in_sight(first)
-    refresh()
-    in_sight(first)
-    # The next box starts at its first column.
-    pc.click("#next-box")
-    pc.box(order[pc.room() :])
-    in_sight(order[pc.room()])
-    pc.click("#previous-box")
-    pc.box(order[: pc.room()])
-    pc.press(Key.Key_Escape)
-    arrows()
-    # It glides, unless the player has disabled animations.
-    pc.js("window.glides = []; const box = document.querySelector('#box'), {animate} = box;"
-          "box.animate = (...how) => { const glide = animate.apply(box, how), at = glides.push('on its way') - 1;"
-          " glide.finished.then(() => { glides[at] = 'arrived'; }, () => { glides[at] = 'cut off'; }); return glide; };")
-    choose(last)
-    pc.until(lambda: pc.read("window.glides"), ["arrived"], "glides")
-    pc.click("#slide-left")
-    with quiet():
-        notify_stats_changed()
-    pc.until(lambda: pc.read("window.glides"), ["arrived"] * 2, "glides")
-    in_sight(first)
-    pc.press(Key.Key_Escape)
-    pc.click("#still")
-    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), True, "setting")
-    choose(last)
-    in_sight(last)
-    assert len(pc.read("window.glides")) == 2, "the box glides"
-    pc.press(Key.Key_Escape)
-    pc.click("#still")
-    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
-    # Seven Pokémon: only one is covered, and the arrow doesn't go on to the empty places.
-    liked = [key for key in order if not pc.saved(key).get("is_favorite")][:5]
-    for key in liked:
-        pc.save(key, is_favorite=True)
-    pc.window.pc_data.forget()
-    pc.click('[data-filter="favorite"]')
-    pc.until(lambda: len(pc.ids()), 7, "favorites")
-    row = pc.ids()
-    choose(row[0])
-    arrows(right=1)
-    pc.click("#slide-right")
-    in_sight(*row[1:])
-    arrows(left=1)
-    for key in liked:
-        pc.save(key, is_favorite=False)
-    pc.window.pc_data.forget()
-    pc.click("#clear-filters")
-    pc.box(order[: pc.room()])
-    # They cover nothing that can be read or pressed. A narrow window has none: the
-    # details cover the whole box there.
-    under = """['left', 'right'].map(side => document.getElementById(`slide-${side}`)).flatMap(arrow => {
-        const a = arrow.getBoundingClientRect(), list = document.querySelector('.content-scroll').getBoundingClientRect();
-        return [...document.querySelectorAll('.mon .name, .mon .numbers, .sidebar button, .sidebar select, #panel button, #panel p, #panel-body *, .top-bar *')]
-            .filter(e => { const b = e.getBoundingClientRect(), tile = e.closest('.mon')?.getBoundingClientRect();
-                return b.width && !(tile && (tile.left < list.left - 2 || tile.right > list.right + 2)) && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5; })
-            .map(e => `${arrow.id} is on ${e.id || e.className} ${e.textContent.trim().slice(0, 20)}`);
-    })"""
-    fits = ("(style => style.getPropertyValue('--columns') * style.getPropertyValue('--rows')"
-            " === document.querySelectorAll('.mon').length)(getComputedStyle(document.querySelector('#box')))")
-    for size in ((1920, 1080), (1300, 720), (1000, 720), SIZES[1], (761, 480), SIZES[0]):
-        pc.press(Key.Key_Escape)
+    for size in ((1920, 1080), (1300, 720), (1000, 720), (761, 480), SIZES[1], SIZES[0]):
         pc.window.resize(*size)
-        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-        pc.until(lambda: pc.read(fits), True, "the box has its new size")
-        columns = pc.read("getComputedStyle(document.querySelector('#box')).gridTemplateColumns.split(' ').length")
-        choose(pc.ids()[columns - 2])  # One column is covered on the right, and two on the left.
-        for side in ("left", "right"):
-            pc.shows(f"#slide-{side}")
-        assert pc.read(under) == [], (size, pc.read(under))
-        if size == SIZES[1]:  # Low enough for the menu of the screens to reach the arrow, which is under it
-            pc.click("#nav-trigger")
-            pc.shows("#nav-menu")
-            assert pc.read("""(() => {
-                const [a, b] = ['#slide-left', '#nav-menu'].map(e => document.querySelector(e).getBoundingClientRect());
-                const [left, top] = [Math.max(a.left, b.left), Math.max(a.top, b.top)];
-                const [right, bottom] = [Math.min(a.right, b.right), Math.min(a.bottom, b.bottom)];
-                return left < right && top < bottom && Boolean(document.elementFromPoint((left + right) / 2, (top + bottom) / 2).closest('#nav-menu'));
-            })()"""), "the menu is not over the arrow"
+        pc.load()
+        before, wide, shape = pc.ids(), pc.read(columns), pc.read(tile)
+        rows = pc.room() // wide
+        for key in (before[0], before[-1]):
+            pc.click(f'.mon[data-id="{key}"]')
+            pc.says("#pc-name", pc.name(key))
+            pc.until(pc.room, (wide - 3) * rows, "places beside the details")
+            pc.until(pc.chosen, key, "chosen tile")
+            assert pc.read(columns) == wide - 3 and pc.focus() == key, (size, pc.read(columns), pc.focus())
+            assert all(abs(a - b) <= 1 for a, b in zip(pc.read(tile), shape)), (size, shape, pc.read(tile))
+            # They are whole boxes in the same order.
+            at = order.index(key) // pc.room() * pc.room()
+            assert pc.ids() == order[at : at + pc.room()], size
+            all_in_sight()
             pc.press(Key.Key_Escape)
-            pc.shows("#nav-menu", False)
+            pc.box(before)
+            pc.focused(key)
+            assert pc.room() == wide * rows and pc.chosen() is None, size
+
+    # With every box, all Pokémon are still there once.
+    pc.click(f'.mon[data-id="{order[0]}"]')
+    pc.until(pc.room, 30, "places beside the details")
+    seen = pc.ids()
+    for _ in range(-(-len(order) // 30) - 1):
+        number = int(pc.text("#box-number"))
+        pc.click("#next-box")
+        pc.says("#box-number", str(number + 1))
+        seen += pc.ids()
+    assert seen == order
+    # Closed in another box than it opened in, it stays about there.
+    pc.click("#close-panel")
+    pc.box(order[len(order) // 45 * 45 :])
+
+    # A Pokémon near the end moves the box on. It is back after a look at the team, and
+    # also if that one has joined it.
+    pc.db.save_team([{"individual_id": "active"}])
+    pc.load()
+    here = [key for key in order if key != "active"]
+    for ends in ("slot", "joins"):
+        pc.click(f'.mon[data-id="{here[40]}"]')
+        pc.box(here[30:60])
+        if ends == "slot":
+            pc.click('.slot[data-id="active"]')
+            pc.says("#pc-name", pc.name("active"))
+        else:
+            pc.click(f'.mon[data-id="{here[40]}"]', button=RIGHT)
+            pc.click("#menu button", "Add to team")
+            pc.until(lambda: here[40] in pc.ids(), False, "in the box")
+        pc.click("#close-panel")
+        pc.box([key for key in here if ends == "slot" or key != here[40]][:45])
+        assert pc.text("#box-number") == "1"
+    pc.db.save_team([])
+
+    # A refresh, a swipe to the side and other animations change nothing.
+    pc.load()
+    pc.click(f'.mon[data-id="{order[40]}"]')
+    pc.until(pc.chosen, order[40], "chosen tile")
+    pc.until(pc.room, 30, "places beside the details")
+    here = pc.ids()
+    with quiet():
+        notify_stats_changed()
+    pc.wheel(-0.4, sideways=-160)
+    QTest.qWait(300)
+    assert pc.ids() == here and pc.chosen() == order[40]
+    # A quick click on another one while the box is still on its way opens that one.
     pc.press(Key.Key_Escape)
-    # Wider columns, but as many of them: the same ones stay in sight.
-    for size in ((1700, 900), (2099, 900)):
-        pc.window.resize(*size)
-        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-        pc.until(lambda: pc.read(fits), True, "the box has its new size")
-        if size[0] == 1700:
-            choose(order[0])
-            pc.click("#slide-right")
-        arrows(left=18)
-        QTest.qWait(300)
-        arrows(left=18)
+    pc.box(order[:45])
+    pc.js(f"""for (const key of {json.dumps([order[3], order[12]])}) document.querySelector(`.mon[data-id="${{key}}"]`).click()""")
+    pc.says("#pc-name", pc.name(order[12]))
+    pc.until(pc.chosen, order[12], "chosen tile")
+    all_in_sight()
     pc.press(Key.Key_Escape)
-    pc.window.resize(*SIZES[2])
-    pc.until(lambda: pc.read("innerWidth"), SIZES[2][0], "window size")
-    pc.until(lambda: pc.read(fits), True, "the box has its new size")
-    pc.click(".mon")
-    pc.shows("#panel")
-    arrows()
+    pc.box(order[:45])
+    # It can be one that isn't in the narrower box.
+    for wait in (0, 15, 40, 80):
+        pc.js(f"""(([a, b]) => {{ a.click(); setTimeout(() => {{ b.focus(); b.click(); }}, {wait}); }})(
+            {json.dumps([order[3], order[40]])}.map(key => document.querySelector(`.mon[data-id="${{key}}"]`)))""")
+        name = "document.querySelector('#pc-name').textContent.trim()"
+        QTest.qWait(700)
+        pc.until(lambda: pc.chosen() is not None and pc.name(pc.chosen()) in pc.read(name), True, f"the one in the details after {wait} ms")
+        pc.press(Key.Key_Escape)
+        pc.box(order[:45])
 
 
 def choosing(pc):
-    """The details open with a click and close again, and nothing in the box ever moves."""
+    """The details open with a click or the keyboard, follow the arrow keys, and close again."""
     order = pc.order()
     places = """[...document.querySelectorAll('.mon, .mon > *')].map(e => {
-        const [box, first] = [e, document.querySelector('.mon')].map(part => part.getBoundingClientRect());
-        return [box.x - first.x, box.y - first.y, box.width, box.height].map(Math.round);
+        const box = e.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height].map(Math.round);
     })"""
-    left = "Math.round(document.querySelector('.mon').getBoundingClientRect().x)"
-    in_sight = """(() => {
-        const [tile, list] = ['.mon[aria-current="true"]', '.content-scroll'].map(e => document.querySelector(e).getBoundingClientRect());
-        return tile.left >= list.left - 1 && tile.right <= list.right + 1;
-    })()"""
 
-    def opened(key, moved=False):
+    def opened(key):
         pc.says("#pc-name", pc.name(key))
         pc.until(pc.chosen, key, "chosen tile")
-        pc.until(lambda: pc.read(in_sight), True, "the chosen tile is beside the details")
-        assert pc.read(places) == before, "a tile has another size or place in the box"
-        assert moved or pc.read(left) == start, "the box has moved"
+        pc.until(pc.room, 30, "places beside the details")
+        pc.until(lambda: pc.in_sight(key), True, "the chosen tile is beside the details")
 
     def closed(key):
         pc.shows("#panel", False)
+        pc.until(pc.room, 45, "places in the box")
         pc.focused(key)
-        assert pc.chosen() is None and pc.read(places) == before and pc.read(left) == start
+        assert pc.chosen() is None and pc.read(places) == before
 
-    before, start = pc.read(places), pc.read(left)
+    before = pc.read(places)
     assert not pc.visible("#panel"), "a Pokémon is open before the player chose one"
-    columns = pc.read("getComputedStyle(document.querySelector('#box')).gridTemplateColumns.split(' ').length")
-    assert columns == 9 and pc.room() == 45, "nine by five in the usual window"
+    assert pc.room() == 45, "nine by five in the usual window"
     pc.click(f'.mon[data-id="{order[4]}"]')
     opened(order[4])
     pc.click("#close-panel")
@@ -988,33 +950,32 @@ def choosing(pc):
     closed(order[5])
     pc.press(Key.Key_Left, Key.Key_Space)
     opened(order[4])
-    for key, slot in ((Key.Key_Right, 5), (Key.Key_Left, 4), (Key.Key_Down, 4 + columns), (Key.Key_Up, 4)):
+    # Six columns are beside the details.
+    for key, slot in ((Key.Key_Right, 5), (Key.Key_Left, 4), (Key.Key_Down, 10), (Key.Key_Up, 4)):
         pc.press(key)
         opened(order[slot])
         pc.focused(order[slot])
-    # The details cover the last three columns. The box slides to a tile there, and back.
-    pc.press(Key.Key_Right, Key.Key_Right)
-    opened(order[6], moved=True)
     pc.press(Key.Key_Escape)
-    closed(order[6])
+    closed(order[4])
     pc.click(f'.mon[data-id="{order[8]}"]')
-    opened(order[8], moved=True)
+    opened(order[8])
     pc.click("#close-panel")
     closed(order[8])
     pc.press(Key.Key_Return)
-    opened(order[8], moved=True)
+    opened(order[8])
     # From the last column, Right goes on to the panel. The Pokémon stays the same.
-    last = columns - 1
+    pc.press(Key.Key_Right, Key.Key_Right, Key.Key_Right)
+    opened(order[11])
     pc.press(Key.Key_Right)
     assert pc.read("document.querySelector('#panel').contains(document.activeElement)"), pc.focus()
-    opened(order[last], moved=True)
+    opened(order[11])
     # In another box there is no chosen tile, but the panel keeps its Pokémon.
     pc.press(Key.Key_PageDown)
-    pc.box(order[pc.room() : 2 * pc.room()])
-    assert pc.chosen() is None and pc.text("#pc-name") == pc.name(order[last])
+    pc.box(order[30:60])
+    assert pc.chosen() is None and pc.text("#pc-name") == pc.name(order[11])
     pc.press(Key.Key_PageUp)
-    pc.box(order[: pc.room()])
-    opened(order[last], moved=True)
+    pc.box(order[:30])
+    opened(order[11])
     # In a narrow window the details would cover the box, so they close.
     pc.window.resize(*SIZES[2])
     pc.shows("#panel", False)
@@ -1124,8 +1085,8 @@ def gold_frame(pc):
     framed()
 
 
-def covered_columns(pc):
-    """The box has slid for a tile in the last column. What matters next is in sight."""
+def chosen_in_sight(pc):
+    """The chosen one stays in the box with every size, search and order."""
     from Ankimon.singletons import notify_stats_changed
 
     def in_sight(*keys):
@@ -1134,9 +1095,8 @@ def covered_columns(pc):
     order = pc.order()
     pc.click(f'.mon[data-id="{order[8]}"]')
     pc.says("#pc-name", pc.name(order[8]))
+    pc.until(pc.room, 30, "places beside the details")
     in_sight(order[8])
-    slid = "document.querySelector('.content-scroll').scrollLeft"
-    assert pc.read(slid) > 200
     pc.search("Mewtwo")
     pc.box(["mewtwo"])
     in_sight("mewtwo")
@@ -1154,13 +1114,14 @@ def covered_columns(pc):
     pc.save(order[40], level=100)
     with quiet():
         notify_stats_changed()
-    pc.until(lambda: pc.order().index(order[5]) == 6 == pc.ids().index(order[5]), True, "its new place")
+    pc.until(lambda: pc.ids().index(order[5]), 6, "its new place")
     in_sight(order[5])
     for size in ((1238, 720), (1102, 720), (1000, 720), (1300, 720), (800, 720), (1920, 1080), SIZES[0]):
         pc.window.resize(*size)
         pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
         in_sight(order[5])
     pc.press(Key.Key_Escape)
+    pc.until(pc.room, 45, "places in the box")
     # The same box is there after the window was large for a moment.
     pc.click("#next-box")
     second = pc.order()[pc.room() : 2 * pc.room()]
@@ -1204,12 +1165,14 @@ def covered_columns(pc):
 
 def long_menu(pc):
     """A dropdown with more choices than fit has a scroll bar that the mouse can move."""
+    pc.click("#open-filters")
     pc.click("#gen")
     pc.shows(".px-menu")
     assert not pc.visible(".px-menu .bar i"), "a bar without anything to scroll"
     pc.press(Key.Key_Escape)
     pc.window.resize(*SIZES[1])
     pc.load()
+    pc.click("#open-filters")
     pc.click("#type")
     pc.shows(".px-menu .bar i")
     top = "document.querySelector('.px-menu').scrollTop"
@@ -1308,10 +1271,10 @@ def commands(pc):
     pc.says("#box-number", "1")
 
     pc.click('.mon[data-id="mew"]', button=RIGHT)
-    menu("Make active", "Remove from favorites", "Give an item")
-    pc.press(Key.Key_Down)
+    menu("Make active", "Add to team", "Remove from favorites", "Give an item")
+    pc.press(Key.Key_Down, Key.Key_Down)
     pc.focused("Remove from favorites")
-    pc.press(Key.Key_Up, Key.Key_Up)
+    pc.press(Key.Key_Up, Key.Key_Up, Key.Key_Up)
     pc.focused("Give an item")
     pc.press(Key.Key_Escape)
     closed("mew")
@@ -1320,11 +1283,11 @@ def commands(pc):
     # Favorite, with the keys and with the mouse
     pc.press(Key.Key_F10, modifier=SHIFT)
     pc.focused("Make active")
-    pc.press(Key.Key_Down, Key.Key_Return)
+    pc.press(Key.Key_Down, Key.Key_Down, Key.Key_Return)
     closed("mew")
     pc.until(lambda: (pc.tile("mew")["favorite"], pc.saved("mew")["is_favorite"]), (False, False), "favorite")
     pc.click('.mon[data-id="mew"]', button=RIGHT)
-    menu("Make active", "Add to favorites", "Give an item")
+    menu("Make active", "Add to team", "Add to favorites", "Give an item")
     pc.click("#menu button", "Add to favorites")
     pc.until(lambda: (pc.tile("mew")["favorite"], pc.saved("mew")["is_favorite"]), (True, True), "favorite")
 
@@ -1338,7 +1301,7 @@ def commands(pc):
     pc.gone("#item-picker")
     pc.focused("mew")
     pc.press(Key.Key_F10, modifier=SHIFT)
-    menu("Make active", "Remove from favorites", "Change item", "Take back Scope Lens")
+    menu("Make active", "Add to team", "Remove from favorites", "Change item", "Take back Scope Lens")
     pc.click("#menu button", "Take back Scope Lens")
     pc.until(lambda: pc.saved("mew").get("held_item"), None, "saved item")
     assert pc.owned("scope-lens") == 2
@@ -1357,7 +1320,7 @@ def commands(pc):
     assert not pc.visible("#panel")
     # The one in battle can't be made active again.
     pc.click(f'.mon[data-id="{corner}"]', button=RIGHT)
-    menu("Add to favorites", "Give an item")
+    menu("Add to team", "Add to favorites", "Give an item")
     pc.activate("active")
 
 
@@ -1691,16 +1654,18 @@ def favorite_cards(pc):
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
     assert frame("ember") == [blue, "2px"], frame("ember")
-    assert inside("::before") == cards and look("ember", "::after") == "visible"
+    pc.until(pc.room, 30, "places beside the details")  # The others are in the next box.
+    assert inside("::before") == cards & set(pc.ids()) and look("ember", "::after") == "visible"
     # A new one joins in, and other boxes and a new page keep the step.
     pc.click('.mon[data-id="mega"]')
     pc.says("#pc-name", pc.name("mega"))
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], True, "card")
-    assert in_step() == cards | {"mega"}
+    assert in_step() == (cards | {"mega"}) & set(pc.ids())
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], False, "card")
     pc.click("#close-panel")
+    pc.until(pc.room, 45, "places in the box")
     # The best friend stays pink as a favorite. Only the light on it changes, to teal.
     def light(key):
         """The color, the place and the visibility of its light, and of the second one of a gift."""
@@ -1716,6 +1681,7 @@ def favorite_cards(pc):
         pc.click("#favorite")
         pc.until(lambda: pc.tile(key)["favorite"], on, "card")
         pc.click("#close-panel")
+        pc.until(pc.room, 45, "places in the box")
         pc.point("#count")
         pc.js("document.activeElement.blur()")
 
@@ -1884,7 +1850,9 @@ def release(pc):
     name = pc.name(gone)
     pc.save(gone, held_item="scope-lens")
     pc.db.save_team([{"individual_id": key} for key in ("active", gone, "ember")])
-    pc.open(gone)
+    pc.load()
+    pc.click(f'.slot[data-id="{gone}"]')
+    pc.says("#pc-name", name)
     pc.click("#release")
     pc.says("#confirm-title", f"Release {name}?")
     assert pc.text("#confirm-text") == "It leaves for good. Your bag gets its Scope Lens back."
@@ -1898,12 +1866,23 @@ def release(pc):
     pc.press(Key.Key_Return)
     pc.shows("#panel", False)
     pc.says("#toast.visible", f"{name} was released. Scope Lens is back in your bag.")
-    pc.says("#count", f"0 of {total - 1} Pokémon")
+    pc.says("#count", f"{total - 1} Pokémon")
     assert pc.saved(gone) is None and pc.owned("scope-lens") == lenses + 1
     assert [str(slot["individual_id"]) for slot in pc.db.get_team()] == ["active", "ember"]
     history = "SELECT COUNT(*) FROM pokemon_history WHERE individual_id = ?"
     assert pc.db.execute(history, (gone,)).fetchone()[0] == 1
-    pc.click("#clear-filters")
+    pc.db.save_team([])
+    pc.load()
+    # From the box, the cursor goes to the next one, in the box that was open before.
+    order = pc.order()
+    needed = ("filler-15", "filler-16", "filler-156", "filler-398")  # By other parts
+    at = next(at for at in range(43, 30, -1) if order[at].startswith("filler-") and order[at] not in needed)
+    pc.click(f'.mon[data-id="{order[at]}"]')
+    pc.says("#pc-name", pc.name(order[at]))
+    pc.click("#release")
+    pc.click("#confirm-ok")
+    pc.until(pc.room, 45, "places in the box")
+    pc.focused(order[at + 1])
     pc.box(pc.order()[: pc.room()])
 
 
@@ -2653,7 +2632,7 @@ def coming_back(pc):
     pc.window.push_screen_data()
     pc.says("#pc-name", pc.name(lowest))
     assert pc.chosen() == lowest and pc.text("#box-number") == str(-(-len(pc.order()) // pc.room()))
-    # The details cover its tile there, so the box slides to it. The resize and a catch
+    # The box is narrower beside the details, and has it. The resize and a catch
     # at the same time don't make it forget which one to show.
     pc.window.resize(*SIZES[1])
     far = pc.order(lambda p: p["level"])[28]
@@ -2711,30 +2690,30 @@ PROBLEMS = """
     const over = search.getBoundingClientRect().right - document.querySelector('.main-content').getBoundingClientRect().right;
     if (title.offsetWidth && over > -6) say(search, `runs out of its place by ${Math.round(over)}px`);
     if (title.offsetWidth && ends > search.getBoundingClientRect().left - 6) say(title, `runs into the search by ${Math.round(ends - search.getBoundingClientRect().left)}px`);
-    const [first, second] = [...document.querySelectorAll('.mon')].map(tile => tile.getBoundingClientRect());
+    const [first] = [...document.querySelectorAll('.mon')].map(tile => tile.getBoundingClientRect());
     for (const list of all('.content-scroll, #panel-body, #filters, .picker-list')) {
         let [aside, more] = [list.scrollWidth - list.clientWidth, list.scrollHeight - list.clientHeight];
         if (list.matches('.content-scroll')) {
-            // The details cover three whole columns. Without them, the box fills the window.
-            const covered = list.contains(document.querySelector('#box')) && second && innerWidth > 760 && document.querySelector('#panel').getClientRects().length ? 3 : 0;
-            aside = Math.abs(aside - covered * (second ? second.left - first.left : 0)) > 2 ? aside : 0;
+            // The box fills its place, with the details beside it or without.
             if (more > 0) say(list, `scrolls down by ${more}px`);
             const last = [...document.querySelectorAll('.mon')].at(-1).getBoundingClientRect();
-            const [right, below] = [list.getBoundingClientRect().right - last.right - (covered ? -covered * (second.left - first.left) : 0) - list.scrollLeft, innerHeight - last.bottom];
+            const [right, below] = [list.getBoundingClientRect().right - last.right, innerHeight - last.bottom];
             if (first.width && (right > 45 || below > 45)) say(list, `leaves ${Math.round(right)} by ${Math.round(below)}px free`);
         }
         if (aside > 0) say(list, `scrolls sideways by ${aside}px`);
         if (more > 0 && more < 12) say(list, `scrolls for ${more}px`);
     }
-    for (const e of all('.sidebar .px-switch')) {
+    for (const e of all('#filters .px-switch')) {
         const words = document.createRange();
         words.selectNode(e.firstChild);
         const edge = e.getBoundingClientRect().right - words.getBoundingClientRect().right;
         if (edge < 6) say(e, `${Math.round(edge)}px from its edge`);
     }
-    for (const e of all('.mon .name, .mon .numbers, button:not(.mon, .px-tab), .px-tab, .px-type, #pc-number, #pc-name, .evo .words, .evo .words > *, td, th, dt, dd, h2, h3, select')) {
+    for (const e of all('.mon .name, .mon .numbers, .slot .name, .slot .numbers, button:not(.mon, .px-tab), .px-tab, .px-type, #pc-number, #pc-name, .evo .words, .evo .words > *, td, th, dt, dd, h2, h3, select')) {
         // A tile fits 12 letters. A longer nickname may end in dots.
-        if (e.matches('.mon .name') && e.textContent.trim().length > 12) continue;
+        if (e.matches('.mon .name, .slot .name') && e.textContent.trim().length > 12) continue;
+        // In a narrow window a slot only has its picture. The words are for screen readers.
+        if (e.closest('.slot .words')?.clientWidth === 1) continue;
         const mark = e.querySelector('.px-alert:not([hidden])');
         if (e.scrollWidth > e.clientWidth + 1 && !mark && getComputedStyle(e).display !== 'inline') say(e, `cut off by ${e.scrollWidth - e.clientWidth}px`);
     }
@@ -2778,7 +2757,7 @@ PROBLEMS = """
     for (const e of all('.mon .numbers > span, #pc-number span:last-child')) if (e.offsetHeight > 24) say(e, 'on two lines');
     const parts = document.querySelector('dialog[open]')
         ? all('dialog[open] > *, dialog[open] button:not(.px-name, .item), dialog[open] input')
-        : all('#nav-trigger, #box-title, .search-container, #open-filters, #filters, .sidebar-actions, #panel, #panel button:not(#panel-body *), #menu');
+        : all('#nav-trigger, #team, .slot, #box-title, .search-container, #open-filters, #filters, .sidebar-actions, #panel, #panel button:not(#panel-body *), #menu');
     for (const e of parts) {
         const box = e.getBoundingClientRect();
         if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5) say(e, 'outside the window');
@@ -2972,12 +2951,12 @@ def from_narrow_to_wide(pc):
     pc.type("x")
     pc.box([])
     pc.click("#clear-search")
-    # The filters go back into the sidebar.
+    # The pop-up closes, and the sky goes back into the sidebar.
     pc.click("#open-filters")
     pc.shows("#filters")
     resize(wide)
     pc.until(lambda: pc.js(PROBLEMS), [], "problems")  # The box gets more Pokémon first.
-    assert not pc.read("document.querySelector('#filters').matches('.px-box')")
+    assert not pc.visible("#filters") and pc.visible(".sidebar #sky")
     # A pop-up stays open with what the player typed.
     pc.open("bulba")
     pc.click("#rename")
@@ -3040,7 +3019,7 @@ def odd_sizes(pc):
 
 
 def filters_pop_up(pc, look):
-    """In a narrow window the filters are behind a button."""
+    """The filters are behind the funnel. In a narrow window, the clock is there too."""
     assert not pc.visible("#filters") and not pc.visible("#clock")
     pc.click("#open-filters")
     pc.focused("sort")
@@ -3058,8 +3037,163 @@ def filters_pop_up(pc, look):
     pc.shows("#filters", False)
 
 
+def team(pc):
+    """Six places in the sidebar. A right click or the keyboard adds and removes."""
+
+    def saved():
+        return [member["individual_id"] for member in pc.db.get_team()]
+
+    def shown(*keys):
+        pc.until(lambda: pc.all(".slot:not(:disabled)", "data-id"), list(keys), "team on the page")
+        assert saved() == list(keys) and len(pc.all(".slot")) == 6
+
+    def command(selector, words):
+        pc.click(selector, button=RIGHT)
+        pc.shows("#menu")
+        pc.click("#menu button", words)
+
+    pc.db.save_team([{"individual_id": key} for key in ("active", "ember")])
+    pc.load()
+    shown("active", "ember")
+    assert pc.text('.slot[data-id="active"] .numbers') == "Lv 33In battle"
+    command('.mon[data-id="snorlax"]', "Add to team")
+    pc.says("#toast", "Sir Naps-a-Lot joined your team.")
+    shown("active", "ember", "snorlax")
+
+    # A click opens a member. The box stays, but with room for the details.
+    box = pc.ids()
+    pc.click('.slot[data-id="snorlax"]')
+    pc.says("#pc-name", "Sir Naps-a-Lot")
+    assert pc.all('.slot[aria-current="true"]', "data-id") == ["snorlax"]
+    pc.box(box[:30])
+    pc.press(Key.Key_Up)
+    pc.says("#pc-name", "Ember")
+    pc.press(Key.Key_Escape)
+    pc.focused("ember")
+    assert pc.read("document.activeElement.matches('.slot')"), "the keyboard left the team"
+
+    # A member is in no box. It comes back when it leaves, also while its details are open.
+    assert "snorlax" not in pc.ids() and len(pc.ids()) == pc.room()
+    pc.search("Naps")
+    pc.says("#empty p", "No Pokémon in the boxes match, but 1 on your team does.")
+    pc.click("#clear-search")
+    pc.box(box)
+    pc.click('.slot[data-id="snorlax"]')
+    pc.says("#pc-name", "Sir Naps-a-Lot")
+    pc.until(pc.room, 30, "places beside the details")
+    command('.slot[data-id="snorlax"]', "Remove from team")
+    pc.until(pc.chosen, "snorlax", "chosen tile")
+    command('.mon[data-id="snorlax"]', "Add to team")
+    shown("active", "ember", "snorlax")
+    assert "snorlax" not in pc.ids() and pc.text("#pc-name") == "Sir Naps-a-Lot"
+    pc.press(Key.Key_Escape)
+    pc.focused("snorlax")
+    pc.box(box)
+    pc.read("document.querySelector('.slot[data-id=ember]').focus()")
+
+    # With the keyboard. The next member moves up, and the cursor stays on that place.
+    pc.press(Key.Key_F10, modifier=SHIFT)
+    pc.shows("#menu")
+    pc.press(Key.Key_Down)
+    pc.focused("Remove from team")
+    pc.press(Key.Key_Return)
+    shown("active", "snorlax")
+    pc.focused("snorlax")
+    command('.slot[data-id="snorlax"]', "Remove from team")
+    shown("active")
+    pc.focused("active")
+
+    # A full team says so, and nothing changes.
+    full = ["active", "ember", "eevee", "riolu", "golbat", "filler-398"]
+    pc.db.save_team([{"individual_id": key} for key in full])
+    pc.load()
+    shown(*full)
+    command('.mon[data-id="snorlax"]', "Add to team")
+    pc.says("#toast", "Your team is full. Remove a Pokémon from it first.")
+    shown(*full)
+
+    # A member that is released leaves its place.
+    pc.click('.slot[data-id="filler-398"]')
+    pc.says("#pc-name", pc.name("filler-398"))
+    pc.click("#release")
+    pc.click("#confirm-ok")
+    shown(*full[:5])
+
+    # A member with a damaged record can only leave.
+    def stored(key):
+        return pc.db.execute("SELECT data FROM captured_pokemon WHERE individual_id = ?", (key,)).fetchone()["data"]
+
+    def store(key, data):
+        with pc.db.lease_connection() as conn:
+            conn.execute("UPDATE captured_pokemon SET data = ? WHERE individual_id = ?", (data, key))
+            conn.commit()
+
+    good = stored("riolu")
+    store("riolu", "{}")
+    try:
+        pc.load()
+        shown(*full[:5])
+        pc.click(".slot.damaged")
+        pc.shows("#menu")
+        assert pc.all("#menu button") == ["Remove from team"] and not pc.visible("#panel")
+        pc.press(Key.Key_Return)
+        pc.says("#toast", "The unreadable Pokémon left your team.")
+        shown("active", "ember", "eevee", "golbat")
+    finally:
+        store("riolu", good)
+
+    # In a narrow window the details cover the team too, and the keyboard comes back to it.
+    pc.window.resize(*SIZES[2])
+    pc.load()
+    pc.click('.slot[data-id="eevee"]')
+    pc.says("#pc-name", pc.name("eevee"))
+    pc.focused("close-panel")
+    assert not pc.visible(".slot")
+    pc.press(Key.Key_Escape)
+    pc.focused("eevee")
+    assert pc.read("document.activeElement.matches('.slot')"), "the keyboard left the team"
+    pc.window.resize(*SIZES[0])
+
+    # A locked gift can't join. One that is on the team already says so and can leave.
+    trainer, good = pc.services.settings.get("trainer.level"), stored("mew")
+    pc.save("mew", gift_id="locked", gift_from="Oura", unlock_level=50)
+    pc.services.settings.set("trainer.level", 49)
+    try:
+        pc.load()
+        pc.click('.mon[data-id="mew"]', button=RIGHT)
+        pc.shows("#menu")
+        assert not [words for words in pc.all("#menu button") if "team" in words], pc.all("#menu button")
+        pc.press(Key.Key_Escape)
+        pc.db.save_team([{"individual_id": key} for key in ("active", "mew")])
+        pc.load()
+        pc.until(lambda: pc.all(".slot:not(:disabled)", "data-id"), ["active", "mew"], "team on the page")
+        assert pc.visible('.slot[data-id="mew"] .locked')
+        assert "Locked until your trainer level is 50." in pc.read("document.querySelector('.slot[data-id=mew]').dataset.tip")
+        assert pc.problems() == [], pc.problems()
+        command('.slot[data-id="mew"]', "Remove from team")
+        shown("active")
+    finally:
+        store("mew", good)  # save_pokemon never takes a lock away.
+        pc.services.settings.set("trainer.level", trainer)
+
+    # A team that can't be read is not an empty one.
+    data = pc.window.pc_data
+    data._team_ids = lambda read=None: 1 / 0
+    try:
+        pc.load()
+        pc.shows("#team-note")
+        assert not pc.visible(".slot")
+        pc.click('.mon[data-id="snorlax"]', button=RIGHT)
+        pc.shows("#menu")
+        assert "Add to team" not in pc.all("#menu button")
+        pc.press(Key.Key_Escape)
+    finally:
+        del data._team_ids
+        pc.db.save_team([])
+
+
 PARTS = (
-    boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, slid_by_hand, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
+    boxes, another_size, pictures_stay, animations, sorting, filters, funnel, long_menu, chosen_in_sight, beside_the_details, choosing, gold_frame, double_clicks, in_a_narrow_window, commands, team,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
     items, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
