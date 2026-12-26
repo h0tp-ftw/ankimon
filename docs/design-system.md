@@ -257,7 +257,7 @@ none of these has the right meaning.
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, only through `px-shiny` |
-| `--gift`, `--gift-glint`, `--gift-gold`, `--gift-glow` | The name of a Pokémon from a maintainer, only through `px-gift`. The gold is the glint of a shiny one. Its card in the Pokémon PC has its own shades, such as `--gift-top` |
+| `--gift`, `--gift-glint`, `--gift-gold`, `--gift-rim`, `--gift-glow` | The name of a Pokémon from a maintainer, only through `px-gift`. The gold is half of the name of a shiny one, and `--gift-rim` its edge. Its card in the Pokémon PC has its own shades, such as `--gift-top` |
 | `--favorite` | A favorite Pokémon: its bookmark, and its card in the Pokémon PC |
 | `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
 | `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |
@@ -309,7 +309,7 @@ the example page to compare them.
 | `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-shiny` | Name of a shiny Pokémon | Gold foil with a glint, wherever that name is. No star and no ✨. Add the word Shiny for screen readers, as in the example |
-| `px-gift` | Name of a Pokémon from a maintainer, which the player got with a gift code | The foil of `px-shiny` in royal purple, with a glow that comes and goes. Use both classes for a shiny one, and its glint is gold. Add the word Gift for screen readers, after Shiny |
+| `px-gift` | Name of a Pokémon from a maintainer, which the player got with a gift code | The foil of `px-shiny` in royal purple, with a glow that comes and goes. Use both classes for a shiny one. Purple and gold flow through its name then, and both always show, also without animations. For that its box must be as wide as the name, so give it `width: fit-content` where it is a block. Add the word Gift for screen readers, after Shiny |
 | `px-book` | A quoted passage, such as a Pokédex entry | In Alegreya, slanted like a line from a book. Add `upright` to Japanese, Korean and Chinese |
 | `sr-only` | Words for screen readers only | The words Shiny and Gift before a name in foil, or a status that is not on the page |
 | `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |

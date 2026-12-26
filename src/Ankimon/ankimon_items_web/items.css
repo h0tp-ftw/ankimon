@@ -177,7 +177,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .with-figure > span:last-child { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #take-btn > span:first-child { flex: none; }
 #take-btn > span:last-child, #take-btn :is(.px-shiny, .px-gift) { flex: 0 1 auto; min-width: 0; overflow: clip; overflow-clip-margin: 8px; text-overflow: ellipsis; }
-#take-btn :is(.px-shiny, .px-gift) { display: block; }  /* Its dots are in foil too. */
+#take-btn :is(.px-shiny, .px-gift) { display: block; width: fit-content; max-width: 100%; }  /* Its dots are in foil too. */
 
 .button-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 

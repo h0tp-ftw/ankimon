@@ -136,7 +136,7 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-:is(.team-name, .replay-member-name, .name) :is(.px-shiny, .px-gift) { display: block; overflow: hidden; text-overflow: ellipsis; }  /* Its dots are in foil too. */
+:is(.team-name, .replay-member-name, .name) :is(.px-shiny, .px-gift) { display: inline-block; max-width: 100%; vertical-align: top; overflow: hidden; text-overflow: ellipsis; }  /* Its dots are in foil too. */
 .team-name, .replay-member-name { font-size: 0.94rem; font-weight: 500; }
 .team-card[aria-pressed="true"] .team-name { color: var(--text-bright); }
 

@@ -798,25 +798,25 @@ def _check_shiny_names(hud):
         hud.draw(**dict.fromkeys(off, True))
 
     # That of a gift from a maintainer is purple. Its glow comes and goes, which the
-    # page's script must not turn off, and a shiny one has a gold glint.
+    # page's script must not turn off. In a shiny one, half of the name is gold.
     look = """(() => {
         const foil = window.testHudRoot.querySelector('#myname-display .foil');
         const style = getComputedStyle(foil), moves = foil.getAnimations();
         const start = moves.map(move => move.startTime);
         for (const move of moves) { move.pause(); move.currentTime = 2400; }
         return [foil.previousSibling.textContent, style.getPropertyValue('--shiny').trim(),
-            style.getPropertyValue('--shiny-glint').trim(), start, style.filter.includes('brightness(1.25)')];
+            style.backgroundImage.includes(GOLD), start, style.filter.includes('drop-shadow'), style.filter.includes('brightness(1.25)')];
     })()"""
     palette, still = colors(False), hud.main.shiny
     _run_javascript(hud.page, body % "rgb(255, 255, 255)")
-    for shiny, words, glint in (
-        (False, "Gift ", "gift-glint"),
-        (True, "Shiny Gift ", "gift-gold"),
-    ):
+    red, green, blue = bytes.fromhex(palette["gift-gold"][1:])
+    look = look.replace("GOLD", f"'rgb({red}, {green}, {blue})'")
+    for shiny, words in ((False, "Gift "), (True, "Shiny Gift ")):
         hud.main.shiny, hud.main.gift_id = shiny, "probe"
         hud.draw()
         found = _run_javascript(hud.page, look)
-        assert found == [words, palette["gift"], palette[glint], [0, 0], True], found
+        # Brighter, the gold would be white.
+        assert found == [words, palette["gift"], shiny, [0, 0], True, not shiny], found
     hud.main.shiny, hud.main.gift_id = still, None
     _run_javascript(hud.page, body % before)
     hud.draw()

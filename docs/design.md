@@ -607,8 +607,8 @@ the styles.
 - The card decides between light and dark text, not Anki's theme: a note type or
   another add-on can have white cards in dark mode.
 - The name of a shiny Pokémon is in the gold foil of `px-shiny`, and that of a gift in the
-  purple of `px-gift`. The HUD's styles repeat both, and its switch for the shiny name
-  turns off both. A star only stands in for the gold while names are hidden or **Styling**
+  purple of `px-gift`. Both colors flow through that of a shiny gift. The HUD's styles repeat
+  all of it, and its switch for the shiny name turns it off. A star only stands in for the gold while names are hidden or **Styling**
   is off.
 - Clicks go through the HUD to the card.
 - **Styling** off is plain text without a style sheet, apart from the text color in
