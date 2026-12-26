@@ -657,7 +657,8 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         round_cards = s.tracker.cards_battle_round
         reviewer._linkHandler("ankimon_items")  # a second click must reuse this picker
         dialog, rows = open_picker()
-        assert rows["poke-ball"].isDisabled() and not rows["smoke-ball"].isDisabled()
+        assert rows["poke-ball"].text(3) == "43% catch"
+        assert not rows["poke-ball"].isDisabled() and not rows["smoke-ball"].isDisabled()
         dialog.items.setCurrentItem(rows["Potion"])
         use = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Use")
         use.click()

@@ -35,8 +35,8 @@ SCREENS = {
             "profile",
             "ankimon_profile_web",
             "profile.html",
-            "profile.js",
-            "profile.css",
+            "profile.js gift.js",
+            "profile.css gift.css",
         ),
         (
             "backup_manager",
@@ -44,6 +44,13 @@ SCREENS = {
             "backup_manager.html",
             "backup_manager.js",
             "backup_manager.css",
+        ),
+        (
+            "wishlist_popup",
+            "dialog_boxes/item_wishlist",
+            "wishlist_popup.html",
+            "wishlist_popup.js",
+            "wishlist_popup.css",
         ),
         (
             "update_manager",

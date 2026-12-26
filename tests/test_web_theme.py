@@ -18,6 +18,7 @@ SHELL_DIRS = (
     "ankimon_pc_web",
     "ankimon_profile_web",
     "ankimon_manager_web",
+    "dialog_boxes",  # Pop-ups that are a page of their own
 )
 PAGES = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.html"))]
 SHEETS = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.css"))]
@@ -34,6 +35,7 @@ PIXEL_FILES = (
     "nav-switcher.",
     "profile.",
     "backup_manager.",
+    "wishlist_popup.",
     "team.",
     "pc.",
     "mobile.",
@@ -166,8 +168,13 @@ def test_fallback_variables_exist():
         (SRC / "ankimon_items_web" / "items.css", set()),
         (SRC / "ankimon_items_web" / "pixel-shell.css", set()),
         (SRC / "ankimon_profile_web" / "profile.css", set()),
+        (SRC / "ankimon_profile_web" / "gift.css", set()),
         (
             SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
+            set(),
+        ),
+        (
+            SRC / "dialog_boxes" / "item_wishlist" / "wishlist_popup.css",
             set(),
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
@@ -239,11 +246,18 @@ def test_every_type_is_readable_on_its_own_color(theme, text):
         assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
 
 
+def _at_the_peak(color):
+    """The name of a gift when its pulse is brightest."""
+    return "#" + "".join(
+        f"{min(255, round(int(color[i : i + 2], 16) * 1.25)):02x}" for i in (1, 3, 5)
+    )
+
+
 def _card_colors(theme):
     """In the Pokémon PC. Its stylesheet has the dark ones, as the page falls back to them."""
     pc = (SRC / "ankimon_pc_web" / "pc.css").read_text("utf-8")
     colors = _variables(PIXEL, ":root")
-    colors.update(re.findall(r"var\((--(?:favorite|friend)-\w+), (#\w{6,8})\)", pc))
+    colors.update(re.findall(r"var\((--(?:favorite|friend|gift)-[\w-]+), (#\w{6,8})\)", pc))
     if theme == "light":
         colors.update(PIXEL_LIGHT)
     return colors
@@ -307,6 +321,91 @@ def test_the_best_friend_is_readable_on_its_card(theme):
             found = _contrast(colors[f"--friend-{text}"], surface)
             assert found >= least, f"{text} on {surface}: {found:.2f}"
     assert _contrast(colors["--friend-line"], colors["--bg-dark"]) >= 3
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_a_gift_is_readable_on_its_card(theme):
+    """Also under its light, and under the stripes of a favorite and the best friend, which
+    can stand still. ``mark`` is an evolution that is ready."""
+    colors = _card_colors(theme)
+    purple = _behind_words(colors, "gift")
+    crossed = {_over(colors["--gift-light"], surface) for surface in purple}
+    stripes = {colors["--gift-favorite"], colors["--gift-friend"]}
+    for surface in {*purple, *crossed, *stripes}:
+        for text in ("ink", "mark", "name", "gold", "glint"):
+            found = _contrast(colors[f"--gift-{text}"], surface)
+            assert found >= 4.5, f"{text} on {surface}: {found:.2f}"
+        # A narrow strip between the purple and the gold
+        assert _contrast(colors["--gift-rim"], surface) >= 3, surface
+    # The mark of an evolution is in the upper corner.
+    assert _contrast(colors["--gift-mark"], colors["--gift-top"]) >= 3
+    # The pulse at its brightest. A glint passes in a moment, so it has to be read then
+    # only on the purple.
+    for text, surfaces in (
+        ("name", {*purple, *crossed, *stripes}),
+        ("glint", purple),
+    ):
+        for surface in surfaces:
+            peak = _at_the_peak(colors[f"--gift-{text}"])
+            found = _contrast(peak, surface)
+            assert found >= 4.5, f"{text} on {surface}: {found:.2f}"
+    assert _contrast(colors["--gift-line"], colors["--bg-dark"]) >= 3
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_name_of_a_gift_is_readable_on_the_page(theme):
+    colors = _variables(PIXEL, ":root") | (PIXEL_LIGHT if theme == "light" else {})
+    for surface in ("bg-darker", "bg-dark", "bg-side", "bg-card", "selection"):
+        for name in ("gift", "gift-glint", "gift-gold", "gift-rim"):
+            assert _contrast(colors[f"--{name}"], colors[f"--{surface}"]) >= 4.5, surface
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_name_of_a_gift_is_readable_on_a_chosen_tile(theme):
+    (rule,) = re.findall(r"\.px-tile\.chosen {([^}]*)}", PIXEL.read_text("utf-8"))
+    colors = dict(re.findall(r"var\((--[\w-]+), (#\w{6})\)", rule))
+    assert set(colors) == {"--tile-on", "--gift-on"}
+    if theme == "light":
+        colors = {name: PIXEL_LIGHT[name] for name in colors}
+    gold = _variables(PIXEL, ":root") | (PIXEL_LIGHT if theme == "light" else {})
+    for color in (colors["--gift-on"], gold["--gift-gold"]):
+        assert _contrast(color, colors["--tile-on"]) >= 4.5
+
+
+def test_a_name_in_foil_is_as_wide_as_its_text():
+    """The gold of a shiny gift is half of the box. In a wider one, a short name could be
+    all gold, as if it was no gift."""
+    blocks = 0
+    for sheet in SRC.rglob("*.css"):
+        # Without comments, and without the names that a rule leaves out
+        css = re.sub(r"/\*.*?\*/|:not\([^)]*\)", "", sheet.read_text("utf-8"), flags=re.S)
+        for selector, body in re.findall(r"([^{}]*\.px-gift[^{}]*){([^{}]*)}", css):
+            if re.search(r"display: *(block|flex|grid)", body):
+                blocks += 1
+                assert "width: fit-content" in body, (sheet.name, selector.strip())
+    assert blocks >= 2
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_name_of_a_gift_is_readable_in_matchups(theme):
+    """The names are on the ground, which has some of the color of the wild type."""
+    team = (SRC / "ankimon_profile_web" / "team.css").read_text("utf-8")
+    share = int(re.search(r"#stage:has\(\.px-gift\) { --deep: (\d+)%; }", team)[1]) / 100
+    shared = _variables(PIXEL, ":root")
+    colors = shared | (PIXEL_LIGHT if theme == "light" else {})
+    types = {n: c for n, c in shared.items() if re.match("--type-(?!ink|paper)", n)}
+    assert len(types) == 18
+    for name, color in types.items():
+        ground = "#" + "".join(
+            f"{round(int(color[i : i + 2], 16) * share + int(colors['--bg-dark'][i : i + 2], 16) * (1 - share)):02x}"
+            for i in (1, 3, 5)
+        )
+        for gift in (
+            colors["--gift"],
+            _at_the_peak(colors["--gift"]),
+            colors["--gift-gold"],
+        ):
+            assert _contrast(gift, ground) >= 4.5, name
 
 
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])

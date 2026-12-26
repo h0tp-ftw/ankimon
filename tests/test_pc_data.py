@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -220,6 +221,52 @@ def test_the_other_filters(pc):
     assert pc.ids(type="Flying") == ["charizard", "pidgey"]
     assert pc.ids(type="Flying", holding=True) == ["pidgey"]
     assert pc.ids(favorite=True) == pc.ids(shiny=True) == ["charizard"]
+    assert pc.ids(gift=True) == [] and pc.ask()["gifts"] is False
+    pc.add("eevee", gift_id="one", is_favorite=True)
+    assert pc.ids(gift=True) == pc.ids(gift=True, favorite=True) == ["eevee"]
+    # Another filter can hide a gift that the player has.
+    answer = pc.ask(gift=True, shiny=True)
+    assert (answer["shown"], answer["gifts"]) == (0, True)
+
+
+def test_a_gift_is_marked_and_kept(pc):
+    pc.add("pikachu", gift_id="one", gift_from="Oura")
+    for claim in (
+        {"individual_id": "gift-claim:one", "gift_note": "<b>Thanks</b>"},
+        {"individual_id": "gift-claim:two", "gift_tradable": False},
+    ):
+        services.db.execute(
+            "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+            (claim["individual_id"], services.db._obfuscate(claim)),
+        )
+    pc.add("eevee", gift_id="two", shiny=True)
+    pc.add("snorlax")
+    marks = {mon["id"]: (mon.get("s"), mon.get("g")) for mon in pc.ask()["pokemon"]}
+    assert marks == {
+        "pikachu": (None, {"from": "Oura", "note": "<b>Thanks</b>"}),
+        "eevee": (1, {"from": "", "note": ""}),
+        "snorlax": (None, None),
+    }
+    pikachu, eevee = pc.details("pikachu"), pc.details("eevee")
+    assert pikachu["gift"] == {"id": "one", "from": "Oura", "note": "<b>Thanks</b>"}
+    assert eevee["gift"] == {"id": "two", "from": "", "note": ""}
+    # Only the giver of Eevee said no to trading it.
+    assert pikachu["kept"] == "" and pc.tradable("pikachu") and pc.tradable("snorlax")
+    assert eevee["kept"] == "You got this gift to keep, so it can't be traded."
+    with pytest.raises(pc_data.Refused, match=eevee["kept"]):
+        pc.tradable("eevee")
+    assert pc.rename("pikachu", "Buzz")["ok"] and pc.release("pikachu")["ok"]
+
+
+def test_a_note_that_cannot_be_read_does_not_keep_the_box_shut(pc, monkeypatch):
+    pc.add("pikachu", gift_id="one", gift_from="Oura")
+    pc.add("snorlax")
+    broken = MagicMock(side_effect=ValueError)
+    monkeypatch.setattr(services.db, "get_gift_note", broken)
+    monkeypatch.setattr(services, "logger", MagicMock())
+    assert pc.tile("pikachu")["g"] == {"from": "Oura", "note": ""}
+    assert pc.details("pikachu")["gift"]["from"] == "Oura"
+    assert broken.call_count == 2 and len(pc.ids()) == 2
 
 
 def test_marks_on_a_tile(pc):
@@ -388,6 +435,8 @@ def test_details(pc, settings, at):
         "species": "Charizard",
         "number": "006",
         "shiny": True,
+        "gift": None,
+        "kept": "",
         "gender": "M",
         "types": [{"t": "Fire", "n": "Fire"}, {"t": "Flying", "n": "Flying"}],
         "level": 38,
@@ -824,6 +873,17 @@ def test_release(pc, settings):
     pc.add("eevee")
     settings["trainer.xp_share"] = "pikachu"
     assert pc.release("eevee")["ok"] and settings["trainer.xp_share"] == "pikachu"
+
+
+def test_a_release_can_reach_the_goal_of_a_wish(pc, settings):
+    from Ankimon.functions import item_wishlist
+
+    settings["gui.item_wishlist"] = ["leftovers", "potion"]
+    services.db.add_item("leftovers", 1)
+    item_wishlist.set_goal("leftovers", 2)
+    pc.add("snorlax", held_item="leftovers")
+    assert pc.release("snorlax")["ok"]
+    assert settings["gui.item_wishlist"] == ["potion"] and item_wishlist.goals() == {}
 
 
 def test_a_release_that_fails_halfway_changes_nothing(pc, settings, monkeypatch):

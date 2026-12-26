@@ -83,6 +83,7 @@ def _run(directory):
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS
     from Ankimon.singletons import get_item_window, get_items_window
     from Ankimon.study_day import study_day_key
+    from Ankimon.utils import give_item
 
     db = driver.services.db
     cash = lambda: driver.services.settings.get("trainer.cash")  # noqa: E731
@@ -92,7 +93,7 @@ def _run(directory):
         build_pokemon({"id": pokedex_id, "level": 30}).to_dict()
         for pokedex_id in (25, 143, 281)
     ]
-    rows[0]["nickname"] = "Sparky"
+    rows[0].update(nickname="Sparky", gift_id="probe")  # A gift from a maintainer
     rows[1]["shiny"] = True
     rows[2]["gender"] = "F"  # A female Kirlia can't use a Dawn Stone.
     for row in rows:
@@ -328,6 +329,21 @@ def _run(directory):
         )
         assert js(headings) == ["Every day", "Only today", "TMs"], js(headings)
         click(tile("antidote"))
+        # A wish with a goal. Up and Down leave the slider, Left and Right move it.
+        goals = lambda: db.get_user_data("item_wishlist_goals")  # noqa: E731
+        assert text("#wishlist-btn").strip() == "Add to item wishlist"
+        click("#wishlist-btn")
+        wait("document.querySelector('.wish-tick') !== null")
+        js("document.querySelector('#goal').focus()")
+        for _ in range(3):
+            press(Qt.Key.Key_Right)
+        assert _wait_until(lambda: goals() == {"antidote": 3}), goals()
+        press(Qt.Key.Key_Down)
+        assert js("document.activeElement.id") == "goal"
+        press(Qt.Key.Key_Up)
+        assert js("document.activeElement.id") == "wishlist-btn"
+        settle()
+        assert (goals(), text("#goal-value")) == ({"antidote": 3}, "3")
         for left in (2, 1):
             click("#buy-btn")
             wait(f"document.querySelector('{tile('antidote')} .tile-note').textContent === '{left} left'")
@@ -335,7 +351,14 @@ def _run(directory):
         # Two clicks before Python answers still buy only the last one.
         js("document.querySelector('#buy-btn').click(); document.querySelector('#buy-btn').click()")
         wait("document.querySelector('#buy-btn').textContent.trim() === 'Sold out'")
+        # The last one also reaches the goal. The slider can't be moved while it says so.
+        assert text("#wishlist-btn").strip() == "Goal reached 3/3"
+        js("(goal => { goal.value = 1; goal.dispatchEvent(new Event('input', {bubbles: true})); })"
+           "(document.querySelector('#goal'))")
         settle()
+        assert not js("document.querySelector('#toast').classList.contains('error')"), text("#toast")
+        wait("document.querySelector('#wishlist-btn').textContent.trim() === 'Add to item wishlist'")
+        assert goals() == {} and "antidote" not in driver.services.settings.get("gui.item_wishlist")
         assert js("document.querySelector('#buy-btn').disabled")
         assert js("document.activeElement.dataset.itemName") == "antidote"
         assert text("#det-balance") == "The shop has more tomorrow."
@@ -447,6 +470,7 @@ def _run(directory):
             # Its name is in foil, and only screen readers get the word.
             foil = "[...document.querySelectorAll('#picker-grid .px-shiny')].map(e => e.textContent)"
             assert js(foil) == ["Shiny Snorlax"], js(foil)
+            assert js(foil.replace("px-shiny", "px-gift")) == ["Gift Sparky"]
             press(Qt.Key.Key_Escape)
             settle()
             assert closed() and owned("leftovers") == 2
@@ -470,7 +494,7 @@ def _run(directory):
             click(f'[data-id="{snorlax}"]')
             assert _wait_until(lambda: owned("leftovers") == 1)
             assert not db.get_pokemon(snorlax).get("held_item")
-            wait("document.querySelector('#take-btn').textContent === 'Take back Sparky'")
+            wait("document.querySelector('#take-btn .px-gift')?.textContent === 'Gift Sparky'")
             assert text("#use-btn") == "Give to a Pokémon ×1"
             click("#take-btn")
             assert _wait_until(lambda: owned("leftovers") == 2)
@@ -487,6 +511,120 @@ def _run(directory):
             assert _wait_until(lambda: owned("potion") == 1)
             settle()
         assert owned("potion") == 1 and main.hp > 1
+
+        # Poké Balls: the panel compares the ones in the bag, says why a throw has to
+        # wait, and follows the battle while the page is open.
+        def odds():
+            """Name, chance and outline of each row, and the picked one."""
+            return js(
+                "[...document.querySelectorAll('#catch-odds:not(.hidden) #ball-list button')].map(r =>"
+                " [r.querySelector('.ball-name').textContent, r.querySelector('b').textContent,"
+                " r.querySelector('.reach').style.getPropertyValue('--reach'), r.classList.contains('chosen')])"
+            )
+
+        from harness.fixtures import set_enemy
+
+        wild = set_enemy(driver.services, driver.events, {"species": "Magikarp", "level": 5})
+        with patch("Ankimon.pyobj.item_window.has_live_encounter", return_value=True):
+            db.add_item("great-ball", 3)
+            window.update_ui_data()
+            wait(f"!!document.querySelector({json.dumps(tile('great-ball'))})")
+            double_click(tile("great-ball"))  # The second half must not close the intro.
+            assert text("#wild p") == "Chance to catch Magikarp"
+            assert odds() == [
+                ["Ultra Ball", "95%", "95%", False], ["Great Ball", "87%", "92%", True],
+                ["Poke Ball", "43%", "73.6%", False],
+            ], odds()
+            # The first time, an arrow points at the hollow part of a bar. It covers the
+            # Throw button, so a click or Enter on it only closes it.
+            intro = "document.querySelector('#odds-intro').getClientRects().length > 0"
+            wait(intro)
+            screenshot("ball-intro")
+            assert js(
+                "(() => { const arrow = document.querySelector('#odds-intro svg').getBoundingClientRect();"
+                " const bar = document.querySelector('#ball-list button:last-child .reach').getBoundingClientRect();"
+                " const at = (arrow.x + arrow.width / 2 - bar.x) / bar.width * 100;"
+                " const p = document.querySelector('#odds-intro p').getBoundingClientRect();"
+                " return at > 43 && at < 73 && arrow.y >= bar.bottom && p.right <= innerWidth && p.bottom <= innerHeight; })()"
+            )
+            click("#odds-intro p")
+            settle()
+            assert not js(intro) and owned("great-ball") == 3
+            js("document.querySelector('#use-btn').blur()")
+            click("#ball-list button:last-child")
+            assert text("#det-name") == "Poke Ball" and odds()[2][3]
+            assert not js(intro)
+            press(Qt.Key.Key_Up)
+            press(Qt.Key.Key_Return)
+            assert text("#det-name") == "Great Ball" and odds()[1][3]
+            assert text("#use-btn") == "Throw at wild Pokémon ×3"
+            screenshot("ball")
+            with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
+                click("#use-btn")
+                wait("document.querySelector('#use-btn').disabled")
+            assert text("#toast") == "Magikarp broke free!"
+            assert odds()[1][1] == "87%" and owned("great-ball") == 2
+            assert "one ball each turn" in text("#det-note")
+            screenshot("ball-wait")
+            wild.ball_thrown, wild.hp = False, wild.max_hp // 2  # As after a battle turn
+            driver.services.reviewer.refresh_hud()
+            wait("!document.querySelector('#use-btn').disabled")
+            assert [row[1] for row in odds()] == ["95%", "92%", "61%"] and text("#det-note") == ""
+            assert js("document.querySelector('[aria-current=\"true\"].item-tile').dataset.itemName") == "great-ball"
+            # With many kinds it shows the best five, and always the picked one.
+            for name in ("master-ball", "quick-ball", "net-ball", "heal-ball"):
+                db.add_item(name, 1)
+            window.update_ui_data()
+            wait(f"!!document.querySelector({json.dumps(tile('heal-ball'))})")
+            click(tile("heal-ball"))
+            assert len(odds()) == 5 and odds()[4][0] == "Heal Ball" and odds()[4][3], odds()
+            assert "Master Ball" not in [row[0] for row in odds()]
+            screenshot("balls")
+            # The Throw button stays in view in a small window, whatever the list needs.
+            size = window.size()
+            for width, height in ((840, 640), (420, 640)):
+                window.resize(width, height)
+                wait(f"innerWidth === {width} && innerHeight <= {height}")
+                screenshot(f"balls-{width}")
+                assert js(
+                    "(() => { const b = document.querySelector('#use-btn').getBoundingClientRect();"
+                    " return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight; })()"
+                ), f"Throw is out of view at {width}x{height}"
+            window.resize(size)
+            wait(f"innerWidth === {size.width()}")
+            for name in ("master-ball", "quick-ball", "net-ball", "heal-ball"):
+                db.consume_item(name)
+            window.update_ui_data()
+            click(tile("great-ball"))
+            # A throw from the reviewer's list counts here too, also under the shop.
+            with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
+                assert window.item_window.dispatch_use("great-ball", from_reviewer=True)["ok"]
+            wait("document.querySelector('#use-btn').disabled")
+            assert text("#use-btn") == "Throw at wild Pokémon ×1"
+            db.add_item("poke-ball", 1)
+            window.update_ui_data()
+            click('.view[data-view="in_shop"]')
+            click(tile("poke-ball"))
+            assert text("#buy-btn") == "Buy 200¥" and js("document.querySelector('#use-btn').disabled")
+            assert "one ball each turn" in text("#det-note")
+            assert text(tile("poke-ball") + " .tile-note") == "10 left"
+            # An item from a review can reach the goal of its wish while the page is open.
+            settings = driver.services.settings
+            for name in ("poke-ball", "burn-heal"):
+                click(tile(name))
+                settings.set("gui.item_wishlist", [name])
+                goal = owned(name) + 1
+                db.set_user_data("item_wishlist_goals", {name: goal})
+                window.update_ui_data()
+                wait(f"document.querySelector('#wishlist-btn').textContent.includes('{goal - 1}/{goal}')")
+                screenshot(f"wish-{name}")
+                give_item(name)
+                assert settings.get("gui.item_wishlist") == []
+                driver.services.reviewer.refresh_hud()
+                wait(f"document.querySelector('#wishlist-btn').textContent.includes('Goal reached {goal}/{goal}')")
+                wait("document.querySelector('#wishlist-btn').textContent.trim() === 'Add to item wishlist'")
+            db.consume_item("burn-heal")
+            click('.view[data-view="owned"]')
 
         # Search covers names with and without spaces, and counts each category.
         db.save_item(None, "swordsdance", 1, category_id=37)

@@ -56,7 +56,9 @@ def main():
                 {"species": "Chansey", "level": 100, "moves": ["Splash"]}
             ).to_dict()
         )
-        db.save_main_pokemon(main_pokemon.to_dict())
+        # A gift from a maintainer stays one, and its name in the HUD stays purple.
+        main_pokemon.update_stats(gift_id="probe")
+        db.save_main_pokemon({**main_pokemon.to_dict(), "gift_id": "probe"})
         bag = get_item_window()
         battle_loop._state.new_state = None
         battle_loop._state.mutator_full_reset = 1
@@ -121,6 +123,7 @@ def main():
         assert active.status == "par" and "substitute" in active.volatile_status
         assert battle_loop._state.new_state.user.side_conditions["reflect"] == 3
         assert db.get_main_pokemon()["ev"] == main_pokemon.ev
+        assert db.get_main_pokemon()["gift_id"] == main_pokemon.gift_id == "probe"
         driver.answer(3)
         assert battle_loop._state.new_state.user.active.attack == 209
         assert battle_loop._state.new_state.user.active.maxhp == 274

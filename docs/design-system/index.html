@@ -158,13 +158,14 @@
 
     <section>
         <h2>Tables</h2>
-        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed. A shiny Pokémon's name is in foil.</p>
+        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed. The name of a shiny Pokémon is in gold foil, and that of a gift from a maintainer in purple foil. The name of a shiny gift has both.</p>
         <div style="overflow-x: auto"><table class="px-table">
             <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">When</th></tr></thead>
             <tbody>
                 <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">2 hours ago</td></tr>
                 <tr><td>Caught</td><td><span class="px-shiny"><span class="sr-only">Shiny </span>Pikachu</span></td><td>Dratini</td><td class="number">–</td><td class="number">12 hours ago</td></tr>
-                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">Yesterday</td></tr>
+                <tr><td>Defeated</td><td><span class="px-shiny px-gift"><span class="sr-only">Shiny Gift </span>Houndoom</span></td><td>Oddish</td><td class="number">+96</td><td class="number">13 hours ago</td></tr>
+                <tr><td>Lost</td><td><span class="px-gift"><span class="sr-only">Gift </span>Greavard</span></td><td>Machamp</td><td class="number">–</td><td class="number">Yesterday</td></tr>
             </tbody>
         </table></div>
     </section>
@@ -273,6 +274,7 @@
             <div class="px-meter hp" role="meter" aria-label="Health" aria-valuenow="86" style="--level: 86%"></div><span>HP 86/100</span>
             <div class="px-meter hp half" role="meter" aria-label="Health below half" aria-valuenow="41" style="--level: 41%"></div><span>HP 41/100</span>
             <div class="px-meter hp low" role="meter" aria-label="Health below a quarter" aria-valuenow="12" style="--level: 12%"></div><span>HP 12/100</span>
+            <div class="px-meter reach" role="meter" aria-label="Chance to catch, 43% now and 75% at 1 HP" aria-valuenow="43" style="--level: 43%; --reach: 75%; --fill: var(--hp-half)"></div><span>43%</span>
         </div>
     </section>
 

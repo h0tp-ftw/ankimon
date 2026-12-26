@@ -213,8 +213,8 @@
 
 	// The question with each row's help lies unseen behind the text, so the box is
 	// always as high as the longest one and no row moves away from the mouse.
-	function keepRoomForHelp(question, showBar) {
-		byId('dialogue-room').replaceChildren(...(showBar || !updateData ? []
+	function keepRoomForHelp(question, task) {
+		byId('dialogue-room').replaceChildren(...(task || !updateData ? []
 			: Object.keys(ROW_HELP).filter((id) => isShown(byId(id)))).map((id) => {
 			const room = document.createElement('div');
 			[question, ROW_HELP[id]()].forEach((text) => {
@@ -355,8 +355,9 @@
 		byId('update-dialogue').classList.toggle('working', showBar);
 		setText('update-question', text);
 		byId('update-question').classList.toggle('is-error', error || failed);
-		setText('update-detail', (!showBar && ROW_HELP[currentRow?.id]?.()) || detail || '');
-		keepRoomForHelp(text, showBar);
+		// A result stays, wherever the mouse is: it says that Anki has to restart.
+		setText('update-detail', (!task && ROW_HELP[currentRow?.id]?.()) || detail || '');
+		keepRoomForHelp(text, task);
 		byId('update-detail').title = showBar ? detail || '' : '';
 		setVisible(byId('update-progress'), showBar);
 		if (showBar) {
@@ -437,7 +438,8 @@
 	}
 
 	// ---------- Rows ----------
-	// The dialogue box explains the row with the cursor on its second line.
+	// The dialogue box explains the row with the cursor on its second line, unless
+	// something runs or has just ended.
 	const ROW_HELP = {
 		'channel-row': () => {
 			const { channel, state } = updateData;
@@ -1844,18 +1846,18 @@
 	window.onUpdateStatus = (data) => setOperation({ detail: data.message });
 
 	window.onUpdateFinished = (data) => {
-		const status = (data.status || data.message || '').replace(/^Update complete[.!]?\s*/i, '');
 		if (data.sprites) spritesAreNew();
 		else if (data.success && data.sprites === null) spriteCheck = { status: '' };
 		const missing = data.sprites === false ? ' The sprites could not be updated. You can try again under Sprites.' : '';
-		finishOperation(data.success, data.message || 'The update failed.', (status || 'Restart Anki to use the new version.') + missing);
+		const restart = `Restart Anki to use the new version.${missing}`;
+		finishOperation(data.success, data.message || 'The update failed.', restart);
 		// Where the install began the dialogue box says it, and a pop-up would
 		// cover the end of the animation. Anywhere else only a pop-up can tell.
 		if (operation.view === currentView()) return;
 		if (data.success) {
 			showModal(
 				'Update complete',
-				`Restart Anki to use the new version.${missing}`,
+				restart,
 				'Close',
 				null,
 				{ showCancel: false },

@@ -40,6 +40,16 @@
     // Long-time players can have 10,000 or more Pokémon. Search finds the rest.
     const PICKER_LIMIT = 60;
 
+    // Where the goal slider can stop. It shows the next ones after what the player has.
+    const GOALS = [1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 40, 50, 75, 99, 150, 200, 300, 500, 999];
+    const GOAL_STOPS = 14;
+    // A reached goal, in milliseconds: the tick breaks, then the button is an ordinary one
+    // again. The rest of the times are in items.css.
+    const GOAL_BREAKS = 1100;
+    const GOAL_ENDS = 1800;
+    // The tick's pixels, each 2px. The same shape is a clip-path in items.css.
+    const TICK = ['       ##', '      ###', '##   ### ', '### ###  ', ' #####   ', '  ###    ', '   #     '];
+
     const state = {
         data: null,
         view: 'in_shop',       // in_shop | owned
@@ -48,8 +58,13 @@
         list: '',              // the view, category and search on screen
         selected: null,        // item name
         last: null,            // the item picked last, where the keyboard goes on
+        wish: null,            // the item just put on the wishlist: its tick is stamped once
+        draft: null,           // {name, goal} from the slider, until Python has it
+        reached: null,         // {name, goal} while the panel shows that a goal is reached
         busy: false,           // an action is waiting for Python
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
+        balls: new Map(),      // item name -> its row in the catch odds
+        intro: null,           // the outline of the bars is being explained. null until Python was asked
         picker: {
             item: null,
             taking: false,         // taking the item back instead of giving it
@@ -86,6 +101,7 @@
 
     // Entry from Python
     window.initializeItems = function (data) {
+        noticeGoal(state.data, data);
         state.data = data;
         state.busy = false;
         // The Mart and Item Bag menu entries ask for a view, once. A pop-up
@@ -95,6 +111,19 @@
             state.view = data.initial_view;
         }
         preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), render);
+    };
+
+    // The battle went on while this page was open.
+    window.refreshBalls = function (throwing, owned, wishes) {
+        if (!state.data) return;
+        const before = state.data;
+        state.data = {...before, ...wishes, throw: throwing};
+        for (const item of state.data.items) {
+            // A review can give the last item that a goal needs, so those count too.
+            if (item.category === 'pokeball' || before.wishlist_goals?.[item.name]) item.owned_quantity = owned[item.name] || 0;
+        }
+        noticeGoal(before, state.data);
+        render();
     };
 
     function preloadImages(urls, callback) {
@@ -206,7 +235,7 @@
     // An action can remove the tile or turn off the button that has the focus.
     // Never move on to another item: a second press would use that one instead.
     function keepFocus(focused, item) {
-        if (!focused.matches('.item-tile, #det-actions button, #reroll-btn, #categories .px-nav')) return;
+        if (!focused.matches('.item-tile, #det-actions button, #ball-list button, #reroll-btn, #categories .px-nav')) return;
         if (focused.isConnected && !focused.disabled && focused.getClientRects().length) {
             focused.focus({preventScroll: true});
         } else if (!focusOn(state.tiles.get(item?.name))) {
@@ -306,6 +335,9 @@
         const tile = state.tiles.get(name) || currentTile();
         const top = tile?.getBoundingClientRect().top;
         state.last = name ?? state.selected;
+        state.wish = null;
+        state.reached = null;
+        saveGoal();
         state.selected = name;
         render();
         if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
@@ -316,13 +348,16 @@
     function explain(item) {
         const inShop = state.view === 'in_shop';
         $('item-panel').classList.toggle('hidden', !item);
+        if (state.intro && item?.category !== 'pokeball') endIntro();
         if (!item) return;
         setSprite($('det-sprite'), item.image_url || '');
         $('det-name').textContent = item.ui_name || item.name;
         $('det-kind').textContent = kind(item);
         $('det-description').textContent = item.description;
         paintStats(item);
+        paintOdds(item);
 
+        const wait = item.category === 'pokeball' ? state.data.throw?.why : '';  // Why no ball can be thrown now
         const owned = item.owned_quantity;
         const {cash} = state.data;
         const complete = isComplete(item);
@@ -338,21 +373,109 @@
         $('use-btn').classList.toggle('hidden', !owned || item.is_tm || isCharm(item));
         paintButton($('use-btn'), item.use_disabled ? item.unavailable_label
             : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
-            : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled);
+            : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled && !wait);
 
         const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
         paintButton($('take-btn'), 'Take back', '×' + held.length, true);
-        if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny);
+        if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny, held[0].gift);
 
-        $('det-note').textContent = inShop || !owned ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
+        $('det-note').textContent = !owned ? '' : wait ? wait
+            : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
             : isCharm(item) ? 'It works on its own in your bag.' : '';
+
+        paintWish(item);
 
         // The main action comes first: buying in the shop, using in the bag.
         const main = inShop ? $('buy-box') : $('use-btn');
         if (main !== $('det-actions').firstElementChild) $('det-actions').prepend(main);
         $('buy-btn').classList.toggle('primary', inShop);
         $('use-btn').classList.toggle('primary', !inShop);
+    }
+
+    // Below the other actions: the wish, and how many the player wants. An item that the
+    // wishlist cannot hold has no button.
+    function paintWish(item) {
+        const button = $('wishlist-btn');
+        const reached = state.reached?.name === item.name;
+        const wished = (state.data.item_wishlist || []).includes(item.name) || reached;
+        const goal = reached ? state.reached.goal
+            : state.draft?.name === item.name ? state.draft.goal : state.data.wishlist_goals?.[item.name] || 0;
+        button.classList.toggle('hidden', !item.wishable);
+        button.classList.toggle('reached', reached);
+        paintButton(button, reached ? 'Goal reached' : wished ? 'Remove from item wishlist' : 'Add to item wishlist',
+            wished && goal ? `${item.owned_quantity}/${goal}` : '', true);
+        const tick = button.children[1];
+        tick.classList.toggle('wish-tick', wished && !goal);
+        tick.classList.toggle('new', wished && !goal && state.wish === item.name);
+
+        const steps = goalSteps(item);
+        $('goal-box').classList.toggle('hidden', !wished || !item.takes_goal || !steps.length);
+        const slider = $('goal');
+        slider.max = steps.length;
+        slider.value = reached ? steps.length : goal && steps.filter((step) => step <= goal).length;
+        slider.style.setProperty('--level', `${100 * slider.value / steps.length}%`);
+        slider.setAttribute('aria-valuetext', goal ? `Until you have ${goal}` : 'None');
+        $('goal-value').textContent = goal || 'None';
+    }
+
+    function goalSteps(item) {
+        return GOALS.filter((step) => step > item.owned_quantity).slice(0, GOAL_STOPS);
+    }
+
+    let goalTimer = null;
+    function saveGoal() {
+        clearTimeout(goalTimer);
+        if (!state.draft) return;
+        const {name, goal} = state.draft;
+        bridge?.setWishlistGoal(name, goal, (result) => {
+            if (state.draft?.name === name && state.draft.goal === goal) state.draft = null;
+            if (result?.message) showToast(result.message, !result.ok);
+            render();
+        });
+    }
+
+    // Python took the open item off the wishlist because the bag holds its goal.
+    let reachedTimer = null;
+    function noticeGoal(before, after) {
+        const name = state.selected;
+        const goal = before?.wishlist_goals?.[name];
+        const item = (after.items || []).find((one) => one.name === name);
+        if (!goal || !item || after.item_wishlist.includes(name) || item.owned_quantity < goal) return;
+        const reached = state.reached = {name, goal};
+        const still = () => state.reached === reached;
+        clearTimeout(reachedTimer);
+        reachedTimer = setTimeout(() => {
+            if (!still()) return;
+            state.reached = null;
+            render();
+        }, GOAL_ENDS);
+        setTimeout(() => still() && breakTick(), GOAL_BREAKS);
+    }
+
+    // The tick comes apart. Each pixel flies off on its own way and falls.
+    function breakTick() {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const from = $('wishlist-btn').children[1].getBoundingClientRect();
+        const page = $('det-actions').getBoundingClientRect();
+        const left = from.right - 18 - page.left;
+        const top = from.top + from.height / 2 - 7 - page.top;
+        const colors = ['--accent-blue', '--text-bright', '--hp', '--reward'];
+        TICK.forEach((row, y) => [...row].forEach((filled, x) => {
+            if (filled === ' ') return;
+            const pixel = element('i', 'goal-pixel');
+            Object.assign(pixel.style, {left: `${left + 2 * x}px`, top: `${top + 2 * y}px`, background: `var(${colors[(x + 2 * y) % 4]})`});
+            const across = (x - 5) * 9 + (Math.random() - 0.5) * 40;
+            const up = 34 + Math.random() * 40;
+            const snap = (number) => 2 * Math.round(number / 2);
+            const frames = Array.from({length: 13}, (_, step) => {
+                const time = step / 12;
+                return {transform: `translate(${snap(across * time)}px, ${snap(150 * time * time - 2 * up * time)}px) scale(${1 + (x + y) % 2})`,
+                    opacity: time < 0.8 ? 1 : 0.5, easing: 'steps(1)'};
+            });
+            $('det-actions').append(pixel);
+            pixel.animate(frames, {duration: 700}).finished.then(() => pixel.remove(), () => pixel.remove());
+        }));
     }
 
     function kind(item) {
@@ -378,6 +501,114 @@
             row.append(element('dt', '', name), element('dd', '', value));
             return row;
         }));
+    }
+
+    // ---------- Catch odds ----------
+    const BALLS_SHOWN = 5;
+    const isMaster = (item) => item.name.toLowerCase() === 'master-ball';
+
+    // The best balls that the player owns, and always the one that is picked. A Master
+    // Ball comes last, or it would look like the one to throw at everything.
+    function ballsToCompare(picked) {
+        const now = (item) => state.data.throw.balls[item.name.toLowerCase()].now;
+        const balls = state.data.items
+            .filter((item) => item.category === 'pokeball' && (item.owned_quantity > 0 || item === picked))
+            .sort((a, b) => isMaster(a) - isMaster(b) || now(b) - now(a));
+        const shown = balls.slice(0, BALLS_SHOWN);
+        if (!shown.includes(picked)) shown[BALLS_SHOWN - 1] = picked;
+        return shown;
+    }
+
+    function paintOdds(item) {
+        const wild = item.category === 'pokeball' && state.data.throw?.wild;
+        $('catch-odds').classList.toggle('hidden', !wild);
+        if (!wild) return state.intro && endIntro();
+        setSprite($('wild-sprite'), ...(wild.shiny ? ['shiny/', ''] : ['']).map((folder) => pokemonSprite(wild.id, folder)));
+        setPokemonName($('wild-name'), wild.name, wild.shiny);
+        const rows = ballsToCompare(item).map((ball) => paintBall(ball, ball === item));
+        const list = $('ball-list');
+        if (rows.length !== list.childElementCount || rows.some((row, i) => row !== list.children[i])) list.replaceChildren(...rows);
+
+        if (state.intro) placeIntro();
+        if (state.intro !== null || !widestOutline()) return;
+        state.intro = false;
+        bridge?.isFirstCatchOdds((isFirst) => {
+            state.intro = isFirst && !!widestOutline();
+            $('catch-odds').classList.toggle('intro', state.intro);
+            $('odds-intro').classList.toggle('hidden', !state.intro);
+            if (!state.intro) return;
+            widestOutline().bar.scrollIntoView({block: 'nearest'});
+            placeIntro();
+        });
+    }
+
+    // The bar that shows best what an outline is. None if every ball is near its best.
+    function widestOutline() {
+        const bars = Array.from(ballRows(), (row) => {
+            const bar = row.querySelector('.reach');
+            const [from, to] = ['--level', '--reach'].map((name) => parseFloat(bar.style.getPropertyValue(name)));
+            return {bar, from, to};
+        });
+        return bars.filter(({from, to}) => to - from > 5).sort((a, b) => (b.to - b.from) - (a.to - a.from))[0];
+    }
+
+    // Its arrow points at the middle of the hollow part, from above if there is no room below.
+    function placeIntro() {
+        const example = widestOutline();
+        if (!example) return endIntro();
+        const intro = $('odds-intro');
+        const box = example.bar.getBoundingClientRect();
+        const {offsetWidth: width, offsetHeight: height} = intro;
+        const above = box.bottom + height + 10 > innerHeight;
+        // From above it goes further right, or it would cover the name over the bar.
+        const share = example.from + (example.to - example.from) * (above ? 0.85 : 0.5);
+        const point = box.left + box.width * share / 100;
+        const left = Math.round(Math.max(8, Math.min(point - width / 2, innerWidth - width - 8)));
+        intro.classList.toggle('above', above);
+        intro.style.left = left + 'px';
+        intro.style.top = Math.round(above ? box.top - height - 8 : box.bottom + 4) + 'px';
+        intro.style.setProperty('--arrow', Math.round(point - left) + 'px');
+    }
+
+    function endIntro() {
+        state.intro = false;
+        $('catch-odds').classList.remove('intro');
+        $('odds-intro').classList.add('hidden');
+    }
+
+    function paintBall(ball, isPicked) {
+        let row = state.balls.get(ball.name);
+        if (!row) {
+            row = element('button', 'px-tile');
+            const middle = element('span');
+            middle.append(element('span', 'ball-name'), element('span', 'px-meter reach'));
+            row.append(element('img'), middle, element('b'));
+            row.children[0].alt = '';
+            row.addEventListener('click', () => pickBall(ball.name));
+            state.balls.set(ball.name, row);
+        }
+        const {now, most, text} = state.data.throw.balls[ball.name.toLowerCase()];
+        const [image, middle, figure] = row.children;
+        setSprite(image, ball.image_url);
+        middle.children[0].textContent = ball.ui_name;
+        const meter = middle.children[1].style;
+        meter.setProperty('--level', now + '%');
+        meter.setProperty('--reach', most + '%');
+        meter.setProperty('--fill', now >= 75 ? 'var(--hp)' : now >= 35 ? 'var(--hp-half)' : 'var(--line-hover)');
+        figure.textContent = text;
+        row.classList.toggle('chosen', isPicked);
+        row.setAttribute('aria-pressed', String(isPicked));
+        row.setAttribute('aria-label', `${ball.ui_name}, ${text}, ${Math.round(most)}% at 1 HP`);
+        return row;
+    }
+
+    // The ball can be hidden by the open list, category or search.
+    function pickBall(name) {
+        if (!matches(itemNamed(name), state.view, state.category)) {
+            setSearch('');
+            openList('owned', 'all');
+        }
+        select(name);
     }
 
     // ---------- Actions ----------
@@ -498,7 +729,7 @@
 
     // Compact fields from get_pokemon_choices in shop_obj.py: id, p (Pokédex id),
     // b (base species id), n (localized species), nk (nickname), a (search alias),
-    // l (level), cp, s (shiny), m (active), h (held item), e (can evolve with it).
+    // l (level), cp, s (shiny), g (gift), m (active), h (held item), e (can evolve with it).
     function renderPicker() {
         const {taking, choices} = state.picker;
         const item = itemNamed(state.picker.item.name) || state.picker.item;  // Its holders can change.
@@ -542,7 +773,7 @@
         setSprite(image, ...(choice.s ? ['shiny/', ''] : ['']).flatMap((folder) => ids.map((id) => pokemonSprite(id, folder))));
         tile.dataset.id = choice.id;
         tile.tabIndex = -1;
-        setPokemonName(name, choice.nk || choice.n || 'Unknown', choice.s);
+        setPokemonName(name, choice.nk || choice.n || 'Unknown', choice.s, choice.g);
         if (choice.l != null) addFact(figure, 'Lv', choice.l);
         if (choice.cp != null) addFact(figure, 'CP', choice.cp.toLocaleString());
         if (choice.nk) addFact(note, choice.n);
@@ -552,12 +783,12 @@
         return tile;
     }
 
-    // A shiny Pokémon's name is in foil. Only screen readers get the word.
-    function setPokemonName(label, name, shiny) {
-        label.textContent = shiny ? '' : name;
-        if (!shiny) return;
-        const foil = element('span', 'px-shiny');
-        foil.append(element('span', 'sr-only', 'Shiny '), name);
+    // The name of a shiny Pokémon or a gift is in foil. Only screen readers get the words.
+    function setPokemonName(label, name, shiny, gift) {
+        label.textContent = shiny || gift ? '' : name;
+        if (!shiny && !gift) return;
+        const foil = element('span', [shiny && 'px-shiny', gift && 'px-gift'].filter(Boolean).join(' '));
+        foil.append(element('span', 'sr-only', `${shiny ? 'Shiny ' : ''}${gift ? 'Gift ' : ''}`), name);
         label.append(foil);
     }
 
@@ -604,7 +835,9 @@
     const currentTile = () => document.querySelector('#items-grid .item-tile[aria-current="true"]');
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
     const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
-    const actionButtons = () => Array.from(document.querySelectorAll('#det-actions button:enabled:not(.hidden)'));
+    const ballRows = () => $('catch-odds').classList.contains('hidden') ? [] : $('ball-list').children;
+    const actionButtons = () => Array.from(document.querySelectorAll(
+        '#det-actions button:enabled:not(.hidden), #goal-box:not(.hidden) #goal'));
     const focusMainAction = () => focusOn(actionButtons().find((button) => button.matches('.primary')));
 
     // The lists and categories are on the left, search is above, tiles are in the
@@ -622,7 +855,7 @@
                 setSearch('');
                 return focusOn(search);
             }
-            if ($('det-actions').contains(target)) return focusTile();
+            if (target.matches('#det-actions *, #ball-list *')) return focusTile();
             if (!currentTile()) return false;  // The window closes.
             target.blur();
             select(null);
@@ -655,7 +888,9 @@
                 || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) || focusOn($('close-panel')) : vertical ? focusOn(search) : focusCategory());
         }
         if ($('item-panel').contains(target)) {
-            return focusOn(neighbor(target, [$('close-panel'), ...actionButtons()], key)) || (step < 0 && focusTile());
+            if (target.id === 'goal' && !vertical) return false;  // Moves the slider.
+            return focusOn(neighbor(target, [$('close-panel'), ...ballRows(), ...actionButtons()], key)) || (step < 0 && focusTile())
+                || target.id === 'goal';  // Or Down would lower the goal.
         }
         return target === document.body && focusTile();
     }
@@ -677,6 +912,14 @@
         const {key} = event;
         const target = document.activeElement;
         if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (state.intro && !event.repeat) {
+            endIntro();
+            // It covers the buttons, so these keys only close it.
+            if (key === 'Enter' || key === ' ' || key === 'Escape') {
+                event.preventDefault();
+                return;
+            }
+        }
         // Holding Enter must not buy, use or reroll again and again.
         if (event.repeat && (key === 'Enter' || key === ' ') && target.matches('button')) {
             event.preventDefault();
@@ -770,12 +1013,32 @@
             select(null);
         });
         document.addEventListener('pointermove', () => document.body.classList.remove('tiles-moved'));
+        // A press on the intro itself doesn't reach the button under it. The second half
+        // of the double click that picked the ball doesn't count.
+        document.addEventListener('mousedown', (e) => state.intro && e.detail < 2 && endIntro(), true);
+        for (const type of ['resize', 'scroll']) window.addEventListener(type, () => state.intro && placeIntro(), true);
         $('buy-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);
+            saveGoal();  // The last one goes first, so that this purchase counts.
             request('buy', item.name, item.is_tm);
         });
         $('use-btn').addEventListener('click', onUse);
         $('take-btn').addEventListener('click', onTake);
+        $('wishlist-btn').addEventListener('click', () => {
+            const item = itemNamed(state.selected);
+            if (!item || state.reached) return;
+            saveGoal();
+            state.wish = (state.data.item_wishlist || []).includes(item.name) ? null : item.name;
+            request('toggleWishlist', item.name);
+        });
+        $('goal').addEventListener('input', () => {
+            const item = itemNamed(state.selected);
+            if (state.reached) return paintWish(item);  // It is off the wishlist already.
+            state.draft = {name: item.name, goal: [0, ...goalSteps(item)][$('goal').value]};
+            paintWish(item);
+            clearTimeout(goalTimer);
+            goalTimer = setTimeout(saveGoal, 250);
+        });
 
         $('reroll-btn').addEventListener('click', onReroll);
         $('confirm-skip').addEventListener('click', (e) => {

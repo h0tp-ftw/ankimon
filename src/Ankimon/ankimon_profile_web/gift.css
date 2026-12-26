@@ -1,0 +1,76 @@
+/* The pop-up on Profile that opens a gift code. Its words and pictures are in profile.html. */
+#gift-dialog {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    max-height: none;
+    padding: 12px;
+    border: 0;
+    color: inherit;
+    background: var(--scrim, rgba(8, 10, 12, 0.8));
+}
+#gift-dialog[open] { display: grid; place-items: center; }
+#gift-dialog > .px-box { display: grid; width: min(100%, 428px); max-height: 100%; padding: 8px 12px 10px; overflow: auto; scrollbar-width: none; }
+#gift-dialog h2 { grid-area: 1 / 1; font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+#gift-dialog .button-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: auto; }
+
+/* Both sides have the same place, so the box keeps its size when the gift opens. */
+#gift-form, #gift-opened { grid-area: 2 / 1; display: flex; flex-direction: column; min-width: 0; }
+[data-step="open"] :is(#gift-title, #gift-form), #gift-dialog:not([data-step="open"]) #gift-opened { visibility: hidden; }
+
+/* 12 boxes, with a dash after every fourth. The gold frame is the cursor. */
+#gift-code { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 12px; }
+#gift-code input { flex: 0 1 26px; min-width: 0; height: 38px; padding: 0; font: inherit; font-size: 1.12rem; font-weight: 700; text-align: center; caret-color: transparent; }
+#gift-code i { flex: 0 0 8px; height: 2px; background: var(--line); }
+@media (max-width: 390px) {
+    #gift-code { gap: 2px; }
+    #gift-code input { font-size: 0.85rem; }
+}
+#gift-dialog:focus { outline: none; }
+#gift-status { min-height: 40px; margin-block: 6px; font-size: 0.88rem; line-height: 20px; }
+[data-step="closed"] #gift-status { color: var(--danger); }
+
+#gift-opened { text-align: center; }
+#gift-opened h3 { margin-top: 4px; font-size: 1.12rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
+#gift-level { margin-left: 5px; font-size: 0.94rem; font-weight: 500; color: var(--text-muted); }
+#gift-from { font-size: 0.85rem; line-height: 1.3; color: var(--text-muted); overflow-wrap: anywhere; }
+#gift-note { margin-top: 4px; font-size: 0.94rem; overflow-wrap: anywhere; }
+:is(#gift-from, #gift-note):empty { display: none; }
+#gift-note ~ p { margin-block: 4px 10px; font-size: 0.88rem; }
+
+/* The present. It shares its place with the title, which is above it while it is closed. */
+#present { grid-area: 1 / 1; position: relative; justify-self: center; width: 96px; height: 104px; }
+#present > * { position: absolute; }
+#present svg { left: 8px; bottom: 5px; width: 80px; height: 66px; shape-rendering: crispEdges; }
+/* gift.js puts the Pokémon in the middle of the present. --rim is how far its picture goes
+   down behind the front, and --sunk how far it has to go down to be out of sight. */
+#present img { width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
+#present .ball { --rim: 5px; --sunk: 32px; left: 30px; bottom: 36px; width: 36px; height: 36px; }
+#present i { inset: 0 -20px 25px; background: conic-gradient(from -45deg at 50% 100%, transparent 0 12deg, var(--reward) 0 20deg, transparent 0 32deg, var(--reward) 0 40deg, transparent 0 50deg, var(--reward) 0 58deg, transparent 0 70deg, var(--reward) 0 78deg, transparent 0); opacity: 0; }
+#gift-dialog:not([data-step="open"]) :is(img, .ball), [data-step="open"] .lid { visibility: hidden; }
+/* Without its sprite, the Pokémon stays in its ball. */
+body:not(.ankimon-sprites-hidden) #present:not(.no-sprite) .ball, .no-sprite img { display: none; }
+
+/* Too low for the picture and the buttons */
+@media (max-height: 340px) { #present { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-step="busy"] #present svg { animation: gift-shake 0.4s step-end infinite; }
+    [data-step="open"] .lid { animation: gift-lid 0.56s steps(7) both; }
+    [data-step="open"] :is(img, .ball) { animation: gift-rise 0.64s steps(16) 0.24s backwards; }
+    [data-step="open"] #present i { animation: gift-light 1.2s steps(6) 0.16s; }
+    .staged #gift-opened > * { animation: gift-words 0.3s steps(4) both; }
+}
+@keyframes gift-shake { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+@keyframes gift-lid { from { visibility: visible; } 99% { visibility: visible; opacity: 1; } to { visibility: hidden; transform: translate(42px, -42px); opacity: 0; } }
+/* Nothing shows below the edge of the present, or a wide Pokémon would stick out of its sides. */
+@keyframes gift-rise { from { transform: translateY(var(--sunk)); clip-path: inset(0 0 calc(var(--sunk) + var(--rim))); } to { transform: none; clip-path: inset(0 0 var(--rim)); } }
+@keyframes gift-light { 30% { opacity: 0.32; } }
+
+/* While a show plays: the pop-up keeps its place and its size, and the show draws the present. */
+.gift-layer { position: fixed; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }
+#gift-dialog > .px-box { position: relative; z-index: 2; }
+#gift-dialog[data-step="show"] :is(#gift-title, #gift-form, #gift-opened, #present > *) { visibility: hidden; }
+#gift-dialog.staged :is(.lid, img, .ball, i) { animation: none !important; }
+#gift-dialog.staged:not(.landed) #present > * { visibility: hidden !important; }
+@keyframes gift-words { from { opacity: 0; translate: 0 8px; } }

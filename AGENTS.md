@@ -120,7 +120,8 @@ styles, and open `docs/design-system/index.html` to see every part.
   text can be changed or pressed, so prices, stats and counts are white.
 - Say each thing once, in one sentence. Leave out boxes, dividing lines and dots between
   facts.
-- The name of a shiny Pokémon is in `px-shiny` gold everywhere, without a star.
+- The name of a shiny Pokémon is in `px-shiny` gold everywhere, without a star. That of a
+  gift from a maintainer is in `px-gift` purple.
 - Everything works with the arrow keys, with sprites hidden, and in dark and light mode.
 - Show a new look as working options on a local page before you build it. The pull request
   has pictures of before and after.

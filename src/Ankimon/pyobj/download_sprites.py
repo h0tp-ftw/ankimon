@@ -416,6 +416,10 @@ class DownloadDialog(QDialog):
             self.start_button.setEnabled(False)
             self.progress_bar.setValue(100)
             QMessageBox.information(self, "Download Complete", message)
+            # The shop has its whole stock now.
+            from ..functions.item_wishlist import on_sprites_installed
+
+            on_sprites_installed()
         else:
             self.start_button.setText("Retry Download")
             self.start_button.setEnabled(True)

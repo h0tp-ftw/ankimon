@@ -133,10 +133,12 @@ from ..functions.item_usage import (
     is_unavailable_berry_or_gem,
     is_unavailable_consumable,
 )
+from ..ankimon_profile_web.gift_bridge import GiftBridge
 from ..ankimon_profile_web.profile_data import ProfileData
 from .. import older_anki, update_notice
 from ..services import services
 from ..study_day import study_day_key
+from ..reviewer_notifications import first_times
 from ..events import events
 from . import web_theme
 from .channel_policy import register_screen_bridges
@@ -359,16 +361,17 @@ class TeamBridge(QObject):
         return self._w.profile_data.get_member_stats(individual_id)
 
     # JSON string in (PyQt QVariant-list unwrap is unreliable on first call).
-    @pyqtSlot(str, str, str, result="QVariant")
-    def saveTeam(self, team_json, xp_share_id, companion_id):
+    @pyqtSlot(str, str, str, str, result="QVariant")
+    def saveTeam(self, team_json, xp_share_id, companion_id, loaded_json):
         try:
             team_ids = json.loads(team_json) if team_json else []
             if not isinstance(team_ids, list):
                 raise ValueError("team payload must be a list")
+            loaded_ids = json.loads(loaded_json)  # None if the page has no team
         except (TypeError, ValueError) as e:
             return {"ok": False, "message": f"Invalid team payload: {e}"}
         return self._w.profile_data.handle_save_team(
-            team_ids, xp_share_id or None, companion_id or None
+            team_ids, xp_share_id or None, companion_id or None, loaded_ids
         )
 
 
@@ -448,6 +451,18 @@ class SettingsBridge(QObject):
         """Return list of [{id, name, sprite_url}] for all caught/collected Pokémon."""
         return self._w.handle_get_caught_pokemon()
 
+    # The Item Wishlist's picker, like the catch wishlist's: everything it
+    # holds by default, then what the player searches for.
+    @pyqtSlot(result="QVariant")
+    def getWishlistItems(self):
+        """Return [{id, name, image_url}] for every item the wishlist takes."""
+        return self._w.handle_wishlist_items()
+
+    @pyqtSlot(str, result="QVariant")
+    def searchWishlistItems(self, query):
+        """Return up to 20 wishlist items whose name or identifier has `query`."""
+        return self._w.handle_wishlist_item_search(query)
+
 
 class ItemsBridge(QObject):
     """Items-screen actions — only meaningful when Items is loaded."""
@@ -480,9 +495,28 @@ class ItemsBridge(QObject):
     def setSkipRerollConfirm(self, skip):
         return self._w.handle_set_skip_reroll_confirm(bool(skip))
 
+    @pyqtSlot(result=bool)
+    def isFirstCatchOdds(self):
+        """True once on each computer, to explain the outline of the bars."""
+        return first_times("catch-odds", 1)
+
     @pyqtSlot(str, result="QVariant")
     def useItem(self, item_name):
         result = self._w.handle_use(item_name)
+        self._w.push_screen_data()
+        return result
+
+    @pyqtSlot(str, result="QVariant")
+    def toggleWishlist(self, item_name):
+        """Put the item on the Item Wishlist, or take it off."""
+        result = self._w.handle_toggle_wishlist(item_name)
+        self._w.push_screen_data()
+        return result
+
+    @pyqtSlot(str, int, result="QVariant")
+    def setWishlistGoal(self, item_name, goal):
+        """How many of a wished item the player wants. 0 is no goal."""
+        result = self._w.handle_wishlist_goal(item_name, goal)
         self._w.push_screen_data()
         return result
 
@@ -1371,6 +1405,7 @@ class MobileBridge(QObject):
                                 "level": level,
                                 "sprite_path": sprite_path,
                                 "shiny": shiny,
+                                "gift": bool(pkmn.gift_id),
                                 "type": pkmn_type,
                                 "inactive": is_inactive,
                             }
@@ -2295,6 +2330,7 @@ class AnkimonItemsWeb(QDialog):
         self.dex_bridge = DexBridge(self)
         self.settings_bridge = SettingsBridge(self)
         self.trainer_bridge = TrainerBridge(self)
+        self.gift_bridge = GiftBridge(self)
         self.team_bridge = TeamBridge(self)
         self.pc_bridge = PcBridge(self)
         self._mobile_bridge = MobileBridge(self)
@@ -2309,6 +2345,7 @@ class AnkimonItemsWeb(QDialog):
             "dex": self.dex_bridge,
             "settings": self.settings_bridge,
             "trainer": self.trainer_bridge,
+            "gift": self.gift_bridge,
             "team": self.team_bridge,
             "pc": self.pc_bridge,
             "mobile": self._mobile_bridge,
@@ -2440,7 +2477,7 @@ class AnkimonItemsWeb(QDialog):
             if self.current_screen == SCREEN_BACKUP and screen != SCREEN_BACKUP:
                 self._retire_backup_confirmation()
             if self.current_screen == SCREEN_PROFILE and screen != SCREEN_PROFILE:
-                self._close_profile_sprite_chooser()
+                self._close_profile_pop_ups()
             self.current_screen = screen
             if screen == SCREEN_ITEMS:
                 target_view = self.webview_items
@@ -2644,7 +2681,7 @@ class AnkimonItemsWeb(QDialog):
             self.webview_history.page().runJavaScript(js)
 
     def get_profile_payload(self):
-        """Profile data and the requested menu destination (card, sprite or badges)."""
+        """Profile data and what the menu asked for: card, sprite, gift or badges."""
         data = self.profile_data.get_profile_data()
         data["action"] = self._consume_profile_action()
         return data
@@ -2689,6 +2726,27 @@ class AnkimonItemsWeb(QDialog):
         # Defer to the next event-loop turn: coalesces bursts and lets the
         # triggering gameplay logic finish (DB writes are already committed).
         QTimer.singleShot(0, self._run_live_refresh)
+
+    def refresh_balls(self):
+        """Keep the odds and the Throw button right while the Bag is open in a review.
+
+        Runs after every card. It sends only the quantities and the Item Wishlist, which
+        an item leaves at its goal: all the data would read each Pokémon in the collection."""
+        if (
+            self.current_screen != SCREEN_ITEMS
+            or not self.isVisible()
+            or SCREEN_ITEMS not in self.ready_screens
+        ):
+            return
+        from ..functions.item_wishlist import goals
+
+        owned = {row["item_name"]: row["quantity"] for row in services.db.get_all_items()}
+        wishes = {"item_wishlist": self._wishlist_setting_ids(), "wishlist_goals": goals()}
+        self.webview_items.page().runJavaScript(
+            "if (window.refreshBalls) window.refreshBalls("
+            f"{json.dumps(self.item_window.throw_state())}, {json.dumps(owned)},"
+            f" {json.dumps(wishes)});"
+        )
 
     def show_waiting_updates(self):
         """Mark the updates in update_notice on every page, as each stays loaded."""
@@ -2839,9 +2897,10 @@ class AnkimonItemsWeb(QDialog):
             "if (window.retireBackupConfirmation) window.retireBackupConfirmation();"
         )
 
-    def _close_profile_sprite_chooser(self):
+    def _close_profile_pop_ups(self):
+        """Close the sprite chooser and the gift. That stays while the server answers."""
         # The first getProfile() may still be waiting for the page to load.
-        if self._pending_profile_action == "sprite":
+        if self._pending_profile_action in ("sprite", "gift"):
             self._pending_profile_action = None
         # Running JS on an unused page starts a Chromium renderer.
         if SCREEN_PROFILE not in self.loaded_screens:
@@ -2849,7 +2908,10 @@ class AnkimonItemsWeb(QDialog):
         view = getattr(self, "webview_profile", None)
         page = view.page() if view is not None else None
         if page is not None:
-            page.runJavaScript("window.closeChooser && window.closeChooser();")
+            page.runJavaScript(
+                "window.closeChooser && window.closeChooser();"
+                "window.closeGift && window.closeGift();"
+            )
 
     def closeEvent(self, event):
         self.update_bridge.forget_prompt()  # Before the close can be put off
@@ -2857,7 +2919,7 @@ class AnkimonItemsWeb(QDialog):
             event.ignore()
             return
         self._retire_backup_confirmation()
-        self._close_profile_sprite_chooser()
+        self._close_profile_pop_ups()
         if self.current_screen == SCREEN_ANKIDEX:
             self._save_ankidex_prefs()
         self._save_geometry()
@@ -2868,7 +2930,7 @@ class AnkimonItemsWeb(QDialog):
             self.update_bridge.forget_prompt()
         self._retire_backup_confirmation()
         if not event.spontaneous():
-            self._close_profile_sprite_chooser()
+            self._close_profile_pop_ups()
         self._save_geometry()
         super().hideEvent(event)
 
@@ -2960,6 +3022,39 @@ class AnkimonItemsWeb(QDialog):
         results.sort(key=lambda r: r["name"].lower())
         return {"results": results}
 
+    def handle_wishlist_items(self):
+        """Every item the Item Wishlist can hold, for its picker's first view.
+
+        The whole pool, not just the bag: bundled sprites, the downloaded
+        ones, the shop's stock and its TMs, in the pool's order.
+        """
+        from ..functions.item_wishlist import describe, item_pool
+
+        return {"results": [describe(item) for item in item_pool()]}
+
+    def handle_wishlist_item_search(self, query):
+        """Wishlist items whose name or identifier contains `query`, by name.
+
+        Names come from cached tables, so only the 20 shown items look for
+        their picture on disk.
+        """
+        from ..functions.item_wishlist import describe, display_name, item_pool
+
+        query = (query or "").strip().lower()
+        if len(query) < 2:
+            return {"results": []}
+        named = sorted(
+            ((display_name(item), item) for item in item_pool()),
+            key=lambda pair: pair[0].lower(),
+        )
+        return {
+            "results": [
+                describe(item)
+                for name, item in named
+                if query in item or query in name.lower()
+            ][:20]
+        }
+
     def get_inventory_data(self):
         sm = self.shop_manager
         if sm is None:
@@ -2971,6 +3066,8 @@ class AnkimonItemsWeb(QDialog):
                 "reroll_cost": 0,
                 "skip_reroll_confirm": False,
                 "items": [],
+                "item_wishlist": [],
+                "wishlist_goals": {},
             }
 
         # Use one day for the entire inventory, even across a rollover.
@@ -3019,6 +3116,7 @@ class AnkimonItemsWeb(QDialog):
                             "name": _holder_name(pkm),
                             "individual_id": pkm.get("individual_id"),
                             "shiny": bool(pkm.get("shiny")),
+                            "gift": bool(pkm.get("gift_id")),
                         }
                     )
         except Exception as e:
@@ -3068,12 +3166,29 @@ class AnkimonItemsWeb(QDialog):
             if name in left:
                 items[-1]["left"] = left[name]
 
+        # The Item Wishlist: what is on it, and which of these items it takes.
+        from ..functions.item_wishlist import goals, item_pool as _wishlist_pool
+
+        saved_wishlist = self._wishlist_setting_ids()
+        wishlist_pool = set(_wishlist_pool())
+        for entry in items:
+            entry["wishable"] = (
+                entry["name"] in wishlist_pool or entry["name"] in saved_wishlist
+            )
+            # The player can only have one of the others.
+            entry["takes_goal"] = (
+                not entry["is_tm"] and entry["name"].lower() not in ONE_TIME_ITEMS
+            )
+
         return {
             "cash": int(sm.get_callback("trainer.cash") or 0),
             "reroll_cost": int(sm.daily_items_reroll_cost or 0),
             "skip_reroll_confirm": self._get_skip_reroll_today(today),
             "items": items,
+            "throw": self.item_window.throw_state() if self.item_window else None,
             "every_day": list(left),
+            "item_wishlist": saved_wishlist,
+            "wishlist_goals": goals(),
             # pokemon_choices intentionally NOT included — for players with
             # 10k+ captures the payload is multiple MB. JS lazy-fetches via
             # bridge.getPokemonChoices() on first picker open + caches.
@@ -3204,10 +3319,10 @@ class AnkimonItemsWeb(QDialog):
                 return "fossil"
             if name == rotom.CATALOG:
                 return "form"
-            # Smoke Ball is also in pokeball_chances. Match dispatch_use.
+            # The same order as dispatch_use.
             if name in getattr(bag, "escape_items", {}):
                 return "escape"
-            if name in getattr(bag, "pokeball_chances", {}):
+            if name in getattr(bag, "poke_balls", {}):
                 return "pokeball"
             if name in getattr(bag, "evolution_items", set()):
                 return "evolution"
@@ -3299,6 +3414,9 @@ class AnkimonItemsWeb(QDialog):
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
 
+        from ..functions.item_wishlist import goals, is_wished
+
+        goal = goals().get(item_name)
         try:
             if "left" in item:
                 self.shop_manager.count_purchase(item_name)
@@ -3308,7 +3426,12 @@ class AnkimonItemsWeb(QDialog):
             self.shop_manager.set_callback("trainer.cash", cash)
             return {"ok": False, "message": f"Purchase failed: {e}"}
 
-        return {"ok": True, "message": f"Bought {ui_name} for {price:,}¥"}
+        message = f"Bought {ui_name} for {price:,}¥"
+        if goal and is_wished(item_name):
+            message += f", you have {item.get('owned_quantity', 0) + 1} now out of {goal}"
+        elif goal:
+            message += ", you have reached your goal"
+        return {"ok": True, "message": message}
 
     def handle_reroll(self):
         sm = self.shop_manager
@@ -3320,17 +3443,12 @@ class AnkimonItemsWeb(QDialog):
         # Compute new stock + write to DB first; only deduct cash once the
         # write succeeds. Otherwise a DB failure could swallow the reroll
         # cost with nothing to show for it.
-        from ..pyobj.ankimon_shop import get_daily_items_pool
-
-        daily_items_pool = get_daily_items_pool()
-
         random.seed()
-        # Clamp sample sizes — random.sample raises if asked for more entries
+        new_items = sm.pick_items(random)
+        # Clamp the sample size — random.sample raises if asked for more entries
         # than the pool contains, which would crash the bridge call.
         tm_pool = sm.get_tm_pool()
-        num_items = min(sm.number_of_daily_items, len(daily_items_pool))
         num_tms = min(sm.number_of_daily_items, len(tm_pool))
-        new_items = random.sample(daily_items_pool, num_items)
         new_tms = random.sample(tm_pool, num_tms)
 
         today = study_day_key()
@@ -3353,6 +3471,62 @@ class AnkimonItemsWeb(QDialog):
 
         return {"ok": True, "message": f"Rerolled stock for {cost:,}¥"}
 
+    def _wishlist_setting_ids(self):
+        """The Item Wishlist's identifiers, from the shell's settings service."""
+        from ..functions.item_wishlist import SETTING_KEY
+
+        settings_obj = (
+            self.shop_manager.settings_obj if self.shop_manager is not None else None
+        )
+        if settings_obj is None:
+            return []
+        saved = settings_obj.get(SETTING_KEY, [])
+        if not isinstance(saved, list):
+            return []
+        return [item for item in saved if isinstance(item, str)]
+
+    def handle_toggle_wishlist(self, item_name):
+        """Put ``item_name`` on the Item Wishlist, or take it off.
+
+        The Items screen and the wishlist name an item alike, capitals
+        included ("Black-Augurite"). An item the wishlist cannot hold is
+        refused. Returns ``{"ok": True, "on": <membership after the toggle>}``
+        so the page can paint the button's next state.
+        """
+        from ..functions.item_wishlist import SETTING_KEY, clean_wishlist, forget_old_goals
+
+        settings_obj = (
+            self.shop_manager.settings_obj if self.shop_manager is not None else None
+        )
+        if settings_obj is None:
+            return {"ok": False, "message": "Settings service is uninitialized."}
+        name = str(item_name or "")
+        if not name:
+            return {"ok": False, "message": "No item selected."}
+        saved = self._wishlist_setting_ids()
+        on = name in saved
+        updated = clean_wishlist(
+            [item for item in saved if item != name] + ([name] if not on else []),
+            saved=saved,
+        )
+        if updated != saved:
+            settings_obj.set(SETTING_KEY, updated)
+            forget_old_goals()
+        return {"ok": True, "on": name in updated}
+
+    def handle_wishlist_goal(self, item_name, goal):
+        """Save how many of a wished item the player wants. 0 is no goal."""
+        from ..functions.item_wishlist import MAX_GOAL, is_wished, owned_count, set_goal
+
+        if not is_wished(item_name):
+            return {"ok": False, "message": "Add it to your wishlist first."}
+        goal = max(0, min(int(goal), MAX_GOAL))
+        owned = owned_count(item_name)
+        if goal and goal <= owned:
+            return {"ok": False, "message": f"You already have {owned}. Pick a higher goal."}
+        set_goal(item_name, goal)
+        return {"ok": True}
+
     def handle_use(self, item_name):
         item = self._find_serialized(item_name)
         if not item:
@@ -3368,8 +3542,8 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item bag service unavailable."}
         item_type = item.get("item_type") or ("TM" if item.get("is_tm") else None)
         result = self.item_window.dispatch_use(item_name, item_type)
-        # Fossils + healing main can change team data (new entry / hp).
-        if item.get("category") in ("fossil", "heal"):
+        # Fossils, balls and healing main can change team data (new entry / hp).
+        if item.get("category") in ("fossil", "heal", "pokeball"):
             self._invalidate_pokemon_cache()
         return result
 
@@ -3494,6 +3668,8 @@ class AnkimonItemsWeb(QDialog):
                 }
                 if shiny:
                     entry["s"] = 1
+                if data.get("gift_id"):
+                    entry["g"] = 1
                 if is_main:
                     entry["m"] = 1
                 if held_item:
@@ -3849,6 +4025,24 @@ class AnkimonItemsWeb(QDialog):
             entry["names"] = names_dict
             return entry
 
+        if key == "gui.item_wishlist":
+            from ..functions.item_wishlist import describe
+
+            entry["type"] = "wishlist"
+            # Only the wished items travel with the settings. The picker asks
+            # the bridge for the bag and for search results. Value and tiles
+            # are built from the same validated identifiers, so a corrupt
+            # saved value (say a bare string) reads as an empty wishlist
+            # instead of stranding the renderer on a non-list.
+            identifiers = (
+                [item for item in value if isinstance(item, str) and item]
+                if isinstance(value, (list, tuple))
+                else []
+            )
+            entry["value"] = identifiers
+            entry["items"] = [describe(item) for item in identifiers]
+            return entry
+
         if key == "leaderboard.api_key":
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
@@ -3947,7 +4141,7 @@ class AnkimonItemsWeb(QDialog):
                 expected = (
                     default if isinstance(default, float) else working_config[key]
                 )
-                working_config[key] = self._coerce_incoming(expected, raw_val)
+                working_config[key] = self._coerce_incoming(key, expected, raw_val)
         except ValueError as e:
             return {"ok": False, "message": f"Validation error: {e}"}
 
@@ -3981,9 +4175,23 @@ class AnkimonItemsWeb(QDialog):
                 # Persist the live settings object, not the original payload dict.
                 # The live object may have been updated by auto-sync logic in
                 # Settings.set() for dependent HUD toggles.
-                settings_obj.save_config(settings_obj.config, explicit_overrides)
+                persisted = settings_obj.save_config(
+                    settings_obj.config, explicit_overrides
+                )
                 # Reload the final config state from the live object
                 final_config = dict(settings_obj.config)
+                if not persisted:
+                    # The edit lives in memory only. Report it, so the page
+                    # keeps it dirty for a retry instead of declaring it saved.
+                    return {
+                        "ok": False,
+                        "message": (
+                            "Save failed: the settings did not reach the disk."
+                        ),
+                    }
+                from ..functions.item_wishlist import forget_old_goals
+
+                forget_old_goals()
             else:
                 final_config = original_config
         except Exception as e:
@@ -4072,11 +4280,16 @@ class AnkimonItemsWeb(QDialog):
         except Exception:
             pass
 
-    def _coerce_incoming(self, existing, incoming):
+    def _coerce_incoming(self, key, existing, incoming):
         """Match the new value's type to the existing config entry so a
         text-input UI doesn't accidentally rewrite an int field as a str.
         Raises ValueError for non-coercible numeric input — caller surfaces
         the failure rather than silently writing garbage to config."""
+        if key == "gui.item_wishlist":
+            # Item identifiers, not numbers.
+            from ..functions.item_wishlist import clean_wishlist
+
+            return clean_wishlist(incoming, existing)
         if isinstance(existing, list):
             if isinstance(incoming, list):
                 # Accept only integer IDs; silently drop anything non-numeric.

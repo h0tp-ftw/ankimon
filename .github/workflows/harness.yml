@@ -143,6 +143,7 @@ jobs:
           run_probe harness.checks.probe_real_mobile_replay
           run_probe harness.checks.probe_real_web_theme
           run_probe harness.checks.probe_real_profile
+          run_probe harness.checks.probe_real_gift_shows
           run_probe harness.checks.probe_real_team_page
           run_probe harness.checks.probe_real_pc
           run_probe harness.checks.probe_real_menu_selector

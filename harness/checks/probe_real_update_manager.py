@@ -117,6 +117,10 @@ def main():
             target.click();
         }})()""")
 
+    def point(selector):
+        js(f"""document.querySelector({json.dumps(selector)}).dispatchEvent(
+            new PointerEvent('pointermove', {{ pointerType: 'mouse', bubbles: true }}))""")
+
     def wait(condition):
         assert _wait_until(lambda: js(condition)), (
             condition,
@@ -323,7 +327,13 @@ def main():
         expect_result()
         click("#modal-confirm")
         assert result() == "Update complete"
-        assert "Restart Anki" in text("#update-detail")
+        restart = "Restart Anki to use the new version."
+        assert text("#update-detail") == restart
+        # Wherever the mouse goes from here, the box doesn't explain that row instead.
+        for row in ("#channel-row", "#branch-snooze-row"):
+            point(row)
+            assert js(f"document.querySelector('{row}').matches('.current')"), row
+            assert text("#update-detail") == restart, row
         # Only the version that did install brought new sprites along.
         assert new_sprites.call_count == 1
         wait(

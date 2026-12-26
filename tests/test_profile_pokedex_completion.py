@@ -324,17 +324,28 @@ def test_new_profile_has_no_placeholder_text(profile_env, monkeypatch):
     assert data["caught"] == data["dex_seen"] == data["shinies"] == 0
 
 
-def test_the_pokemon_beside_the_trainer_say_if_they_are_shiny(profile_env, monkeypatch):
-    """The page draws the name of a shiny Pokémon in gold."""
+@pytest.mark.parametrize("gift", [False, True])
+@pytest.mark.parametrize("shiny", [False, True])
+def test_every_stub_says_if_the_pokemon_is_shiny_or_a_gift(
+    profile_env, monkeypatch, shiny, gift
+):
+    """Profile and Team draw the name of the first in gold and of the second in purple."""
     profile_env.services.db = profile_env.db
     monkeypatch.setattr(profile_env.ProfileData, "_sprite_url", lambda self, p: "")
     pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
-    for shiny in (True, False):
-        profile_env.db.save_main_pokemon(
-            {"individual_id": "a", "id": 25, "name": "pikachu", "level": 9, "shiny": shiny}
-        )
-        stubs = pd._favorite_stub(), pd._highest_stub(), pd._friendship_stub()
-        assert [bool(stub.get("s")) for stub in stubs] == [shiny] * 3
+    pd._roster_cache = None
+    mon = {"individual_id": "a", "id": 25, "name": "pikachu", "level": 9, "shiny": shiny}
+    profile_env.db.save_main_pokemon(mon | {"gift_id": "one"} if gift else mon)
+    profile_env.db.save_team([{"individual_id": "a"}])
+    team = pd._team_member_stubs()
+    stubs = [
+        *(pd._favorite_stub(), pd._highest_stub(), pd._friendship_stub()),
+        *(*team, *pd._recent_catches(), *pd.get_roster_data()["choices"]),
+        *(pd._resolve_stub("a", team), pd._resolve_stub("a")),
+    ]
+    assert len(stubs) == 8
+    looks = {(bool(stub.get("s")), bool(stub.get("g"))) for stub in stubs}
+    assert looks == {(shiny, gift)}
 
 
 @pytest.mark.parametrize(

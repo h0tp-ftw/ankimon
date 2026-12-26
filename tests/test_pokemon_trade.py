@@ -99,6 +99,7 @@ def test_a_saved_trade_says_so_once_and_closes_the_window(trade):
     assert eevee["captured_date"] and "capture_date" not in eevee
     # Without these, switching to it could copy them from the active Pokémon.
     assert eevee["held_item"] is None and eevee["is_favorite"] is False
+    assert "gift_id" not in eevee  # A code has no place for the mark of a gift.
     assert trade.config["trainer.xp_share"] is None
     assert trade.refreshed
     assert not trade.window.trade_window.isVisible()
@@ -189,6 +190,35 @@ def test_the_main_pokemon_is_refused_however_old_the_window_is(trade):
     trade.window.trade_window.close()
     trade.window.check_and_trade()
     assert trade.messages == [message]
+    assert not trade.window.trade_window.isVisible()
+
+
+def save_claim(db, **claim):
+    claim = {"individual_id": "gift-claim:one", "gift_pokemon": "traded", **claim}
+    db.execute(
+        "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+        (claim["individual_id"], db._obfuscate(claim)),
+    )
+
+
+@pytest.mark.parametrize("name", ["Oura", "Oura & co", "<b>Oura</b> & co", "&lt;3 Oura"])
+def test_a_gift_is_refused_however_old_the_window_is(trade, name):
+    from PyQt6.QtGui import QTextDocumentFragment
+
+    gift = {"gift_id": "one", "gift_from": name}
+    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), **gift})
+    save_claim(trade.db, gift_tradable=False)
+    trade.window.password_button.click()
+    (why,) = trade.messages
+    # The message box reads it as HTML. Without need for that, the log has no tags.
+    assert why.startswith("<p>") is (name != "Oura")
+    shown = QTextDocumentFragment.fromHtml(why).toPlainText()
+    assert shown == f"{name} gave you this one to keep, so it can't be traded."
+    assert_nothing_changed(trade)
+
+    trade.window.trade_window.close()
+    trade.window.check_and_trade()
+    assert trade.messages == [why] * 2
     assert not trade.window.trade_window.isVisible()
 
 

@@ -23,6 +23,7 @@ import tempfile
 import time
 import traceback
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 # WebEngine must be configured and imported before QApplication is constructed.
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -35,6 +36,7 @@ from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+from PyQt6.QtWidgets import QApplication
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
@@ -71,7 +73,8 @@ STARS = {
     "golbat": {"species": "golbat", "level": 36, "friendship": 160},
     "snorlax": {"species": "snorlax", "nickname": "Sir Naps-a-Lot", "level": 39,
                 "held_item": "leftovers", "moves": ["tackle", "lick", "yawn", "rest"]},
-    "lapras": {"species": "lapras", "level": 32, "moves": ["sing", "watergun", "mist"]},
+    "lapras": {"species": "lapras", "level": 32, "moves": ["sing", "watergun", "mist"],
+               "gift_id": "seeded", "gift_from": "Oura"},
     "crab": {"species": "crabominable", "level": 44},
     # The longest numbers: Lv 100 and a CP over 10,000
     "mewtwo": {"species": "mewtwo", "level": 100},
@@ -102,8 +105,8 @@ def seed(db):
               ("tyrogue", {"species": "tyrogue", "level": 20}), ("applin", {"species": "applin", "level": 12})]
     for n, (key, spec) in enumerate(specs):
         # The fixture doesn't know these.
-        extra = {name: spec.pop(name) for name in ("is_favorite", "pokemon_defeated", "everstone", "evo_condition")
-                 if name in spec}
+        extra = {name: spec.pop(name) for name in ("is_favorite", "pokemon_defeated", "everstone", "evo_condition",
+                                                   "gift_id", "gift_from") if name in spec}
         caught = now - timedelta(hours=5 * n + 3, minutes=10)
         record = build_pokemon({
             "gender": "M",
@@ -213,8 +216,8 @@ class Player:
             "   .filter(e => e.getClientRects().length).map(e => e.textContent.trim()),"
             " marks: [...tile.querySelectorAll('.marks > [role=\"img\"]')].map(e => e.ariaLabel),"
             # On a card, and said to be one. None if only one of the two is right.
-            " ...Object.fromEntries([['favorite', 'Favorite'], ['friend', 'Best friend']].map(([name, words]) => {"
-            "   const said = [...tile.querySelectorAll('.marks > .sr-only')].some(e => e.textContent === words);"
+            " ...Object.fromEntries([['favorite', 'Favorite'], ['friend', 'Best friend'], ['gift', 'Gift']].map(([name, words]) => {"
+            "   const said = [...tile.querySelectorAll('.sr-only')].some(e => e.textContent.includes(words));"
             "   return [name, tile.matches('.' + name) === said ? said : null]; }))}))"
         )
 
@@ -634,7 +637,7 @@ def filters(pc):
         assert not pc.visible("#clear-filters") and not pc.visible("#clear-search")
         chosen = "[...document.querySelectorAll('#type, #gen, #tier')].map(e => e.selectedIndex)"
         assert pc.read(chosen) == [0, 0, 0]
-        assert pc.all("[data-filter]", "aria-pressed") == ["false"] * 3
+        assert pc.all("[data-filter]", "aria-pressed") == ["false"] * 4
 
     pc.click("#previous-box")  # A filter starts at the first box.
     pc.says("#box-number", str(-(-len(records) // pc.room())))
@@ -652,6 +655,7 @@ def filters(pc):
         lists_everyone()
     for switch, rule, some in (
         ("favorite", lambda p: p.get("is_favorite"), ("ember", "mew")),
+        ("gift", lambda p: p.get("gift_id"), ("lapras",)),
         ("shiny", lambda p: p["shiny"], ("ember", "raichu")),
         ("holding", lambda p: p.get("held_item"), ("ember", "snorlax", "tangela")),
     ):
@@ -694,9 +698,45 @@ def filters(pc):
     pc.search("zzz")
     pc.box([])
     pc.says("#empty p", "No Pokémon match.")
+    # Whoever has a gift isn't told where to get one.
+    pc.click('[data-filter="gift"]')
+    pc.box([])
+    pc.says("#empty p", "No Pokémon match.")
+    assert not pc.visible("#join-discord") and not pc.visible("#empty img")
+    pc.click('[data-filter="gift"]')
     pc.click("#clear-search")
     lists_everyone()
     pc.focused("search")
+
+
+def no_gifts(pc):
+    """The Gifts filter without a gift tells where they come from, and opens the Discord."""
+    from Ankimon.ankimon_pc_web import pc_bridge
+
+    pc.press(Key.Key_Escape)  # The menu
+    pc.click('[data-filter="gift"]')
+    pc.says("#empty p", "No gifts yet, we give them away on Discord for bug reports and events.")
+    pc.shows("#join-discord")
+    chansey = "../user_files/sprites/front_default/113.png"
+    assert pc.read("document.querySelector('#empty img').getAttribute('src')") == chansey
+    if (pc.window.addon_dir / "ankimon_pc_web" / chansey).exists():
+        pc.shows("#empty img")
+    pc.picture("no-gifts")
+    with patch.object(pc_bridge.QDesktopServices, "openUrl", side_effect=(True, False)) as browser:
+        pc.read("document.querySelector('#empty button').focus()")
+        pc.press(Key.Key_Right)
+        pc.focused("join-discord")
+        pc.press(Key.Key_Return)
+        pc.until(lambda: browser.call_count, 1, "browser")
+        assert browser.call_args.args[0].toString() == pc_bridge.GIFT_DISCORD_URL
+        assert not pc.visible("#toast.visible")
+        pc.press(Key.Key_Return)
+        pc.says("#toast.visible", "Your browser didn't open. Go to discord.gg/p7hNh2YjUt")
+    # The buttons go away, and the focus is somewhere that shows.
+    pc.press(Key.Key_Left, Key.Key_Return)
+    pc.says("#empty p", "Your PC is empty. Catch a Pokémon while you review.")
+    assert not pc.visible("#empty button") and not pc.visible("#join-discord")
+    pc.focused("sort")
 
 
 def choosing(pc):
@@ -803,8 +843,8 @@ def gold_frame(pc):
         pc.shows("#panel", False)
 
     framed()
-    # A plain one, a favorite and the best friend: open and closed they look as with the mouse.
-    for key in ("mewtwo", "ember", "eevee"):
+    # A plain one, a favorite, the best friend and a gift: open and closed they look as with the mouse.
+    for key in ("mewtwo", "ember", "eevee", "lapras"):
         closed = looks(key)
         pc.click(tile(key))
         pc.until(pc.chosen, key, "chosen tile")
@@ -819,10 +859,13 @@ def gold_frame(pc):
         assert looks(key) == closed, f"{key} looks different after Esc"
         framed()
     # On a card only the line turns gold. Everything else stays.
-    for key in ("ember", "eevee"):
+    for key in ("ember", "eevee", "lapras"):
         (_, *before), at = looks(key), pc.ids().index(key)
-        open_and_close(tile(pc.ids()[at - 1]))
-        pc.press(Key.Key_Right)
+        # From the tile beside it, which is on the right of the first one in a row.
+        columns = pc.read("Number(getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns'))")
+        beside, arrow = (at - 1, Key.Key_Right) if at % columns else (at + 1, Key.Key_Left)
+        open_and_close(tile(pc.ids()[beside]))
+        pc.press(arrow)
         framed(key)
         (_, *after) = looks(key)
         assert after == before, f"the gold frame changes the card of {key}"
@@ -1379,13 +1422,13 @@ def items(pc):
 
 
 def favorite_cards(pc):
-    """Favorites and the best friend are on a card, and one light passes over all cards."""
+    """Favorites, the best friend and gifts are on a card, and one light passes over all cards."""
     def look(key, part=""):
         style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), {json.dumps(part)})"
         return pc.read(f"{style}.{'visibility' if part else 'background'}")
 
     def lights():
-        """Where each light starts, and how much later than the first tile's."""
+        """Each light, where it starts, and how much later than the first tile's."""
         return pc.read(
             "document.querySelector('#box').getAnimations({subtree: true})"
             ".filter(light => light.animationName === 'card-light')"
@@ -1393,18 +1436,24 @@ def favorite_cards(pc):
         )
 
     def in_step():
-        cards = [tile["id"] for tile in pc.tiles() if tile["favorite"] or tile["friend"]]
+        cards = {tile["id"]: [tile[kind] for kind in ("favorite", "friend", "gift")] for tile in pc.tiles()}
+        cards = {key: kinds for key, kinds in cards.items() if any(kinds)}
         columns = pc.read("Number(getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns'))")
         waves = {key: sum(divmod(pc.ids().index(key), columns)) for key in cards}
-        expected = {} if reduced else {key: (0, 120 * wave) for key, wave in waves.items()}
-        pc.until(lambda: {key: (start, round(delay)) for key, start, delay in lights()}, expected, "lights")
-        return cards
+        # A gift that is both others has a second light, 0.2 seconds behind the first.
+        expected = sorted((key, 0, 120 * wave + late) for key, wave in waves.items() if not reduced
+                          for late in ((0, 200) if all(cards[key]) else (0,)))
+        pc.until(lambda: sorted((key, start, round(delay)) for key, start, delay in lights()), expected, "lights")
+        return set(cards)
 
+    pc.point(".page-title")  # A card under the mouse has no inside.
     reduced = pc.read("matchMedia('(prefers-reduced-motion: reduce)').matches")
     for tile in pc.tiles():
         assert tile["favorite"] is bool(pc.saved(tile["id"]).get("is_favorite")), tile
         assert tile["friend"] is (tile["id"] == "eevee"), tile
-    assert set(in_step()) == {"ember", "mew", "eevee"}
+        assert tile["gift"] is (tile["id"] == "lapras"), tile
+    cards = {"ember", "mew", "eevee", "lapras"}
+    assert in_step() == cards
     # Only a card has an inside, and only the best friend's has hearts.
     def inside(part=""):
         return set(pc.read(
@@ -1413,7 +1462,7 @@ def favorite_cards(pc):
             " return style.visibility === 'visible' && style.content !== 'none'; }).map(tile => tile.dataset.id)"
         ))
 
-    assert inside("::before") == {"ember", "mew", "eevee"}
+    assert inside("::before") == cards
     assert inside("::after") == {"eevee"}
     # An open favorite looks like any open tile.
     card, plain = look("ember"), look("mewtwo")
@@ -1429,21 +1478,25 @@ def favorite_cards(pc):
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
     assert (look("ember"), look("ember", "::after")) == (chosen, "hidden")
-    assert inside("::before") == {"mew", "eevee"}
+    assert inside("::before") == cards - {"ember"}
     assert look("mew", "::after") == "visible"
     # A new one joins in, and other boxes and a new page keep the step.
     pc.click('.mon[data-id="mega"]')
     pc.says("#pc-name", pc.name("mega"))
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], True, "card")
-    assert set(in_step()) == {"ember", "mew", "eevee", "mega"}
+    assert in_step() == cards | {"mega"}
     pc.click("#favorite")
     pc.until(lambda: pc.tile("mega")["favorite"], False, "card")
     pc.click("#close-panel")
     # The best friend stays pink as a favorite. Only the light on it changes, to teal.
     def light(key):
-        style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), '::after')"
-        return pc.read(f"[{style}.backgroundColor, {style}.webkitMaskPosition]")
+        """The color, the place and the visibility of its light, and of the second one of a gift."""
+        return pc.read(
+            f"['::after', '::before'].map(part => getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'), part))"
+            ".filter(light => light.content !== 'none')"
+            ".map(light => [light.backgroundColor, parseFloat(light.webkitMaskPosition), light.visibility])"
+        )
 
     def favor(key, on):
         pc.click(f'.mon[data-id="{key}"]')
@@ -1454,37 +1507,92 @@ def favorite_cards(pc):
         pc.point("#count")
         pc.js("document.activeElement.blur()")
 
-    pink, (pink_light, _) = look("eevee"), light("eevee")
+    def at_rest(key):
+        """Where its stripes stand still without animations. A plain light is out of sight there."""
+        moving = light(key)
+        pc.click("#still")
+        pc.until(lights, [], "lights")
+        still, (_, hidden, _) = light(key), light("mew")[0]
+        places = [place for _, place, _ in still]
+        assert hidden not in places and [(color, seen) for color, _, seen in still] == [(color, seen) for color, _, seen in moving]
+        pc.click("#still")
+        pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+        return places
+
+    pink, pink_light = look("eevee"), light("eevee")[0][0]
     favor("eevee", True)
     assert (look("eevee"), pc.tile("eevee")["friend"]) == (pink, True)
-    assert light("eevee")[0] not in (pink_light, light("mew")[0])
-    assert set(in_step()) == {"ember", "mew", "eevee"}
-    # Without animations it stands still where it can be seen.
-    pc.click("#still")
-    pc.until(lights, [], "lights")
-    assert light("eevee")[1] != light("mew")[1]
-    pc.click("#still")
-    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+    assert light("eevee")[0][0] not in (pink_light, light("mew")[0][0])
+    assert in_step() == cards
+    middle = at_rest("eevee")
     favor("eevee", False)
+
+    # A gift stays purple, and gets a stripe for each of the two.
+    def stripes():
+        colors, _places, seen = zip(*light("lapras"))
+        assert look("lapras") == purple and set(seen) == {"visible"}
+        return colors
+
+    def befriend(friendship):
+        pc.save("lapras", friendship=friendship)
+        pc.window.refresh_live_screen()
+        pc.until(lambda: pc.tile("lapras")["friend"], friendship > 230, "best friend")
+
+    def under_the_mouse(key):
+        pc.point(f'.mon[data-id="{key}"]')
+        style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'))"
+        return pc.read(f"['--plate', '--text-bright', '--gift', '--gift-gold', '--reward'].map(name => {style}.getPropertyValue(name))")
+
+    purple, friendship = look("lapras"), pc.saved("lapras")["friendship"]
+    assert purple not in (card, pink, plain)
+    own = stripes()
+    favor("lapras", True)
+    teal_stripe = stripes()
+    assert in_step() == cards and at_rest("lapras") == middle
+    befriend(999)
+    both = stripes()
+    assert in_step() == cards - {"eevee"}
+    assert (inside("::before"), inside("::after")) == (cards - {"eevee"}, set())  # No hearts on the purple
+    # They are gone under the mouse and while it is open.
+    assert under_the_mouse("lapras") == under_the_mouse("mewtwo")
+    pc.point('.mon[data-id="lapras"]')
+    assert [seen for *_, seen in light("lapras")] == ["hidden", "hidden"]
+    pc.click('.mon[data-id="lapras"]')
+    pc.until(pc.chosen, "lapras", "chosen")
+    pc.point("#pc-name")
+    pc.js("document.activeElement.blur()")
+    assert (look("lapras"), [seen for *_, seen in light("lapras")]) == (chosen, ["hidden", "hidden"])
+    pc.click("#close-panel")
+    pc.point("#count")
+    pc.js("document.activeElement.blur()")
+    # Without animations they are as far apart as before.
+    first, second = at_rest("lapras")
+    assert first - second == 36 and [(first + second) / 2] == middle
+    favor("lapras", False)
+    pink_stripe = stripes()
+    assert in_step() == cards - {"eevee"} and at_rest("lapras") == middle
+    befriend(friendship)
+    assert stripes() == own and in_step() == cards
+    assert len({*own, *teal_stripe, *pink_stripe}) == 3 and both == pink_stripe + teal_stripe
     pc.click("#next-box")
     pc.says("#box-number", "2")
-    assert in_step() == []
+    assert in_step() == set()
     pc.click("#previous-box")
     pc.says("#box-number", "1")
-    assert set(in_step()) == {"ember", "mew", "eevee"}
+    assert in_step() == cards
     pc.click("#still")
     pc.until(lights, [], "lights")
     pc.click("#still")
     pc.until(lambda: pc.read("document.body.classList.contains('still')"), False, "switch")
     pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
-    assert set(in_step()) == {"ember", "mew", "eevee"}
+    assert in_step() == cards
     # Another number of columns, with room for as many Pokémon
     pc.window.resize(1300, 900)
     pc.until(pc.room, 60, "tiles")
     in_step()
     pc.window.resize(1500, 700)
     pc.until(lambda: pc.read("getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns').trim()"), "12", "columns")
-    assert pc.room() == 60 and set(in_step()) == {"ember", "mew", "eevee"}
+    assert pc.room() == 60 and in_step() == cards
 
 
 def favorite_and_name(pc):
@@ -1590,16 +1698,104 @@ def trade(pc):
     """The trade window opens for the Pokémon on the page, once that has its answer."""
     from PyQt6.QtWidgets import QDialog
 
+    def claim(**fields):
+        """What the save knows about the gift besides its Pokémon."""
+        db, key = pc.services.db, "gift-claim:probe"
+        db.execute("DELETE FROM pokemon_history WHERE individual_id = ?", (key,))
+        db.execute("INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+                   (key, db._obfuscate({"individual_id": key, **fields})))
+        db._get_connection().commit()
+
     opened, stand_in = [], QDialog.exec
     QDialog.exec = lambda window: opened.append(window.windowTitle()) or 0
     try:
         pc.open("filler-15")
         pc.click("#trade")
         assert _wait_until(lambda: opened, 5), "no trade window"
+        # A gift is traded like any other, as long as the giver doesn't mind.
+        pc.save("filler-15", gift_id="probe", gift_from=HTML_NAME)
+        claim(gift_tradable=True)
+        pc.window.refresh_live_screen()
+        pc.says("#pc-name .px-gift", pc.name("filler-15"))
+        assert pc.read("document.querySelector('#trade').ariaDisabled") == "false"
+        pc.click("#trade")
+        assert _wait_until(lambda: len(opened) == 2, 5), "no trade window for a gift"
     finally:
         QDialog.exec = stand_in
-    assert len(opened) == 1 and pc.name("filler-15").lower() in opened[0].lower(), opened
+    assert all(pc.name("filler-15").lower() in title.lower() for title in opened), opened
     assert pc.saved("filler-15") and pc.text("#pc-name") == pc.name("filler-15")
+
+    # If they do, it stays: the button is off and says why, also to the keyboard. Its name
+    # is purple, and the name of the giver is plain text.
+    claim(gift_tradable=False)
+    pc.window.refresh_live_screen()
+    pc.until(lambda: pc.read("document.querySelector('#trade').ariaDisabled"), "true", "trade")
+    name = pc.name("filler-15")
+    pc.says("#pc-name .px-gift:not(.px-shiny)", name)
+    assert pc.read("document.querySelector('#pc-name .sr-only').textContent") == "Gift "
+    pc.says('.mon[data-id="filler-15"] .px-gift', name)
+    assert pc.tile("filler-15")["gift"]
+    assert pc.read("document.querySelector('#trade').ariaDisabled") == "true"
+    assert not pc.read("document.querySelector('#release').disabled")
+    why = f"{HTML_NAME} gave you this one to keep, so it can't be traded."
+    pc.point("#trade")
+    pc.says("#tip", why)
+    pc.point("#pc-name")
+    pc.shows("#tip", False)
+    pc.read("document.querySelector('#rename').focus()")
+    pc.press(Key.Key_Right)
+    pc.focused("trade")
+    pc.says("#tip", why)
+    pc.shows("#tip")
+    QDialog.exec = lambda window: opened.append(window.windowTitle()) or 0
+    try:
+        pc.press(Key.Key_Return)
+        pc.click("#trade")
+        QTest.qWait(200)
+    finally:
+        QDialog.exec = stand_in
+    assert len(opened) == 2 and not pc.visible("#toast.visible"), opened
+    # Who gave it is in the place of when it was caught. Its ID can be copied.
+    pc.click("#panel-tabs .px-tab", "About")
+    facts = dict(zip(pc.all(".facts dt"), pc.all(".facts dd")))
+    assert "Caught" not in facts and facts["Gift from"] == HTML_NAME, facts
+    assert facts["Gift ID"] == "probe"
+    QApplication.clipboard().clear()
+    pc.read("document.querySelector('.gift-id button').focus()")
+    pc.press(Key.Key_Return)
+    pc.says("#toast.visible", "The gift ID is copied.")
+    assert QApplication.clipboard().text() == "probe"
+    pc.focused("gift-id")
+    # Its note has a tab, which other Pokémon and a gift without a note don't have.
+    assert "Note" not in pc.all("#panel-tabs .px-tab")
+    note = "<b>Thanks</b> for the sync bug!"
+    claim(gift_note=note, gift_tradable=False)
+    pc.window.refresh_live_screen()
+    pc.says('#panel-tabs [data-tab="note"]:not(.hidden)', "Note")
+    pc.read("document.querySelector('#panel-tabs [data-tab=about]').focus()")
+    pc.press(Key.Key_Right)
+    pc.focused("Note")
+    pc.says("#panel .entry", f"{note}From {HTML_NAME}")
+    tabs = "(t => t.scrollWidth - t.clientWidth)(document.querySelector('#panel-tabs'))"
+    for size in ((1102, 720), *SIZES[1:], SIZES[0]):
+        pc.window.resize(*size)
+        pc.until(lambda: pc.read("[innerWidth, innerHeight].join()"), "%d,%d" % size, "the size")
+        assert pc.read(tabs) <= 0, f"the tabs don't fit at {size}"
+    pc.open("filler-16")
+    pc.says('#panel-tabs [aria-current="true"]', "Moves")
+    assert "Note" not in pc.all("#panel-tabs .px-tab")
+    pc.open("filler-15")
+    pc.click("#panel-tabs .px-tab", "Moves")
+    pc.click("#release")
+    pc.says("#confirm-title .px-gift", name)
+    pc.press(Key.Key_Escape)
+    pc.gone("#confirm")
+    pc.activate("filler-15")
+    saved, main = pc.saved("filler-15"), pc.services.main_pokemon
+    assert (saved["gift_id"], saved["gift_from"]) == ("probe", HTML_NAME)
+    assert (main.gift_id, main.gift_from) == ("probe", HTML_NAME)
+    pc.activate("active")
+    assert main.gift_id is main.gift_from is None and "gift_id" not in pc.saved("active")
 
 
 # The name of each evolution, what it needs with a "+" for what is met, and its button
@@ -1873,6 +2069,7 @@ def html_names(pc):
     pc.click("#release")
     pc.says("#confirm-title", f"Release {HTML_NAME}?")
     pc.press(Key.Key_Escape)
+    pc.gone("#confirm")
     pc.click("#held-item")
     pc.says("#item-title", f"Give {HTML_NAME} an item")
     pc.click('.item[data-item="everstone"]')
@@ -1933,6 +2130,18 @@ def shiny_names(pc):
         gold("#tip", "\n".join((*names, friend)), *names)
     pc.save("raichu", friendship=0, nickname="")
     pc.load()
+    # That of a gift says who gave it, with the note. So does the name in the details.
+    note = "<b>Thanks</b> & bye"
+    claim = {"individual_id": "gift-claim:seeded", "gift_note": note}
+    pc.db.execute("INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+                  (claim["individual_id"], pc.db._obfuscate(claim)))
+    pc.load()
+    pc.point('.mon[data-id="lapras"]')
+    pc.says("#tip", f"A gift from Oura.\n“{note}”")
+    pc.open("lapras")
+    pc.point("#pc-name .px-gift")
+    pc.says("#tip", "A gift from Oura.")
+    pc.db.execute("DELETE FROM pokemon_history WHERE individual_id = 'gift-claim:seeded'")
     pc.open("crab")
 
     # A tip is as wide as its longest line, so both sides have the same space.
@@ -2053,6 +2262,7 @@ def another_save(pc):
         pc.press(Key.Key_Down, Key.Key_PageDown, Key.Key_Return)
         pc.says("#box-number", "1")
         pc.picture("empty")
+        no_gifts(pc)
     finally:
         with quiet():
             swap_ankimon_account()
@@ -2421,7 +2631,7 @@ def filters_pop_up(pc, look):
     pc.press(Key.Key_Return)
     pc.click('[data-filter="favorite"]')
     pc.until(lambda: len(pc.ids()), pc.room(), "Pokémon in the box")
-    pc.click(".page-title")
+    QTest.mouseClick(pc.hands, LEFT, NO_KEY, QPoint(4, 300))  # Beside it, at the edge of the window
     pc.shows("#filters", False)
 
 

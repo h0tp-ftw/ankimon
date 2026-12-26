@@ -15,13 +15,16 @@ SCREEN_BRIDGE_NAMES = {
     "items": ("bridge", "nav"),
     "ankidex": ("dex", "nav"),
     "settings": ("settings", "nav"),
-    "profile": ("trainer", "nav"),
+    "profile": ("trainer", "gift", "nav"),
     "team": ("team", "nav"),
     "pc": ("pc", "nav"),
     "mobile": ("mobile", "nav"),
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),
     "update_manager": ("update", "nav"),
+    # The Item Wishlist pop-up is not a place in the shell: it can only close
+    # itself or ask for the Item Shop.
+    "wishlist_popup": ("popup",),
 }
 
 
