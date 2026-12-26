@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import requests
 import json
 import random
@@ -912,37 +913,24 @@ def play_effect_sound(settings_obj, sound_type):
         pass
 
 
+_TRANSFER_GEN_RE = re.compile(
+    r"can['’]t be transferred from Gen\s*(\d+)", re.IGNORECASE
+)
+
+
 def save_error_code(error_code, logger=None):
-    error_fix_msg = ""
-    try:
-        # Find the position of the phrase "can't be transferred from Gen"
-        index = error_code.find("can't be transferred from Gen")
-
-        # Extract the substring starting from this position
-        relevant_text = error_code[index:]
-
-        # Find the first number in the extracted text (assuming it's the generation number)
-        generation_number = int("".join(filter(str.isdigit, relevant_text)))
-
-        # Show the generation number
-        error_fix_msg += f"\n Please use Gen {str(generation_number)[0]} or lower"
-
-        index = error_code.find("can't be transferred from Gen")
-
-        # Extract the substring starting from this position
-        relevant_text = error_code[index:]
-
-        # Find the first number in the extracted text (assuming it's the generation number)
-        generation_number = int("".join(filter(str.isdigit, relevant_text)))
-
-        error_fix_msg += f"\n Please use Gen {str(generation_number)[0]} or lower"
-
-    except Exception as e:
-        if logger is not None:
-            show_warning_with_traceback(exception=e, message="An error occurred:")
+    text = error_code if isinstance(error_code, str) else ""
+    match = _TRANSFER_GEN_RE.search(text)
+    if match:
+        error_fix_msg = f"Please use Gen {match.group(1)} or lower."
+    else:
+        error_fix_msg = (
+            "Paste a Showdown validation message containing "
+            '"can\'t be transferred from Gen N" to see which generation to pick.'
+        )
 
     if logger is not None:
-        logger.log_and_showinfo("info", f"{error_fix_msg}")
+        logger.log_and_showinfo("info", error_fix_msg)
 
 
 def get_main_pokemon_data():

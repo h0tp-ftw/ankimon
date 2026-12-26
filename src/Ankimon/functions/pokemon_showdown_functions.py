@@ -15,6 +15,7 @@ from ..services import services
 from ..pyobj.error_handler import show_warning_with_traceback
 
 SHOWDOWN_DIALOG_OBJECT_NAME = "AnkimonShowdownExportDialog"
+SHOWDOWN_FORMAT = "[Gen 9] Anything Goes"
 
 
 def export_to_pkmn_showdown():
@@ -29,12 +30,6 @@ def export_to_pkmn_showdown():
     window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
     set_window_icon(window)
     window.setWindowTitle("Export Pokemon to Pkmn Showdown")
-    for stat, value in main_pokemon.ev.items():
-        if value == 0:
-            main_pokemon.ev[stat] += 1
-    # EV dict was mutated in place; __setattr__ doesn't catch dict-item
-    # changes, so drop the cached CP manually.
-    main_pokemon.invalidate_cp_cache()
 
     pokemon_type_text = ' '.join(t.capitalize() for t in main_pokemon.type)
 
@@ -61,7 +56,11 @@ def export_to_pkmn_showdown():
     for attack in main_pokemon.attacks:
         pokemon_info += f"\n- {attack}"
     # Information label
-    info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into Teambuilder in PokemonShowdown. \nNote: Fight in the [Gen 9] Anything Goes - Battle Mode"
+    info = (
+        "Pokemon Infos have been Copied to your Clipboard! \n"
+        "Now simply paste this text into Teambuilder in PokemonShowdown. \n"
+        f"Note: Fight in the {SHOWDOWN_FORMAT} - Battle Mode"
+    )
     info += f"\n Your Pokemon is considered Tier: {search_pokedex(main_pokemon.name.lower(), 'tier')} in PokemonShowdown"
     # Create labels to display the text
     label = QLabel(pokemon_info)
@@ -100,16 +99,25 @@ def export_all_pkmn_showdown():
     export_window.setWindowTitle("Ankimon")
 
     # Information label
-    info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into Teambuilder in PokemonShowdown. \nNote: Fight in the [Gen 7] Anything Goes - Battle Mode"
+    info = (
+        "Pokemon Infos have been Copied to your Clipboard! \n"
+        "Now simply paste this text into Teambuilder in PokemonShowdown. \n"
+        f"Note: Fight in the {SHOWDOWN_FORMAT} - Battle Mode"
+    )
     info_label = QLabel(info)
+    info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-    # Build the dialog even for an empty collection. Previously these widgets
-    # were created only inside the Pokémon loop, leaving local variables unbound.
+    # Build the dialog once, even for an empty collection.
+    error_hint_label = QLabel(
+        "If Showdown rejects a Pokémon, paste its validation message below:"
+    )
+    error_hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    error_code_input = QLineEdit()
+    error_code_input.setPlaceholderText("Paste Showdown validation error")
+    save_button = QPushButton("Suggest a generation")
     layout = QVBoxLayout()
     layout.addWidget(info_label)
-    error_code_input = QLineEdit()
-    error_code_input.setPlaceholderText("Enter Error Code")
-    save_button = QPushButton("Fix Pokemon Export Code")
+    layout.addWidget(error_hint_label)
     layout.addWidget(error_code_input)
     layout.addWidget(save_button)
 
@@ -166,28 +174,7 @@ def export_all_pkmn_showdown():
                 pokemon_info += "\n"
                 pokemon_info_complete_text += pokemon_info
 
-                # Create labels to display the text
-                #label = QLabel(pokemon_info_complete_text)
-                # Align labels
-                #label.setAlignment(Qt.AlignmentFlag.AlignCenter)  # Align center
-                info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)  # Align center
-
-                # Create an input field for error code
-                error_code_input = QLineEdit()
-                error_code_input.setPlaceholderText("Enter Error Code")
-
-                # Create a button to save the input
-                save_button = QPushButton("Fix Pokemon Export Code")
-
-                # Create a layout and add the labels, input field, and button
-                layout = QVBoxLayout()
-                layout.addWidget(info_label)
-                #layout.addWidget(label)
-                layout.addWidget(error_code_input)
-                layout.addWidget(save_button)
-
-                # Copy text to clipboard in Anki
-                mw.app.clipboard().setText(pokemon_info_complete_text)
+            mw.app.clipboard().setText(pokemon_info_complete_text)
 
         save_button.clicked.connect(lambda: save_error_code(error_code_input.text(), logger=logger))
 
