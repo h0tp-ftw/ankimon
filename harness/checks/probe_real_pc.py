@@ -2059,6 +2059,17 @@ def level_lock(pc):
         pc.press(Key.Key_Escape)
         assert str(pc.db.get_main_pokemon()["individual_id"]) == "active"
 
+        # It stops shaking when the player opens another one.
+        pc.click("#make-active")
+        moved = "document.querySelector('#pc-sprite').style.translate"
+        pc.until(lambda: bool(pc.read(moved)), True, "the chains shake")
+        pc.js("""document.querySelector('.mon[data-id="mewtwo"]').click()""")
+        pc.says("#pc-name", pc.name("mewtwo"))
+        late = [pc.read(moved) for _ in range(12) if QTest.qWait(40) is None]
+        assert not any(late), late
+        pc.click('.mon[data-id="mew"]')
+        pc.says("#pc-name", pc.name("mew"))
+
         # A new trainer level shows in the open window.
         settings.set("trainer.level", 50)
         pc.window.refresh_live_screen()

@@ -669,8 +669,8 @@
         chains.classList.toggle('hidden', !waits(mon));
         $('pc-lock').classList.toggle('hidden', !waits(mon));
         $('pc-xp').classList.toggle('hidden', waits(mon));
+        pixelChains.hold(chains, $('pc-sprite'));  // Also when the last one was still shaking
         if (!waits(mon)) return;
-        pixelChains.hold(chains, $('pc-sprite'));
         const {now, need} = mon.trainer;
         $('pc-lock').style.setProperty('--level', `${Math.max(0, (now - 1) / (need - 1)) * 100}%`);
         $('lock-need').textContent = need;
