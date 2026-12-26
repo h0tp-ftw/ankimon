@@ -126,6 +126,7 @@ def main(folder=None):
     from Ankimon.gui_presenter import QtPresenter
     from Ankimon.pyobj.ankisync_window import AnkiSyncWindow
     from Ankimon.sync_code import format_pairing_code
+    from Ankimon.ui_port import BACK
 
     app = session.app
     # The harness turns modal dialogs off at boot. This check needs them.
@@ -322,6 +323,46 @@ def main(folder=None):
         popup.press(Key.Key_Down, Key.Key_Return)
 
     assert during(turn, menu) == 1
+
+    # The arrow, Escape and Cancel lead back. The title bar closes the window for good.
+    def later(**details):
+        return ui.choose_sync(
+            "Earlier saves",
+            "",
+            ["Go back to this save"] * 2,
+            step="history",
+            window="AnkiSync",
+            saves=EARLIER[:2],
+            back=True,
+            **details,
+        )
+
+    def arrow(popup):
+        popup.picture("back")
+        spot = popup.js(
+            "(() => { const box = document.querySelector('.back')"
+            ".getBoundingClientRect();"
+            " return [box.x + box.width / 2, box.y + box.height / 2]; })()"
+        )
+        QTest.mouseClick(
+            popup.window._view.focusProxy(),
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(*map(round, spot)),
+        )
+
+    def by_keys(popup):
+        popup.press(Key.Key_Down, Key.Key_Up, Key.Key_Return)
+
+    def question():
+        return ui.choose_sync("Sure?", "It stops.", ["Do it"], back=True)
+
+    for act in (arrow, by_keys, escape):
+        assert during(act, later) == BACK, act
+    for act in (lambda popup: popup.click("Cancel"), escape):
+        assert during(act, question) == BACK
+    assert during(escape, lambda: ui.enter_sync_code(back=True)) == BACK
+    assert during(lambda popup: popup.window.close(), later) is None
+    assert during(lambda popup: popup.window.close(), question) is None
 
     # Two steps in a row share one window. It goes away afterwards.
     first = len(windows)

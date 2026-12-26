@@ -535,8 +535,11 @@ its own (`pyobj/ankisync_window.py`). Python sends it one step at a time through
   steps to follow and no dialogue box. If a step needs a picture to explain it, change the
   order of the steps first.
 - The window is as large as its page, which reports its size. It is out of sight until then.
-- Closing it always means Cancel, so a list of choices has no button for that. Only a yes
-  or no question has **Cancel**.
+- Every step that comes from another one leads back to it, with the arrow beside its title
+  or with Escape. **Cancel** on a yes or no question does the same. `_ask(..., back=...)`
+  takes what opens the step before, and it shows what the player saw there.
+- The window's own X closes it from anywhere and never decides anything, so there is no
+  other button for that.
 - [Two saves](screenshots/ankisync/offline-conflict.png) share one table with the names in
   the middle. Under the main Pokémon it has only what differs, and the side that has more
   says how much. A third save has no side to face, so the names move to the left.

@@ -20,6 +20,7 @@ from .classes.choose_move_dialog import MoveSelectionDialog
 from .pyobj.attack_dialog import AttackDialog
 from .pyobj.moveset_dialog import MovesetDialog
 from .pyobj.error_handler import show_warning_with_traceback
+from .utils import is_alive
 
 
 def _visible_box(path):
@@ -219,12 +220,12 @@ class QtPresenter:
 
     def refresh_mobile(self):
         """Update the open review screen without creating a window or sending stats."""
-        from .singletons import _items_web_window as window, is_alive
+        from .singletons import _items_web_window as window
 
         if is_alive(window) and window.current_screen == "mobile":
             window.refresh_live_screen()
 
-    def enter_sync_code(self):
+    def enter_sync_code(self, back=False):
         return self._ask_sync(
             {
                 "step": "join",
@@ -232,6 +233,7 @@ class QtPresenter:
                 "title": "Type the words from your other computer",
                 "message": "",
                 "options": ["Join"],
+                "back": back,
             }
         )
 
@@ -272,19 +274,19 @@ class QtPresenter:
         # Steps that follow each other share one window. It is taken out while
         # it waits, so that a nested question gets a window of its own.
         window, self._sync_window = self._sync_window, None
-        if window is None:
+        if not is_alive(window):
             window = AnkiSyncWindow(mw)
         try:
             return window.ask(step, flip)
         finally:
             self._retire_sync_window()
             self._sync_window = window
-            # The next step of a flow is asked before the event loop runs again.
-            QTimer.singleShot(0, self._retire_sync_window)
+            # The next step often waits for a worker. Its page is loaded already.
+            QTimer.singleShot(5000, self._retire_sync_window)
 
     def _retire_sync_window(self):
         window, self._sync_window = self._sync_window, None
-        if window is not None:
+        if is_alive(window):
             window.deleteLater()
 
     def sync_error(self, message, action=""):

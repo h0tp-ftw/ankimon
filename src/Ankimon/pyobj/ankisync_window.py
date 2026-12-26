@@ -22,6 +22,7 @@ from ..functions.gui_functions import set_window_icon
 from ..resources import addon_dir
 from ..services import services
 from ..sync_code import check_pairing_code
+from ..ui_port import BACK
 
 SCREEN = "ankisync"
 PAGE = addon_dir / "ankisync_web" / "ankisync.html"
@@ -53,6 +54,10 @@ class SyncBridge(QObject):
     @pyqtSlot()
     def cancel(self):
         self._w.reject()
+
+    @pyqtSlot()
+    def back(self):
+        self._w.go_back()
 
     @pyqtSlot()
     def copyCode(self):
@@ -115,7 +120,7 @@ class AnkiSyncWindow(QDialog):
         view.setUrl(QUrl.fromLocalFile(PAGE.as_posix()))
 
     def ask(self, step, flip=None):
-        """Show ``step`` and return the chosen index, the typed code or None.
+        """Show ``step`` and return the chosen index, the typed code, BACK or None.
 
         ``flip`` changes the option that is a switch, and returns what to show from
         then on. The window stays open.
@@ -182,6 +187,10 @@ class AnkiSyncWindow(QDialog):
             self._show_step()
             return
         self._finish(index)
+
+    def go_back(self):
+        if self.step.get("back"):
+            self._finish(BACK)
 
     def answer_code(self, text):
         if self.step.get("step") == "join" and check_pairing_code(text)["ok"]:

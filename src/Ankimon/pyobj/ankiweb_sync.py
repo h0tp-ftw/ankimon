@@ -13,6 +13,7 @@ from ..save_import import ImportStagedError, pending_import_info, reserve_save_o
 from ..save_sync import SyncStore, automatic_enabled, pairing_path
 from ..services import services
 from ..sync_code import collection_seed
+from ..ui_port import BACK
 
 _PENDING_SYNC = object()
 
@@ -246,12 +247,23 @@ class SaveSync:
         if reviewer is not None:
             reviewer.refresh_sync_warning()
 
-    def _ask(self, title, message, options=(), **details):
+    def _ask(self, title, message, options=(), *, back=None, **details):
+        """The index of the player's choice, or None. ``back`` opens the step before."""
         answer = services.ui.choose_sync(
-            title, message, options, window="AnkiSync", **details
+            title,
+            message,
+            options,
+            window="AnkiSync",
+            back=back is not None,
+            **details,
         )
         # The profile can close behind a question. Then nothing was decided.
-        return None if self.closing or self.mw.col is None else answer
+        if self.closing or self.mw.col is None:
+            return None
+        if answer == BACK:
+            back()
+            return None
+        return answer
 
     def mobile_permission(self, db):
         """Recheck the exact profile and media scan before paying any reviews.
@@ -473,7 +485,7 @@ class SaveSync:
         for target in tuple(self.out_of_sync_targets):
             self._set_out_of_sync(target, None)
 
-    def scan(self, *, manual=False, history=False, joining=False):
+    def scan(self, *, manual=False, history=False, joining=False, back=None):
         """A stop includes errors and aborts. Inspect only what arrived."""
         try:
             if self.closing or not self.active():
@@ -536,7 +548,9 @@ class SaveSync:
                                     "Keep playing here and you’ll choose between saves."
                                 )
                         elif manual or view.incoming or not view.heads:
-                            self._compare(store, view, manual, history, joining=joining)
+                            self._compare(
+                                store, view, manual, history, joining=joining, back=back
+                            )
                         if (
                             self.resume_reviews
                             and ready
@@ -594,8 +608,12 @@ class SaveSync:
         if index == 0:
             self._share(store, local)
         elif index == 1:
-            code = services.ui.enter_sync_code()
-            if code:
+            code = services.ui.enter_sync_code(back=True)
+            if self.closing or self.mw.col is None:
+                return
+            if code == BACK:
+                self._setup(store, local)
+            elif code:
                 self._join(store, code)
 
     # ---- Pairing: both computers let Anki sync before anything else happens ----
@@ -628,7 +646,7 @@ class SaveSync:
             retry=lambda: self._send_first(self._capture(), code, local),
         )
 
-    def _show_words(self, code, local):
+    def _show_words(self, code, local, back=None):
         words = code.split()
         self._ask(
             "Type these words on your other computer",
@@ -637,6 +655,7 @@ class SaveSync:
             # A pairing from before the six words. The boxes make room for a pasted code.
             else "On your other computer(s), click Join and paste all 12 words.",
             ["Done"],
+            back=back,
             step="words",
             words=words,
             save=local.card() if local else None,
@@ -781,17 +800,23 @@ class SaveSync:
         )
 
     def _show_menu(self, view, title, message, compare=False):
+        def back(note=""):
+            self._show_menu(view, title, note or message, compare)
+
         entries = []
         if self.unsent == services.db.db_path:
-            entries.append(("Sync now", lambda: self._find_words(view)))
+            entries.append(("Sync now", lambda: self._find_words(view, back)))
         elif compare:
-            entries.append(("Compare saves", lambda: self.scan(manual=True)))
+            entries.append(("Compare saves", lambda: self.scan(manual=True, back=back)))
         automatic, toggle = automatic_enabled(services.db.db_path), len(entries)
         entries += [
             ("Load newer saves at start", None),
-            ("Earlier saves", lambda: self.scan(manual=True, history=True)),
-            ("Pairing words", lambda: self._find_words(view)),
-            ("Disconnect", self._disconnect),
+            (
+                "Earlier saves",
+                lambda: self.scan(manual=True, history=True, back=back),
+            ),
+            ("Pairing words", lambda: self._find_words(view, back)),
+            ("Disconnect", lambda: self._disconnect(back)),
         ]
 
         def flip():
@@ -817,7 +842,7 @@ class SaveSync:
         if index is not None:
             entries[index][1]()
 
-    def _find_words(self, view):
+    def _find_words(self, view, back):
         store = self._capture()
         local = view.local if view else None
 
@@ -826,7 +851,7 @@ class SaveSync:
             if self.unsent == store.target:
                 self._send_first(store, code, local)
             else:
-                self._show_words(code, local)
+                self._show_words(code, local, back)
 
         self._run(
             store,
@@ -837,13 +862,14 @@ class SaveSync:
             uses_collection=True,
         )
 
-    def _disconnect(self):
+    def _disconnect(self, back):
         store = self._capture(disconnect=True)
         if (
             self._ask(
                 "Disconnect this computer?",
                 "Your save stays. You need the pairing words to join again.",
                 ["Disconnect"],
+                back=back,
                 tone="danger",
             )
             != 0
@@ -865,17 +891,17 @@ class SaveSync:
 
     # ---- Choosing between saves ----
 
-    def _compare(self, store, view, manual, history, *, joining=False):
+    def _compare(self, store, view, manual, history, *, joining=False, back=None):
         number = self.scan_number
         key = (store.target, tuple(r.id for r in view.heads))
         if not manual and key in self.seen:
             return
         self.seen.add(key)
         if history:
-            self._earlier_saves(store, view)
+            self._earlier_saves(store, view, back)
             return
         if not view.heads:
-            self._nothing_arrived(store, view, number)
+            self._nothing_arrived(store, view, number, back)
             return
         if not view.incoming and not view.changed:
             services.ui.sync_notice("Your shared save is up to date.")
@@ -888,37 +914,48 @@ class SaveSync:
             step.pop("title"),
             step.pop("message"),
             step.pop("options"),
+            back=back,
             step="compare",
             saves=[view.local.card(), *(r.card() for r in choices)],
             **step,
         )
         if index is None:
             return
+
+        def again():
+            self._compare(store, view, True, False, joining=joining, back=back)
+
         if index == 0:
-            self._keep(store, view, reason, number)
+            self._keep(store, view, reason, number, again)
             return
         title = {
             "overlap": f"Drop {_reviews(view.overlap)}?",
             "unpublished": "Go back to the last shared save?",
         }.get(reason, "Load the other computer’s save?")
-        self._load(store, view, choices[index - 1], title, step["names"][index])
+        self._load(store, view, choices[index - 1], title, step["names"][index], again)
 
-    def _nothing_arrived(self, store, view, number):
+    def _nothing_arrived(self, store, view, number, back):
         index = self._ask(
             "No shared save has arrived",
             "Sync Anki on your other computer first, then here.",
             ["Sync now", "Share this save instead"],
+            back=back,
         )
         if index == 0:
             self.mw.on_sync_button_clicked()  # A scan follows by itself.
         elif index == 1:
             self._send(store, view, number)
 
-    def _earlier_saves(self, store, view):
+    def _earlier_saves(self, store, view, back):
         choices = list(view.older)
         if not choices:
-            services.ui.sync_notice("No earlier saves are available on this computer.")
+            nothing = "There are no earlier saves on this computer yet."
+            back(nothing) if back else services.ui.sync_notice(nothing)
             return
+
+        def again():
+            self._earlier_saves(store, view, back)
+
         # Moving saves off sync is only offered when nothing waits for a choice.
         archive = (
             len(view.heads) == 1
@@ -930,6 +967,7 @@ class SaveSync:
             "",
             ["Go back to this save"] * len(choices)
             + ["Move older saves off sync"] * archive,
+            back=back,
             step="history",
             saves=[r.card() for r in choices],
         )
@@ -937,7 +975,12 @@ class SaveSync:
             return
         if index < len(choices):
             self._load(
-                store, view, choices[index], "Go back to this save?", "Earlier save"
+                store,
+                view,
+                choices[index],
+                "Go back to this save?",
+                "Earlier save",
+                again,
             )
         elif (
             self._ask(
@@ -945,6 +988,7 @@ class SaveSync:
                 "The three newest stay shared. The others leave your other devices, "
                 "and you can still open them here.",
                 ["Move saves"],
+                back=again,
             )
             == 0
         ):
@@ -955,7 +999,7 @@ class SaveSync:
                 manual=True,
             )
 
-    def _keep(self, store, view, reason, number):
+    def _keep(self, store, view, reason, number, back):
         if reason == "unpublished":
             title, action = "Share this computer’s save?", "Sync now"
             message = "Your other computer loads it the next time Anki syncs and starts there."
@@ -971,6 +1015,7 @@ class SaveSync:
                 title,
                 message,
                 [action],
+                back=back,
                 save=view.local.card(),
                 name="This computer",
             )
@@ -995,7 +1040,7 @@ class SaveSync:
             manual=True,
         )
 
-    def _load(self, store, view, choice, title, name):
+    def _load(self, store, view, choice, title, name, back):
         """Stage a save for the next start, and quit Anki."""
         if (
             self._ask(
@@ -1003,6 +1048,7 @@ class SaveSync:
                 "Open Anki again after it quits. The save you have here now is kept "
                 "under Pre-import Recovery Saves.",
                 ["Quit Anki now"],
+                back=back,
                 save=choice.card(),
                 name=name,
             )

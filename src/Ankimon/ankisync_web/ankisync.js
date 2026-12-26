@@ -1,6 +1,7 @@
 /* The AnkiSync window. Python calls showStep() with one step and waits for one answer.
  *
- * A step has a title, a message and the options to choose from. `step` names its layout:
+ * A step has a title, a message and the options to choose from. With `back` the player can
+ * return to the step before it. `step` names its layout:
  *   menu     rows beside the save. `toggle` is the index of the one that is a switch.
  *   words    the pairing words
  *   join     boxes to type them in
@@ -31,6 +32,7 @@
     };
     const answer = index => send('answer', index);
     const cancel = () => send('cancel');
+    const goBack = () => send('back');
 
     const button = (text, act, look = '') => {
         const node = el('button', `px-button ${look}`, text);
@@ -206,10 +208,20 @@
 
     /* ---- What a step looks like ---- */
 
-    const head = () => el('h1', step.tone === 'alarm' ? 'alarm' : '', step.title);
+    // A question has Cancel, which goes back too.
+    const head = () => {
+        const title = el('h1', step.tone === 'alarm' ? 'alarm' : '', step.title);
+        if (!step.back || step.step === 'ask') return title;
+        const arrow = el('button', 'back px-arrow previous');
+        arrow.type = 'button';
+        arrow.dataset.nav = '';
+        arrow.setAttribute('aria-label', 'Back');
+        arrow.addEventListener('click', goBack);
+        return el('header', '', arrow, title);
+    };
     const text = () => step.message.split('\n\n').filter(Boolean).map(part => el('p', 'text', part));
     const beside = (save, name, ...kids) => [card(save, name), el('section', step.step === 'ask' ? 'side question' : 'side', head(), kids)];
-    const width = () => ({ join: 520, history: 680, compare: Math.max(600, (step.saves || []).length * 200 + 120) }[step.step] || (step.save ? 680 : 480));
+    const width = () => ({ join: 520, history: 700, compare: Math.max(600, (step.saves || []).length * 200 + 120) }[step.step] || (step.save ? 700 : 480));
 
     const layouts = {
         menu: () => beside(step.save, 'This computer', text(), el('div', 'rows start', step.options.map(row))),
@@ -238,7 +250,7 @@
         ask() {
             const [action, extra] = step.options;
             return beside(step.save, step.name, text(), el('div', 'buttons',
-                extra && link(extra, () => answer(1)), button(step.dismiss || 'Cancel', cancel),
+                extra && link(extra, () => answer(1)), button(step.dismiss || 'Cancel', step.back ? goBack : cancel),
                 action && button(action, () => answer(0), step.tone === 'danger' ? 'danger' : 'primary')));
         },
     };
@@ -319,12 +331,12 @@
     };
     const first = () => {
         const current = page.querySelector('.current [data-nav]');
-        return current || page.querySelector('.start [data-nav]') || page.querySelector('[data-nav]');
+        return current || page.querySelector('.start [data-nav]') || page.querySelector('.buttons [data-nav]');
     };
     document.addEventListener('keydown', event => {
         if (!step || event.defaultPrevented || event.isComposing) return;
         const { key } = event, active = document.activeElement, lost = !active || active === document.body;
-        if (key === 'Escape') { event.preventDefault(); bridge.cancel(); return; }
+        if (key === 'Escape') { event.preventDefault(); if (step.back) goBack(); else bridge.cancel(); return; }
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         // A held key must not run on into the next step.
         if (event.repeat && (key === 'Enter' || key === ' ')) { event.preventDefault(); return; }

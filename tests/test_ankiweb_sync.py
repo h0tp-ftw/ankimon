@@ -208,7 +208,8 @@ def test_first_computer_shows_the_words_once_the_save_is_sent(host, sent):
     menu = h.ui.choose_sync.call_args_list[-2]
     assert menu.args[0] == "Your shared save is up to date"
     assert menu.args[2][2] == "Pairing words" and menu.kwargs["toggle"] == 0
-    assert h.ui.choose_sync.call_args == shown
+    again = h.ui.choose_sync.call_args
+    assert again.args == shown.args and again.kwargs == {**shown.kwargs, "back": True}
     assert h.config == {_COLLECTION_SEED: seed}
 
 
@@ -303,6 +304,68 @@ def test_a_choice_on_the_other_computer_is_not_called_a_conflict(host, tmp_path)
     h.session.scan(manual=True)
     h.drain()
     assert h.ui.choose_sync.call_args.args[0] == "Merge Conflict"
+
+
+def test_every_step_after_the_first_leads_back_to_the_one_before(host, tmp_path):
+    h = host
+    back = integration.BACK
+
+    def walk(*answers, ask):
+        """Give ``answers`` in turn, and return the title of each step."""
+        h.ui.choose_sync.reset_mock()
+        h.ui.choose_sync.side_effect = answers
+        ask()
+        h.drain()
+        calls = h.ui.choose_sync.call_args_list
+        assert len(calls) == len(answers)
+        return [call.args[0] for call in calls], [c.kwargs["back"] for c in calls]
+
+    h.ui.enter_sync_code.return_value = back
+    titles, ways = walk(1, None, ask=h.session.menu)
+    assert titles == ["Play one game on all your computers"] * 2 and ways == [False] * 2
+    h.ui.enter_sync_code.assert_called_once_with(back=True)
+    assert not h.session.active() and h.session.pairing is None
+
+    store = _remote_progress(h, tmp_path)
+    change(store, 105)  # A conflict, so every row is there.
+    menu, before = "Your saves are out of sync", store.state.read_bytes()
+    media = sorted(h.peer.media.iterdir())
+    for row, title in (
+        (0, "Merge Conflict"),
+        (2, "Earlier saves"),
+        (3, "Type these words on your other computer"),
+        (4, "Disconnect this computer?"),
+    ):
+        titles, ways = walk(row, back, None, ask=h.session.menu)
+        assert titles == [menu, title, menu] and ways == [False, True, False]
+    # A question leads back to what it was about, and that one to the menu.
+    for row, title, questions in (
+        (0, "Merge Conflict", (0, 1)),
+        (2, "Earlier saves", (0,)),
+    ):
+        for choice in questions:
+            titles, ways = walk(row, choice, back, back, None, ask=h.session.menu)
+            assert titles[:2] == [menu, title] and titles[3:] == [title, menu]
+            assert ways == [False, True, True, True, False]
+    assert store.state.read_bytes() == before and h.session.active()
+    assert sorted(h.peer.media.iterdir()) == media
+    assert not integration.pending_import_info(store.target)
+
+    # One that opens by itself has nothing before it, but its question has.
+    titles, ways = walk(1, back, None, ask=lambda: h.session.scan(manual=True))
+    assert titles[0] == titles[2] == "Merge Conflict" and ways == [False, True, False]
+    h.ui.sync_error.assert_not_called()
+
+
+def test_menu_says_that_there_are_no_earlier_saves(host):
+    h = host
+    h.session._capture().create()
+    h.ui.choose_sync.side_effect = [1, None]
+    h.session.menu()
+    h.drain()
+    first, second = h.ui.choose_sync.call_args_list
+    assert first.args[0] == second.args[0] and not first.args[1]
+    assert "no earlier saves" in second.args[1]
 
 
 def test_words_still_work_after_the_collection_was_replaced(host, tmp_path):
@@ -490,7 +553,7 @@ def test_joining_waits_for_both_parts_of_sync(host, tmp_path, media_first):
     h.config.clear()
     h.ui.choose_sync.side_effect = [1, None]
 
-    def type_words():
+    def type_words(back):
         # A player can also type the words before the other computer has synced.
         assert not first.state.exists() and not list(first.media.iterdir())
         h.mw.on_sync_button_clicked.assert_not_called()
