@@ -997,8 +997,31 @@ def battle_lines(
             if after:
                 end_of_turn_lines.append(BattleLine(after, side))
 
+        recharging = battle_info.get("recharging")
+        if not isinstance(recharging, dict):
+            header = battle_info.get("battle_header")
+            recharging = header.get("recharging") if isinstance(header, dict) else None
+        if not isinstance(recharging, dict):
+            recharging = {}
+
+        def _recharging_status(side, pokemon, status):
+            if status in _RESIDUAL_STATUSES:
+                ability = _engine_ability(battle_info, side, pokemon)
+                if ability in _NO_RESIDUAL_DAMAGE.get(status, ()):
+                    return
+                end_of_turn_lines.append(
+                    translator.translate(
+                        _RESIDUAL_STATUSES[status], pokemon_name=pokemon.display_name
+                    )
+                )
+            stated_status_sides.add(side)
+
         # 2. Enemy attack section
-        if enemy_attack and enemy_attack != constants.DO_NOTHING_MOVE:
+        if recharging.get(constants.OPPONENT):
+            _recharging_status(
+                constants.OPPONENT, enemy_pokemon, _status_of(enemy_pokemon)
+            )
+        elif enemy_attack and enemy_attack != constants.DO_NOTHING_MOVE:
             attack_section(
                 constants.OPPONENT,
                 enemy_pokemon,
@@ -1010,7 +1033,9 @@ def battle_lines(
             )
 
         # 3. User attack section
-        if user_attack and user_attack != constants.DO_NOTHING_MOVE:
+        if recharging.get(constants.USER):
+            _recharging_status(constants.USER, main_pokemon, battle_status)
+        elif user_attack and user_attack != constants.DO_NOTHING_MOVE:
             # "fainted" gets no status line, for the same reason
             # _process_battle_effects excludes it: there is no status_fainted_* /
             # pokemon_is_fainted key, so it fell through to the generic

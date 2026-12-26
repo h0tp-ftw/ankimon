@@ -24,6 +24,8 @@ const MOBILE_I18N = {
         enemy_vulnerable: 'Wild {enemy} is vulnerable! What will you do?',
         companion_used: '{companion} used {move}!',
         enemy_used: 'Wild {enemy} used {move}!',
+        companion_recharging: '{companion} is recharging!',
+        enemy_recharging: 'Wild {enemy} is recharging!',
         caught: 'You caught {enemy}!',
         defeated: '{enemy} was defeated! {xp}',
         btn_catch: 'Catch',
@@ -47,6 +49,8 @@ const MOBILE_I18N = {
         enemy_vulnerable: '野生の{enemy}は目を回している！どうする？',
         companion_used: '{companion}の{move}！',
         enemy_used: '野生の{enemy}の{move}！',
+        companion_recharging: '{companion}は反動で動けない！',
+        enemy_recharging: '野生の{enemy}は反動で動けない！',
         caught: 'やった！{enemy}を捕まえた！',
         defeated: '野生の{enemy}を倒した！ {xp}',
         btn_catch: '捕まえる',
@@ -70,6 +74,8 @@ const MOBILE_I18N = {
         enemy_vulnerable: '¡El {enemy} salvaje está vulnerable! ¿Qué quieres hacer?',
         companion_used: '¡{companion} usó {move}!',
         enemy_used: '¡El {enemy} salvaje usó {move}!',
+        companion_recharging: '¡{companion} está recargando!',
+        enemy_recharging: '¡El {enemy} salvaje está recargando!',
         caught: '¡Atrapaste a {enemy}! ¡Bien hecho!',
         defeated: '¡Derrotaste al {enemy} salvaje! {xp}',
         btn_catch: 'Atrapar',
@@ -924,16 +930,26 @@ function renderReplayBattle(result) {
         }
 
         const turn = turns[idx];
+        const userRecharging = Boolean(turn.user_recharging) || !turn.user_attack;
+        const enemyRecharging = Boolean(turn.enemy_recharging) || !turn.enemy_attack;
         
         // 1. Player Attack
-        playerCard.classList.add('attack-dash');
-        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny), move: strong(turn.user_attack) }));
+        if (!userRecharging) {
+            playerCard.classList.add('attack-dash');
+        }
+        Menu.narrate(
+            userRecharging
+                ? mt('companion_recharging', { companion: strong(result.companion_name, result.companion_shiny) })
+                : mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny), move: strong(turn.user_attack) })
+        );
 
         const tPlayer = setTimeout(() => {
             playerCard.classList.remove('attack-dash');
             
             // Shake enemy and deplete enemy HP
-            enemyCard.classList.add('damaged');
+            if (!userRecharging) {
+                enemyCard.classList.add('damaged');
+            }
             setHp('enemy', turn.enemy_hp, enemyMax);
 
             const tEnemyHurt = setTimeout(() => {
@@ -947,12 +963,20 @@ function renderReplayBattle(result) {
                 }
 
                 // 2. Enemy Attack
-                enemyCard.classList.add('attack-dash');
-                Menu.narrate(mt('enemy_used', { enemy: strong(result.enemy_name, result.enemy_shiny), move: strong(turn.enemy_attack) }));
+                if (!enemyRecharging) {
+                    enemyCard.classList.add('attack-dash');
+                }
+                Menu.narrate(
+                    enemyRecharging
+                        ? mt('enemy_recharging', { enemy: strong(result.enemy_name, result.enemy_shiny) })
+                        : mt('enemy_used', { enemy: strong(result.enemy_name, result.enemy_shiny), move: strong(turn.enemy_attack) })
+                );
 
                 const tEnemyAttack = setTimeout(() => {
                     enemyCard.classList.remove('attack-dash');
-                    playerCard.classList.add('damaged');
+                    if (!enemyRecharging) {
+                        playerCard.classList.add('damaged');
+                    }
 
                     setHp('player', turn.comp_hp, playerMax);
 

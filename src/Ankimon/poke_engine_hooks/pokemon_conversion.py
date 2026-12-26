@@ -73,10 +73,14 @@ class _FormTolerantPokedex:
 
 def _patch_engine_constants():
     """Make doubles-targeted ally moves affect the user in Ankimon battles, and name
-    the Flash Fire boost for the battle text."""
+    the Flash Fire boost and recharge volatiles for the battle text."""
+    from .patches.moves import _MUST_RECHARGE, _recharge_move_ids
+
     if "allies" not in constants.MOVE_TARGET_SELF:
         constants.MOVE_TARGET_SELF.append("allies")
     constants.KNOWN_VOLATILE_STATUSES.add("flashfire")
+    constants.KNOWN_VOLATILE_STATUSES.update(_recharge_move_ids())
+    constants.KNOWN_VOLATILE_STATUSES.add(_MUST_RECHARGE)
 
 
 def _install_form_tolerant_pokedex():

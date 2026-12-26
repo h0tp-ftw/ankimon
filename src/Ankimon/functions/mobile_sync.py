@@ -561,6 +561,7 @@ def _heal_to_full(p) -> None:
         p.reset_bonuses()
     except Exception:
         pass
+    p.volatile_status = set()
 
 
 def detect_mobile_reviews(
@@ -785,17 +786,7 @@ def load_active_team_clones(ankimon_db, settings_obj, main_pokemon_fallback) -> 
 
     def heal_clone(p):
         p_clone = make_safe_clone(p)
-
-        max_hp_val = getattr(p_clone, "max_hp", 100)
-        if isinstance(max_hp_val, (int, float)):
-            p_clone.hp = max_hp_val
-            if hasattr(p_clone, "current_hp"):
-                p_clone.current_hp = max_hp_val
-            if hasattr(p_clone, "reset_bonuses"):
-                try:
-                    p_clone.reset_bonuses()
-                except Exception:
-                    pass
+        _heal_to_full(p_clone)
         return p_clone
 
     if not clones and main_pokemon_fallback is not None:
@@ -1636,16 +1627,7 @@ def _run_mobile_battles_impl(
                         from ..pyobj.pokemon_obj import PokemonObject
 
                         pkmn = PokemonObject(**data)
-                        max_hp_val = getattr(pkmn, "max_hp", 100)
-                        if isinstance(max_hp_val, (int, float)):
-                            pkmn.hp = max_hp_val
-                            if hasattr(pkmn, "current_hp"):
-                                pkmn.current_hp = max_hp_val
-                        if hasattr(pkmn, "reset_bonuses"):
-                            try:
-                                pkmn.reset_bonuses()
-                            except Exception:
-                                pass
+                        _heal_to_full(pkmn)
                         selected_override = pkmn
                 except Exception:
                     pass
@@ -1717,10 +1699,35 @@ def _run_mobile_battles_impl(
 
             from ..move_names import format_move_name
 
+            recharging = (
+                battle_info.get("recharging")
+                if isinstance(battle_info, dict)
+                else None
+            )
+            if not isinstance(recharging, dict):
+                header = (
+                    battle_info.get("battle_header")
+                    if isinstance(battle_info, dict)
+                    else None
+                )
+                recharging = (
+                    header.get("recharging") if isinstance(header, dict) else None
+                )
+            if not isinstance(recharging, dict):
+                recharging = {}
+
             turns_log.append(
                 {
-                    "user_attack": format_move_name(user_attack),
-                    "enemy_attack": format_move_name(enemy_attack),
+                    "user_attack": (
+                        "" if recharging.get("user") else format_move_name(user_attack)
+                    ),
+                    "enemy_attack": (
+                        ""
+                        if recharging.get("opponent")
+                        else format_move_name(enemy_attack)
+                    ),
+                    "user_recharging": bool(recharging.get("user")),
+                    "enemy_recharging": bool(recharging.get("opponent")),
                     "comp_hp": comp_hp_after,
                     "enemy_hp": enemy_hp_after,
                 }

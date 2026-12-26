@@ -27,6 +27,21 @@ _ACTED = {
     constants.OPPONENT: ("_ankimon_opponent_acted",),
 }
 
+# Marks an unfrozen damaging strike for recharge moves (including Substitute hits,
+# Endure at 1 HP where MUTATOR_DAMAGE is stripped, and 1-damage vs full-HP Sturdy).
+# Armed per resolve_move call by ``_install_recharge_moves`` and stripped immediately
+# after inspection so callers never see it.
+_RECHARGE_HIT = "_ankimon_recharge_hit"
+_RECHARGE_HIT_MARKERS = {
+    constants.USER: (_RECHARGE_HIT, constants.USER),
+    constants.OPPONENT: (_RECHARGE_HIT, constants.OPPONENT),
+}
+
+
+def _tracks_recharge_hits(mutator):
+    apply_instructions = getattr(mutator, "apply_instructions", None)
+    return isinstance(apply_instructions, dict) and _RECHARGE_HIT in apply_instructions
+
 
 def _no_state_change(*_args):
     return None

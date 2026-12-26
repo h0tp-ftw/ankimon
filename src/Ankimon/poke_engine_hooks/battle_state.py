@@ -270,13 +270,27 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         state._ankimon_booster_sides.discard(constants.USER)
     else:
         # Mobile sync reuses a companion for its next fight without the old state.
+        from .patches.moves import _MUST_RECHARGE, _recharge_move_ids
+
+        recharge_ids = _recharge_move_ids()
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
         player.volatile_status.discard("curse")
         player.volatile_status.discard("flashfire")
+        player.volatile_status = {
+            vs
+            for vs in player.volatile_status
+            if vs not in recharge_ids and vs != _MUST_RECHARGE
+        }
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         wild.volatile_status.discard("curse")
         if state is not None:
             wild.volatile_status.clear()
+        else:
+            wild.volatile_status = {
+                vs
+                for vs in wild.volatile_status
+                if vs not in recharge_ids and vs != _MUST_RECHARGE
+            }
         state = _AnkimonEngineState(
             reset_side(player), reset_side(wild), None, None, False
         )
@@ -516,10 +530,19 @@ def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
     """Return the player and opponent moves already committed for this round."""
     if state is None or mutator_full_reset not in (0, COMPANION_SWITCH):
         return None, None
+    from .patches.moves import _recharge_volatile_for
+
     user_move = None
     if _continues_battle(state, main_pokemon, mutator_full_reset):
-        user_move = state.user.active.forced_move()
-    return user_move, state.opponent.active.forced_move()
+        user_move = (
+            state.user.active.forced_move()
+            or _recharge_volatile_for(state.user.active)
+        )
+    opponent_move = (
+        state.opponent.active.forced_move()
+        or _recharge_volatile_for(state.opponent.active)
+    )
+    return user_move, opponent_move
 
 
 def locked_in_moves(state, main_pokemon, enemy_pokemon, mutator_full_reset):
