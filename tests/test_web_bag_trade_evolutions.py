@@ -761,3 +761,39 @@ def test_the_web_bag_hands_the_loaded_record_to_check_evo_item(shop_obj):
     assert bag.calls == [("kirlia-1", 281, _DAWN_STONE, record)]
     # Exactly one read: the gender arrives with the id, not from a second query.
     assert reads == ["kirlia-1"]
+
+
+def test_held_item_picker_and_unequip_use_localized_item_name(shop_obj, monkeypatch):
+    from Ankimon.localized_text import _load
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+    from Ankimon.services import services as real_services
+    from harness.fixtures import build_pokemon
+
+    _load.cache_clear()
+    settings = types.SimpleNamespace(
+        get=lambda key, default=None: 9 if key == "misc.language" else default
+    )
+    mon = build_pokemon({"species": "Pikachu", "level": 10}).to_dict()
+    mon["held_item"] = "poke-ball"
+    stub_services = _stub_services([mon])
+    stub_services.settings = settings
+    stub_services.db.get_pokemon = lambda _id: mon
+    monkeypatch.setattr(real_services, "settings", settings)
+    monkeypatch.setattr(PokemonObject, "remove_held_item", lambda self: None)
+
+    class _UnequipHost:
+        item_window = None
+
+        def _invalidate_pokemon_cache(self):
+            pass
+
+    with patch.object(shop_obj, "services", stub_services):
+        choice = shop_obj.AnkimonItemsWeb.get_pokemon_choices(_StubHost())["choices"][0]
+        result = shop_obj.AnkimonItemsWeb.handle_unequip_item(
+            _UnequipHost(), mon["individual_id"], "poke-ball"
+        )
+
+    assert choice["h"] == "poke-ball"
+    assert choice["hn"] == "Poké Ball"
+    assert result["ok"] is True, result
+    assert result["message"] == "Unequipped Poké Ball from Pikachu."
