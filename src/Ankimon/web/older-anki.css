@@ -116,9 +116,12 @@
         background-clip: text;
     }
     :root[data-theme="light"] .grotto-word.pearly { --top: var(--type-ghost); --one: var(--type-ghost); --two: var(--type-ghost); --three: var(--type-ghost); }
-    /* In the light theme, the words in the barn lie on the barn itself, also those in the panels.
+    /* In the light theme, the words in the barn are white from dusk to dawn. Night can fall slowly in
+       an old browser, so the panels are dark blue at once: white words on a white panel can't be read.
+       From dawn on, the words are dark, and all of them lie on the barn itself.
        The lighthouse has words with the same class. */
-    :root[data-theme="light"]:has(.barn) .after-dark > .side-frame { --plate: transparent; }
+    :root[data-theme="light"]:has(.barn) .after-dark > .side-frame { --plate: #27295d; }
+    :root[data-theme="light"]:has(.barn) .after-dark.at-dawn > .side-frame { --plate: transparent; }
     :root[data-theme="light"]:has(.barn) :is(.after-dark:not(.sidebar, .side), .side.after-dark > :not(.custom-select), .side.after-dark .custom-select-trigger) {
         --line: transparent; --line-soft: transparent; --bg-card: transparent; --bg-darker: transparent; --disabled: transparent; --nav-current: transparent; --stepper-hover: transparent;
         --value: var(--text-bright); --text-muted: var(--text-bright); --text-nav: var(--text-bright); --text-off: var(--text-bright); --switch-off: var(--text-bright);
