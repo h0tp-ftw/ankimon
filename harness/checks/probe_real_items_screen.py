@@ -328,6 +328,21 @@ def _run(directory):
         )
         assert js(headings) == ["Every day", "Only today", "TMs"], js(headings)
         click(tile("antidote"))
+        # A wish with a goal. Up and Down leave the slider, Left and Right move it.
+        goals = lambda: db.get_user_data("item_wishlist_goals")  # noqa: E731
+        assert text("#wishlist-btn").strip() == "Add to item wishlist"
+        click("#wishlist-btn")
+        wait("document.querySelector('.wish-tick') !== null")
+        js("document.querySelector('#goal').focus()")
+        for _ in range(3):
+            press(Qt.Key.Key_Right)
+        assert _wait_until(lambda: goals() == {"antidote": 3}), goals()
+        press(Qt.Key.Key_Down)
+        assert js("document.activeElement.id") == "goal"
+        press(Qt.Key.Key_Up)
+        assert js("document.activeElement.id") == "wishlist-btn"
+        settle()
+        assert (goals(), text("#goal-value")) == ({"antidote": 3}, "3")
         for left in (2, 1):
             click("#buy-btn")
             wait(f"document.querySelector('{tile('antidote')} .tile-note').textContent === '{left} left'")
@@ -335,7 +350,14 @@ def _run(directory):
         # Two clicks before Python answers still buy only the last one.
         js("document.querySelector('#buy-btn').click(); document.querySelector('#buy-btn').click()")
         wait("document.querySelector('#buy-btn').textContent.trim() === 'Sold out'")
+        # The last one also reaches the goal. The slider can't be moved while it says so.
+        assert text("#wishlist-btn").strip() == "Goal reached 3/3"
+        js("(goal => { goal.value = 1; goal.dispatchEvent(new Event('input', {bubbles: true})); })"
+           "(document.querySelector('#goal'))")
         settle()
+        assert not js("document.querySelector('#toast').classList.contains('error')"), text("#toast")
+        wait("document.querySelector('#wishlist-btn').textContent.trim() === 'Add to item wishlist'")
+        assert goals() == {} and "antidote" not in driver.services.settings.get("gui.item_wishlist")
         assert js("document.querySelector('#buy-btn').disabled")
         assert js("document.activeElement.dataset.itemName") == "antidote"
         assert text("#det-balance") == "The shop has more tomorrow."

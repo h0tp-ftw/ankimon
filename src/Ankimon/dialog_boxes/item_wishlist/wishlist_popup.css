@@ -46,6 +46,10 @@ body {
 
 /* The sentence names every item, so the pop-up still makes sense without them. */
 .ankimon-sprites-hidden .wishlist-pictures { display: none; }
+.ankimon-sprites-hidden #wishlist-popup {
+    grid-template-areas: "words" "actions";
+    grid-template-columns: minmax(0, 1fr);
+}
 
 .wishlist-words { grid-area: words; min-width: 0; }
 

@@ -78,17 +78,12 @@ def wishlist(monkeypatch, tmp_path):
     services.reset()
 
 
-def _install(module, *names, complete=True):
-    """Lay the sprites down, as a finished download leaves them: the pictures,
-    and the completion flag the daily check waits for. ``complete=False``
-    stands in for a cancelled extraction that left pictures behind."""
+def _install(module, *names):
+    """Lay the sprites down. There is no ``download_complete.flag``: Ankimon 1.52-E
+    and older kept it elsewhere or wrote none, and their sprites are still in use."""
     module.sprites.mkdir(parents=True)
     for name in names:
         (module.sprites / f"{name}.png").write_bytes(b"")
-    flag = module.sprites.parent / "download_complete.flag"
-    flag.parent.mkdir(parents=True, exist_ok=True)
-    if complete:
-        flag.write_bytes(b"")
 
 
 def test_pool_holds_rewards_shop_items_and_tms(wishlist):
@@ -101,8 +96,11 @@ def test_pool_holds_rewards_shop_items_and_tms(wishlist):
     assert pool == sorted(set(pool))
 
 
-def test_pool_keeps_the_default_wish_before_the_sprites_are_downloaded(wishlist):
-    assert "linking-cord" in wishlist.item_pool()
+def test_pool_before_the_sprites_are_downloaded(wishlist):
+    """The default wish, and what the shop sells even then."""
+    from Ankimon.pyobj.ankimon_shop import DAILY_LIMITS
+
+    assert {"linking-cord", *DAILY_LIMITS} <= set(wishlist.item_pool())
 
 
 def test_clean_wishlist_keeps_pool_items_and_what_was_saved(wishlist):
@@ -294,30 +292,42 @@ def test_shop_check_waits_for_the_sprites_and_does_not_count_as_the_days_check(w
         events.disable()
 
 
-def test_shop_check_waits_for_a_whole_sprite_pack(wishlist, monkeypatch):
-    """A cancelled or failed extraction can leave PNGs behind. Stock read from
-    a half-installed pack is not the stock the player keeps, so the day stays
-    unchecked until the download's completion flag lands."""
-    from Ankimon.events import events
-    from Ankimon.services import services
+def test_a_finished_download_starts_the_days_check_over(wishlist, monkeypatch):
+    """A cancelled extraction leaves some pictures behind, and with them a smaller
+    shop. A check that found nothing there must not count for the whole one."""
+    from Ankimon import background_ops
 
-    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
-    _install(wishlist, "potion", complete=False)
-    services.settings.values["gui.item_wishlist"] = ["potion"]
-    events.enable()
-    try:
-        assert wishlist.sprite_download_complete() is False
-        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == []
-        assert services.db.user_data == {}
+    _install(wishlist, "ether")
+    monkeypatch.setattr(background_ops, "call_when_anki_idle", lambda check, _name: check())
+    stock = _Shop(items=["ether"])
+    monkeypatch.setattr(wishlist, "_shop_manager", lambda: stock)
+    wishlist.services.settings.set("gui.item_wishlist", ["potion"])
+    asked = []
+    monkeypatch.setattr(
+        wishlist.services, "ui",
+        type("Ui", (), {"show_wishlist_popup": lambda self, message, **_: asked.append(message) or True})(),
+    )
 
-        # The download finishes: the same day's shop is read after all.
-        (wishlist.sprites.parent / "download_complete.flag").write_bytes(b"")
-        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
-        assert services.db.user_data == {}
-        assert wishlist._asked_today() is True
-    finally:
-        events.drain()  # Leave nothing for the next test's buffer.
-        events.disable()
+    wishlist._check_shop()
+    assert wishlist._checked_today() and not asked
+    stock.items = [{"name": "potion"}]
+    wishlist.on_sprites_installed()
+    assert asked == ["Potion is in today's shop."]
+    # Also after a notice about the smaller shop.
+    wishlist.on_sprites_installed()
+    assert len(asked) == 2
+
+
+def test_the_shop_does_not_announce_what_the_player_can_only_have_once(wishlist):
+    """The shop refuses to sell a second one."""
+    _install(wishlist, "potion")
+    _wish(wishlist, "firepunch", "rotom-catalog", "potion", potion=3)
+    shop = _Shop(items=["rotom-catalog", "potion"], tms=["firepunch"])
+    assert wishlist.shop_stock(shop) == {"rotom-catalog", "potion", "firepunch"}
+
+    for name in ("rotom-catalog", "firepunch"):
+        wishlist.services.db.rows.append({"item_name": name, "quantity": 1})
+    assert wishlist.notify_shop_wishlist(shop) == ["potion"]
 
 
 def test_an_undelivered_notice_is_not_the_days_check(wishlist, monkeypatch):
@@ -724,8 +734,10 @@ def test_settings_page_offers_every_item_and_then_a_search():
 # --- The shop's stock follows the sprites -------------------------------------
 
 
-def test_shop_pool_rebuilds_when_a_download_lands_during_its_first_build(monkeypatch):
+def test_shop_pool_rebuilds_when_a_download_lands_during_its_first_build(monkeypatch, tmp_path):
     shop = importlib.import_module("Ankimon.pyobj.ankimon_shop")
+    monkeypatch.setattr(shop, "_DAILY_ITEMS_POOL", None)
+    monkeypatch.setattr(shop, "items_path", tmp_path)
     stock = []
     builds = []
 
@@ -744,6 +756,23 @@ def test_shop_pool_rebuilds_when_a_download_lands_during_its_first_build(monkeyp
     # Built once: the next call reads the cache.
     assert shop.get_daily_items_pool() == [{"name": "potion"}]
     assert len(builds) == 2
+
+
+def test_a_failed_download_is_offered_once(monkeypatch, tmp_path):
+    """The caches are cleared after a failure too, but there is nothing to build from."""
+    shop = importlib.import_module("Ankimon.pyobj.ankimon_shop")
+    offers = []
+
+    def daily_item_list():
+        offers.append(1)
+        shop.invalidate_daily_items_pool()
+        return []
+
+    monkeypatch.setattr(shop, "_DAILY_ITEMS_POOL", None)
+    monkeypatch.setattr(shop, "items_path", tmp_path / "missing")
+    monkeypatch.setattr(shop, "daily_item_list", daily_item_list)
+    assert shop.get_daily_items_pool() == shop.get_daily_items_pool() == []
+    assert len(offers) == 1
 
 
 def test_clearing_the_item_caches_also_drops_the_shops_stock(monkeypatch):

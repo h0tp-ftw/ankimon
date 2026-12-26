@@ -5,7 +5,7 @@ from functools import lru_cache
 from ..services import services
 from ..study_day import study_day_key
 from ..utils import daily_item_list
-from ..resources import pokemon_tm_learnset_path
+from ..resources import items_path, pokemon_tm_learnset_path
 
 # Daily Rotating Items Pool, built on first use rather than at import time.
 #
@@ -40,7 +40,8 @@ def get_daily_items_pool():
     A build that returns after that describes the sprites from before the
     download, so it is not committed: the loop builds again. Without this, a
     download from the agreement left an empty shop until Anki restarted
-    (#1025).
+    (#1025). After a failed download there is still nothing to build from, and
+    building again would only ask for the download again.
     """
     global _DAILY_ITEMS_POOL
     for _ in range(3):
@@ -50,7 +51,7 @@ def get_daily_items_pool():
         built = [
             i for i in daily_item_list() or [] if i["name"] not in DAILY_LIMITS
         ]
-        if generation == _DAILY_ITEMS_POOL_GENERATION:
+        if generation == _DAILY_ITEMS_POOL_GENERATION or not items_path.is_dir():
             _DAILY_ITEMS_POOL = built
     return _DAILY_ITEMS_POOL or []
 

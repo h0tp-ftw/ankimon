@@ -24,6 +24,7 @@ from pathlib import Path
 
 from ..events import events
 from ..services import services
+from .item_usage import ONE_TIME_ITEMS
 from ..study_day import study_day_key, study_day_start
 
 SETTING_KEY = "gui.item_wishlist"
@@ -135,23 +136,6 @@ def item_sprites_installed() -> bool:
         return False
 
 
-def sprite_download_complete() -> bool:
-    """True once the sprite download reports itself finished.
-
-    A cancelled or failed extraction can still leave PNGs behind, so pictures
-    in the folder are not proof that the pack is whole: the shop's stock built
-    from a half-installed pack is not the stock the player will keep. The
-    download drops its completion flag when the pack is in place; until then
-    the day's shop check waits.
-    """
-    try:
-        from ..resources import user_path_sprites
-
-        return (Path(user_path_sprites) / "download_complete.flag").is_file()
-    except OSError:
-        return False
-
-
 def item_pool() -> list[str]:
     """Every item a player can wish for: review rewards, the shop's stock and
     its TMs.
@@ -159,10 +143,10 @@ def item_pool() -> list[str]:
     Bundled sprites come in through the review rewards, so the default wish
     stays saveable on a fresh install that has not downloaded its sprites yet.
     """
-    from ..pyobj.ankimon_shop import get_daily_items_pool, tm_move_names
+    from ..pyobj.ankimon_shop import DAILY_LIMITS, get_daily_items_pool, tm_move_names
     from ..utils import get_review_item_pool
 
-    names = set(get_review_item_pool())
+    names = {*get_review_item_pool(), *DAILY_LIMITS}
     if item_sprites_installed():
         names.update(item["name"] for item in get_daily_items_pool())
     names.update(tm_move_names())
@@ -233,17 +217,23 @@ def describe(item_id: str) -> dict:
 
 
 def shop_stock(shop_manager) -> set[str]:
-    """The identifiers in today's shop: its items and its TMs.
+    """What is news in today's shop: its items and its TMs.
 
     What the shop has every day (``DAILY_LIMITS``) is left out. It would be news
-    every single day, and it doesn't disappear when the shop refreshes.
+    every single day, and it doesn't disappear when the shop refreshes. So is a TM
+    or a one-time item that the player owns, as the shop doesn't sell a second one.
     """
-    names = set()
-    for stock in (shop_manager.get_daily_items(), shop_manager.get_daily_tms()):
-        for item in stock or []:
-            if isinstance(item, dict) and isinstance(item.get("name"), str):
-                names.add(item["name"])
-    return names
+
+    def names(stock):
+        return {
+            item["name"]
+            for item in stock or []
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        }
+
+    items, tms = names(shop_manager.get_daily_items()), names(shop_manager.get_daily_tms())
+    only_once = tms | (items & ONE_TIME_ITEMS)
+    return (items | tms) - {name for name in only_once if owned_count(name)}
 
 
 def shop_message(found: list[str]) -> tuple[str, str]:
@@ -349,14 +339,8 @@ def notify_shop_wishlist(shop_manager=None) -> list[str]:
         if _asked_today():
             return []
         shop = shop_manager or _shop_manager()
-        if (
-            shop is None
-            or not item_sprites_installed()
-            or not sprite_download_complete()
-        ):
-            # There is no shop to read yet. On a fresh install the sprites are
-            # not downloaded, and a half-installed pack's stock is not the
-            # one the player keeps: neither counts as a check.
+        if shop is None or not item_sprites_installed():
+            # There is no shop to read yet, so this doesn't count as a check.
             return []
         stock = shop_stock(shop)
         found = [item for item in wished_items() if item in stock]
@@ -463,6 +447,17 @@ def on_profile_open() -> None:
     from ..background_ops import call_when_anki_idle
 
     call_when_anki_idle(_check_shop, "Item Wishlist shop notice")
+
+
+def on_sprites_installed() -> None:
+    """A sprite download finished, and the shop's stock comes from the sprites. So
+    today's check starts over, whatever a cancelled download had left in the shop."""
+    try:
+        services.db.set_user_data(_CHECKED_DAY_KEY, None)
+    except Exception as exc:
+        _log_error(f"Could not start the Item Wishlist's shop check over: {exc}")
+    setattr(services, _ASKED_RECORD, None)
+    on_profile_open()
 
 
 def on_review_end(new_state, old_state) -> None:

@@ -761,7 +761,8 @@
         }
         if ($('item-panel').contains(target)) {
             if (target.id === 'goal' && !vertical) return false;  // Moves the slider.
-            return focusOn(neighbor(target, [$('close-panel'), ...actionButtons()], key)) || (step < 0 && focusTile());
+            return focusOn(neighbor(target, [$('close-panel'), ...actionButtons()], key)) || (step < 0 && focusTile())
+                || target.id === 'goal';  // Or Down would lower the goal.
         }
         return target === document.body && focusTile();
     }
@@ -892,6 +893,7 @@
         });
         $('goal').addEventListener('input', () => {
             const item = itemNamed(state.selected);
+            if (state.reached) return paintWish(item);  // It is off the wishlist already.
             state.draft = {name: item.name, goal: [0, ...goalSteps(item)][$('goal').value]};
             paintWish(item);
             clearTimeout(goalTimer);

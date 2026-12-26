@@ -1145,7 +1145,6 @@ def _check_item_wishlist_popup(services):
     with (
         patch.object(item_wishlist, "_shop_manager", Shop),
         patch.object(item_wishlist, "item_sprites_installed", lambda: True),
-        patch.object(item_wishlist, "sprite_download_complete", lambda: True),
     ):
         try:
             # A review begins while the first notice's page is still loading.
