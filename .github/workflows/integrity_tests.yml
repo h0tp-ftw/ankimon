@@ -41,8 +41,9 @@ jobs:
       matrix:
         include:
           - {anki: newest, python: '3.12', packages: ''}
-          # The oldest that Ankimon supports (addon.json), with the Qt that came with it
-          - {anki: 2.1.66, python: '3.9', packages: aqt==2.1.66 anki==2.1.66 PyQt6==6.5.0 PyQt6-Qt6==6.5.0}
+          # The oldest that Ankimon supports (addon.json), with the Qt that came with it.
+          # Its aqt can't be imported without the browser.
+          - {anki: 2.1.66, python: '3.9', packages: aqt==2.1.66 anki==2.1.66 PyQt6==6.5.0 PyQt6-Qt6==6.5.0 PyQt6-WebEngine==6.5.0 PyQt6-WebEngine-Qt6==6.5.0}
     steps:
     - name: Checkout code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -68,7 +69,7 @@ jobs:
     - name: Install system dependencies for headless Qt
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 x11-utils libegl1 libpulse0 libnss3 libasound2t64 libva2 libva-drm2
+        sudo apt-get install -y -qq --no-install-recommends xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 x11-utils libegl1 libpulse0 libnss3 libasound2t64 libva2 libva-drm2 libgbm1 libxcomposite1 libxdamage1 libxrandr2 libxtst6
     - name: Install Python dependencies
       run: |
         uv pip install --system -r requirements.txt ${{ matrix.packages }}
