@@ -108,6 +108,9 @@ STATE = {
     "Ankimon.singletons:_items_web_window": (PROCESS, _QT),
     "Ankimon.singletons:_ankidex_window": (PROCESS, _QT),
     "Ankimon.startup:_file_check_dialog": (PROCESS, _QT),
+    # The Rare Encounter Alert pop-up: one frameless window per process. It
+    # hides itself and drops pending content when a profile closes.
+    "Ankimon.dialog_boxes.rare_encounter_alerts.rare_encounter_alerts:_popup": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:badges": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:merged_pixmap": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:message_box_text": (PROCESS, _QT),

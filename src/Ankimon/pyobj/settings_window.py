@@ -447,6 +447,17 @@ class SettingsWindow(QMainWindow):
                     "XP Bar Location",
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
+                    # The Rare Encounter Alert groups, mirroring the web
+                    # settings' checklist (the labels in setting_name.json).
+                    "Rare Alert: Legendary",
+                    "Rare Alert: Mythical",
+                    "Rare Alert: Ultra Beast",
+                    "Rare Alert: Paradox",
+                    "Rare Alert: Mega",
+                    "Rare Alert: Gigantamax",
+                    "Rare Alert: Regional Form",
+                    "Rare Alert: New Encounters",
+                    "Rare Alert: Always Catch Wishlist",
                     "Pop-Up on Item Receive",
                 ],
                 "subgroups": {

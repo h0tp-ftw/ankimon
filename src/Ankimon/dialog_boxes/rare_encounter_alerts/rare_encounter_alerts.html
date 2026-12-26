@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon</title>
+    <!-- Python sends the content with window.showRareEncounterAlert(). -->
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.3">
+    <link rel="stylesheet" href="rare_encounter_alerts.css?v=20261225">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <main id="rare-encounter-alert" class="px-box" role="dialog" aria-labelledby="encounter-heading" aria-describedby="encounter-message">
+        <div id="encounter-picture" class="encounter-picture" aria-hidden="true"></div>
+        <div class="encounter-words">
+            <h2><span id="encounter-heading">Rare encounter!</span><span class="px-alert" role="img" aria-label="Something rare appeared"></span></h2>
+            <p id="encounter-message"></p>
+            <p id="encounter-detail"></p>
+        </div>
+        <div class="encounter-actions">
+            <button id="encounter-close" class="px-button primary" type="button">Close</button>
+        </div>
+    </main>
+    <script src="rare_encounter_alerts.js?v=20261225"></script>
+</body>
+</html>

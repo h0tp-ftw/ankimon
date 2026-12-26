@@ -55,6 +55,13 @@ SCREENS = {
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
         ("pc", "ankimon_pc_web", "pc.html", "pc.js evolution.js", "pc.css"),
         (
+            "rare_encounter_alerts",
+            "dialog_boxes/rare_encounter_alerts",
+            "rare_encounter_alerts.html",
+            "rare_encounter_alerts.js",
+            "rare_encounter_alerts.css",
+        ),
+        (
             "mobile",
             "ankimon_mobile_web",
             "mobile.html",
