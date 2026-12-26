@@ -1645,17 +1645,15 @@ def save_main_pokemon_progress(
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
                 for reward_exp, ev_yield, defeated_id in rewards:
-                    reward_notes, _, reward_pending = (
-                        _calculate_mobile_reward(
-                            record,
-                            reward_exp,
-                            ev_yield,
-                            settings_obj,
-                            1,
-                            xp_share=False,
-                            defeated_id=defeated_id,
-                            moves_before=moves_before,
-                        )
+                    reward_notes, _, reward_pending = _calculate_mobile_reward(
+                        record,
+                        reward_exp,
+                        ev_yield,
+                        settings_obj,
+                        1,
+                        xp_share=False,
+                        defeated_id=defeated_id,
+                        moves_before=moves_before,
                     )
                     notes += reward_notes
                     pending += [m for m in reward_pending if m not in pending]
@@ -2039,6 +2037,25 @@ _SHINY_CHARM_SCAN_NEVER = object()
 _shiny_charm_catch_scan_save = _SHINY_CHARM_SCAN_NEVER
 
 
+def _caught_hp(enemy_pokemon: PokemonObject, max_hp: int, ball: str) -> int:
+    """Return the HP a caught Pokémon enters storage with.
+
+    Faint-catches, mobile catches (no ``ball``), and Heal Ball catches always
+    enter at full HP. Other thrown balls keep the wild Pokémon's remaining HP
+    (clamped to ``[1, max_hp]``), so Heal Ball has a real effect.
+    """
+    if not ball or ball == "heal-ball":
+        return max_hp
+    hp = getattr(enemy_pokemon, "hp", None)
+    if (
+        isinstance(hp, bool)
+        or not isinstance(hp, (int, float))
+        or not math.isfinite(hp)
+    ):
+        return max_hp
+    return max(1, min(max_hp, int(hp)))
+
+
 def save_caught_pokemon(
     enemy_pokemon: PokemonObject,
     nickname: Union[str, None] = None,
@@ -2051,6 +2068,7 @@ def save_caught_pokemon(
     """
     global _shiny_charm_catch_scan_save
     enemy_pokemon.xp = 0
+    ball = str(spend_item).strip().lower() if isinstance(spend_item, str) else ""
     # Use to_dict() so the caught record shares the canonical shape with
     # saved main Pokemon (includes base_stats, level-scaled stats, cp,
     # nature). Then override caught-only fields.
@@ -2074,9 +2092,11 @@ def save_caught_pokemon(
             "special_form": None,
             "is_favorite": False,
             "held_item": None,
-            "current_hp": _max_hp,
+            "current_hp": _caught_hp(enemy_pokemon, _max_hp, ball),
         }
     )
+    if ball:
+        caught_pokemon["pokeball"] = ball
     # Recompute CP against the overridden (zeroed) EVs.
     caught_pokemon["cp"] = calculate_cp_from_dict(caught_pokemon)
 
@@ -2107,6 +2127,13 @@ def save_caught_pokemon(
     if spend_item is not None:
         extra["spend_item"] = spend_item
     save_success = db.save_pokemon(caught_pokemon, **extra)
+
+    if save_success and ball and ball != "heal-ball":
+        status = getattr(enemy_pokemon, "battle_status", None)
+        from ..pyobj.pokemon_obj import bench_status, is_lasting_status
+
+        if is_lasting_status(status):
+            bench_status(caught_pokemon["individual_id"], status)
 
     if save_success and is_live_enemy:
         enemy_pokemon.already_caught = True

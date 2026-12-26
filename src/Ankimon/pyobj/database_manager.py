@@ -1943,6 +1943,8 @@ class AnkimonDB:
         if not isinstance(stored, dict):
             return pokemon_data
         gift = {key: stored[key] for key in ("gift_id", "gift_from") if stored.get(key)}
+        if stored.get("pokeball") and not pokemon_data.get("pokeball"):
+            gift["pokeball"] = stored["pokeball"]
         return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(

@@ -613,7 +613,7 @@ def _check_poke_balls(driver, bag, db):
     assert (db.get_pokemon_count(), left()) == (total + 1, balls - 2)
     assert db.get_badge("17")["achieved"] and services.achievements["17"]
     (new,) = [r for r in db.get_all_pokemon() if r["individual_id"] not in before]
-    assert (new["id"], new["level"]) == (143, 9) and new["current_hp"] > 3
+    assert (new["id"], new["level"], new["current_hp"]) == (143, 9, 3)
     assert wild._ankimon_encounter_token is not token and wild.hp == wild.max_hp
     assert caught == [1] and services.tracker.caught == 0
     assert services.main_pokemon.stat_stages["atk"] == 0
