@@ -1293,11 +1293,67 @@ def dismiss_mobile_reviews(db):
     return count
 
 
+class _EvolutionCheck(NamedTuple):
+    """Deferred post-commit level-evolution check for one recipient."""
+
+    db: object
+    identity: tuple
+    individual_id: str
+
+
+def _check_committed_evolution(db, identity, individual_id):
+    """Run desktop's level-evolution check on a fresh committed record.
+
+    Must run on the GUI thread after the reward transaction exits (so
+    ``utils.in_bulk_resolve`` has been restored). Guarded against DB/profile
+    switches, missing records, and headless/dead evolution windows.
+    """
+    from ..events import events
+    from ..services import services
+    from .pokedex_functions import check_evolution_for_pokemon
+
+    if services.db is not db or db.identity_token() != identity:
+        return None
+    evo_window = services.ui.get_evolution_window() if services.ui is not None else None
+    if evo_window is None:
+        return None
+    record = db.get_pokemon(individual_id)
+    if (
+        not isinstance(record, dict)
+        or record.get("id") is None
+        or record.get("level") is None
+    ):
+        return None
+    evo_id = check_evolution_for_pokemon(
+        record.get("individual_id", individual_id),
+        record["id"],
+        record["level"],
+        evo_window,
+        bool(record.get("everstone", False)),
+        bool(record.get("evolution_rejected", False)),
+        current_attacks=record.get("attacks")
+        if isinstance(record.get("attacks"), list)
+        else None,
+        gender=record.get("gender"),
+        nature=record.get("nature"),
+    )
+    if evo_id is not None:
+        events.emit(
+            "evolution_offered",
+            pokemon=record.get("name"),
+            individual_id=individual_id,
+            trigger="level",
+            evo_id=evo_id,
+        )
+    return evo_id
+
+
 def _run_after_commit(callbacks, logger=None):
     """Publish committed mobile rewards to the live game, on the GUI thread.
 
-    A callback can return an automatic moveset change to tell the player about:
-    the Pokémon's id and name, and its moves before and after.
+    A callback can return an automatic moveset change to tell the player about
+    (the Pokémon's id and name, and its moves before and after), or an
+    ``_EvolutionCheck`` to run once per recipient after all refreshes finish.
     """
     if not callbacks:
         return
@@ -1308,6 +1364,7 @@ def _run_after_commit(callbacks, logger=None):
         from .trainer_functions import learned_moves_message, show_learned_moves
 
         changes = {}
+        evo_checks = {}
         for callback in pending:
             try:
                 change = callback()
@@ -1315,11 +1372,26 @@ def _run_after_commit(callbacks, logger=None):
                 if logger:
                     logger.log("warning", f"Could not refresh a mobile reward: {error}")
                 continue
-            if isinstance(change, tuple):
+            if isinstance(change, _EvolutionCheck):
+                # Deduplicate per individual_id so multi-award batches only
+                # check once against the final committed record.
+                evo_checks[str(change.individual_id)] = change
+            elif isinstance(change, tuple):
                 # A later reward of the same batch has the same moves before it.
                 changes[change[0]] = change[1:]
         # One tooltip for the whole batch, or each would cover the last.
         show_learned_moves(*(learned_moves_message(*c) for c in changes.values()))
+        for check in evo_checks.values():
+            try:
+                _check_committed_evolution(
+                    check.db, check.identity, check.individual_id
+                )
+            except Exception as error:
+                if logger:
+                    logger.log(
+                        "warning",
+                        f"Could not check evolution for {check.individual_id}: {error}",
+                    )
 
     # Qt can be unavailable on a worker during startup or shutdown.
     if threading.current_thread() is threading.main_thread():
@@ -2348,9 +2420,9 @@ def _run_mobile_battles_impl(
         # winning companion took 100% and the share target got nothing on every
         # mobile-resolved battle. The share is applied through the same mobile
         # attribution path used for teammates (below), so bulk-resolve UI
-        # suppression / thread serialisation still hold — the mobile path does
-        # not open the evolution window for companions, so we intentionally do
-        # not route through the desktop evo-triggering xp_share_gain_exp here.
+        # suppression / thread serialisation still hold. Any level-ups run
+        # their evolution check post-commit via after_commit instead of inline
+        # inside the desktop xp_share_gain_exp helper.
         xp_share_pending = {}  # target_id -> accumulated xp across all companions
         for cid, earned_xp in companion_xp.items():
             evs_gained = companion_evs.get(
@@ -3064,6 +3136,8 @@ def _attribute_xp_and_evs_to_companion(
         after_commit.append(refresh_committed_reward)
         if auto_moves:
             after_commit.append(replaced_moves)
+        if heal_pending:
+            after_commit.append(lambda: _EvolutionCheck(db, identity, companion_id))
         return
 
     def notify_level_up():
@@ -3090,6 +3164,8 @@ def _attribute_xp_and_evs_to_companion(
         callbacks.extend([refresh_committed_reward, notify_level_up])
     if auto_moves:
         callbacks.append(replaced_moves)
+    if heal_pending and not in_bulk:
+        callbacks.append(lambda: _EvolutionCheck(db, identity, companion_id))
     if pending and not in_bulk:
         from .mobile_moves import offer_mobile_moves
 
