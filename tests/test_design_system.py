@@ -239,3 +239,51 @@ def test_shared_parts_hold_still_for_players_who_reduce_motion():
 def test_agents_guide_points_to_the_design_system():
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "docs/design-system.md" in agents and "pixel-ui.css" in agents
+
+
+@pytest.mark.parametrize("name", ["items", "settings", "pc", "ankidex"])
+def test_search_boxes_and_clear_buttons_are_easy_to_click(name):
+    """Search boxes focus on click anywhere and clear buttons are at least 24x24px."""
+    page, _script, layout = SCREENS[name]
+    label = re.search(
+        r'<label\b([^>]*\bclass="[^"]*\bsearch-container\b[^"]*"[^>]*)>(.*?)</label>',
+        page,
+        flags=re.S,
+    )
+    assert label, f"{name}: .search-container should be a <label>"
+    attrs, body = label.groups()
+    target = re.search(r'\bfor="([^"]+)"', attrs)
+    field = re.search(r'<input\b[^>]*\bid="([^"]+)"', body)
+    assert target and field and target[1] == field[1], (
+        f"{name}: search <label> for= must match its <input> id"
+    )
+    assert 'id="clear-search"' in body
+
+    css = re.sub(
+        r"/\*.*?\*/", "", layout if name == "ankidex" else SHELL_CSS, flags=re.S
+    )
+    input_sel = (
+        r"#pokemon-search" if name == "ankidex" else r"\.search-container\s+input"
+    )
+    btn_sel = r"#clear-search" if name == "ankidex" else r"\.search-container\s+button"
+    input_rule = re.search(rf"{input_sel}\s*\{{([^}}]*)\}}", css)
+    btn_rule = re.search(rf"{btn_sel}\s*\{{([^}}]*)\}}", css)
+    assert input_rule and re.search(r"align-self:\s*stretch\b", input_rule[1]), (
+        f"{name}: search input should stretch to the full box height"
+    )
+    assert btn_rule, f"{name}: missing clear button rule"
+    min_w = re.search(r"min-width:\s*(\d+)px", btn_rule[1])
+    min_h = re.search(r"min-height:\s*(\d+)px", btn_rule[1])
+    assert min_w and int(min_w[1]) >= 24, f"{name}: clear button min-width < 24px"
+    assert min_h and int(min_h[1]) >= 24, f"{name}: clear button min-height < 24px"
+    assert not re.search(r"(?:^|;)\s*(?:width|height)\s*:", btn_rule[1]), (
+        f"{name}: clear button should use min-width/min-height, not fixed size"
+    )
+
+
+def test_wishlist_picker_close_uses_px_button():
+    """The wishlist picker Close control uses a full px-button, not a tiny x."""
+    script = SCREENS["settings"][1]
+    assert "wishlist-modal-close" not in script
+    assert "wishlist-modal-close" not in SCREENS["settings"][2]
+    assert "button('px-button', 'Close', close)" in script

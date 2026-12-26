@@ -7,7 +7,7 @@
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226.7">
-    <link rel="stylesheet" href="ankidex.css?v=20261225.1">
+    <link rel="stylesheet" href="ankidex.css?v=20261226">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -72,14 +72,14 @@
                                 data-help="Show one Pokémon on each line."><svg><use href="#icon-list"/></svg></button>
                         <button id="sprite-toggle" class="view-button px-notch" aria-label="Animated sprites" aria-pressed="false"><svg><use href="#icon-play"/></svg></button>
                     </div>
-                    <div class="search-container px-field collection-only">
+                    <label class="search-container px-field collection-only" for="pokemon-search">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
                         </svg>
                         <input id="pokemon-search" type="text" placeholder="Name or number" aria-label="Search by name or number" aria-keyshortcuts="/" autocomplete="off">
                         <kbd class="px-field" aria-hidden="true">/</kbd>
                         <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
-                    </div>
+                    </label>
                 </div>
             </header>
 
