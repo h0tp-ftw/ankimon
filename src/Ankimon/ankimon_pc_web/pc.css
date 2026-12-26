@@ -123,7 +123,6 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     --text-muted: var(--gift-ink, #ffffff);
     --reward: var(--gift-mark, #fff0b8);
     --gift: var(--gift-name, #d9b3ff);
-    --gift-gold: var(--gift-name-gold, #ffce63);
 }
 /* The inside of the card, behind the Pokémon and its name: the deeper color, the upper one
    over it, then the hearts. The upper one goes in four steps, in the 4 by 4 pattern of the
