@@ -404,6 +404,16 @@ def _check_battle_equipment(driver, bag, db):
     assert db.get_main_pokemon()["held_item"] == main.held_item == "Flame-Plate"
     assert not main.everstone and not db.get_main_pokemon()["everstone"]
     assert state.user.active.item == state._ankimon_equipped_item == "flameplate"
+
+    # An item that comes back can be the last one that the player wished for.
+    from Ankimon.functions import item_wishlist
+
+    driver.services.settings.set("gui.item_wishlist", ["Flame-Plate"])
+    item_wishlist.set_goal("Flame-Plate", 2)
+    assert bag.unequip_for_battle()
+    assert db.get_item("Flame-Plate")["quantity"] == 2
+    assert item_wishlist.wished_items() == [] and item_wishlist.goals() == {}
+    assert equip("Flame-Plate")
     assert state.user.active.hp == hp and state.user.active.speed_boost == 2
     assert equip("Everstone")
     assert db.get_item("Flame-Plate")["quantity"] == 2

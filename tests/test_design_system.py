@@ -46,6 +46,13 @@ SCREENS = {
             "backup_manager.css",
         ),
         (
+            "wishlist_popup",
+            "dialog_boxes/item_wishlist",
+            "wishlist_popup.html",
+            "wishlist_popup.js",
+            "wishlist_popup.css",
+        ),
+        (
             "update_manager",
             "ankimon_manager_web/update_manager",
             "update_manager.html",

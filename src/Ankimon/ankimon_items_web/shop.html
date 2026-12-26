@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226.1">
     <link rel="stylesheet" href="pixel-shell.css?v=20261224.1">
-    <link rel="stylesheet" href="items.css?v=20261226">
+    <link rel="stylesheet" href="items.css?v=20261226.1">
     <link rel="stylesheet" href="nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -84,6 +84,12 @@
                 <button id="use-btn" class="px-button with-figure"><span></span> <span></span></button>
                 <button id="take-btn" class="px-button with-figure"><span>Take back</span> <span></span></button>
                 <p id="det-note"></p>
+                <button id="wishlist-btn" class="px-button with-figure"><span>Add to item wishlist</span> <span></span></button>
+                <div id="goal-box" class="hidden">
+                    <label for="goal">Goal</label>
+                    <output id="goal-value" for="goal"></output>
+                    <input id="goal" class="px-slider" type="range" min="0">
+                </div>
             </div>
             <button id="close-panel" class="px-notch" aria-label="Close">
                 <svg viewBox="0 0 7 7" aria-hidden="true"><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h3v1h-3zM4 1h3v1h-3zM1 2h5v1h-5zM2 3h3v1h-3zM1 4h5v1h-5zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h2v1h-2zM5 6h2v1h-2z"/></svg>
@@ -125,6 +131,6 @@
 
     <script src="../web/pixel-menu.js?v=20261224"></script>
     <script src="nav-switcher.js?v=20261225"></script>
-    <script src="shop.js?v=20261226"></script>
+    <script src="shop.js?v=20261226.1"></script>
 </body>
 </html>

@@ -14,7 +14,8 @@ the bars and the cursor. See [Over a card](#over-a-card).
   ships with the add-on and holds the shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** every screen in the web shell. Look at the one that is closest to yours:
+- **In use:** every screen in the web shell, and the Item Wishlist pop-up in
+  `src/Ankimon/dialog_boxes/item_wishlist/`. Look at the one that is closest to yours:
 
 | You need | Look at |
 | --- | --- |

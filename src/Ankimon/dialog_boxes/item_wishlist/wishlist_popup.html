@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon</title>
+    <!-- Python sends the content with window.showWishlistPopup(). -->
+    <link rel="stylesheet" href="../../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261226.1">
+    <link rel="stylesheet" href="wishlist_popup.css?v=20261226">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <main id="wishlist-popup" class="px-box" role="dialog" aria-labelledby="wishlist-heading" aria-describedby="wishlist-message">
+        <div id="wishlist-pictures" class="wishlist-pictures" aria-hidden="true"></div>
+        <div class="wishlist-words">
+            <h2><span id="wishlist-heading">Wish comes true!</span><span class="px-alert" role="img" aria-label="Something good is waiting"></span></h2>
+            <p id="wishlist-message"></p>
+            <p id="wishlist-detail"></p>
+        </div>
+        <div class="wishlist-actions">
+            <button id="wishlist-close" class="px-button" type="button">Close</button>
+            <button id="wishlist-shop" class="px-button primary" type="button" hidden>Visit shop</button>
+        </div>
+    </main>
+    <script src="wishlist_popup.js?v=20261224"></script>
+</body>
+</html>
