@@ -154,15 +154,7 @@ def run_startup_background_checks(backup_manager=None):
     needs_rating = False
 
     if database_complete:
-        enemy_info = _generate_first_enemy_background()
-
-        # Not "has no Pokémon": a caught one does not become the main one.
-        if not ankimon_db.get_main_pokemon():
-            needs_starter = True
-
-        badge_list = get_achieved_badges()
-        if len(badge_list) > 1 and ankimon_db.get_user_data("rate_this") is not True:
-            needs_rating = True
+        enemy_info, needs_starter, needs_rating = _prepare_first_session_background()
 
     # 7. Item-count consolidation (DB write; thread-safe layer).
     try:
@@ -268,8 +260,16 @@ def run_startup_ui_callbacks(results):
         if _main_window_deleted():
             return None
 
-        _file_check_dialog = CheckFiles()
-        _file_check_dialog.show()
+        if _check_assets_background():
+            results["database_complete"] = True
+            (
+                results["enemy_info"],
+                results["needs_starter"],
+                results["needs_rating"],
+            ) = _prepare_first_session_background()
+        else:
+            _file_check_dialog = CheckFiles()
+            _file_check_dialog.show()
 
     # Apply the first enemy's stats on the main thread (the enemy object is
     # bound into GUI code, so its mutation stays off the background thread).
@@ -356,6 +356,20 @@ def _check_assets_background():
             badges_sprites,
         ]
     )
+
+
+def _prepare_first_session_background():
+    """Compute first enemy and starter/rating preconditions (no Qt)."""
+    enemy_info = _generate_first_enemy_background()
+
+    # Not "has no Pokémon": a caught one does not become the main one.
+    needs_starter = not ankimon_db.get_main_pokemon()
+
+    badge_list = get_achieved_badges()
+    needs_rating = (
+        len(badge_list) > 1 and ankimon_db.get_user_data("rate_this") is not True
+    )
+    return enemy_info, needs_starter, needs_rating
 
 
 def _generate_first_enemy_background():
