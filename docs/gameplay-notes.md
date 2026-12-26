@@ -7,8 +7,8 @@ Detailed reference notes on Ankimon's catching, training, evolution, startup, an
 ## Catching & Ankidex
 
 - **Ankidex history:** Your Ankidex remembers each form you catch or receive in a trade, even after you release, evolve, or trade it away. The reviewer Poké Ball indicator and encounter Capture Requirements use this history. Seeing a Pokémon alone does not count as catching it.
-- **Catch if uncollected:** Under **Battle → Automatic Battle**, select **Catch if uncollected**. By default, **Current collection (Living Dex)** catches a form again when you no longer own a copy. To skip forms you have already caught, open **What Counts as Collected?** and choose **Ankidex history**.
-- **Poké Balls:** Throw a Poké Ball from the Bag or the reviewer's Items list to catch a Pokémon before it faints. The shop stocks Poké Balls every day — better balls appear more often as your trainer level rises, and you can also find balls while reviewing.
+- **Catch if uncollected:** Open **Wild Pokémon → Catching → Automatic Battle** in the web settings (or **Battle → Automatic Battle** in the native settings window) and select **Catch if uncollected**. By default, **Current collection (Living Dex)** catches a form again when you no longer own a copy. To skip forms you have already caught, open **What Counts as Collected?** and choose **Ankidex history**.
+- **Poké Balls:** Throw a Poké Ball from the Bag or the reviewer's Items list to catch a Pokémon before it faints. The shop stocks Poké Balls every day, with better balls appearing more often as your trainer level rises, and you can also find balls while reviewing.
 - **Escape items:** Use an escape item from the Bag to leave a battle and encounter a new Pokémon. A successful escape uses one item; if the encounter cannot be replaced, Ankimon reports whether the item was returned to your Bag.
 
 ---

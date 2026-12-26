@@ -37,7 +37,7 @@ Pokémon battles inside Anki. Review flashcards to deal damage, catch wild Poké
 
 ## Features
 
-- **Card-driven battles:** Reviewing cards runs a Pokémon battle engine underneath your flashcard. Correct answers deal damage, apply status effects, and let you throw Poké Balls using Gen IV catch odds. Automatic battle modes are available if you prefer to review hands-free.
+- **Card-driven battles:** Reviewing cards runs a Pokémon battle engine underneath your flashcard. Correct answers deal damage, apply status effects, and let you throw Poké Balls with catch odds inspired by Gen IV. Automatic battle modes are available if you prefer to review hands-free.
 - **Ankidex and Discovery Map:** Track all 1,025 Pokémon from Gen I to Gen IX, including shinies, regional forms, Mega Evolutions, Gigantamax forms, and legendary unlock chains with Capture Requirements.
 - **Pokémon PC and 6-slot team:** Sort and filter your boxes, lock movesets, assign held items, evolve Pokémon, train EVs, and pick Classic or ORAS-style XP Share.
 - **Daily shop, bag, and profile:** Spend earned Pokédollars on rotating daily stock (Poké Balls, Evolution Stones, TMs, vitamins, and held items), earn study badges, swap your trainer sprite, and export your Trainer Card.
@@ -127,7 +127,7 @@ If you are updating from an older version, back up your save first under **Ankim
 
 1. Download `Ankimon.ankiaddon` from the [Releases](https://github.com/h0tp-ftw/ankimon/releases/latest) page.
 2. Double-click `Ankimon.ankiaddon` (or open **Tools → Add-ons → Install from file…** in Anki) and restart Anki.
-3. On first launch, download the sprite pack when prompted, restart Anki, pick your starter Pokémon, and start reviewing cards.
+3. On first launch, download the sprite pack when prompted and restart Anki. Pick your starter Pokémon, close the starter window, restart Anki again, and start reviewing cards.
 
 For a walkthrough of your first battle, read [Your First Battle in Ankimon](docs/HowToStart.md). To update Ankimon or sprites inside Anki later, open **Ankimon → Help → Check for Updates** (you can stay on Stable or switch to Experimental; see the [Update Manager guide](docs/update_manager.md)).
 
@@ -321,7 +321,7 @@ Support [@Unlucky-Life](https://github.com/Unlucky-Life) on Ko-fi:
 
 <br />
 
-> Preserved below in honor of [@Unlucky-Life](https://github.com/Unlucky-Life), the original creator of [Unlucky-Life/Ankimon](https://github.com/Unlucky-Life/Ankimon).
+> Preserved below in honor of [@Unlucky-Life](https://github.com/Unlucky-Life), the original creator of [Unlucky-Life/Ankimon](https://github.com/Unlucky-Life/Ankimon). These notes are from older legacy releases; current versions store saves in SQLite (`ankimon.db`) and should be backed up through **Ankimon → Saves & Backups**.
 
 ---
 
@@ -355,7 +355,7 @@ Support my Caffeine Addiction (something that helps building this Addon):
 
 - **Linux OS** Before reporting an issue on Linux, make sure you check if it works with the package downloaded directly from the [Anki github](https://github.com/ankitects/anki/releases) as it could be a problem with the package maintained by a third party (distro maintainer or flatpak)
 - **Addon Status:** Ankimon is still in development. Please report any bugs you encounter to help improve the addon.
-- **Backup Files:** Before updating the addon, ensure to copy your "mypokemon.json" and "mainpokemon.json" files to prevent data loss before any updates. Please check out my GitHub Ankimon Page before updating - I will let you know when an update is coming in.
+- **Backup Files (legacy JSON saves only):** In older versions, users copied `mypokemon.json` and `mainpokemon.json` before updating. Current versions store progress in SQLite (`ankimon.db`), so use **Ankimon → Saves & Backups** instead.
 - **Compatibility:** Currently, Ankimon is **only compatible with PyQt6**. Updates for compatibility with other versions will be provided in the future.
 
 #### Original Screenshots
