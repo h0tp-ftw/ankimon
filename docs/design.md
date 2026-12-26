@@ -377,8 +377,11 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   The arrows around its number, Page Up, Page Down and the mouse wheel open the next box.
 - A tile has the same size and shows the same with the details open or closed. They open
   with a click and cover the last three columns, so the other tiles stay where they are.
-  For a tile that is covered, the box slides just far enough. In a narrow window they
+  For a tile that is covered, the box glides just far enough. In a narrow window they
   cover the whole box.
+- Covered Pokémon must not look lost. An arrow stands on each side that has some, on the
+  line of the sidebar or the details. A click on it or a swipe to the side shows them,
+  and they stay in sight until the player chooses another Pokémon or box.
 - The name of the Pokémon is the title of the details. It has the size of the box's title
   and is on the same line. Everything under it is smaller.
 - A tile shows one number, the one that the boxes are sorted by. Without its sprite there

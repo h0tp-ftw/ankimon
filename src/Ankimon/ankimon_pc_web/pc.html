@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226.7">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261224.1">
-    <link rel="stylesheet" href="pc.css?v=20261226.7">
+    <link rel="stylesheet" href="pc.css?v=20261226.8">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -71,6 +71,10 @@
         </aside>
 
         <main class="main-content">
+            <!-- To the Pokémon that the details cover. Only for the mouse: the arrow keys
+                 reach them without. -->
+            <button id="slide-left" class="slide px-arrow solid previous px-notch hidden" tabindex="-1" aria-hidden="true"></button>
+            <button id="slide-right" class="slide px-arrow solid px-notch hidden" tabindex="-1" aria-hidden="true"></button>
             <header class="top-bar">
                 <div id="box-title">
                     <button id="previous-box" class="px-arrow solid previous px-notch hidden" aria-label="Previous box"></button>
@@ -213,6 +217,6 @@
     <script src="../ankimon_items_web/nav-switcher.js?v=20261225"></script>
     <script src="sky.js?v=20261225"></script>
     <script src="evolution.js?v=20261225.1"></script>
-    <script src="pc.js?v=20261226.5"></script>
+    <script src="pc.js?v=20261226.6"></script>
 </body>
 </html>

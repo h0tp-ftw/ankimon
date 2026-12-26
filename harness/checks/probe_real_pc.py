@@ -748,6 +748,200 @@ def no_gifts(pc):
     pc.focused("sort")
 
 
+def slid_by_hand(pc):
+    """The details cover three columns. An arrow or a swipe shows the Pokémon there."""
+    from Ankimon.singletons import notify_stats_changed
+
+    def arrows(left=None, right=None):
+        """How many Pokémon each arrow says are out of sight. Without any it is gone."""
+        pc.until(
+            lambda: pc.read("['left', 'right'].map(side => document.getElementById(`slide-${side}`))"
+                            ".map(arrow => arrow.getClientRects().length ? arrow.dataset.tip : null)"),
+            [count and f"{count} more in this box" for count in (left, right)], "arrows")
+
+    def in_sight(*keys):
+        pc.until(lambda: pc.in_sight(*keys), True, f"{keys} in sight")
+
+    def refresh():
+        """What a caught Pokémon or a won battle does while the page is open."""
+        with quiet():
+            notify_stats_changed()
+        QTest.qWait(300)
+
+    def choose(key):
+        pc.click(f'.mon[data-id="{key}"]')
+        pc.says("#pc-name", pc.name(key))
+
+    def slide(side):
+        pc.click(f"#slide-{side}")
+        pc.until(lambda: pc.read("document.querySelector('#box').getAnimations().length"), 0, "glides on their way")
+
+    order = pc.order()
+    first, last = order[0], order[8]  # Of the first row
+    arrows()
+    choose(order[4])
+    in_sight(first)
+    arrows(right=15)
+    pc.click("#slide-right")
+    in_sight(order[3], last)
+    arrows(left=15)
+    assert pc.chosen() == order[4], "an arrow has chosen another Pokémon"
+    pc.focused(order[4])
+    refresh()
+    in_sight(last)
+    pc.click("#slide-left")
+    in_sight(first, order[4])
+    arrows(right=15)
+    # A refresh in the middle of the way doesn't stop it there.
+    pc.click("#slide-right")
+    with quiet():
+        notify_stats_changed()
+    in_sight(last)
+    choose(last)
+    pc.click("#slide-left")
+    in_sight(first)
+    # The arrow keys go on from the chosen one, and never to an arrow.
+    pc.press(Key.Key_Left)
+    pc.until(pc.chosen, order[7], "chosen tile")
+    in_sight(order[7])
+    arrows(left=10, right=5)
+    pc.press(Key.Key_Right)
+    pc.until(pc.chosen, last, "chosen tile")
+    arrows(left=15)
+    slide("left")
+    choose(order[23])  # Level with the tabs, and with the arrow between them
+    arrows(right=15)
+    pc.click("#panel-tabs .px-tab", "Moves")
+    pc.press(Key.Key_Left)
+    pc.focused(order[23])
+    slide("right")
+    choose(last)
+    # An arrow key in the middle of a glide
+    pc.click(".mon")
+    pc.says("#pc-name", pc.name(first))
+    pc.click("#slide-right")
+    pc.press(Key.Key_Right)
+    pc.until(pc.chosen, order[1], "chosen tile")
+    QTest.qWait(300)
+    in_sight(order[1])
+    slide("right")
+    choose(last)
+    # A swipe does the same. It ends at a whole column, and a refresh leaves it there.
+    pc.wheel(0, sideways=600)
+    in_sight(first)
+    refresh()
+    in_sight(first)
+    pc.wheel(0, sideways=-600)
+    in_sight(last)
+    pc.wheel(0, sideways=140)
+    arrows(left=10, right=5)
+    in_sight(order[2], order[7])  # Only true between whole columns
+    # So does a finger, which turns no wheel.
+    choose(order[7])
+    pc.js("const list = document.querySelector('.content-scroll');"
+          "list.dispatchEvent(new Event('touchmove')); list.scrollLeft = 0;")
+    in_sight(first)
+    refresh()
+    in_sight(first)
+    # The next box starts at its first column.
+    pc.click("#next-box")
+    pc.box(order[pc.room() :])
+    in_sight(order[pc.room()])
+    pc.click("#previous-box")
+    pc.box(order[: pc.room()])
+    pc.press(Key.Key_Escape)
+    arrows()
+    # It glides, unless the player has disabled animations.
+    pc.js("window.glides = []; const box = document.querySelector('#box'), {animate} = box;"
+          "box.animate = (...how) => { const glide = animate.apply(box, how), at = glides.push('on its way') - 1;"
+          " glide.finished.then(() => { glides[at] = 'arrived'; }, () => { glides[at] = 'cut off'; }); return glide; };")
+    choose(last)
+    pc.until(lambda: pc.read("window.glides"), ["arrived"], "glides")
+    pc.click("#slide-left")
+    with quiet():
+        notify_stats_changed()
+    pc.until(lambda: pc.read("window.glides"), ["arrived"] * 2, "glides")
+    in_sight(first)
+    pc.press(Key.Key_Escape)
+    pc.click("#still")
+    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), True, "setting")
+    choose(last)
+    in_sight(last)
+    assert len(pc.read("window.glides")) == 2, "the box glides"
+    pc.press(Key.Key_Escape)
+    pc.click("#still")
+    pc.until(lambda: pc.services.settings.get("gui.pc_disable_animations"), False, "setting")
+    # Seven Pokémon: only one is covered, and the arrow doesn't go on to the empty places.
+    liked = [key for key in order if not pc.saved(key).get("is_favorite")][:5]
+    for key in liked:
+        pc.save(key, is_favorite=True)
+    pc.window.pc_data.forget()
+    pc.click('[data-filter="favorite"]')
+    pc.until(lambda: len(pc.ids()), 7, "favorites")
+    row = pc.ids()
+    choose(row[0])
+    arrows(right=1)
+    pc.click("#slide-right")
+    in_sight(*row[1:])
+    arrows(left=1)
+    for key in liked:
+        pc.save(key, is_favorite=False)
+    pc.window.pc_data.forget()
+    pc.click("#clear-filters")
+    pc.box(order[: pc.room()])
+    # They cover nothing that can be read or pressed. A narrow window has none: the
+    # details cover the whole box there.
+    under = """['left', 'right'].map(side => document.getElementById(`slide-${side}`)).flatMap(arrow => {
+        const a = arrow.getBoundingClientRect(), list = document.querySelector('.content-scroll').getBoundingClientRect();
+        return [...document.querySelectorAll('.mon .name, .mon .numbers, .sidebar button, .sidebar select, #panel button, #panel p, #panel-body *, .top-bar *')]
+            .filter(e => { const b = e.getBoundingClientRect(), tile = e.closest('.mon')?.getBoundingClientRect();
+                return b.width && !(tile && (tile.left < list.left - 2 || tile.right > list.right + 2)) && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5; })
+            .map(e => `${arrow.id} is on ${e.id || e.className} ${e.textContent.trim().slice(0, 20)}`);
+    })"""
+    fits = ("(style => style.getPropertyValue('--columns') * style.getPropertyValue('--rows')"
+            " === document.querySelectorAll('.mon').length)(getComputedStyle(document.querySelector('#box')))")
+    for size in ((1920, 1080), (1300, 720), (1000, 720), SIZES[1], (761, 480), SIZES[0]):
+        pc.press(Key.Key_Escape)
+        pc.window.resize(*size)
+        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.until(lambda: pc.read(fits), True, "the box has its new size")
+        columns = pc.read("getComputedStyle(document.querySelector('#box')).gridTemplateColumns.split(' ').length")
+        choose(pc.ids()[columns - 2])  # One column is covered on the right, and two on the left.
+        for side in ("left", "right"):
+            pc.shows(f"#slide-{side}")
+        assert pc.read(under) == [], (size, pc.read(under))
+        if size == SIZES[1]:  # Low enough for the menu of the screens to reach the arrow, which is under it
+            pc.click("#nav-trigger")
+            pc.shows("#nav-menu")
+            assert pc.read("""(() => {
+                const [a, b] = ['#slide-left', '#nav-menu'].map(e => document.querySelector(e).getBoundingClientRect());
+                const [left, top] = [Math.max(a.left, b.left), Math.max(a.top, b.top)];
+                const [right, bottom] = [Math.min(a.right, b.right), Math.min(a.bottom, b.bottom)];
+                return left < right && top < bottom && Boolean(document.elementFromPoint((left + right) / 2, (top + bottom) / 2).closest('#nav-menu'));
+            })()"""), "the menu is not over the arrow"
+            pc.press(Key.Key_Escape)
+            pc.shows("#nav-menu", False)
+    pc.press(Key.Key_Escape)
+    # Wider columns, but as many of them: the same ones stay in sight.
+    for size in ((1700, 900), (2099, 900)):
+        pc.window.resize(*size)
+        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.until(lambda: pc.read(fits), True, "the box has its new size")
+        if size[0] == 1700:
+            choose(order[0])
+            pc.click("#slide-right")
+        arrows(left=18)
+        QTest.qWait(300)
+        arrows(left=18)
+    pc.press(Key.Key_Escape)
+    pc.window.resize(*SIZES[2])
+    pc.until(lambda: pc.read("innerWidth"), SIZES[2][0], "window size")
+    pc.until(lambda: pc.read(fits), True, "the box has its new size")
+    pc.click(".mon")
+    pc.shows("#panel")
+    arrows()
+
+
 def choosing(pc):
     """The details open with a click and close again, and nothing in the box ever moves."""
     order = pc.order()
@@ -2647,7 +2841,7 @@ def filters_pop_up(pc, look):
 
 
 PARTS = (
-    boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
+    boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, slid_by_hand, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
     items, favorite_cards, favorite_and_name, make_active, release, trade, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
