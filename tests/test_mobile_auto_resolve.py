@@ -173,9 +173,9 @@ def test_manual_mode_queues_and_notifies(wired):
     db, build, tooltip, mock_bridge = wired
     hook = build([1, 2, 3, 4, 5], resolution_mode="manual")
     hook()
-    # Reviews were queued into the real DB and the watermark advanced.
+    # Reviews were queued into the real DB; watermark stays back for the lookback window.
     assert db.get_pending_mobile_count() == 5
-    assert db.get_mobile_watermark() == 5
+    assert db.get_mobile_watermark() == 0
     # Manual mode does not auto-resolve.
     assert not mock_bridge.resolveAll.called
     tooltip.assert_called_with(
@@ -374,7 +374,7 @@ def test_unpaired_sibling_can_queue_while_paired_save_awaits_choice(wired, dev_a
         sync.scan.assert_called_once()
         assert active.identity_token() == identity
         assert active.get_mobile_watermark() == active.get_pending_mobile_count() == 0
-        assert sibling.get_mobile_watermark() == 12
+        assert sibling.get_mobile_watermark() == 0
         assert [r["revlog_id"] for r in sibling.get_next_pending_mobile_batch()] == [10]
         sync.resume_reviews()
         assert active.get_pending_mobile_count() == 2
@@ -563,7 +563,7 @@ def test_sync_yields_to_paused_replay_then_retries(
         pass
     scheduled.pop(0)[0]()
     assert db.get_pending_mobile_count() == 3
-    assert db.get_mobile_watermark() == 3
+    assert db.get_mobile_watermark() == 0
     assert scheduled == []
 
 
@@ -802,7 +802,7 @@ def test_contended_profile_initializes_once_before_either_sync_callback(
     # A repeated initializer would clear the new session a fourth time.
     assert clear_session.call_count == 3
     assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [101, 102]
-    assert db.get_mobile_watermark() == 102
+    assert db.get_mobile_watermark() == 100
     assert (
         db.execute(
             "SELECT value FROM metadata WHERE key='import_rebase_pending'"
@@ -873,5 +873,5 @@ def test_contended_initialization_keeps_desktop_answers_during_wait(
         pass
     scheduled.pop()()
     assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
-    assert db.get_mobile_watermark() == 102
+    assert db.get_mobile_watermark() == 100
     bridge.resolveAll.assert_called_once()

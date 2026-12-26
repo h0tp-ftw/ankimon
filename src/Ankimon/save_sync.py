@@ -431,6 +431,9 @@ def _lineage(revisions):
     return list(dict.fromkeys(ids))[:_MAX_HISTORY]
 
 
+REVIEW_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000
+
+
 def paired_review_boundary(boundary, desktop, mobile):
     """Allow a phone a week to upload older answers. Never reopen a retired ID."""
     latest = max(desktop, default=0)
@@ -439,7 +442,7 @@ def paired_review_boundary(boundary, desktop, mobile):
             return boundary
         latest = max(latest, revlog_id)
     # Both peers compute the same cutoff from Anki's millisecond review IDs.
-    return max(boundary, latest - 7 * 24 * 60 * 60 * 1000)
+    return max(boundary, latest - REVIEW_LOOKBACK_MS)
 
 
 def _position(rid, history, depth, digest, token, game):
