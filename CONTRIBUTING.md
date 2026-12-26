@@ -60,7 +60,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   functions/              # Game logic functions (encounters, battles, badges, etc.)
   pyobj/                  # Qt dialog classes (settings, shop, PC box, evolution, etc.)
   gui_classes/            # More UI classes (pokemon details, team view, etc.)
-  poke_engine/            # Battle simulation engine (from ArdentRoe/poke-engine)
+  poke_engine/            # Battle simulation engine (from h0tp-ftw/poke-engine)
   user_files/             # User data directory (gitignored — DB, sprites, saves)
     sprites/              # Pokemon sprites (gitignored, downloaded on first run)
     ankimon.db            # SQLite database (all user data post-migration)
@@ -215,5 +215,5 @@ Please adhere to the following rules when developing features or fixing bugs:
 ## External Repositories
 
 - [h0tp-ftw/ankimon-sprites](https://github.com/h0tp-ftw/ankimon-sprites): Sprite assets. The CI builds a ZIP and syncs it to HuggingFace.
-- [ArdentRoe/poke-engine](https://github.com/ArdentRoe/poke-engine): The battle simulation engine submodule.
+- [h0tp-ftw/poke-engine](https://github.com/h0tp-ftw/poke-engine): The battle simulation engine submodule.
 - [h0tp-ftw/anki-vscode](https://github.com/h0tp-ftw/anki-vscode): Dev environment setup for running Anki with the debugger.

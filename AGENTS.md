@@ -39,7 +39,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   ankidex/                # Ankidex (Pokedex) web UI
   achievements/           # Achievement system
   encounter_simulator/    # Encounter-rate simulation web tool (dev/tuning)
-  poke_engine/            # Battle simulation engine (from ArdentRoe/poke-engine)
+  poke_engine/            # Battle simulation engine (from h0tp-ftw/poke-engine)
   user_files/             # User data directory (gitignored — DB, sprites, saves)
     sprites/              # Pokemon sprites (gitignored, downloaded on first run)
     ankimon.db            # SQLite database (all user data post-migration)
@@ -315,5 +315,5 @@ and the harness probes, and are not repeated here. Run `python3 harness/check.py
 ## External Repos
 
 - `h0tp-ftw/ankimon-sprites` — Sprite assets. GitHub Action auto-builds ZIP + syncs to HuggingFace.
-- `ArdentRoe/poke-engine` — Battle simulation engine used as a submodule.
+- `h0tp-ftw/poke-engine` — Battle simulation engine used as a submodule.
 - `h0tp-ftw/anki-vscode` — Dev environment setup for running Anki with debugger.

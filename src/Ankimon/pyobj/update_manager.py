@@ -1381,7 +1381,7 @@ def _download_and_extract_submodule(
     """Write engine files through the same installer used for the main archive."""
     if status_cb:
         status_cb("Downloading poke_engine submodule package...")
-    url = f"https://github.com/ArdentRoe/poke-engine/archive/{sha}.zip"
+    url = f"https://github.com/h0tp-ftw/poke-engine/archive/{sha}.zip"
     zip_path = _download_zip_to_temp(url, progress_cb=progress_cb)
     if not zip_path:
         raise OSError("Failed to download poke_engine submodule zip archive.")
