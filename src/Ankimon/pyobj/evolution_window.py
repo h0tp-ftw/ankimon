@@ -374,6 +374,8 @@ class EvoWindow(QWidget):
         self._display_request = request
         self.setMaximumWidth(width)
         self.setMaximumHeight(height)
+        # Without a color, the text would be nearly black in Anki's light mode.
+        self.setStyleSheet("background-color: rgb(44,44,44); color: #f0f0f0;")
         self.clear_layout(self.layout())
         loading_label = QLabel("Loading evolution…")
         self.layout().addWidget(loading_label)
@@ -466,13 +468,15 @@ class EvoWindow(QWidget):
         # of leaving the user to find the OS window-close button (the only exit
         # this screen used to offer).
         close_button = QPushButton("Close")
+        # In the color of this darker window, the button would hardly show.
+        close_button.setStyleSheet("background-color: rgb(44,44,44);")
         request = self._display_request
         qconnect(
             close_button.clicked,
             lambda: self._run_display_action(request, self.close),
         )
         layout.addWidget(close_button)
-        self.setStyleSheet("background-color: rgb(14,14,14);")
+        self.setStyleSheet("background-color: rgb(14,14,14); color: #f0f0f0;")
         self.setLayout(layout)
         self.setMaximumWidth(500)
         self.setMaximumHeight(300)
@@ -605,7 +609,7 @@ class EvoWindow(QWidget):
         layout.addWidget(pokemon_images)
         layout.addWidget(evolve_button)
         layout.addWidget(dont_evolve_button)
-        self.setStyleSheet("background-color: rgb(44,44,44);")
+        self.setStyleSheet("background-color: rgb(44,44,44); color: #f0f0f0;")
         self.setLayout(layout)
         self.show()
 
