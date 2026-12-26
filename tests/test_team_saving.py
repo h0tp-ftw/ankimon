@@ -1,7 +1,10 @@
 """A team that can't be read or stored is never lost, and neither is a newer one."""
 
 import sqlite3
+import sys
+import types
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -133,3 +136,29 @@ def test_a_place_without_a_pokemon_does_not_block_saving(db, page):
     assert [member["id"] for member in data["team"]] == ["active", "lapras"]
     result = page.handle_save_team(["active", "lapras"], None, None, data["saved_ids"])
     assert result["ok"] and stored(db) == ["active", "lapras"]
+
+
+def test_saving_team_refreshes_overview_only_on_success(db, page, monkeypatch):
+    refresh_spy = MagicMock()
+    overview_stub = types.ModuleType("Ankimon.gui_classes.overview_team")
+    overview_stub.refresh_team_overview = refresh_spy
+    monkeypatch.setitem(sys.modules, "Ankimon.gui_classes.overview_team", overview_stub)
+
+    loaded = page.get_team_data()["saved_ids"]
+
+    # Outdated team: rejected, must not refresh.
+    outdated = page.handle_save_team(["eevee"], None, None, ["wrong"])
+    assert not outdated["ok"] and outdated["outdated"]
+    refresh_spy.assert_not_called()
+
+    # DB failure: rejected, must not refresh.
+    fail_in_slot(db, 2)
+    failed = page.handle_save_team(["eevee", "active"], "snorlax", None, loaded)
+    assert not failed["ok"]
+    refresh_spy.assert_not_called()
+
+    # Success: must refresh once.
+    db.execute("DROP TRIGGER broken")
+    ok = page.handle_save_team(["eevee", "active"], "snorlax", None, loaded)
+    assert ok["ok"]
+    refresh_spy.assert_called_once_with()
