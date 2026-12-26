@@ -617,10 +617,15 @@
         if (!bridge || state.busy) return;
         state.busy = true;
         bridge[method](...args, function (result) {
-            state.busy = false;
-            if (result && result.message) showToast(result.message, !result.ok);
+            if (!result || !result.asking) window.itemUsed(result);
         });
     }
+
+    // Python calls this for an item that asks a question first.
+    window.itemUsed = function (result) {
+        state.busy = false;
+        if (result && result.message) showToast(result.message, !result.ok);
+    };
 
     function itemNamed(name) {
         return (state.data?.items || []).find((item) => item.name === name);
