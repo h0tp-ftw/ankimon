@@ -1982,7 +1982,9 @@ def _run_mobile_battles_impl(
     engine_state = None
 
     history_entries_to_add = []
-    companion_xp = {}  # companion id -> XP before XP Share and any Lucky Egg
+    # Split battle by battle, as shown; each Lucky Egg is applied to the total.
+    companion_xp = {}
+    xp_share_pending = {}
 
     def remember(outcome, xp=0):
         nonlocal current_battle_cash
@@ -2247,7 +2249,14 @@ def _run_mobile_battles_impl(
                         )
                         cid = getattr(main_pokemon_clone, "individual_id", None)
                         if cid:
-                            companion_xp[cid] = companion_xp.get(cid, 0) + earned_xp
+                            kept, targets = _xp_share_split(
+                                earned_xp, cid, settings_obj, db=db
+                            )
+                            companion_xp[cid] = companion_xp.get(cid, 0) + kept
+                            for target_id, amount in targets.items():
+                                xp_share_pending[target_id] = (
+                                    xp_share_pending.get(target_id, 0) + amount
+                                )
                         exp = _fighter_xp(
                             earned_xp, main_pokemon_clone, settings_obj, db
                         )
@@ -2324,19 +2333,11 @@ def _run_mobile_battles_impl(
         # suppression / thread serialisation still hold — the mobile path does
         # not open the evolution window for companions, so we intentionally do
         # not route through the desktop evo-triggering xp_share_gain_exp here.
-        xp_share_pending = {}  # target_id -> accumulated xp across all companions
-        for cid, earned_xp in companion_xp.items():
+        for cid, grant_xp in companion_xp.items():
             evs_gained = companion_evs.get(
                 cid, {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
             )
             battles_fought = companion_battle_count.get(cid, 0)
-            grant_xp, share_targets = _xp_share_split(
-                earned_xp, cid, settings_obj, db=db
-            )
-            for target_id, amount in share_targets.items():
-                xp_share_pending[target_id] = (
-                    xp_share_pending.get(target_id, 0) + amount
-                )
             if grant_xp > 0 or any(evs_gained.values()) or battles_fought > 0:
                 # The live main Pokémon too: its record is rewarded inside this
                 # run's transaction, and the live object only changes after the

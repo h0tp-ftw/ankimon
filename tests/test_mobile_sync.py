@@ -1412,6 +1412,36 @@ def test_mobile_lucky_egg_boosts_only_its_own_holder(
     assert db.get_pokemon("MAIN")["xp"] == 0
 
 
+@pytest.mark.parametrize("egg", [False, True], ids=["no-egg", "egg"])
+def test_resolve_all_pays_the_shares_it_shows(friendship_companion, monkeypatch, egg):
+    """An odd win gives the fighter the larger half in every battle, not once a run."""
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    fighter = state.create(individual_id="FIGHTER", held_item="lucky-egg" if egg else None)
+    state.create(individual_id="HOLDER")
+    db.save_team([{"individual_id": "FIGHTER"}])
+    _queue(db, 2)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    business = sys.modules["Ankimon.business"]
+    monkeypatch.setattr(business, "win_experience", lambda *args: 51)
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "battle.automatic_battle": 2,
+        "trainer.xp_share": "HOLDER",
+        "trainer.xp_share_mode": "classic",
+    })
+
+    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+
+    shown = 2 * (39 if egg else 26)
+    assert result["xp_gained"] == shown
+    assert db.get_pokemon("FIGHTER")["xp"] == shown
+    assert db.get_pokemon("HOLDER")["xp"] == 2 * 25
+
+
 @pytest.mark.parametrize(
     ("choice", "before", "after", "stale"),
     [
