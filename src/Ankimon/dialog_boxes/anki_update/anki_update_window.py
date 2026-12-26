@@ -10,7 +10,7 @@ opens at most once while Anki runs, so nothing of it stays after it is closed.
 import json
 
 from aqt import QDialog, QVBoxLayout, QWebEnginePage, QWebEngineView, gui_hooks, mw
-from aqt.qt import Qt, QUrl, QWebEngineProfile
+from aqt.qt import Qt, QTimer, QUrl, QWebEngineProfile
 from aqt.theme import theme_manager
 from PyQt6.QtCore import QObject, pyqtSlot
 from PyQt6.QtGui import QColor, QDesktopServices
@@ -87,6 +87,12 @@ class AnkiUpdateBridge(QObject):
 
     @pyqtSlot()
     def later(self):
+        anki_update.later()
+        self._window.close()
+
+    @pyqtSlot()
+    def done(self):
+        """The player has the download, so this is no "later"."""
         anki_update.pause()
         self._window.close()
 
@@ -183,6 +189,8 @@ class AnkiUpdateWindow(QDialog):
         if self._gone:
             return
         self._gone = True
-        gui_hooks.profile_will_close.remove(self._leave)
+        # Not at once: Anki can be looping over these hooks, and would skip the next one.
+        hook = self._leave
+        QTimer.singleShot(0, lambda: gui_hooks.profile_will_close.remove(hook))
         self.hide()
         self.deleteLater()

@@ -209,6 +209,7 @@ def test_an_older_anki_is_asked_to_update(db, anki, version, point):
         "installed": version,
         "wanted": "26.11",
         "state": "old",
+        "last": False,
         "points": [FIRST, point],
         "partner": EEVEE,
     }
@@ -296,6 +297,7 @@ def test_the_reward_waits_until_it_is_opened(db, anki, version):
         "installed": version,
         "wanted": "26.11",
         "state": "ready",
+        "last": False,
         "points": [],
         "partner": EEVEE,
     }
@@ -759,3 +761,31 @@ def test_later_means_in_a_week(start, monkeypatch):
     for wrong in (now[0] + 10**8, "soon", None):
         start.meta["ankimon.anki_update_paused_until"] = wrong
         assert start("25.09.5") == ["old"]
+
+
+def test_after_the_second_later_it_never_asks_again(start, monkeypatch):
+    now = [1_800_000_000]
+    monkeypatch.setattr(anki_update, "time", SimpleNamespace(time=lambda: now[0]))
+
+    def next_week(version="25.09.5"):
+        now[0] += 8 * 24 * 60 * 60
+        return start(version)
+
+    assert next_week() == ["old"] and not status()["last"]
+    anki_update.pause()  # "Done" after the download is no "later".
+    assert start("25.09.5") == []
+    assert next_week() == ["old"] and not status()["last"]
+    anki_update.later()
+    anki_update.later()  # A double click
+    assert start("25.09.5") == []
+    assert next_week() == ["old"] and status()["last"]
+    anki_update.later()
+    assert next_week() == [] == next_week("26.10")
+    # Whoever updates after all still gets the reward.
+    assert next_week("26.11") == ["ready"] and not status()["last"]
+
+
+def test_a_count_that_cannot_be_read_is_none(start):
+    for wrong in ("often", None, [], {}):
+        start.meta["ankimon.anki_update_laters"] = wrong
+        assert start("25.09.5") == ["old"] and not status()["last"]

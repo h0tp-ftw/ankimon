@@ -98,6 +98,7 @@ def main() -> int:
         assert text(page, "title") == "Update Anki"
         assert "update to Anki 26.11 or newer" in text(page, "line")
         assert "Upgrade/Downgrade" in text(page, "points")
+        assert text(page, "leave") == "Remind me later"
         drawn = "document.getElementById('view').toDataURL().length"
         assert _run_javascript(page, drawn) > 5000, "the landscape is empty"
         fits = "[document.documentElement.scrollHeight - innerHeight, innerWidth]"
@@ -113,20 +114,45 @@ def main() -> int:
             press(page, "act")
             assert _wait_until(lambda: "browser" in text(page, "detail"))
         assert opened == ["https://apps.ankiweb.net/#downloads"]
+        assert text(page, "leave") == "Done"
+        shot(window, "downloaded")
         anki_update.on_profile_open()  # Another profile
         press(page, "leave")
         gone()
         quiet("again while Anki runs")
         start("25.09.5")
         quiet("again on the next day")
+        assert anki_update._LATERS not in mw.pm.meta, '"Done" counts as a "later"'
         del mw.pm.meta[anki_update._PAUSED_UNTIL]
         start("25.09.5")
         window, page = the_window()
         QTest.keyClick(window.view.focusProxy() or window.view, Qt.Key.Key_Escape)
         gone()
+        del mw.pm.meta[anki_update._PAUSED_UNTIL]
+        start("25.09.5")
+        window, page = the_window()
+        assert text(page, "leave") == "Don’t ask again"
+        shot(window, "last")
+        press(page, "leave")
+        gone()
+        del mw.pm.meta[anki_update._PAUSED_UNTIL]
+        start("25.09.5")
+        quiet("again after the second time")
+
+    # The profile closes. Unlike the harness, Anki loops over the hooks themselves, so a
+    # window that takes its own away at once makes Anki skip the next one.
+    hooks, ran = [], []
+    fake = SimpleNamespace(profile_will_close=hooks)
+    with patch.object(anki_update_window, "gui_hooks", fake):
+        start("26.11")
+        the_window()
+        hooks.append(lambda: ran.append("the next hook"))
+        QTimer.singleShot(0, lambda: [hook() for hook in hooks])
+        gone()
+        assert ran == ["the next hook"]
+        assert _wait_until(lambda: len(hooks) == 1), "the window leaves its hook"
 
     # The reward
-    del mw.pm.meta[anki_update._PAUSED_UNTIL]
     start("26.11")
     window, page = the_window()
     assert text(page, "title") == "Your reward" and text(page, "leave") == "Not now"

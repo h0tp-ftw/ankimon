@@ -288,8 +288,9 @@ Ankimon can't do this update by itself.
 - The rules are in `functions/anki_update.py` and need no Qt. The window and its page are
   in `dialog_boxes/anki_update/`.
 - It opens at most once while Anki runs, never over a card, and one pop-up at a time.
-  **Remind me later** means in a week, on this computer. The reward comes back at each
-  start until it is opened.
+  **Remind me later** means in a week, on this computer. The second time the button says
+  **Don’t ask again**, and means it. After the download it says **Done**, which also waits
+  a week but is no "later". The reward comes back at each start until it is opened.
 - **Only an update is rewarded.** Whoever had 26.11 already, or is new and starts with it,
   gets nothing. At each start on an older Anki, Ankimon notes that in Anki's preferences
   of this computer, which an update keeps.

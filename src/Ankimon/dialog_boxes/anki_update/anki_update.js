@@ -931,13 +931,13 @@
             : `${who} stands at a sign that says ${installed}. The road leads to a sign that says ${goal}, beside tall grass.`);
     }
     function speak() {
-        const {state, wanted, points} = data, old = state === 'old';
+        const {state, wanted, points, last} = data, old = state === 'old';
         $('title').textContent = old ? 'Update Anki' : 'Your reward';
         $('points').replaceChildren(...points.map(point => element('li', '', point)));
         if (old) say(`For the best performance, update to Anki ${wanted} or newer.`, 'A random Pokémon waits for you there.');
         else say('Something moves in the tall grass.', 'A random Pokémon waits for you here.');
         act.textContent = old ? 'Download Anki' : 'See who it is';
-        leave.textContent = old ? 'Remind me later' : 'Not now';
+        leave.textContent = !old ? 'Not now' : last ? 'Don’t ask again' : 'Remind me later';
         describe();
     }
 
@@ -954,13 +954,17 @@
         bridge.then(work);
     }
     const openPc = () => once(anki => anki.openPc());
-    // An older Anki asks again in a week, and a reward at the next start.
+    // An older Anki asks again in a week, but not after the second "later". A reward comes
+    // back at the next start.
     // Whoever is on the way is saved already, so the player gets to see it first.
-    const close = () => (show && !show.told ? skip() : bridge.then(anki => (data.state === 'old' ? anki.later() : anki.close())));
+    let downloaded = false;
+    const close = () => (show && !show.told ? skip() : bridge.then(anki => (data.state !== 'old' ? anki.close() : downloaded ? anki.done() : anki.later())));
     const download = () => once(anki => anki.openDownload(reply => {
         if (data.state !== 'old') return;
         if (reply && reply.ok) {
             cheer = clock;
+            downloaded = true;
+            leave.textContent = 'Done';
             return say(line.textContent, 'The download page is open in your browser.');
         }
         pressed = -1e5;  // It can be tried again at once.
@@ -1076,7 +1080,7 @@
         });
     }
 
-    // {theme, sprites, installed, wanted, state, points, partner: {name, front, back}}
+    // {theme, sprites, installed, wanted, state, last, points, partner: {name, front, back}}
     window.showAnkiUpdate = news => {
         document.documentElement.dataset.theme = news.theme;
         document.body.classList.toggle('ankimon-sprites-hidden', !news.sprites);

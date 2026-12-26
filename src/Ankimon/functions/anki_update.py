@@ -47,7 +47,10 @@ RARE_TIERS = {"Ultra": 9, "Paradox": 4, "Legendary": 3, "Mythical": 1}
 # In Anki's preferences, which an update of Anki keeps
 _HAD_OLDER = f"ankimon.anki_before_{WANTED_NAME}"
 _PAUSED_UNTIL = "ankimon.anki_update_paused_until"
+_LATERS = "ankimon.anki_update_laters"
 _WEEK = 7 * 24 * 60 * 60
+# After this many "Remind me later", it never asks again.
+_MOST_LATERS = 2
 
 _VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){1,2}")
 
@@ -110,8 +113,19 @@ def _anki_meta():
 
 
 def pause():
-    """The player doesn't want to update now. Ask again in a week."""
+    """Ask again in a week, if this is still an older Anki then."""
     _anki_meta()[_PAUSED_UNTIL] = int(time.time()) + _WEEK
+
+
+def later():
+    """The player doesn't want to update now. After the second time, never ask again."""
+    if not _paused():  # A double click is one answer.
+        _anki_meta()[_LATERS] = _laters() + 1
+        pause()
+
+
+def _laters():
+    return safe_int(_anki_meta().get(_LATERS))
 
 
 def _paused():
@@ -132,7 +146,8 @@ def on_profile_open():
             call_when_anki_idle(check, "Anki update window", delay_ms=1000)
             return
         news = status()
-        if news and not (news["state"] == "old" and _paused()):
+        quiet = _paused() or _laters() >= _MOST_LATERS
+        if news and not (news["state"] == "old" and quiet):
             services.ui.show_anki_update(news)
 
     version = installed_version()
@@ -146,7 +161,8 @@ def on_profile_open():
 def status():
     """What the page shows, or None if there is nothing to show.
 
-    ``state`` is "old" (update first) or "ready" (the reward waits).
+    ``state`` is "old" (update first) or "ready" (the reward waits). ``last`` says that
+    another "later" means never.
     """
     version, db = installed_version(), services.db
     # The save can have the reward from another computer, which had a newer Anki.
@@ -163,6 +179,7 @@ def status():
         "installed": _version_text(),
         "wanted": WANTED_NAME,
         "state": "old" if is_old else "ready",
+        "last": is_old and _laters() + 1 >= _MOST_LATERS,
         "points": _points(version) if is_old else [],
         "partner": {
             "name": saved_pokemon_name(partner),
