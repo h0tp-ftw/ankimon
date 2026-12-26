@@ -812,6 +812,16 @@ def gold_frame(pc):
         pc.focused(key)
         assert looks(key) == closed, f"{key} looks different after Esc"
         framed()
+    # On a card only the line turns gold. Everything else stays.
+    for key in ("ember", "eevee"):
+        (_, *before), at = looks(key), pc.ids().index(key)
+        pc.click(tile(pc.ids()[at - 1]))
+        pc.click("#close-panel")
+        pc.press(Key.Key_Right)
+        framed(key)
+        (_, *after) = looks(key)
+        assert after == before, f"the gold frame changes the card of {key}"
+        assert pc.read(f"getComputedStyle(document.querySelector({json.dumps(tile(key) + ' .card')})).visibility") == "visible"
     # An arrow key goes on from the last click. The frame stays until the next one.
     pc.click(tile(order[1]))
     pc.click("#close-panel")
