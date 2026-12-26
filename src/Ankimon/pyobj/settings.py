@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import shutil
 from pathlib import Path
@@ -238,6 +239,9 @@ def _settings_from_meta_json():
         k: v
         for k, v in stored
         if (k in DEFAULT_CONFIG or k in RENAMED_KEYS)
+        # Those versions had no lists here. A shortcut that is one stops the start.
+        and not isinstance(v, (dict, list))
+        and not (isinstance(v, float) and not math.isfinite(v))
         and not (
             k in _DEFAULTS_BEFORE_CONFIG_OBF and v == _DEFAULTS_BEFORE_CONFIG_OBF[k]
         )
@@ -245,6 +249,11 @@ def _settings_from_meta_json():
 
 
 class Settings:
+    # Why the saved settings could not be read. Nothing is saved then until Anki is
+    # restarted: the defaults in use would replace the player's cash and trainer level.
+    load_error = None
+    _loaded_from = None
+
     def __init__(self):
         self.config = self.load_config()
         self.compute_gui_config()
@@ -255,8 +264,14 @@ class Settings:
     def load_config(self):
         config = {}
         repaired = False
+        source = getattr(services.db, "db_path", None)
+        if self.load_error is not None and self._loaded_from == source:
+            # The trainer card and others hold the defaults since the start. If saving
+            # began again now, a level-up would write their level over the real one.
+            return self.config
 
         # First, try to load from database
+        load_error = None
         if services.db is not None:
             try:
                 if services.db.has_config():
@@ -264,9 +279,17 @@ class Settings:
                     repaired = self._apply_type_coercion(config)
             except Exception as e:
                 print(f"Ankimon: Error loading config from database: {e}")
+                if getattr(self, "config", None) and self._loaded_from == source:
+                    # What was read earlier is still right. After a switch to
+                    # another save it isn't.
+                    return self.config
+                config = {}
+                load_error = e
+        self.load_error = load_error
+        self._loaded_from = source
 
         # If no config in database, fall back to config.obf for migration
-        if not config:
+        if not config and load_error is None:
             obfuscated_config_path = user_path / "config.obf"
             if obfuscated_config_path.is_file():
                 try:
@@ -592,7 +615,7 @@ class Settings:
 
         # 1. Always save to database if available
         persisted = False
-        if services.db is not None:
+        if services.db is not None and self.load_error is None:
             try:
                 services.db.save_all_config(_stored_config(config))
                 persisted = True
@@ -632,7 +655,7 @@ class Settings:
         Note: once moved to the archive folder this file is no longer found here.
         Returns whether the file was actually written."""
         obfuscated_config_path = user_path / "config.obf"
-        if not obfuscated_config_path.is_file():
+        if self.load_error is not None or not obfuscated_config_path.is_file():
             return False
         try:
             # Imported lazily, and only when a legacy config.obf is present, so this
@@ -696,7 +719,7 @@ class Settings:
         # entire config (~60 rows + a commit) on every set; the battle loop awards
         # cash per review, so a single battle rewrote all of config dozens of times.
         persisted = False
-        if services.db is not None:
+        if services.db is not None and self.load_error is None:
             try:
                 if key == "controls.pokemon_buttons":
                     # Upsert both parts of the choice in one transaction.
@@ -709,7 +732,8 @@ class Settings:
             except Exception as e:
                 print(f"Ankimon: Failed to save config key '{key}': {e}")
         else:
-            # No DB yet (very early boot / legacy) — fall back to the full save.
+            # No DB yet (very early boot / legacy), or its settings could not be
+            # read — fall back to the full save, which then only changes the memory.
             return self.save_config(self.config, explicit_overrides)
         persisted = self._save_legacy_obf_if_present() or persisted
         self.compute_gui_config()

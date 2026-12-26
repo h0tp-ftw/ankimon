@@ -210,6 +210,17 @@ def run_startup_ui_callbacks(results):
         if _main_window_deleted():
             return None
 
+    if settings_obj.load_error is not None:
+        show_warning_with_traceback(
+            parent=mw,
+            exception=settings_obj.load_error,
+            message="Ankimon could not read your settings and uses the defaults for now. "
+            "Your cash, trainer level and settings are still in your save. "
+            "Restart Anki to get them back. Until then, changes to them are not saved.",
+        )
+        if _main_window_deleted():
+            return None
+
     # Database migration dialog.
     if not results["is_migrated"]:
         from .pyobj.migration_dialog import show_migration_dialog_if_needed

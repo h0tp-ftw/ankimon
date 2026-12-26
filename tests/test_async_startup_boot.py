@@ -87,6 +87,8 @@ class FakeLogger:
 
 
 class FakeSettings:
+    load_error = None
+
     def __init__(self, config=None):
         self.config = dict(config or {})
         self.set_calls = []
@@ -662,6 +664,19 @@ def test_backup_error_is_reported_on_the_ui_side(startup_env):
     warn_calls = _called(env, "show_warning_with_traceback")
     assert len(warn_calls) == 1
     assert warn_calls[0][2]["exception"] is boom
+
+
+def test_unreadable_settings_are_reported_on_the_ui_side(startup_env, monkeypatch):
+    """The player sees 0 cash then, and has to know that it is not gone."""
+    env = startup_env
+    boom = RuntimeError("database is locked")
+    monkeypatch.setattr(env.mod.settings_obj, "load_error", boom)
+
+    env.mod.run_startup_ui_callbacks(env.mod.run_startup_background_checks())
+
+    (warning,) = _called(env, "show_warning_with_traceback")
+    assert warning[2]["exception"] is boom
+    assert "still in your save" in warning[2]["message"]
 
 
 def test_migration_dialog_shown_only_when_not_migrated(startup_env):
