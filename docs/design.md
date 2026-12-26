@@ -296,6 +296,8 @@ of commands on its tile, and an empty slot opens the picker.
   system would draw a `title` its own way.
 - Slots and the XP Share holder wait for **Save Team**. The XP Share mode, the
   rotation and the sprite style are saved at once.
+- **Save Team** also sends the team that the page opened with. If another one is saved by
+  now, such as after a Shedinja joined, nothing is stored and the page shows that team.
 
 See the [party](screenshots/team/party.png), the
 [commands](screenshots/team/commands.png), the
