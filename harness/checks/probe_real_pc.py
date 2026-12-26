@@ -1688,21 +1688,38 @@ def trade(pc):
     """The trade window opens for the Pokémon on the page, once that has its answer."""
     from PyQt6.QtWidgets import QDialog
 
+    def claim(**fields):
+        """What the save knows about the gift besides its Pokémon."""
+        db, key = pc.services.db, "gift-claim:probe"
+        db.execute("DELETE FROM pokemon_history WHERE individual_id = ?", (key,))
+        db.execute("INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+                   (key, db._obfuscate({"individual_id": key, **fields})))
+        db._get_connection().commit()
+
     opened, stand_in = [], QDialog.exec
     QDialog.exec = lambda window: opened.append(window.windowTitle()) or 0
     try:
         pc.open("filler-15")
         pc.click("#trade")
         assert _wait_until(lambda: opened, 5), "no trade window"
+        # A gift is traded like any other, as long as the giver doesn't mind.
+        pc.save("filler-15", gift_id="probe", gift_from=HTML_NAME)
+        claim(gift_tradable=True)
+        pc.window.refresh_live_screen()
+        pc.says("#pc-name .px-gift", pc.name("filler-15"))
+        assert pc.read("document.querySelector('#trade').ariaDisabled") == "false"
+        pc.click("#trade")
+        assert _wait_until(lambda: len(opened) == 2, 5), "no trade window for a gift"
     finally:
         QDialog.exec = stand_in
-    assert len(opened) == 1 and pc.name("filler-15").lower() in opened[0].lower(), opened
+    assert all(pc.name("filler-15").lower() in title.lower() for title in opened), opened
     assert pc.saved("filler-15") and pc.text("#pc-name") == pc.name("filler-15")
 
-    # A gift stays: the button is off and says why, also to the keyboard. Its name is
-    # purple, and the name of the giver is plain text.
-    pc.save("filler-15", gift_id="probe", gift_from=HTML_NAME)
+    # If they do, it stays: the button is off and says why, also to the keyboard. Its name
+    # is purple, and the name of the giver is plain text.
+    claim(gift_tradable=False)
     pc.window.refresh_live_screen()
+    pc.until(lambda: pc.read("document.querySelector('#trade').ariaDisabled"), "true", "trade")
     name = pc.name("filler-15")
     pc.says("#pc-name .px-gift:not(.px-shiny)", name)
     assert pc.read("document.querySelector('#pc-name .sr-only').textContent") == "Gift "
@@ -1710,7 +1727,7 @@ def trade(pc):
     assert pc.tile("filler-15")["gift"]
     assert pc.read("document.querySelector('#trade').ariaDisabled") == "true"
     assert not pc.read("document.querySelector('#release').disabled")
-    why = f"This was a gift from {HTML_NAME}, so it can't be traded."
+    why = f"{HTML_NAME} gave you this one to keep, so it can't be traded."
     pc.point("#trade")
     pc.says("#tip", why)
     pc.point("#pc-name")
@@ -1727,7 +1744,7 @@ def trade(pc):
         QTest.qWait(200)
     finally:
         QDialog.exec = stand_in
-    assert len(opened) == 1 and not pc.visible("#toast.visible"), opened
+    assert len(opened) == 2 and not pc.visible("#toast.visible"), opened
     # Who gave it is in the place of when it was caught. Its ID can be copied.
     pc.click("#panel-tabs .px-tab", "About")
     facts = dict(zip(pc.all(".facts dt"), pc.all(".facts dd")))
@@ -1741,12 +1758,8 @@ def trade(pc):
     pc.focused("gift-id")
     # Its note has a tab, which other Pokémon and a gift without a note don't have.
     assert "Note" not in pc.all("#panel-tabs .px-tab")
-    db, note = pc.services.db, "<b>Thanks</b> for the sync bug!"
-    db.execute(
-        "INSERT INTO pokemon_history (individual_id, data) VALUES ('gift-claim:probe', ?)",
-        (db._obfuscate({"individual_id": "gift-claim:probe", "gift_note": note}),),
-    )
-    db._get_connection().commit()
+    note = "<b>Thanks</b> for the sync bug!"
+    claim(gift_note=note, gift_tradable=False)
     pc.window.refresh_live_screen()
     pc.says('#panel-tabs [data-tab="note"]:not(.hidden)', "Note")
     pc.read("document.querySelector('#panel-tabs [data-tab=about]').focus()")

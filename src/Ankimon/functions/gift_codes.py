@@ -227,6 +227,8 @@ def _checked_gift(gift):
         "pokemon": {"id": species, "level": level, "shiny": shiny},
         "note": note[:200] if isinstance(note, str) else "",
         "from": giver_name(gift.get("from")),
+        # Only a clear no from the giver
+        "tradable": gift.get("tradable") is not False,
     }
 
 
@@ -247,10 +249,12 @@ def why_not_traded(pokemon):
 
     Only this decides it for the PC and the trade window. Both also refuse the one in battle.
     """
-    if not pokemon.get("gift_id"):
+    gift_id = pokemon.get("gift_id")
+    if not gift_id or services.db.is_gift_tradable(gift_id):
         return ""
     name = giver_name(pokemon.get("gift_from"))
-    return f"This was a gift{f' from {name}' if name else ''}, so it can't be traded."
+    keep = f"{name} gave you this one" if name else "You got this gift"
+    return f"{keep} to keep, so it can't be traded."
 
 
 def build_gift_pokemon(gift):
@@ -293,7 +297,9 @@ def save_gift(gift, *, expected_db_identity=None):
     with _saving():
         if expected_db_identity not in (None, db.identity_token()):
             raise GiftProblem("save_changed")
-        if not db.save_gift_pokemon(pokemon, gift["id"], gift["note"]):
+        if not db.save_gift_pokemon(
+            pokemon, gift["id"], gift["note"], gift["tradable"]
+        ):
             raise GiftProblem("opened")
     maybe_grant_shiny_charm(db)
     events.emit(

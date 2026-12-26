@@ -588,7 +588,7 @@ class PcData:
             "gift": {"id": str(record["gift_id"]), **self._gift(record)}
             if entry.gift
             else None,
-            "kept": why_not_traded(record),
+            "kept": self._safely("", why_not_traded, record),
             "gender": gender if gender in ("M", "F") else "N",
             "types": [{"t": t, "n": type_name(t, t)} for t in entry.types],
             **self._own_sprite(record, entry),
