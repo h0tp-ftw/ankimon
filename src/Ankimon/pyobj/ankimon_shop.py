@@ -1,3 +1,4 @@
+import heapq
 import random
 import json
 from functools import lru_cache
@@ -22,14 +23,30 @@ _DAILY_ITEMS_POOL = None
 _DAILY_ITEMS_POOL_GENERATION = 0
 
 # Sold every day beside the random stock, and how many of each. In the random stock
-# alone, a cure would hardly ever be there on the day that a player needs it.
+# alone, a cure would hardly ever be there on the day that a player needs it, and a new
+# trainer would have no ball to throw.
 DAILY_LIMITS = {
+    "poke-ball": 10,
     "antidote": 3,
     "burn-heal": 3,
     "ice-heal": 3,
     "awakening": 3,
     "paralyze-heal": 3,
 }
+
+# The balls worth saving up for. Heal and Luxury Balls catch no better than a Poké Ball,
+# and Nest and Timer Balls hardly ever beat an Ultra Ball.
+_BETTER_BALLS = frozenset(
+    {
+        "great-ball",
+        "ultra-ball",
+        "quick-ball",
+        "net-ball",
+        "dive-ball",
+        "dusk-ball",
+        "repeat-ball",
+    }
+)
 
 
 def get_daily_items_pool():
@@ -147,10 +164,20 @@ class PokemonShopManager:
         if shop_data.get("date") == today and shop_data.get("items"):
             return shop_data["items"]
 
-        rng = random.Random(today)
-        pool = get_daily_items_pool()
-        num_items = min(self.number_of_daily_items, len(pool))
-        return rng.sample(pool, num_items)
+        return self.pick_items(random.Random(today))
+
+    def pick_items(self, rng):
+        """A random stock without repeats. Every item is equally likely, except that
+        every 5 trainer levels, up to 50, make the better balls more so: twice as
+        likely as another item at level 5 and 11 times at level 50.
+        """
+        slots = self.number_of_daily_items
+        weight = min(slots - 2, 11)
+
+        def key(item):
+            return rng.random() ** (1 / (weight if item["name"] in _BETTER_BALLS else 1))
+
+        return heapq.nlargest(slots, get_daily_items_pool(), key=key)
 
     def get_daily_tms(self, today=None):
         """Works like get_daily_items, but for TMs"""

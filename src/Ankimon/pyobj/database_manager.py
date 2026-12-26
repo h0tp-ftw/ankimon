@@ -1946,10 +1946,17 @@ class AnkimonDB:
         return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(
-        self, pokemon_data: Dict[str, Any], *, accept_monthly_challenge=False
+        self,
+        pokemon_data: Dict[str, Any],
+        *,
+        accept_monthly_challenge=False,
+        user_data: Optional[Dict[str, Any]] = None,
+        spend_item: Optional[str] = None,
     ):
         """Save a Pokemon, optionally accepting its monthly challenge atomically.
 
+        ``user_data`` is stored, and one ``spend_item`` paid, in the same commit.
+        Raises, and saves nothing, if there is no such item left to pay with.
         Preserve an existing Pokemon's is_main flag. Cache invalidation and
         Pokedex updates happen only after the collection/state commit succeeds.
         """
@@ -1988,6 +1995,10 @@ class AnkimonDB:
                 )
             if accept_monthly_challenge:
                 self._write_monthly_challenge_state(cursor, individual_id, 1)
+            for key, value in (user_data or {}).items():
+                self._write_user_data(cursor, key, value)
+            if spend_item is not None and not self._spend_item(cursor, spend_item):
+                raise RuntimeError(f"No {spend_item} left to pay with")
             conn.commit()
         except Exception:
             conn.rollback()
@@ -3030,6 +3041,36 @@ class AnkimonDB:
         conn.commit()
         return new_qty
 
+    @staticmethod
+    def _spend_item(cursor, item_name: str, count: int = 1) -> bool:
+        """Take units inside the caller's transaction. False if there are too few."""
+        cursor.execute(
+            "UPDATE items SET quantity = quantity - ? "
+            "WHERE item_name = ? AND quantity >= ?",
+            (count, item_name, count),
+        )
+        if cursor.rowcount != 1:
+            return False
+        cursor.execute(
+            "DELETE FROM items WHERE item_name = ? AND quantity <= 0",
+            (item_name,),
+        )
+        return True
+
+    def save_ball_miss(self, encounter: Dict[str, Any], *, spend_item: str) -> bool:
+        """Record the miss and pay for the ball together."""
+        from ..functions.encounter_persistence import ENCOUNTER_KEY
+
+        with self.lease_connection() as conn:
+            # Only report a miss once our own transaction has committed.
+            if conn.in_transaction or conn._disable_commit:
+                raise RuntimeError("Cannot record a throw inside another transaction.")
+            with conn, conn.cursor() as cursor:
+                if not self._spend_item(cursor, spend_item):
+                    return False
+                self._write_user_data(cursor, ENCOUNTER_KEY, encounter)
+        return True
+
     def consume_item(self, item_name: str, count: int = 1) -> bool:
         """Spend ``count`` units of ``item_name``. Returns whether they were.
 
@@ -3067,17 +3108,7 @@ class AnkimonDB:
         conn = self._get_connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "UPDATE items SET quantity = quantity - ? "
-                "WHERE item_name = ? AND quantity >= ?",
-                (count, item_name, count),
-            )
-            consumed = cursor.rowcount == 1
-            if consumed:
-                cursor.execute(
-                    "DELETE FROM items WHERE item_name = ? AND quantity <= 0",
-                    (item_name,),
-                )
+            consumed = self._spend_item(cursor, item_name, count)
             conn.commit()
         except Exception:
             try:
@@ -3356,19 +3387,23 @@ class AnkimonDB:
 
     # --- User Data Operations ---
 
-    def set_user_data(self, key: str, value: Any):
-        """Sets a user data key-value pair."""
+    @staticmethod
+    def _write_user_data(cursor, key: str, value: Any):
+        """Write one user data pair inside the caller's transaction."""
         # Store as simple string if possible, or JSON string for complex objects
         str_value = (
             json.dumps(value) if isinstance(value, (dict, list, bool)) else str(value)
         )
-
-        conn = self._get_connection()
-        cursor = conn.cursor()
         cursor.execute(
             "INSERT OR REPLACE INTO user_data (key, value) VALUES (?, ?)",
             (key, str_value),
         )
+
+    def set_user_data(self, key: str, value: Any):
+        """Sets a user data key-value pair."""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        self._write_user_data(cursor, key, value)
         conn.commit()
         return True
 

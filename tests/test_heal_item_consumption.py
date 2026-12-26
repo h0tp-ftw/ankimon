@@ -217,9 +217,10 @@ def _make_window(mod, db, main_pokemon=None):
     win.main_pokemon = main_pokemon
     win.achievements = {}
     win.renewWidgets = MagicMock()
+    win.isVisible = lambda: False
     win.hp_heal_items = {"potion": 20, "full-restore": 0}
     win.fossil_pokemon = {}
-    win.pokeball_chances = {}
+    win.poke_balls = {}
     win._item_action_in_progress = False
     mod.services.db = db
     if (
@@ -249,9 +250,13 @@ def _escape_window(mod, db, monkeypatch, encounter):
     enemy = types.SimpleNamespace(id=25, name="Pikachu", level=8, shiny=False)
     win = _make_window(mod, db, companion)
     win.enemy_pokemon = enemy
+    monkeypatch.setattr(mod, "has_live_encounter", lambda d, e: d is db and e is enemy)
     win.escape_items = {"poke-doll": True}
     win.settings_obj.get.return_value = True
     mod.services.ui = MagicMock()
+    mod.services.translator = types.SimpleNamespace(
+        translate=lambda key, **names: f"{key} {names}"
+    )
     encounter_mod = types.ModuleType("Ankimon.functions.encounter_functions")
     encounter_mod.new_pokemon = encounter
     singletons_mod = types.ModuleType("Ankimon.singletons")
@@ -274,6 +279,9 @@ def test_escape_consumes_one_item_and_records_previous_encounter(
     result = win.dispatch_use("poke-doll")
 
     assert result["ok"] is True, (result, win.logger.mock_calls)
+    # Once, in the message of the web Bag, and about the Pokémon it got away from.
+    assert "Pikachu" in result["message"]
+    win.logger.log_and_showinfo.assert_not_called()
     assert db.inventory["poke-doll"] == 1
     assert db.quantity_calls == [("poke-doll", -1)]
     assert len(db.history) == 1
@@ -667,7 +675,7 @@ def test_native_escape_failure_reports_refund_without_exception_details(
     item_window_mod.services.ui.warn.assert_called_once()
     message = item_window_mod.services.ui.warn.call_args.args[0]
     assert "Could not escape" in message
-    assert "poke-doll" in message
+    assert "Poke Doll" in message
     assert "/private" not in message
     assert "Cannot open" not in message and "Cannot write" not in message
     if refund_fails:

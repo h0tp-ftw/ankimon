@@ -101,3 +101,29 @@ def test_a_self_removing_hook_does_not_skip_the_next_one(hooks, bucket_name, dis
         f"{bucket_name}: the hook after a self-removing one was skipped ({ran})"
     )
     assert bucket == [third_party]
+
+
+@pytest.mark.parametrize(
+    "bucket_name,dispatch",
+    [
+        ("catch_pokemon_hooks", lambda hr: hr.CatchPokemonHook([])),
+        ("defeat_pokemon_hooks", lambda hr: hr.DefeatPokemonHook()),
+    ],
+)
+def test_a_failing_hook_does_not_stop_the_next_one(
+    hooks, monkeypatch, bucket_name, dispatch
+):
+    logged, ran = [], []
+    logger = types.SimpleNamespace(log=lambda *args: logged.append(args))
+    monkeypatch.setattr(hooks, "logger", logger)
+
+    def broken():
+        raise RuntimeError("third party")
+
+    bucket = getattr(hooks, bucket_name)
+    bucket[:] = [broken, lambda: ran.append("second")]
+
+    dispatch(hooks)
+
+    assert ran == ["second"]
+    assert len(logged) == 1 and "third party" in logged[0][1]

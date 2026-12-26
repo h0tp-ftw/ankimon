@@ -243,16 +243,13 @@ def check_forms_in_pc(driver):
 
     main.hp = main.current_hp = 1
     db.save_item(17, "potion", 1, {}, cost=1)
-    healed = []
-    with patch.object(
-        services.logger, "log_and_showinfo", lambda level, text: healed.append(text)
-    ):
-        from Ankimon.singletons import get_item_window
+    from Ankimon.singletons import get_item_window
 
-        main.name = "burmysandy"
-        assert get_item_window().dispatch_use("potion")["ok"]
-        main.name = "burmy"
-    assert healed and healed[0].startswith("Burmy was healed"), healed
+    # The Bag shows this message itself, so there is no pop-up to look at.
+    main.name = "burmysandy"
+    healed = get_item_window().dispatch_use("potion")
+    main.name = "burmy"
+    assert healed == {"ok": True, "message": "Healed Burmy with Potion."}, healed
 
     def cloak_after(foe):
         """The id of the active Burmy after a battle, and whether the PC was told."""

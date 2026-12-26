@@ -138,6 +138,7 @@ from ..ankimon_profile_web.profile_data import ProfileData
 from .. import update_notice
 from ..services import services
 from ..study_day import study_day_key
+from ..reviewer_notifications import first_times
 from ..events import events
 from . import web_theme
 from .channel_policy import register_screen_bridges
@@ -493,6 +494,11 @@ class ItemsBridge(QObject):
     @pyqtSlot(bool, result="QVariant")
     def setSkipRerollConfirm(self, skip):
         return self._w.handle_set_skip_reroll_confirm(bool(skip))
+
+    @pyqtSlot(result=bool)
+    def isFirstCatchOdds(self):
+        """True once on each computer, to explain the outline of the bars."""
+        return first_times("catch-odds", 1)
 
     @pyqtSlot(str, result="QVariant")
     def useItem(self, item_name):
@@ -2720,6 +2726,27 @@ class AnkimonItemsWeb(QDialog):
         # triggering gameplay logic finish (DB writes are already committed).
         QTimer.singleShot(0, self._run_live_refresh)
 
+    def refresh_balls(self):
+        """Keep the odds and the Throw button right while the Bag is open in a review.
+
+        Runs after every card. It sends only the quantities and the Item Wishlist, which
+        an item leaves at its goal: all the data would read each Pokémon in the collection."""
+        if (
+            self.current_screen != SCREEN_ITEMS
+            or not self.isVisible()
+            or SCREEN_ITEMS not in self.ready_screens
+        ):
+            return
+        from ..functions.item_wishlist import goals
+
+        owned = {row["item_name"]: row["quantity"] for row in services.db.get_all_items()}
+        wishes = {"item_wishlist": self._wishlist_setting_ids(), "wishlist_goals": goals()}
+        self.webview_items.page().runJavaScript(
+            "if (window.refreshBalls) window.refreshBalls("
+            f"{json.dumps(self.item_window.throw_state())}, {json.dumps(owned)},"
+            f" {json.dumps(wishes)});"
+        )
+
     def show_waiting_updates(self):
         """Mark the updates in update_notice on every page, as each stays loaded."""
         script = (
@@ -3157,6 +3184,7 @@ class AnkimonItemsWeb(QDialog):
             "reroll_cost": int(sm.daily_items_reroll_cost or 0),
             "skip_reroll_confirm": self._get_skip_reroll_today(today),
             "items": items,
+            "throw": self.item_window.throw_state() if self.item_window else None,
             "every_day": list(left),
             "item_wishlist": saved_wishlist,
             "wishlist_goals": goals(),
@@ -3290,10 +3318,10 @@ class AnkimonItemsWeb(QDialog):
                 return "fossil"
             if name == rotom.CATALOG:
                 return "form"
-            # Smoke Ball is also in pokeball_chances. Match dispatch_use.
+            # The same order as dispatch_use.
             if name in getattr(bag, "escape_items", {}):
                 return "escape"
-            if name in getattr(bag, "pokeball_chances", {}):
+            if name in getattr(bag, "poke_balls", {}):
                 return "pokeball"
             if name in getattr(bag, "evolution_items", set()):
                 return "evolution"
@@ -3414,17 +3442,12 @@ class AnkimonItemsWeb(QDialog):
         # Compute new stock + write to DB first; only deduct cash once the
         # write succeeds. Otherwise a DB failure could swallow the reroll
         # cost with nothing to show for it.
-        from ..pyobj.ankimon_shop import get_daily_items_pool
-
-        daily_items_pool = get_daily_items_pool()
-
         random.seed()
-        # Clamp sample sizes — random.sample raises if asked for more entries
+        new_items = sm.pick_items(random)
+        # Clamp the sample size — random.sample raises if asked for more entries
         # than the pool contains, which would crash the bridge call.
         tm_pool = sm.get_tm_pool()
-        num_items = min(sm.number_of_daily_items, len(daily_items_pool))
         num_tms = min(sm.number_of_daily_items, len(tm_pool))
-        new_items = random.sample(daily_items_pool, num_items)
         new_tms = random.sample(tm_pool, num_tms)
 
         today = study_day_key()
@@ -3518,8 +3541,8 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item bag service unavailable."}
         item_type = item.get("item_type") or ("TM" if item.get("is_tm") else None)
         result = self.item_window.dispatch_use(item_name, item_type)
-        # Fossils + healing main can change team data (new entry / hp).
-        if item.get("category") in ("fossil", "heal"):
+        # Fossils, balls and healing main can change team data (new entry / hp).
+        if item.get("category") in ("fossil", "heal", "pokeball"):
             self._invalidate_pokemon_cache()
         return result
 
