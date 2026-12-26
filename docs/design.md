@@ -348,6 +348,9 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   `--card` at the top, `--card-deep` at the bottom, `--card-line` and `--card-light`.
 - The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
   details it stands on ground in the color of its first type, as on Team.
+- The gold frame of a tile shows up with the first arrow key or Tab, or with Enter in the
+  search of the item list. It goes away with a click, and when the player leaves the page.
+  On a card only the line turns gold, so the gradient, the hearts and the light stay.
 - While the details are open, they follow the arrow keys. A right click has the quick
   commands and works without them.
 - A pop-up belongs to the Pokémon that it opened for, never to the one that is open by
@@ -415,6 +418,9 @@ Catch, Defeat and Pause & Save during a replay.
 - Catch and Defeat appear only when a Pokémon has fainted. If the reviews run out
   first, the battle isn't saved and its reviews stay in the queue. Auto-resolve
   after a sync leaves them there too, until the player finishes the replay.
+- Auto-Resolve All keeps the reviews of a battle that they can't finish as well, and
+  the results say how many. A wild Pokémon gets away only after 100 turns without a
+  winner, and only the reviews of that battle are used.
 - After a lost battle nothing is saved until Continue, so the dialogue box says that
   another attacker can still try.
 - The line under a title is a `px-bar` of its data: the grades, catches out

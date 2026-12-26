@@ -166,7 +166,9 @@ A corner is cut in steps, and its line follows them without a gap. Never use
 - **Purple means "from a maintainer".** Only the name of a Pokémon from a gift code is
   purple, and its card in the Pokémon PC.
 - **A row gets the gold arrow, a tile gets a blue fill.** Never both. A tile has a gold
-  frame only while the keyboard is on it.
+  frame only while the keyboard is on it. After a click, a browser shows that frame at any
+  key, even Shift. The Pokémon PC has `data-mouse` on its root until the player presses an
+  arrow key or Tab, so the frame waits for them. Its cards keep their own fill in the frame.
 - **A chosen tile has a brighter blue fill** and no tick.
 - **Blue text can be changed or pressed.** Prices, stats, counts and estimates are
   white. The cursor may still stop on them when the dialogue box explains them.

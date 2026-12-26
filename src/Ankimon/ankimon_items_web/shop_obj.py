@@ -912,6 +912,7 @@ class MobileBridge(QObject):
             "trainer_xp_gained": 0,
             "xp_gained": 0,
             "caught_list": [],
+            "unfinished_reviews": 0,
             "done": False,
             "error": None,
         }
@@ -986,6 +987,9 @@ class MobileBridge(QObject):
                         "trainer_xp_gained", 0
                     )
                     self._bulk_progress["xp_gained"] = res.get("xp_gained", 0)
+                    self._bulk_progress["unfinished_reviews"] = res.get(
+                        "unfinished_reviews", 0
+                    )
                     if res.get("caught_list"):
                         self._bulk_progress["caught_list"] = res.get("caught_list")
 

@@ -1016,6 +1016,13 @@
     }
 
     // ---------------- Keyboard ----------------
+    // The gold frame of a tile waits for an arrow key or Tab, and goes with the next click.
+    const showGoldFrame = (shown) => document.documentElement.toggleAttribute('data-mouse', !shown);
+
+    function onAnyKey({key, metaKey, ctrlKey, altKey}) {
+        if (!metaKey && !ctrlKey && !altKey && (key === 'Tab' || key.startsWith('Arrow'))) showGoldFrame(true);
+    }
+
     function focusOn(target) {
         if (!target?.getClientRects().length) return false;
         target.focus({preventScroll: true});
@@ -1126,6 +1133,7 @@
             onArrow(event);
         } else if (key === 'Enter' && popUp && target.matches('#move-search, #item-search')) {
             event.preventDefault();
+            showGoldFrame(true);  // Or nothing shows which item the next Enter gives.
             focusOn(popUp.querySelector('#move-list .px-name, .item'));
         } else if (!popUp && key === '/' && target !== $('search')) {
             event.preventDefault();
@@ -1362,8 +1370,16 @@
         });
         addEventListener('resize', closeMenu);
         // The shell keeps this page while the player is on another one.
-        document.addEventListener('visibilitychange', () => { if (document.hidden) closeMenu(); });
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) return;
+            closeMenu();
+            showGoldFrame(false);
+        });
         document.addEventListener('keydown', onKeyDown);
+        // An open dropdown keeps its arrow keys to itself (pixel-menu.js).
+        showGoldFrame(false);
+        document.addEventListener('keydown', onAnyKey, true);
+        document.addEventListener('mousedown', () => showGoldFrame(false), true);
 
         // The day goes on while the page is open.
         setInterval(async () => {

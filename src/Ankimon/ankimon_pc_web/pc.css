@@ -105,16 +105,17 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .mon.gift { --card-line: var(--gift-line, #9a4dff); --card: var(--gift-top, #4f1fa3); --card-deep: var(--gift-deep, #1f0a47); --card-light: var(--gift-light, #c79bff24); }
 .mon.gift.favorite { --card-light: var(--gift-favorite, #0a5a50); }
 .mon.gift.friend { --card-light: var(--gift-friend, #8a0c4d); }
+/* The gold frame of the keyboard only changes its line. */
 .mon:is(.favorite, .friend, .gift) { --line: var(--card-line); background: var(--box); }
 /* Words and marks that can be read on the pink and the purple */
-.mon.friend:not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) {
+.mon.friend:not(:hover, [aria-current="true"], [aria-expanded="true"]) {
     --text-bright: var(--friend-ink, #ffffff);
     --text-main: var(--friend-ink, #ffffff);
     --text-muted: var(--friend-ink, #ffffff);
     --shiny: var(--friend-gold, #fff0b8);
     --reward: var(--friend-gold, #fff0b8);
 }
-.mon.gift:not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) {
+.mon.gift:not(:hover, [aria-current="true"], [aria-expanded="true"]) {
     --text-bright: var(--gift-ink, #ffffff);
     --text-main: var(--gift-ink, #ffffff);
     --text-muted: var(--gift-ink, #ffffff);
@@ -126,9 +127,9 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
    over it, then the hearts. The upper one goes in four steps, in the 4 by 4 pattern of the
    sky (sky.js). They hang from the bottom, so that they end where the words begin, however
    high the tile is. */
-.mon:is(.favorite, .friend, .gift):not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) { background: var(--line); }
+.mon:is(.favorite, .friend, .gift):not(:hover, [aria-current="true"], [aria-expanded="true"]) { background: var(--line); }
 .mon .card { visibility: hidden; position: absolute; z-index: -1; inset: 2px; clip-path: inherit; background: var(--card-deep); }
-.mon:is(.favorite, .friend, .gift):not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) .card { visibility: visible; }
+.mon:is(.favorite, .friend, .gift):not(:hover, [aria-current="true"], [aria-expanded="true"]) .card { visibility: visible; }
 .mon:is(.favorite, .friend, .gift) .card::before, .mon.friend:not(.gift) .card::after { content: ""; position: absolute; inset: 0; }
 .mon .card::before {
     background: var(--card);
@@ -149,8 +150,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 }
 .mon.gift.friend.favorite::before { background: var(--gift-favorite, #0a5a50); }
 /* They go on out of sight, so that all cards stay in step (paintBox). */
-.mon:is(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"])::after,
-.mon:is(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"])::before { visibility: hidden; }
+.mon:is(:hover, [aria-current="true"], [aria-expanded="true"])::after,
+.mon:is(:hover, [aria-current="true"], [aria-expanded="true"])::before { visibility: hidden; }
 /* Without animations the stripes stand still in the middle, or nothing would tell these cards apart. */
 .mon.friend.favorite::after, .mon.gift:is(.favorite, .friend)::after { -webkit-mask-position: -190px 0; }
 .mon.gift.friend.favorite::after { -webkit-mask-position: -172px 0; }
@@ -173,7 +174,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .mon .numbers b { font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
 /* In the upper right corner of the picture, with an outline where a big Pokémon reaches it */
 .marks { --outline: var(--card, var(--bg-dark)); position: absolute; z-index: 1; top: 7px; right: max(6px, 50% - 58px); }
-.mon:hover .marks, .mon:is(:focus-visible, [aria-current="true"], [aria-expanded="true"]) .marks { --outline: var(--selection); }
+.mon:is(:hover, [aria-current="true"], [aria-expanded="true"]) .marks, .mon:not(.favorite, .friend, .gift):is(:where(:root:not([data-mouse])) :focus-visible) .marks { --outline: var(--selection); }
 .marks svg { display: block; width: 13px; height: 13px; filter: drop-shadow(2px 0 0 var(--outline)) drop-shadow(-2px 0 0 var(--outline)) drop-shadow(0 2px 0 var(--outline)) drop-shadow(0 -2px 0 var(--outline)); }
 .marks .ready { color: var(--reward); }
 .marks .wait { color: var(--text-muted); }

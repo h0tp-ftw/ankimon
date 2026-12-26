@@ -25,7 +25,9 @@ Catch. It checks the replay-commit protocol end to end:
 * Auto-Battle and Always catch rare on the page are saved apart from the battle
   settings;
 * Resolve All on its worker thread publishes to the live main Pokémon only
-  after the commit, on the GUI thread, level-up stats included.
+  after the commit, on the GUI thread, level-up stats included;
+* Auto-Resolve All keeps the reviews of a battle that they can't finish, says so, and
+  finishes the battle once there are more.
 
 Run (Tier-2 environment; xvfb-run on Linux):
     python -m harness.checks.probe_real_mobile_replay
@@ -739,7 +741,10 @@ def main() -> int:
             condition_evolutions.refresh_live_move_uses = refresh_live_move_uses
         assert refreshes == [True], refreshes
         after = saved()
-        assert after["pending"] == 0 and after["uses"] > before["uses"], (before, after)
+        # A last battle that ran out of reviews keeps them.
+        assert after["history"] > before["history"], (before, after)
+        assert after["pending"] < before["pending"], (before, after)
+        assert after["uses"] > before["uses"], (before, after)
         # Published from the committed record before anything reloads it.
         assert main.evo_condition == after["uses"], (main.evo_condition, after)
         assert main.level == db.get_pokemon(STANTLER)["level"] > level_before
@@ -755,7 +760,9 @@ def main() -> int:
         assert _wait_until(
             lambda: bridge.getBulkResolveProgress()["done"], REPLAY_TIMEOUT
         )
-        assert bridge.getBulkResolveProgress()["error"] is None
+        progress = bridge.getBulkResolveProgress()
+        assert progress["error"] is None
+        assert progress["unfinished_reviews"] == after["pending"], (progress, after)
         print(
             f"PASS: Resolve All on a worker published {after['uses'] - before['uses']} uses "
             f"and level {main.level} on the GUI thread after commit"
@@ -801,6 +808,42 @@ def main() -> int:
         print(
             "PASS: cancelling preserves the reward and Undo restores the queue, history and battle"
         )
+
+        # 8. The player's own Auto-Resolve All on Manual: a battle that its reviews
+        #    can't finish stays in the queue. It used to escape with all of them (#1443).
+        def auto_resolve_all():
+            js("loadStatus(); true")
+            pending = db.get_pending_mobile_count()
+            assert _wait_until(
+                lambda: js("_currentMobileStatus.pending_count") == pending
+            )
+            js("resolveAll(); true")
+            assert _wait_until(lambda: js("!!document.querySelector('dialog[open]')"))
+            js(
+                "[...document.querySelectorAll('dialog[open] button')]"
+                ".find(b => b.textContent === 'Auto-Resolve All').click(); true"
+            )
+            assert _wait_until(lambda: js("byId('summary-modal').open"), REPLAY_TIMEOUT)
+            text = js("byId('summary-text').textContent")
+            js("closeSummaryModal(); true")
+            return text
+
+        assert services.settings.get("mobile.resolution_mode") == "manual"
+        mobile_sync.dismiss_mobile_reviews(db)
+        queue(1)
+        waiting = saved()
+        text = auto_resolve_all()
+        assert text == (
+            "The first battle isn’t over, so its 1 review stays in the queue."
+        ), text
+        assert saved() == waiting, (waiting, saved())
+        queue_enough()
+        text = auto_resolve_all()
+        assert text.startswith("These rewards are now in your game."), text
+        after = saved()
+        assert after["history"] > waiting["history"] and after["pending"] < 12, after
+        assert "escaped" not in {row["outcome"] for row in db.get_mobile_history()}
+        print("PASS: Auto-Resolve All keeps the reviews of a battle it can't finish")
 
         mobile_sync.commit_replay_outcome = commit_replay_outcome
         window.close()

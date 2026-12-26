@@ -762,11 +762,13 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 
 /* Tile: one item in a small list or grid. Only tiles get a filled highlight. Mark the
    one that is open with aria-current, and what the player picked with `chosen`. The
-   gold frame is for the keyboard. */
+   gold frame is for the keyboard. After a click the browser would show it at any key,
+   even Shift. While the page has `data-mouse` on its root, the tile looks as without it. */
 .px-tile { --step: 4px; --plate: var(--selection); }
-.px-tile:is(:hover, :focus-visible, [aria-current="true"], .chosen) { background: var(--plate); }
+.px-tile:is(:hover, :where(:root:not([data-mouse])) :focus-visible, [aria-current="true"], .chosen) { background: var(--plate); }
 .px-tile.chosen { --plate: var(--tile-on, #22405f); --gift: var(--gift-on, #cc99ff); }
-.px-tile.px-tile:focus-visible { --line: var(--cursor); outline: none; background: var(--box); }
+.px-tile.px-tile:focus-visible { outline: none; }
+:where(:root:not([data-mouse])) .px-tile.px-tile:focus-visible { --line: var(--cursor); background: var(--box); }
 
 /* Keycap: a face with a darker lip below it. `used` has something on it. `taken` can't
    be changed, so it has no line and no lip. */
