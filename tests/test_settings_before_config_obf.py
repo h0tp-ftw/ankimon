@@ -71,6 +71,28 @@ def test_settings_of_an_old_version_are_kept(start):
     assert not {"battle.card_max_time", "trainer.team"} & set(settings.config)
 
 
+def test_an_old_default_is_not_taken_for_a_choice(start):
+    """Anki stored the defaults too. Gen 7 and 8 were off, and would be missing now."""
+    old_defaults = {
+        "controls.key_for_opening_closing_ankimon": "Ctrl+N",
+        "gui.gif_in_collection": True,
+        "gui.reviewer_image_gif": False,
+        "misc.gen7": False,
+        "misc.gen8": False,
+    }
+    _old_version(start, {"config": {**OLD_CONFIG, **old_defaults}})
+    settings = start()
+    for key in old_defaults:
+        assert settings.get(key) == DEFAULT_CONFIG[key]
+
+
+def test_a_changed_value_is_a_choice(start):
+    changed = {"controls.key_for_opening_closing_ankimon": "F9", "misc.gen6": False}
+    _old_version(start, {"config": {**OLD_CONFIG, **changed}})
+    settings = start()
+    assert {key: settings.get(key) for key in changed} == changed
+
+
 def test_they_are_taken_over_only_once(start):
     _old_version(start, {"config": OLD_CONFIG})
     start().set("trainer.cash", 7)

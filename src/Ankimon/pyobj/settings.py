@@ -211,6 +211,16 @@ def _stored_config(config):
     }
 
 
+# Defaults of 1.41-E and older that are different today. Anki stored them as well, so
+# such a value is not a choice of the player, and today's default applies.
+_DEFAULTS_BEFORE_CONFIG_OBF = {
+    "controls.key_for_opening_closing_ankimon": "Ctrl+N",
+    "gui.reviewer_image_gif": False,
+    "misc.gen7": False,
+    "misc.gen8": False,
+}
+
+
 def _settings_from_meta_json():
     """The settings of 1.41-E and older, which Anki kept in ``meta.json``, or ``{}``.
 
@@ -224,7 +234,14 @@ def _settings_from_meta_json():
         stored = meta["config"].items()
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
-    return {k: v for k, v in stored if k in DEFAULT_CONFIG or k in RENAMED_KEYS}
+    return {
+        k: v
+        for k, v in stored
+        if (k in DEFAULT_CONFIG or k in RENAMED_KEYS)
+        and not (
+            k in _DEFAULTS_BEFORE_CONFIG_OBF and v == _DEFAULTS_BEFORE_CONFIG_OBF[k]
+        )
+    }
 
 
 class Settings:
