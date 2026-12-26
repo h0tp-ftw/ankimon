@@ -10,6 +10,7 @@ from .pokedex_functions import (
 from .friendship_evolution import check_friendship_evolution_for_pokemon
 from .learnset_retrieval import get_levelup_move_for_pokemon
 from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled, best_moves
+from .gift_lock import why_locked
 from .move_locks import locked_move_ids
 from .drawing_utils import show_message
 from ..move_names import format_move_name, normalize_move_id
@@ -790,12 +791,15 @@ def xp_share_gain_exp(
     if not xp_share_individual_id or xp_share_individual_id == main_pokemon_id:
         return exp
 
-    if services.db.get_pokemon(xp_share_individual_id) is None:
+    holder = services.db.get_pokemon(xp_share_individual_id)
+    if holder is None:
         # The XP-Share target may have been released or traded away since it
         # was selected, leaving a dangling individual_id in settings. Clear
         # the stale setting. Nobody shares, so the active Pokémon gets it all.
         settings_obj.set("trainer.xp_share", None)
         logger.log("info", "XP Share target no longer exists; cleared the setting.")
+        return exp
+    if why_locked(holder, services.db):
         return exp
 
     original_exp = int(exp * 0.5)

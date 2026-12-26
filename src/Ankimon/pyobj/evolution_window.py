@@ -39,6 +39,7 @@ from ..functions.auto_move_replacement import (
     auto_move_replacement_enabled,
     saved_moves,
 )
+from ..functions.gift_lock import why_locked
 from ..functions.move_locks import LAST_CHANGE, change_moves
 from ..functions.trainer_functions import (
     auto_learn_moves,
@@ -739,7 +740,8 @@ class EvoWindow(QWidget):
 
         It shares Nincada's level, IVs, EVs, nature, moves and shininess, but is
         a Pokémon of its own: no nickname, held item, friendship or record. It
-        joins the team, and does not appear when there is no free place on it.
+        joins the team, and does not appear when there is no free place on it. If the
+        Nincada is a locked gift, it is locked too, and waits in the PC.
         The spare Poké Ball the games also ask for is not needed.
         """
         # A released or traded Pokémon stays in the saved team, but its place
@@ -792,6 +794,12 @@ class EvoWindow(QWidget):
         shedinja["cp"] = calculate_cp_from_dict(shedinja)
         if not db.save_pokemon(shedinja):
             raise RuntimeError("the save refused it")
+        locked = why_locked(shedinja, db)
+        if locked:
+            self.logger.log_and_showinfo(
+                "info", f"A Shedinja appeared in your PC too! {locked}"
+            )
+            return
         try:
             db.save_team([*team, {"individual_id": shedinja["individual_id"]}])
         except Exception as e:

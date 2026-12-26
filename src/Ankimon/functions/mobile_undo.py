@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from ..events import events
 from ..save_sync import _TABLES, _encode, _hash
 from ..services import services
+from .gift_lock import lock_sentence, trainer_level, unlock_level
 
 # The first column of every shared table is its primary key. Neither new
 # tables nor new settings automatically become writable by an undo record.
@@ -216,8 +217,27 @@ def _restore(conn, action):
             restored[table].get(k) != (tuple(old) if old else None) for k, old in rows
         ):
             raise ValueError("Could not restore the mobile action completely.")
+    _check_main_lock(conn)
     if conn.execute("DELETE FROM metadata WHERE key='mobile_undo'").rowcount != 1:
         raise ValueError("Could not finish undoing the mobile action.")
+
+
+def _check_main_lock(conn):
+    """Undo can take back the trainer level that the active Pokémon needs."""
+    main = conn.execute("SELECT data FROM captured_pokemon WHERE is_main=1").fetchone()
+    pokemon = json.loads(main[0]) if main else {}
+    needed = unlock_level(pokemon)
+    level = conn.execute(
+        "SELECT value FROM config WHERE key='trainer.level'"
+    ).fetchone()
+    if needed and trainer_level(level[0] if level else 0) < needed:
+        from .pokedex_functions import saved_pokemon_name
+
+        name = saved_pokemon_name(pokemon)
+        raise ValueError(
+            f"Without these rewards, {lock_sentence(needed, name)} "
+            "Make another Pokémon active first."
+        )
 
 
 def undo(db, action_id):
