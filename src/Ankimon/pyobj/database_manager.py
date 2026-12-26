@@ -2010,7 +2010,11 @@ class AnkimonDB:
         return True
 
     def save_gift_pokemon(
-        self, pokemon_data: Dict[str, Any], gift_id: str, note: str = ""
+        self,
+        pokemon_data: Dict[str, Any],
+        gift_id: str,
+        note: str = "",
+        tradable: bool = True,
     ) -> bool:
         """Save the Pokemon of a gift, and that the gift was opened, in one transaction.
 
@@ -2019,7 +2023,8 @@ class AnkimonDB:
         because AnkiSync refuses a save with a new user_data key. A release writes a row
         with the Pokemon's own id, so this one has another. Without a species "id" it
         doesn't count as a released Pokemon in the Ankidex.
-        The ``note`` of the giver is only in this row. get_gift_note() reads it.
+        The ``note`` of the giver, and whether they let it be traded, are only in this
+        row. get_gift_note() and is_gift_tradable() read them.
         """
         claim_id = f"gift-claim:{gift_id}"
         claim = {
@@ -2027,6 +2032,7 @@ class AnkimonDB:
             "gift_pokemon": pokemon_data["individual_id"],
             "gift_from": pokemon_data.get("gift_from", ""),
             "gift_note": note,
+            "gift_tradable": tradable,
             "opened_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         with self.lease_connection() as conn:
@@ -2051,15 +2057,23 @@ class AnkimonDB:
             "SELECT COUNT(*) FROM pokemon_history WHERE individual_id GLOB 'gift-claim:*'"
         ).fetchone()[0]
 
-    def get_gift_note(self, gift_id: str) -> str:
-        """What the giver wrote with a gift that this save opened, or ""."""
+    def _gift_claim(self, gift_id: str) -> Dict[str, Any]:
+        """The row of save_gift_pokemon() for a gift that this save opened, or {}."""
         row = self.execute(
             "SELECT data FROM pokemon_history WHERE individual_id = ?",
             (f"gift-claim:{gift_id}",),
         ).fetchone()
         claim = self._deobfuscate(row["data"]) if row else None
-        note = claim.get("gift_note") if isinstance(claim, dict) else None
+        return claim if isinstance(claim, dict) else {}
+
+    def get_gift_note(self, gift_id: str) -> str:
+        """What the giver wrote with a gift that this save opened, or ""."""
+        note = self._gift_claim(gift_id).get("gift_note")
         return note if isinstance(note, str) else ""
+
+    def is_gift_tradable(self, gift_id: str) -> bool:
+        """Whether the giver lets it be traded. They do unless they said no."""
+        return self._gift_claim(gift_id).get("gift_tradable") is not False
 
     @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):

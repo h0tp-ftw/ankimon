@@ -120,8 +120,10 @@ sprites](screenshots/profile/no-sprites.png).
   there from the start.
   What comes out has a `gift_id` and the name of the giver, `gift_from`, in its record for
   good (`_carry_locks_and_gift` in `database_manager.py`). Its name is in `px-gift` purple
-  wherever that of a shiny one is gold. It can't be traded, which only `why_not_traded` in
-  `gift_codes.py` decides. The pop-up closes with the window like the sprite chooser, but
+  wherever that of a shiny one is gold. It can be traded unless the giver said no, which is
+  in the row of `pokemon_history` that says that the gift was opened. Only `why_not_traded`
+  in `gift_codes.py` decides it. A trade code has no place for the mark, so the other player
+  gets a Pokémon like any other. The pop-up closes with the window like the sprite chooser, but
   not while the server answers. If the player may choose the Pokémon and hasn't yet, the
   answer brings a **Choose your Pokémon** button for the page in the browser.
 - A show plays over the whole window when a gift opens (`gift_shows`). The first gift always
@@ -414,7 +416,7 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   only in the row of `pokemon_history` that says that the gift was opened
   (`get_gift_note`), so it needs nothing from the code that saves a Pokémon.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
-  **Trade** for a gift.
+  **Trade** for a gift that the giver wants the player to keep.
 
 The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
 moves goes through `change_moves` there. See also the

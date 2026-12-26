@@ -231,11 +231,14 @@ def test_the_other_filters(pc):
 
 def test_a_gift_is_marked_and_kept(pc):
     pc.add("pikachu", gift_id="one", gift_from="Oura")
-    claim = {"individual_id": "gift-claim:one", "gift_note": "<b>Thanks</b>"}
-    services.db.execute(
-        "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
-        (claim["individual_id"], services.db._obfuscate(claim)),
-    )
+    for claim in (
+        {"individual_id": "gift-claim:one", "gift_note": "<b>Thanks</b>"},
+        {"individual_id": "gift-claim:two", "gift_tradable": False},
+    ):
+        services.db.execute(
+            "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+            (claim["individual_id"], services.db._obfuscate(claim)),
+        )
     pc.add("eevee", gift_id="two", shiny=True)
     pc.add("snorlax")
     marks = {mon["id"]: (mon.get("s"), mon.get("g")) for mon in pc.ask()["pokemon"]}
@@ -244,19 +247,14 @@ def test_a_gift_is_marked_and_kept(pc):
         "eevee": (1, {"from": "", "note": ""}),
         "snorlax": (None, None),
     }
-    for key, gift, why in (
-        (
-            "pikachu",
-            {"id": "one", "from": "Oura", "note": "<b>Thanks</b>"},
-            "This was a gift from Oura, so",
-        ),
-        ("eevee", {"id": "two", "from": "", "note": ""}, "This was a gift, so"),
-    ):
-        mon = pc.details(key)
-        assert (mon["gift"], mon["kept"]) == (gift, f"{why} it can't be traded.")
-        with pytest.raises(pc_data.Refused, match=mon["kept"]):
-            pc.tradable(key)
-    assert pc.tradable("snorlax")
+    pikachu, eevee = pc.details("pikachu"), pc.details("eevee")
+    assert pikachu["gift"] == {"id": "one", "from": "Oura", "note": "<b>Thanks</b>"}
+    assert eevee["gift"] == {"id": "two", "from": "", "note": ""}
+    # Only the giver of Eevee said no to trading it.
+    assert pikachu["kept"] == "" and pc.tradable("pikachu") and pc.tradable("snorlax")
+    assert eevee["kept"] == "You got this gift to keep, so it can't be traded."
+    with pytest.raises(pc_data.Refused, match=eevee["kept"]):
+        pc.tradable("eevee")
     assert pc.rename("pikachu", "Buzz")["ok"] and pc.release("pikachu")["ok"]
 
 

@@ -272,7 +272,7 @@ def server(monkeypatch):
 def test_a_gift_arrives(server):
     sent = dict(gift(), to="Bob", code=CODE)
     server.replies = [(200, {"gift": sent})]
-    assert request_gift(CODE, CLAIM) == gift()
+    assert request_gift(CODE, CLAIM) == {**gift(), "tradable": True}
     assert server.requests == [("/claim", {"code": CODE, "claim_id": CLAIM})]
 
 
@@ -328,7 +328,7 @@ def test_a_gift_can_come_without_a_giver(server):
     sent = gift()
     del sent["from"]
     server.replies = [(200, {"gift": sent})]
-    assert request_gift(CODE, CLAIM) == {**sent, "from": ""}
+    assert request_gift(CODE, CLAIM) == {**sent, "from": "", "tradable": True}
 
 
 def test_a_redirect_is_not_followed(server):
@@ -347,7 +347,7 @@ def test_a_lost_reply_can_be_asked_for_again(server):
 
     server.replies = [hang_up, (200, {"gift": gift()})]
     assert reason(request_gift, CODE, CLAIM) == "offline"
-    assert request_gift(CODE, CLAIM) == gift()
+    assert request_gift(CODE, CLAIM) == {**gift(), "tradable": True}
     assert server.requests[0] == server.requests[1]
 
 
@@ -563,20 +563,29 @@ def test_the_active_pokemon_does_not_pass_the_mark_on(db, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("pokemon", "why"),
+    ("giver", "why"),
     [
-        ({}, ""),
-        ({"gift_from": "Oura"}, ""),
-        ({"gift_id": "one"}, "This was a gift, so it can't be traded."),
-        ({"gift_id": "one", "gift_from": {}}, "This was a gift, so it can't be traded."),
-        (
-            {"gift_id": "one", "gift_from": "Oura\u202e"},
-            "This was a gift from Oura, so it can't be traded.",
-        ),
+        ("Oura\u202e", "Oura gave you this one to keep, so it can't be traded."),
+        ("", "You got this gift to keep, so it can't be traded."),
+        ({}, "You got this gift to keep, so it can't be traded."),
     ],
 )
-def test_a_gift_is_not_traded(pokemon, why):
-    assert why_not_traded(pokemon) == why
+def test_the_giver_decides_whether_a_gift_can_be_traded(db, open_save, giver, why):
+    given = {
+        said: save_gift({**gift(gift_id=f"gift-{n}"), "from": giver, "tradable": said})
+        for n, said in enumerate((True, None, "no", False))
+    }
+    assert "tradable" not in gift()  # An older server says nothing about it.
+    given["nothing"] = save_gift({**gift(gift_id="older"), "from": giver})
+    db = open_save(db.db_path)
+    for said, pokemon in given.items():
+        record = db.get_pokemon(pokemon["individual_id"])
+        assert why_not_traded(record) == (why if said is False else ""), said
+    # A Pokémon that was never a gift, and a gift whose row is gone or can't be read
+    assert why_not_traded({}) == why_not_traded({"gift_from": "Oura"}) == ""
+    assert why_not_traded({"gift_id": "unknown"}) == ""
+    db.execute("UPDATE pokemon_history SET data = ?", (db._obfuscate("nothing"),))
+    assert why_not_traded({"gift_id": "gift-3"}) == ""
 
 
 # ---------------- Saving it once ----------------
