@@ -333,6 +333,8 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   `--card` at the top, `--card-deep` at the bottom, `--card-line` and `--card-light`.
 - The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
   details it stands on ground in the color of its first type, as on Team.
+- The gold frame of a tile shows up with the first arrow key or Tab, or with Enter in the
+  search of the item list. It goes away with a click, and when the player leaves the page.
 - While the details are open, they follow the arrow keys. A right click has the quick
   commands and works without them.
 - A pop-up belongs to the Pokémon that it opened for, never to the one that is open by
