@@ -248,11 +248,64 @@ def _settings_from_meta_json():
     }
 
 
+def _warned_write_failures():
+    """Per-session set on ``services`` keyed by save identity token."""
+    warned = getattr(services, "_warned_settings_write_failures", None)
+    if warned is None:
+        warned = set()
+        services._warned_settings_write_failures = warned
+    return warned
+
+
+def _save_identity(db):
+    identity_fn = getattr(db, "identity_token", None)
+    if callable(identity_fn):
+        try:
+            return identity_fn()
+        except Exception:
+            pass
+    return (str(getattr(db, "db_path", "")), id(db))
+
+
 class Settings:
     # Why the saved settings could not be read. Nothing is saved then until Anki is
     # restarted: the defaults in use would replace the player's cash and trainer level.
     load_error = None
     _loaded_from = None
+
+    def _report_save_failure(self, error, action):
+        """Log a settings persistence failure and warn the user once per save identity."""
+        message = (
+            f"Ankimon could not {action} because the save file could not be written. "
+            "Check that your Ankimon save file and folder are writable."
+        )
+        log_line = f"{message} ({error})"
+        logger = getattr(services, "logger", None)
+        if logger is not None and callable(getattr(logger, "log", None)):
+            logger.log("error", log_line)
+        else:
+            print(f"Ankimon: {log_line}")
+
+        db = services.db
+        if db is None:
+            return
+        identity = _save_identity(db)
+        warned = _warned_write_failures()
+        if identity in warned:
+            return
+        warned.add(identity)
+
+        ui = getattr(services, "ui", None)
+        if ui is None or not callable(getattr(ui, "warn", None)):
+            return
+        try:
+            run_on_main = getattr(ui, "run_on_main", None)
+            if callable(run_on_main):
+                run_on_main(lambda msg=message: ui.warn(msg))
+            else:
+                ui.warn(message)
+        except Exception:
+            pass
 
     def __init__(self):
         self.config = self.load_config()
@@ -613,14 +666,19 @@ class Settings:
                 config, previous_gif_value, explicit_overrides
             )
 
+        had_config = hasattr(self, "config") and self.config is not None
+        previous_config = dict(self.config) if had_config else None
+
         # 1. Always save to database if available
         persisted = False
+        db_error = None
         if services.db is not None and self.load_error is None:
             try:
                 services.db.save_all_config(_stored_config(config))
                 persisted = True
+                _warned_write_failures().discard(_save_identity(services.db))
             except Exception as e:
-                print(f"Ankimon: Failed to save config to database: {e}")
+                db_error = e
 
         # 2. Also save to obfuscated file if it exists (legacy support).
         # Preserve the identity of ``self.config`` (clear/update in place) so
@@ -631,6 +689,13 @@ class Settings:
             self.config.clear()
             self.config.update(config)
         persisted = self._save_legacy_obf_if_present() or persisted
+        if db_error is not None and not persisted:
+            if had_config:
+                self.config.clear()
+                self.config.update(previous_config)
+            self.compute_gui_config()
+            self._report_save_failure(db_error, "save settings")
+            return False
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
@@ -696,6 +761,7 @@ class Settings:
         previous_gif_value = self.config.get("gui.gif_in_collection", True)
         previous_sprite_mode = self.config.get("ankidex.spriteMode")
         was_regenerating = regenerates(self.config)
+        previous_config = dict(self.config)
         self.config[key] = value
         changed_keys = []
         if key == "ankidex.spriteMode" and value != previous_sprite_mode:
@@ -719,6 +785,7 @@ class Settings:
         # entire config (~60 rows + a commit) on every set; the battle loop awards
         # cash per review, so a single battle rewrote all of config dozens of times.
         persisted = False
+        db_error = None
         if services.db is not None and self.load_error is None:
             try:
                 if key == "controls.pokemon_buttons":
@@ -729,13 +796,20 @@ class Settings:
                 for changed_key in changed_keys:
                     services.db.set_config_value(changed_key, self.config[changed_key])
                 persisted = True
+                _warned_write_failures().discard(_save_identity(services.db))
             except Exception as e:
-                print(f"Ankimon: Failed to save config key '{key}': {e}")
+                db_error = e
         else:
             # No DB yet (very early boot / legacy), or its settings could not be
             # read — fall back to the full save, which then only changes the memory.
             return self.save_config(self.config, explicit_overrides)
         persisted = self._save_legacy_obf_if_present() or persisted
+        if db_error is not None and not persisted:
+            self.config.clear()
+            self.config.update(previous_config)
+            self.compute_gui_config()
+            self._report_save_failure(db_error, f"save setting '{key}'")
+            return False
         self.compute_gui_config()
         self._restart_rest_clocks_if_toggled(was_regenerating)
         return persisted

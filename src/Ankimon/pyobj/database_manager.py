@@ -3475,16 +3475,30 @@ class AnkimonDB:
 
     # --- Badge Operations ---
 
+    def _rollback_if_started(self, conn, was_in_transaction: bool) -> None:
+        if was_in_transaction:
+            return
+        try:
+            if getattr(conn, "in_transaction", False):
+                conn.rollback()
+        except Exception:
+            pass
+
     def save_badge(self, badge_id: str, badge_data: Dict[str, Any]):
         """Saves or updates a badge."""
         achieved = badge_data.get("achieved", "false")
         conn = self._get_connection()
-        with conn.cursor() as cursor:
-            cursor.execute(
-                "INSERT OR REPLACE INTO badges (badge_id, achieved) VALUES (?, ?)",
-                (badge_id, achieved),
-            )
-        conn.commit()
+        was_in_transaction = bool(getattr(conn, "in_transaction", False))
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "INSERT OR REPLACE INTO badges (badge_id, achieved) VALUES (?, ?)",
+                    (badge_id, achieved),
+                )
+            conn.commit()
+        except Exception:
+            self._rollback_if_started(conn, was_in_transaction)
+            raise
         return True
 
     def get_badge(self, badge_id: str) -> Optional[Dict[str, Any]]:
@@ -4006,19 +4020,26 @@ class AnkimonDB:
     def save_all_config(self, config_dict: Dict[str, Any]):
         """Saves all config settings from a dictionary."""
         conn = self._get_connection()
-        cursor = conn.cursor()
-        for key, value in config_dict.items():
-            if isinstance(value, bool):
-                str_value = "true" if value else "false"
-            else:
-                str_value = (
-                    json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+        was_in_transaction = bool(getattr(conn, "in_transaction", False))
+        try:
+            cursor = conn.cursor()
+            for key, value in config_dict.items():
+                if isinstance(value, bool):
+                    str_value = "true" if value else "false"
+                else:
+                    str_value = (
+                        json.dumps(value)
+                        if isinstance(value, (dict, list))
+                        else str(value)
+                    )
+                cursor.execute(
+                    "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                    (key, str_value),
                 )
-            cursor.execute(
-                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
-                (key, str_value),
-            )
-        conn.commit()
+            conn.commit()
+        except Exception:
+            self._rollback_if_started(conn, was_in_transaction)
+            raise
         return True
 
     def set_config_value(self, key: str, value: Any) -> bool:
@@ -4032,11 +4053,16 @@ class AnkimonDB:
                 json.dumps(value) if isinstance(value, (dict, list)) else str(value)
             )
         conn = self._get_connection()
-        conn.execute(
-            "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
-            (key, str_value),
-        )
-        conn.commit()
+        was_in_transaction = bool(getattr(conn, "in_transaction", False))
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                (key, str_value),
+            )
+            conn.commit()
+        except Exception:
+            self._rollback_if_started(conn, was_in_transaction)
+            raise
         return True
 
     def delete_config_value(self, key: str) -> bool:

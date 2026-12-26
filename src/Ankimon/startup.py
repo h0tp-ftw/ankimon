@@ -205,6 +205,85 @@ def _main_window_deleted():
     return isinstance(mw, sip.wrapper) and sip.isdeleted(mw)
 
 
+def _is_readonly_or_unwritable_error(error):
+    if isinstance(error, PermissionError):
+        return True
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None and (code & 0xFF) in (
+        3,  # SQLITE_PERM
+        8,  # SQLITE_READONLY
+        10,  # SQLITE_IOERR
+        13,  # SQLITE_FULL
+        14,  # SQLITE_CANTOPEN
+    ):
+        return True
+    text = str(error).lower()
+    return any(
+        marker in text
+        for marker in (
+            "readonly",
+            "read-only",
+            "permission denied",
+            "unable to open database",
+        )
+    )
+
+
+def _save_identity(db):
+    identity_fn = getattr(db, "identity_token", None)
+    if callable(identity_fn):
+        try:
+            return identity_fn()
+        except Exception:
+            pass
+    return (str(getattr(db, "db_path", "")), id(db))
+
+
+def _probe_save_writable(db):
+    """Return the error if ``db`` cannot accept a write, else ``None``.
+
+    In rollback-journal mode ``BEGIN IMMEDIATE`` alone succeeds on a read-only
+    file or folder, so execute a real write against ``metadata`` and always roll
+    it back so nothing is left behind on a writable save.
+    """
+    if db is None:
+        return None
+    db_path = getattr(db, "db_path", None)
+    if db_path is None or str(db_path) == ":memory:":
+        return None
+    get_conn = getattr(db, "_get_connection", None)
+    if not callable(get_conn):
+        return None
+    try:
+        conn = get_conn()
+    except Exception as error:
+        return error if _is_readonly_or_unwritable_error(error) else None
+    if getattr(conn, "in_transaction", False):
+        return None
+
+    def _run(sql, params=()):
+        cursor = conn.execute(sql, params)
+        close = getattr(cursor, "close", None)
+        if callable(close):
+            close()
+
+    try:
+        _run("BEGIN IMMEDIATE")
+        _run(
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+            ("__ankimon_write_probe__", "1"),
+        )
+        return None
+    except Exception as error:
+        return error if _is_readonly_or_unwritable_error(error) else None
+    finally:
+        try:
+            if getattr(conn, "in_transaction", False):
+                conn.rollback()
+        except Exception:
+            pass
+
+
 def run_startup_ui_callbacks(results):
     """Main-thread half of the boot: every Qt interaction lives here."""
     global _file_check_dialog
@@ -233,6 +312,30 @@ def run_startup_ui_callbacks(results):
         # The next start still needs them.
         if not migrated or _main_window_deleted():
             return None
+
+    # Warn once per save identity when the database or its folder cannot be written.
+    readonly_error = _probe_save_writable(ankimon_db)
+    if readonly_error is not None:
+        from .services import services
+
+        warned = getattr(services, "_warned_readonly_saves", None)
+        if warned is None:
+            warned = set()
+            services._warned_readonly_saves = warned
+        identity = _save_identity(ankimon_db)
+        if identity not in warned:
+            warned.add(identity)
+            message = (
+                "Ankimon cannot write to your save file, so catches and progress "
+                "will not be saved until it is writable again. Check the file and "
+                "folder permissions for your Ankimon save, then restart Anki."
+            )
+            logger.log("warning", f"{message} ({readonly_error})")
+            show_warning_with_traceback(
+                parent=mw, exception=readonly_error, message=message
+            )
+            if _main_window_deleted():
+                return None
 
     # Database migration dialog.
     if not results["is_migrated"]:
