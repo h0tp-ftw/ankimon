@@ -200,7 +200,8 @@ looking at. See the [player guide](update_manager.md) for what each part does.
 - The dialogue box asks one question about the pair and holds the only blue
   button. Progress and the result take its place, so there is one spot to watch.
   A pop-up tells the result only on another tab, so nothing covers the animation.
-  It also explains the row under the cursor on its second line.
+  It also explains the row under the cursor on its second line, but never over progress
+  or a result: after an install it says that Anki has to restart, wherever the mouse is.
 - Browsing a tab changes the right panel and nothing else. Only **Notify me about**
   changes the notification channel.
 - The channel sprites go from safest to riskiest: a green, a yellow and a red gem.
