@@ -13,6 +13,7 @@ from .reviewer_notifications import (
     reviewer_tooltip as tooltip,
 )
 from .services import services
+from .shortcut_conflicts import find_shortcut_conflict
 from .singletons import (
     enemy_pokemon,
     main_pokemon,
@@ -501,6 +502,28 @@ def _resolve_team_cycle_key(team_cycle_shortcut):
         return "9"
 
 
+def _warn_skipped_shortcuts(keys):
+    warned = getattr(services, "_warned_shortcut_conflicts", None)
+    if warned is None:
+        warned = set()
+        services._warned_shortcut_conflicts = warned
+    fresh = [k for k in keys if k.casefold() not in warned]
+    if not fresh:
+        return
+    warned.update(k.casefold() for k in fresh)
+    joined = ", ".join(k.upper() for k in fresh)
+    msg = f"Ankimon skipped battle shortcut {joined} because Anki already uses it."
+    log = getattr(services, "logger", None)
+    if log is not None and hasattr(log, "log"):
+        log.log("warning", msg)
+    else:
+        print(msg)
+    try:
+        _tell(msg)
+    except Exception:
+        pass
+
+
 def setup_reviewer_ui(
     catch_shortcut: str,
     defeat_shortcut: str,
@@ -527,6 +550,7 @@ def setup_reviewer_ui(
     for name in ("catch_only", "defeat_only"):
         key = services.settings.get(f"controls.{name}_key", "")
         _current_keys[name] = str(key or "").lower()
+    services._warned_shortcut_conflicts = set()
 
     if not _original_shortcutkeys_wrapped:
         # Reload-teardown contract: capture the pristine method once, and always
@@ -555,7 +579,24 @@ def setup_reviewer_ui(
             ]
             if is_dev_mode():
                 shortcuts.append(("0", lambda: test_encounter_shortcut_function()))
-            original.extend(entry for entry in shortcuts if entry[0])
+            main_window = getattr(self, "mw", None)
+            if main_window is None:
+                from aqt import mw as main_window
+            state_shortcuts = getattr(main_window, "stateShortcuts", None) or ()
+            kept = []
+            skipped = []
+            for key, handler in shortcuts:
+                if not key:
+                    continue
+                if find_shortcut_conflict(
+                    main_window, key, exclude_shortcuts=state_shortcuts
+                ):
+                    skipped.append(key)
+                    continue
+                kept.append((key, handler))
+            if skipped:
+                _warn_skipped_shortcuts(skipped)
+            original.extend(kept)
             return original
 
         Reviewer._shortcutKeys = wrap(

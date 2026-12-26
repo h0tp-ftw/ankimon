@@ -842,6 +842,13 @@
         8: ['HUD', 'shows or hides the HUD'],
         '-': ['Bury', 'buries the card until tomorrow'],
         '=': ['Bury', 'buries the whole note until tomorrow'],
+        // Anki's global/menu shortcuts clash with reviewer actions.
+        A: ['Add', 'opens Add in Anki'],
+        B: ['Browse', 'opens Browse in Anki'],
+        D: ['Decks', 'opens Decks in Anki'],
+        S: ['Study', 'returns to the deck overview in Anki'],
+        T: ['Stats', 'opens Stats in Anki'],
+        Y: ['Sync', 'syncs your collection in Anki'],
     };
     // Anki's audio keys. An action replaces the one it lands on.
     const AUDIO_KEYS = {
@@ -983,13 +990,19 @@
         function assign(action, name) {
             const from = keyOf(action);
             const cap = caps[name];
-            if (name in TAKEN_KEYS) {
-                held = cap;
-                cap.classList.remove('refused');
-                void cap.offsetWidth;  // Restart the shake.
-                cap.classList.add('refused');
-                setTimeout(() => cap.classList.remove('refused'), 900);
-                tell(`${name} ${TAKEN_KEYS[name][1]}, so it can't be used.`,
+            const takenKey = name.toUpperCase();
+            const taken = TAKEN_KEYS[takenKey];
+            if (taken) {
+                if (cap) {
+                    held = cap;
+                    cap.classList.remove('refused');
+                    void cap.offsetWidth;  // Restart the shake.
+                    cap.classList.add('refused');
+                    setTimeout(() => cap.classList.remove('refused'), 900);
+                } else {
+                    held = other;
+                }
+                tell(`${takenKey} ${taken[1]}, so it can't be used.`,
                     from ? `${menuLabel(action)} stays on ${from}.` : `${menuLabel(action)} still has no key.`, action);
                 return;
             }
