@@ -3834,11 +3834,14 @@ class AnkimonDB:
 
     def get_all_config(self) -> Dict[str, Any]:
         """Retrieves all config settings as a dictionary."""
-        cursor = self.execute("SELECT key, value FROM config")
+        # As bytes, so that one damaged value does not make all the others unreadable.
+        cursor = self.execute("SELECT key, CAST(value AS BLOB) AS value FROM config")
         result = {}
         for row in cursor.fetchall():
             key = row["key"]
             val = row["value"]
+            if val is not None:
+                val = val.decode("utf-8", "replace")
             try:
                 result[key] = json.loads(val)
             except (json.JSONDecodeError, TypeError):
