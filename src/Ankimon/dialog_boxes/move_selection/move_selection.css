@@ -1,0 +1,215 @@
+/* The move-selection window's layout: one pop-up with the question, its rows
+ * and its answer. Colors and parts come from pixel-ui.css; this file only
+ * lays them out. Guide: docs/design-system.md
+ */
+
+html,
+body {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    padding: 12px;
+    background: var(--bg-dark);
+    overflow: hidden; /* The rows scroll, not the window. */
+}
+
+#picker {
+    display: flex;
+    flex-direction: column;
+    width: min(100%, 660px);
+    height: 100%;
+    max-height: 660px;
+    padding: 10px 16px 14px;
+}
+
+#picker header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+#title {
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-bright);
+}
+
+#lead {
+    margin-top: 8px;
+    line-height: 1.5;
+    white-space: pre-line;
+    color: var(--text-main);
+}
+
+/* The rows scroll under the sticky column labels. */
+#content {
+    flex: 1;
+    min-height: 0;
+    margin-top: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+
+#content::-webkit-scrollbar {
+    display: none;
+}
+
+/* One grid for the labels and every row, so the columns line up. */
+.head,
+.moverow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto 52px 62px 40px 34px;
+    gap: 12px;
+    align-items: center;
+    padding-inline: 28px 8px;
+}
+
+.head {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding-top: 4px;
+    padding-bottom: 6px;
+    background: var(--table-head, #1b2532);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+
+.head .number {
+    text-align: right;
+}
+
+/* A row: its number and name, then the facts about the move. A row gets the
+   gold cursor, never a fill; pointing at one moves the cursor onto it. */
+.moverow {
+    position: relative;
+    min-height: 46px;
+    text-align: left;
+    color: var(--text-main);
+}
+
+.moverow .key {
+    flex: none;
+    margin-right: 10px;
+    font-size: 0.85rem;
+    font-weight: 450;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* The name never hides the cursor that hangs beside it: the label, inside,
+ * is what gets cut off. */
+.moverow .px-name {
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+.moverow .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.moverow.current .px-name {
+    font-weight: 600;
+    color: var(--text-active, white);
+}
+
+.moverow .number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-bright);
+}
+
+/* Fleeing isn't a move; it keeps only its row, a little below the last one. */
+.moverow.extra {
+    margin-top: 10px;
+}
+
+/* The checklist: a row toggles its switch, whatever is under the pointer.
+   The switch span is a grid item here, so it needs the flex its usual row
+   gives it for the track inside to draw. */
+.moverow .px-switch {
+    display: flex;
+    flex: none;
+}
+
+.moverow[aria-pressed="false"] .px-name,
+.moverow[aria-pressed="false"] .number {
+    color: var(--text-main);
+    font-weight: 400;
+}
+
+.px-heading {
+    margin-top: 22px;
+}
+
+#new-heading {
+    margin-bottom: 8px;
+}
+
+#empty {
+    padding: 24px 16px;
+    color: var(--text-muted);
+}
+
+footer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 24px;
+    padding-top: 12px;
+}
+
+#help {
+    min-height: 1.4em;
+    line-height: 1.4;
+    font-size: 0.94rem;
+    color: var(--text-bright);
+}
+
+#actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#counter {
+    margin-right: auto;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* A narrow window reads the name and how hard the move hits. */
+@media (max-width: 560px) {
+    .head,
+    .moverow {
+        grid-template-columns: minmax(0, 1fr) auto 44px 52px 34px;
+        gap: 8px;
+        padding-inline: 20px 4px;
+    }
+
+    .head :is(:nth-child(3), :nth-child(6)),
+    .moverow :is(.cat, .pp) {
+        display: none;
+    }
+
+    #picker {
+        padding: 8px 10px 10px;
+    }
+}

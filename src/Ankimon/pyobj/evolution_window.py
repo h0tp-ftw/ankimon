@@ -14,8 +14,6 @@ from aqt.qt import (
     QPixmap,
     QVBoxLayout,
     QWidget,
-    QDialog,
-    QTimer,
     qconnect,
 )
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QSize
@@ -35,13 +33,13 @@ from ..functions.item_evolution import save_item_evolution
 from ..functions.burmy import evolution_in_cloak, is_same_burmy
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..functions.auto_move_replacement import (
-    MAX_MOVES,
     auto_move_replacement_enabled,
     saved_moves,
 )
 from ..functions.move_locks import LAST_CHANGE, change_moves
 from ..functions.trainer_functions import (
     auto_learn_moves,
+    fit_new_moves,
     learned_moves_message,
     show_learned_moves,
 )
@@ -61,13 +59,11 @@ from ..functions.pokemon_functions import (
     get_evolution_moves_for_pokemon,
     get_levelup_move_for_pokemon,
 )
-from ..move_names import format_move_name
 from ..functions.battle_functions import calculate_hp
 from ..functions.update_main_pokemon import (
     update_main_pokemon,
 )
 from ..functions.badges_functions import check_for_badge, receive_badge
-from ..pyobj.attack_dialog import AttackDialog
 from ..pyobj.settings import Settings
 from ..pyobj.pokemon_obj import PokemonObject
 from ..pyobj.InfoLogger import ShowInfoLogger
@@ -867,57 +863,29 @@ class EvoWindow(QWidget):
                 pokemon,
                 _moves_gained_on_evolution(evo_name.lower(), int(pokemon["level"])),
             )
-            replaced_moves = []
-            for new_attack in new_attacks:
-                if new_attack not in attacks:
-                    if len(attacks) < MAX_MOVES:
-                        attacks.append(new_attack)
-                    else:
-                        # Parent to the Anki main window, not this evolution
-                        # popup. EvoWindow is a separate top-level window that
-                        # gets torn down/hidden mid-flow; a child dialog of it
-                        # can lose its focus/taskbar cue or misbehave on macOS.
-                        # Let exec() establish modality before the timer raises
-                        # and activates the visible dialog.
-                        dialog = AttackDialog(attacks, new_attack, parent=mw)
-                        QTimer.singleShot(
-                            0,
-                            lambda: (
-                                dialog.raise_(),
-                                dialog.activateWindow(),
-                            ),
-                        )
-                        try:
-                            _accepted = dialog.exec() == QDialog.DialogCode.Accepted
-                        finally:
-                            dialog.deleteLater()
-                        if _accepted:
-                            selected_attack = dialog.selected_attack
-                            try:
-                                index_to_replace = attacks.index(selected_attack)
-                                attacks[index_to_replace] = new_attack
-                                replaced_moves.append((selected_attack, new_attack))
-                            except ValueError:
-                                self.logger.log_and_showinfo(
-                                    "info",
-                                    self.translator.translate(
-                                        "selected_attack_not_found",
-                                        selected_attack=format_move_name(
-                                            selected_attack
-                                        ),
-                                    ),
-                                )
-                        else:
-                            self.logger.log_and_showinfo(
-                                "info", self.translator.translate("no_attack_selected")
-                            )
+            # The same selection a level-up during reviews uses: free slots are
+            # filled silently and a full set asks once about every offer at
+            # once, instead of one "replace which?" prompt per move. The prompt
+            # comes from the presenter, so it is parented and foregrounded like
+            # every other move dialog.
+            manual_choice = False
+            if attacks is not None and new_attacks:
+                before_dialog = list(attacks)
+                attacks = fit_new_moves(
+                    self.logger,
+                    _shown_name(evo_id, evo_name),
+                    attacks,
+                    list(new_attacks),
+                    pokemon=pokemon,
+                )
+                manual_choice = attacks != before_dialog
             if attacks is not None:
                 change_moves(
                     pokemon,
                     attacks,
                     automatic=(
                         auto_move_replacement_enabled(services.settings)
-                        and not replaced_moves
+                        and not manual_choice
                     ),
                 )
             pokemon["xp"] = 0
@@ -1062,22 +1030,11 @@ class EvoWindow(QWidget):
             # add shiny charm if evolution completed pokedex.
             maybe_grant_shiny_charm(db)
 
-            if (
-                auto_move_replacement_enabled(services.settings)
-                and moves_before is not None
-                and not replaced_moves
-            ):
+            # What a level-up during reviews says: what was learned, and with
+            # Auto Move Replacement, what was forgotten for it.
+            if moves_before is not None and attacks != moves_before:
                 show_learned_moves(
                     learned_moves_message(pokemon["nickname"], moves_before, attacks)
-                )
-            for selected_attack, new_attack in replaced_moves:
-                self.logger.log_and_showinfo(
-                    "info",
-                    self.translator.translate(
-                        "replaced_attack",
-                        selected_attack=format_move_name(selected_attack),
-                        new_attack=format_move_name(new_attack),
-                    ),
                 )
 
             # The item charge has committed; refresh any open item windows.
@@ -1181,58 +1138,25 @@ class EvoWindow(QWidget):
                 # that can't be read stay as they are.
                 new_attacks = ()
 
-            for new_attack in new_attacks:
-                if new_attack not in attacks:
-                    if len(attacks) < MAX_MOVES:
-                        attacks.append(new_attack)
-                    else:
-                        # Parent to the Anki main window, not this evolution
-                        # popup. EvoWindow is a separate top-level window that
-                        # gets torn down/hidden mid-flow; a child dialog of it
-                        # can lose its focus/taskbar cue or misbehave on macOS.
-                        # Let exec() establish modality before the timer raises
-                        # and activates the visible dialog.
-                        dialog = AttackDialog(attacks, new_attack, parent=mw)
-                        QTimer.singleShot(
-                            0,
-                            lambda: (
-                                dialog.raise_(),
-                                dialog.activateWindow(),
-                            ),
+            # The same selection a level-up during reviews uses: the offers
+            # fill free slots, and a full set asks once about all of them.
+            if attacks is not None and new_attacks:
+                before_dialog = list(attacks)
+                attacks = fit_new_moves(
+                    self.logger,
+                    _shown_name(int(pokemon_to_update.get("id") or 0), prevo_name),
+                    attacks,
+                    list(new_attacks),
+                    pokemon=pokemon_to_update,
+                )
+                if attacks != before_dialog:
+                    show_learned_moves(
+                        learned_moves_message(
+                            str(pokemon_to_update.get("nickname") or prevo_name),
+                            before_dialog,
+                            attacks,
                         )
-                        try:
-                            _accepted = dialog.exec() == QDialog.DialogCode.Accepted
-                        finally:
-                            dialog.deleteLater()
-                        if _accepted:
-                            selected_attack = dialog.selected_attack
-                            try:
-                                index_to_replace = attacks.index(selected_attack)
-                                attacks[index_to_replace] = new_attack
-                                self.logger.log_and_showinfo(
-                                    "info",
-                                    self.translator.translate(
-                                        "replaced_attack",
-                                        selected_attack=format_move_name(
-                                            selected_attack
-                                        ),
-                                        new_attack=format_move_name(new_attack),
-                                    ),
-                                )
-                            except ValueError:
-                                self.logger.log_and_showinfo(
-                                    "info",
-                                    self.translator.translate(
-                                        "selected_attack_not_found",
-                                        selected_attack=format_move_name(
-                                            selected_attack
-                                        ),
-                                    ),
-                                )
-                        else:
-                            self.logger.log_and_showinfo(
-                                "info", self.translator.translate("no_attack_selected")
-                            )
+                    )
 
             if attacks is not None:
                 change_moves(pokemon_to_update, attacks)

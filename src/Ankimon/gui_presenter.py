@@ -6,19 +6,19 @@ moments in the core logic (choose a move, overwrite a move when learning a 5th,
 report an error) show the real dialogs. The headless agent harness keeps the
 default :class:`Ankimon.ui_port.HeadlessPresenter` instead.
 
-This module imports aqt/PyQt6 and the dialog classes, so it is GUI-only and must
-never be imported headless. See :mod:`Ankimon.ui_port` for the contract.
+The move-selection windows themselves live in
+:mod:`Ankimon.dialog_boxes.move_selection.move_selection` — their pixel-UI web
+page and the native fallback, plus the modal mechanism. This module imports aqt
+and the error handler, so it is GUI-only and must never be imported headless.
+See :mod:`Ankimon.ui_port` for the contract.
 """
 
 from __future__ import annotations
 
 from aqt import gui_hooks, mw
-from aqt.qt import QDialog, QTimer
+from aqt.qt import QDialog
 from aqt.utils import showInfo, showWarning
 
-from .classes.choose_move_dialog import MoveSelectionDialog
-from .pyobj.attack_dialog import AttackDialog
-from .pyobj.moveset_dialog import MovesetDialog
 from .pyobj.error_handler import show_warning_with_traceback
 
 
@@ -100,49 +100,17 @@ class QtPresenter:
             # never open one: the caller already falls back to its own move when
             # this returns None.
             return None
-        # Parent to mw and force it to the front: a parentless QDialog can
-        # spawn behind the main Anki window (or the Ankimon battle popup)
-        # with no taskbar/focus cue on some window managers — exec() still
-        # blocks the calling turn on it, so the battle silently freezes with
-        # nothing in the logs, since nothing actually failed; the dialog is
-        # just invisible. (finding: turns stopped advancing despite correct
-        # review answers, with controls.allow_to_choose_moves enabled.)
-        dialog = MoveSelectionDialog(attacks, parent=mw)
-        # Let exec() establish modality and show the dialog first, then raise
-        # and activate it on the next event-loop iteration so it cannot appear
-        # behind the Anki/battle windows.
-        QTimer.singleShot(
-            0,
-            lambda: (
-                dialog.raise_(),
-                dialog.activateWindow(),
-            ),
-        )
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_move:
-                return dialog.selected_move
-            return None
-        finally:
-            dialog.deleteLater()
+        from .dialog_boxes.move_selection.move_selection import show_choose_move
+
+        return show_choose_move(attacks, parent=mw)
 
     def choose_attack_to_replace(self, attacks, new_attack):
-        dialog = AttackDialog(list(attacks), new_attack, parent=mw)
-        QTimer.singleShot(
-            0,
-            lambda: (
-                dialog.raise_(),
-                dialog.activateWindow(),
-            ),
-        )
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                return dialog.selected_attack
-            return None
-        finally:
-            dialog.deleteLater()
+        from .dialog_boxes.move_selection.move_selection import show_replace_attack
+
+        return show_replace_attack(list(attacks), new_attack, parent=mw)
 
     def choose_moveset(self, pokemon_name, attacks, new_attacks):
-        """Show :class:`MovesetDialog` and return the user's choice.
+        """Show the moveset checklist and return the user's choice.
 
         Parameters
         ----------
@@ -158,22 +126,9 @@ class QtPresenter:
         list of str or None
             The chosen moveset, or None if the user kept the current moves.
         """
-        dialog = MovesetDialog(
-            pokemon_name, list(attacks), list(new_attacks), parent=mw
-        )
-        QTimer.singleShot(
-            0,
-            lambda: (
-                dialog.raise_(),
-                dialog.activateWindow(),
-            ),
-        )
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                return dialog.selected_moves
-            return None
-        finally:
-            dialog.deleteLater()
+        from .dialog_boxes.move_selection.move_selection import show_moveset
+
+        return show_moveset(pokemon_name, list(attacks), list(new_attacks), parent=mw)
 
     def refresh_mobile(self):
         """Update the open review screen without creating a window or sending stats."""

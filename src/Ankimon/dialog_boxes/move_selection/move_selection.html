@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon</title>
+    <!-- The first paint already has the page color. -->
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.3">
+    <link rel="stylesheet" href="move_selection.css?v=20261225">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <!-- The one pop-up of this window: the question, its rows, and its answer. -->
+    <main id="picker" class="px-box">
+        <header>
+            <h3 id="title"></h3>
+            <button id="close" class="px-button" type="button"></button>
+        </header>
+        <p id="lead" class="hidden"></p>
+        <div id="content">
+            <div class="head" aria-hidden="true">
+                <span>Move</span>
+                <span>Type</span>
+                <span>Class</span>
+                <span class="number">Power</span>
+                <span class="number">Accuracy</span>
+                <span class="number pp">PP</span>
+                <span class="switch"></span>
+            </div>
+            <div id="list" role="list" aria-label="Current moves"></div>
+            <h4 id="new-heading" class="px-heading hidden"></h4>
+            <div id="new-list" role="list"></div>
+            <p id="empty" class="hidden" role="status"></p>
+        </div>
+        <footer>
+            <p id="help" role="status"></p>
+            <div id="actions" class="hidden">
+                <output id="counter" role="status"></output>
+                <button id="cancel" class="px-button" type="button"></button>
+                <button id="confirm" class="px-button primary" type="button" disabled></button>
+            </div>
+        </footer>
+    </main>
+
+    <script src="move_selection.js?v=20261225"></script>
+</body>
+</html>

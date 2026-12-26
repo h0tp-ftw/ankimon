@@ -40,12 +40,12 @@ def setUpModule():
     # sip method straight back (on either class) makes dialog.exec() raise
     # "first argument of unbound method must have type 'QDialog'", because the
     # unbound descriptor does not rebind when reassigned as a class attribute.
-    from Ankimon.classes.choose_move_dialog import MoveSelectionDialog
+    from Ankimon.dialog_boxes.move_selection.move_selection import MoveSelectionDialog
     MoveSelectionDialog.exec = lambda self: _REAL_EXEC(self)
 
 
 def tearDownModule():
-    from Ankimon.classes.choose_move_dialog import MoveSelectionDialog
+    from Ankimon.dialog_boxes.move_selection.move_selection import MoveSelectionDialog
     # Drop the override so the inherited non-blocking stub applies again.
     del MoveSelectionDialog.exec
 
@@ -55,7 +55,9 @@ class MoveSelectionTests(unittest.TestCase):
         self.assertFalse(_ENV.Ankimon.online_connectivity)
 
     def setUp(self):
-        from Ankimon.classes.choose_move_dialog import MoveSelectionDialog
+        from Ankimon.dialog_boxes.move_selection.move_selection import (
+            MoveSelectionDialog,
+        )
 
         self.dialog_type = MoveSelectionDialog
         self.widgets = []
@@ -303,7 +305,7 @@ class MoveSelectionTests(unittest.TestCase):
     def test_a_move_without_data_can_still_be_chosen(self):
         for details in (None, {}, {"name": "Half", "accuracy": None, "type": None}):
             with self.subTest(details=details), patch(
-                "Ankimon.classes.choose_move_dialog.find_details_move",
+                "Ankimon.dialog_boxes.move_selection.move_selection.find_details_move",
                 return_value=details,
             ):
                 dialog = self.dialog(["mystery"])
