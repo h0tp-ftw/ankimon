@@ -35,6 +35,10 @@ DEFAULT_VALUES = {
     "cp": calculate_cp_from_dict,
 }
 
+# How many Pokémon share a transaction. Between two of them, a mobile battle that is
+# being resolved at the same time gets its turn to save.
+BATCH_SIZE = 500
+
 
 def add_missing_fields(pokemon: dict) -> bool:
     """Give a record the fields that older versions and trades left out, in place.
@@ -46,6 +50,13 @@ def add_missing_fields(pokemon: dict) -> bool:
         default = DEFAULT_VALUES[key]
         pokemon[key] = default(pokemon) if callable(default) else copy(default)
     return bool(missing)
+
+
+def _species_id(pokemon: dict) -> int:
+    try:
+        return int(pokemon.get("id") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def _repair_row(pokemon: dict) -> bool:
@@ -105,6 +116,7 @@ def repair_collection():
         return  # All Pokémon are up-to-date, exit early.
 
     # --- FULL MIGRATION (only if needed) ---
+    stale_ids = []
     for pokemon in pokemon_list:
         if not isinstance(pokemon, dict):
             continue
@@ -120,24 +132,26 @@ def repair_collection():
             continue
         if not needs_repair:
             continue
-        individual_id = pokemon.get("individual_id")
-        if not individual_id:
-            continue
+        if pokemon.get("individual_id"):
+            stale_ids.append(pokemon["individual_id"])
 
-        # Repair one row at a time under write intent, re-reading it inside
-        # its own transaction (the ``pokemon_reward_transaction`` pattern).
-        # The scan above can be stale: another writer -- a mobile reward
-        # committed while this sweep runs, for example -- may have changed
-        # this row or a neighbouring one since, and writing our snapshot
-        # back would restore the old values over that committed work.
-        repaired_id = None
-        with services.db.pokemon_reward_transaction(individual_id) as fresh:
-            if fresh is not None and _repair_row(fresh):
-                repaired_id = fresh.get("id")
+    # Repair each row under write intent, re-reading it there (the
+    # ``pokemon_reward_transaction`` pattern). The scan above can be stale:
+    # another writer -- a mobile reward committed while this sweep runs, for
+    # example -- may have changed this row or a neighbouring one since, and
+    # writing our snapshot back would restore the old values over that
+    # committed work.
+    repaired_species = set()
+    for start in range(0, len(stale_ids), BATCH_SIZE):
+        with services.db.write_batch():
+            for individual_id in stale_ids[start : start + BATCH_SIZE]:
+                with services.db.pokemon_reward_transaction(individual_id) as fresh:
+                    if fresh is not None and _repair_row(fresh):
+                        repaired_species.add(_species_id(fresh))
 
-        # Same Pokedex bookkeeping the former whole-collection save did.
-        if repaired_id:
-            try:
-                services.db.mark_as_caught(int(repaired_id))
-            except Exception:
-                pass
+    # Same Pokedex bookkeeping the former whole-collection save did.
+    for species_id in repaired_species - {0}:
+        try:
+            services.db.mark_as_caught(species_id)
+        except Exception:
+            pass

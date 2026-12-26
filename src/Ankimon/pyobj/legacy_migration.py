@@ -4,7 +4,6 @@ import hashlib
 import json
 import uuid
 from collections import Counter
-from contextlib import contextmanager
 from pathlib import Path
 
 from ..functions.move_locks import carry
@@ -235,17 +234,9 @@ class LegacyMigration:
             return False
         return saved == self.canonical_expected_pokemon(expected)
 
-    @contextmanager
     def atomic_batch(self):
         """Keep legacy save helpers' internal commits inside our transaction."""
-        conn = self.db._get_connection()
-        previous = conn._disable_commit
-        try:
-            with conn:
-                conn._disable_commit = True
-                yield
-        finally:
-            conn._disable_commit = previous
+        return self.db.write_batch()
 
     def collection_row_key(self, index, original):
         return "migration_collection_row:" + self.generated_id(
