@@ -35,6 +35,7 @@ from .functions.encounter_persistence import (
     save_current_encounter,
 )
 from .functions.hp_recovery import regenerates
+from .functions.learnset_retrieval import warm_learnset_cache
 from .functions.pokedex_functions import warm_evolution_caches
 from .functions.tm_learnset import warm_tm_learnset_cache
 from .functions.badges_functions import get_achieved_badges
@@ -145,6 +146,12 @@ def run_startup_background_checks(backup_manager=None):
         warm_tm_learnset_cache()
     except Exception as e:
         logger.log("error", f"Error warming TM learnset cache: {e}")
+
+    # Level-up learnsets back startup attack repair and review-time lookups.
+    try:
+        warm_learnset_cache()
+    except Exception as e:
+        logger.log("error", f"Error warming learnset cache: {e}")
 
     # 6. First enemy + starter/rating preconditions (DB/CPU); the Qt side of
     #    each (stat application, starter window, rate dialog) runs in

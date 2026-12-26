@@ -311,3 +311,32 @@ def test_unknown_species_with_empty_attacks_does_not_write_or_crash(db):
     repair_collection()
     assert db.repaired == []
     assert db.get_pokemon("mystery")["attacks"] == []
+
+
+def test_unrepairable_empty_moves_do_not_trigger_full_cp_rescan(db, monkeypatch):
+    """Regression (#1321): an unrepairable empty-move row must short-circuit the
+    quick check so healthy rows are not rescanned on every startup."""
+    for i in range(10):
+        db.save_pokemon(_fresh_row(f"healthy-{i}", id=25, name="pikachu", level=15))
+    db.save_pokemon(
+        _fresh_row("mystery", id=999999, name="notarealmon", level=10, attacks=[])
+    )
+
+    real_calc = collection_repair.calculate_cp_from_dict
+    calls = []
+
+    def counting_calc(pokemon):
+        calls.append(pokemon.get("individual_id"))
+        return real_calc(pokemon)
+
+    monkeypatch.setattr(collection_repair, "calculate_cp_from_dict", counting_calc)
+
+    repair_collection()
+    assert db.repaired == []
+    assert calls == []
+
+    # Second boot must also short-circuit with zero full-sweep CP recalculations.
+    repair_collection()
+    assert db.repaired == []
+    assert calls == []
+    assert db.get_pokemon("mystery")["attacks"] == []

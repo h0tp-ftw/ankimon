@@ -2,6 +2,7 @@
 
 import uuid
 from copy import copy
+from typing import Optional
 
 from ..business import calculate_cp_from_dict, pokemon_cp_is_stale
 from ..services import services
@@ -44,6 +45,7 @@ DEFAULT_VALUES = {
 # How many Pokémon share a transaction. Between two of them, a mobile battle that is
 # being resolved at the same time gets its turn to save.
 BATCH_SIZE = 500
+_UNSET = object()
 
 
 def add_missing_fields(pokemon: dict) -> bool:
@@ -115,9 +117,9 @@ def _needs_attack_repair(pokemon: dict) -> bool:
     return _is_struggle_only(attacks) and _is_struggle_repair_species(pokemon)
 
 
-def _repair_attacks(pokemon: dict) -> bool:
+def _resolve_repair_moves(pokemon: dict) -> Optional[list[str]]:
     if not _needs_attack_repair(pokemon):
-        return False
+        return None
     try:
         candidates = []
         raw_name = pokemon.get("name")
@@ -148,14 +150,26 @@ def _repair_attacks(pokemon: dict) -> bool:
                 and moves != current
                 and not (_is_struggle_only(moves) and _is_struggle_only(current))
             ):
-                change_moves(pokemon, moves)
-                return True
+                return moves
+    except Exception:
+        return None
+    return None
+
+
+def _repair_attacks(pokemon: dict, resolved_moves=_UNSET) -> bool:
+    moves = (
+        _resolve_repair_moves(pokemon) if resolved_moves is _UNSET else resolved_moves
+    )
+    if moves is None:
+        return False
+    try:
+        change_moves(pokemon, moves)
+        return True
     except Exception:
         return False
-    return False
 
 
-def _repair_row(pokemon: dict) -> bool:
+def _repair_row(pokemon: dict, resolved_moves=_UNSET) -> bool:
     """Apply the sweep's repairs in place; return whether anything changed."""
     changed = False
 
@@ -180,7 +194,7 @@ def _repair_row(pokemon: dict) -> bool:
         pokemon["tier"] = repaired_tier
         changed = True
 
-    if _repair_attacks(pokemon):
+    if _repair_attacks(pokemon, resolved_moves=resolved_moves):
         changed = True
 
     return add_missing_fields(pokemon) or changed
@@ -196,6 +210,17 @@ def repair_collection():
     if not pokemon_list:
         return
 
+    resolved_moves_by_id: dict[str, Optional[list[str]]] = {}
+
+    def _has_repairable_attacks(pokemon: dict) -> bool:
+        if not _needs_attack_repair(pokemon):
+            return False
+        moves = _resolve_repair_moves(pokemon)
+        individual_id = pokemon.get("individual_id")
+        if individual_id:
+            resolved_moves_by_id[str(individual_id)] = moves
+        return moves is not None
+
     # --- QUICK CHECK ---
     # First, quickly determine if any migration is needed at all.
     # A row needs repair if a default field is missing *or* its persisted
@@ -207,7 +232,7 @@ def repair_collection():
         any(key not in pokemon for key in DEFAULT_VALUES)
         or pokemon_cp_is_stale(pokemon)
         or repair_pokemon_tier(pokemon) is not None
-        or _needs_attack_repair(pokemon)
+        or _has_repairable_attacks(pokemon)
         for pokemon in pokemon_list
         if isinstance(pokemon, dict)
     )
@@ -224,7 +249,13 @@ def repair_collection():
         # Decide from the scan snapshot, so an up-to-date collection takes
         # no write intent at all. The snapshot itself is never written back.
         try:
-            needs_repair = _repair_row(pokemon)
+            individual_id = pokemon.get("individual_id")
+            pre_resolved = (
+                resolved_moves_by_id.get(str(individual_id), _UNSET)
+                if individual_id
+                else _UNSET
+            )
+            needs_repair = _repair_row(pokemon, resolved_moves=pre_resolved)
         except Exception as error:
             # A row that is too damaged must not stop the ones after it.
             if services.logger is not None:
@@ -232,8 +263,8 @@ def repair_collection():
             continue
         if not needs_repair:
             continue
-        if pokemon.get("individual_id"):
-            stale_ids.append(pokemon["individual_id"])
+        if individual_id:
+            stale_ids.append(individual_id)
 
     # Repair each row under write intent, re-reading it there (the
     # ``pokemon_reward_transaction`` pattern). The scan above can be stale:
