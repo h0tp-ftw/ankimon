@@ -16,6 +16,7 @@ from ...functions import ramping_moves
 from ..move_tracking import (
     _ACTED,
     _MOVE_MARKERS,
+    _SLEEP_TALK_WOKE,
     _charging_turn,
     _is_tracked_move,
     _mark_unfrozen,
@@ -23,9 +24,21 @@ from ..move_tracking import (
 )
 
 ME_FIRST = "mefirst"
+METRONOME = "metronome"
+SLEEP_TALK = "sleeptalk"
+NATURE_POWER = "naturepower"
+CALLER_MOVES = frozenset({METRONOME, SLEEP_TALK, NATURE_POWER})
 _ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
 _ME_FIRST_BOOST = 1.5
+_SLEEP_TALK_KEY = "_ankimon_sleep_talk"
 _NIHIL_TARGET = "_ankimon_nihil_target"
+_NATURE_POWER_TERRAIN_MOVES = {
+    constants.ELECTRIC_TERRAIN: "thunderbolt",
+    constants.GRASSY_TERRAIN: "energyball",
+    constants.MISTY_TERRAIN: "moonblast",
+    constants.PSYCHIC_TERRAIN: "psychic",
+}
+_NATURE_POWER_DEFAULT_MOVE = "triattack"
 
 
 def _me_first_boosted(damage, move):
@@ -272,11 +285,150 @@ def _resolve_me_first_move(state, user_move, opponent_move, copy_source=None):
     return copied
 
 
-def _all_state_instructions(mutator, user_move_string, opponent_move_string, user_move):
-    """Generate turn outcomes for a move dict, used for Me First's copied move."""
+def _metronome_can_call(move_id, move):
+    """Whether Metronome is allowed to call ``move_id`` (uses Showdown's flag)."""
+    return (
+        move_id != METRONOME
+        and bool(move.get(constants.FLAGS, {}).get("metronome"))
+        and not move.get("isZ")
+    )
+
+
+def _metronome_candidates():
+    """Sorted list of move ids Metronome can call (deterministic under seeded RNG)."""
+    from ...poke_engine.data import all_move_json
+
+    return sorted(
+        move_id
+        for move_id, move in all_move_json.items()
+        if _metronome_can_call(move_id, move)
+    )
+
+
+def _sleep_talk_can_call(move_id, move):
+    """Whether Sleep Talk is allowed to call ``move_id``."""
+    return (
+        move_id != SLEEP_TALK
+        and "nosleeptalk" not in move.get(constants.FLAGS, {})
+        and not move.get("isZ")
+    )
+
+
+def _resolve_nature_power_move_id(terrain):
+    """Map the active terrain to the move Nature Power calls."""
+    return _NATURE_POWER_TERRAIN_MOVES.get(terrain, _NATURE_POWER_DEFAULT_MOVE)
+
+
+def _resolve_metronome_move(state, side_name):
+    from ...poke_engine.find_state_instructions import (
+        cannot_use_move,
+        get_effective_priority,
+        lookup_move,
+    )
+
+    side = state.user if side_name == constants.USER else state.opponent
+    caller = lookup_move(METRONOME)
+    if cannot_use_move(side.active, caller):
+        return None
+    candidates = _metronome_candidates()
+    if not candidates:
+        return None
+    chosen_id = random.choice(candidates)
+    copied = dict(lookup_move(chosen_id))
+    copied[constants.PRIORITY] = get_effective_priority(side, caller, state.field)
+    return copied
+
+
+def _resolve_sleep_talk_move(state, side_name, attacks=None):
+    from ...poke_engine.find_state_instructions import (
+        cannot_use_move,
+        get_effective_priority,
+        lookup_move,
+    )
+    from ..ability_rules.sleep import asleep
+
+    side = state.user if side_name == constants.USER else state.opponent
+    other_side = state.opponent if side_name == constants.USER else state.user
+    caller = lookup_move(SLEEP_TALK)
+    if cannot_use_move(side.active, caller) or not asleep(
+        side.active, other_side.active
+    ):
+        return None
+    if attacks is None:
+        attacks = [
+            m.name for m in getattr(side.active, "moves", ()) if hasattr(m, "name")
+        ]
+    candidates = []
+    seen = set()
+    for attack in attacks or ():
+        move_id = normalize_name(str(attack or ""))
+        if not move_id or move_id in seen:
+            continue
+        try:
+            move = lookup_move(move_id)
+        except KeyError:
+            continue
+        if _sleep_talk_can_call(move_id, move):
+            seen.add(move_id)
+            candidates.append(move)
+    if not candidates:
+        return None
+    copied = dict(random.choice(candidates))
+    copied[constants.PRIORITY] = get_effective_priority(side, caller, state.field)
+    copied[_SLEEP_TALK_KEY] = True
+    return copied
+
+
+def _resolve_nature_power_move(state, side_name):
+    from ...poke_engine.find_state_instructions import (
+        cannot_use_move,
+        get_effective_priority,
+        lookup_move,
+    )
+    from ..ability_rules.suppression import effective_ability
+
+    side = state.user if side_name == constants.USER else state.opponent
+    other_side = state.opponent if side_name == constants.USER else state.user
+    caller = lookup_move(NATURE_POWER)
+    if cannot_use_move(side.active, caller):
+        return None
+    if (
+        effective_ability(side.active, other_side.active) == "prankster"
+        and "dark" in other_side.active.types
+    ):
+        return None
+    try:
+        copied = dict(lookup_move(_resolve_nature_power_move_id(state.field)))
+    except KeyError:
+        return None
+    copied[constants.PRIORITY] = get_effective_priority(side, caller, state.field)
+    return copied
+
+
+def _resolve_called_move(state, move_id, side_name=constants.USER, attacks=None):
+    """Resolve Metronome, Sleep Talk, or Nature Power to its called move dict."""
+    try:
+        if move_id == METRONOME:
+            return _resolve_metronome_move(state, side_name)
+        if move_id == SLEEP_TALK:
+            return _resolve_sleep_talk_move(state, side_name, attacks=attacks)
+        if move_id == NATURE_POWER:
+            return _resolve_nature_power_move(state, side_name)
+    except KeyError:
+        return None
+    return None
+
+
+def _all_state_instructions(
+    mutator, user_move_string, opponent_move_string, user_move, opponent_move=None
+):
+    """Generate turn outcomes for pre-resolved move dicts (Me First, caller moves)."""
     from ...poke_engine import find_state_instructions as engine
 
-    opponent_move = engine.lookup_move(opponent_move_string)
+    if user_move is None:
+        user_move = engine.lookup_move(user_move_string)
+    if opponent_move is None:
+        opponent_move = engine.lookup_move(opponent_move_string)
     bot_moves_first = engine.user_moves_first(mutator.state, user_move, opponent_move)
     instructions = engine.TransposeInstruction(1.0, [], False)
     all_instructions = []
@@ -307,6 +459,78 @@ def _all_state_instructions(mutator, user_move_string, opponent_move_string, use
             )
         ]
     return engine.remove_duplicate_instructions(all_instructions)
+
+
+def _install_sleep_talk():
+    """Let Sleep Talk execute its called move while asleep, and fail on wake-up."""
+    freeze = instruction_generator.get_instructions_from_statuses_that_freeze_the_state
+    if getattr(freeze, "_ankimon_sleep_talk", False):
+        return
+
+    def freeze_with_sleep_talk(
+        mutator, attacker, defender, move, opponent_move, instruction
+    ):
+        could_act = not instruction.frozen
+        if not could_act or not (isinstance(move, dict) and move.get(_SLEEP_TALK_KEY)):
+            return freeze(mutator, attacker, defender, move, opponent_move, instruction)
+
+        mutator.apply(instruction.instructions)
+        try:
+            attacker_status = instruction_generator.get_side_from_state(
+                mutator.state, attacker
+            ).active.status
+            defender_active = instruction_generator.get_side_from_state(
+                mutator.state, defender
+            ).active
+            blocked_by_immunity = (
+                constants.POWDER in move.get(constants.FLAGS, {})
+                and (
+                    "grass" in defender_active.types
+                    or defender_active.ability == "overcoat"
+                )
+            ) or (
+                move.get(constants.TYPE) == "electric"
+                and "ground" in defender_active.types
+            )
+        finally:
+            mutator.reverse(instruction.instructions)
+
+        outcomes = freeze(mutator, attacker, defender, move, opponent_move, instruction)
+        if attacker_status != constants.SLEEP:
+            return outcomes
+
+        remove_sleep = (
+            constants.MUTATOR_REMOVE_STATUS,
+            attacker,
+            constants.SLEEP,
+        )
+        tracking_outcomes = _tracks_move_outcomes(mutator)
+        tracked_move = _is_tracked_move(mutator, attacker, move) and not _charging_turn(
+            move
+        )
+        used_marker = _MOVE_MARKERS[attacker][0]
+        for outcome in outcomes:
+            if remove_sleep in outcome.instructions:
+                # Woke up this turn: Sleep Talk fails when the user is no longer asleep.
+                outcome.frozen = True
+                if used_marker in outcome.instructions:
+                    outcome.instructions.remove(used_marker)
+                if tracking_outcomes:
+                    outcome.add_instruction((_SLEEP_TALK_WOKE, attacker))
+            else:
+                # Stayed asleep: Sleep Talk executes the called move.
+                outcome.frozen = blocked_by_immunity
+                if not blocked_by_immunity and tracked_move:
+                    if used_marker not in outcome.instructions:
+                        outcome.add_instruction(used_marker)
+                if tracking_outcomes and _ACTED[attacker] not in outcome.instructions:
+                    outcome.add_instruction(_ACTED[attacker])
+        return outcomes
+
+    freeze_with_sleep_talk._ankimon_sleep_talk = True
+    instruction_generator.get_instructions_from_statuses_that_freeze_the_state = (
+        freeze_with_sleep_talk
+    )
 
 
 def _stages_power(

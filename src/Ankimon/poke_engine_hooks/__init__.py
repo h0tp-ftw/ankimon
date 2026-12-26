@@ -37,9 +37,14 @@ from .patches.conditions import _track_paradox_field_changes
 from .patches.items import _apply_entry_item
 from .battle_state import _apply_switch_in_effects
 from .patches.moves import (
+    CALLER_MOVES,
     ME_FIRST,
+    METRONOME,
+    NATURE_POWER,
+    SLEEP_TALK,
     _ME_FIRST_BOOST_KEY,
     _me_first_can_copy,
+    _resolve_called_move,
     _resolve_me_first_move,
     move_hit_probability,
     review_blocks_ohko,
