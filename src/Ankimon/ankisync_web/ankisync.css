@@ -1,512 +1,103 @@
-/* Layout of the AnkiSync pop-up. Colors and shared parts are in ../web/pixel-ui.css. */
-:root { --gutter: 36px; }
-html, body { height: 100%; }
+/* Layout of the AnkiSync window. Colors and shared parts are in ../web/pixel-ui.css.
+   The window is as large as #page, so nothing here depends on its height. */
 html { background: var(--bg-dark); }
 body {
-    display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
     margin: 0;
-    padding: 0 max(var(--gutter), (100vw - 940px) / 2);
-    overflow: hidden;
+    overflow: hidden auto;
+    scrollbar-width: none;
     font-size: 16px;
-    line-height: 1.4;
+    line-height: 1.45;
     color: var(--text-main);
     background: var(--bg-dark);
     user-select: none;
     -webkit-user-select: none;
 }
-[hidden] { display: none !important; }
-.ankimon-sprites-hidden img { display: none; }
+body::-webkit-scrollbar { display: none; }
+.ankimon-sprites-hidden .portrait { display: none; }
 
-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 70px; }
-h1 { font-size: 1.7rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.6px; color: var(--text-bright); }
-#extra { flex: none; }
+/* The save is always on the left, as on the save screen of the games. */
+#page { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 0 38px; min-height: 338px; padding: 24px 32px 24px 24px; }
+#page.alone { display: block; min-height: 0; padding: 26px 32px 28px; }
+.side { display: flex; flex-direction: column; min-width: 0; padding-top: 6px; }
+.alone .side { padding-top: 0; }
+h1 { font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); text-wrap: balance; }
+h1.alarm { color: var(--danger); }
+.text { margin-top: 6px; font-size: 0.94rem; text-wrap: pretty; }
 
-/* Two computers with a cable between them. The cable carries numbered stops, or the game. */
-.link {
-    --u: 2px;  /* One art pixel of a computer, which is 34 wide */
-    --extra: 0;
-    --screen: calc(var(--u) * 34);
-    --cable-y: 25px;
-    --dot: 6px;  /* One art pixel of the arrows */
-    position: relative;
-    display: grid;
-    grid-template-columns: var(--screen) minmax(0, 1fr) auto minmax(0, 1fr) var(--screen);
-    align-content: start;
-    margin-bottom: 16px;
-}
-.plain .link-note { display: none; }
-.link-end { grid-column: 1; grid-row: 1 / -1; position: relative; z-index: 1; pointer-events: none; }
-.link-end.there { display: grid; grid-column: 5; justify-items: end; align-content: start; justify-self: end; text-align: right; }
-.link-screen { position: relative; width: var(--screen); height: calc(var(--u) * (29 + var(--extra))); }
-.link-screen svg { display: block; width: 100%; height: 100%; }
-.ink-frame { fill: var(--outline, var(--line-hover)); }
-.ink-case { fill: var(--bg-card); }
-.ink-bezel { fill: var(--line); }
-.ink-face { fill: var(--bg-darker); }
-.ink-light { fill: var(--accent-blue); }
-.link-face {
-    position: absolute;
-    left: calc(var(--u) * 4);
-    top: calc(var(--u) * 4);
-    width: calc(var(--u) * 26);
-    height: calc(var(--u) * (16 + var(--extra)));
-    display: grid;
-    place-items: center;
-    overflow: hidden;
-    font-size: 1.05rem;
-    color: var(--text-bright);
-}
-/* The grid would push a picture that is larger than the screen to one side. */
-.link-face img { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px; object-fit: contain; }
-.link-face img.pokemon { width: 48px; height: 48px; margin: -24px; image-rendering: pixelated; }
-.link-face span { display: none; font-size: 0.88rem; font-weight: 600; }
-.ankimon-sprites-hidden .link-face span { display: block; }
-.link-name { margin-top: 6px; font-size: 0.94rem; font-weight: 500; line-height: 1.3; white-space: nowrap; color: var(--text-bright); }
-.link-note { min-height: 1.35em; font-size: 0.8rem; line-height: 1.35; white-space: nowrap; color: var(--text-muted); }
-.link-end.now { --outline: var(--accent-blue); }
-.now .ink-face { fill: var(--selection); }
-/* A lit computer is the one to use, or the one whose game was chosen. */
-:not([data-step="compare"]) > .trip .now .link-note { font-weight: 600; color: var(--value); }
-.link-end.empty { --outline: var(--line); }
-.empty .ink-light { fill: var(--text-off); }
+.card { padding: 16px 20px 14px; }
+.card h2 { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+.portrait { display: block; width: 96px; height: 96px; margin: 2px auto 0; image-rendering: pixelated; }
+.card .lead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 10px; }
+.card .lead > :first-child { font-size: 1.1rem; font-weight: 700; color: var(--text-bright); overflow-wrap: anywhere; }
+.card .lead > :last-child { font-size: 0.94rem; white-space: nowrap; }
+.card dl { display: grid; gap: 5px; margin: 0; font-size: 0.94rem; }
+.card dl > div { display: flex; justify-content: space-between; gap: 10px; }
+.card dt { white-space: nowrap; color: var(--text-muted); }
+.card dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 550; font-variant-numeric: tabular-nums; color: var(--text-bright); }
 
-/* The cable. While pairing it is a solid line with a plug at each end. */
-.link-cable {
-    --cable: var(--line);
-    grid-column: 1 / -1;
-    grid-row: 1;
-    position: relative;
-    z-index: 1;
-    min-height: calc(var(--cable-y) * 2);
-    margin-inline: var(--screen);
-    pointer-events: none;
-}
-.link-cable::before {
-    content: "";
-    position: absolute;
-    inset: calc(var(--cable-y) - 3px) 0 auto;
-    height: 6px;
-    background: linear-gradient(var(--cable) 0 0) 0 0/var(--done, 0%) 100% no-repeat, linear-gradient(var(--line) 0 0);
-}
-.link-cable::after {
-    content: "";
-    position: absolute;
-    inset: calc(var(--cable-y) - 8px) 0 auto;
-    height: 16px;
-    background: linear-gradient(var(--line-hover) 0 0) left/10px 100% no-repeat, linear-gradient(var(--line-hover) 0 0) right/10px 100% no-repeat;
-}
-
-/* Stops of the pairing trip */
-.link-stops { position: absolute; inset: 0; display: flex; margin: 0; padding: 0 14px; list-style: none; }
-.link-stops li {
-    flex: 1 1 0;
-    display: grid;
-    justify-items: center;
-    align-content: start;
-    padding-top: calc(var(--cable-y) - 13px);
-    font-size: 0.8rem;
-    line-height: 1.3;
-    text-align: center;
-    color: var(--text-muted);
-}
-.link-stops b {
-    --mark: var(--line);
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    margin-bottom: 6px;
-    font-size: 0.88rem;
-    font-weight: 700;
-    line-height: 1;
-    background: var(--bg-dark);
-    box-shadow: inset 0 0 0 2px var(--mark);
-}
-.link-stops :is(span, small) { font-size: inherit; white-space: nowrap; }
-.link-stops .done b { --mark: var(--accent-blue); }
-.link-stops .done b::before { content: ""; width: 5px; height: 9px; margin-top: -3px; border: solid var(--value); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.link-stops [aria-current] { font-weight: 600; color: var(--value); }
-.link-stops [aria-current] span { color: var(--text-bright); }
-.link-stops [aria-current] b { background: var(--accent-blue); box-shadow: none; color: var(--on-accent, #081422); }
-.trip-line { --cable: var(--accent-blue); }
-
-/* Outside pairing it is a row of dots, with the game in the middle. Yellow runs along the dots
-   to the other computer and back. */
-.link-cable:not(.trip-line) {
-    --ink: var(--line-hover);
-    display: flex;
-    align-items: center;
-    justify-content: space-evenly;
-    height: calc(var(--cable-y) * 2);
-    min-height: 0;
-    margin-inline: calc(var(--screen) + 14px);
-}
-.link-cable:not(.trip-line)::before, .link-cable:not(.trip-line)::after { inset: calc(var(--cable-y) - 2px) 0 auto; height: 4px; background: repeating-linear-gradient(90deg, var(--ink) 0 4px, transparent 4px 10px); }
-.link-cable:not(.trip-line)::after {
-    --ink: var(--cursor);
-    -webkit-mask: linear-gradient(90deg, transparent, black 30% 70%, transparent) no-repeat;
-    -webkit-mask-size: 130px 100%;
-    animation: link-run 1.7s steps(34) infinite alternate;
-}
-@keyframes link-run { from { -webkit-mask-position: -130px 0; } to { -webkit-mask-position: calc(100% + 130px) 0; } }
-/* The arrows already move, and nothing runs along a cable that isn't connected. */
-.link-cable:not(.trip-line):is(.flow, .loose, .unplug, .cut)::after { content: none; }
-.link-ball { position: relative; z-index: 1; display: grid; place-items: center; width: 44px; height: 32px; background: var(--bg-dark); }
-.link-ball img { width: 32px; height: 32px; object-fit: contain; }
-.link-ball .link-plate { display: none; }
-.ankimon-sprites-hidden .link-ball { width: auto; }
-.ankimon-sprites-hidden .link-ball .link-plate { display: block; }
-.link-plate {
-    position: relative;
-    z-index: 1;
-    padding: 9px 14px 10px;
-    font-size: 0.88rem;
-    font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
-    color: var(--text-bright);
-    background: var(--bg-card);
-    box-shadow: inset 0 0 0 2px var(--line);
-}
-/* The cursor's shape in blue. The arrows point where the game goes. */
-.link-arrows { position: relative; z-index: 1; display: flex; gap: calc(var(--dot) * 2); visibility: hidden; }
-.link-arrows i {
-    width: calc(var(--dot) * 3);
-    height: calc(var(--dot) * 6);
-    background: var(--accent-blue);
-    clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%, 100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
-}
-:is(.out, .in) .link-arrows, .load .link-arrows:first-child { visibility: visible; }
-:is(.in, .load) .link-arrows { transform: scaleX(-1); }
-/* A pulse runs along the cable. Each arrow lights up and jumps one art pixel ahead. */
-.link-arrows i { animation: link-send 1.2s steps(1) infinite; }
-.link-arrows i:nth-child(2) { animation-delay: 0.2s; }
-.link-arrows i:nth-child(3) { animation-delay: 0.4s; }
-@keyframes link-send { 0%, 100% { opacity: 1; transform: translateX(var(--dot)); } 25% { opacity: 1; transform: none; } 50% { opacity: 0.35; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-    .link-arrows i, .link.cut:not(.calm) .link-plate { animation: none; }
-    .link-cable:not(.trip-line)::after { content: none; }
-    .link-half svg { display: none; }
-}
-
-.trip-line.loose::before { background: repeating-linear-gradient(90deg, var(--line) 0 10px, transparent 0 18px); }
-.link-cable.loose:not(.trip-line) { --ink: var(--line); }
-/* Pulled apart: each half ends just before the message. Electricity shoots down both and hits it. */
-.link-cable.cut { --ink: var(--danger); }
-.link-cable.cut:not(.trip-line)::before { content: none; }
-.link-half {
-    flex: 1;
-    align-self: stretch;
-    position: relative;
-    overflow: hidden;
-    margin-right: 12px;
-    background: repeating-linear-gradient(90deg, var(--ink) 0 4px, transparent 4px 10px) 0 50%/100% 4px no-repeat;
-}
-.link-half.right { margin: 0 0 0 12px; transform: scaleX(-1); }
-.link-half svg {
-    --bolt: 2.5px;  /* One art pixel */
-    position: absolute;
-    left: -80px;
-    top: calc(50% - var(--bolt) * 6.5);
-    width: calc(var(--bolt) * var(--columns));
-    height: calc(var(--bolt) * 13);
-    fill: var(--cursor);
-    animation: link-zap 2.8s steps(1) infinite;
-}
-.link-half path { animation: link-crackle 0.14s steps(1) infinite; }
-.link-half path + path { animation-delay: -0.07s; }
-.link.cut:not(.calm) .link-plate { animation: link-hit 2.8s steps(1) infinite; }
-@keyframes link-crackle { 0% { visibility: visible; } 50% { visibility: hidden; } }
-/* It leaves the computer, runs down the line and flickers at the end. Then it rests. */
-@keyframes link-zap {
-    0% { left: -45px; } 3% { left: calc(12% - 45px); } 6% { left: calc(26% - 45px); } 9% { left: calc(42% - 45px); }
-    12% { left: calc(58% - 45px); } 15% { left: calc(76% - 45px); } 18% { left: calc(90% - 45px); } 21% { left: calc(100% - 45px); }
-    33% { left: calc(100% - 30px); } 36% { left: calc(100% - 15px); } 39%, 100% { left: 100%; }
-}
-@keyframes link-hit { 0%, 27%, 36%, 100% { box-shadow: none; } 21%, 30% { box-shadow: inset 0 0 0 3px var(--cursor); } }
-.calm .link-half svg { display: none; }
-.link-cable.unplug:not(.trip-line)::before { -webkit-mask: linear-gradient(90deg, black 14%, transparent 0 32%, black 0); }
-.cut .link-plate {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 11px 18px 12px;
-    font-size: 1.15rem;
-    font-weight: 800;
-    letter-spacing: 0.6px;
-    color: var(--bg-dark);
-    background: var(--danger);
-    box-shadow: none;
-}
-.cut .link-plate::before {
-    content: "!";
-    width: 22px;
-    font-size: 1.05rem;
-    line-height: 22px;
-    text-align: center;
-    letter-spacing: 0;
-    color: var(--danger);
-    background: var(--bg-dark);
-}
-/* Two games that split are the alarm: both computers turn red. An error is quieter. */
-.link.cut:not(.calm) .link-end { --outline: var(--danger); }
-.link.link .link-end.now { --outline: var(--accent-blue); }
-.calm .link-plate { color: var(--danger); background: var(--bg-card); box-shadow: inset 0 0 0 2px var(--danger); }
-.calm .link-plate::before { color: var(--bg-dark); background: var(--danger); }
-
-/* Pairing has little else to show, so its computers are larger. */
-:is([data-step="setup"], [data-step="code"], [data-step="join"]) .link { --u: 3px; --cable-y: 37px; margin-bottom: 20px; }
-
-/* One line above a list of saves, so that the list gets the space */
-.link.list { --u: 1.5px; --cable-y: 19px; --dot: 4px; grid-template-columns: auto minmax(0, 1fr) auto; margin-bottom: 10px; }
-.list .link-end { display: grid; grid-template-columns: auto var(--screen); gap: 0 14px; align-items: center; justify-items: start; }
-.list .link-end.there { grid-column: 3; grid-template-columns: var(--screen) auto; }
-.list .there .link-label { grid-area: 1 / 2; }
-.list .here .link-label { grid-area: 1 / 1; }
-.list .here .link-screen { grid-column: 2; }
-.list .link-face { font-size: 0.94rem; }
-.list .link-face img.pokemon { width: 32px; height: 32px; margin: -16px; }
-.list .link-face span { font-size: 0.8rem; }
-.list .link-ball img { width: 26px; height: 26px; }
-.list .link-name { margin: 0; }
-.list .link-note { min-height: 0; }
-.list .link-cable.link-cable { grid-column: 2; margin-inline: 14px; }
-.list.cut .link-plate { padding: 7px 16px 8px; }
-
-/* Saves below the two computers. Each half is one large tile. */
-.link.save {
-    --u: 4px;
-    --extra: 5;
-    --cable-y: 28px;
-    grid-template-rows: repeat(10, auto);
-    margin: -12px -26px 4px;
-    padding: 12px 26px;
-    overflow: auto;  /* Only a very small window needs it. */
-    scrollbar-width: thin;
-}
-[data-size="save"] { grid-template-rows: auto minmax(0, max-content) minmax(0, 1fr) auto; }
-.save .link-face img { width: 40px; height: 40px; margin: -20px; }
-.save .link-face img.pokemon { width: 96px; height: 96px; margin: -48px; }
-.save .link-cable { margin-bottom: 14px; }
-.save .trip-line { min-height: 82px; margin-bottom: 8px; }
-.fact { display: contents; }
-.trip-line ~ .fact { --fact: 3px; }
-[data-step="ready"] .fact { --fact: 1px; }
-.fact > span { position: relative; z-index: 1; padding-block: var(--fact, 4px); font-size: 0.94rem; line-height: 22px; pointer-events: none; }
-.mine, .theirs { display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; }
-.mine { grid-column: 2; text-align: right; }
-.theirs { grid-column: 4; flex-direction: row-reverse; }
-.fact b { font-weight: 600; color: var(--text-bright); overflow-wrap: anywhere; }
-.fact small { font-size: 0.8rem; font-weight: 600; white-space: nowrap; color: var(--value); }
-.fact-name { grid-column: 3; min-width: 142px; text-align: center; color: var(--text-main); }
-.same b, .same .fact-name { font-weight: 400; color: var(--text-muted); }
-.single .fact-name { grid-column: 2; min-width: 0; padding-right: 14px; text-align: right; color: var(--text-muted); }
-.single .mine { grid-column: 3 / 5; justify-content: flex-start; padding-left: 14px; }
-.single .theirs { display: none; }
-
-.save-pick { display: flex; align-items: flex-end; grid-column: 1 / 3; grid-row: 1 / -1; }
-.save-pick.there { justify-content: flex-end; grid-column: 4 / 6; }
-.save-pick:focus-visible { outline: none; }  /* Its button gets the gold line instead of the cursor. */
-.save-pick.current .px-name::before { content: none; }
-.save-pick.save-pick.current .pick { --line: var(--cursor); box-shadow: inset 0 0 0 2px var(--cursor); }
-.save-pick .px-name { position: sticky; bottom: 0; z-index: 2; width: var(--screen); }  /* In view even if the facts scroll */
-/* One of several: a button that stays lit, in the colors of the current section */
-.pick { display: grid; place-items: center; width: 100%; padding: 0; white-space: nowrap; }
-:is(.save-pick, .px-row):hover .pick { --line: var(--line-hover); color: var(--text-active, white); }
-.picked.picked .pick { font-weight: 600; color: var(--value); background: var(--nav-current, #14283f); box-shadow: inset 0 0 0 2px var(--selection-line); }
-/* What was not picked steps back. */
-[data-pick="here"] .theirs b, [data-pick="there"] .mine b, [data-pick] .save-row:not(.picked) :is(b, .px-name) { color: var(--text-muted); }
-/* Nothing else to show, so the picture takes the space. */
-.link.scene { --u: 6px; --cable-y: 75px; --dot: 8px; align-content: center; margin: 0; }
-[data-size="scene"] { grid-template-rows: auto minmax(0, 1fr) 0 auto; }
-.scene .link-ball { width: 60px; height: 48px; }
-.scene .link-ball img { width: 48px; height: 48px; }
-.scene .link-name { margin-top: 10px; font-size: 1.06rem; }
-
-/* Several saves: a menu of rows with a column for each fact */
-.saves { padding-bottom: 6px; }
-.picks { --end: 92px; }
-.few .save-row { min-height: 72px; }
-.save-head, .save-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 92px 58px 58px 58px 58px var(--end, 26px); gap: 0 8px; align-items: center; }
-.save-head { position: sticky; top: 0; z-index: 2; padding: 4px 0; font-size: 0.8rem; line-height: 1.2; text-align: right; color: var(--text-muted); background: var(--bg-dark); }
-.save-row { position: relative; min-height: 58px; padding: 5px 0; scroll-margin: 40px 0 44px; }
-.save-row.fixed { cursor: default; }
-.save-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.save-who img { width: 48px; height: 48px; margin-left: -4px; image-rendering: pixelated; }
-.save-who > div { min-width: 0; }
-.save-who .px-name { position: static; min-height: 0; }
-.save-row.current .px-name::before { top: calc(50% - 7px); }
-.save-who p { font-size: 0.8rem; color: var(--text-muted); }
-.save-row > span:not(.pick) { font-size: 0.94rem; line-height: 1.25; text-align: right; color: var(--text-muted); }
-.save-row b { display: block; font-weight: 450; }
-.save-row:nth-child(2) > span:not(.pick) { color: var(--text-main); }
-.save-row small { display: block; min-height: 1.25em; font-size: 0.78rem; }
-.save-row .differs b { font-weight: 650; color: var(--text-bright); }
-.save-row .differs small { color: var(--value); }
-.save-row > :is(i, .pick) { justify-self: end; }
-.save-row > .pick { width: 78px; min-height: 36px; font-size: 0.88rem; line-height: 1; text-align: center; }
-.save-row > .px-arrow { margin-right: 3px; }
-
-/* Content of each step */
-main.more { -webkit-mask-image: linear-gradient(to top, transparent, black 44px); }
-main { grid-row: 3; min-height: 0; margin: 0 -26px; padding: 0 26px; overflow: auto; scrollbar-width: thin; }
-main .px-row { cursor: pointer; }
-.opens { display: flex; align-items: center; gap: 14px; font-size: 0.94rem; font-weight: 600; color: var(--value); }
-.opens .px-arrow { margin-right: 3px; }
+/* What can be done, at the foot of the window */
+.rows { margin: auto 0 -6px; padding-top: 12px; }
+.px-row { min-height: 44px; padding: 5px 0; cursor: pointer; }
 .px-row > .px-switch { width: auto; font-size: 0.94rem; }
-.path { margin-top: 2px; font-size: 0.88rem; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.px-row > .px-arrow { margin-right: 3px; }
+.buttons { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: auto; padding-top: 18px; }
+.alone .buttons { padding-top: 26px; }
+.rows + .buttons { margin-top: 0; padding-top: 14px; }
+.buttons .px-button { min-width: 92px; padding-inline: 16px; }
+.buttons .px-link { margin-right: auto; font-size: 0.88rem; }
 
-main > .px-heading { margin: 4px 0 8px; }
-.words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin: 0; padding: 0; list-style: none; counter-reset: word; }
-.words li { position: relative; counter-increment: word; }
-.words li::before { content: counter(word); position: absolute; z-index: 1; left: 14px; line-height: 52px; font-size: 0.88rem; font-weight: 600; color: var(--text-muted); }
-.words li.px-notch { height: 52px; padding-left: 42px; line-height: 50px; background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line); }
-.words b { font-size: 1.25rem; font-weight: 600; color: var(--text-bright); user-select: text; -webkit-user-select: text; }
-.words .px-field { height: 52px; padding-left: 42px; font-size: 1.25rem; font-weight: 600; }
-.words.many { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px; }
-.words.many li { height: 36px; line-height: 34px; }
-.words.many li::before { line-height: 36px; }
-.words.many b { font-size: 1.06rem; }
-.older { position: relative; display: grid; gap: 8px; }
-.older textarea { display: block; width: 100%; height: 74px; margin: 0; padding: 10px 14px; resize: none; font: inherit; font-size: 1.06rem; font-weight: 500; line-height: 1.45; color: var(--text-bright); }
-.wrong::after { content: "Check this"; position: absolute; right: 14px; line-height: 52px; font-size: 0.8rem; font-weight: 600; color: var(--danger); }
-.older.wrong::after { bottom: 10px; line-height: 1.4; }
+/* The words. Their numbers are small, because the order is only for checking. */
+.words { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; justify-content: start; gap: 8px 44px; margin: 18px 0 0; padding: 0; list-style: none; counter-reset: word; }
+.words li { display: grid; grid-template-columns: 16px 1fr; align-items: baseline; counter-increment: word; font-size: 1.25rem; font-weight: 650; line-height: 1.3; color: var(--text-bright); user-select: text; -webkit-user-select: text; }
+.words li::before { content: counter(word); font-size: 0.85rem; font-weight: 500; color: var(--text-muted); }
+.words.many { grid-template-rows: repeat(6, auto); gap: 4px 44px; }
+.words.many li { grid-template-columns: 22px 1fr; font-size: 1rem; }
+.words + .text { margin-top: 16px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+.fields label { position: relative; }
+.fields label::before { content: attr(data-number); position: absolute; z-index: 1; left: 12px; line-height: 42px; font-size: 0.8rem; color: var(--text-muted); pointer-events: none; }
+.fields .px-field { height: 42px; padding: 8px 10px 8px 32px; font-size: 1rem; font-weight: 550; }
+.fault { min-height: 1.45em; margin-top: 6px; font-size: 0.88rem; color: var(--danger); }
+.fault + .buttons { padding-top: 6px; }
 
-footer { grid-row: 4; display: flex; flex-direction: column; gap: 12px; padding: 12px 0 20px; }
-#dialogue { min-height: 98px; gap: 16px; padding-inline: 8px; font-size: 1rem; }
-#dialogue #detail { font-size: 0.88rem; }
-[data-step="setup"] #dialogue { min-height: 126px; }
-[data-step="join"] #dialogue { min-height: 116px; }
-[data-step="history"] #dialogue { min-height: 0; }
-/* Short facts, one to a line, with a square pixel for a bullet */
-.point { display: block; position: relative; padding-left: 16px; }
-.point::before { content: ""; position: absolute; left: 2px; top: 0.5em; width: 5px; height: 5px; background: var(--value); }
-#detail:has(.point) { margin-top: 4px; }
-/* Two computers, one numbered list. The numbers are the stops on the cable. */
-.stop { display: block; position: relative; padding-left: 22px; }
-.stop + .stop, #help:has(.stop) + #detail { margin-top: 5px; }
-.stop::before { content: attr(data-stop); position: absolute; left: 0; font-weight: 700; color: var(--value); }
-/* As in every pop-up: a row on the right, with the main button last. */
-#buttons { display: flex; flex-direction: row-reverse; gap: 10px; }
-#buttons button { min-width: 128px; min-height: 42px; padding-inline: 18px; font-size: 0.94rem; line-height: 1.2; }
-#main.danger { color: var(--danger); background: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--danger); }
-#main.danger:hover { color: var(--bg-dark); background: var(--danger); }
-#main.danger:focus-visible { box-shadow: inset 0 0 0 2px var(--cursor); }
+/* Two saves that face each other, with the names between them. Each side is one place to press. */
+.saves { display: grid; margin-top: 18px; padding: 8px; }
+.pick { --step: 4px; display: flex; align-items: flex-end; grid-row: 1 / -1; padding: 10px; cursor: pointer; }
+.pick.current { background: var(--selection); }
+.pick .px-button { width: 100%; pointer-events: none; }
+.pick.current .px-button:not(:focus-visible) { --line: var(--line-hover); color: var(--text-active, white); }
+.saves :is(b, span) { position: relative; z-index: 1; pointer-events: none; }
+.saves > :is(b, span) { padding: 4px 14px; font-size: 0.94rem; line-height: 1.4; }
+.saves > b { padding-block: 12px 6px; font-size: 1rem; font-weight: 600; color: var(--value); }
+.saves .name { text-align: center; color: var(--text-muted); }
+.saves .fact { font-weight: 550; font-variant-numeric: tabular-nums; color: var(--text-bright); overflow-wrap: anywhere; }
+.saves small { margin-left: 9px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; color: var(--hp); }
+.saves .picture { display: flex; padding-block: 0 4px; }
+.saves .portrait { margin: -14px -16px; }
+.saves .foot { height: 66px; padding: 0; }
+.pair .left { display: flex; flex-direction: row-reverse; align-items: baseline; justify-content: flex-start; text-align: right; }
+.pair .left small { margin: 0 9px 0 0; }
+/* A third save has no side to face. */
+.saves:not(.pair) .name { padding-left: 12px; text-align: left; }
 
-/* Narrow: small computers, facts across the full width, and the buttons below the dialogue */
-@media (max-width: 720px) {
-    :root { --gutter: 18px; }
-    header { min-height: 56px; gap: 10px; }
-    h1 { font-size: 1.3rem; letter-spacing: -0.3px; }
-    #extra { min-height: 34px; padding-block: 5px; font-size: 0.81rem; }
-
-    .link, :is([data-step="setup"], [data-step="code"], [data-step="join"]) .link { --u: 2px; --cable-y: 25px; --dot: 4px; margin-bottom: 10px; }
-    .link-name { font-size: 0.88rem; }
-    .link-stops { padding: 0 10px; }
-    /* Only the stop to do now keeps its words. */
-    .link-stops li { position: static; }
-    .link-stops :is(span, small) { display: none; }
-    .link-stops [aria-current] span, .link-stops [aria-current] small { position: absolute; left: 0; right: 0; top: calc(var(--cable-y) + 20px); display: block; font-size: 0.88rem; }
-    .link-stops [aria-current] small { margin-top: 1.3em; }
-
-    .link.list { --u: 1.5px; --cable-y: 19px; margin-bottom: 6px; }
-    .list .link-end { column-gap: 8px; }
-    .list .link-label { width: min-content; font-size: 0.8rem; }
-    .list .link-name { font-size: inherit; line-height: 1.25; white-space: normal; }
-    .list .link-note, .list.cut .link-label { display: none; }  /* The rows below say it. */
-    .list.cut .link-end { grid-template-columns: var(--screen); }
-    .list.cut .link-end > * { grid-column: 1; }
-
-    .link.save { --u: 2.5px; --cable-y: 24px; --dot: 4px; grid-template-columns: minmax(0, 1fr) 0 auto 0 minmax(0, 1fr); grid-template-rows: auto repeat(9, auto) 42px; margin: -8px -18px 0; padding: 8px 18px; }
-    .single.link.save { grid-template-rows: auto; }
-    .save .link-end { grid-row: 1; margin-bottom: 6px; }
-    .save .link-face img.pokemon { width: 60px; height: 60px; margin: -30px; }
-    .save .link-cable { margin-bottom: 0; }
-    .save .trip-line { min-height: 0; margin-bottom: 0; }
-    .mine { grid-column: 1; }
-    .theirs { grid-column: 5; }
-    .save .fact { --fact: 2px; }
-    [data-step="ready"] .save .fact { --fact: 0px; }
-    .fact > span { font-size: 0.88rem; line-height: 19px; }
-    .trainer b { font-size: 0.8rem; }
-    .mine, .theirs { gap: 6px; }
-    .save-pick .px-name { width: 124px; }
-    .fact-name { min-width: 104px; }
-    .single .fact-name { grid-column: 1; }
-    .single .mine { grid-column: 3 / 6; }
-    .cut .link-plate { gap: 7px; padding: 8px 10px 9px; font-size: 0.88rem; letter-spacing: 0; }
-    .cut .link-plate::before { width: 17px; font-size: 0.88rem; line-height: 17px; }
-    .link-arrows { gap: var(--dot); }
-    .link-half { margin-right: 6px; }
-    .link-half.right { margin-left: 6px; }
-    .link-half svg { --bolt: 1.5px; }
-
-    .link.scene { --u: 3px; --cable-y: 37px; }
-    .link-cable.link-cable:not(.trip-line) { margin-inline: calc(var(--screen) + 8px); }
-    .link-ball, .scene .link-ball { width: 32px; height: 26px; }
-    .link-ball img, .scene .link-ball img { width: 26px; height: 26px; }
-    .scene .link-name { font-size: 0.94rem; }
-
-    main { margin: 0 -18px; padding: 0 18px; }
-    .current .px-name::before { left: -13px; width: 7px; height: 11px; }
-    .px-row { min-height: 44px; gap: 10px; }
-    .words { gap: 8px; }
-    .words li::before { left: 9px; font-size: 0.8rem; }
-    .words li.px-notch, .words .px-field { height: 46px; line-height: 44px; }
-    .words li::before, .words .wrong::after { line-height: 46px; }
-    .words li.px-notch, .words .px-field { padding-left: 25px; padding-right: 4px; font-size: 1rem; }
-    .words b { font-size: 1rem; }
-    .words .wrong::after { content: "!"; right: 9px; font-size: 1rem; }
-    .words.many { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .words.many li { height: 30px; line-height: 28px; }
-    .words.many li::before { line-height: 30px; }
-    .words.many li.px-notch { padding-left: 29px; }
-
-    .save-head { display: none; }
-    .save-row, .few .save-row { grid-template-columns: minmax(0, 24fr) minmax(0, 32fr) minmax(0, 24fr) var(--end, 26px); gap: 1px 10px; min-height: 0; padding: 5px 0 7px; }
-    .picks { --end: 34px; }
-    .save-row > .pick.pick { grid-column: 4; grid-row: 1; width: 66px; min-height: 32px; font-size: 0.81rem; }
-    .picks .save-who { padding-right: 34px; }
-    .save-who { grid-column: 1 / 4; gap: 8px; }
-    .save-who img { width: 40px; height: 40px; }
-    .save-row.current .px-name::before { top: 20px; }
-    .save-row > i { grid-column: 4; grid-row: 1; }
-    .save-row > span:nth-child(3n + 2) { grid-column: 1; }
-    .save-row > span:nth-child(3n + 4) { grid-column: 3 / 5; }
-    .save-row > span:not(.pick) { display: flex; flex-wrap: wrap; align-items: baseline; align-self: baseline; gap: 0 4px; font-size: 0.8rem; text-align: left; }
-    .save-row > span:not(.pick)::before { content: attr(data-name); }
-
-    footer { gap: 8px; padding: 10px 0 14px; }
-    [data-step] #dialogue { flex: none; min-height: 96px; gap: 12px; padding: 0 4px; font-size: 0.94rem; }
-    [data-step="join"] #dialogue { min-height: 156px; }
-    [data-step="history"] #dialogue { min-height: 0; }
-    .px-dialogue img { width: 34px; height: 34px; }
-    #buttons button { flex: 1; }
+@media (max-width: 440px) {
+    #page { display: block; min-height: 0; padding: 18px; }
+    #page.alone { padding: 20px 18px; }
+    .side { padding-left: 4px; }
+    .alone .side { padding-left: 0; }
+    .card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; align-items: center; margin-bottom: 18px; padding: 10px 16px; }
+    .card :is(h2, dl) { display: none; }
+    .card .portrait { margin: -16px; }
+    .card .lead { grid-column: 2; }
+    .ankimon-sprites-hidden .card .lead { grid-column: 1 / 3; }
+    .rows { padding-top: 14px; }
+    .words { gap: 8px 36px; }
+    .current .px-name::before { left: -15px; width: 7px; height: 11px; }
+    .saves { margin-inline: -6px; padding: 6px; }
+    .saves > :is(b, span) { padding-inline: 8px; font-size: 0.85rem; }
+    .saves .name { padding-inline: 2px; }
+    .pick { padding: 6px; }
+    .pick .px-button { padding-inline: 4px; font-size: 0.8rem; }
+    .saves:not(.pair) > :is(b, span) { padding-inline: 5px; font-size: 0.8rem; }
+    .saves:not(.pair) .name { padding-left: 8px; }
 }
-
-@media (min-width: 721px) and (max-width: 800px) {
-    .picks :is(.save-head, .save-row) { grid-template-columns: minmax(0, 1fr) 68px 72px 46px 48px 46px 52px 78px; }
-}
-/* Short windows: everything a little closer. In a very short one, the text comes before the picture. */
-@media (min-width: 721px) and (max-height: 615px) {
-    header { min-height: 64px; }
-    :is([data-step="setup"], [data-step="code"], [data-step="join"]) .link { --u: 2px; --cable-y: 25px; margin-bottom: 12px; }
-    .words:not(.many) :is(li.px-notch, .px-field) { height: 44px; line-height: 42px; }
-    .words:not(.many) li::before, .words .wrong::after { line-height: 44px; }
-    .words.many li { height: 32px; line-height: 30px; }
-    .words.many li::before { line-height: 32px; }
-    .fact { --fact: 2px; }
-    .trip-line ~ .fact, [data-step="ready"] .fact { --fact: 0px; }
-    .save-row { min-height: 54px; }
-    .few .save-row { min-height: 62px; }
-}
-@media (max-height: 480px) {
-    [data-size="trip"] .link { display: none; }
-    [data-step] #dialogue { min-height: 0; max-height: 34vh; overflow: auto; scrollbar-width: thin; }
-    [data-step] #help { min-height: 0; }
-}
-/* A compact question is only the dialogue box and its buttons. */
-[data-size="none"] #dialogue { flex: 1; max-height: none; }
-[data-size="none"] footer { grid-row: 3 / 5; }
-[data-size="none"] main { display: none; }

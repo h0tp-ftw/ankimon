@@ -55,6 +55,8 @@ def _save_for_page(save):
         **save,
         "main": _local_species_name(main["name"], main["id"]),
         "main_level": main["level"],
+        "main_shiny": main["shiny"],
+        "main_gift": main["gift"],
         "main_sprite": sprite,
         "main_box": _visible_box(user_path / sprite.split("user_files/", 1)[1]),
     }
@@ -225,31 +227,45 @@ class QtPresenter:
         return self._ask_sync(
             {
                 "step": "join",
-                "title": "Enter the six words",
-                "message": "Wait until the first computer has finished syncing. "
-                "Apply code then syncs this one.",
-                "options": ["Apply code"],
+                "window": "AnkiSync",
+                "title": "Type the words from your other computer",
+                "message": "",
+                "options": ["Join"],
             }
         )
 
-    def choose_sync(self, title, message, options=(), *, step="ask", **details):
-        """Show one step of the AnkiSync pop-up. Closing it means Cancel."""
-        for key in ("local", "save"):
-            if details.get(key):
-                details[key] = _save_for_page(details[key])
+    def choose_sync(
+        self,
+        title,
+        message,
+        options=(),
+        *,
+        step="ask",
+        window="Ankimon",
+        flip=None,
+        **details,
+    ):
+        """Show one step in the AnkiSync window. Closing it means Cancel."""
+        if details.get("save"):
+            details["save"] = _save_for_page(details["save"])
         if "saves" in details:
             details["saves"] = [_save_for_page(save) for save in details["saves"]]
+        options = list(options)
+        if step == "ask" and len(options) > 1:
+            step = "menu"  # One row for each, instead of one button
         return self._ask_sync(
             {
                 "step": step,
+                "window": window,
                 "title": title,
                 "message": message,
-                "options": list(options),
+                "options": options,
                 **details,
-            }
+            },
+            flip,
         )
 
-    def _ask_sync(self, step):
+    def _ask_sync(self, step, flip=None):
         from .pyobj.ankisync_window import AnkiSyncWindow
 
         # Steps that follow each other share one window. It is taken out while
@@ -258,7 +274,7 @@ class QtPresenter:
         if window is None:
             window = AnkiSyncWindow(mw)
         try:
-            return window.ask(step)
+            return window.ask(step, flip)
         finally:
             self._retire_sync_window()
             self._sync_window = window
@@ -270,10 +286,16 @@ class QtPresenter:
         if window is not None:
             window.deleteLater()
 
-    def sync_error(self, message, detail=""):
-        self.choose_sync(
-            "AnkiSync paused", message, step="notice", tone="danger", detail=detail
+    def sync_error(self, message, action=""):
+        """Say why AnkiSync stopped. True if the player chose ``action``."""
+        answer = self.choose_sync(
+            "AnkiSync is paused",
+            message,
+            [action] if action else [],
+            window="AnkiSync",
+            dismiss="Close",
         )
+        return answer == 0
 
     def sync_notice(self, message):
         from html import escape

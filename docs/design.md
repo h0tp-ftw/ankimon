@@ -523,7 +523,34 @@ Catch, Defeat and Pause & Save during a replay.
 
 ## AnkiSync
 
-See [AnkiSync](ankisync.md).
+![The save on its card and what can be done with it](screenshots/ankisync/receiving-mode.png)
+
+The [AnkiSync](ankisync.md) window is one web page, `ankisync_web/`, in a small window of
+its own (`pyobj/ankisync_window.py`). Python sends it one step at a time through
+`services.ui.choose_sync` and waits for one answer.
+
+- **One question in each window.** The save is on a card on the left, and what can be done
+  with it on the right, at the foot of the window. There is nothing else: no icons, no
+  steps to follow and no dialogue box. If a step needs a picture to explain it, change the
+  order of the steps first.
+- The window is as large as its page, which reports its size. It is out of sight until then.
+- Closing it always means Cancel, so a list of choices has no button for that. Only a yes
+  or no question has **Cancel**.
+- [Two saves](screenshots/ankisync/offline-conflict.png) share one table with the names in
+  the middle. It has only what differs, and the side that has more says how much. The main
+  Pokémon are there only if they differ, because two saves often have the same one. A third
+  save has no side to face, so the names move to the left.
+- Nothing is chosen in advance. An answer in the first third of a second is ignored, so a
+  double click can't answer the next question.
+- Anki syncs before the words show up. The other computer can then join at any time.
+- The menu looks at the shared save before it opens, and its title says how that stands.
+- Other screens ask their questions here too, such as the Rotom Catalog. Several options
+  become rows.
+- The red strip in the reviewer (`pyobj/sync_warning.py`) is a Qt widget, because it must
+  show with the HUD turned off. It never takes the keyboard from the card.
+
+`python -m harness.checks.probe_real_ankisync` answers every step in a real browser and
+checks the strip. Add a folder name to save pictures.
 
 ## Color theme
 

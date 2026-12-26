@@ -113,33 +113,38 @@ class Reviewer_Manager:
             self._battle_messages = None
 
     def refresh_sync_warning(self):
-        """Update only the warning row, without a HUD repaint or a save read."""
+        """Update only the warning strip, without a HUD repaint or a save read."""
         sync = getattr(services, "_save_sync", None)
+        hint = ""
         if (
-            getattr(mw, "state", None) != "review"
-            or sync is None
-            or services.db is None
-            or services.db.db_path not in sync.out_of_sync_targets
+            getattr(mw, "state", None) == "review"
+            and sync is not None
+            and services.db is not None
         ):
+            hint = sync.out_of_sync_targets.get(services.db.db_path, "")
+        if not hint:
             self._clear_sync_warning()
             return
         if self._sync_warning is None:
             from .sync_warning import SyncWarning
 
-            # Reserve a row below the HUD so the warning never covers card
-            # content, HP bars or grading buttons, even on a narrow window.
+            # A row below the HUD, so the strip never covers card content, HP
+            # bars or grading buttons, even in a narrow window.
             layout = mw.mainLayout
             index = layout.indexOf(mw.bottomWeb)
-            if index >= 0:
-                self._sync_warning = SyncWarning(
-                    layout.parentWidget(), lambda: sync.scan(manual=True)
-                )
-                layout.insertWidget(index, self._sync_warning)
-                self._sync_warning.show()
+            if index < 0:
+                return
+            self._sync_warning = SyncWarning(
+                layout.parentWidget(), lambda: sync.scan(manual=True)
+            )
+            layout.insertWidget(index, self._sync_warning)
+            self._sync_warning.show()
+        self._sync_warning.set_hint(hint)
 
     def _clear_sync_warning(self):
         if self._sync_warning is not None:
-            self._sync_warning.remove()
+            self._sync_warning.hide()
+            self._sync_warning.deleteLater()
             self._sync_warning = None
 
     def reviewer_reset_life_bar_inject(self):

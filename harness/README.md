@@ -128,7 +128,7 @@ python -m harness.checks.probe_real_items_screen  # buy, reroll, give, take back
 python -m harness.checks.probe_real_item_picker_names  # nicknames + localized/English species search
 python -m harness.checks.probe_real_hud_css    # reviewer styles in the real closed shadow root
 python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on every web screen
-python -m harness.checks.probe_real_ankisync   # every AnkiSync step by mouse and keyboard + the reviewer banner
+python -m harness.checks.probe_real_ankisync   # every AnkiSync step by mouse and keyboard + the strip in the reviewer
 python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, gift codes, live updates and arrow keys
 python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
 python -m harness.checks.probe_real_pc         # Pokémon PC: boxes, details, moves, locks, items, release

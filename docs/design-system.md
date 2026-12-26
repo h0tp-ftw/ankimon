@@ -23,7 +23,7 @@ the bars and the cursor. See [Over a card](#over-a-card).
 | A grid of things with a side panel | Items, Ankidex, Pokémon PC |
 | Results and tables | Mobile & Web Reviews, Battle History |
 | Several different blocks on one page | Profile |
-| Two things to compare, a prompt, a step that can't be skipped | Update Manager, Backup Manager |
+| Two things to compare, a prompt, a step that can't be skipped | Update Manager, Backup Manager, AnkiSync |
 | A page of large tiles | Team |
 
 [Ankimon UI design](design.md) has the details of each screen. The Help Guide, the
@@ -220,7 +220,8 @@ A corner is cut in steps, and its line follows them without a gap. Never use
 A `px-box` over the dimmed page, with its title at the top and no line under it.
 
 - One that offers things to choose from has a framed button at the top right: **Close**,
-  or **Cancel** if leaving throws a choice away.
+  or **Cancel** if leaving throws a choice away. A window with a title bar, such as
+  AnkiSync, has the system's own X instead.
 - One that asks a question has its buttons at the bottom right. **Cancel** comes first
   and the main action last.
 - A side panel closes with the pixel X, and with Escape.

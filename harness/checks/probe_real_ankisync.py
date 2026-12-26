@@ -1,9 +1,9 @@
-"""Tier-2 WebEngine probe: the real AnkiSync pop-up and the OUT OF SYNC banner.
+"""Tier-2 WebEngine probe: the real AnkiSync window and the strip in the reviewer.
 
 Opens each step through the real presenter and answers it with real key presses
 and clicks. Checks that closing or pressing Enter too early never decides
-anything, that both numbered and older codes come back as typed, that names are
-never read as HTML, and that the banner leaves the keyboard to the card.
+anything, that the words come back as typed, that names are never read as HTML,
+that the window fits its page, and that the strip leaves the keyboard to the card.
 
 Run (Tier-2 environment; xvfb-run on Linux):
     python -m harness.checks.probe_real_ankisync [folder for pictures]
@@ -25,7 +25,7 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 from PyQt6.QtWidgets import QApplication, QDialog, QVBoxLayout, QWidget
@@ -37,40 +37,49 @@ from harness.real_env import start_real_session
 
 native_exec = QDialog.exec
 Key = Qt.Key
-HELPERS = """
-    const shown = node => node.getClientRects().length > 0;
-    const controls = () => [...document.querySelectorAll(
-        'button, [role=button], [role=radio], [role=switch], [role=option], input'
-    )].filter(shown);
-    const words = node => (node.getAttribute('aria-label') || '') + ' ' + node.textContent;
-    const find = text => controls().find(node => words(node).includes(text));
-"""
-SAVE = {
-    "id": "da7ee07e",
-    "trainer": "<img src=x onerror=document.title='broken'>",
-    "level": 11,
-    "xp": 208,
-    "cash": 628,
-    "main": {"name": "eevee", "level": 29, "id": 133, "shiny": True, "gender": "F"},
-    "caught": 44,
-    "badges": 4,
-    "items": 25,
-    "pending": 12,
+MAIN = {
+    "name": "eevee",
+    "level": 28,
+    "id": 133,
+    "shiny": False,
+    "gift": False,
+    "gender": "F",
 }
-LOCAL = dict(SAVE, id="", base="3438e9ef", cash=455, main={}, pending=0)
+HERE = {
+    "id": "",
+    "trainer": "Rowan",
+    "level": 10,
+    "xp": 105,
+    "cash": 500,
+    "main": MAIN,
+    "caught": 41,
+    "badges": 3,
+    "items": 23,
+    "pending": 0,
+}
+THERE = dict(
+    HERE, level=11, xp=208, cash=628, caught=44, items=25, main=dict(MAIN, level=29)
+)
+STARTER = dict(HERE, trainer="Ash", level=1, cash=100, caught=1, badges=0, items=2)
+STARTER["main"] = dict(MAIN, name="pikachu", id=25, level=5)
+THIRD = dict(HERE, cash=1204, caught=42, items=19, main=dict(STARTER["main"], level=24))
+EARLIER = [
+    dict(HERE, cash=390, caught=40, main=dict(MAIN, level=27)),
+    dict(HERE, level=9, cash=240, caught=38, badges=2, main=dict(MAIN, level=26)),
+    dict(HERE, level=9, cash=95, caught=35, main=dict(STARTER["main"], level=24)),
+    dict(HERE, level=8, cash=1204, caught=31, main=dict(STARTER["main"], level=22)),
+]
 
 
 class Popup:
-    """The open pop-up, driven the way a player would."""
+    """The open window, driven the way a player would."""
 
     def __init__(self, window, folder):
         self.window = window
         self.folder = folder
 
     def js(self, script):
-        return _run_javascript(
-            self.window._page, f"(() => {{ {HELPERS} return {script}; }})()"
-        )
+        return _run_javascript(self.window._page, f"(() => {{ return {script}; }})()")
 
     def has(self, text):
         return text in self.js("document.body.innerText")
@@ -85,15 +94,30 @@ class Popup:
         QTest.qWait(60)
 
     def click(self, text):
-        assert self.js(f"Boolean(find({json.dumps(text)}))"), f"No control: {text}"
-        self.js(f"find({json.dumps(text)}).click()")
-        QTest.qWait(30)
+        """A real click on the control that says ``text``."""
+        spot = self.js(
+            "(() => { const node = [...document.querySelectorAll('button')]"
+            f".find(node => node.textContent.includes({json.dumps(text)}));"
+            " if (!node) return null; const box = node.getBoundingClientRect();"
+            " return [box.x + box.width / 2, box.y + box.height / 2]; })()"
+        )
+        assert spot, f"No control: {text}"
+        QTest.mouseClick(
+            self.window._view.focusProxy(),
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(*map(round, spot)),
+        )
+        QTest.qWait(60)
 
     def disabled(self, text):
-        return self.js(f"find({json.dumps(text)}).disabled === true")
+        return self.js(
+            "[...document.querySelectorAll('button')]"
+            f".find(node => node.textContent === {json.dumps(text)}).disabled"
+        )
 
     def picture(self, name):
         if self.folder:
+            QTest.qWait(150)
             self.window.grab().save(str(self.folder / f"{name}.png"))
 
 
@@ -107,23 +131,34 @@ def main(folder=None):
     # The harness turns modal dialogs off at boot. This check needs them.
     QDialog.exec = lambda dialog: native_exec(dialog)
     ui = QtPresenter()
-    windows, failures, sizes = [], [], []
+    windows, failures = [], []
 
     def during(act, ask):
-        """Run ``act`` on the pop-up that ``ask`` opens, and return its answer."""
+        """Run ``act`` on the window that ``ask`` opens, and return its answer."""
 
         def drive():
             window = app.activeModalWidget()
             assert isinstance(window, AnkiSyncWindow), window
             popup = Popup(window, folder)
             try:
-                title = json.dumps(window.step["title"])
-                assert _wait_until(
-                    lambda: popup.js(f"document.body.innerText.includes({title})")
-                ), f"{title} did not open"
-                QTest.qWait(600)  # The page ignores answers for half a second.
-                untouched = popup.js("document.activeElement === document.body")
-                assert untouched, "Qt put the cursor on a control"
+                title = window.step["title"]
+                assert _wait_until(lambda: window.windowOpacity() == 1), title
+                assert _wait_until(lambda: popup.has(title)), f"{title} did not open"
+                # The second half of a double click belongs to the question before.
+                popup.js("[...document.querySelectorAll('button')].pop().click()")
+                QTest.qWait(450)
+                assert window.isVisible(), f"{title} took an answer at once"
+                assert popup.js(
+                    "document.activeElement === document.body"
+                    " && !document.querySelector('.current')"
+                ), "Qt put the cursor on a control"
+                # The window is exactly as large as what it shows.
+                gap = popup.js(
+                    "[innerHeight - Math.ceil(document.getElementById('page')"
+                    ".getBoundingClientRect().height),"
+                    " document.documentElement.scrollWidth - innerWidth]"
+                )
+                assert gap == [0, 0], (title, gap)
                 windows.append(window)
                 act(popup)
                 QTest.qWait(80)
@@ -138,257 +173,230 @@ def main(folder=None):
             raise failures[0]
         return answer
 
-    def compare(options=("Use this game", "Keep this computer’s game"), **details):
+    def escape(popup):
+        popup.press(Key.Key_Return)  # On a fresh question it decides nothing.
+        assert popup.window.isVisible()
+        popup.press(Key.Key_Escape)
+
+    def compare(saves=(HERE, THERE), **details):
+        others = len(saves) - 1
+        names = ["This computer", "Other computer"]
+        if others > 1:
+            names = [names[0], *(f"Other save {n + 1}" for n in range(others))]
         return ui.choose_sync(
             "Merge Conflict",
-            "You played on both computers, and progress can’t be combined.",
-            options,
-            **{
-                "step": "compare",
-                "reason": "conflict",
-                "detail": "Not sure? Cancel.",
-                "local": LOCAL,
-                "saves": [SAVE],
-                "archive": False,
-                **details,
-            },
+            "You played on both computers. Pick one save to keep.",
+            ["Keep this save"] + ["Use this save"] * others,
+            step="compare",
+            window="AnkiSync",
+            **{"tone": "alarm", "names": names, "saves": saves, **details},
         )
 
     def confirm():
         return ui.choose_sync(
-            "Continue with this game?",
-            "It loads when you restart Anki.",
-            ["Use this game"],
-            step="confirm",
-            detail="Until you restart, Cancel Pending Save Import calls it off.",
-            save=SAVE,
+            "Load the other computer’s save?",
+            "Open Anki again after it quits.",
+            ["Quit Anki now"],
+            window="AnkiSync",
+            save=THERE,
+            name="Other computer",
         )
 
-    # Enter on a fresh question decides nothing. Escape and the title bar cancel.
-    def enter_then_escape(popup):
-        popup.press(Key.Key_Return)
-        if popup.window.isVisible():  # Enter may also mean Cancel here.
-            popup.press(Key.Key_Escape)
-
-    for ask in (compare, confirm):
-        assert during(enter_then_escape, ask) is None
+    # Escape and the title bar mean Cancel.
+    for ask in (compare, confirm, ui.enter_sync_code):
+        assert during(escape, ask) is None
     assert during(lambda popup: popup.window.close(), confirm) is None
 
-    # A conflict is loud, preselects nothing and takes the save that was picked.
-    def pick(name, picture=None):
+    # Only what differs is in the table, and each side answers for itself.
+    def pick(button, name, *, facts=(), missing=()):
         def act(popup):
-            assert popup.has("OUT OF SYNC")
-            assert popup.has("<img src=x"), "The trainer name was read as HTML"
-            assert popup.js("document.title") != "broken"
-            assert popup.js(
-                "!controls().some(node => node.getAttribute('aria-checked') === 'true')"
-            )
-            if picture:
-                popup.picture(picture)
-            popup.click(name)
-            assert popup.window.isVisible(), "Picking a save must not confirm it"
-            popup.js("document.querySelector('.px-button.primary').click()")
+            for text in facts:
+                assert popup.has(text), f"{text} is missing"
+            for text in missing:
+                assert not popup.has(text), f"{text} is the same in both"
+            popup.picture(name)
+            popup.click(button)
 
         return act
 
-    assert during(pick("Other computer:", "conflict"), compare) == 0
-    assert during(pick("This computer:"), compare) == 1
+    differ = ["Trainer", "Rowan Lv 11", "628¥", "+128", "+3"]
+    act = pick("Use this save", "conflict", facts=differ, missing=["Badges", "XP"])
+    assert during(act, compare) == 1
+    assert (
+        during(pick("Keep this save", "first"), lambda: compare((STARTER, THERE))) == 0
+    )
 
-    # With several saves, the row that was picked is the answer. The last option
-    # keeps this computer's game.
-    several = [
-        dict(SAVE, id=f"0000000{i}", cash=i, main=dict(SAVE["main"], level=30 + i))
-        for i in range(8)
-    ]
-    for index, name in ((0, "Lv 30:"), (6, "Lv 36:"), (8, "This computer:")):
-        picked = during(
-            pick(name),
-            lambda: compare(saves=several, options=["Use this game"] * 8 + ["Keep"]),
-        )
-        assert picked == index, (name, picked)
+    def third(popup):
+        popup.picture("several")
+        popup.press(Key.Key_Down, Key.Key_Right, Key.Key_Right, Key.Key_Return)
 
-    # A row of Earlier saves answers at once, and so does the button above them.
+    assert during(third, lambda: compare((HERE, THERE, THIRD))) == 2
+
+    # A name can come from another computer.
+    def read_name(popup):
+        assert popup.has("<img src=x"), "The trainer name was read as HTML"
+        assert popup.js("document.title") != "broken"
+        popup.press(Key.Key_Escape)
+
+    broken = dict(THERE, trainer="<img src=x onerror=document.title='broken'>")
+    during(read_name, lambda: compare((HERE, broken)))
+
+    assert during(lambda popup: popup.click("Quit Anki now"), confirm) == 0
+
+    # The card shows the save under the cursor.
     def history():
         return ui.choose_sync(
             "Earlier saves",
-            "Pick a save to go back to.",
-            ["Use this game"] * 8 + ["Move older saves off sync…"],
+            "",
+            ["Go back to this save"] * 4 + ["Move older saves off sync"],
             step="history",
-            detail="It loads when you restart Anki.",
-            local=LOCAL,
-            saves=several,
-            archive=True,
+            window="AnkiSync",
+            saves=EARLIER,
         )
 
-    for index, name in ((5, "Lv 35:"), (8, "Move older saves")):
-        assert during(lambda popup: popup.click(name), history) == index
+    def third_save(popup):
+        popup.picture("history")
+        shown = "document.querySelector('.card').innerText"
+        assert "390¥" in popup.js(shown)
+        popup.press(*[Key.Key_Down] * 3)
+        assert "95¥" in popup.js(shown) and "Pikachu" in popup.js(shown)
+        popup.press(Key.Key_Return)
 
-    # Every other question names its one action, and Escape leaves it.
-    def setup():
+    assert during(third_save, history) == 2
+    assert during(lambda popup: popup.click("Move older saves"), history) == 4
+
+    # A switch turns over in place, and the window stays open.
+    state = {"on": True}
+
+    def flip():
+        state["on"] = not state["on"]
+        return dict(state)
+
+    def menu():
         return ui.choose_sync(
-            "Set up AnkiSync",
-            "Play one game.",
-            ["Share this game", "Join a shared game"],
-            step="setup",
-            help=["Get six words.", "Type six words."],
-            notes=["Newer progress loads.", "Devices can read your game."],
+            "Your shared save is up to date",
+            "",
+            [
+                "Load newer saves at start",
+                "Earlier saves",
+                "Pairing words",
+                "Disconnect",
+            ],
+            step="menu",
+            window="AnkiSync",
+            save=HERE,
+            toggle=0,
+            on=state["on"],
+            flip=flip,
         )
 
-    def share(popup):
-        assert popup.has("Devices can read your game."), "No privacy note"
-        popup.click("Join a shared game")
+    def turn(popup):
+        switch = "document.querySelector('[role=switch]').getAttribute('aria-checked')"
+        popup.picture("menu")
+        popup.press(Key.Key_Down, Key.Key_Return)
+        assert _wait_until(lambda: popup.js(switch) == "false"), "It is still on"
+        assert popup.window.isVisible() and state == {"on": False}
+        popup.press(Key.Key_Right)  # The cursor is still on it.
+        assert _wait_until(lambda: popup.js(switch) == "true"), "It is still off"
+        popup.press(Key.Key_Down, Key.Key_Return)
 
-    assert during(share, setup) == 1
-
-    def ready():
-        return ui.choose_sync(
-            "Restart Anki to finish",
-            "If you play here first, it won’t load.",
-            ["Quit Anki now"],
-            step="ready",
-            save=SAVE,
-            path="/recovery/ankimon.db",
-        )
-
-    def ask(**details):
-        return ui.choose_sync("Are you sure?", "It stops.", ["Do it"], **details)
-
-    def read_then(name, *texts):
-        def act(popup):
-            for text in texts:
-                assert popup.has(text), f"{text} is missing"
-            popup.click(name) if name else popup.press(Key.Key_Escape)
-
-        return act
-
-    path = "/recovery/ankimon.db"
-    for name, answer in (("Quit Anki now", 0), (None, None)):
-        assert during(read_then(name, "won’t load", path), ready) == answer
-    for name, answer in (("Do it", 0), (None, None)):
-        danger = during(read_then(name, "Other computer"), lambda: ask(tone="danger"))
-        assert danger == answer
-        # A question from another screen has nothing to do with two computers.
-        compact = read_then(name, "It stops.")
-        alone = during(
-            lambda popup: (compact(popup), sizes.append(popup.window.height())),
-            lambda: ask(compact=True),
-        )
-        assert alone == answer
-    assert not any(height > 360 for height in sizes), sizes
+    assert during(turn, menu) == 1
 
     # Two steps in a row share one window. It goes away afterwards.
     first = len(windows)
-    during(lambda popup: popup.press(Key.Key_Escape), compare)
-    during(lambda popup: popup.press(Key.Key_Escape), confirm)
+    during(escape, compare)
+    during(escape, confirm)
     assert windows[first] is windows[first + 1]
     assert _wait_until(lambda: ui._sync_window is None)
 
+    # Other screens ask here, too. Every choice has its row.
+    def rotom():
+        return ui.choose_sync(
+            "Rotom Catalog",
+            "Which device should Rotom hop into?",
+            ["Microwave oven (Electric/Fire)", "Fan (Electric/Flying)"],
+        )
+
+    assert during(lambda popup: popup.click("Fan"), rotom) == 1
+
+    def paragraphs(popup):
+        assert popup.window.windowTitle() == "Ankimon"
+        assert popup.js("document.querySelectorAll('.text').length") == 2
+        popup.click("Undo")
+
+    undo = "Return 3 reviews?\n\nYour Anki reviews stay unchanged."
+    assert during(paragraphs, lambda: ui.choose_sync("Undo it?", undo, ["Undo"])) == 0
+
     # The words can be copied without closing the window.
     code = format_pairing_code("0ab75a47cde2bf32").split()
+    older = format_pairing_code("02" * 16).split()
+
+    def words(shown=code):
+        return ui.choose_sync(
+            "Type these words on your other computer",
+            "On your other computer(s), click Join. Don’t quit Anki on this computer.",
+            ["Done"],
+            step="words",
+            window="AnkiSync",
+            words=shown,
+            save=HERE,
+        )
 
     def copy(popup):
         assert all(popup.has(word) for word in code)
+        popup.picture("words")
         popup.click("Copy words")
         clipboard.return_value.setText.assert_called_once_with(" ".join(code))
         assert popup.window.isVisible()
-        popup.picture("words")
-        popup.click("Sync now")
+        popup.click("Done")
 
     with patch.object(QApplication, "clipboard") as clipboard:
-        answer = during(
-            copy,
-            lambda: ui.choose_sync(
-                "Pair your computers",
-                "Keep these words private.",
-                ["Sync now"],
-                step="code",
-                words=code,
-                steps=["Type them there.", "Click Sync now here.", "Click Apply code."],
-            ),
-        )
-    assert answer == 0
+        assert during(copy, words) == 0
+    during(escape, lambda: words(older))
 
-    # Type a wrong word, fix it, then apply. Space moves to the next field.
+    # Typing works at once. Space moves on, and a word is judged once it is finished.
     def type_words(popup):
-        assert popup.disabled("Apply code")
+        assert popup.disabled("Join")
         popup.type(" ".join([*code[:5], "typo"]))
-        popup.press(Key.Key_Return)  # A word is only judged once it is finished.
-        assert _wait_until(
-            lambda: popup.js(
-                "[...document.querySelectorAll('input')]"
-                ".map(field => field.getAttribute('aria-invalid') === 'true')"
-                ".indexOf(true) === 5"
-            )
-        ), "The wrong word is not marked"
-        assert popup.disabled("Apply code")
+        popup.press(Key.Key_Return)
+        assert _wait_until(lambda: popup.has("Check word 6")), "No word is marked"
+        assert popup.disabled("Join")
         popup.press(*[Key.Key_Backspace] * 4)
         popup.type(code[5].upper())
-        assert _wait_until(lambda: not popup.disabled("Apply code"))
+        assert _wait_until(lambda: not popup.disabled("Join"))
         popup.picture("join")
-        popup.click("Apply code")
+        popup.click("Join")
 
     assert during(type_words, ui.enter_sync_code).lower().split() == code
 
     def paste(text):
         def act(popup):
             popup.js(
-                "(() => { const field = document.activeElement.matches('input') ?"
-                " document.activeElement : document.querySelector('input');"
-                " const data = new DataTransfer();"
+                "(() => { const data = new DataTransfer();"
                 f" data.setData('text/plain', {json.dumps(text)});"
-                " if (field.dispatchEvent(new ClipboardEvent('paste',"
-                " {clipboardData: data, bubbles: true, cancelable: true})))"
-                " { field.value = data.getData('text/plain');"
-                " field.dispatchEvent(new Event('input', {bubbles: true})); } })()"
+                " document.dispatchEvent(new ClipboardEvent('paste',"
+                " {clipboardData: data, bubbles: true, cancelable: true})); })()"
             )
-            assert _wait_until(lambda: not popup.disabled("Apply code"))
-            popup.click("Apply code")
+            assert _wait_until(lambda: not popup.disabled("Join"))
+            popup.click("Join")
 
         return act
 
-    older = format_pairing_code("02" * 16)
-    for text in ("\n".join(code), older, "01" * 16):
-        answer = during(paste(text), ui.enter_sync_code)
-        assert answer.lower().split() == text.split(), (text, answer)
+    # A pairing from before the six words has twelve.
+    for shown in (code, older):
+        answer = during(paste("\n".join(shown)), ui.enter_sync_code)
+        assert answer.lower().split() == shown, (shown, answer)
 
-    # A setting is a switch, and it answers like every other choice.
-    def menu(automatic):
-        return ui.choose_sync(
-            "AnkiSync",
-            "This game is shared.",
-            [
-                "Compare saves",
-                "Earlier saves",
-                "Pairing words",
-                "Automatic receiving",
-                "Disconnect",
-            ],
-            step="menu",
-            automatic=automatic,
-            help=["See both.", "Go back.", "Add one.", "It loads itself.", "Stop."],
-            help_off="You choose when to load a save.",
-        )
-
-    for automatic in (True, False):
-
-        def flip(popup):
-            state = popup.js(
-                "document.querySelector('[role=switch]').getAttribute('aria-checked')"
-            )
-            assert state == str(automatic).lower()
-            popup.picture(f"menu-{state}")
-            popup.click("Automatic receiving")
-
-        assert during(flip, lambda: menu(automatic)) == 3
-
-    # Errors keep their words and need one key to close.
+    # An error can offer to try again.
     def read(popup):
-        assert popup.has("Try Apply code again") and popup.has("To retry")
-        popup.press(Key.Key_Escape)
+        assert popup.has("AnkiSync is paused") and popup.has("Close")
+        popup.click("Try again")
 
-    during(read, lambda: ui.sync_error("Try Apply code again.", "To retry, open it."))
+    problem = "Anki didn’t finish syncing."
+    assert during(read, lambda: ui.sync_error(problem, "Try again")) is True
+    assert during(escape, lambda: ui.sync_error(problem)) is False
 
-    banner(session, folder)
+    strip(session, folder)
     assert not [
         event for event in session.events.drain() if event.get("type") == "error"
     ]
@@ -396,8 +404,8 @@ def main(folder=None):
     return 0
 
 
-def banner(session, folder):
-    """The banner sits between the card and the grading buttons."""
+def strip(session, folder):
+    """The strip sits between the card and the grading buttons."""
     from Ankimon.pyobj.sync_warning import SyncWarning
 
     app, mw = session.app, session.aqt.mw
@@ -417,56 +425,40 @@ def banner(session, folder):
     reviewer = session.services.reviewer
     target = session.services.db.db_path
     sync = SimpleNamespace(
-        out_of_sync_targets={target.with_name("other.db")}, scan=Mock()
+        out_of_sync_targets={target.with_name("other.db"): "Choose"}, scan=Mock()
     )
     session.services._save_sync = sync
     reviewer.refresh_sync_warning()
     assert mw.mainLayout.count() == 2, "Another save's warning is showing"
-    sync.out_of_sync_targets.add(target)
-    reviewer.refresh_sync_warning()
-    reviewer.refresh_sync_warning()
-    app.processEvents()
-    assert mw.mainLayout.count() == 3
-    warning = mw.mainLayout.itemAt(1).widget()
-    assert isinstance(warning, SyncWarning) and warning.isVisible()
-    assert "OUT OF SYNC" in warning.accessibleName()
-    assert "lose progress" in warning.accessibleDescription()
+    looks = []
+    for hint in ("Restart Anki to load the newer save", "Choose which save to keep"):
+        sync.out_of_sync_targets[target] = hint
+        reviewer.refresh_sync_warning()
+        app.processEvents()
+        assert mw.mainLayout.count() == 3
+        warning = mw.mainLayout.itemAt(1).widget()
+        assert isinstance(warning, SyncWarning) and warning.isVisible()
+        assert warning.accessibleName() == f"Out of sync. {hint}."
+        looks.append(warning.grab().toImage())
+        if folder:
+            warning.grab().save(str(folder / f"strip-{len(looks)}.png"))
+    assert looks[0] != looks[1], "The hint isn't drawn"
     assert card.geometry().bottom() < warning.y()
     assert warning.geometry().bottom() < mw.bottomWeb.y()
-
-    # The text explains it inside the window at any width, over the card.
-    for width in (850, 380, 240):
+    for width in (380, 240):
         window.resize(width, 320)
         app.processEvents()
-        warning.enterEvent(None)
-        assert _wait_until(warning.text.isVisible)
-        assert window.rect().contains(warning.text.geometry())
-        assert warning.text.geometry().bottom() < warning.y()
+        warning.grab()
         if folder:
-            window.grab().save(str(folder / f"banner-{width}.png"))
-        warning.leaveEvent(None)
-        assert not warning.text.isVisible()
-
-    # Electricity runs along the cables, rests, and stops with the banner.
-    window.resize(850, 320)
-    app.processEvents()
-    seen = set()
-    assert _wait_until(lambda: seen.add(warning._frame) or len(seen) > 6), seen
-    looks = []
-    for warning._frame in (6, 20):  # On its way, and at rest.
-        looks.append(warning.grab().toImage())
-    assert looks[0] != looks[1], "The electricity isn't drawn"
-    before, warning._frame = warning._bolts, 20
-    warning._tick()
-    assert warning._bolts != before, "The same bolts ran twice"
+            warning.grab().save(str(folder / f"strip-{width}.png"))
 
     QTest.mouseClick(warning, Qt.MouseButton.LeftButton)
     sync.scan.assert_called_once_with(manual=True)
     assert warning.focusPolicy() == Qt.FocusPolicy.NoFocus
-    assert window.focusWidget() is card, "The banner took the keyboard"
+    assert window.focusWidget() is card, "The strip took the keyboard"
 
     reviewer.reviewer_reset_life_bar_inject()
-    assert warning.isHidden() and not warning._clock.isActive()
+    assert warning.isHidden()
     reviewer.refresh_sync_warning()
     sync.out_of_sync_targets.clear()
     reviewer.refresh_sync_warning()

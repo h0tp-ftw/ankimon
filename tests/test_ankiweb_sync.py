@@ -56,6 +56,7 @@ def host(tmp_path, monkeypatch, anki_host):
     idle = []
     ui = Mock()
     ui.choose_sync.return_value = None
+    ui.sync_error.return_value = False
     from Ankimon.pyobj.database_manager import AnkimonDB
 
     db = AnkimonDB(db_path=peer.target)
@@ -163,44 +164,127 @@ def test_default_is_off_and_reloads_never_stack_hooks(host):
     assert h.hooks.media_sync_did_start_or_stop == [current.media_changed]
 
 
-@pytest.mark.parametrize("action", [None, 0])
-def test_first_computer_offers_copy_sync_apply_in_order(host, action):
+@pytest.mark.parametrize("sent", [True, False])
+def test_first_computer_shows_the_words_once_the_save_is_sent(host, sent):
     h = host
     h.config.clear()
-    h.ui.choose_sync.side_effect = [0, action, 2, None]
+    h.ui.choose_sync.side_effect = [0, None]
     h.session.menu()
-    h.mw.on_sync_button_clicked.assert_not_called()
-    first = h.ui.choose_sync.call_args
-    assert first.args[0] == "Pair your computers"
-    steps = first.kwargs["steps"]
-    assert first.kwargs["step"] == "code" and len(steps) == 3
-    assert "Type these words" in steps[0] and "don’t apply" in steps[0]
-    assert "Click Sync now" in steps[1] and "quit Anki" in steps[1]
-    assert "click Apply code" in steps[2]
-    assert first.args[2] == ["Sync now"]
-    assert len(first.kwargs["words"]) == 6
-    assert not h.config and not h.session.active() and not list(h.peer.media.iterdir())
-    if action is None:
-        assert not h.queue and h.session.pairing is None
-        return
-    assert h.queue[0][2]
     h.drain()
+    setup = h.ui.choose_sync.call_args
+    assert setup.args[2] == ["Share this save", "Join a shared save"]
+    assert setup.kwargs["save"]["cash"] == 100
+    # Paired and published, but nobody sees the words before Anki has sent it.
+    h.mw.on_sync_button_clicked.assert_called_once_with()
     store = h.session._capture()
     seed = h.config[_COLLECTION_SEED]
-    assert len(bytes.fromhex(seed)) == 32
-    assert list(h.config) == [_COLLECTION_SEED]
+    assert len(bytes.fromhex(seed)) == 32 and list(h.config) == [_COLLECTION_SEED]
     assert seed not in store.state.read_text()
     assert all(seed.encode() not in path.read_bytes() for path in store.media.iterdir())
     assert store.inspect().heads[0].cash == 100
-    assert first.kwargs["words"] == store.pairing_code().split()
-    h.session.menu()  # Show pairing code
-    assert h.queue[0][2]
+    assert h.ui.choose_sync.call_count == 1
+    assert h.session.pairing == h.db.db_path
+    if not sent:
+        # The first try fails. "Try again" sends the same save, with the same words.
+        h.ui.sync_error.side_effect = [True]
+        h.media(True)
+        h.finish_collection()
+        h.media(False, result="failed")
+        h.drain()
+        assert "didn’t finish" in h.ui.sync_error.call_args.args[0]
+        assert h.mw.on_sync_button_clicked.call_count == 2
+        assert h.ui.choose_sync.call_count == 1
+    h.finish_sync()
     h.drain()
-    again = h.ui.choose_sync.call_args
-    assert again == first
-    h.mw.on_sync_button_clicked.assert_called_once_with()
+    shown = h.ui.choose_sync.call_args
+    assert shown.kwargs["step"] == "words" and len(shown.kwargs["words"]) == 6
+    assert shown.kwargs["words"] == store.pairing_code().split()
+    assert "click Join" in shown.args[1] and "Don’t quit Anki" in shown.args[1]
+    assert h.session.pairing is None and len(list(h.peer.media.iterdir())) == 1
+
+    h.ui.choose_sync.side_effect = [2, None]
+    h.session.menu()
+    h.drain()
+    menu = h.ui.choose_sync.call_args_list[-2]
+    assert menu.args[0] == "Your shared save is up to date"
+    assert menu.args[2][2] == "Pairing words" and menu.kwargs["toggle"] == 0
+    assert h.ui.choose_sync.call_args == shown
     assert h.config == {_COLLECTION_SEED: seed}
+
+
+@pytest.mark.parametrize("problem", ["signed_out", "syncing", "damaged", "pending"])
+def test_menu_opens_even_when_the_shared_save_cannot_be_read(
+    host, monkeypatch, problem
+):
+    h = host
+    store = h.session._capture()
+    store.create()
+    if problem == "signed_out":
+        h.profile["syncKey"] = None
+    elif problem == "syncing":
+        h.media(True)
+    elif problem == "damaged":
+        store.state.write_text("{}")
+    else:
+        monkeypatch.setattr(
+            SyncStore, "inspect", Mock(side_effect=ValueError("A save is pending."))
+        )
+    h.session.menu()
+    h.drain()
+    menu = h.ui.choose_sync.call_args
+    assert menu.args[0] in ("AnkiSync is paused", "Anki is still syncing")
+    assert menu.args[1] and menu.kwargs["save"] is None
+    assert "Compare saves" not in menu.args[2] and menu.args[2][-1] == "Disconnect"
     h.ui.sync_error.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "state, title",
+    [
+        ("same", "Your shared save is up to date"),
+        ("changed", "You have progress to share"),
+        ("incoming", "Your other computer has a newer save"),
+        ("conflict", "Your saves are out of sync"),
+        ("missing", "No shared save has arrived"),
+    ],
+)
+def test_menu_says_how_the_shared_save_stands(host, tmp_path, state, title):
+    h = host
+    if state in ("incoming", "conflict"):
+        store = _remote_progress(h, tmp_path)
+    else:
+        store = h.session._capture()
+        store.create()
+    if state in ("changed", "conflict"):
+        change(store, 105)
+    elif state == "missing":
+        for path in store.media.iterdir():
+            path.unlink()
+    h.session.menu()
+    h.drain()
+    menu = h.ui.choose_sync.call_args
+    assert menu.args[0] == title
+    assert (menu.args[2][0] == "Compare saves") is (state != "same")
+    assert menu.args[2][menu.kwargs["toggle"]] == "Load newer saves at start"
+
+
+def test_missing_shared_save_can_be_sent_again(host):
+    h = host
+    store = h.session._capture()
+    store.create()
+    for path in store.media.iterdir():
+        path.unlink()
+    h.ui.choose_sync.side_effect = [0]
+    h.session.scan(manual=True)
+    h.drain()
+    assert h.ui.choose_sync.call_args.args[0] == "No shared save has arrived"
+    h.mw.on_sync_button_clicked.assert_called_once_with()
+    assert not list(store.media.iterdir())
+    h.ui.choose_sync.side_effect = [1]
+    h.session.scan(manual=True)
+    h.drain()
+    assert [r.cash for r in store.inspect().heads] == [100]
+    assert h.mw.on_sync_button_clicked.call_count == 2
 
 
 @pytest.mark.parametrize("seed", [None, "11" * 32, "bad", 42])
@@ -219,6 +303,7 @@ def test_six_words_need_the_same_collection_and_never_seed_on_join(
     h.ui.choose_sync.return_value = 1
     h.ui.enter_sync_code.return_value = code
     h.session.menu()
+    h.drain()
     h.mw.on_sync_button_clicked.assert_called_once_with()
     h.finish_sync()
     h.idle.pop(0)()
@@ -243,7 +328,7 @@ def test_restored_collection_can_show_a_working_legacy_code(host, tmp_path, seed
     h.session.menu()
     h.drain()
     dialog = h.ui.choose_sync.call_args
-    assert "Older code" in dialog.kwargs["steps"][0]
+    assert "paste all 12 words" in dialog.args[1]
     assert len(dialog.kwargs["words"]) == 12
     standalone = " ".join(dialog.kwargs["words"])
     peer = make_peer(tmp_path / "second", 0, media=store.media)
@@ -257,29 +342,30 @@ def test_restored_collection_can_show_a_working_legacy_code(host, tmp_path, seed
 
 
 @pytest.mark.parametrize("interrupt", ["close", "account", "replaced"])
-def test_first_sync_rechecks_host_after_showing_code(host, interrupt):
+@pytest.mark.parametrize("answer", [0, 1])
+def test_pairing_rechecks_host_after_the_question(host, interrupt, answer):
     h = host
 
     def choose(title, *args, **kwargs):
-        if title == "Pair your computers":
-            if interrupt == "close":
-                h.session.close()
-            elif interrupt == "account":
-                h.profile["syncUser"] = "Elsewhere"
-            elif interrupt == "replaced":
-                h.pm.profile = dict(h.profile, syncUser="New profile")
-        return 0
+        if interrupt == "close":
+            h.session.close()
+        elif interrupt == "account":
+            h.profile["syncUser"] = "Elsewhere"
+        else:
+            h.pm.profile = dict(h.profile, syncUser="New profile")
+        return answer
 
     h.ui.choose_sync.side_effect = choose
+    h.ui.enter_sync_code.return_value = "foam safe daring blanket tenant almost"
     h.session.menu()
     h.drain()
     h.mw.on_sync_button_clicked.assert_not_called()
     assert h.ui.sync_error.called == (interrupt != "close")
-    assert not h.session.active()
+    assert not h.session.active() and not list(h.peer.media.iterdir())
 
 
 @pytest.mark.parametrize("media_first", [True, False])
-def test_apply_code_waits_for_both_parts_of_sync(host, tmp_path, media_first):
+def test_joining_waits_for_both_parts_of_sync(host, tmp_path, media_first):
     h = host
     if media_first:
         del h.mw.media_syncer.start_monitoring  # Anki 2.1.66 uses a log.
@@ -290,7 +376,7 @@ def test_apply_code_waits_for_both_parts_of_sync(host, tmp_path, media_first):
     h.ui.choose_sync.side_effect = [1, None]
 
     def type_words():
-        # The user types the words before clicking Sync now on the sender.
+        # A player can also type the words before the other computer has synced.
         assert not first.state.exists() and not list(first.media.iterdir())
         h.mw.on_sync_button_clicked.assert_not_called()
         assert first.create(invitation=preview) == preview
@@ -298,6 +384,7 @@ def test_apply_code_waits_for_both_parts_of_sync(host, tmp_path, media_first):
 
     h.ui.enter_sync_code.side_effect = type_words
     h.session.menu()
+    h.drain()
     h.mw.on_sync_button_clicked.assert_called_once_with()
     assert h.session.pairing == h.db.db_path and not h.queue
     h.media(True)
@@ -334,7 +421,7 @@ def test_apply_code_waits_for_both_parts_of_sync(host, tmp_path, media_first):
 
 @pytest.mark.parametrize("media_first", [True, False])
 @pytest.mark.parametrize("failure", ["aborted", "failed", "collection", "superseded"])
-def test_apply_code_rejects_cached_save_after_incomplete_sync(
+def test_joining_rejects_cached_save_after_incomplete_sync(
     host, tmp_path, media_first, failure
 ):
     h = host
@@ -346,6 +433,7 @@ def test_apply_code_rejects_cached_save_after_incomplete_sync(
     h.ui.choose_sync.side_effect = [1, None]
     h.finish_sync()  # A previous successful sync left valid media on disk.
     h.session.menu()
+    h.drain()
     h.media(True)
     if failure == "collection":
         # A declined full download still invokes sync_did_finish.
@@ -363,11 +451,15 @@ def test_apply_code_rejects_cached_save_after_incomplete_sync(
     assert not h.session.active() and h.session.pairing is None
     assert h.ui.choose_sync.call_count == 1
     h.ui.sync_error.assert_called_once()
-    assert "Try Apply code again" in h.ui.sync_error.call_args.args[0]
+    assert h.ui.sync_error.call_args.args == (
+        "Anki didn’t finish syncing.",
+        "Try again",
+    )
 
     h.mw.col.sync_status.return_value.required = 0
     h.ui.choose_sync.side_effect = [1, None]
     h.session.menu()
+    h.drain()
     h.finish_sync()
     h.drain()
     assert h.session.active() and h.session.pairing is None
@@ -381,7 +473,7 @@ def test_pairing_waits_out_an_unrelated_media_sync(host, tmp_path, joining):
     first = make_peer(tmp_path / "sender", 250, media=h.peer.media)
     first.account = h.session._capture().account
     h.ui.enter_sync_code.return_value = first.create()
-    h.ui.choose_sync.side_effect = [1, None] if joining else [0, 0]
+    h.ui.choose_sync.side_effect = [1 if joining else 0, None]
     h.media(True)
     h.session.menu()
     h.drain()
@@ -400,7 +492,7 @@ def test_pairing_waits_out_an_unrelated_media_sync(host, tmp_path, joining):
 @pytest.mark.parametrize(
     "interrupt", ["cancel", "error", "no_media", "account", "close", "reload"]
 )
-def test_interrupted_apply_never_pairs_from_cached_media(host, tmp_path, interrupt):
+def test_interrupted_join_never_pairs_from_cached_media(host, tmp_path, interrupt):
     h = host
     first = make_peer(tmp_path / "sender", 250, media=h.peer.media)
     first.account = h.session._capture().account
@@ -410,6 +502,7 @@ def test_interrupted_apply_never_pairs_from_cached_media(host, tmp_path, interru
     if interrupt == "error":
         h.mw.on_sync_button_clicked.side_effect = RuntimeError("sync unavailable")
     h.session.menu()
+    h.drain()
     assert h.mw.on_sync_button_clicked.call_count == (interrupt != "cancel")
     if interrupt == "no_media":
         h.finish_collection()
@@ -448,6 +541,7 @@ def test_join_prompts_for_choice_but_only_flags_a_real_fork(host, tmp_path, fork
     h.ui.choose_sync.side_effect = [1, None]
     h.ui.enter_sync_code.return_value = code
     h.session.menu()
+    h.drain()
     h.mw.on_sync_button_clicked.assert_called_once_with()
     h.finish_sync()
     h.drain()
@@ -455,8 +549,11 @@ def test_join_prompts_for_choice_but_only_flags_a_real_fork(host, tmp_path, fork
     choice = h.ui.choose_sync.call_args
     assert choice.kwargs["step"] == "compare"
     assert choice.kwargs["reason"] == ("conflict" if fork else "first")
-    assert ("can’t be combined" in choice.args[1]) is fork
-    assert h.session.out_of_sync_targets == {h.db.db_path}
+    assert (choice.args[0] == "Merge Conflict") is fork
+    assert len(choice.args[2]) == len(choice.kwargs["saves"]) == (3 if fork else 2)
+    assert h.session.out_of_sync_targets == {
+        h.db.db_path: "Choose which save to keep"
+    }
     h.mw.on_sync_button_clicked.assert_called_once_with()
 
 
@@ -683,9 +780,8 @@ def test_last_shared_game_available_even_with_unsent_local_edits(host):
     h.drain()
     choice = h.ui.choose_sync.call_args
     assert choice.kwargs["reason"] == "unpublished"
-    assert choice.kwargs["local"]["cash"] == 45
-    assert [save["cash"] for save in choice.kwargs["saves"]] == [100]
-    assert choice.args[2] == ["Use this game", "Keep this computer’s game"]
+    assert [save["cash"] for save in choice.kwargs["saves"]] == [45, 100]
+    assert choice.args[2] == ["Share this save", "Go back to this"]
 
 
 def _remote_progress(h, tmp_path):
@@ -712,11 +808,13 @@ def test_warning_survives_dismissal_and_clears_on_confirmed_local_choice(
         h.drain()
     h.ui.choose_sync.assert_called_once()
     assert h.ui.choose_sync.call_args.kwargs["reason"] == "conflict"
-    assert h.session.out_of_sync_targets == {store.target}
+    assert h.session.out_of_sync_targets == {store.target: "Choose which save to keep"}
     h.services.reviewer.refresh_sync_warning.assert_called_once_with()
-    h.ui.choose_sync.side_effect = [1, 0, None]  # keep local, confirm, close
+    h.ui.choose_sync.side_effect = [0, 0]  # keep local, confirm
     h.session.scan(manual=True)
     h.drain()
+    assert "moves to Earlier saves" in h.ui.choose_sync.call_args.args[1]
+    h.mw.on_sync_button_clicked.assert_called_once_with()
     assert not store.inspect().incoming
     assert not h.session.out_of_sync_targets
     assert h.services.reviewer.refresh_sync_warning.call_count == 2
@@ -729,21 +827,32 @@ def test_download_warning_stays_until_restart_even_after_staging(host, tmp_path)
     h.session.scan()
     h.drain()
     h.ui.sync_notice.assert_called_once()
-    assert h.session.out_of_sync_targets == {store.target}
-    h.ui.choose_sync.side_effect = [0, 0, None]  # select, confirm, quit later
+    newer = {store.target: "Restart Anki to load the newer save"}
+    chosen = {store.target: "Restart Anki to load the save you chose"}
+    assert h.session.out_of_sync_targets == newer
+    h.ui.choose_sync.side_effect = [1, None]  # select, but don't quit
+    h.session.scan(manual=True)
+    h.drain()
+    assert not integration.pending_import_info(store.target)
+    h.anki_host.mw.close = Mock(side_effect=RuntimeError("an editor is open"))
+    h.ui.choose_sync.side_effect = [1, 0]  # select, quit
     h.session.scan(manual=True)
     h.drain()
     assert integration.pending_import_info(store.target)
+    h.anki_host.mw.close.assert_called_once_with()
+    h.ui.sync_error.assert_called_once()
+    h.ui.sync_error.reset_mock()
+    assert h.session.out_of_sync_targets == chosen
     h.session.media_changed(False)
     h.drain()
-    assert h.session.out_of_sync_targets == {store.target}
+    assert h.session.out_of_sync_targets == chosen
     h.session.close()
     assert not h.session.out_of_sync_targets
     # Reopening a profile or reloading the add-on is not an Anki restart.
     replacement = integration.register_save_sync(h.mw, h.hooks, h.manager)
     replacement.scan()
     h.drain()
-    assert replacement.out_of_sync_targets == {store.target}
+    assert replacement.out_of_sync_targets == chosen
     h.ui.sync_error.assert_not_called()
 
 
@@ -759,7 +868,7 @@ def test_warning_ignores_stale_scans_and_clears_on_disconnect(host, tmp_path):
     assert not h.session.out_of_sync_targets
     h.session.media_changed(False)
     h.drain()
-    assert h.session.out_of_sync_targets == {store.target}
+    assert list(h.session.out_of_sync_targets) == [store.target]
     h.ui.choose_sync.side_effect = [4, 0]
     h.session.menu()
     h.drain()
@@ -833,10 +942,15 @@ def test_live_download_leaves_runtime_alone_and_manual_comparison_available(
     h.session.scan(manual=True)
     h.drain()
     h.ui.choose_sync.assert_called_once()
-    h.ui.choose_sync.return_value = 3
     h.session.menu()
     h.drain()
+    menu = h.ui.choose_sync.call_args.kwargs
+    assert menu["on"] is True and menu["flip"]()["on"] is False
     assert not store.inspect().can_receive
+    assert menu["flip"]()["on"] is True and store.inspect().can_receive
+    with mobile_sync_guard():  # A replay is running, so nothing changes.
+        assert "on" not in menu["flip"]()
+    assert store.inspect().can_receive
 
 
 @pytest.mark.parametrize(
@@ -1004,13 +1118,17 @@ def test_paired_desktop_review_is_excluded_even_when_mobile_disabled(host, monke
     monkeypatch.setattr(services, "_save_sync", h.session, raising=False)
     monkeypatch.setattr(mobile_sync, "_desktop_session_revlog_ids", set())
     monkeypatch.setattr(mobile_sync, "_desktop_session_card_ids", set())
-    h.ui.choose_sync.side_effect = [0, 0, 4, 0]
+    h.ui.choose_sync.side_effect = [0, None, 4, 0]
     h.session.menu()
+    h.run_worker()()  # Reads the save for the first window.
+    h.idle.pop(0)()
     assert h.session.pairing == h.db.db_path
     complete = h.run_worker()
     assert not h.session.paired_targets
     mobile_sync.record_desktop_review(200, 2000)
     complete()
+    h.drain()
+    h.finish_sync()
     h.drain()
     assert h.session.pairing is None
     assert 200 in h.db.get_desktop_processed_revlog_ids()
@@ -1033,9 +1151,10 @@ def test_failed_pairing_releases_desktop_review_marker(host, submit_error):
     h = host
     h.ui.choose_sync.return_value = 1
     h.ui.enter_sync_code.return_value = "bad"
+    h.session.menu()
+    h.drain()
     if submit_error:
         h.mw.taskman.run_in_background = Mock(side_effect=RuntimeError("shutdown"))
-    h.session.menu()
     h.finish_sync()
     h.drain()
     h.ui.sync_error.assert_called_once()

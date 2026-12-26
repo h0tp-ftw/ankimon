@@ -866,13 +866,10 @@ class MobileBridge(QObject):
             text = f"Return {reviews} to the pending list?"
             if action["kind"] != "dismiss":
                 text += " This removes the rewards, catches and battle history from this action."
-            detail = "Your Anki reviews and scheduling stay unchanged."
+            text += "\n\nYour Anki reviews and scheduling stay unchanged."
             if permission.scan is not None:
-                detail += " Sync this change before playing on the other computer."
-            answer = services.ui.choose_sync(
-                "Undo last mobile action?", text, ["Undo"], detail=detail, compact=True
-            )
-            if answer != 0:
+                text += " Sync this change before playing on the other computer."
+            if services.ui.choose_sync("Undo last mobile action?", text, ["Undo"]) != 0:
                 return {"cancelled": True}
             if services.db is not db or permission != mobile_sync.mobile_permission(db):
                 raise ValueError("The game changed. Refresh and try again.")

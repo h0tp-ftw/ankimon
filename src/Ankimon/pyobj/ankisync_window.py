@@ -1,4 +1,4 @@
-"""The AnkiSync pop-up: a pixel UI page that shows one step and returns one answer.
+"""The AnkiSync window: a pixel UI page that shows one step and returns one answer.
 
 ``AnkiSyncWindow.ask`` blocks like any modal dialog. The page never decides
 anything: it gets a plain payload, and closing it always means Cancel.
@@ -7,12 +7,15 @@ anything: it gets a plain payload, and closing it always means Cancel.
 import json
 
 from aqt import QDialog, QVBoxLayout, QWebEngineView
-from aqt.qt import QApplication, QColor, QUrl, QWebEngineProfile, QWebEngineScript
+from aqt.qt import QApplication, QColor, Qt, QTimer, QUrl
+from aqt.qt import QWebEngineProfile, QWebEngineScript
 from aqt.theme import theme_manager
 from PyQt6.QtCore import QObject, pyqtSlot
 from PyQt6.QtWebChannel import QWebChannel
 
+from .. import older_anki
 from ..ankimon_items_web import web_theme
+from ..ankimon_items_web.channel_policy import register_screen_bridges
 from ..ankimon_items_web.shop_obj import SafeWebEnginePage
 from ..ankimon_items_web.title_bar import paint_title_bar
 from ..functions.gui_functions import set_window_icon
@@ -20,9 +23,8 @@ from ..resources import addon_dir
 from ..services import services
 from ..sync_code import check_pairing_code
 
+SCREEN = "ankisync"
 PAGE = addon_dir / "ankisync_web" / "ankisync.html"
-SIZE = (840, 640)
-COMPACT = (560, 300)  # A question without the picture of the two computers
 
 
 class SyncBridge(QObject):
@@ -35,6 +37,10 @@ class SyncBridge(QObject):
     @pyqtSlot()
     def ready(self):
         self._w.page_ready()
+
+    @pyqtSlot(int, int)
+    def fit(self, width, height):
+        self._w.fit(width, height)
 
     @pyqtSlot(int)
     def answer(self, index):
@@ -64,9 +70,10 @@ class AnkiSyncWindow(QDialog):
         super().__init__(parent)
         set_window_icon(self)
         self.step = {}
+        self._flip = None
         self._answer = None
         self._ready = False
-        self._size = None
+        self._placed = False
 
         self._theme = theme = web_theme.resolve_theme(
             services.settings.get("gui.web_theme", web_theme.MATCH_ANKI),
@@ -78,8 +85,9 @@ class AnkiSyncWindow(QDialog):
         # Qt deletes children in the order they were added, and a page must go
         # before its profile. The private profile keeps other add-ons out.
         view = QWebEngineView(self)
+        view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         profile = QWebEngineProfile(self)
-        self._page = SafeWebEnginePage(profile, "ankisync", services.logger, view)
+        self._page = SafeWebEnginePage(profile, SCREEN, services.logger, view)
         self._page.setBackgroundColor(QColor(background))
         script = QWebEngineScript()
         script.setName("ankimon-theme")
@@ -87,27 +95,42 @@ class AnkiSyncWindow(QDialog):
         script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
         script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
         self._page.scripts().insert(script)
+        older_anki.fix_pages(self._page)
         channel = QWebChannel(self._page)
-        channel.registerObject("sync", SyncBridge(self))
+        register_screen_bridges(channel, SCREEN, {"sync": SyncBridge(self)})
         self._page.setWebChannel(channel)
         view.setPage(self._page)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(view)
         self._view = view
+
+        # Without its page, nobody would see what locks Anki.
+        view.loadFinished.connect(lambda ok: ok or self.reject())
+        self._page.renderProcessTerminated.connect(lambda *_: self.reject())
+        self._patience = QTimer(self)
+        self._patience.setSingleShot(True)
+        self._patience.setInterval(2000)
+        self._patience.timeout.connect(lambda: self.setWindowOpacity(1))
         view.setUrl(QUrl.fromLocalFile(PAGE.as_posix()))
 
-    def ask(self, step):
-        """Show ``step`` and return the chosen index, the typed code or None."""
-        self.step = step
+    def ask(self, step, flip=None):
+        """Show ``step`` and return the chosen index, the typed code or None.
+
+        ``flip`` changes the option that is a switch, and returns what to show from
+        then on. The window stays open.
+        """
+        self.step, self._flip = step, flip
         self._answer = None
-        compact = step.get("compact", False)
-        self.setWindowTitle("Ankimon" if compact else "AnkiSync")
-        self._fit(COMPACT if compact else SIZE)
+        self.setWindowTitle(step["window"])
+        # The page says how large the window is. It is out of sight until then.
+        self.setWindowOpacity(0)
+        self._patience.start()
         self._show_step()
         self._view.setFocus()
         self.exec()
-        self.step = {}
+        self._patience.stop()
+        self.step, self._flip = {}, None
         return self._answer
 
     def showEvent(self, event):
@@ -115,17 +138,29 @@ class AnkiSyncWindow(QDialog):
         # Every step shows the window again, which can bring a plain bar back.
         paint_title_bar(self, self._theme)
 
-    def _fit(self, size):
-        """Resize for another kind of step, but keep a size that the player set."""
-        if size == self._size:
+    def fit(self, width, height):
+        """Take the size of the page, around the same middle, and come into sight."""
+        if not self.step:
             return
-        self._size = size
-        width, height = size
-        available = self.screen().availableGeometry()
-        self.setMinimumSize(360, min(height, 360))
-        self.resize(
-            min(width, available.width() - 32), min(height, available.height() - 48)
+        room = self.screen().availableGeometry()
+        frame, over = self.frameGeometry(), self.parentWidget()
+        middle = frame.center()
+        if not self._placed and over is not None and over.isVisible():
+            middle = over.window().frameGeometry().center()
+        self._placed = True
+        side = max(0, frame.width() - self.width())
+        bar = max(0, frame.height() - self.height())
+        width = min(width, room.width() - side - 16)
+        height = min(height, room.height() - bar - 16)
+        self.setFixedSize(width, height)
+        x = middle.x() - (width + side) // 2
+        y = middle.y() - (height + bar) // 2
+        self.move(
+            max(room.left(), min(x, room.right() - width - side)),
+            max(room.top(), min(y, room.bottom() - height - bar)),
         )
+        self._patience.stop()
+        self.setWindowOpacity(1)
 
     def page_ready(self):
         self._ready = True
@@ -140,8 +175,13 @@ class AnkiSyncWindow(QDialog):
             )
 
     def answer(self, index):
-        if 0 <= index < len(self.step.get("options", ())):
-            self._finish(index)
+        if not 0 <= index < len(self.step.get("options", ())):
+            return
+        if index == self.step.get("toggle") and self._flip is not None:
+            self.step.update(self._flip())
+            self._show_step()
+            return
+        self._finish(index)
 
     def answer_code(self, text):
         if self.step.get("step") == "join" and check_pairing_code(text)["ok"]:

@@ -174,8 +174,9 @@ class HeadlessPresenter:
     def sync_notice(self, message):
         self.notify("info", message)
 
-    def sync_error(self, message, detail=""):
+    def sync_error(self, message, action=""):
         self.notify("warning", message)
+        return False
 
     # --- notifications (no return) ----------------------------------------
 

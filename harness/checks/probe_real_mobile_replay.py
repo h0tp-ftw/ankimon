@@ -773,8 +773,8 @@ def main() -> int:
         confirmations = []
         choose = services.ui.choose_sync
 
-        def confirm(title, message, options, *, detail, compact):
-            confirmations.append((title, f"{message} {detail}", options))
+        def confirm(title, message, options):
+            confirmations.append((title, message, options))
             return None if len(confirmations) == 1 else 0
 
         services.ui.choose_sync = confirm

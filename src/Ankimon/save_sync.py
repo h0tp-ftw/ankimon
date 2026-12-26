@@ -152,7 +152,7 @@ class Revision:
     xp: int
     items: int
     caught: int
-    main: dict  # name, level, id, shiny and gender, or empty
+    main: dict  # name, level, id, shiny, gift and gender, or empty
     badges: int
     # Only this prefix of history is a straight line of gameplay. A manual
     # resolution or rollback also supersedes saves it did NOT continue.
@@ -199,6 +199,7 @@ def _summary(game, revision="", history=(), depth=0):
                     "level": int(mon["level"]),
                     "id": mon.get("id"),
                     "shiny": bool(mon.get("shiny")),
+                    "gift": bool(mon.get("gift_id")),
                     "gender": mon.get("gender") or "N",
                 }
             )
@@ -538,6 +539,10 @@ class SyncStore:
             self.check_snapshot()
         return result
 
+    def local(self):
+        """This computer's save, without looking for a shared one."""
+        return self._snapshot()[1]
+
     def disconnect(self):
         """Leave all revisions intact, including those on other computers."""
         self._check_pending()
@@ -635,8 +640,8 @@ class SyncStore:
             seed = self.pairing_seed(create=create)
             if seed is None:
                 raise ValueError(
-                    "This collection has no AnkiSync pairing data yet. Wait for Sync now "
-                    "to finish on the first computer, then try Apply code again."
+                    "The shared save hasn’t arrived yet. Sync Anki on the computer that "
+                    "shares it, then join again."
                 )
             state["invitation"] = code
             state["code"] = invitation_key(seed, code)

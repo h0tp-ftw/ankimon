@@ -59,9 +59,7 @@ def parse_pairing_code(text):
 
     phrase = text.replace("-", " ").split()
     if len(phrase) not in (6, 12):
-        raise PairingCodeError(
-            "Enter all six words, or an older code of 12 words or 32 characters."
-        )
+        raise PairingCodeError("Type all six words.")
     words = _words()
     bits = 0
     for position, word in enumerate(phrase, 1):
