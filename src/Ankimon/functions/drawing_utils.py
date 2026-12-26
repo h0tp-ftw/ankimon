@@ -96,7 +96,7 @@ def tooltipWithColour(
             services.logger.game_log(msg)
         return
     period = int(
-        (settings.get("gui.reviewer_text_message_box_time", 3) * 1000
+        settings.get("gui.reviewer_text_message_box_time", 3) * 1000
     )  # time for pop up message; the saved default is 3 (0 expires at once)
 
     text, lines = _shown_part(msg, x)  # The log has it all.
