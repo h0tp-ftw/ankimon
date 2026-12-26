@@ -19,6 +19,7 @@ from Ankimon.functions.gift_lock import HIGHEST, unlock_level, why_locked
 from Ankimon.functions.mobile_sync import _xp_share_split
 from Ankimon.functions.trainer_functions import xp_share_gain_exp
 from Ankimon.pyobj.database_manager import AnkimonDB
+from Ankimon.pyobj.evolution_window import EvoWindow
 from Ankimon.pyobj.pokemon_obj import PokemonObject
 from Ankimon.services import services
 
@@ -194,6 +195,37 @@ def test_one_that_is_in_the_team_already_does_not_fight(db, mew, page):  # noqa:
     assert (shown["saved_ids"], shown["xp_share"]) == (["gone", "lapras"], None)
     # What the page shows can be saved.
     assert page.handle_save_team(["lapras"], None, None, shown["saved_ids"])["ok"]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "said"),
+    [
+        (["abc", "mew", "nincada"], ["abc", "mew", "nincada", "shedinja"], "on your team too!"),
+        (["gone", "mew", "abc"], ["mew", "abc", "shedinja"], "on your team too!"),
+        # Nobody else can fight, so the active one joins and still fights the mobile battles.
+        (["mew"], ["mew", "abc", "shedinja"], "on your team too!"),
+        # The Team page shows a free place here, so it must not say that there is none.
+        (
+            ["mew", "abc", "lapras", "snorlax", "nincada", "eevee"],
+            ["mew", "abc", "lapras", "snorlax", "nincada", "eevee"],
+            "in your PC too! A locked Pokémon has the last place on your team.",
+        ),
+    ],
+)
+def test_a_shedinja_leaves_its_place_in_the_team_alone(db, mew, monkeypatch, before, after, said):  # noqa: F811
+    """The whole team is saved again when a Nincada evolves and a Shedinja joins."""
+    monkeypatch.setattr(services, "trainer_card", None)
+    ninjask = {"individual_id": "nincada", "id": 291, "name": "Ninjask", "level": 20, "attacks": ["scratch"]}
+    db.save_pokemon(ninjask)
+    db.save_pokemon({"individual_id": "eevee", "id": 133, "name": "eevee", "level": 5})
+    db.save_team([{"individual_id": mew if key == "mew" else key} for key in before])
+    window = Mock()
+    EvoWindow._leave_shedinja(window, db, ninjask, ["scratch"])
+    [shedinja] = on_disk(db, "SELECT individual_id FROM captured_pokemon WHERE pokedex_id = 292")
+    names = {mew: "mew", shedinja: "shedinja"}
+    team = on_disk(db, "SELECT individual_id FROM team ORDER BY slot_position")
+    assert [names.get(key, key) for key in team] == after
+    window.logger.log_and_showinfo.assert_called_once_with("info", f"A Shedinja appeared {said}")
 
 
 def test_a_trade_leaves_its_place_in_the_team_alone(db, mew):  # noqa: F811

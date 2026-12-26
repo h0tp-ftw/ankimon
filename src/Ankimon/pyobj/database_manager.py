@@ -3507,11 +3507,12 @@ class AnkimonDB:
             raise
         return True
 
-    def get_team(self) -> List[Dict[str, Any]]:
+    def get_team(self, *, with_locked: bool = False) -> List[Dict[str, Any]]:
         """Retrieves the current team as a list of dicts with individual_id.
 
         Leaves out a Pokemon that the player can't use yet. The trainer level can fall when
-        mobile battles are undone, and an older Ankimon lets every Pokemon join.
+        mobile battles are undone, and an older Ankimon lets every Pokemon join. To save the
+        team again, ask for it with_locked, or such a Pokemon loses its place.
         """
         cursor = self.execute(
             f"""
@@ -3522,7 +3523,7 @@ class AnkimonDB:
         )
         results = []
         for row in cursor.fetchall():
-            if why_locked({UNLOCK_LEVEL: row[UNLOCK_LEVEL]}, self):
+            if not with_locked and why_locked({UNLOCK_LEVEL: row[UNLOCK_LEVEL]}, self):
                 continue
             results.append({"individual_id": row["individual_id"]})
         return results

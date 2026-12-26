@@ -741,28 +741,34 @@ class EvoWindow(QWidget):
         It shares Nincada's level, IVs, EVs, nature, moves and shininess, but is
         a Pokémon of its own: no nickname, held item, friendship or record. It
         joins the team, and does not appear when there is no free place on it. If the
-        Nincada is a locked gift, it is locked too, and waits in the PC.
+        Nincada is a locked gift, it is locked too, and waits in the PC. It also goes
+        there if a locked Pokémon, which the Team page doesn't show, has the last place.
         The spare Poké Ball the games also ask for is not needed.
         """
-        # A released or traded Pokémon stays in the saved team, but its place
-        # is free.
-        team = [
-            member
-            for member in db.get_team()
-            if db.get_pokemon(member["individual_id"])
-        ]
-        if len(team) >= TEAM_SIZE:
+
+        def members(**which):
+            # A released or traded Pokémon stays in the saved team, but its place
+            # is free.
+            return [
+                member
+                for member in db.get_team(**which)
+                if db.get_pokemon(member["individual_id"])
+            ]
+
+        fighters, team = members(), members(with_locked=True)
+        if len(fighters) >= TEAM_SIZE:
             self.logger.log_and_showinfo(
                 "info",
                 "A Shedinja would have appeared too, but your team has no free place.",
             )
             return
-        if not team:
+        if not fighters:
             # Without a team, the active Pokémon fights the mobile battles.
             # Shedinja must not take its place.
             active = db.get_main_pokemon()
-            if active:
-                team = [{"individual_id": active["individual_id"]}]
+            member = active and {"individual_id": active["individual_id"]}
+            if member and member not in team:
+                team.append(member)
         shedinja = deepcopy(ninjask)
         # It has Nincada's moves. The change to take back is Ninjask's.
         change_moves(shedinja, attacks)
@@ -794,10 +800,12 @@ class EvoWindow(QWidget):
         shedinja["cp"] = calculate_cp_from_dict(shedinja)
         if not db.save_pokemon(shedinja):
             raise RuntimeError("the save refused it")
-        locked = why_locked(shedinja, db)
-        if locked:
+        why_in_pc = why_locked(shedinja, db)
+        if not why_in_pc and len(team) >= TEAM_SIZE:
+            why_in_pc = "A locked Pokémon has the last place on your team."
+        if why_in_pc:
             self.logger.log_and_showinfo(
-                "info", f"A Shedinja appeared in your PC too! {locked}"
+                "info", f"A Shedinja appeared in your PC too! {why_in_pc}"
             )
             return
         try:
