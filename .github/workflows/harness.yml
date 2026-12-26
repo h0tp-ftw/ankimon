@@ -86,7 +86,7 @@ jobs:
 
   tier2_webengine:
     name: Tier 2 WebEngine — Anki ${{ matrix.anki }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Later ones have no Python 3.9.
     timeout-minutes: 25
     strategy:
       fail-fast: false

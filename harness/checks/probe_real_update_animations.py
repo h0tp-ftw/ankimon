@@ -114,13 +114,18 @@ def main(names):
         image = view.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
         return image, [QRect(*map(int, box)) for box in boxes]
 
-    def pictures(sizes):
+    def pictures(sizes, plain):
         found = {}
         for width, height in sizes:
             window.resize(width, height)
             wait(f"innerWidth === {width} && innerHeight === {height}")
             QTest.qWait(120)
-            found[f"{width}x{height}"] = picture()
+            at = f"{width}x{height}"
+            found[at] = picture()
+            if plain and differing(found[at], plain[at]) < FEWEST:
+                # An older browser sometimes leaves a canvas out of a single picture.
+                QTest.qWait(400)
+                found[at] = picture()
         window.resize(1180, 720)
         return found
 
@@ -201,7 +206,7 @@ def main(names):
                     f"window.onUpdateData({{ ...window.updateData, ...{json.dumps(data)} }})"
                 )
 
-            def seen_with(animations, sizes):
+            def seen_with(animations, sizes, plain=None):
                 """The page of an install that has just begun, as for a player."""
                 click("tab", "releases" if section == "sprites" else "sprites")
                 receive(animations=animations)
@@ -226,7 +231,7 @@ def main(names):
                 for name in animations.values():
                     wait(f"Boolean(window.updateAnimations[{json.dumps(name)}])")
                 QTest.qWait(500)
-                found = pictures(sizes)
+                found = pictures(sizes, plain)
                 assert not js("window.problems"), (animations, js("window.problems"))
                 if section == "sprites":
                     js("window.onSpritesFinished({ success: false, message: '' })")
@@ -249,7 +254,7 @@ def main(names):
                 ]
                 assert not moved, (section, "the page changes by itself at", moved)
                 for name in mine:
-                    for at, now in seen_with({section: name}, sizes).items():
+                    for at, now in seen_with({section: name}, sizes, plain).items():
                         if differing(now, plain[at]) < FEWEST:
                             gone.append(
                                 f"{name} at {at}"

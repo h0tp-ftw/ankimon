@@ -262,7 +262,7 @@ def main() -> int:
     )
     assert signs == ["", "", "Takes 4x", "Hits hard,Takes double"], signs
     # Snorlax is a gift. The ground is darker then, because its name is purple.
-    assert js("return getComputedStyle(document.getElementById('stage')).getPropertyValue('--deep')") == "10%"
+    assert js("return getComputedStyle(document.getElementById('stage')).getPropertyValue('--deep').trim()") == "10%"
 
     # With sprites hidden, a Poké Ball stands in for each of the four.
     balls = (

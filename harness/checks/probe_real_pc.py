@@ -272,8 +272,12 @@ class Player:
         return self.view.focusProxy()
 
     def spot(self, selector, containing=""):
-        """The middle of an element, which the mouse has to be able to reach."""
-        found = self.js(
+        """The middle of an element, which the mouse has to be able to reach.
+
+        What the last click opens can come a moment later.
+        """
+        found = []
+        look = (
             f"const element = [...document.querySelectorAll({json.dumps(selector)})]"
             f".find(e => e.getClientRects().length && e.textContent.includes({json.dumps(containing)}));"
             "if (!element) return null;"
@@ -284,7 +288,12 @@ class Player:
             "return [x, y, element.contains(top) || Boolean(top?.contains(element)),"
             " top?.outerHTML.slice(0, 120)];"
         )
-        assert found, f"not on the page: {selector} {containing}"
+
+        def there():
+            found[:] = self.js(look) or []
+            return bool(found)
+
+        assert _wait_until(there, 3), f"not on the page: {selector} {containing}"
         x, y, reachable, cover = found
         assert reachable, f"{selector} {containing} is under {cover}"
         return QPoint(x, y)
@@ -2074,6 +2083,8 @@ def html_names(pc):
     pc.says("#item-title", f"Give {HTML_NAME} an item")
     pc.click('.item[data-item="everstone"]')
     pc.says("#toast.visible", f"{HTML_NAME} now holds Everstone.")
+    pc.says("#held-item", "Everstone")
+    pc.gone()
     pc.click("#held-item")
     pc.click("#take-item")
     pc.says("#held-item", "Give an item")
