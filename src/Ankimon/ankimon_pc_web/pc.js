@@ -192,6 +192,7 @@
         if (resized) Object.assign(query, {size: room, box: Math.floor(middle / room)});
         Object.assign(query, changes);
         if (asks) middle = middleOf(query.box, query.size);
+        if (asks || resized) slidByHand = false;
         paintFilters();
         const request = ++asked;
         const page = await call('getBox', JSON.stringify({...state.query, show: showing}));
@@ -449,6 +450,7 @@
         if (!hasTab(details, state.tab)) state.tab = 'moves';
         paintPanel();
         if (other) $('panel-body').scrollTop = 0;
+        if (other) slidByHand = false;
         showPanel(true);
     }
 
@@ -458,26 +460,89 @@
         $('search').placeholder = isShort ? 'Search' : 'Name or number';
     }
 
-    // The details cover the last columns of the box. It slides just far enough to show the
-    // tile that matters, and back if there is none. It always stops at a whole column.
-    function uncover(tile = null) {
+    // The details cover the last columns of the box, so it can slide. Where the player has
+    // slid it, it stays until they choose another Pokémon or box.
+    let slidByHand = false;
+    let at = 0;         // The first column in sight, for a window that gets wider columns
+    let swiped = null;  // The timer that waits for the end of a swipe
+    let glide = null;
+
+    // `width` is that of a column with its gap. The box has `all`, and `shown` of them are in
+    // sight, from `first` on.
+    function measureColumns() {
+        const list = $('box').parentElement;
+        const [left, next] = [...$('box').children].map((tile) => tile.getBoundingClientRect().left);
+        const width = next - left;
+        const all = Number(getComputedStyle($('box')).getPropertyValue('--columns'));
+        return {width, all, shown: Math.round(list.clientWidth / width), first: list.scrollLeft / width || 0};
+    }
+
+    // It is there at once, and only looks as if it glides: Qt has no smooth scrolling.
+    function slideTo(column, gently = false) {
+        const list = $('box').parentElement;
+        at = column;
+        const before = list.scrollLeft;
+        const left = column * measureColumns().width;
+        if (Math.abs(left - before) < 1) return;  // Or already on its way there
+        glide?.cancel();
+        list.scrollLeft = left;
+        const still = document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!gently || still) return;
+        const way = list.scrollLeft - before;
+        glide = $('box').animate([{transform: `translateX(${way}px)`}, {transform: 'none'}], {duration: 220, easing: 'ease-out'});
+    }
+
+    // The player takes over from a glide.
+    function swipe() {
+        glide?.cancel();
+        slidByHand = true;
+    }
+
+    function slideByHand(side) {
+        const {all, shown} = measureColumns();
+        // The last box can have empty columns, which nobody has to see.
+        const end = Math.max(...tiles().map((tile) => tile.dataset.slot % all)) + 1;
+        slideTo(side === 'left' ? 0 : Math.max(0, end - shown), true);
+        slidByHand = true;
+    }
+
+    // An arrow on each side that has Pokémon out of sight
+    function paintSlides() {
+        const {all, shown, first} = measureColumns();
+        const columns = state.details && !isNarrow() ? tiles().map((tile) => tile.dataset.slot % all) : [];
+        const covered = {
+            left: columns.filter((column) => column < Math.round(first)).length,
+            right: columns.filter((column) => column >= Math.round(first) + shown).length,
+        };
+        for (const [side, count] of Object.entries(covered)) {
+            const arrow = $(`slide-${side}`);
+            arrow.classList.toggle('hidden', !count);
+            arrow.dataset.tip = `${count} more in this box`;
+        }
+    }
+
+    // The box slides just far enough to show the tile that matters, and back if there is
+    // none. It always stops at a whole column.
+    function uncover(tile = null, gently = false) {
         const list = $('box').parentElement;
         const active = document.activeElement;
         const wantedTile = tile || tileFor(state.details?.id) || (active.matches('.mon') ? active : null);
-        if (isNarrow() || list.scrollWidth <= list.clientWidth) return;
-        const [left, next] = [...$('box').children].map((other) => other.getBoundingClientRect().left);
-        const place = list.getBoundingClientRect();
-        const columns = list.scrollLeft / (next - left);
-        const box = wantedTile?.getBoundingClientRect();
-        if (box && Math.abs(columns - Math.round(columns)) < 0.02 && box.left >= place.left - 1 && box.right <= place.right + 1) return;
-        list.scrollLeft = 0;
-        wantedTile?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        if (tile) slidByHand = false;
+        if (!isNarrow() && list.scrollWidth > list.clientWidth) {
+            const {all, shown, first} = measureColumns();
+            const column = wantedTile ? wantedTile.dataset.slot % all : 0;
+            const inSight = wantedTile && column >= Math.round(first) && column < Math.round(first) + shown;
+            if (slidByHand || inSight) slideTo(Math.round(first));
+            else slideTo(Math.max(0, column + 1 - shown), gently);
+        }
+        paintSlides();
     }
 
     function showPanel(open) {
         const changed = $('panel').classList.contains('blank') === open;
         $('panel').classList.toggle('blank', !open);
         document.body.classList.toggle('panel-open', open);
+        if (changed) glide?.cancel();
         fitSearch();
         markChosen();
         fitPortrait();
@@ -486,7 +551,9 @@
             fitEntry();
             fitEvolutions();
         }
-        if (changed && open) uncover(tileFor(state.details.id));
+        // The player sees where the others go.
+        if (changed && open) uncover(tileFor(state.details.id), true);
+        paintSlides();
         coverBox();
     }
 
@@ -1045,6 +1112,7 @@
 
     function focusOn(target) {
         if (!target?.getClientRects().length) return false;
+        glide?.cancel();  // Or it is measured on its way.
         target.focus({preventScroll: true});
         target.scrollIntoView({block: 'nearest', inline: 'nearest'});
         return true;
@@ -1087,7 +1155,7 @@
             if (near && (dy || !near.aside)) return near.control;
         }
         const controls = [...scope.querySelectorAll('button:not(:disabled), select, input')].filter((control) => (
-            isVisible(control) && !control.closest('[inert]')
+            isVisible(control) && !control.closest('[inert]') && !control.matches('.slide')
             // One way into the box, the lists and the tabs: the current one.
             && (control.tabIndex >= 0 || !control.matches('.mon, #move-list .px-name, .item'))
             && (from.matches('.px-tab') || !control.matches('.px-tab[aria-current="false"]'))
@@ -1241,6 +1309,21 @@
         onClick('clear-search', () => { setSearch(''); $('search').focus(); });
         onClick('previous-box', () => flip(-1));
         onClick('next-box', () => flip(1));
+        for (const side of ['left', 'right']) {
+            onClick(`slide-${side}`, () => slideByHand(side));
+            // The keyboard stays where it is, because the arrow can be gone after the click.
+            $(`slide-${side}`).addEventListener('mousedown', (e) => e.preventDefault());
+        }
+        // A swipe can end between two columns.
+        $('box').parentElement.addEventListener('scroll', () => {
+            paintSlides();
+            clearTimeout(swiped);
+            swiped = setTimeout(() => {
+                swiped = null;
+                slideTo(Math.round(measureColumns().first), true);
+            }, 150);
+        }, {passive: true});
+        $('box').parentElement.addEventListener('touchmove', swipe, {passive: true});
 
         // One turn of the wheel or one swipe is one box. A trackpad goes on after the
         // fingers have left it, always slower. So the next box needs a pause, the other
@@ -1249,6 +1332,7 @@
         let turned = 0;
         $('box').parentElement.addEventListener('wheel', (e) => {
             const list = e.currentTarget;
+            if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) swipe();
             if (list.scrollHeight > list.clientHeight + 2 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
             const now = performance.now();
             const [size, before] = [Math.abs(e.deltaY), Math.abs(last.delta)];
@@ -1304,7 +1388,10 @@
             fitSearch();
             paintClock();
             if (state.page && roomInBox() !== state.query.size) loadBox();
-            else uncover();
+            else {
+                if (!swiped) slideTo(at);
+                uncover();
+            }
         });
         matchMedia('(max-width: 760px)').addEventListener('change', (e) => {
             if (document.body.classList.contains('filters-open')) toggleFilters(false);

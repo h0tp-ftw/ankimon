@@ -80,6 +80,16 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 }
 .panel-open .main-content .content-scroll { margin-right: 10px; }  /* Ends with a whole column */
 .main-content .content-scroll { display: flex; flex-direction: column; margin-left: calc(var(--gutter) - 8px); overflow-x: hidden; }
+/* A swipe to the side shows the covered ones. Without scroll-snap, which would go against
+   the glide in pc.js. */
+.panel-open .main-content .content-scroll { overflow-x: auto; }
+/* So does an arrow on the line of the sidebar or the details, on each side that has some. */
+.main-content { position: relative; }
+@media (min-width: 761px) { .panel-open .main-content { overflow: visible; min-width: 0; } }
+.slide { --step: 4px; --plate: var(--bg-card); --line: var(--line-hover); --arrow: var(--accent-blue); position: absolute; z-index: 20; top: calc(50% + var(--heading-height) / 2 - 32px); width: 24px; height: 64px; background: var(--box); }
+.slide:hover { --plate: var(--accent-blue); --arrow: var(--bg-dark); }
+#slide-left { left: -11px; }
+#slide-right { right: -13px; }
 #box {
     flex: 1;
     display: grid;
@@ -450,6 +460,9 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 @media (max-width: 950px) {
     .sidebar .px-switch { font-size: 0.86rem; }
     #panel { padding-inline: 16px; }
+    .slide { width: 20px; }
+    #slide-left { left: -10px; }
+    #slide-right { right: -10px; }
     /* Twelve letters need the whole width. */
     .mon .name { padding-inline: 0; font-size: 0.75rem; }
     .search-container { gap: 7px; padding-inline: 9px; font-size: 0.84rem; }
