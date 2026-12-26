@@ -198,6 +198,44 @@ def main() -> int:
     ], names
     assert "Pikachu" in text("#xp-share")
 
+    # The team changes behind the open page, as when a Shedinja joins. Save Team must
+    # not undo that. It shows the saved team, and then the player can save again.
+    changed = ["snorlax", "eevee", "charizard", "lapras", "pikachu"]
+    db.save_team([{"individual_id": ids[species]} for species in changed])
+    command(1, "Remove")
+    click("#save-btn")
+    assert _wait_until(lambda: text("#team-count") == "5/6"), text("#team-count")
+    assert "Nothing was saved" in text("#toast") and text("#save-status") == "All saved"
+    assert stored() == (changed, "pikachu"), stored()
+    command(4, "Remove")
+    click("#save-btn")
+    assert _wait_until(lambda: stored() == (changed[:4], "pikachu")), stored()
+    assert _wait_until(lambda: text("#save-status") == "All saved")
+
+    # More saves work without opening the page again.
+    command(3, "Remove")
+    click("#save-btn")
+    assert _wait_until(lambda: stored() == (changed[:3], "pikachu")), stored()
+    assert _wait_until(lambda: text("#save-status") == "All saved")
+    click("#slot-3")
+    pick("Lapras")
+    click("#save-btn")
+    assert _wait_until(lambda: stored() == (changed[:4], "pikachu")), stored()
+    assert _wait_until(lambda: text("#save-status") == "All saved")
+
+    # A team that can't be read looks empty, but is never saved as an empty one.
+    read, db.get_team = db.get_team, lambda: 1 / 0
+    window.push_screen_data()
+    assert _wait_until(lambda: text("#team-count") == "0/6"), text("#team-count")
+    assert "could not be read" in text("#toast")
+    db.get_team = read
+    click("#slot-0")
+    pick("Lapras")
+    click("#save-btn")
+    assert _wait_until(lambda: text("#team-count") == "4/6"), text("#team-count")
+    assert "Nothing was saved" in text("#toast")
+    assert stored() == (changed[:4], "pikachu"), stored()
+
     # A refresh while a menu and the picker are open closes both.
     click("#slot-1")
     window.push_screen_data()
