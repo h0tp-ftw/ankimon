@@ -151,16 +151,27 @@ class QtPresenter:
         # just invisible. (finding: turns stopped advancing despite correct
         # review answers, with controls.allow_to_choose_moves enabled.)
         dialog = MoveSelectionDialog(attacks, parent=mw)
-        # Let exec() establish modality and show the dialog first, then raise
-        # and activate it on the next event-loop iteration so it cannot appear
-        # behind the Anki/battle windows.
-        QTimer.singleShot(
-            0,
-            lambda: (
-                dialog.raise_(),
-                dialog.activateWindow(),
-            ),
-        )
+
+        # Let exec() establish modality and show the dialog first, then raise,
+        # activate, and focus it on the next event-loop iteration so it cannot
+        # appear behind the Anki/battle windows or miss controller input.
+        def _focus_dialog():
+            # Keep minimal test stubs working when Qt/sip are not provided.
+            try:
+                from aqt.qt import Qt, sip
+            except ImportError:
+                dialog.raise_()
+                dialog.activateWindow()
+                return
+            if sip.isdeleted(dialog) or not dialog.isVisible():
+                return
+            dialog.raise_()
+            dialog.activateWindow()
+            focus_widget = dialog.focusWidget()
+            if focus_widget is None or focus_widget is dialog:
+                dialog.setFocus(Qt.FocusReason.PopupFocusReason)
+
+        QTimer.singleShot(0, _focus_dialog)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_move:
                 return dialog.selected_move
