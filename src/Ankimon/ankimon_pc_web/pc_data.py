@@ -1055,11 +1055,12 @@ class PcData:
         db, individual_id = services.db, str(record["individual_id"])
         if db.get_pokemon(individual_id) is not None:
             return None
-        if record.get("held_item"):
-            give_item(record["held_item"])
-        db.save_team(
-            [m for m in db.get_team() if str(m["individual_id"]) != individual_id]
-        )
+        # This is now getting handled in the trade itself.
+        # if record.get("held_item"):
+        #     give_item(record["held_item"])
+        # db.save_team(
+        #    [m for m in db.get_team() if str(m["individual_id"]) != individual_id]
+        #)
         new = db.execute(
             "SELECT individual_id FROM captured_pokemon WHERE rowid = ?", (row,)
         ).fetchone()
