@@ -2400,7 +2400,7 @@ class AnkimonDB:
 
         # Does the pokemon being replaced exist?
         cursor.execute(
-            "SELECT is_main FROM captured_pokemon WHERE individual_id = ?",
+            "SELECT is_main, data FROM captured_pokemon WHERE individual_id = ?",
             (old_individual_id,),
         )
         row = cursor.fetchone()
@@ -2412,6 +2412,13 @@ class AnkimonDB:
             return False
 
         is_main = row[0]
+        old_data = self._deobfuscate(row[1])
+        held_item = (
+            old_data.get("held_item") if isinstance(old_data, dict) else None
+        )
+
+        if not isinstance(held_item, str) or not held_item.strip():
+            held_item = None
 
         # Does the incoming Pokémon already exist somewhere else?
         cursor.execute(
@@ -2436,13 +2443,29 @@ class AnkimonDB:
                 """,
                 (new_individual_id, is_main, obfuscated_data, old_individual_id),
             )
+            replaced = cursor.rowcount > 0
+            if replaced:
+                if held_item is not None:
+                    cursor.execute(
+                        "UPDATE items SET quantity = quantity + 1 WHERE item_name = ?",
+                        (held_item,),
+                    )
+                    if cursor.rowcount == 0:
+                        self.add_item(held_item, 1, commit=False)
+                cursor.execute(
+                        "DELETE FROM team WHERE individual_id = ?",
+                        (old_individual_id,),
+                    )
+                cursor.execute(
+                    "DELETE FROM pending_mobile_moves WHERE individual_id = ?",
+                    (old_individual_id,),
+                )
             conn.commit()
         except Exception:
             # A swap left pending would be saved by the next unrelated commit.
             conn.rollback()
             raise
         self._clear_reviewer_ownership_cache()
-        replaced = cursor.rowcount > 0
         # Trades acquire the incoming species just like a catch. Record it now
         # so encounter unlocks and the HUD do not lag until the next startup's
         # reconciliation sweep (or lose it if this Pokemon is traded again).

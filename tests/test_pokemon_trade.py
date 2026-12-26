@@ -234,3 +234,204 @@ def test_a_gift_shows_up_in_an_open_pc(trade, monkeypatch, window_open):
     assert told == (["callback", True] if window_open else ["callback"])
     # The gift is saved, so a screen that can't refresh is not worth a message.
     assert trade.messages == []
+
+def item_quantity_on_disk(db, item_name):
+    with closing(sqlite3.connect(db.db_path)) as reader:
+        row = reader.execute(
+            "SELECT quantity FROM items WHERE item_name = ?", (item_name,)
+        ).fetchone()
+        return row[0] if row else 0
+
+
+# --- Held items ---
+
+
+def test_a_held_item_is_returned_to_the_bag_on_trade(trade):
+    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), "held_item": "leftovers"})
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    assert names_on_disk(trade.db) == ["Eevee"]
+    (eevee,) = trade.db.get_all_pokemon()
+    assert eevee["held_item"] is None
+    assert item_quantity_on_disk(trade.db, "leftovers") == 1
+
+
+def test_a_held_item_stacks_with_existing_bag_stock(trade):
+    trade.db.add_item("leftovers", 2)
+    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), "held_item": "leftovers"})
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    assert item_quantity_on_disk(trade.db, "leftovers") == 3
+
+
+@pytest.mark.parametrize("lock", ["BEGIN IMMEDIATE", "BEGIN"])
+def test_a_locked_save_does_not_duplicate_or_lose_a_held_item(trade, lock):
+    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), "held_item": "leftovers"})
+
+    with closing(sqlite3.connect(trade.db.db_path)) as other:
+        other.execute(lock)
+        other.execute("SELECT * FROM captured_pokemon").fetchall()
+        trade.window.password_button.click()
+
+    assert trade.messages == [NOT_SAVED]
+    assert_nothing_changed(trade)
+    assert trade.db.get_pokemon("traded")["held_item"] == "leftovers"
+    assert item_quantity_on_disk(trade.db, "leftovers") == 0
+
+    trade.window.password_button.click()
+    assert trade.messages == [NOT_SAVED, SAVED]
+    assert item_quantity_on_disk(trade.db, "leftovers") == 1
+
+
+def test_a_refused_trade_keeps_the_held_item_on_the_pokemon(trade):
+    trade.db.save_main_pokemon(
+        {**trade.db.get_pokemon("traded"), "held_item": "leftovers"}
+    )
+    trade.window.password_button.click()
+
+    assert_nothing_changed(trade)
+    assert trade.db.get_pokemon("traded")["held_item"] == "leftovers"
+    assert item_quantity_on_disk(trade.db, "leftovers") == 0
+
+
+# --- Team, pending mobile moves, Pokedex & Shiny Charm ---
+
+
+def test_a_saved_trade_removes_the_traded_pokemon_from_team_and_pending_moves(trade):
+    trade.db.save_team([{"individual_id": "traded"}, {"individual_id": "other"}])
+    with trade.db._get_connection():
+        trade.db.queue_mobile_moves(
+            {"individual_id": "traded", "id": 25}, ["thunderbolt"]
+        )
+        trade.db.queue_mobile_moves(
+            {"individual_id": "other", "id": 7}, ["surf"]
+        )
+
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    assert trade.db.get_team() == [{"individual_id": "other"}]
+    pending = [row["individual_id"] for row in trade.db.get_pending_mobile_moves()]
+    assert pending == ["other"]
+
+
+@pytest.mark.parametrize("lock", ["BEGIN IMMEDIATE", "BEGIN"])
+def test_a_locked_save_keeps_team_and_pending_moves_intact(trade, lock):
+    trade.db.save_team([{"individual_id": "traded"}])
+    with trade.db._get_connection():
+        trade.db.queue_mobile_moves(
+            {"individual_id": "traded", "id": 25}, ["thunderbolt"]
+        )
+
+    with closing(sqlite3.connect(trade.db.db_path)) as other:
+        other.execute(lock)
+        other.execute("SELECT * FROM captured_pokemon").fetchall()
+        trade.window.password_button.click()
+
+    assert trade.messages == [NOT_SAVED]
+    assert trade.db.get_team() == [{"individual_id": "traded"}]
+    pending = [row["individual_id"] for row in trade.db.get_pending_mobile_moves()]
+    assert pending == ["traded"]
+
+
+def test_a_saved_trade_marks_the_received_species_as_caught(trade):
+    assert 133 not in trade.db.get_caught_ids()
+    trade.window.password_button.click()
+
+    assert 133 in trade.db.get_caught_ids()
+    assert 133 in trade.db.get_seen_ids()
+
+
+def test_a_saved_trade_checks_for_shiny_charm(trade, monkeypatch):
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    checked = []
+    monkeypatch.setattr(module, "maybe_grant_shiny_charm", checked.append)
+
+    trade.window.password_button.click()
+
+    assert checked == [trade.db]
+
+
+# --- Other trade guards ---
+
+
+def test_xp_share_on_another_pokemon_is_left_alone(trade):
+    trade.config["trainer.xp_share"] = "other"
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    assert trade.config["trainer.xp_share"] == "other"
+
+
+def test_declining_confirmation_changes_nothing(trade, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+
+    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), "held_item": "leftovers"})
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: QMessageBox.StandardButton.No
+    )
+    trade.window.password_button.click()
+
+    assert trade.messages == []
+    assert_nothing_changed(trade)
+    assert item_quantity_on_disk(trade.db, "leftovers") == 0
+    assert trade.window.trade_window.isVisible()
+
+
+def test_a_tradable_gift_can_be_traded_and_loses_its_gift_mark(trade):
+    gift = {"gift_id": "one", "gift_from": "Oura"}
+    trade.db.save_pokemon({**trade.db.get_pokemon("traded"), **gift})
+    save_claim(trade.db, gift_tradable=True)
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    (eevee,) = trade.db.get_all_pokemon()
+    assert "gift_id" not in eevee and "gift_from" not in eevee
+
+
+def test_mobile_sync_busy_leaves_the_trade_unsaved(trade, monkeypatch):
+    from contextlib import contextmanager
+
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+
+    @contextmanager
+    def busy_guard():
+        raise module.MobileSyncBusy("Mobile sync is running.")
+        yield
+
+    monkeypatch.setattr(module, "mobile_sync_guard", busy_guard)
+    trade.window.password_button.click()
+
+    assert trade.messages == ["Mobile sync is running."]
+    assert_nothing_changed(trade)
+    assert trade.window.trade_window.isVisible()
+
+
+@pytest.mark.parametrize(
+    ("bad_password", "expected"),
+    [
+        ("", "Please enter the password part from the other user."),
+        ("short", "Incorrect password format."),
+        ("0" * 32 + "99", "Trade incompatible due to Ankimon trade versions."),
+        ("0" * 32 + "02", "Incorrect password part."),
+    ],
+)
+def test_bad_passwords_do_not_trade(trade, bad_password, expected):
+    trade.window.other_password_input.setText(bad_password)
+    trade.window.password_button.click()
+
+    assert len(trade.messages) == 1 and trade.messages[0].startswith(expected)
+    assert_nothing_changed(trade)
+    assert trade.window.trade_window.isVisible()
+
+
+def test_same_species_trade_code_is_refused(trade):
+    trade.window.trade_code_input.setText(trade.window.trade_code_display.text())
+    trade.window.generate_and_show_passwords(trade.window.trade_window)
+
+    assert trade.messages == [
+        "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
+    ]
+    assert_nothing_changed(trade)
