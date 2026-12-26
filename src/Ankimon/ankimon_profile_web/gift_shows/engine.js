@@ -224,7 +224,19 @@ window.GiftShow = (() => {
     function start(phase) {
         Object.assign(run, {phase, count: 0, began: performance.now()});
         if (phase === 'wait' && run.gift) ready();
-        else if (!GiftShow.byHand && !stage.calm) requestAnimationFrame(loop);
+        else if (!GiftShow.byHand && !stage.calm) play(run);
+    }
+
+    // One clock for each run. That of an earlier one must not go on in the next.
+    function play(own) {
+        if (own.plays) return;
+        own.plays = true;
+        requestAnimationFrame(function next(now) {
+            own.plays = run === own && active();
+            if (!own.plays) return;
+            catchUp(now);
+            requestAnimationFrame(next);
+        });
     }
 
     const active = () => run && ['wait', 'open', 'rest'].includes(run.phase);
@@ -244,12 +256,10 @@ window.GiftShow = (() => {
         }
     }
 
-    function loop(now) {
-        if (!active()) return;
+    function catchUp(now) {
         const due = Math.floor((now - run.began) / pace());
         if (due - run.count > 8) run.began = now - (run.count + 1) * pace();  // The window was covered or slow.
         for (let left = Math.min(8, due - run.count); left > 0 && active(); left -= 1) tick();
-        if (active()) requestAnimationFrame(loop);
     }
 
     // The gift is here, and its words are in the pop-up already.
@@ -295,7 +305,8 @@ window.GiftShow = (() => {
     // A show is made for one size of the window. In a new one, the end of it is made again.
     async function fit() {
         if (!run || (innerWidth === stage.w && innerHeight === stage.h)) return;
-        if (!run.gift) return void (run.finish ? setTimeout(fit, 200) : begin());  // Not while the gift is on its way
+        if (run.finish && !(run.gift && run.loaded)) return void setTimeout(fit, 200);  // The gift waits for the show.
+        if (!run.gift) return void begin();
         done();
         const {show, gift} = run, [old, mine] = [stage, makeStage(show)];
         old.ended = true;

@@ -28,7 +28,11 @@ def picture_file(url, addon_dir, user_path):
         ("../addon_sprites/", Path(addon_dir) / "addon_sprites"),
     ):
         if url and url.startswith(prefix):
-            path = (folder / url[len(prefix) :]).resolve()
+            name = url[len(prefix) :]
+            # On Windows these can lead to another drive, or to a computer in the network.
+            if name.startswith("/") or "\\" in name or ":" in name:
+                return None
+            path = (folder / name).resolve()
             return path if path.is_relative_to(folder.resolve()) else None
     return None
 

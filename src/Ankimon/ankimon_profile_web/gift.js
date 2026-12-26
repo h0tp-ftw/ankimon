@@ -222,7 +222,7 @@
         say(opened ? 'Choose it in your browser, then press Open.' : 'The page could not be opened. The link is in your Discord message.', true);
         if (opened) buttons().at(-1).focus();
     });
-    popUp.addEventListener('close', () => show.end());
+    popUp.addEventListener('close', () => { if (!popUp.open) show.end(); });  // It can be open again by now.
     // A click on the shade closes it. Letting go of the mouse out there after selecting
     // text does not.
     let pressed = null;

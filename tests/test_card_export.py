@@ -78,6 +78,10 @@ def test_only_sprite_folders_are_read(tmp_path):
         "../addon_sprites/trainers/../../../secret.png",
         "../user_files/sprites/../ankimon.db",
         "file:///etc/passwd",
+        # Windows would look for these on the network and on another drive.
+        "../user_files/sprites/\\\\host\\share\\1.png",
+        "../user_files/sprites///host/share/1.png",
+        "../user_files/sprites/D:1.png",
         "",
         None,
     ):

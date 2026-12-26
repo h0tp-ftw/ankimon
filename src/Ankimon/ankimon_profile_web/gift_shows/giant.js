@@ -600,11 +600,12 @@
         for (let x = 0; x <= w; x += 1) {
             let low = 0;
             if (x < w) for (let y = h - 1; y > h * 0.8 && !low; y -= 1) if (px[y * w + x] >>> 24 > 127) low = y;
-            const down = low >= h - max(3, h * 0.07);
+            const down = x < w && low >= h - max(3, h * 0.07);
             if (down && from < 0) from = x;
             if (!down && from >= 0) { if (feet.length && from - feet.at(-1)[1] < 2) feet.at(-1)[1] = x; else feet.push([from, x]); from = -1; }
         }
         const large = feet.sort((one, two) => two[1] - two[0] - one[1] + one[0]).slice(0, 2);
+        if (!large.length) return [[0, w / 2]];
         const [left, right] = [min(...large.map(foot => foot[0])), max(...large.map(foot => foot[1]))];
         // Something without legs leaves one hole, and everybody else two footprints.
         if (large.length < 2 && right - left > w * 0.45) return [[(left + right) / 2 - w / 2, (right - left) / 2]];

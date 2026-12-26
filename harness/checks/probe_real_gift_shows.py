@@ -150,7 +150,8 @@ def main(names):
             profile.wait("GiftShow.state?.phase === 'wait'", f"{name}: does not load")
             blank = profile.js(SCENE)
             QTest.qWait(200)
-            assert profile.js("GiftShow.state.count") == 0 and profile.js(SCENE) == blank, f"{name}: moves"
+            count, scene = profile.js("GiftShow.state.count"), profile.js(SCENE)
+            assert (count, scene) == (0, blank), f"{name}: moves, {count}, {len(blank)} and {len(scene)}"
             profile.js(f"showGift({json.dumps({**GIFT, 'sprite': SPRITE})}); 0")
             profile.wait(f"{step} === 'open' && GiftShow.state?.phase === 'over'", f"{name}: no gift")
             assert profile.js(SCENE) != blank, f"{name}: no last picture"
@@ -162,7 +163,7 @@ def main(names):
     profile.js("""
         window.drawn = [];
         GiftShow.add('slow', {
-            async load(stage) { await new Promise(done => setTimeout(done, 400)); stage.layer(true); stage.set(stage.dom.box, {opacity: 1}); stage.state.there = true; },
+            async load(stage) { await new Promise(done => setTimeout(done, 700)); stage.layer(true); stage.set(stage.dom.box, {opacity: 1}); stage.state.there = true; },
             open(stage) { stage.done(); }, still(stage) { drawn.push(Boolean(stage.state.there)); },
         }); 0""")
     click = "document.getElementById('gift-dialog').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); document.getElementById('gift-dialog').click(); 0"
@@ -174,26 +175,37 @@ def main(names):
         profile.js(click)
         profile.wait(f"{step} === 'open' && !GiftShow.running", "slow: no gift")
         window.resize(900, 640)
-        QTest.qWait(350)
+        QTest.qWait(500)  # In the middle of making it again
         window.resize(980, 660)
-        profile.wait("drawn.length === 2 && !GiftShow.running", "slow: not drawn again")
-        assert profile.js("drawn") == [True, True] and profile.js(f"{LAYERS}.length") == 1
+        profile.wait("drawn.length === 3 && !GiftShow.running", "slow: not drawn for each size")
+        assert profile.js("drawn") == [True, True, True] and profile.js(f"{LAYERS}.length") == 1
         window.gift_bridge._busy = False
         profile.js(close)
         # A refusal that comes before it has loaded
         profile.js(SEND)
         profile.wait("GiftShow.state?.phase === 'load'", "slow: does not begin again")
         profile.js("showGift({problem: 'No gift.'}); 0")
-        QTest.qWait(500)
+        QTest.qWait(800)
         assert profile.js(f"{LAYERS}.length + {STYLED}.length") == 0, "slow: a refusal leaves it"
         window.gift_bridge._busy = False
+        # A new size while the gift waits for the show
+        profile.js("drawn = []; 0")
+        profile.js(SEND)
+        profile.wait("GiftShow.state?.phase === 'load'", "slow: does not begin a third time")
+        profile.js(f"showGift({json.dumps(GIFT)}); 0")
+        window.resize(900, 640)
+        profile.wait(f"{step} === 'open' && !GiftShow.running", "slow: a new size keeps the gift")
+        profile.wait("drawn.length === 2 && !GiftShow.running", "slow: not made for the new size")
+        assert profile.js("drawn") == [True, True] and profile.js(f"{LAYERS}.length") == 1
+        window.gift_bridge._busy = False
+        profile.js(close)
     # A show that breaks or never ends doesn't keep the gift away.
     broken = "{load() { throw Error('load'); }}", "{open() { throw Error('open'); }}", "{load: () => Promise.reject(Error('late')), open() {}}", "{wait() { throw Error('wait'); }, open(stage) { stage.done(); }}"
     for number, show in enumerate(broken):
         profile.js(f"GiftShow.add('broken-{number}', {show}); 0")
         with patch.object(gift_bridge, "run_query"), only(f"broken-{number}"):
             profile.js(SEND)
-            profile.wait(f"{step} === 'busy'", "busy")
+            profile.wait("GiftShow.state", f"broken show {number} does not begin")
             if "wait()" in show:
                 profile.wait("problems.length === 4 && GiftShow.state.count > 5", "wait does not fail once")
             profile.js(f"showGift({json.dumps(GIFT)}); 0")
