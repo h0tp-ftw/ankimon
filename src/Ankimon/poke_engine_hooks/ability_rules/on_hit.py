@@ -42,7 +42,8 @@ _WIND = "wind"
 _FLASH_FIRE = "flashfire"
 _WIND_RIDER = "windrider"
 _COTTON_DOWN = "cottondown"
-_TANGLING_HAIR = "tanglinghair"
+#: Both slow whoever touches their holder.
+_TANGLES = frozenset({"gooey", "tanglinghair"})
 #: The engine evens out the HP by making the move an attack, but it hits nothing.
 _PAIN_SPLIT = "painsplit"
 #: The stages a hit changes for the holder of each of these.
@@ -69,7 +70,7 @@ _HURTS_ON_CONTACT = {"ironbarbs": 8, "roughskin": 8}
 _ROCKY_HELMET = "rockyhelmet"
 _ROCKY_HELMET_HURTS = 6
 _HIT_REACTIONS = frozenset(
-    {_COTTON_DOWN, _TANGLING_HAIR, *_CHANGED_BY_HIT, *_HURTS_ON_CONTACT}
+    {_COTTON_DOWN, *_TANGLES, *_CHANGED_BY_HIT, *_HURTS_ON_CONTACT}
 )
 #: The type of move each of these turns away. Wind Rider goes by the move's flag.
 _TURNS_AWAY = {
@@ -240,9 +241,9 @@ def _hit_gains(state, holder, attacking_move, hits):
     attacker = _OPPOSITE[holder]
     striker = _ACTIVE(state, attacker).active
     if (
-        ability not in (_COTTON_DOWN, _TANGLING_HAIR)
+        (ability != _COTTON_DOWN and ability not in _TANGLES)
         or _faints_its_user(attacking_move)
-        or (ability == _TANGLING_HAIR and not _touches(attacking_move, striker, target))
+        or (ability in _TANGLES and not _touches(attacking_move, striker, target))
     ):
         return []
     # The attacker loses Speed even when the holder has just fainted.

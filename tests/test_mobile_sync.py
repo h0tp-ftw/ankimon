@@ -1473,6 +1473,22 @@ def test_a_queued_replay_commit_reports_only_after_the_worker_commits(
         assert main.xp == db.get_main_pokemon()["xp"] > 0
 
 
+def test_a_replay_names_the_move_that_was_used_instead(friendship_companion, monkeypatch):
+    """Imposter and Cursed Body replace the move that was chosen."""
+    import importlib
+
+    sync = friendship_companion.sync
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+    info = {"replaced_moves": {"opponent": "tackle"}}
+    monkeypatch.setattr(
+        bridge, "simulate_battle_with_poke_engine", lambda *a, **k: (info, None, 0, 0, 0, [])
+    )
+    monkeypatch.setattr(sync, "_mobile_turn_moves", lambda *args: ("Surf", "Transform"))
+    companion = types.SimpleNamespace(id=1)
+    turn = sync._simulate_turn(companion, None, None, 1, [{"ease": 3}], _Settings({}), None)
+    assert turn[3:] == ("Surf", "tackle")
+
+
 def test_the_real_engine_reports_the_landed_uses_mobile_counts(
     friendship_companion, monkeypatch,
 ):

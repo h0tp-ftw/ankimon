@@ -572,5 +572,11 @@
   "release_channel_experimental": "Expérimentale",
   "ankimon_update_button": "Rechercher des mises à jour",
   "nature_chart_button": "Consulter le tableau des natures",
-  "effect_item_consumed": "{pokemon_name} a épuisé son objet {item} !"
+  "effect_item_consumed": "{pokemon_name} a épuisé son objet {item} !",
+  "battle_loafing": "{pokemon_name} paresse !",
+  "battle_immobilized_by_love": "L'amour empêche {pokemon_name} d'agir !",
+  "battle_effect_item_taken": "{pokemon_name} obtient l'objet {item} de {foe_name} !",
+  "battle_effect_ability_changed": "Le talent de {pokemon_name} devient {ability} !",
+  "volatile_transform_apply": "{pokemon_name} se transforme !",
+  "volatile_transform_remove": "{pokemon_name} reprend sa forme !"
 }

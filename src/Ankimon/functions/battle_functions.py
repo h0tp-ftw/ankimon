@@ -107,6 +107,10 @@ def _side_status_lines(pokemon, status, acted, translator, ability=""):
     return _handle_special_battle_status(pokemon, status, translator), acted, None
 
 
+#: The line for a Pokémon that did not use its move, by what kept it from it.
+_IDLE_KEYS = {"truant": "battle_loafing", "attract": "battle_immobilized_by_love"}
+
+
 def _turn_acted(battle_info, side, outcome_msg):
     """Whether ``side`` acted this turn, or None when the turn did not record it."""
     if outcome_msg is not None:
@@ -641,12 +645,25 @@ def _process_battle_effects(
                     # The review screen shows it beside the HP instead.
                     say(None, message)
 
-            # Handle a held item being spent
+            # Handle a held item being spent, or taken by the other Pokémon
             elif key.endswith(".item"):
-                # Only consumption. An item ARRIVING (Thief, Trick, a switch-in)
-                # is a different event and reads wrong in this wording.
-                if before and after is None:
-                    target = "user" if key.startswith("user.") else "opponent"
+                target = "user" if key.startswith("user.") else "opponent"
+                taken_by = "opponent" if target == "user" else "user"
+                if before and after is None and any(
+                    other["key"] == f"{taken_by}.active.item" and other["after"] == before
+                    for other in changes
+                ):
+                    holder = main_pokemon if target == "user" else enemy_pokemon
+                    message = safe_translate(
+                        "battle_effect_item_taken",
+                        pokemon_name=get_pokemon_name(taken_by),
+                        foe_name=get_pokemon_name(target),
+                        item=_display_item_name(before, holder),
+                    )
+                    say(taken_by, message)
+                # Otherwise only consumption. An item ARRIVING is a different
+                # event and reads wrong in this wording.
+                elif before and after is None:
                     holder = main_pokemon if target == "user" else enemy_pokemon
                     message = safe_translate(
                         "effect_item_consumed",
@@ -699,8 +716,7 @@ def _process_battle_effects(
                         )
                         say(target, message, short)
 
-            # An ability changes only through Trace copying the foe's on entry
-            # (battle_abilities.apply_trace).
+            # Trace copies the foe's ability on entry (battle_abilities.apply_trace).
             elif key.endswith(".active.ability") and before == "trace" and after:
                 from ..localized_text import ability_name as _ability_name
 
@@ -718,6 +734,37 @@ def _process_battle_effects(
                     "battle_effect_ability_traced",
                     pokemon_name=get_pokemon_name(target),
                     foe_name=get_pokemon_name(foe),
+                    ability=_ability_name(after, display),
+                )
+                say(target, message)
+
+            # A hit changed it: Mummy, Lingering Aroma or Wandering Spirit. Tera
+            # Shift and Imposter come with a change of form, which is the news.
+            elif (
+                key.endswith(".active.ability")
+                and after
+                and before not in ("imposter", "terashift")
+            ):
+                from ..localized_text import ability_name as _ability_name
+
+                target = "user" if key.startswith("user.") else "opponent"
+                # The engine only has the id. It came from one of the two Pokemon.
+                names = [
+                    getattr(pokemon, "ability", None)
+                    for pokemon in (main_pokemon, enemy_pokemon)
+                ]
+                display = next(
+                    (
+                        name
+                        for name in names
+                        if isinstance(name, str)
+                        and "".join(c for c in name.lower() if c.isalnum()) == after
+                    ),
+                    after.title(),
+                )
+                message = safe_translate(
+                    "battle_effect_ability_changed",
+                    pokemon_name=get_pokemon_name(target),
                     ability=_ability_name(after, display),
                 )
                 say(target, message)
@@ -957,10 +1004,12 @@ def battle_lines(
             outcome_msg = _move_outcome_message(
                 battle_info, side, target, translator, wild=wild
             )
+            idle = _IDLE_KEYS.get((battle_info.get("idle") or {}).get(side))
             before, announce, after = _side_status_lines(
                 pokemon,
                 status,
-                _turn_acted(battle_info, side, outcome_msg),
+                # What kept it idle has its own line; its paralysis did not stop it.
+                bool(idle) or _turn_acted(battle_info, side, outcome_msg),
                 translator,
                 _engine_ability(battle_info, side, pokemon),
             )
@@ -970,6 +1019,14 @@ def battle_lines(
             def say(text, **shown):
                 if text:
                     message_parts.append(BattleLine(text, side, **shown))
+
+            if idle:
+                say(before)
+                say(
+                    translator.translate(idle, pokemon_name=pokemon.display_name),
+                    headline=True,
+                )
+                announce = before = None
 
             # It is the main thing if it stopped the Pokémon from moving.
             say(before, headline=not announce)

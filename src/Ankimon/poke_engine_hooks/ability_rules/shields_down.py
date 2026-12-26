@@ -66,26 +66,16 @@ def _form_stat(own_stat, own_base, other_base, level, ev, name, nature):
     return stat(other_base, fitting[len(fitting) // 2])
 
 
-def _stats_shown(pokemon):
-    """The other form's stats, for a Minior whose shields do not match its species.
+def stats_in_form(pokemon, own, other):
+    """The stats of ``pokemon`` that change from the form ``own`` to ``other``, two
+    entries of the engine's Pokédex, by attribute.
 
     Each stat follows its own level, IV, EV and nature. Fitting one line across
     the stats, as the raw base-stat ratios suggest, would let one stat's
     training drag the others along.
     """
-    if pokemon.ability != SHIELDS_DOWN or not pokemon.id.startswith(_CORE):
-        return {}
-    shields_up = in_meteor_form(pokemon)
-    if shields_up == (pokemon.id == _METEOR):
-        return {}
-    # The engine's Pokédex has one Core entry for every colour.
-    core, meteor = pokedex[_CORE], pokedex[_METEOR]
-    own, other = (core, meteor) if shields_up else (meteor, core)
-    shown = {}
-    for stat, (attribute, name, slot) in _STAT_INPUTS.items():
-        if other["baseStats"][stat] == own["baseStats"][stat]:
-            continue
-        shown[attribute] = _form_stat(
+    return {
+        attribute: _form_stat(
             getattr(pokemon, attribute),
             own["baseStats"][stat],
             other["baseStats"][stat],
@@ -94,7 +84,22 @@ def _stats_shown(pokemon):
             name,
             pokemon.nature,
         )
-    return shown
+        for stat, (attribute, name, slot) in _STAT_INPUTS.items()
+        if other["baseStats"][stat] != own["baseStats"][stat]
+    }
+
+
+def _stats_shown(pokemon):
+    """The other form's stats, for a Minior whose shields do not match its species."""
+    if pokemon.ability != SHIELDS_DOWN or not pokemon.id.startswith(_CORE):
+        return {}
+    shields_up = in_meteor_form(pokemon)
+    if shields_up == (pokemon.id == _METEOR):
+        return {}
+    # The engine's Pokédex has one Core entry for every colour.
+    core, meteor = pokedex[_CORE], pokedex[_METEOR]
+    own, other = (core, meteor) if shields_up else (meteor, core)
+    return stats_in_form(pokemon, own, other)
 
 
 def _in_their_forms(battlers_of):

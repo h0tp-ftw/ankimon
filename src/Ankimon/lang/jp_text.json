@@ -572,5 +572,11 @@
   "release_channel_experimental": "実験版",
   "ankimon_update_button": "アップデートを確認",
   "nature_chart_button": "性格表を確認",
-  "effect_item_consumed": "{pokemon_name}は{item}を使い切った！"
+  "effect_item_consumed": "{pokemon_name}は{item}を使い切った！",
+  "battle_loafing": "{pokemon_name}は なまけている！",
+  "battle_immobilized_by_love": "{pokemon_name}は メロメロで わざが だせなかった！",
+  "battle_effect_item_taken": "{pokemon_name}は {foe_name}の {item}を 手に入れた！",
+  "battle_effect_ability_changed": "{pokemon_name}の とくせいが {ability}に なった！",
+  "volatile_transform_apply": "{pokemon_name}は へんしんした！",
+  "volatile_transform_remove": "{pokemon_name}は 元の姿に 戻った！"
 }

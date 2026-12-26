@@ -572,5 +572,11 @@
   "release_channel_experimental": "实验版",
   "ankimon_update_button": "检查更新",
   "nature_chart_button": "查看性格图表",
-  "effect_item_consumed": "{pokemon_name} 用完了携带的 {item}！"
+  "effect_item_consumed": "{pokemon_name} 用完了携带的 {item}！",
+  "battle_loafing": "{pokemon_name}正在偷懒！",
+  "battle_immobilized_by_love": "{pokemon_name}因着迷而无法使出招式！",
+  "battle_effect_item_taken": "{pokemon_name}得到了{foe_name}的{item}！",
+  "battle_effect_ability_changed": "{pokemon_name}的特性变成了{ability}！",
+  "volatile_transform_apply": "{pokemon_name}变身了！",
+  "volatile_transform_remove": "{pokemon_name}恢复了原样！"
 }

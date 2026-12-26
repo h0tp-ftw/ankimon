@@ -572,5 +572,11 @@
   "release_channel_experimental": "Sperimentale",
   "ankimon_update_button": "Controlla aggiornamenti",
   "nature_chart_button": "Consulta la tabella delle nature",
-  "effect_item_consumed": "{pokemon_name} ha consumato il suo oggetto {item}!"
+  "effect_item_consumed": "{pokemon_name} ha consumato il suo oggetto {item}!",
+  "battle_loafing": "{pokemon_name} si gira i pollici!",
+  "battle_immobilized_by_love": "{pokemon_name} è paralizzato dall'amore!",
+  "battle_effect_item_taken": "{pokemon_name} ottiene {item} di {foe_name}!",
+  "battle_effect_ability_changed": "L'abilità di {pokemon_name} diventa {ability}!",
+  "volatile_transform_apply": "{pokemon_name} si è trasformato!",
+  "volatile_transform_remove": "{pokemon_name} è tornato normale!"
 }

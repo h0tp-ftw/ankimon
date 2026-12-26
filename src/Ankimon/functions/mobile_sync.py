@@ -1030,7 +1030,15 @@ def _simulate_turn(companion, enemy, engine_state, reset, reviews, settings, tra
             _mobile_review_grade(reviews[-1]),
             track_move=tracked_move(companion.id),
         )
-        return result[1], result[4], result[0], attack, counter
+        # Imposter or Cursed Body can leave a Pokémon with another move.
+        replaced = (result[0] or {}).get("replaced_moves") or {}
+        return (
+            result[1],
+            result[4],
+            result[0],
+            replaced.get("user", attack),
+            replaced.get("opponent", counter),
+        )
     except Exception as exc:
         raise RuntimeError(
             "Mobile battle failed. The reviews are still pending."

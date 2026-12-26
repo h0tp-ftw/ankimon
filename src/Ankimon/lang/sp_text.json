@@ -572,5 +572,11 @@
   "ankimon_update_button": "Buscar actualizaciones",
   "nature_chart_button": "Consultar la tabla de naturalezas",
   "effect_item_consumed": "¡{pokemon_name} ha agotado su objeto {item}!",
-  "weather_rain_still": "¡Sigue lloviendo!"
+  "weather_rain_still": "¡Sigue lloviendo!",
+  "battle_loafing": "¡{pokemon_name} está holgazaneando!",
+  "battle_immobilized_by_love": "¡El amor impide que {pokemon_name} ataque!",
+  "battle_effect_item_taken": "¡{pokemon_name} obtuvo {item} de {foe_name}!",
+  "battle_effect_ability_changed": "¡La habilidad de {pokemon_name} ahora es {ability}!",
+  "volatile_transform_apply": "¡{pokemon_name} se transformó!",
+  "volatile_transform_remove": "¡{pokemon_name} volvió a su forma!"
 }

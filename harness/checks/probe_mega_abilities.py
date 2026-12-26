@@ -40,7 +40,6 @@ POKEDEX = json.loads(
 NO_BATTLE_EFFECT = {
     "healer": "cures an adjacent ally's status; Ankimon battles have no allies",
     "stalwart": "ignores move redirection, which only exists in double battles",
-    "shellarmor": "blocks critical hits; the engine never rolls one",
     "regenerator": "heals on switching out; Ankimon swaps team members outside the engine",
 }
 
@@ -598,6 +597,13 @@ class Checks:
         t.assertEqual(
             damage(mon(), mon(ability="voltabsorb", hp=H // 2), "thunderbolt"), -H // 4
         )
+
+    def check_shellarmor(self, t):
+        # The engine rolls no critical hits, but some moves always land one.
+        t.assertAlmostEqual(
+            ratio("wickedblow", "defender", "shellarmor"), 1 / 1.5, delta=0.04
+        )
+        t.assertAlmostEqual(ratio("tackle", "defender", "shellarmor"), 1, delta=0.01)
 
     def check_lightningrod(self, t):
         t.assertEqual(damage(mon(), mon(ability="lightningrod"), "thunderbolt"), 0)
