@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import QApplication
 
 from Ankimon.pyobj import database_manager
 from Ankimon.pyobj.database_manager import AnkimonDB
+from Ankimon.pyobj.legacy_migration import LegacyMigration
 from Ankimon.pyobj.migration_dialog import MigrationDialog
 
 
@@ -593,6 +594,39 @@ def test_verified_team_retry_preserves_idless_member_after_level_up(migration):
     assert db.get_team() == team
 
 
+@pytest.mark.parametrize("failed_before", [False, True])
+def test_team_member_that_was_released_is_left_out(migration, failed_before):
+    """Versions before 2.0 kept a released or traded Pokemon in team.json (#1460)."""
+    db, dialog, paths, box = migration
+    box = [dict(p, individual_id=f"owned-{i}") for i, p in enumerate(box[:3])]
+    paths["mypokemon_path"].write_text(json.dumps(box))
+    paths["mainpokemon_path"].write_text(json.dumps([box[0]]))
+    team = ["owned-0", "released", "owned-2"]
+    paths["team_path"].write_text(json.dumps([{"individual_id": i} for i in team]))
+    if failed_before:
+        # 2.4.1-E to 2.8.2-E stopped here, after everything else was imported.
+        with patch.object(
+            LegacyMigration, "migrate_team", side_effect=ValueError("no captured")
+        ):
+            run(dialog)
+        assert not dialog.migration_successful
+
+    run(dialog)
+
+    assert dialog.migration_successful, dialog.log_area.toPlainText()
+    assert [m["individual_id"] for m in db.get_team()] == ["owned-0", "owned-2"]
+    assert db.get_pokemon_count() == 3
+    assert "no longer in the collection: 1" in dialog.log_area.toPlainText()
+
+
+def test_team_of_released_pokemon_becomes_an_empty_team(migration):
+    db, dialog, paths, _ = migration
+    paths["team_path"].write_text(json.dumps([{"individual_id": "released"}]))
+    run(dialog)
+    assert dialog.migration_successful, dialog.log_area.toPlainText()
+    assert db.get_team() == []
+
+
 def test_team_checkpoint_failure_rolls_back_team_replacement(migration):
     db, dialog, _, box = migration
     old = dict(box[0], name="Charizard", id=6, individual_id="old-team")
@@ -1018,9 +1052,8 @@ def test_two_aliases_cannot_fill_two_team_slots(migration):
     main.pop("individual_id")
     paths["team_path"].write_text(json.dumps([captured, main]))
     run(dialog)
-    assert not dialog.migration_successful
-    assert db.get_team() == []
-    assert paths["team_path"].exists()
+    assert dialog.migration_successful, dialog.log_area.toPlainText()
+    assert db.get_team() == [{"individual_id": "main"}]
 
 
 @pytest.mark.parametrize("source", ["mainpokemon", "items", "badges"])
