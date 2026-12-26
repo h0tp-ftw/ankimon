@@ -2400,7 +2400,7 @@ class AnkimonDB:
 
         # Does the pokemon being replaced exist?
         cursor.execute(
-            "SELECT is_main FROM captured_pokemon WHERE individual_id = ?",
+            "SELECT is_main, data FROM captured_pokemon WHERE individual_id = ?",
             (old_individual_id,),
         )
         row = cursor.fetchone()
@@ -2444,13 +2444,14 @@ class AnkimonDB:
                 (new_individual_id, is_main, obfuscated_data, old_individual_id),
             )
             replaced = cursor.rowcount > 0
-            if replaced and held_item is not None:
-                cursor.execute(
-                    "UPDATE items SET quantity = quantity + 1 WHERE item_name = ?",
-                    (held_item,),
-                )
-                if cursor.rowcount == 0:
-                    self.add_item(held_item, 1, commit=False)
+            if replaced:
+                if held_item is not None:
+                    cursor.execute(
+                        "UPDATE items SET quantity = quantity + 1 WHERE item_name = ?",
+                        (held_item,),
+                    )
+                    if cursor.rowcount == 0:
+                        self.add_item(held_item, 1, commit=False)
                 cursor.execute(
                         "DELETE FROM team WHERE individual_id = ?",
                         (old_individual_id,),
@@ -2465,7 +2466,6 @@ class AnkimonDB:
             conn.rollback()
             raise
         self._clear_reviewer_ownership_cache()
-        replaced = cursor.rowcount > 0
         # Trades acquire the incoming species just like a catch. Record it now
         # so encounter unlocks and the HUD do not lag until the next startup's
         # reconciliation sweep (or lose it if this Pokemon is traded again).
