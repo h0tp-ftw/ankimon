@@ -580,7 +580,9 @@ class Reviewer_Manager:
             return ""
 
         # The wild sprite is always the front one. The player's is the back one,
-        # except for a GIF with "view main front" on, which is turned around.
+        # except for a GIF with "view main front" on or when no back sprite exists
+        # and sprite lookup falls back to a front sprite; those face left and are
+        # flipped to face the enemy.
         enemy_sprite = main_sprite = ""
         if self.settings.get("gui.hud_enemy_sprite"):
             enemy_sprite = sprite_html(
@@ -590,12 +592,26 @@ class Reviewer_Manager:
         layout = int(self.settings.get("gui.show_mainpkmn_in_reviewer"))
         if layout > 0 and self.settings.get("gui.hud_player_sprite"):
             front = self.settings.compute_special_variable("view_main_front") == -1
-            main_sprite = sprite_html(
-                get_sprite_url(self.main_pokemon, "front" if front else "back"),
-                'class="force-flip"'
-                if front
-                else f'style="animation: ankimon-shake-flipped {self.myseconds}s ease;"',
+            main_url = get_sprite_url(self.main_pokemon, "front" if front else "back")
+            # Flip only when the sprite actually served is a front sprite (never
+            # flip back sprites, which already face the enemy).
+            is_front = (
+                front
+                or "/front_default/" in main_url
+                or "/front_default_gif/" in main_url
             )
+            if is_front:
+                main_attrs = (
+                    'class="force-flip" '
+                    f'style="animation: ankimon-shake-flipped {self.myseconds}s ease;"'
+                    if self.myseconds
+                    else 'class="force-flip"'
+                )
+            else:
+                main_attrs = (
+                    f'style="animation: ankimon-shake-normal {self.myseconds}s ease;"'
+                )
+            main_sprite = sprite_html(main_url, main_attrs)
 
         enemy = Battler(
             self.enemy_pokemon,
