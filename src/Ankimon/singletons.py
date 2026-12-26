@@ -550,6 +550,20 @@ def swap_ankimon_account():
         if reviewer is not None and services.reviewer is not None:
             services.reviewer.update_life_bar(reviewer, None, 0)
 
+        # Keep the Deck Browser / Deck Overview team grid in sync with the
+        # newly active account's setting and team.
+        try:
+            from .gui_classes.overview_team import (
+                refresh_team_overview,
+                register_overview_hooks,
+            )
+
+            was_registered = bool(getattr(services, "_overview_team_hook_handlers", ()))
+            register_overview_hooks()
+            refresh_team_overview(force=was_registered)
+        except Exception:
+            pass
+
         tooltip(f"Switched to {new_name}")
     except Exception as e:
         tooltip(f"Failed to switch account: {e}")

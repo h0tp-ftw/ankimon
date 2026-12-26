@@ -562,3 +562,32 @@ def register_overview_hooks() -> None:
     for hook, handler in handlers:
         hook.append(handler)
     setattr(services, _HANDLER_RECORD, handlers)
+
+
+def refresh_team_overview(force: bool = False) -> None:
+    """Refresh Anki's Deck Browser or Deck Overview to show the latest team.
+
+    No-op unless ``gui.team_deck_view`` is enabled (or *force* is true, used
+    when switching accounts so a previously shown grid is cleared if the new
+    account disabled it). Only refreshes ``deckBrowser`` or ``overview`` —
+    never touches the reviewer mid-card.
+    """
+    if not force:
+        settings = services.settings
+        if settings is None or settings.get("gui.team_deck_view") is not True:
+            return
+    try:
+        from aqt import mw
+    except ImportError:
+        return
+    if mw is None:
+        return
+    state = getattr(mw, "state", None)
+    if state == "deckBrowser":
+        deck_browser = getattr(mw, "deckBrowser", None)
+        if deck_browser is not None:
+            deck_browser.refresh()
+    elif state == "overview":
+        overview = getattr(mw, "overview", None)
+        if overview is not None:
+            overview.refresh()

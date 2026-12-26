@@ -1042,6 +1042,13 @@ class ProfileData:
         except Exception:
             pass
 
+        try:
+            from ..gui_classes.overview_team import refresh_team_overview
+
+            refresh_team_overview()
+        except Exception:
+            pass
+
         self._roster_cache = None
         return {
             "ok": True,
