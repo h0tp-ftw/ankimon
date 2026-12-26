@@ -51,11 +51,22 @@ def prepare():
     if anki < (24, 4):
         # Anki has no log yet. Python then prints a warning to stderr, and Anki opens an
         # error window for each, such as when the battle engine doesn't know a move.
-        logging.getLogger(__package__).addHandler(logging.NullHandler())
+        # Errors go to our own log instead. The warnings would fill it at every turn.
+        log = logging.getLogger(__package__)
+        log.handlers = [_OwnLog(logging.ERROR)]
+        log.propagate = False  # Another add-on may print whatever reaches it.
     if (25, 2) <= anki < (26, 5):
         from aqt import gui_hooks
 
         gui_hooks.theme_did_change.append(_undo_forced_dark)
+
+
+class _OwnLog(logging.Handler):
+    """Write to ``app.log``, as soon as ``ShowInfoLogger`` has opened it."""
+
+    def emit(self, record):
+        for handler in logging.getLogger("ShowInfoLogger").handlers:
+            handler.handle(record)
 
 
 def _undo_forced_dark():
@@ -63,7 +74,8 @@ def _undo_forced_dark():
 
     Anki 25.02 to 25.09 then lets Chromium darken its pages, until the next start. That
     inverts the sprites and hides the gold name of a shiny Pokémon, and a page can't
-    refuse it while the system itself is light.
+    refuse it while the system itself is light. Cards with colors of their own keep them
+    too, as they do after a start in the dark.
     """
     from aqt import mw
     from aqt.qt import QWebEngineSettings

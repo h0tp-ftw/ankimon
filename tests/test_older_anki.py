@@ -39,9 +39,9 @@ def anki(monkeypatch):
         return SimpleNamespace(QueryOp=query_op, hooks=hooks)
 
     log = logging.getLogger("Ankimon")
-    before = log.handlers[:]
-    yield pretend
-    log.handlers[:] = before
+    monkeypatch.setattr(log, "handlers", log.handlers[:])
+    monkeypatch.setattr(log, "propagate", True)
+    return pretend
 
 
 class _Script:
@@ -133,6 +133,29 @@ def test_warnings_open_no_error_windows_before_anki_had_a_log(anki, version, sil
     log.handlers[:] = []
     older_anki.prepare()
     assert bool(log.handlers) is silent
+    assert log.propagate is not silent
+
+
+def test_errors_go_to_our_own_log_instead(anki, monkeypatch, capsys):
+    """Only once, also after a reload, and never to what another add-on prints."""
+
+    def keep(name):
+        records, handler = [], logging.Handler()
+        handler.emit = lambda record: records.append(record.getMessage())
+        monkeypatch.setattr(logging.getLogger(name), "handlers", [handler])
+        return records
+
+    anki("2.1.66")
+    own, printed = keep("ShowInfoLogger"), keep(None)
+    older_anki.prepare()
+    older_anki.prepare()
+    log = logging.getLogger("Ankimon.card_hooks")
+    log.warning("not a known move")
+    log.error("nothing was saved")
+    assert (own, printed) == (["nothing was saved"], [])
+    logging.getLogger("ShowInfoLogger").handlers = []  # It isn't open yet.
+    log.error("too early")
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize(

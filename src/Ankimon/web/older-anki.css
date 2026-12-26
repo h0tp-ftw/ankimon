@@ -53,16 +53,20 @@
     /* The ground under a Pokémon, in the PC and on Team */
     #pc-picture::before, .slot::after { background: var(--ground, transparent); opacity: 0.34; }
 
+    :is(.stage, .app-container) { --page: 13, 17, 23; }  /* --bg-dark */
+    :root[data-theme="light"] :is(.stage, .app-container) { --page: 246, 248, 250; }
+
     /* The arena on Team. All of it has the color of the type, under a thin layer of one of these. */
     .stage {
-        --page: 13, 17, 23;  /* --bg-dark */
         --ink: 12, 17, 24;  /* --type-ink */
         --light: 255, 255, 255;
         background:
             linear-gradient(rgba(var(--page), 0.86) 0 18%, rgba(var(--page), 0.79) 0 34%, rgba(var(--page), 0.72) 0) 0 0 / 100% var(--row, 100%),
             var(--type);
     }
-    :root[data-theme="light"] .stage { --page: 246, 248, 250; --deep: 0.8; }
+    /* How much of the page's color is over the names. In team.css, --deep is what is left of the type's. */
+    :root[data-theme="light"] .stage { --cover: 0.8; }
+    #stage:has(.px-gift) { --cover: 0.9; }
     .stage::before { background: linear-gradient(rgba(var(--page), 0.6) 0 0), var(--type); }
     .stage::after {
         --crest: repeating-linear-gradient(90deg, rgba(var(--light), 0.4) 0 16px, transparent 0 32px);
@@ -73,7 +77,7 @@
             var(--crest) var(--lower-row), var(--waves) var(--lower-row),
             var(--crest) var(--upper-row), var(--waves) var(--upper-row),
             linear-gradient(transparent var(--below), var(--bg-side) 0) 0 0 / 100% var(--row, 100%),
-            linear-gradient(transparent calc(var(--top) + 4px), rgba(var(--light), 0.4) 0 calc(var(--top) + 8px), transparent 0 calc(var(--top) + 16px), rgba(var(--page), 0.36) 0 calc(var(--below) - var(--name)), rgba(var(--page), var(--deep, 0.6)) 0) 0 0 / 100% var(--row, 100%),
+            linear-gradient(transparent calc(var(--top) + 4px), rgba(var(--light), 0.4) 0 calc(var(--top) + 8px), transparent 0 calc(var(--top) + 16px), rgba(var(--page), 0.36) 0 calc(var(--below) - var(--name)), rgba(var(--page), var(--cover, 0.6)) 0) 0 0 / 100% var(--row, 100%),
             linear-gradient(transparent calc(var(--top) + 4px), var(--type) 0) 0 0 / 100% var(--row, 100%);
     }
     .rock {
@@ -99,6 +103,7 @@
     .ditto-paper { fill: white; }
     .ditto-dark { fill: var(--line-hover); }
     .dig[data-section="developer"] { --gem: var(--type-poison); }
+    .app-container:has(> .page-swings) { box-shadow: inset 0 0 0 100vmax rgba(var(--page), calc(var(--dusk, 0) * 0.8)); }
     [data-toast~="bread"]:not([data-toast~="burnt"]) .side { --ink: var(--type-ink); }
     .light-kept:not(.light-low) #recent-changes:is(:hover, :focus-within) { --veil: black; }
     [data-studio]:not([data-studio="rest"]) #recent-changes { --veil: var(--bg-dark); }
@@ -111,10 +116,9 @@
         background-clip: text;
     }
     :root[data-theme="light"] .grotto-word.pearly { --top: var(--type-ghost); --one: var(--type-ghost); --two: var(--type-ghost); --three: var(--type-ghost); }
-    /* In the light theme, the words in the barn lie on the barn itself, and those in the panels
-       on black for the night. The lighthouse has words with the same class. */
+    /* In the light theme, the words in the barn lie on the barn itself, also those in the panels.
+       The lighthouse has words with the same class. */
     :root[data-theme="light"]:has(.barn) .after-dark > .side-frame { --plate: transparent; }
-    :root[data-theme="light"]:has(.barn) .after-dark:not(.at-dawn) > .side-frame { --plate: black; }
     :root[data-theme="light"]:has(.barn) :is(.after-dark:not(.sidebar, .side), .side.after-dark > :not(.custom-select), .side.after-dark .custom-select-trigger) {
         --line: transparent; --line-soft: transparent; --bg-card: transparent; --bg-darker: transparent; --disabled: transparent; --nav-current: transparent; --stepper-hover: transparent;
         --value: var(--text-bright); --text-muted: var(--text-bright); --text-nav: var(--text-bright); --text-off: var(--text-bright); --switch-off: var(--text-bright);
