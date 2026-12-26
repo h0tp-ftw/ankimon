@@ -44,6 +44,9 @@ def mobile_sync_guard(*, wait=True):
 _desktop_session_revlog_ids: set[int] = set()
 _desktop_session_card_ids: set[int] = set()
 MOBILE_QUEUE_CAP = 10_000
+# Some battles never end, such as Splash against Harden. Without a limit, one of
+# them would hold back every review behind it.
+AUTO_RESOLVE_TURN_LIMIT = 100
 
 
 def _mobile_battle_language() -> str:
@@ -1071,6 +1074,19 @@ def _remember_replay(db):
         )
 
 
+def _release_replay(conn, first_id):
+    """Auto-Resolve All took over the battle that starts at review ``first_id``.
+
+    A sync may finish it now. The reviews before it stay part of the replay, so
+    Undo still brings the replay back with them.
+    """
+    conn.execute(
+        "UPDATE metadata SET value = ? "
+        "WHERE key = 'mobile_replay_end' AND CAST(value AS INTEGER) >= ?",
+        (str(first_id - 1), first_id),
+    )
+
+
 class StaleMobileReplay(ValueError):
     """The replay's save or queued reviews changed since it was simulated."""
 
@@ -1987,11 +2003,15 @@ def _run_mobile_battles_impl(
         current_battle_cash = 0
 
     move_uses = {}
+    uses_before_battle = {}
     hp_lost = 0
     encounters_fought = 0
     reviews_spent_for_resolved = 0
     resolved_encounters = 0
     current_encounter_reviews = 0
+    battle_turns = 0
+    unfinished_reviews = 0
+    stopped = False
 
     caught_pokemon = []
     defeated_pokemon = []
@@ -2036,6 +2056,7 @@ def _run_mobile_battles_impl(
                         }
                     )
                     if cb_res is False:
+                        stopped = True
                         break
                 except TypeError:
                     try:
@@ -2043,6 +2064,7 @@ def _run_mobile_battles_impl(
                             total_reviews_processed, len(reviews_to_process)
                         )
                         if cb_res is False:
+                            stopped = True
                             break
                     except Exception:
                         pass
@@ -2064,6 +2086,7 @@ def _run_mobile_battles_impl(
                 if current_enemy_pokemon is None:
                     encounters_fought += 1
                     current_encounter_reviews = len(current_turn_reviews)
+                    uses_before_battle = {k: list(v) for k, v in move_uses.items()}
 
                     _seed_encounter(current_turn_reviews[0])
                     encounter_idx += 1
@@ -2107,7 +2130,9 @@ def _run_mobile_battles_impl(
                     mutator_full_reset = 1
                     engine_state = None
                     hp_lost = 0
+                    battle_turns = 0
 
+                battle_turns += 1
                 engine_state, mutator_full_reset, battle_info, _, _ = _simulate_turn(
                     main_pokemon_clone,
                     current_enemy_pokemon,
@@ -2249,9 +2274,12 @@ def _run_mobile_battles_impl(
                     for c in team_clones:
                         _heal_to_full(c)
 
-                elif isinstance(companion_hp, (int, float)) and companion_hp <= 0:
+                elif (
+                    fainted := isinstance(companion_hp, (int, float))
+                    and companion_hp <= 0
+                ) or battle_turns >= AUTO_RESOLVE_TURN_LIMIT:
                     if commit:
-                        remember("lost")
+                        remember("lost" if fainted else "escaped")
 
                     reviews_spent_for_resolved += current_encounter_reviews
                     resolved_encounters += 1
@@ -2260,8 +2288,17 @@ def _run_mobile_battles_impl(
                         _heal_to_full(c)
 
         total_reviews_processed -= len(current_turn_reviews)
-        if commit and current_enemy_pokemon is not None:
-            remember("escaped")
+        if current_enemy_pokemon is not None:
+            # The reviews ran out, or the player pressed Stop, before anyone
+            # fainted. As in a replay, nothing of this battle is saved and its
+            # reviews stay in the queue until there are enough to finish it.
+            unfinished_reviews = current_encounter_reviews
+            total_reviews_processed -= unfinished_reviews
+            encounters_fought -= 1
+            encounter_idx -= 1
+            move_uses = uses_before_battle
+            if commit:
+                gained_cash = terms.reward(total_reviews_processed)
     finally:
         utils.load_collected_pokemon_ids = orig_load_ids
 
@@ -2375,6 +2412,10 @@ def _run_mobile_battles_impl(
         res_ids = [r["id"] for r in reviews_list[:total_reviews_processed]]
         for rid in res_ids:
             db.mark_mobile_battle_resolved(rid)
+        if unfinished_reviews and not stopped:
+            _release_replay(
+                db._get_connection(), reviews_list[total_reviews_processed]["id"]
+            )
 
         if encounters_fought:
             _save_encounter_count(db._get_connection(), encounter_idx)
@@ -2396,6 +2437,7 @@ def _run_mobile_battles_impl(
             "trainer_xp_gained": total_trainer_xp,
             "caught_list": caught_pokemon_list,
             "reviews_processed": total_reviews_processed,
+            "unfinished_reviews": unfinished_reviews,
         }
     else:
         # Estimate extrapolation
@@ -2441,8 +2483,11 @@ def _run_mobile_battles_impl(
         else:
             encounters_count = resolved_encounters
 
-        # Show the same carried reviews, held item and daily cap as payment.
+        # Show the same carried reviews, held item and daily cap as payment. A
+        # battle that won't finish pays nothing yet.
         total_reviews_count = len(reviews_list)
+        if not extra_reviews:
+            total_reviews_count -= unfinished_reviews
         cash_gained = terms.reward(total_reviews_count)
 
         return {

@@ -187,6 +187,176 @@ def test_auto_resolve_waits_for_a_battle_that_ran_out_of_reviews(mobile, monkeyp
     assert not in_progress()
 
 
+def _scripted_battles(monkeypatch, s, *lengths):
+    """Battle N is won on its turn ``lengths[N]``, and every turn lands a tracked move."""
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+    fought = []
+
+    def simulate(companion, enemy, user_move, enemy_move, reset, state, grade, **_):
+        turn = (state or 0) + 1
+        if turn == 1:
+            fought.append(enemy)
+        if turn == lengths[len(fought) - 1]:
+            enemy.hp = 0
+        info = {"user_move": "psyshieldbash", "user_move_landed": True}
+        return info, turn, 0, 1, 0, []
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", simulate)
+
+
+def test_auto_resolve_all_keeps_a_battle_it_cannot_finish(mobile, monkeypatch):
+    """#1443: on Manual, the wild Pokémon "escaped" with every waiting review."""
+    s = mobile
+    s.settings.set("mobile.resolution_mode", "manual")
+    _scripted_battles(monkeypatch, s, 5, 5, 5)
+    before = s.rows()
+    assert s.preview()["unfinished"]
+    result = s.bulk()
+    assert result["success"], result
+    assert result["unfinished_reviews"] == 3
+    assert result["resolved"] == result["reviews_processed"] == 0
+    assert result["cash_gained"] == result["trainer_xp_gained"] == 0
+    assert s.db.get_mobile_history() == []
+    assert s.rows() == before  # queue, cash, encounter count: nothing moved
+    assert s.undo.latest(s.db) is None
+    assert s.card.cash == 20
+
+    _queue(s.db, 2, first=600)
+    result = s.bulk()
+    assert (result["resolved"], result["unfinished_reviews"]) == (1, 0)
+    assert s.db.get_pending_mobile_count() == 0
+    (row,) = s.db.get_mobile_history()
+    assert row["outcome"] in ("caught", "defeated")
+
+
+@pytest.mark.parametrize("cards_per_round", [1, 2])
+def test_auto_resolve_all_pays_only_for_the_battles_it_finished(
+    mobile, monkeypatch, cards_per_round
+):
+    """The kept battle is paid once: when it is finished."""
+    s = mobile
+    s.settings.set("battle.cards_per_round", cards_per_round)
+    s.main.id, s.main.name, s.main.evo_condition = 234, "stantler", 0
+    s.db.save_main_pokemon(s.main.to_dict())
+    uses = lambda: s.db.get_pokemon(s.main.individual_id)["evo_condition"]  # noqa: E731
+    _queue(s.db, 5 * cards_per_round - 3, first=503)  # five turns: 2 + 3 of 4
+    before = s.rows()
+    _scripted_battles(monkeypatch, s, 2, 4)
+    result = s.bulk()
+    assert result["resolved"] == 1
+    assert result["reviews_processed"] == 2 * cards_per_round
+    assert result["unfinished_reviews"] == 3 * cards_per_round
+    assert result["cash_gained"] == 20 * cards_per_round
+    assert s.db.get_pending_mobile_count() == 3 * cards_per_round
+    (row,) = s.db.get_mobile_history()
+    assert row["cash_gained"] == result["cash_gained"]
+    assert uses() == 2  # not the three of the kept battle
+    assert s.sync._encounter_count(s.db, cards_per_round) == 1
+
+    played = result["reviews_processed"]
+    assert s.undo.undo(s.db, s.undo.latest(s.db)["id"]) == played
+    assert s.rows() == before
+    _scripted_battles(monkeypatch, s, 2, 4)
+    assert s.bulk()["reviews_processed"] == played
+
+    _queue(s.db, cards_per_round, first=600)
+    _scripted_battles(monkeypatch, s, 4)
+    result = s.bulk()
+    assert (result["resolved"], result["unfinished_reviews"]) == (1, 0)
+    assert result["cash_gained"] == 40 * cards_per_round
+    assert uses() == 6
+    assert s.sync._encounter_count(s.db, cards_per_round) == 2
+    assert s.db.get_pending_mobile_count() == 0
+
+
+def test_a_battle_that_never_ends_does_not_block_the_queue(mobile, monkeypatch):
+    s = mobile
+    limit = s.sync.AUTO_RESOLVE_TURN_LIMIT
+    s.sync.dismiss_mobile_reviews(s.db)
+    _queue(s.db, limit - 1, first=1000)
+    _scripted_battles(monkeypatch, s, None)
+    result = s.bulk()
+    assert (result["resolved"], result["unfinished_reviews"]) == (0, limit - 1)
+
+    _queue(s.db, 4, first=2000)
+    _scripted_battles(monkeypatch, s, None, 2, 9)
+    result = s.bulk()
+    assert (result["resolved"], result["unfinished_reviews"]) == (2, 1)
+    assert s.db.get_pending_mobile_count() == 1
+    assert [row["outcome"] for row in s.db.get_mobile_history()] in (
+        ["caught", "escaped"],
+        ["defeated", "escaped"],
+    )
+
+
+def test_stop_keeps_the_reviews_of_the_battle_it_interrupts(mobile, monkeypatch):
+    s = mobile
+    _queue(s.db, 5, first=503)
+    _scripted_battles(monkeypatch, s, 2, 6)
+    result = s.sync.resolve_all(
+        s.db,
+        s.settings,
+        None,
+        s.card,
+        s.main,
+        day_cutoff=1,
+        progress_callback=lambda info: info["processed"] < 5,
+    )
+    assert (result["resolved"], result["reviews_processed"]) == (1, 2)
+    assert result["unfinished_reviews"] == 3
+    assert result["cash_gained"] == 20
+    assert s.db.get_pending_mobile_count() == 6
+    assert len(s.db.get_mobile_history()) == 1
+
+
+def test_the_estimate_pays_what_auto_resolve_all_pays(mobile, monkeypatch):
+    s = mobile
+    _queue(s.db, 2, first=503)
+    _scripted_battles(monkeypatch, s, 2, 4)
+    estimate = s.sync.run_mobile_battles(
+        commit=False,
+        db=s.db,
+        settings_obj=s.settings,
+        tracker=None,
+        trainer_card=s.card,
+        main_pokemon=s.main,
+        day_cutoff=1,
+    )
+    _scripted_battles(monkeypatch, s, 2, 4)
+    result = s.bulk()
+    assert estimate["encounters"] == result["resolved"] == 1
+    assert estimate["cash"] == result["cash_gained"] == 20
+
+
+def test_auto_resolve_all_takes_over_a_paused_replay(mobile, monkeypatch):
+    """The next sync finishes the battle it kept. Undo brings the replay back."""
+    s = mobile
+    s.settings.set("mobile.resolution_mode", "auto")
+    in_progress = lambda: s.sync.replay_in_progress(s.db)  # noqa: E731
+    _scripted_battles(monkeypatch, s, 1)
+    s.preview()
+    assert in_progress()
+    _scripted_battles(monkeypatch, s, 1, 5)
+    result = s.bulk()
+    assert (result["resolved"], result["unfinished_reviews"]) == (1, 2)
+    assert not in_progress()
+    s.undo.undo(s.db, s.undo.latest(s.db)["id"])
+    assert in_progress()
+
+    # Stop is not a decision to auto-resolve the rest.
+    _scripted_battles(monkeypatch, s, 5)
+    s.sync.resolve_all(
+        s.db,
+        s.settings,
+        None,
+        s.card,
+        s.main,
+        day_cutoff=1,
+        progress_callback=lambda info: info["processed"] < 2,
+    )
+    assert in_progress()
+
+
 def test_a_replay_is_remembered_only_where_a_sync_could_resolve_it(mobile):
     s = mobile
     s.settings.set("mobile.resolution_mode", "manual")
