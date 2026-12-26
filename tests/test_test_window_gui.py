@@ -1226,3 +1226,179 @@ def test_a_new_shake_retires_the_previous_turns_chain(make_window):
     # Retiring the old chain also settles both sprites, so the side the new
     # chain does not cover cannot stay frozen at a mid-shake offset.
     assert win._main_shake_offset == (0, 0)
+
+
+# --- issue #1328: item reward dialog must not steal keyboard focus ----------
+
+
+def _find_item_dialogs(parent):
+    from PyQt6.QtWidgets import QDialog
+
+    return [child for child in parent.findChildren(QDialog)]
+
+
+@pytest.mark.parametrize("method", ["display_item", "rate_display_item"])
+def test_item_reward_dialog_does_not_steal_focus(
+    make_window, tw_module, qapp, monkeypatch, method
+):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QWidget
+
+    win = make_window()
+    fake_mw = QWidget()
+    fake_mw.show()
+    fake_mw.activateWindow()
+    qapp.processEvents()
+    active_before = qapp.activeWindow()
+    monkeypatch.setattr(tw_module, "mw", fake_mw)
+
+    try:
+        getattr(win, method)("potion")
+        qapp.processEvents()
+
+        dialogs = _find_item_dialogs(fake_mw)
+        assert len(dialogs) == 1
+        dialog = dialogs[0]
+
+        assert dialog.windowTitle() == "Item received"
+        assert dialog.isModal() is False
+        assert dialog.hasFocus() is False
+        assert dialog.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating) is True
+        assert dialog.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose) is True
+        assert dialog.focusPolicy() == Qt.FocusPolicy.NoFocus
+        assert (
+            bool(dialog.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+        )
+        # Qt's offscreen QPA plugin unconditionally activates every newly mapped
+        # top-level window (even ToolTip), ignoring WA_ShowWithoutActivating and
+        # WindowDoesNotAcceptFocus. On real platforms, the parent stays active.
+        if qapp.platformName() != "offscreen":
+            assert qapp.activeWindow() is active_before
+            assert qapp.activeWindow() is not dialog
+    finally:
+        for dialog in _find_item_dialogs(fake_mw):
+            dialog.close()
+        fake_mw.close()
+        fake_mw.deleteLater()
+        qapp.processEvents()
+
+
+def test_display_item_closes_on_click(make_window, tw_module, qapp, monkeypatch):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QLabel, QWidget
+
+    win = make_window()
+    fake_mw = QWidget()
+    fake_mw.show()
+    monkeypatch.setattr(tw_module, "mw", fake_mw)
+
+    try:
+        win.display_item("potion")
+        qapp.processEvents()
+
+        dialogs = _find_item_dialogs(fake_mw)
+        assert len(dialogs) == 1
+        dialog = dialogs[0]
+        assert dialog.isVisible()
+
+        # Click directly on the item QLabel inside the dialog (not just the
+        # outer margin), matching what a player does to dismiss it.
+        item_label = dialog.findChild(QLabel)
+        assert item_label is not None
+        QTest.mouseClick(item_label, Qt.MouseButton.LeftButton)
+        qapp.processEvents()
+
+        assert _find_item_dialogs(fake_mw) == []
+    finally:
+        for dialog in _find_item_dialogs(fake_mw):
+            dialog.close()
+        fake_mw.close()
+        fake_mw.deleteLater()
+        qapp.processEvents()
+
+
+def test_display_item_auto_closes_after_timeout(
+    make_window, tw_module, qapp, monkeypatch
+):
+    from PyQt6.QtWidgets import QWidget
+
+    win = make_window()
+    fake_mw = QWidget()
+    fake_mw.show()
+    monkeypatch.setattr(tw_module, "mw", fake_mw)
+    monkeypatch.setattr(tw_module, "_ITEM_REWARD_TIMEOUT_MS", 40)
+
+    try:
+        win.display_item("potion")
+        qapp.processEvents()
+        assert len(_find_item_dialogs(fake_mw)) == 1
+
+        _drain_timers(qapp, ms=250)
+        assert _find_item_dialogs(fake_mw) == []
+    finally:
+        for dialog in _find_item_dialogs(fake_mw):
+            dialog.close()
+        fake_mw.close()
+        fake_mw.deleteLater()
+        qapp.processEvents()
+
+
+def test_display_item_click_before_timeout_leaves_no_dangling_timer(
+    make_window, tw_module, qapp, monkeypatch
+):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QWidget
+
+    win = make_window()
+    fake_mw = QWidget()
+    fake_mw.show()
+    monkeypatch.setattr(tw_module, "mw", fake_mw)
+    monkeypatch.setattr(tw_module, "_ITEM_REWARD_TIMEOUT_MS", 40)
+
+    try:
+        win.display_item("potion")
+        qapp.processEvents()
+        dialog = _find_item_dialogs(fake_mw)[0]
+
+        QTest.mouseClick(dialog, Qt.MouseButton.LeftButton)
+        qapp.processEvents()
+        assert _find_item_dialogs(fake_mw) == []
+
+        # Letting the original timeout elapse after dismissal must be a no-op.
+        _drain_timers(qapp, ms=200)
+        assert _find_item_dialogs(fake_mw) == []
+    finally:
+        for dialog in _find_item_dialogs(fake_mw):
+            dialog.close()
+        fake_mw.close()
+        fake_mw.deleteLater()
+        qapp.processEvents()
+
+
+def test_display_item_stays_alive_when_mw_is_none(
+    make_window, tw_module, qapp, monkeypatch
+):
+    import gc
+
+    from PyQt6.QtWidgets import QDialog
+
+    win = make_window()
+    monkeypatch.setattr(tw_module, "mw", None)
+
+    before = set(qapp.topLevelWidgets())
+    win.display_item("potion")
+    gc.collect()
+    qapp.processEvents()
+
+    opened = [
+        w for w in qapp.topLevelWidgets() if w not in before and isinstance(w, QDialog)
+    ]
+    try:
+        assert len(opened) == 1
+        assert opened[0].isVisible()
+    finally:
+        for dialog in opened:
+            dialog.close()
+        qapp.processEvents()
