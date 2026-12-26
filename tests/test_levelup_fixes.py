@@ -49,11 +49,8 @@ def setup_real_modules():
     pkm_func = importlib.import_module("Ankimon.functions.pokemon_functions")
     find_experience_for_level = pkm_func.find_experience_for_level
 
-    trainer_func = importlib.import_module("Ankimon.functions.trainer_functions")
-
     # Force override find_experience_for_level on all target modules (encounter_functions and mobile_sync are not popped)
     pkm_func.find_experience_for_level = find_experience_for_level
-    trainer_func.find_experience_for_level = find_experience_for_level
 
     from Ankimon.functions import encounter_functions as ef
 

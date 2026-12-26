@@ -50,6 +50,20 @@ def calc_experience(base_experience, enemy_level):
     exp = base_experience * enemy_level / 7
     return exp
 
+def win_experience(base_experience, enemy_level, half_xp=False):
+    """XP for defeating a Pokémon, before XP Share and any Lucky Egg."""
+    exp = calc_experience(base_experience, enemy_level)
+    if half_xp:
+        exp *= 0.5
+    return max(1, math.ceil(exp))
+
+
+def lucky_egg_experience(exp, held_item):
+    """``exp`` as its recipient gets it. Apply this after XP Share's split: a
+    Lucky Egg boosts only what its own holder receives."""
+    return int(exp * 1.5) if held_item == "lucky-egg" else exp
+
+
 def get_multiplier_stats(stage):
     # Define the mapping of stage to factor
     stage_to_factor = {

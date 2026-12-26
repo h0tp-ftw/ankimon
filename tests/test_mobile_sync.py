@@ -467,6 +467,8 @@ def fixed_cp(monkeypatch):
     """Provide this test's CP seam without patching a shared module mock."""
     business = types.ModuleType("Ankimon.business")
     business.calculate_cp_from_dict = lambda data: 10
+    business.lucky_egg_experience = lambda exp, held_item: exp
+    business.win_experience = lambda base_experience, level, half_xp=False: 1
     monkeypatch.setitem(sys.modules, "Ankimon.business", business)
     monkeypatch.setattr(sys.modules["Ankimon"], "business", business, raising=False)
 
@@ -1369,6 +1371,191 @@ def test_a_bulk_run_counts_each_companions_own_uses(friendship_companion, monkey
     assert db.get_pokemon("FIRST")["evo_condition"] == first.evo_condition == 5
     assert db.get_pokemon("SECOND")["evo_condition"] == 8
     assert second.evo_condition == 7  # not the live main: only its record changes
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["replay", "bulk"])
+@pytest.mark.parametrize(
+    ("mode", "eggs", "shown", "fighter_xp", "holder_xp"),
+    [
+        # Only the Pokémon that fought can boost the win, not the live main.
+        (None, {"MAIN"}, 50, 50, 0),
+        (None, {"FIGHTER"}, 75, 75, 0),
+        # XP Share splits first; then each egg boosts its own holder's share,
+        # as in a desktop battle. What is shown is what the fighter gets.
+        ("classic", set(), 25, 25, 25),
+        ("classic", {"FIGHTER"}, 37, 37, 25),
+        ("classic", {"HOLDER"}, 25, 25, 37),
+        ("oras", {"FIGHTER"}, 75, 75, 50),
+        ("oras", {"HOLDER"}, 50, 50, 75),
+    ],
+)
+def test_mobile_lucky_egg_boosts_only_its_own_holder(
+    friendship_companion, monkeypatch, bulk, mode, eggs, shown, fighter_xp, holder_xp,
+):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main, fighter, _holder = (
+        state.create(
+            individual_id=name,
+            active=name == "MAIN",
+            held_item="lucky-egg" if name in eggs else None,
+        )
+        for name in ("MAIN", "FIGHTER", "HOLDER")
+    )
+    db.save_team([{"individual_id": "FIGHTER"}, {"individual_id": "HOLDER"}])
+    _queue(db, 1)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    monkeypatch.setattr(
+        state.sync,
+        "select_best_companion",
+        lambda team, enemy: next(c for c in team if c.individual_id == "FIGHTER"),
+    )
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "battle.automatic_battle": 2,
+        "trainer.xp_share": "HOLDER" if mode == "classic" else None,
+        "trainer.xp_share_mode": mode or "classic",
+    })
+
+    estimate = state.sync.estimate_pending_battles(
+        [{"id": 500, "ease": 3}], main, settings, None, None, db, day_cutoff=1
+    )
+    if bulk:
+        result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+    else:
+        pending = _preview(state, "FIGHTER", main, settings)
+        result = state.sync.commit_replay_outcome(
+            "defeat", pending, db, settings, None, main
+        )
+
+    assert result.get("success"), result
+    assert estimate["xp"] == result["xp_gained"] == shown
+    row, = db.get_mobile_history()
+    assert row["xp_gained"] == shown
+    assert db.get_pokemon("FIGHTER")["xp"] == fighter_xp
+    assert db.get_pokemon("HOLDER")["xp"] == holder_xp
+    assert db.get_pokemon("MAIN")["xp"] == 0
+
+
+@pytest.mark.parametrize("egg", [False, True], ids=["no-egg", "egg"])
+def test_resolve_all_pays_the_shares_it_shows(friendship_companion, monkeypatch, egg):
+    """An odd win gives the fighter the larger half in every battle, not once a run."""
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    fighter = state.create(individual_id="FIGHTER", held_item="lucky-egg" if egg else None)
+    state.create(individual_id="HOLDER")
+    db.save_team([{"individual_id": "FIGHTER"}])
+    _queue(db, 2)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    business = sys.modules["Ankimon.business"]
+    monkeypatch.setattr(business, "win_experience", lambda *args: 51)
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "battle.automatic_battle": 2,
+        "trainer.xp_share": "HOLDER",
+        "trainer.xp_share_mode": "classic",
+    })
+
+    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+
+    shown = 2 * (39 if egg else 26)
+    assert result["xp_gained"] == shown
+    assert db.get_pokemon("FIGHTER")["xp"] == shown
+    assert db.get_pokemon("HOLDER")["xp"] == 2 * 25
+
+
+def test_resolve_all_shows_what_it_pays_when_xp_share_changes_during_a_win(
+    friendship_companion, monkeypatch
+):
+    """Releasing the holder clears the live setting before it deletes the record."""
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    fighter = state.create(individual_id="FIGHTER")
+    state.create(individual_id="HOLDER")
+    db.save_team([{"individual_id": "FIGHTER"}])
+    _queue(db, 1)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    business = sys.modules["Ankimon.business"]
+    monkeypatch.setattr(business, "win_experience", lambda *args: 51)
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "battle.automatic_battle": 2,
+        "trainer.xp_share": "HOLDER",
+        "trainer.xp_share_mode": "classic",
+    })
+    split = state.sync._xp_share_split
+
+    def split_then_clear(*args, **kwargs):
+        share = split(*args, **kwargs)
+        settings.set("trainer.xp_share", None)
+        return share
+
+    monkeypatch.setattr(state.sync, "_xp_share_split", split_then_clear)
+    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+
+    assert db.get_pokemon("FIGHTER")["xp"] == 26
+    assert db.get_pokemon("HOLDER")["xp"] == 25
+    assert result["xp_gained"] == 26
+    assert [entry["xp_gained"] for entry in db.get_mobile_history()] == [26]
+
+
+@pytest.mark.parametrize(
+    ("choice", "before", "after", "stale"),
+    [
+        ("defeat", "lucky-egg", None, True),
+        ("defeat", None, "lucky-egg", True),
+        ("defeat", None, "leftovers", False),  # doesn't change the XP
+        ("defeat", "leftovers", "lucky-egg", True),
+        ("catch", "lucky-egg", None, False),  # a catch gives no XP
+    ],
+)
+def test_a_defeat_replayed_with_another_held_item_is_stale(
+    friendship_companion, monkeypatch, choice, before, after, stale,
+):
+    """The preview showed XP for the item held then, so it can't be paid with another."""
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    fighter = state.create(individual_id="FIGHTER", held_item=before)
+    holder = state.create(individual_id="HOLDER")
+    db.save_team([{"individual_id": "FIGHTER"}, {"individual_id": "HOLDER"}])
+    _queue(db, 1)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "trainer.xp_share": holder.individual_id,
+        "trainer.xp_share_mode": "classic",
+    })
+    pending = _preview(state, "FIGHTER", main, settings)
+
+    # The item changes after the commit's first checks, just before its transaction.
+    transaction = state.sync._mobile_transaction
+
+    def change_item_first(*args, **kwargs):
+        with db.pokemon_reward_transaction("FIGHTER") as record:
+            record["held_item"] = after
+        return transaction(*args, **kwargs)
+
+    monkeypatch.setattr(state.sync, "_mobile_transaction", change_item_first)
+    result = state.sync.commit_replay_outcome(choice, pending, db, settings, None, main)
+
+    assert result["success"] is not stale, result
+    assert result.get("stale", False) is stale
+    assert db.get_pending_mobile_count() == (1 if stale else 0)
+    assert len(db.get_mobile_history()) == (0 if stale else 1)
+    if stale:
+        assert db.get_pokemon("FIGHTER")["xp"] == 0
+        assert db.get_pokemon("HOLDER")["xp"] == 0
 
 
 def test_a_preview_resolved_by_a_bulk_run_is_stale(friendship_companion, monkeypatch):
