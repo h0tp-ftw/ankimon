@@ -1282,11 +1282,21 @@ def _pay_trainer(db, settings, card, terms, reviews, xp, after_commit):
 
 
 def dismiss_mobile_reviews(db):
-    with mobile_sync_guard(), _mobile_transaction(db, kind="dismiss") as (conn, _):
-        count = conn.execute(
-            "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0",
-            (int(time.time() * 1000),),
-        ).rowcount
+    now_ms = int(time.time() * 1000)
+    with mobile_sync_guard():
+        with _mobile_transaction(db, kind="dismiss") as (conn, _):
+            revlog_ids = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT revlog_id FROM pending_mobile_battles WHERE resolved=0"
+                ).fetchall()
+            ]
+            count = conn.execute(
+                "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0",
+                (now_ms,),
+            ).rowcount
+        if revlog_ids:
+            db.sync_resolutions_to_other_db(revlog_ids, now_ms)
     return count
 
 
