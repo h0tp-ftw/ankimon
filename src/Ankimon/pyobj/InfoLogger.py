@@ -91,9 +91,35 @@ class ShowInfoLogger:
                     return
 
                 msg_box = QMessageBox()
-                msg_box.setWindowTitle("Log Message")
+                msg_box.setWindowTitle("Ankimon")
                 msg_box.setText(message)
                 msg_box.setIcon(QMessageBox.Icon.Information)
+                active_modal = getattr(QApplication, "activeModalWidget", None)
+                active_window = getattr(QApplication, "activeWindow", None)
+                owner = (
+                    active_modal() if callable(active_modal) else None
+                ) or (active_window() if callable(active_window) else None)
+                if owner is not None:
+                    owner_win = owner.window()
+                    msg_box.winId()
+                    box_handle = msg_box.windowHandle()
+                    owner_handle = (
+                        owner_win.windowHandle() if owner_win is not None else None
+                    )
+                    if (
+                        owner_win is not None
+                        and owner_handle is None
+                        and owner_win.isVisible()
+                    ):
+                        owner_win.winId()
+                        owner_handle = owner_win.windowHandle()
+                    if box_handle is not None and owner_handle is not None:
+                        box_handle.setTransientParent(owner_handle)
+                    if owner_win is not None:
+                        msg_box.adjustSize()
+                        frame = msg_box.frameGeometry()
+                        frame.moveCenter(owner_win.frameGeometry().center())
+                        msg_box.move(frame.topLeft())
                 msg_box.exec()
             except Exception:
                 pass
