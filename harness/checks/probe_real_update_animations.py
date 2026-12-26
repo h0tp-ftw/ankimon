@@ -122,10 +122,18 @@ def main(names):
             QTest.qWait(120)
             at = f"{width}x{height}"
             found[at] = picture()
-            if plain and differing(found[at], plain[at]) < FEWEST:
-                # An older browser sometimes leaves a canvas out of a single picture.
-                QTest.qWait(400)
-                found[at] = picture()
+            # In an older browser, a single picture can show the page as it was before the
+            # window changed, or leave out a canvas.
+            if plain:
+                if differing(found[at], plain[at]) < FEWEST:
+                    QTest.qWait(400)
+                    found[at] = picture()
+                continue
+            for _ in range(10):
+                QTest.qWait(150)
+                before, found[at] = found[at], picture()
+                if differing(found[at], before) < FEWEST:
+                    break
         window.resize(1180, 720)
         return found
 

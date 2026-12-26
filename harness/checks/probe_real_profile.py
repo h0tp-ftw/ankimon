@@ -514,14 +514,18 @@ def _check_arrow_keys(profile, window):
             };
         })()
     """
+    seen = """
+        (() => {
+            const {scrollWidth, scrollHeight, clientWidth, clientHeight} = document.querySelector('.content-scroll');
+            const tabs = Array.from(document.querySelectorAll('.px-tab')).filter(e => e.getClientRects().length);
+            return [tabs.length, innerWidth, innerHeight, `${scrollWidth} x ${scrollHeight} in ${clientWidth} x ${clientHeight}`];
+        })()
+    """
     for (width, height), tabs in SIZES.items():
         window.resize(width, height)
-        profile.wait(f"innerWidth === {width}", f"the page is not {width} px wide")
-        profile.wait(
-            f"Array.from(document.querySelectorAll('.px-tab'))"
-            f".filter(e => e.getClientRects().length).length === {len(tabs)}",
-            f"tabs did not settle for width {width}",
-        )
+        assert _wait_until(
+            lambda: profile.js(seen)[:3] == [len(tabs), width, height], 8
+        ), f"tabs did not settle for {width} x {height}: {profile.js(seen)}"
         result = profile.js(walk)
         expected = {"tabs": tabs, "covered": [], "missed": [], "wide": False}
         assert result == expected, (width, result)
