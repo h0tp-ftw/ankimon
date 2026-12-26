@@ -2,7 +2,7 @@ import json
 import os
 import shutil
 from pathlib import Path
-from ..resources import user_path
+from ..resources import addon_dir, user_path
 from ..services import services
 from ..functions.hp_recovery import regenerates
 
@@ -211,6 +211,39 @@ def _stored_config(config):
     }
 
 
+# Defaults of 1.41-E and older that are different today. Anki stored them as well, so
+# such a value is not a choice of the player, and today's default applies.
+_DEFAULTS_BEFORE_CONFIG_OBF = {
+    "controls.key_for_opening_closing_ankimon": "Ctrl+N",
+    "gui.reviewer_image_gif": False,
+    "misc.gen7": False,
+    "misc.gen8": False,
+}
+
+
+def _settings_from_meta_json():
+    """The settings of 1.41-E and older, which Anki kept in ``meta.json``, or ``{}``.
+
+    Anki never removes them, so only a save that still has to be migrated gets them.
+    Otherwise they would come back when a player starts over with a newer version.
+    """
+    if not (user_path / "mypokemon.json").is_file():
+        return {}
+    try:
+        meta = json.loads((addon_dir / "meta.json").read_text(encoding="utf-8"))
+        stored = meta["config"].items()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    return {
+        k: v
+        for k, v in stored
+        if (k in DEFAULT_CONFIG or k in RENAMED_KEYS)
+        and not (
+            k in _DEFAULTS_BEFORE_CONFIG_OBF and v == _DEFAULTS_BEFORE_CONFIG_OBF[k]
+        )
+    }
+
+
 class Settings:
     def __init__(self):
         self.config = self.load_config()
@@ -279,6 +312,9 @@ class Settings:
                         f"Ankimon: Error loading config from config.obf: {e}. Falling back to default config."
                     )
                     config = {}
+            else:
+                config = _settings_from_meta_json()
+                self._apply_type_coercion(config)
 
         # Normalize a DB scalar-encoding artifact: the config table stores
         # plain scalars via str(), so a persisted Python None comes back as

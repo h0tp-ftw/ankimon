@@ -146,6 +146,7 @@ def isolated_env(tmp_path):
 
     resources_stub = types.ModuleType("Ankimon.resources")
     resources_stub.user_path = user_path
+    resources_stub.addon_dir = tmp_path
     resources_stub.csv_file_items_cost = tmp_path / "items.csv"
     resources_stub.mypokemon_path = tmp_path / "mypokemon.json"
     resources_stub.mainpokemon_path = tmp_path / "mainpokemon.json"
