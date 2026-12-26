@@ -2862,23 +2862,35 @@ class AnkimonDB:
         fling_power = None
         fling_effect_id = None
 
-        # Look up metadata from items.csv
+        # Look up metadata from items.csv. Disambiguate colliding identifiers
+        # such as "metronome" (row 254 held item vs row 20118 TM) by category.
+        want_tm = isinstance(extra_data, dict) and extra_data.get("type") == "TM"
         if Path(csv_file_items_cost).is_file():
             try:
                 with open(csv_file_items_cost, "r", encoding="utf-8") as f:
                     reader = csv.DictReader(f)
+                    matched = None
+                    first_match = None
                     for r in reader:
-                        if r["identifier"] == item_name:
-                            item_id = int(r["id"])
-                            if r.get("category_id"):
-                                category_id = int(r["category_id"])
-                            if r.get("cost"):
-                                cost = int(r["cost"])
-                            if r.get("fling_power"):
-                                fling_power = int(r["fling_power"])
-                            if r.get("fling_effect_id"):
-                                fling_effect_id = int(r["fling_effect_id"])
+                        if r["identifier"] != item_name:
+                            continue
+                        if first_match is None:
+                            first_match = r
+                        if want_tm == (r.get("category_id") == "37"):
+                            matched = r
                             break
+                    if matched is None:
+                        matched = first_match
+                    if matched is not None:
+                        item_id = int(matched["id"])
+                        if matched.get("category_id"):
+                            category_id = int(matched["category_id"])
+                        if matched.get("cost"):
+                            cost = int(matched["cost"])
+                        if matched.get("fling_power"):
+                            fling_power = int(matched["fling_power"])
+                        if matched.get("fling_effect_id"):
+                            fling_effect_id = int(matched["fling_effect_id"])
             except Exception as e:
                 self._log(
                     "error", f"Failed to look up item '{item_name}' in items.csv: {e}"

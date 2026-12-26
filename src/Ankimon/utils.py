@@ -468,12 +468,16 @@ del _prefix, _suffix
 
 
 _random_item_cache: Optional[list[str]] = None
+_available_tm_types_cache: Optional[frozenset[str]] = None
+_tm_move_types_cache: Optional[dict[str, str]] = None
 
 
 def clear_utils_caches():
     """Clear utils.py performance caches when a profile closes or assets change."""
-    global _random_item_cache
+    global _random_item_cache, _available_tm_types_cache, _tm_move_types_cache
     _random_item_cache = None
+    _available_tm_types_cache = None
+    _tm_move_types_cache = None
 
     from .functions.pokemon_functions import invalidate_shiny_charm_cache
     from .pyobj.ankimon_shop import invalidate_daily_items_pool
@@ -483,16 +487,39 @@ def clear_utils_caches():
     invalidate_daily_items_pool()
 
 
+def _is_tm_item_row(row: dict) -> bool:
+    return (
+        row.get("category_id") == 37
+        or (row.get("extra_data") or {}).get("type") == "TM"
+    )
+
+
+def _get_tm_move_types() -> dict[str, str]:
+    global _tm_move_types_cache
+    if _tm_move_types_cache is None:
+        from .functions.tm_learnset import get_all_tm_moves
+
+        move_types: dict[str, str] = {}
+        for move in get_all_tm_moves():
+            details = find_details_move(move) or {}
+            move_type = details.get("type")
+            if isinstance(move_type, str) and move_type:
+                move_types[move] = move_type.lower()
+        _tm_move_types_cache = move_types
+    return _tm_move_types_cache
+
+
 def get_review_item_pool() -> list[str]:
     """Return item identifiers eligible to be granted as review rewards.
 
     The downloaded item directory is scanned once and cached. When downloaded
     item sprites are absent, rewards are limited to available bundled items.
     """
-    global _random_item_cache
-    if _random_item_cache is None:
+    global _random_item_cache, _available_tm_types_cache
+    if _random_item_cache is None or _available_tm_types_cache is None:
         item_names: list[str] = []
         seen_names = set()
+        tm_types: set[str] = set()
 
         def add_item(name):
             if name in seen_names:
@@ -518,26 +545,78 @@ def get_review_item_pool() -> list[str]:
             files = []
         for file in files:
             if file.endswith(".png"):
-                add_item(file[:-4])
+                stem = file[:-4]
+                if stem.startswith("Bag_TM_") and stem.endswith("_SV_Sprite"):
+                    tm_type = stem[len("Bag_TM_") : -len("_SV_Sprite")].lower()
+                    if tm_type:
+                        tm_types.add(tm_type)
+                add_item(stem)
 
         for name, sprite_path in _BUNDLED_ITEM_SPRITES.items():
             if sprite_path.is_file():
                 add_item(name)
 
         _random_item_cache = item_names
+        _available_tm_types_cache = frozenset(tm_types)
     return list(_random_item_cache)
 
 
 def random_item() -> Optional[str]:
-    """Grant and return a random item with an available sprite."""
+    """Grant and return a random item or unowned TM with an available sprite."""
     item_names = get_review_item_pool()
+    available_tm_types = _available_tm_types_cache or frozenset()
 
-    if not item_names:
+    eligible_tms: list[str] = []
+    if available_tm_types:
+        owned_tms: set[str] = set()
+        owned_non_tms: set[str] = set()
+        db = services.db
+        if db is not None:
+            try:
+                rows = db.get_all_items() or []
+            except Exception:
+                rows = []
+            for row in rows:
+                if (row.get("quantity") or 0) <= 0:
+                    continue
+                name = row.get("item_name")
+                if not name:
+                    continue
+                if _is_tm_item_row(row):
+                    owned_tms.add(name)
+                else:
+                    owned_non_tms.add(name)
+
+        if owned_tms:
+            # Skip regular items colliding with an owned TM (e.g. metronome) so
+            # awarding the held item cannot increment the TM row.
+            item_names = [name for name in item_names if name not in owned_tms]
+
+        # Skip owned TMs and TMs colliding with an owned non-TM item (metronome).
+        eligible_tms = [
+            move
+            for move, move_type in _get_tm_move_types().items()
+            if move_type in available_tm_types
+            and move not in owned_tms
+            and move not in owned_non_tms
+        ]
+
+    if not item_names and not eligible_tms:
         return None
 
-    item_name = random.choice(item_names)
+    if eligible_tms:
+        item_name, is_tm = random.choice(
+            [(name, False) for name in item_names] + [(tm, True) for tm in eligible_tms]
+        )
+    else:
+        item_name = random.choice(item_names)
+        is_tm = False
+
     # add item to item list
-    give_item(item_name)
+    if is_tm:
+        give_item(item_name, "TM")
+    else:
+        give_item(item_name)
     return item_name
 
 
