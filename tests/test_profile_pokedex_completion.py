@@ -110,6 +110,11 @@ def profile_env(tmp_path, monkeypatch):
         "Ankimon.functions.move_locks",
         types.SimpleNamespace(carry=lambda stored, pokemon: pokemon),
     )
+    _load_module(
+        "Ankimon.functions.monthly_challenges",
+        _src / "Ankimon" / "functions" / "monthly_challenges.py",
+        monkeypatch,
+    )
 
     # --- load the real modules under test against the stand-ins ---
     db_mod = _load_module(

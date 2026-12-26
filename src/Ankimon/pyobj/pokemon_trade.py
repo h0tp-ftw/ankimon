@@ -182,8 +182,12 @@ def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprit
 # --- Module-level functions for Monthly Challenges ---
 
 
-def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
+def create_monthly_challenge_pokemon(
+    pokemon_data, make_shiny=False, challenge_month=None
+):
     """Creates a Pokémon dictionary from monthly challenge data."""
+    from ..functions.monthly_challenges import monthly_challenge_tag
+
     base_stats = pokemon_data.get("stats")
     if not isinstance(base_stats, dict):
         base_stats = {}
@@ -210,6 +214,14 @@ def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
             }
         )
         or 1
+    )
+    tag = (
+        monthly_challenge_tag(
+            pokemon_data["individual_id"],
+            pokemon_data.get("monthly_challenge"),
+            fallback_month=challenge_month,
+        )
+        or True
     )
     return {
         "name": pokemon_data["name"],
@@ -239,6 +251,7 @@ def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
         "individual_id": pokemon_data["individual_id"],
         "is_favorite": pokemon_data.get("is_favorite", False),
         "held_item": pokemon_data.get("held_item", None),
+        "monthly_challenge": tag,
     }
 
 
@@ -1377,10 +1390,31 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
         except (TypeError, ValueError):
             monthly_status = 0
 
+        def _ensure_monthly_tag():
+            from ..functions.monthly_challenges import normalize_monthly_challenge
+
+            if not hasattr(db, "pokemon_reward_transaction"):
+                return
+            try:
+                with db.pokemon_reward_transaction(challenge_individual_id) as stored:
+                    if not isinstance(stored, dict):
+                        return
+                    current = normalize_monthly_challenge(
+                        stored.get("monthly_challenge")
+                    )
+                    if not isinstance(current, str):
+                        stored["monthly_challenge"] = current_month_str
+            except Exception as exc:
+                logger.log(
+                    "warning",
+                    f"Could not save monthly challenge tag for {challenge_individual_id}: {exc}",
+                )
+
         # Edge case: Pokémon exists in collection but database tracking values are missing or stale
         pokemon_in_collection = db.get_pokemon(challenge_individual_id) is not None
 
         if reclaim and pokemon_in_collection:
+            _ensure_monthly_tag()
             owned = db.get_pokemon(challenge_individual_id)
             choice = _monthly_challenge_info_window(
                 challenge_pokemon_data,
@@ -1444,6 +1478,7 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
 
         # RECONCILE FIRST: If Pokémon exists in collection, sync tracking before any reset
         if pokemon_in_collection:
+            _ensure_monthly_tag()
             needs_reconciliation = (
                 last_challenge_id is None
                 or str(last_challenge_id) != str(challenge_individual_id)
@@ -1505,7 +1540,9 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
                     make_shiny = True
 
         new_pokemon = create_monthly_challenge_pokemon(
-            challenge_pokemon_data, make_shiny=make_shiny
+            challenge_pokemon_data,
+            make_shiny=make_shiny,
+            challenge_month=current_month_str,
         )
         shiny_text = " (Shiny)" if new_pokemon["shiny"] else ""
 

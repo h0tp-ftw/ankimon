@@ -1710,10 +1710,78 @@ class AnkimonDB:
         except Exception as e:
             self._log("error", f"Failed to refresh species abilities on startup: {e}")
 
+        # One-time backfill of `monthly_challenge` tags for Pokémon caught before
+        # the PC Monthly Challenge filter existed (#1206).
+        try:
+            cursor.execute(
+                "SELECT value FROM metadata WHERE key = 'monthly_challenge_tags_backfilled'"
+            )
+            marker = cursor.fetchone()
+            if marker is None or marker[0] != "true":
+                self._backfill_monthly_challenge_tags()
+                cursor.execute(
+                    "INSERT OR REPLACE INTO metadata (key, value) "
+                    "VALUES ('monthly_challenge_tags_backfilled', 'true')"
+                )
+                conn.commit()
+        except Exception as e:
+            self._log(
+                "error", f"Failed to backfill monthly challenge tags on startup: {e}"
+            )
+
         try:
             self._restore_gift_marks()
         except Exception as e:
             self._log("error", f"Failed to restore the marks of gifts on startup: {e}")
+
+    def _backfill_monthly_challenge_tags(self):
+        """Tag previously caught Monthly Challenge Pokémon once on upgrade (#1206)."""
+        from ..functions.monthly_challenges import (
+            KNOWN_MONTHLY_CHALLENGES,
+            normalize_monthly_challenge,
+        )
+
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        accepted_id = None
+        cursor.execute(
+            "SELECT key, value FROM user_data "
+            "WHERE key IN ('monthly_challenge_id', 'monthly_challenge')"
+        )
+        state = {row[0]: row[1] for row in cursor.fetchall()}
+        if str(state.get("monthly_challenge")) == "1" and state.get(
+            "monthly_challenge_id"
+        ):
+            accepted_id = str(state["monthly_challenge_id"])
+
+        cursor.execute("SELECT individual_id, data FROM captured_pokemon")
+        updates = []
+        for ind_id, obfuscated_data in cursor.fetchall():
+            pokemon_data = self._deobfuscate(obfuscated_data)
+            if not isinstance(pokemon_data, dict):
+                continue
+            key = str(ind_id)
+            target = KNOWN_MONTHLY_CHALLENGES.get(key)
+            if target is None and accepted_id is not None and key == accepted_id:
+                target = True
+            if target is None:
+                continue
+            current = normalize_monthly_challenge(pokemon_data.get("monthly_challenge"))
+            if current == target or (isinstance(current, str) and target is True):
+                continue
+            pokemon_data["monthly_challenge"] = target
+            updates.append((self._obfuscate(pokemon_data), ind_id))
+
+        if updates:
+            self._log(
+                "info",
+                f"Tagging {len(updates)} stored monthly challenge pokemon records...",
+            )
+            cursor.executemany(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?", updates
+            )
+            conn.commit()
+            self._clear_reviewer_ownership_cache()
 
     def _restore_gift_marks(self):
         """Mark the Pokemon of a gift again if an older Ankimon saved it without that.
@@ -1925,12 +1993,14 @@ class AnkimonDB:
         return pokemon_data
 
     def _carry_locks_and_gift(self, cursor, pokemon_data):
-        """Keep the saved move locks, undo data and gift when a record lacks them.
+        """Keep saved move locks, undo data, gift and monthly tag when lacked.
 
-        ``gift_id`` marks a Pokemon from a gift code, and ``gift_from`` names who gave
-        it. Runs first of the carries: write intent is taken before the read, so no lock
-        set by another writer can slip in between.
+        ``gift_id`` marks a Pokemon from a gift code, ``gift_from`` names who gave
+        it, and ``monthly_challenge`` records a Monthly Challenge catch (month label
+        or ``True``). Runs first of the carries: write intent is taken before the
+        read, so no lock set by another writer can slip in between.
         """
+        from ..functions.monthly_challenges import normalize_monthly_challenge
         from ..functions.move_locks import carry
 
         cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
@@ -1942,8 +2012,17 @@ class AnkimonDB:
         stored = self._deobfuscate(row["data"]) if row else None
         if not isinstance(stored, dict):
             return pokemon_data
-        gift = {key: stored[key] for key in ("gift_id", "gift_from") if stored.get(key)}
-        return carry(stored, {**pokemon_data, **gift})
+        carried = {
+            key: stored[key] for key in ("gift_id", "gift_from") if stored.get(key)
+        }
+        stored_monthly = normalize_monthly_challenge(stored.get("monthly_challenge"))
+        incoming_monthly = normalize_monthly_challenge(
+            pokemon_data.get("monthly_challenge")
+        )
+        if stored_monthly and not isinstance(incoming_monthly, str):
+            if isinstance(stored_monthly, str) or not incoming_monthly:
+                carried["monthly_challenge"] = stored_monthly
+        return carry(stored, {**pokemon_data, **carried})
 
     def save_pokemon(
         self,
