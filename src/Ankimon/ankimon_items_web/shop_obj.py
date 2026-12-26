@@ -3604,6 +3604,7 @@ class AnkimonItemsWeb(QDialog):
 
         pokedex_data = _load_pokedex_cache()
         from ..functions import rotom
+        from ..localized_text import item_name as _item_name
         from ..functions.pokedex_functions import (
             add_form_to_name,
             get_pretty_name_for_name,
@@ -3674,6 +3675,9 @@ class AnkimonItemsWeb(QDialog):
                     entry["m"] = 1
                 if held_item:
                     entry["h"] = held_item
+                    entry["hn"] = _item_name(
+                        held_item, held_item.replace("-", " ").title()
+                    )
                 if display_name not in (species_name, entry["n"]):
                     entry["nk"] = display_name
                 # Keep both internal and formatted English names searchable
@@ -3845,9 +3849,14 @@ class AnkimonItemsWeb(QDialog):
             if self.item_window is not None:
                 self.item_window.renewWidgets()
 
+            from ..localized_text import item_name as _item_name
+
             return {
                 "ok": True,
-                "message": f"Unequipped {item_name.replace('-', ' ').title()} from {_holder_name(pokemon_data)}.",
+                "message": (
+                    f"Unequipped {_item_name(item_name, item_name.replace('-', ' ').title())}"
+                    f" from {_holder_name(pokemon_data)}."
+                ),
             }
         except Exception as e:
             return {"ok": False, "message": f"Unequip failed: {e}"}

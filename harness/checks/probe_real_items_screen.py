@@ -533,7 +533,7 @@ def _run(directory):
             assert text("#wild p") == "Chance to catch Magikarp"
             assert odds() == [
                 ["Ultra Ball", "95%", "95%", False], ["Great Ball", "87%", "92%", True],
-                ["Poke Ball", "43%", "73.6%", False],
+                ["Poké Ball", "43%", "73.6%", False],
             ], odds()
             # The first time, an arrow points at the hollow part of a bar. It covers the
             # Throw button, so a click or Enter on it only closes it.
@@ -552,7 +552,7 @@ def _run(directory):
             assert not js(intro) and owned("great-ball") == 3
             js("document.querySelector('#use-btn').blur()")
             click("#ball-list button:last-child")
-            assert text("#det-name") == "Poke Ball" and odds()[2][3]
+            assert text("#det-name") == "Poké Ball" and odds()[2][3]
             assert not js(intro)
             press(Qt.Key.Key_Up)
             press(Qt.Key.Key_Return)

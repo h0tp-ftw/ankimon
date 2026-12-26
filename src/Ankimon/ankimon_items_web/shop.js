@@ -783,7 +783,7 @@
         if (choice.cp != null) addFact(figure, 'CP', choice.cp.toLocaleString());
         if (choice.nk) addFact(note, choice.n);
         if (choice.m) addFact(note, 'Active');
-        if (choice.h) addFact(note, 'Holds', titleCase(choice.h));
+        if (choice.h) addFact(note, 'Holds', choice.hn || titleCase(choice.h));
         tile.addEventListener('click', () => onPick(choice));
         return tile;
     }
