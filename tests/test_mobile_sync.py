@@ -331,8 +331,8 @@ def test_desktop_reviews_stay_out_of_the_queue_after_mobile_is_switched_on(mobil
         ms.process_mobile_reviews_after_sync(col, db, settings, _Logger())
         batch = db.get_next_pending_mobile_batch(limit=10)
         assert [r["revlog_id"] for r in batch] == [30]
-        # The list is no longer needed and is emptied.
-        assert db.get_desktop_processed_revlog_ids() == set()
+        # Reviews stay inside the lookback window, so desktop exclusions are kept.
+        assert db.get_desktop_processed_revlog_ids() == {20, 40}
     finally:
         services.settings = prev_settings
 
@@ -383,7 +383,8 @@ def test_process_mobile_reviews_queues_and_advances_watermark(mobile_db):
     queued = ms.process_mobile_reviews_after_sync(col, db, _Settings({"mobile.enabled": True}), _Logger())
     assert queued == 3
     assert db.get_pending_mobile_count() == 3
-    assert db.get_mobile_watermark() == 33
+    # All reviews are inside the 7-day lookback window, so watermark stays at 0.
+    assert db.get_mobile_watermark() == 0
 
 
 def test_process_respects_mobile_disabled(mobile_db):

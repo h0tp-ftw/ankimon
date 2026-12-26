@@ -461,7 +461,9 @@ def setup_ankimon_sync_hooks(
                     get_desktop_session_revlog_ids,
                     clear_desktop_session,
                     mobile_sync_guard,
+                    persist_resolved_desktop_card_ids,
                     replay_in_progress,
+                    review_window_watermark,
                     MOBILE_QUEUE_CAP,
                 )
                 from ..menu_buttons import update_mobile_badge
@@ -499,15 +501,18 @@ def setup_ankimon_sync_hooks(
                         if save is not db:
                             excluded |= save.get_desktop_processed_revlog_ids()
                         boundary = save.get_mobile_watermark()
-                        if approved:
-                            # A second desktop may already have paid these
-                            # reviews. Reading the collection must not move the
-                            # shared boundary past as-yet unclaimed answers.
-                            known = save.execute(
-                                "SELECT revlog_id, resolved FROM pending_mobile_battles WHERE revlog_id>?",
-                                (boundary,),
-                            ).fetchall()
-                            excluded = excluded.union(row[0] for row in known)
+                        if save is db:
+                            persist_resolved_desktop_card_ids(save, col, boundary)
+                        # Already-queued and resolved battles above the watermark
+                        # must stay excluded while the lookback window stays open.
+                        # For linked saves, a second desktop may also have paid
+                        # these reviews, so keep the shared boundary behind any
+                        # unclaimed answers.
+                        known = save.execute(
+                            "SELECT revlog_id, resolved FROM pending_mobile_battles WHERE revlog_id>?",
+                            (boundary,),
+                        ).fetchall()
+                        excluded = excluded.union(row[0] for row in known)
                         reviews = detect_mobile_reviews(col, boundary, excluded)
                         if approved:
                             # Leave excess reviews in Anki for a later pass.
@@ -530,15 +535,21 @@ def setup_ankimon_sync_hooks(
                                 if last > boundary:
                                     save.set_mobile_watermark(last)
                             return
+                        discarded_max_id = None
                         if reviews:
+                            if len(reviews) > MOBILE_QUEUE_CAP:
+                                discarded_max_id = reviews[-MOBILE_QUEUE_CAP - 1]["id"]
                             reviews = _cap_mobile(reviews)
                             queued[save.db_path.name] = save.queue_mobile_battles(
                                 reviews
                             )
-                            save.set_mobile_watermark(max(r["id"] for r in reviews))
-                        if isinstance(max_revlog_id, (int, float)):
-                            if max_revlog_id > save.get_mobile_watermark():
-                                save.set_mobile_watermark(max_revlog_id)
+                        new_watermark = review_window_watermark(
+                            boundary,
+                            max_revlog_id,
+                            discarded_max_id=discarded_max_id,
+                        )
+                        if new_watermark > boundary:
+                            save.set_mobile_watermark(new_watermark)
 
                     if process_active:
                         enqueue(db)
