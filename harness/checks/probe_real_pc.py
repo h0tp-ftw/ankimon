@@ -98,11 +98,12 @@ def seed(db):
     specs = [(key, dict(spec)) for key, spec in STARS.items()]
     specs += [(f"filler-{species}", {"id": species, "level": 5 + n % 40})
               for n, species in enumerate(FILLER)]
-    # For the evolution tree: one that only waits for the region, a long name, and two with
-    # three evolutions. Last, so that the others stay as they were.
+    # For the evolution tree: one that only waits for the region, a long name, two with
+    # three evolutions, and one that needs an item. Last, so that the others stay as they were.
     specs += [("stantler", {"species": "stantler", "level": 31, "evo_condition": 20}),
               ("darumaka", {"species": "darumakagalar", "level": 20}),
-              ("tyrogue", {"species": "tyrogue", "level": 20}), ("applin", {"species": "applin", "level": 12})]
+              ("tyrogue", {"species": "tyrogue", "level": 20}), ("applin", {"species": "applin", "level": 12}),
+              ("feebas", {"species": "feebas", "level": 52})]
     for n, (key, spec) in enumerate(specs):
         # The fixture doesn't know these.
         extra = {name: spec.pop(name) for name in ("is_favorite", "pokemon_defeated", "everstone", "evo_condition",
@@ -2018,13 +2019,14 @@ def evolution(pc):
     from Ankimon.singletons import get_evo_window
 
     def look(key, mark, routes, ready=False):
+        """What the first rows say. Only those may have a button."""
         pc.open(key, "Evolution")
         marks = [words for words in pc.tile(key)["marks"] if "evolve" in words]
         assert marks == ([mark] if mark else []), marks
         assert pc.visible("#panel-tabs .px-alert") == ready
         found = pc.read(ROUTES)
         assert found[: len(routes)] == routes, found
-        assert [row[2] == "Evolve" for row in found] == [ready] + [False] * (len(found) - 1), found
+        assert not any(row[2] for row in found[len(routes):]), found
 
     def links():
         """How many of the lines are solid and dashed, and how many have a spark."""
@@ -2040,11 +2042,13 @@ def evolution(pc):
     look("riolu", "Ready to evolve during the day.", [["Unknown", ["+160 friendship", "During the day"], None]])
     look("eevee", "Ready to evolve.", [
         ["Unknown", ["+160 friendship", "+At night"], "Evolve"],
+        ["Unknown", ["+Water Stone"], "Evolve"],
         ["Unknown", ["+160 friendship", "During the day"], None],
         ["Unknown", ["+160 friendship", "A Fairy-type move"], None],
-        ["Unknown", ["+Water Stone"], None],
         ["Unknown", ["Thunder Stone"], None],
     ], ready=True)
+    main = "[...document.querySelectorAll('#panel .px-button.primary')].map(e => e.dataset.species || e.id)"
+    assert pc.read(main) == ["197"], "Umbreon needs no item, so that is the main button"
     assert links()[2] == 2, "the one that is ready, and the one whose stone is in the bag"
     assert pc.tile("eevee")["friend"]
     assert pc.all('.mon[data-id="eevee"]', "data-tip") == ["Your best friend: nobody has more friendship."]
@@ -2064,13 +2068,38 @@ def evolution(pc):
     pc.window.resize(*SIZES[0])
     pc.until(lambda: pc.all(stages), ["Quilava"], "the family in a low window")
 
-    # Tiles grow with the window, but never into each other.
-    for size in ((1180, 820), (1180, 1000), (840, 900)):
-        pc.window.resize(*size)
-        for key in ("applin", "tyrogue"):
-            pc.open(key, "Evolution")
-            pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
-    pc.window.resize(*SIZES[0])
+    def fits(sizes, buttons):
+        """Tiles grow with the window, but never into each other or the buttons."""
+        for size in sizes:
+            pc.window.resize(*size)
+            for key, count in buttons.items():
+                if pc.visible("#close-panel"):
+                    pc.click("#close-panel")
+                pc.open(key, "Evolution")
+                pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
+                tops = pc.read("[...document.querySelectorAll('#panel .evo button')].map(e => e.getBoundingClientRect().top)")
+                assert len(tops) == count, f"{key} at {size}"
+                assert key == "eevee" or max(tops, default=0) - min(tops, default=0) < 1, f"{key} at {size}: {tops}"
+                if count:
+                    pc.picture(f"{size[0]}x{size[1]}-evolve-{key}")
+        pc.window.resize(*SIZES[0])
+
+    fits(((1180, 820), (1180, 1000), (840, 900)), {"applin": 0, "tyrogue": 1})
+    db = pc.services.db
+    items = ("tart-apple", "sweet-apple", "syrupy-apple", "thunder-stone", "fire-stone", "leaf-stone", "ice-stone")
+    for item in items:
+        db.add_item(item, 1)
+    pc.load()
+    fits(((1180, 1000), *SIZES), {"applin": 3, "eevee": 6})
+    pc.open("applin", "Evolution")
+    assert pc.read(main) == ["make-active"], "each costs an item, so none of them is the main button"
+    pc.services.settings.set("gui.show_sprites_across_ankimon", False)
+    pc.load()
+    fits(SIZES[:1], {"applin": 3})
+    pc.services.settings.set("gui.show_sprites_across_ankimon", True)
+    for item in items:
+        db.update_item_quantity(item, -1)
+    pc.load()
 
     # Only the region is left. The button opens the setting, and then it can evolve.
     needs = ["+Psyshield Bash hits: 20/20", "Switch Active region to Hisui to find out"]
@@ -2087,24 +2116,52 @@ def evolution(pc):
     pc.window.load_screen("pc")
     pc.says("#panel .evo button", "Switch region")
 
-    look("golbat", "Ready to evolve.", [["Unknown", ["+160 friendship"], "Evolve"]], ready=True)
-    pc.click("#panel .evo button", "Evolve")
     window = get_evo_window()
-    yes = []
 
-    def asked():
-        yes[:] = [b for b in window.findChildren(QPushButton) if b.isVisible() and b.text() == "Evolve Pokémon"]
-        return window.isVisible() and yes
+    def answer(text):
+        """Click a button in the evolution window, once that asks."""
+        found = []
 
-    assert _wait_until(asked, 5), "the evolution window did not open"
-    assert pc.saved("golbat")["id"] == 42, "it evolved before the player said yes"
-    with quiet():
-        QTest.mouseClick(yes[0], LEFT)
-    pc.until(lambda: pc.saved("golbat")["id"], 169, "saved species")
-    window.close()
-    # The page follows by itself, or a second click would evolve it again.
-    pc.says("#pc-name", "Crobat")
-    assert "Evolution" not in pc.all("#panel-tabs .px-tab")
+        def asked():
+            found[:] = [b for b in window.findChildren(QPushButton) if b.isVisible() and b.text() == text]
+            return window.isVisible() and found
+
+        assert _wait_until(asked, 5), "the evolution window did not open"
+        with quiet():
+            QTest.mouseClick(found[0], LEFT)
+
+    def evolve(key, target, name):
+        before = pc.saved(key)["id"]
+        pc.click("#panel .evo button", "Evolve")
+        assert _wait_until(window.isVisible, 5), "the evolution window did not open"
+        assert pc.saved(key)["id"] == before, "it evolved before the player said yes"
+        answer("Evolve Pokémon")
+        pc.until(lambda: pc.saved(key)["id"], target, "saved species")
+        window.close()
+        # The page follows by itself, or a second click would evolve it again.
+        pc.says("#pc-name", name)
+        assert "Evolution" not in pc.all("#panel-tabs .px-tab")
+
+    look("golbat", "Ready to evolve.", [["Unknown", ["+160 friendship"], "Evolve"]], ready=True)
+    evolve("golbat", 169, "Crobat")
+
+    # With an item. A yes uses it up, and a no keeps it.
+    pc.save("feebas", shiny=True)
+    pc.load()
+    look("feebas", None, [["Unknown", ["Prism Scale"], None]])
+    assert pc.read(main) == ["make-active"]
+    db.add_item("prism-scale", 1)
+    pc.load()
+    look("feebas", None, [["Unknown", ["+Prism Scale"], "Evolve"]])
+    assert pc.read(main) == ["350"] and links() == [1, 0, 1]
+    pc.picture("evolve-feebas")
+    pc.click("#panel .evo button", "Evolve")
+    answer("Cancel Evolution")
+    pc.until(window.isVisible, False, "the evolution window")
+    assert pc.saved("feebas")["id"] == 349 and pc.owned("prism-scale") == 1
+    assert not pc.saved("feebas").get("evolution_rejected")
+    evolve("feebas", 350, "Milotic")
+    assert pc.saved("feebas")["shiny"] is True and pc.owned("prism-scale") == 0
 
 
 def under_arrow(pc):

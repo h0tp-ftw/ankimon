@@ -305,9 +305,13 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .evo-tree .evo-rows { display: grid; grid-template-columns: repeat(var(--count), 1fr); width: 100%; }
 .evo-tree .evo { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; min-width: 0; text-align: center; }
 .evo-tree .evo:not(:only-child) { padding-top: 14px; }  /* Room for the fork */
-.evo-tree .words { margin-top: 4px; }
+.evo-tree .words { align-self: start; margin-top: 4px; }
 .evo-tree .px-unknown { margin-inline: auto; }
 .evo-tree .px-button { margin-top: 8px; }
+/* Several buttons are on one line. The rows have numbers, as a hidden sprite leaves its own. */
+.evo-tree.choice .evo { grid-template-rows: auto 1fr auto; }
+.evo-tree.choice .words { grid-row: 2; }
+.evo-tree.choice .px-button { grid-row: 3; }
 
 .evo-list, .evo-list .evo-rows { display: grid; gap: var(--gap); }
 .evo-list { margin-top: 2px; }

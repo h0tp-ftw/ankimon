@@ -38,8 +38,8 @@
             isRegion && !met && !dex ? `${text} to find out` : text,
             met && el('i', {class: 'tick', role: 'img', 'aria-label': 'Done'}));
 
-        function buttonOf({ready, set_region: setRegion}) {
-            if (ready) return el('button', {class: 'px-button primary', 'data-act': 'evolve', 'data-key': 'evolve', text: 'Evolve'});
+        function buttonOf({id, now, set_region: setRegion}, isMain) {
+            if (now) return el('button', {class: `px-button${isMain ? ' primary' : ''}`, 'data-act': 'evolve', 'data-species': String(id), 'data-key': `evolve-${id}`, text: 'Evolve'});
             return setRegion && el('button', {class: 'px-button', 'data-act': 'region', 'data-key': 'region', text: 'Switch region'});
         }
 
@@ -50,9 +50,13 @@
             const isList = routes.length > 3;
             const stages = isList ? [self] : [...line, self];
             const stageRows = stages.map((stage) => el('div', {class: `evo-stage${stage === self ? ' here' : ''}`}, pictureOf(stage), nameOf(stage)));
+            // The main button is the one that needs no item, or the only one.
+            const possible = routes.filter((route) => route.now);
+            const main = possible.find((route) => route.ready) || (possible.length === 1 && possible[0]);
             const routeRows = routes.map((route) => el('div', {class: 'evo'}, pictureOf(route),
-                el('div', {class: 'words'}, nameOf(route), ...route.needs.map(needOf(route))), buttonOf(route)));
-            const tree = el('div', {class: `evo-${isList ? 'list' : 'tree'}${colors ? ' type-colors' : ''}`, 'data-evolutions': '', style: `--count: ${routes.length}`},
+                el('div', {class: 'words'}, nameOf(route), ...route.needs.map(needOf(route))), buttonOf(route, route === main)));
+            const kind = `evo-${isList ? 'list' : 'tree'}${possible.length > 1 ? ' choice' : ''}`;
+            const tree = el('div', {class: `${kind}${colors ? ' type-colors' : ''}`, 'data-evolutions': '', style: `--count: ${routes.length}`},
                 ...stageRows, el('div', {class: 'evo-rows'}, ...routeRows));
             plans.set(tree, {
                 isList,

@@ -731,6 +731,27 @@ def test_cancelling_an_evolution_drops_the_lock_of_a_move_given_up(monkeypatch):
     sys.modules["Ankimon.singletons"].notify_stats_changed.assert_called_once_with()
 
 
+@pytest.mark.parametrize("item, rejected", [(None, True), ("dawn-stone", False)])
+def test_a_no_to_an_item_keeps_the_other_evolutions(monkeypatch, item, rejected):
+    """A Kirlia that didn't become a Gallade is still asked about Gardevoir at level 30."""
+    evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(evo_mod.services, "settings", {})
+    monkeypatch.setattr(evo_mod, "get_levelup_move_for_pokemon", lambda *_: [])
+    mock_db = MagicMock()
+    mock_db.get_pokemon.return_value = {
+        "id": 281,
+        "name": "Kirlia",
+        "level": 25,
+        "attacks": ["confusion"],
+    }
+    evo_mod.services.db = mock_db
+    window = _make_evo_window(evo_mod)
+    window.main_pokemon = None
+    window.cancel_evolution("some-uuid", "kirlia", item)
+    saved = mock_db.save_pokemon.call_args.args[0]
+    assert saved.get("evolution_rejected", False) is rejected
+
+
 @pytest.mark.parametrize("auto", [False, True])
 def test_a_pokemon_with_unreadable_moves_can_still_evolve(monkeypatch, auto):
     evo_mod, _ = _load_evo_window()

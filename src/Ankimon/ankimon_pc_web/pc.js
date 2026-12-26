@@ -607,8 +607,8 @@
         fitEntry();
         fitEvolutions();
 
-        // Evolve is the main button while it is on screen.
-        const evolving = state.tab === 'evolution' && evolution?.ready_id;
+        // Evolve can be the main button instead, while it is on screen.
+        const evolving = $('panel-body').querySelector('.px-button.primary');
         $('make-active').textContent = mon.main ? 'In battle' : 'Make active';
         $('make-active').disabled = mon.main;
         $('make-active').classList.toggle('primary', !evolving);
@@ -1054,7 +1054,7 @@
             act(state.details, 'lockMove', move.m, !move.locked);
         },
         'take-back': () => act(state.details, 'takeBack', expected(state.details)),
-        evolve: () => act(state.details, 'evolve'),
+        evolve: ({species}) => act(state.details, 'evolve', Number(species)),
         region: () => call('openActiveRegion'),
         'copy-gift-id': () => act(state.details, 'copyGiftId'),
         chart: (_, target) => turnChart(target.closest('.previous') ? -1 : 1),

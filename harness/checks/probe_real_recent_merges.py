@@ -11,7 +11,7 @@ from pathlib import Path
 import random
 import shutil
 import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from harness.real_driver import RealDriver
 
@@ -141,13 +141,13 @@ def run_proof():
         assert len(db.get_mobile_history()) == 2
         bag.close()
 
-    # The PC names both ways to evolve, but only offers the one that is ready now. The
-    # Bag does the evolutions that need an item.
+    # The PC names both ways to evolve, but only offers the one that is ready now, until
+    # the item for the other one is in the bag.
     pc = get_items_window().pc_bridge
-    for species, level, gender, target, item_target in (
-        (281, 30, "M", 282, "Gallade"),
-        (361, 42, "F", 362, "Froslass"),
-        (25, 30, "M", None, "Raichu"),
+    for species, level, gender, target, item_target, stone in (
+        (281, 30, "M", 282, "Gallade", "dawn-stone"),
+        (361, 42, "F", 362, "Froslass", "dawn-stone"),
+        (25, 30, "M", None, "Raichu", "thunder-stone"),
     ):
         pokemon = build_pokemon({"id": species, "level": level, "gender": gender})
         db.save_pokemon(pokemon.to_dict())
@@ -158,16 +158,23 @@ def run_proof():
         ready = [r["id"] for r in evolution["routes"] if r["ready"]]
         assert ready == ([target] if target else []), evolution
         assert evolution["ready_id"] == target, evolution
-        with patch.object(get_evo_window(), "ask_pokemon_evo") as prompt:
-            answer = pc.evolve(iid)
-            driver.env.app.processEvents()
-        assert answer["ok"] is (target is not None), answer
-        if target is None:
-            assert answer["message"], "the PC didn't say why it can't evolve"
-            prompt.assert_not_called()
-        else:
-            prompt.assert_called_once_with(iid, species, target)
-        assert db.get_pokemon(iid)["id"] == species
+
+        def evolve(into):
+            with patch.object(get_evo_window(), "ask_pokemon_evo") as prompt:
+                answer = pc.evolve(iid, into)
+                driver.env.app.processEvents()
+            assert answer["ok"] is prompt.called, answer
+            assert answer["ok"] or answer["message"], "the PC didn't say why it can't evolve"
+            assert db.get_pokemon(iid)["id"] == species
+            return prompt.call_args
+
+        if target is not None:
+            assert evolve(target) == call(iid, species, target, item_name=None)
+        assert evolve(by_item["id"]) is None, "it evolved without the item"
+        db.add_item(stone, 1)
+        expected = call(iid, species, by_item["id"], item_name=stone)
+        assert evolve(by_item["id"]) == expected
+        db.update_item_quantity(stone, -1)
     check_forms_in_pc(driver)
     check_form_names(driver)
     print(

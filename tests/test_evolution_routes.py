@@ -281,6 +281,9 @@ def test_what_can_happen_now(game):
     assert now(eevee) == ["espeon"]
     game.bag = ["fire-stone", "kings-rock"]
     assert now(eevee) == ["espeon", "flareon"]
+    # And it comes first, as Eevee has more than a low window shows.
+    order = [row["now"] for row in evolution_routes(eevee)["routes"]]
+    assert order == [True, True] + [False] * 6
     # The Bag doesn't ask about an Everstone.
     assert now({**eevee, "everstone": True}) == ["flareon"]
     assert now(_pokemon("slowpoke")) == ["slowking"]
@@ -288,6 +291,52 @@ def test_what_can_happen_now(game):
     assert now(_pokemon("milcery")) == []
     game.bag = ["love-sweet"]
     assert now(_pokemon("milcery")) == ["alcremie"]
+
+
+def test_the_item_that_an_evolution_uses_up(game):
+    """By its name in the bag, as that is the one to take away."""
+
+    def items(species):
+        rows = evolution_routes(_pokemon(species, friendship=160))["routes"]
+        return {pf.search_pokedex_by_id(row["id"]): row["item"] for row in rows}
+
+    assert items("scyther") == {"scizor": None, "kleavor": None}
+    game.bag = ["Black-Augurite", "fire-stone", "star-sweet", "love-sweet"]
+    assert items("scyther") == {"scizor": None, "kleavor": "Black-Augurite"}
+    assert items("milcery") == {"alcremie": "star-sweet"}
+    eevee = items("eevee")
+    assert eevee.pop("flareon") == "fire-stone" and set(eevee.values()) == {None}
+
+
+def test_every_item_evolution_happens_with_its_item(game):
+    """The PC evolves with what a row names, without asking the Bag."""
+    checked = 0
+    for species, entry in DEX.items():
+        targets = [pf.evolution_target(DEX, name) for name in entry.get("evos") or ()]
+        # The Bag has nothing for a trade without an item but the Linking Cord.
+        wanted = {target.get("evoItem") or "Linking Cord" for target in targets}
+        regions = {target.get("evoRegion") for target in targets}
+        for item, game.region, gender, game.now in itertools.product(
+            [
+                name
+                for name in ITEMS
+                if any(
+                    pf.evolution_item_matches({"evoItem": want}, name)
+                    for want in wanted
+                )
+            ],
+            {None, "Kanto", *regions},
+            ("M", "F"),
+            (DAY, NIGHT),
+        ):
+            game.bag = [item]
+            pokemon = _pokemon(_id(species), gender=gender)
+            rows = evolution_routes(pokemon)["routes"]
+            gives = [row["id"] for row in rows if row["now"] and row["item"]]
+            expected = pf.check_evolution_by_item(pokemon["id"], ITEMS[item], gender)
+            assert gives == ([expected] if expected else []), (species, item, game)
+            checked += bool(expected)
+    assert checked > 500
 
 
 def test_the_other_rule_counts_every_use(game, monkeypatch):

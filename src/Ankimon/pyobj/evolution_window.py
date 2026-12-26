@@ -700,7 +700,8 @@ class EvoWindow(QWidget):
         qconnect(
             dont_evolve_button.clicked,
             lambda: self._run_display_action(
-                request, lambda: self.cancel_evolution(individual_id, prevo_name)
+                request,
+                lambda: self.cancel_evolution(individual_id, prevo_name, item_name),
             ),
         )
 
@@ -1162,7 +1163,7 @@ class EvoWindow(QWidget):
         except Exception as e:
             self.logger.log("warning", f"Could not show the evolution in the PC: {e}")
 
-    def cancel_evolution(self, individual_id, prevo_name):
+    def cancel_evolution(self, individual_id, prevo_name, item_name=None):
         """Cancel evolution and save changes to database."""
         db = services.db
 
@@ -1242,7 +1243,10 @@ class EvoWindow(QWidget):
 
             if attacks is not None:
                 change_moves(pokemon_to_update, attacks)
-            pokemon_to_update["evolution_rejected"] = True
+            # A no to an item says nothing about evolving by level or friendship, which
+            # this would stop from being offered.
+            if not item_name:
+                pokemon_to_update["evolution_rejected"] = True
 
             # Save to database
             db.save_pokemon(pokemon_to_update)

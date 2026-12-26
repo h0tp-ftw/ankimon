@@ -69,6 +69,8 @@ class _Route(NamedTuple):
     open: bool
     # Only the active region is left to do, and nothing else can happen until then.
     set_region: bool = False
+    # What it uses up, by its name in the bag. None without an item, or if there is none.
+    item: str | None = None
 
 
 def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=True):
@@ -77,7 +79,7 @@ def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=
     * ``status``: one sentence about the Pokémon itself, else ``""``.
     * ``ready_id``: what it can evolve into right now without an item, else None.
     * ``routes``: one for each evolution, what is possible first. ``ready`` marks the one
-      of ``ready_id``, and ``now`` that one and those whose item is in the bag. With
+      of ``ready_id``, and ``now`` that one and those whose ``item`` is in the bag. With
       ``set_region``, only the active region is left to do. ``needs`` has a ``text`` for
       each thing it asks for, whether that is ``met``, and whether it ``is_region``.
 
@@ -119,10 +121,17 @@ def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=
     elif ready_id is not None and readiness["rejected"]:
         status = "You stopped it from evolving earlier. You can still evolve it."
 
+    def is_possible(route):
+        if route.id == ready_id:
+            return True
+        return route.item is not None and all(need.met for need in route.needs)
+
     ordered = [
         *sorted(routes, key=lambda route: (route.id != ready_id, not route.open)),
         *sorted(items, key=lambda route: not route.open),
     ]
+    # Eevee has more than a low window shows at once.
+    ordered.sort(key=lambda route: not is_possible(route))
     return {
         "status": status,
         "ready_id": ready_id,
@@ -130,8 +139,8 @@ def evolution_routes(pokemon, readiness=None, now=None, friendship_time_enabled=
             {
                 "id": route.id,
                 "ready": route.id == ready_id,
-                "now": route.id == ready_id
-                or (route in items and all(need.met for need in route.needs)),
+                "now": is_possible(route),
+                "item": route.item,
                 "set_region": route.set_region,
                 "needs": [need._asdict() for need in route.needs],
             }
@@ -230,20 +239,23 @@ def _item_routes(species_id, pokemon, now):
         )
         gender = _gender(evo.evo_id, pokemon, _ITEM_EVO_TRIGGERS)
         wanted = {"evoItem": evo.required_item}
+        item = next(
+            (name for name in bag if evolution_item_matches(wanted, name)), None
+        )
         needs = _needs(
             _Need(
                 # Milcery takes every Sweet: see evolution_item_matches.
                 "any Sweet"
                 if evo.required_item == "Sweet"
                 else item_name(evo.required_item, evo.required_item),
-                any(evolution_item_matches(wanted, item) for item in bag),
+                item is not None,
             ),
             _time(evo.time_of_day, now),
             region,
             gender,
         )
         is_open = all(need.met for need in (region, gender) if need)
-        routes.append(_Route(evo.evo_id, needs, is_open))
+        routes.append(_Route(evo.evo_id, needs, is_open, item=item))
     return _distinct(routes)
 
 

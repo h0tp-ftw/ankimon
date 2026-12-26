@@ -443,6 +443,9 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   regional form, the line names the **Active region** setting: "in Hisui" sounded like a
   place to travel to. A Stantler that only waits for that gets **Switch region**, which
   opens the setting. The others can still become something else.
+- What can happen now comes first and has **Evolve**, also when it takes an item from the
+  bag. The button is blue on the evolution that needs no item, or on the only one, and plain
+  on the others.
 - The clock at the foot of the sidebar is a disc, one part day and the other night, that
   turns behind the hills once a day (`sky.js`). What is under the arrow is now, and what
   comes next is on the left. It has the hours from Settings that decide evolutions. The
