@@ -639,7 +639,8 @@ class LegacyMigration:
             team.append({"individual_id": match["individual_id"]})
         if left_out:
             self.report(
-                70, f"Team members that are no longer in the collection: {left_out}"
+                70,
+                f"Team members left out, as they were released, traded or listed twice: {left_out}",
             )
         with conn:
             if not self.db.save_team(team, commit=False) or self.db.get_team() != team:

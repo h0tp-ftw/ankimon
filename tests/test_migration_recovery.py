@@ -616,7 +616,7 @@ def test_team_member_that_was_released_is_left_out(migration, failed_before):
     assert dialog.migration_successful, dialog.log_area.toPlainText()
     assert [m["individual_id"] for m in db.get_team()] == ["owned-0", "owned-2"]
     assert db.get_pokemon_count() == 3
-    assert "no longer in the collection: 1" in dialog.log_area.toPlainText()
+    assert "listed twice: 1" in dialog.log_area.toPlainText()
 
 
 def test_team_of_released_pokemon_becomes_an_empty_team(migration):
