@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path
 
 from harness.bootstrap import bootstrap, quiet
@@ -59,12 +60,37 @@ def run(root, url):
     from Ankimon.functions import mobile_sync, mobile_undo
     from Ankimon.pyobj.database_manager import AnkimonDB
     from Ankimon.save_sync import SyncStore
+    from Ankimon.sync_code import collection_seed
+
+    def pairing_seed(path, *, create):
+        with closing(Collection(str(path))) as col:
+            return collection_seed(col, create=create)
 
     def sync(peer):
         col = Collection(str(peer.media.parent / "collection.anki2"))
         try:
             auth = col.sync_login("test", "temporary", url)
             auth.endpoint = url
+            current = hasattr(col, "full_upload_or_download")
+            if current:
+                result = col.sync_collection(auth, False)
+            else:
+                # Match aqt.sync on 2.1.66. That version keeps a transaction
+                # open while studying and releases it around collection sync.
+                col.save(trx=False)
+                try:
+                    result = col.sync_collection(auth)
+                finally:
+                    col.db.begin()
+            if result.required != result.NO_CHANGES:
+                col.close_for_full_sync()
+                if current:
+                    col.full_upload_or_download(
+                        auth=auth, server_usn=None, upload=peer is a
+                    )
+                else:
+                    (col.full_upload if peer is a else col.full_download)(auth)
+                col.reopen(after_full_sync=True)
             col.sync_media(auth)
             # In 2.1.66 sync_media itself blocks until the transfer finishes.
             status = getattr(col, "media_sync_status", None)
@@ -82,7 +108,12 @@ def run(root, url):
         directory = root / f"desktop-{index}"
         media = directory / "collection.media"
         media.mkdir(parents=True)
-        peer = SyncStore(directory / "ankimon.db", media, str(index))
+        peer = SyncStore(
+            directory / "ankimon.db",
+            media,
+            str(index),
+            pairing_seed=partial(pairing_seed, directory / "collection.anki2"),
+        )
         with quiet():
             db = AnkimonDB(db_path=peer.target)
             db.set_config_value("trainer.cash", 100 + index)
@@ -92,8 +123,17 @@ def run(root, url):
             db.close()
         peers.append(peer)
     a, b, c = peers
-    code = a.create()
+    # The second computer can sync on open while the words are being copied.
+    # Creating the pairing setting too early can lose it to that newer sync.
+    # The third computer arrives later and needs a full download.
     sync(a)
+    code = a.new_code()
+    assert len(code.split()) == 6
+    assert not a.state.exists() and a.pairing_seed(create=False) is None
+    sync(b)
+    assert a.create(invitation=code) == code
+    sync(a)
+    assert a.pairing_code() == code
     sync(b)
     b.join(code)
     assert b.inspect().heads[0].cash == 100

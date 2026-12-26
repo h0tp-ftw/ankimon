@@ -27,6 +27,8 @@ SCREEN_BRIDGE_NAMES = {
     "wishlist_popup": ("popup",),
     # Neither is the window about updating Anki, which only opens at the start.
     "anki_update": ("anki",),
+    # Nor is the AnkiSync window, which only answers the question that it shows.
+    "ankisync": ("sync",),
 }
 
 
