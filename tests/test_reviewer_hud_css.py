@@ -145,7 +145,7 @@ def test_every_condition_has_a_box_that_its_name_can_be_read_on():
 
 
 def test_a_shiny_name_has_the_foil_of_the_pixel_ui():
-    """The HUD can't link pixel-ui.css, so it repeats ``px-shiny``."""
+    """The HUD can't link pixel-ui.css, so it repeats ``px-shiny`` and ``px-gift``."""
     sheet = (SRC / "web" / "pixel-ui.css").read_text("utf-8")
 
     def foil(css):
@@ -157,6 +157,13 @@ def test_a_shiny_name_has_the_foil_of_the_pixel_ui():
         return [" ".join(part[1].split()) for part in (gradient, steps, timing)]
 
     assert foil(STYLED) == foil(sheet)
+    for part in (
+        r"{ (--shiny: var\(--gift\); --shiny-glint: var\(--gift-glint\);) }",
+        r"{ (--shiny-glint: var\(--gift-gold\);) }",
+        r"gift-pulse (2\.4s steps\(12\) infinite alternate)",
+        r"(brightness\(1\.25\) drop-shadow\(0 0 var\(--gift-blur)",
+    ):
+        assert re.search(part, STYLED)[1] == re.search(part, sheet)[1]
     moving = STYLED.index("animation: ankimon-shiny-glint")
     before = STYLED[:moving].rindex("@media")
     assert STYLED[before:].startswith("@media (prefers-reduced-motion: no-preference)")

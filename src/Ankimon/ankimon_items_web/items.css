@@ -176,8 +176,8 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .with-figure { display: flex; align-items: center; justify-content: space-between; gap: 12px; line-height: 1.25; text-align: left; }
 .with-figure > span:last-child { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #take-btn > span:first-child { flex: none; }
-#take-btn > span:last-child, #take-btn .px-shiny { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
-#take-btn .px-shiny { display: block; }  /* Its dots are gold too. */
+#take-btn > span:last-child, #take-btn :is(.px-shiny, .px-gift) { flex: 0 1 auto; min-width: 0; overflow: clip; overflow-clip-margin: 8px; text-overflow: ellipsis; }
+#take-btn :is(.px-shiny, .px-gift) { display: block; }  /* Its dots are in foil too. */
 
 .button-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 

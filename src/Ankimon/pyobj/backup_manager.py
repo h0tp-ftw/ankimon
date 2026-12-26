@@ -982,8 +982,8 @@ class BackupManager:
                         main_data = json.loads(main_row["data"])
                         stats["main_pokemon_name"] = main_data.get("name", "N/A")
                         stats["main_pokemon_level"] = main_data.get("level", "N/A")
-                        # What the Backup Manager needs to show its sprite.
-                        for key in ("id", "shiny", "gender"):
+                        # What the Backup Manager needs to show its sprite and name.
+                        for key in ("id", "shiny", "gender", "gift_id"):
                             stats[f"main_pokemon_{key}"] = main_data.get(key)
                 except sqlite3.OperationalError:
                     pass

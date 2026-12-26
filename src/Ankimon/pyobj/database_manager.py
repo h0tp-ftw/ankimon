@@ -16,6 +16,7 @@ import weakref
 import shutil
 import time
 import contextlib
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
@@ -1709,6 +1710,37 @@ class AnkimonDB:
         except Exception as e:
             self._log("error", f"Failed to refresh species abilities on startup: {e}")
 
+        try:
+            self._restore_gift_marks()
+        except Exception as e:
+            self._log("error", f"Failed to restore the marks of gifts on startup: {e}")
+
+    def _restore_gift_marks(self):
+        """Mark the Pokemon of a gift again if an older Ankimon saved it without that.
+
+        Versions from before gifts drop the mark of the active Pokemon. The save can have
+        been in one after a downgrade, or on another computer that shares it.
+        """
+        conn = self._get_connection()
+        claims = conn.execute(
+            "SELECT data FROM pokemon_history WHERE individual_id GLOB 'gift-claim:*'"
+        ).fetchall()
+        for claim in (self._deobfuscate(row["data"]) for row in claims):
+            row = conn.execute(
+                "SELECT data FROM captured_pokemon WHERE individual_id = ?",
+                (claim["gift_pokemon"],),
+            ).fetchone()
+            pokemon = self._deobfuscate(row["data"]) if row else None
+            if not isinstance(pokemon, dict) or pokemon.get("gift_id"):
+                continue
+            pokemon["gift_id"] = claim["individual_id"].removeprefix("gift-claim:")
+            pokemon["gift_from"] = claim.get("gift_from", "")
+            conn.execute(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+                (self._obfuscate(pokemon), claim["gift_pokemon"]),
+            )
+            conn.commit()
+
     def _refresh_species_abilities(self):
         """Give each stored Pokemon the ability its form must have (#1145).
 
@@ -1892,11 +1924,12 @@ class AnkimonDB:
             pokemon_data = dict(pokemon_data, evo_condition=saved)
         return pokemon_data
 
-    def _carry_move_locks(self, cursor, pokemon_data):
-        """Keep the saved move locks and undo data when a record lacks them.
+    def _carry_locks_and_gift(self, cursor, pokemon_data):
+        """Keep the saved move locks, undo data and gift when a record lacks them.
 
-        Runs first of the carries: write intent is taken before the read, so no
-        lock set by another writer can slip in between.
+        ``gift_id`` marks a Pokemon from a gift code, and ``gift_from`` names who gave
+        it. Runs first of the carries: write intent is taken before the read, so no lock
+        set by another writer can slip in between.
         """
         from ..functions.move_locks import carry
 
@@ -1907,7 +1940,10 @@ class AnkimonDB:
         )
         row = cursor.fetchone()
         stored = self._deobfuscate(row["data"]) if row else None
-        return carry(stored, pokemon_data) if isinstance(stored, dict) else pokemon_data
+        if not isinstance(stored, dict):
+            return pokemon_data
+        gift = {key: stored[key] for key in ("gift_id", "gift_from") if stored.get(key)}
+        return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(
         self,
@@ -1934,7 +1970,7 @@ class AnkimonDB:
         cursor = conn.cursor()
 
         try:
-            pokemon_data = self._carry_move_locks(cursor, pokemon_data)
+            pokemon_data = self._carry_locks_and_gift(cursor, pokemon_data)
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
@@ -1983,6 +2019,58 @@ class AnkimonDB:
                 self._log("error", f"Failed to mark saved pokemon as caught: {e}")
 
         return True
+
+    def save_gift_pokemon(
+        self, pokemon_data: Dict[str, Any], gift_id: str, note: str = ""
+    ) -> bool:
+        """Save the Pokemon of a gift, and that the gift was opened, in one transaction.
+
+        Return False, and add nothing, if this save opened the gift before. That stays
+        known when the Pokemon is released. It is a row in pokemon_history,
+        because AnkiSync refuses a save with a new user_data key. A release writes a row
+        with the Pokemon's own id, so this one has another. Without a species "id" it
+        doesn't count as a released Pokemon in the Ankidex.
+        The ``note`` of the giver is only in this row. get_gift_note() reads it.
+        """
+        claim_id = f"gift-claim:{gift_id}"
+        claim = {
+            "individual_id": claim_id,
+            "gift_pokemon": pokemon_data["individual_id"],
+            "gift_from": pokemon_data.get("gift_from", ""),
+            "gift_note": note,
+            "opened_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        with self.lease_connection() as conn:
+            try:
+                added = conn.execute(
+                    "INSERT OR IGNORE INTO pokemon_history (individual_id, data) "
+                    "VALUES (?, ?)",
+                    (claim_id, self._obfuscate(claim)),
+                )
+                # save_pokemon() commits both.
+                saved = bool(added.rowcount) and self.save_pokemon(pokemon_data)
+                if not saved:
+                    conn.rollback()
+                return saved
+            except BaseException:
+                conn.rollback()
+                raise
+
+    def count_opened_gifts(self) -> int:
+        """How many gifts this save has opened."""
+        return self.execute(
+            "SELECT COUNT(*) FROM pokemon_history WHERE individual_id GLOB 'gift-claim:*'"
+        ).fetchone()[0]
+
+    def get_gift_note(self, gift_id: str) -> str:
+        """What the giver wrote with a gift that this save opened, or ""."""
+        row = self.execute(
+            "SELECT data FROM pokemon_history WHERE individual_id = ?",
+            (f"gift-claim:{gift_id}",),
+        ).fetchone()
+        claim = self._deobfuscate(row["data"]) if row else None
+        note = claim.get("gift_note") if isinstance(claim, dict) else None
+        return note if isinstance(note, str) else ""
 
     @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
@@ -2394,7 +2482,7 @@ class AnkimonDB:
         try:
             cursor.execute(f"SAVEPOINT {savepoint}")
             savepoint_active = True
-            pokemon_data = self._carry_move_locks(cursor, pokemon_data)
+            pokemon_data = self._carry_locks_and_gift(cursor, pokemon_data)
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
@@ -4161,7 +4249,11 @@ class AnkimonDB:
                             1 if entry.get("enemy_shiny") else 0,
                             str(_clean_val(entry.get("companion_name"), "")),
                             _clean_val(entry.get("companion_level"), 0),
-                            bool(entry.get("companion_shiny")),
+                            # 2 is a gift from a maintainer and 3 a shiny one. AnkiSync
+                            # refuses a save with a column that it doesn't know. An
+                            # Ankimon from before gifts shows both as shiny.
+                            bool(entry.get("companion_shiny"))
+                            + 2 * bool(entry.get("companion_gift")),
                             str(_clean_val(entry.get("outcome"), "")),
                             _clean_val(entry.get("xp_gained"), 0),
                             _clean_val(entry.get("trainer_xp_gained"), 0),
@@ -4214,7 +4306,9 @@ class AnkimonDB:
             for r in rows:
                 item = dict(zip(keys, r))
                 item["enemy_shiny"] = bool(item["enemy_shiny"])
-                item["companion_shiny"] = bool(item["companion_shiny"])
+                look = item["companion_shiny"]
+                item["companion_shiny"] = bool(look) and look != 2
+                item["companion_gift"] = look in (2, 3)
                 result.append(item)
             return result
         except Exception as e:

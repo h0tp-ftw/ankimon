@@ -378,7 +378,7 @@
         const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
         paintButton($('take-btn'), 'Take back', '×' + held.length, true);
-        if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny);
+        if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny, held[0].gift);
 
         $('det-note').textContent = !owned ? '' : wait ? wait
             : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
@@ -729,7 +729,7 @@
 
     // Compact fields from get_pokemon_choices in shop_obj.py: id, p (Pokédex id),
     // b (base species id), n (localized species), nk (nickname), a (search alias),
-    // l (level), cp, s (shiny), m (active), h (held item), e (can evolve with it).
+    // l (level), cp, s (shiny), g (gift), m (active), h (held item), e (can evolve with it).
     function renderPicker() {
         const {taking, choices} = state.picker;
         const item = itemNamed(state.picker.item.name) || state.picker.item;  // Its holders can change.
@@ -773,7 +773,7 @@
         setSprite(image, ...(choice.s ? ['shiny/', ''] : ['']).flatMap((folder) => ids.map((id) => pokemonSprite(id, folder))));
         tile.dataset.id = choice.id;
         tile.tabIndex = -1;
-        setPokemonName(name, choice.nk || choice.n || 'Unknown', choice.s);
+        setPokemonName(name, choice.nk || choice.n || 'Unknown', choice.s, choice.g);
         if (choice.l != null) addFact(figure, 'Lv', choice.l);
         if (choice.cp != null) addFact(figure, 'CP', choice.cp.toLocaleString());
         if (choice.nk) addFact(note, choice.n);
@@ -783,12 +783,12 @@
         return tile;
     }
 
-    // A shiny Pokémon's name is in foil. Only screen readers get the word.
-    function setPokemonName(label, name, shiny) {
-        label.textContent = shiny ? '' : name;
-        if (!shiny) return;
-        const foil = element('span', 'px-shiny');
-        foil.append(element('span', 'sr-only', 'Shiny '), name);
+    // The name of a shiny Pokémon or a gift is in foil. Only screen readers get the words.
+    function setPokemonName(label, name, shiny, gift) {
+        label.textContent = shiny || gift ? '' : name;
+        if (!shiny && !gift) return;
+        const foil = element('span', [shiny && 'px-shiny', gift && 'px-gift'].filter(Boolean).join(' '));
+        foil.append(element('span', 'sr-only', `${shiny ? 'Shiny ' : ''}${gift ? 'Gift ' : ''}`), name);
         label.append(foil);
     }
 

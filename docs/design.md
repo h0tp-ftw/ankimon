@@ -114,6 +114,29 @@ sprites](screenshots/profile/no-sprites.png).
   the window. It shows sprites even if the player hides them in Ankimon, because it
   is made to be shared. `card_export.py` hands the page its pictures as data URLs, because a
   canvas that has used a local file can't be read back.
+- **Use a Gift Code** in the menu opens a pop-up here (`gift.js` and `gift_bridge.py`).
+  It has a box for each of the 12 characters, and typing goes from one to the next. A code
+  or the whole Discord message, pasted in any of them, fills them all. A copied code is
+  there from the start.
+  What comes out has a `gift_id` and the name of the giver, `gift_from`, in its record for
+  good (`_carry_locks_and_gift` in `database_manager.py`). Its name is in `px-gift` purple
+  wherever that of a shiny one is gold. It can't be traded, which only `why_not_traded` in
+  `gift_codes.py` decides. The pop-up closes with the window like the sprite chooser, but
+  not while the server answers. If the player may choose the Pokémon and hasn't yet, the
+  answer brings a **Choose your Pokémon** button for the page in the browser.
+- A show plays over the whole window when a gift opens (`gift_shows`). The first gift always
+  has [the giant](screenshots/profile/gift-giant.png), then come [the
+  courier](screenshots/profile/gift-moose.png), [the paper](screenshots/profile/gift-unwrap.png),
+  [the claw machine](screenshots/profile/gift-claw.png) and [the
+  fireworks](screenshots/profile/gift-fireworks.png), and then it starts over (`SHOWS` in
+  `gift_bridge.py`).
+  - `engine.js` runs a show, and says at its top how one is made. Each is one file that draws
+    pixels on canvases, and only the script of the next one is loaded.
+  - A click or any key skips to the end, and the buttons work as soon as the gift stands there.
+    The end lives on slowly for as long as the pop-up is open, and it winds down: a party
+    that just stops looked like a mistake.
+  - With reduced motion only the last picture shows. A show that fails never keeps the gift.
+  - `python -m harness.checks.probe_real_gift_shows` plays all of them in a real browser.
 - Badge names live in `addon_files/badges.json`. Keep them short, because a badge
   has little room on the page. Leave out the final "!", which the badge pop-up adds.
 
@@ -282,8 +305,9 @@ of commands on its tile, and an empty slot opens the picker.
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the
   same heights. The types run from the team's best arena to its worst. The names
-  are in the ground and what each Pokémon does there is below it. With sprites hidden,
-  the team stays in its Poké Balls.
+  are in the ground and what each Pokémon does there is below it. While a gift is on the
+  team, that ground has less of the color, so that a purple name can be read on it. With
+  sprites hidden, the team stays in its Poké Balls.
 - `openMenu` in `team.js` draws the commands and the lists of the dropdowns,
   because the system would draw its own list for a `<select>`.
 - There is no dialogue box. `data-tip` gives a control a tip, which holds the
@@ -333,6 +357,15 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   pink and half teal split its name. Without animations the teal light stands still in the
   middle of the card. Words on the pink are white, or black in light mode, and a shiny name
   has a gold that can be read on it.
+- A gift from a maintainer is on a purple card, also if it is a favorite or the best friend.
+  Then a teal or a pink stripe crosses it instead of the soft light, and there are no hearts.
+  If it is both, there are two stripes, the teal one 36px behind the pink. Without
+  animations the stripes stand still in the middle, too. Words on the purple are white, or
+  nearly black in light mode, and the foil of the name has a purple that can be read on it.
+  Its tip says who gave it and shows the note, so that nobody has to guess what purple means.
+- **Gifts** shows only those. A player who has none sees where they are given away, with a
+  button for the Discord (`GIFT_DISCORD_URL` in `gift_codes.py`). It is gone with the first
+  gift. The marks of **Favorites** and **Gifts** get the color of their cards when they are on.
 - The color of every card gets deeper toward the bottom, in four steps of the sky's pixel
   pattern. One flat pink looked like a part of another program. The steps end where the words
   begin, so that these are not on the pixels. Without sprites the words are in the middle,
@@ -376,11 +409,17 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   there.
 - **Disable animations** is below the filters and a little apart from them, as **Clear
   filters** leaves it alone. The page has still sprites then, and the sky, the sparks, the
-  light on the cards and the glint of shiny names stop, as with reduced motion. It is off
+  light on the cards and the glint and glow of names stop, as with reduced motion. It is off
   at first, is saved with the settings (`gui.pc_disable_animations`) and changes no other
   window.
-- The **About** tab ends with the entry from the Ankidex, set like a line from a book.
-- What can't be done to the Pokémon in battle is turned off, and a tip says why.
+- The **About** tab ends with the entry from the Ankidex, set like a line from a book. For
+  a gift it says who gave it, not when it was caught, with the gift's ID in small print
+  under that. A click copies the ID, so that the giver can check it for a forgery.
+- A gift that came with a note has a **Note** tab with it, in the font of the entry. It is
+  only in the row of `pokemon_history` that says that the gift was opened
+  (`get_gift_note`), so it needs nothing from the code that saves a Pokémon.
+- What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
+  **Trade** for a gift.
 
 The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
 moves goes through `change_moves` there. See also the
@@ -564,8 +603,10 @@ the styles.
   short card, and keeps a long one's text from running through the HUD.
 - The card decides between light and dark text, not Anki's theme: a note type or
   another add-on can have white cards in dark mode.
-- The name of a shiny Pokémon is in the gold foil of `px-shiny`, which the HUD's styles
-  repeat. A star only stands in for it while names are hidden or **Styling** is off.
+- The name of a shiny Pokémon is in the gold foil of `px-shiny`, and that of a gift in the
+  purple of `px-gift`. The HUD's styles repeat both, and its switch for the shiny name
+  turns off both. A star only stands in for the gold while names are hidden or **Styling**
+  is off.
 - Clicks go through the HUD to the card.
 - **Styling** off is plain text without a style sheet, apart from the text color in
   dark mode.

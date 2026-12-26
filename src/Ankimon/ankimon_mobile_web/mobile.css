@@ -125,21 +125,22 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
 .team-name { grid-area: name; }
 .team-line { grid-area: line; }
 .team-card[aria-pressed="false"] .team-sprite { opacity: 0.45; }
-:is(.team-card[aria-pressed="false"], .team-card:disabled) .px-shiny { opacity: 0.6; }
+:is(.team-card[aria-pressed="false"], .team-card:disabled) :is(.px-shiny, .px-gift) { opacity: 0.6; }
 .team-card.team-card:disabled { cursor: default; background: none; }
 .team-card.team-card:disabled .team-name { color: var(--text-disabled, #8c9bad); }
 .team-card:disabled::before, .team-card:disabled .team-sprite { opacity: 0.45; }
 :is(.team-name, .replay-member-name, .battle-plate strong) {
     min-width: 0;
-    overflow: hidden;
+    overflow: clip;
+    overflow-clip-margin: 8px;  /* For the glow on the name of a gift */
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-:is(.team-name, .replay-member-name, .name) .px-shiny { display: block; overflow: hidden; text-overflow: ellipsis; }  /* Its dots are gold too. */
+:is(.team-name, .replay-member-name, .name) :is(.px-shiny, .px-gift) { display: block; overflow: hidden; text-overflow: ellipsis; }  /* Its dots are in foil too. */
 .team-name, .replay-member-name { font-size: 0.94rem; font-weight: 500; }
 .team-card[aria-pressed="true"] .team-name { color: var(--text-bright); }
 
-.name { overflow: hidden; max-width: 0; width: 60%; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-bright); }
+.name { overflow: clip; overflow-clip-margin: 8px; max-width: 0; width: 60%; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-bright); }
 .none { color: var(--text-muted); }
 
 /* Replay: the wild Pokémon stands at the top right, yours at the bottom left. */

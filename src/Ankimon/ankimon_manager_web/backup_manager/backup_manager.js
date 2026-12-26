@@ -74,14 +74,14 @@
 		return element;
 	}
 
-	/** Every fact about a save is a name over its detail. A shiny Pokémon's name is
-	 * in foil, and only screen readers get the word. */
-	function pair(className, name, detail, shiny) {
+	/** Every fact about a save is a name over its detail. The name of a shiny
+	 * Pokémon or a gift is in foil, and only screen readers get the words. */
+	function pair(className, name, detail, shiny, gift) {
 		const cell = node('span', `save-pair ${className}`);
-		const title = node('strong', '', cell, shiny ? '' : name);
-		if (shiny) {
-			const foil = node('span', 'px-shiny', title);
-			node('span', 'sr-only', foil, 'Shiny ');
+		const title = node('strong', '', cell, shiny || gift ? '' : name);
+		if (shiny || gift) {
+			const foil = node('span', [shiny && 'px-shiny', gift && 'px-gift'].filter(Boolean).join(' '), title);
+			node('span', 'sr-only', foil, `${shiny ? 'Shiny ' : ''}${gift ? 'Gift ' : ''}`);
 			foil.append(name);
 		}
 		if (detail) node('span', '', cell, detail);
@@ -105,7 +105,7 @@
 		}
 		const known = (value) => value && value !== 'N/A';
 		lead.append(known(save.main_pokemon_name)
-			? pair('', save.main_pokemon_name, `Lv ${save.main_pokemon_level}`, save.main_pokemon_shiny)
+			? pair('', save.main_pokemon_name, `Lv ${save.main_pokemon_level}`, save.main_pokemon_shiny, save.main_pokemon_gift_id)
 			: pair('', 'No lead Pokémon'));
 		return [
 			lead,

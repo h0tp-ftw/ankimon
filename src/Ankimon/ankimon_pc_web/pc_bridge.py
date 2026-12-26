@@ -2,9 +2,11 @@
 
 from functools import lru_cache
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSlot
-from PyQt6.QtGui import QBitmap, QImage, QRegion
+from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtSlot
+from PyQt6.QtGui import QBitmap, QDesktopServices, QImage, QRegion
+from PyQt6.QtWidgets import QApplication
 
+from ..functions.gift_codes import GIFT_DISCORD_URL
 from ..services import services
 from .pc_data import Refused
 
@@ -102,6 +104,18 @@ class PcBridge(QObject):
     def trade(self, individual_id):
         return self._data.act(self._trade, individual_id)
 
+    @pyqtSlot(str, result="QVariant")
+    def copyGiftId(self, individual_id):
+        return self._data.answer(self._copy_gift_id, individual_id)
+
+    @pyqtSlot(result="QVariant")
+    def openDiscord(self):
+        """Where gifts are given away. The page only says when, not which address."""
+        if QDesktopServices.openUrl(QUrl(GIFT_DISCORD_URL)):
+            return {"ok": True}
+        address = GIFT_DISCORD_URL.removeprefix("https://")
+        return {"ok": False, "message": f"Your browser didn't open. Go to {address}"}
+
     @pyqtSlot(result="QVariant")
     def openActiveRegion(self):
         self._w.open_setting("misc.active_region")
@@ -127,6 +141,11 @@ class PcBridge(QObject):
         if not result["ok"]:
             raise Refused(result["message"])
         return result["message"]
+
+    def _copy_gift_id(self, individual_id):
+        gift_id = self._data.record(individual_id)["gift_id"]
+        QApplication.clipboard().setText(str(gift_id))
+        return {"message": "The gift ID is copied."}
 
     def _trade(self, individual_id):
         record, row = self._data.tradable(individual_id)

@@ -813,6 +813,7 @@ def _companion_details(companion):
         "companion_name": companion.display_name,
         "companion_level": companion.level,
         "companion_shiny": bool(companion.shiny),
+        "companion_gift": bool(companion.gift_id),
     }
 
 
@@ -2792,6 +2793,7 @@ def commit_replay_outcome(
             comp_name = outcome_data.get("companion_name")
             comp_level = outcome_data.get("companion_level")
             comp_shiny = outcome_data.get("companion_shiny", False)
+            comp_gift = outcome_data.get("companion_gift", False)
             if not comp_name:
                 comp_name = "Companion"
                 comp_level = 5
@@ -2799,6 +2801,7 @@ def commit_replay_outcome(
                     comp_name = getattr(main_pokemon, "display_name", "Companion")
                     comp_level = getattr(main_pokemon, "level", 5)
                     comp_shiny = getattr(main_pokemon, "shiny", False)
+                    comp_gift = getattr(main_pokemon, "gift_id", None)
 
             outcome_val = "caught" if choice == "catch" else "defeated"
             if outcome_data.get("companion_fainted", False):
@@ -2813,6 +2816,7 @@ def commit_replay_outcome(
                     "enemy_shiny": enemy_pokemon.shiny,
                     "companion_name": comp_name,
                     "companion_shiny": bool(comp_shiny),
+                    "companion_gift": bool(comp_gift),
                     "companion_level": comp_level,
                     "outcome": outcome_val,
                     "xp_gained": battle_xp if outcome_val == "defeated" else 0,

@@ -93,7 +93,7 @@ def _run(directory):
         build_pokemon({"id": pokedex_id, "level": 30}).to_dict()
         for pokedex_id in (25, 143, 281)
     ]
-    rows[0]["nickname"] = "Sparky"
+    rows[0].update(nickname="Sparky", gift_id="probe")  # A gift from a maintainer
     rows[1]["shiny"] = True
     rows[2]["gender"] = "F"  # A female Kirlia can't use a Dawn Stone.
     for row in rows:
@@ -470,6 +470,7 @@ def _run(directory):
             # Its name is in foil, and only screen readers get the word.
             foil = "[...document.querySelectorAll('#picker-grid .px-shiny')].map(e => e.textContent)"
             assert js(foil) == ["Shiny Snorlax"], js(foil)
+            assert js(foil.replace("px-shiny", "px-gift")) == ["Gift Sparky"]
             press(Qt.Key.Key_Escape)
             settle()
             assert closed() and owned("leftovers") == 2
@@ -493,7 +494,7 @@ def _run(directory):
             click(f'[data-id="{snorlax}"]')
             assert _wait_until(lambda: owned("leftovers") == 1)
             assert not db.get_pokemon(snorlax).get("held_item")
-            wait("document.querySelector('#take-btn').textContent === 'Take back Sparky'")
+            wait("document.querySelector('#take-btn .px-gift')?.textContent === 'Gift Sparky'")
             assert text("#use-btn") == "Give to a Pokémon ×1"
             click("#take-btn")
             assert _wait_until(lambda: owned("leftovers") == 2)

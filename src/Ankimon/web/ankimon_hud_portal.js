@@ -36,7 +36,6 @@
         box-sizing: border-box !important;
         animation: none !important;
         transition: none !important;
-        filter: none !important;
       }
     `;
     const hudStyle = document.createElement("style");
@@ -127,7 +126,7 @@
           themeIsDark = Boolean(hudRoot.firstElementChild?.matches(".night_mode"));
           matchCard();
           showChanges();
-          // The glint on a gold name goes on where it was before this card.
+          // The glint on a name in foil goes on where it was before this card.
           for (const name of hudRoot.querySelectorAll(".foil")) {
             for (const glint of name.getAnimations()) glint.startTime = 0;
           }

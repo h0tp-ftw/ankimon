@@ -101,8 +101,8 @@ const Shockwave = (() => {
             ? [inside.backgroundColor, `inset 0 0 0 2px ${look.backgroundColor}`] : [look.backgroundColor, look.boxShadow];
         const paint = `background: ${fill}; box-shadow: ${line}; clip-path: ${look.clipPath};
             border: ${look.borderTopWidth} solid transparent; border-image: ${look.borderImageSource} ${look.borderImageSlice}`;
-        // Foil letters are cut out of a background, so they get a plain gold.
-        const color = look.color === none ? 'var(--shiny)' : look.color;
+        // Foil letters are cut out of a background, so they get its plain color.
+        const color = look.color === none ? look.getPropertyValue('--shiny') : look.color;
         const font = `font-size: ${look.fontSize}; font-weight: ${look.fontWeight}; color: var(--lost, ${color})`;
         const texts = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE);
         return [...painted ? box(r, paint) : [], ...texts.flatMap(text => letters(text, r.right + 2, font))];

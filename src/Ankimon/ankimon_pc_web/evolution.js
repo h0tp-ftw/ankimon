@@ -31,7 +31,7 @@
         }
 
         // A name shows once the player has met the Pokémon.
-        const nameOf = ({n, id, dex = 2, shiny}) => el('b', {}, ...(dex ? nameNodes(n, shiny) : [window.pixelUnknown(id)]));
+        const nameOf = ({n, id, dex = 2, shiny, gift}) => el('b', {}, ...(dex ? nameNodes(n, shiny, gift) : [window.pixelUnknown(id)]));
 
         // What is done is dim and has a tick.
         const needOf = ({dex}) => ({text, met, is_region: isRegion}) => el('span', {class: met ? 'done' : ''},
@@ -45,7 +45,7 @@
 
         function draw(mon) {
             const {routes, line, colors} = mon.evolution;
-            const self = {n: mon.species, sprite: mon.sprite, art: mon.art, type: mon.types[0]?.t, shiny: mon.shiny};
+            const self = {n: mon.species, sprite: mon.sprite, art: mon.art, type: mon.types[0]?.t, shiny: mon.shiny, gift: mon.gift};
             // More than three don't fit side by side. Only Eevee has more, and it is a first stage.
             const isList = routes.length > 3;
             const stages = isList ? [self] : [...line, self];

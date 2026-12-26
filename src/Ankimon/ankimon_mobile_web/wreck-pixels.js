@@ -81,7 +81,7 @@ const Pixels = (() => {
         art.globalAlpha = Number(css.opacity);
         if (element.naturalWidth) art.drawImage(element, left, top, width, height);
         text.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
-        text.fillStyle = css.color === 'rgba(0, 0, 0, 0)' ? cssVar('--shiny') : css.color;
+        text.fillStyle = css.color === 'rgba(0, 0, 0, 0)' ? css.getPropertyValue('--shiny') : css.color;
         for (const node of element.childNodes) {
             if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
             const range = document.createRange();
