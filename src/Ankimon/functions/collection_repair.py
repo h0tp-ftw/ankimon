@@ -6,6 +6,12 @@ from copy import copy
 from ..business import calculate_cp_from_dict, pokemon_cp_is_stale
 from ..services import services
 from ..utils import get_tier_by_id, repair_pokemon_tier
+from .learnset_retrieval import get_random_moves_for_pokemon
+from .move_locks import change_moves
+from .pokedex_functions import search_pokedex_by_id
+
+_STRUGGLE_REPAIR_PREFIXES = ("minior", "maushold")
+_STRUGGLE_REPAIR_IDS = frozenset({774, 925})
 
 DEFAULT_VALUES = {
     "nickname": "",
@@ -59,6 +65,96 @@ def _species_id(pokemon: dict) -> int:
         return 0
 
 
+def _is_empty_attacks(attacks) -> bool:
+    if attacks is None:
+        return True
+    if isinstance(attacks, list):
+        return len(attacks) == 0
+    if isinstance(attacks, str):
+        return not attacks.strip()
+    return False
+
+
+def _is_struggle_only(attacks) -> bool:
+    return (
+        isinstance(attacks, list)
+        and len(attacks) == 1
+        and isinstance(attacks[0], str)
+        and attacks[0].strip().lower() == "struggle"
+    )
+
+
+def _matches_struggle_repair_name(name) -> bool:
+    return (
+        isinstance(name, str)
+        and name.strip().lower().startswith(_STRUGGLE_REPAIR_PREFIXES)
+    )
+
+
+def _is_struggle_repair_species(pokemon: dict) -> bool:
+    if _matches_struggle_repair_name(pokemon.get("name")):
+        return True
+    species_id = _species_id(pokemon)
+    if species_id in _STRUGGLE_REPAIR_IDS:
+        return True
+    if species_id >= 10000:
+        try:
+            resolved = search_pokedex_by_id(species_id)
+        except Exception:
+            return False
+        return _matches_struggle_repair_name(resolved)
+    return False
+
+
+def _needs_attack_repair(pokemon: dict) -> bool:
+    if "attacks" not in pokemon:
+        return False
+    attacks = pokemon["attacks"]
+    if _is_empty_attacks(attacks):
+        return True
+    return _is_struggle_only(attacks) and _is_struggle_repair_species(pokemon)
+
+
+def _repair_attacks(pokemon: dict) -> bool:
+    if not _needs_attack_repair(pokemon):
+        return False
+    try:
+        candidates = []
+        raw_name = pokemon.get("name")
+        if isinstance(raw_name, str) and raw_name.strip():
+            candidates.append(raw_name.strip())
+        species_id = _species_id(pokemon)
+        if species_id:
+            resolved = search_pokedex_by_id(species_id)
+            if (
+                isinstance(resolved, str)
+                and resolved
+                and resolved != "Pokémon not found"
+                and resolved not in candidates
+            ):
+                candidates.append(resolved)
+
+        try:
+            level = max(1, int(pokemon.get("level") or 1))
+        except (TypeError, ValueError, OverflowError):
+            level = 1
+
+        current = pokemon.get("attacks")
+        for candidate in candidates:
+            moves = get_random_moves_for_pokemon(candidate, level)
+            if (
+                isinstance(moves, list)
+                and moves
+                and moves != current
+                and not (_is_struggle_only(moves) and _is_struggle_only(current))
+            ):
+                change_moves(pokemon, moves)
+                return True
+    except Exception:
+        return False
+    return False
+
+
 def _repair_row(pokemon: dict) -> bool:
     """Apply the sweep's repairs in place; return whether anything changed."""
     changed = False
@@ -82,6 +178,9 @@ def _repair_row(pokemon: dict) -> bool:
     repaired_tier = repair_pokemon_tier(pokemon)
     if repaired_tier is not None:
         pokemon["tier"] = repaired_tier
+        changed = True
+
+    if _repair_attacks(pokemon):
         changed = True
 
     return add_missing_fields(pokemon) or changed
@@ -108,6 +207,7 @@ def repair_collection():
         any(key not in pokemon for key in DEFAULT_VALUES)
         or pokemon_cp_is_stale(pokemon)
         or repair_pokemon_tier(pokemon) is not None
+        or _needs_attack_repair(pokemon)
         for pokemon in pokemon_list
         if isinstance(pokemon, dict)
     )
@@ -141,13 +241,30 @@ def repair_collection():
     # example -- may have changed this row or a neighbouring one since, and
     # writing our snapshot back would restore the old values over that
     # committed work.
+    main_pokemon = services.main_pokemon
+    main_id = (
+        getattr(main_pokemon, "individual_id", None)
+        if main_pokemon is not None
+        else None
+    )
     repaired_species = set()
     for start in range(0, len(stale_ids), BATCH_SIZE):
         with services.db.write_batch():
             for individual_id in stale_ids[start : start + BATCH_SIZE]:
                 with services.db.pokemon_reward_transaction(individual_id) as fresh:
-                    if fresh is not None and _repair_row(fresh):
+                    if fresh is None:
+                        continue
+                    old_attacks = copy(fresh.get("attacks"))
+                    if _repair_row(fresh):
                         repaired_species.add(_species_id(fresh))
+                        if (
+                            main_id is not None
+                            and str(main_id) == str(individual_id)
+                            and fresh.get("attacks") != old_attacks
+                            and isinstance(fresh.get("attacks"), list)
+                            and fresh["attacks"]
+                        ):
+                            main_pokemon.attacks = list(fresh["attacks"])
 
     # Same Pokedex bookkeeping the former whole-collection save did.
     for species_id in repaired_species - {0}:
