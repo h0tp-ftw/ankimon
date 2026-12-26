@@ -13,38 +13,48 @@ body {
     -webkit-user-select: none;
 }
 body::-webkit-scrollbar { display: none; }
-.ankimon-sprites-hidden .portrait { display: none; }
+.ankimon-sprites-hidden :is(.portrait, .picture) { display: none; }
 
-/* The save is always on the left, as on the save screen of the games. */
-#page { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 0 38px; min-height: 338px; padding: 24px 32px 24px 24px; }
-#page.alone { display: block; min-height: 0; padding: 26px 32px 28px; }
+/* The save is always on the left, as on the save screen of the games. The card is low, or
+   what is beside it would have gaps. */
+#page { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 0 38px; padding: 24px 32px 24px 24px; }
+#page.alone { display: block; padding: 26px 32px 28px; }
 .side { display: flex; flex-direction: column; min-width: 0; padding-top: 6px; }
 .alone .side { padding-top: 0; }
 h1 { font-size: 1.2rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); text-wrap: balance; }
 h1.alarm { color: var(--danger); }
 .text { margin-top: 6px; font-size: 0.94rem; text-wrap: pretty; }
 
-.card { padding: 16px 20px 14px; }
+.portrait { flex: none; position: relative; display: block; }
+.portrait img { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px; image-rendering: pixelated; }
+/* As high as what is beside it, but not beside a long list. Its facts would drift apart. */
+.card { align-self: start; display: flex; flex-direction: column; min-height: min(100%, 270px); padding: 14px 20px; }
 .card h2 { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
-.portrait { display: block; width: 96px; height: 96px; margin: 2px auto 0; image-rendering: pixelated; }
-.card .lead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 10px; }
-.card .lead > :first-child { font-size: 1.1rem; font-weight: 700; color: var(--text-bright); overflow-wrap: anywhere; }
-.card .lead > :last-child { font-size: 0.94rem; white-space: nowrap; }
-.card dl { display: grid; gap: 5px; margin: 0; font-size: 0.94rem; }
-.card dl > div { display: flex; justify-content: space-between; gap: 10px; }
+.card .lead { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
+.card .lead .portrait { margin-left: -6px; }
+.card .lead > div { display: grid; min-width: 0; }
+.card .lead > div > :first-child { width: fit-content; font-size: 1.1rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); overflow-wrap: anywhere; }
+.card .lead > div > :last-child { font-size: 0.94rem; }
+.card dl { flex: 1; display: grid; gap: 4px; margin: 0; font-size: 0.94rem; }
+.card dl > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card dt { white-space: nowrap; color: var(--text-muted); }
 .card dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 550; font-variant-numeric: tabular-nums; color: var(--text-bright); }
 
-/* What can be done, at the foot of the window */
-.rows { margin: auto 0 -6px; padding-top: 12px; }
-.px-row { min-height: 44px; padding: 5px 0; cursor: pointer; }
+/* What can be done. The rows share the rest of the height, so none of it is a gap. */
+.rows { flex: 1; display: grid; margin-bottom: -6px; padding-top: 8px; }
+.px-row { min-height: 44px; padding: 4px 0; cursor: pointer; }
 .px-row > .px-switch { width: auto; font-size: 0.94rem; }
 .px-row > .px-arrow { margin-right: 3px; }
-.buttons { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: auto; padding-top: 18px; }
+.earlier { display: flex; align-items: center; gap: 10px; }
+.level { white-space: nowrap; }
+.earlier .portrait { margin-left: -4px; }
+.buttons { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 20px; }
 .alone .buttons { padding-top: 26px; }
-.rows + .buttons { margin-top: 0; padding-top: 14px; }
+.rows + .buttons { padding-top: 14px; }
 .buttons .px-button { min-width: 92px; padding-inline: 16px; }
 .buttons .px-link { margin-right: auto; font-size: 0.88rem; }
+/* A question is shorter than the card, and stands in the middle beside it. */
+.card + .question { justify-content: center; padding-top: 0; }
 
 /* The words. Their numbers are small, because the order is only for checking. */
 .words { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; justify-content: start; gap: 8px 44px; margin: 18px 0 0; padding: 0; list-style: none; counter-reset: word; }
@@ -70,27 +80,23 @@ h1.alarm { color: var(--danger); }
 .saves > :is(b, span) { padding: 4px 14px; font-size: 0.94rem; line-height: 1.4; }
 .saves > b { padding-block: 12px 6px; font-size: 1rem; font-weight: 600; color: var(--value); }
 .saves .name { text-align: center; color: var(--text-muted); }
-.saves .fact { font-weight: 550; font-variant-numeric: tabular-nums; color: var(--text-bright); overflow-wrap: anywhere; }
+.saves .fact { font-weight: 550; font-variant-numeric: tabular-nums; color: var(--text-bright); overflow-wrap: break-word; }
 .saves small { margin-left: 9px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; color: var(--hp); }
-.saves .picture { display: flex; padding-block: 0 4px; }
-.saves .portrait { margin: -14px -16px; }
+.saves > .picture { display: flex; padding: 0 6px 4px; }
 .saves .foot { height: 66px; padding: 0; }
-.pair .left { display: flex; flex-direction: row-reverse; align-items: baseline; justify-content: flex-start; text-align: right; }
+.pair .left { display: flex; flex-flow: row-reverse wrap; align-items: baseline; justify-content: flex-start; text-align: right; }
 .pair .left small { margin: 0 9px 0 0; }
 /* A third save has no side to face. */
 .saves:not(.pair) .name { padding-left: 12px; text-align: left; }
 
 @media (max-width: 440px) {
-    #page { display: block; min-height: 0; padding: 18px; }
+    #page { display: block; padding: 18px; }
     #page.alone { padding: 20px 18px; }
     .side { padding-left: 4px; }
     .alone .side { padding-left: 0; }
-    .card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; align-items: center; margin-bottom: 18px; padding: 10px 16px; }
+    .card { margin-bottom: 18px; padding: 8px 16px; }
     .card :is(h2, dl) { display: none; }
-    .card .portrait { margin: -16px; }
-    .card .lead { grid-column: 2; }
-    .ankimon-sprites-hidden .card .lead { grid-column: 1 / 3; }
-    .rows { padding-top: 14px; }
+    .card .lead { margin-block: 0; }
     .words { gap: 8px 36px; }
     .current .px-name::before { left: -15px; width: 7px; height: 11px; }
     .saves { margin-inline: -6px; padding: 6px; }

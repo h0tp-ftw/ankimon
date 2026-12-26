@@ -85,28 +85,32 @@
     const mainName = save => el('span', '',
         save.main_shiny && el('span', 'sr-only', 'Shiny '), save.main_gift && el('span', 'sr-only', 'Gift '),
         el('span', [save.main_gift && 'px-gift', save.main_shiny && 'px-shiny'].filter(Boolean).join(' '), save.main || 'No Pokémon'));
-    // Sprites have uneven empty edges. main_box is the visible part, as x, y, width and height from 0 to 1.
-    const portrait = save => {
+    // The main Pokémon in a frame of its own. Sprites have uneven empty edges, so the visible part
+    // is centered, and a large one is made to fit. main_box is that part, as x, y, width and
+    // height from 0 to 1.
+    const portrait = (save, wide, high) => {
         if (!save.main_sprite) return null;
-        const img = el('img', 'portrait'), [x, y, w, h] = save.main_box || [0, 0, 1, 1];
+        const img = el('img'), frame = el('span', 'portrait', img), [x, y, w, h] = save.main_box || [0, 0, 1, 1];
+        const scale = Math.min(1, wide / (w * 96), high / (h * 96));
+        frame.style.width = `${wide}px`;
+        frame.style.height = `${high}px`;
         img.src = save.main_sprite;
         img.alt = '';
         img.draggable = false;
-        img.style.transform = `translate(${Math.round((0.5 - x - w / 2) * 96)}px, ${Math.round((0.5 - y - h / 2) * 96)}px)`;
-        img.onerror = () => img.remove();
-        return img;
+        img.style.transform = `scale(${scale}) translate(${Math.round((0.5 - x - w / 2) * 96)}px, ${Math.round((0.5 - y - h / 2) * 96)}px)`;
+        img.onerror = () => frame.remove();
+        return frame;
     };
     const cardParts = (save, title) => [
-        el('h2', '', title), portrait(save),
-        el('div', 'lead', mainName(save), el('span', '', save.main ? `Lv ${save.main_level}` : '')),
+        el('h2', '', title),
+        el('div', 'lead', portrait(save, 64, 60), el('div', '', mainName(save), el('span', '', save.main ? `Lv ${save.main_level}` : ''))),
         el('dl', '', CARD.map(name => el('div', '', el('dt', '', name), el('dd', '', FACTS[name].text(save))))),
     ];
     const card = (save, title) => save && el('section', 'card px-panel', cardParts(save, title));
 
     const compareSaves = () => {
         const { saves } = step, pair = saves.length === 2, names = differences(saves), cells = [];
-        const pictures = saves.some(save => save.main_sprite !== saves[0].main_sprite);  // The same one twice says nothing.
-        const top = pictures ? 3 : 2, column = side => pair ? side * 2 + 1 : side + 2;
+        const pictures = saves.some(save => save.main_sprite), top = pictures ? 3 : 2, column = side => pair ? side * 2 + 1 : side + 2;
         const put = (node, row, at) => { node.style.gridArea = `${row} / ${at}`; cells.push(node); };
         const place = side => pair && !side ? 'left' : '';
         saves.forEach((save, side) => {
@@ -116,7 +120,7 @@
             pick.addEventListener('click', () => answer(side));
             cells.push(pick);
             put(el('b', place(side), step.names[side]), 1, column(side));
-            if (pictures) put(el('span', `picture ${place(side)}`, portrait(save)), 2, column(side));
+            if (pictures) put(el('span', `picture ${place(side)}`, portrait(save, 72, 56)), 2, column(side));
         });
         names.forEach((name, line) => {
             put(el('span', 'name', name), top + line, pair ? 2 : 1);
@@ -124,7 +128,7 @@
         });
         put(el('span', 'foot'), top + names.length, 1);
         const table = el('div', `saves px-panel start${pair ? ' pair' : ''}`, cells);
-        table.style.gridTemplateColumns = pair ? '1fr auto 1fr' : `auto repeat(${saves.length}, 1fr)`;
+        table.style.gridTemplateColumns = pair ? 'minmax(0, 1fr) auto minmax(0, 1fr)' : `auto repeat(${saves.length}, minmax(0, 1fr))`;
         table.style.gridTemplateRows = `repeat(${top + names.length}, auto)`;
         return table;
     };
@@ -204,8 +208,8 @@
 
     const head = () => el('h1', step.tone === 'alarm' ? 'alarm' : '', step.title);
     const text = () => step.message.split('\n\n').filter(Boolean).map(part => el('p', 'text', part));
-    const beside = (save, name, ...kids) => [card(save, name), el('section', 'side', head(), kids)];
-    const width = () => ({ join: 520, history: 660, compare: Math.max(600, (step.saves || []).length * 200 + 120) }[step.step] || (step.save ? 660 : 480));
+    const beside = (save, name, ...kids) => [card(save, name), el('section', step.step === 'ask' ? 'side question' : 'side', head(), kids)];
+    const width = () => ({ join: 520, history: 680, compare: Math.max(600, (step.saves || []).length * 200 + 120) }[step.step] || (step.save ? 680 : 480));
 
     const layouts = {
         menu: () => beside(step.save, 'This computer', text(), el('div', 'rows start', step.options.map(row))),
@@ -220,7 +224,7 @@
         history() {
             const shown = card(step.saves[0], 'Earlier save'), { saves } = step;
             const rows = el('div', 'rows start', saves.map((save, index) => {
-                const line = row(el('span', '', mainName(save), ` Lv ${save.main_level}`), index);
+                const line = row(el('span', 'earlier', portrait(save, 48, 40), el('span', '', mainName(save), save.main && el('span', 'level', ` Lv ${save.main_level}`))), index);
                 line.firstChild.setAttribute('aria-label', `${line.textContent}. ${CARD.map(name => `${name} ${FACTS[name].text(save)}`).join(', ')}`);
                 return line;
             }));
