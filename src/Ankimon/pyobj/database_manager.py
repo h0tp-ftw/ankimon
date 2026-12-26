@@ -3279,18 +3279,24 @@ class AnkimonDB:
         conn = self._get_connection()
         cursor = conn.cursor()
 
-        # clear existing team
-        cursor.execute("DELETE FROM team")
+        try:
+            # clear existing team
+            cursor.execute("DELETE FROM team")
 
-        for i, member in enumerate(team_list):
-            individual_id = member.get("individual_id")
-            if individual_id:
-                cursor.execute(
-                    "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
-                    (i + 1, individual_id),
-                )
-        if commit:
-            conn.commit()
+            for i, member in enumerate(team_list):
+                individual_id = member.get("individual_id")
+                if individual_id:
+                    cursor.execute(
+                        "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
+                        (i + 1, individual_id),
+                    )
+            if commit:
+                conn.commit()
+        except Exception:
+            # A team left half written would be saved by the next unrelated commit.
+            if commit:
+                conn.rollback()
+            raise
         return True
 
     def get_team(self) -> List[Dict[str, Any]]:
