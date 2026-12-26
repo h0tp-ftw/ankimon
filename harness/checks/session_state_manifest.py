@@ -50,6 +50,8 @@ STATE = {
     "Ankimon.functions.encounter_functions:_percentages_cache": (PROFILE, "clear_encounter_cache"),
     "Ankimon.functions.encounter_functions:_auto_battle_override": (PROFILE, "clear_auto_battle_override"),
     "Ankimon.utils:_random_item_cache": (PROFILE, "clear_utils_caches"),
+    "Ankimon.utils:_available_tm_types_cache": (PROFILE, "clear_utils_caches"),
+    "Ankimon.utils:_tm_move_types_cache": (PROFILE, "clear_utils_caches"),
     "Ankimon.functions.pokemon_functions:_shiny_charm_cache": (PROFILE, "invalidate_shiny_charm_cache"),
     # Session statuses of benched Pokemon (#1150), keyed by individual id of this profile's save.
     "Ankimon.pyobj.pokemon_obj:_benched_statuses": (PROFILE, "clear_session_statuses"),
@@ -79,6 +81,7 @@ STATE = {
     "Ankimon.functions.encounter_functions:_regional_lookup_built": (PROCESS, _BUNDLED),
     "Ankimon.functions.pokemon_functions:_next_lvl_cache": (PROCESS, _BUNDLED),
     "Ankimon.functions.tm_learnset:_tm_learnsets_cache": (PROCESS, _BUNDLED),
+    "Ankimon.functions.tm_learnset:_tm_moves_cache": (PROCESS, _BUNDLED),
     "Ankimon.pyobj.ankimon_shop:_DAILY_ITEMS_POOL": (PROCESS, _BUNDLED),
     "Ankimon.pyobj.ankimon_shop:_DAILY_ITEMS_POOL_GENERATION": (PROCESS, "only ever compared with itself, to reject a build interrupted by a sprite download"),
     "Ankimon.pyobj.ankimon_shop:tm_move_names": (PROCESS, _BUNDLED),

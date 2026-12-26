@@ -14,6 +14,7 @@ from ..resources import pokemon_tm_learnset_path
 from .pokedex_functions import search_pokedex
 
 _tm_learnsets_cache: Optional[dict] = None
+_tm_moves_cache: Optional[frozenset[str]] = None
 
 # Most form names become a TM suffix simply by removing punctuation (Shield ->
 # shield, Normal -> normal, etc.).  These are the few places where the two
@@ -146,18 +147,35 @@ def warm_tm_learnset_cache() -> int:
     A failed/empty warm deliberately leaves the cache cold so a later access can
     retry instead of memoizing a transient startup read failure for the process.
     """
-    global _tm_learnsets_cache
+    global _tm_learnsets_cache, _tm_moves_cache
     try:
         learnsets = _load_tm_learnsets_cache()
     except Exception:
         _tm_learnsets_cache = None
+        _tm_moves_cache = None
         raise
 
     if learnsets:
+        _tm_moves_cache = None
         return len(learnsets)
 
     _tm_learnsets_cache = None
+    _tm_moves_cache = None
     return 0
+
+
+def get_all_tm_moves() -> frozenset[str]:
+    """Return all unique TM move identifiers from the cached TM learnset data."""
+    global _tm_moves_cache
+    learnsets = _load_tm_learnsets_cache()
+    if _tm_moves_cache is None:
+        _tm_moves_cache = frozenset(
+            move
+            for moves in learnsets.values()
+            if isinstance(moves, list)
+            for move in moves
+        )
+    return _tm_moves_cache
 
 
 def get_tm_learnset(internal_name) -> list[str]:
