@@ -62,6 +62,7 @@
     "gui.hud_pokemon_gender": true,
     "gui.hud_pokemon_lvl": true,
     "gui.hud_pokemon_name": true,
+    "gui.hud_enemy_type": false,
     "gui.hud_player_status_badge": true,
     "gui.hud_enemy_status_badge": true,
     "gui.hud_status_style": "box",

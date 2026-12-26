@@ -168,8 +168,14 @@
         $('category-select').value = state.view + ' ' + state.category;
 
         const visible = items.filter((item) => matches(item, state.view, state.category));
-        const groups = [visible.filter((item) => !item.is_tm), visible.filter((item) => item.is_tm)];
-        const titled = groups.every((group) => group.length);
+        const inShop = state.view === 'in_shop';
+        const everyDay = inShop ? state.data.every_day || [] : [];
+        const groups = [
+            everyDay.map((name) => visible.find((item) => item.name === name)).filter(Boolean),
+            visible.filter((item) => !item.is_tm && !everyDay.includes(item.name)),
+            visible.filter((item) => item.is_tm),
+        ];
+        const titled = groups.filter((group) => group.length).length > 1;
         document.querySelectorAll('#items-grid section').forEach((section, index) => {
             section.classList.toggle('hidden', !groups[index].length);
             section.querySelector('.px-heading').classList.toggle('hidden', !titled);
@@ -179,6 +185,7 @@
                 list.replaceChildren(...tiles);
             }
         });
+        document.querySelectorAll('#items-grid .px-heading')[1].textContent = inShop ? 'Only today' : 'Items';
         $('empty-state').classList.toggle('hidden', visible.length > 0);
         $('empty-state').textContent = emptyText();
 
@@ -270,15 +277,19 @@
         const type = item.move_type_label || item.move_type;
         setSprite(image, item.image_url || '');
         name.textContent = item.ui_name || item.name;
+        facts.children[2]?.remove();
+        tile.classList.toggle('limited', state.view === 'in_shop' && item.left >= 0);
         if (state.view === 'in_shop') {
-            figure.textContent = money(item.price);
-            note.textContent = item.is_tm ? (owned ? 'Owned' : type) : owned ? 'Own ' + owned : '';
+            const own = owned ? 'Own ' + owned : '';
+            figure.textContent = isSoldOut(item) ? 'Sold out' : money(item.price);
+            note.textContent = item.is_tm ? (owned ? 'Owned' : type) : item.left ? item.left + ' left' : own;
+            if (item.left && own) facts.append(element('span', 'tile-note', own));
         } else {
             figure.textContent = item.is_tm ? type : owned ? '×' + owned : 'Held ×' + held;
-            note.textContent = item.unavailable_label || (owned && held ? 'Held ×' + held : item.in_shop ? 'In shop' : '');
+            note.textContent = item.unavailable_label || (owned && held ? 'Held ×' + held : item.in_shop && !isSoldOut(item) ? 'In shop' : '');
         }
         const short = state.view === 'in_shop' && isShort(item);
-        tile.classList.toggle('short', short);
+        tile.classList.toggle('short', short || (state.view === 'in_shop' && isSoldOut(item)));
         tile.title = short ? 'Not enough money' : '';
         return tile;
     }
@@ -290,7 +301,12 @@
     }
 
     function isShort(item) {
-        return item.in_shop && !isComplete(item) && state.data.cash < item.price;
+        return item.in_shop && !isComplete(item) && !isSoldOut(item) && state.data.cash < item.price;
+    }
+
+    // Only what the shop has every day has a limit, and so a `left`.
+    function isSoldOut(item) {
+        return item.left === 0;
     }
 
     function isCharm(item) {
@@ -329,8 +345,10 @@
         const complete = isComplete(item);
         const short = isShort(item);
         $('buy-box').classList.toggle('hidden', !item.in_shop);
-        paintButton($('buy-btn'), complete ? 'Already owned' : 'Buy', complete ? '' : money(item.price), !complete && !short);
-        $('det-balance').textContent = complete ? '' : short
+        const soldOut = isSoldOut(item);
+        paintButton($('buy-btn'), complete ? 'Already owned' : soldOut ? 'Sold out' : 'Buy',
+            complete || soldOut ? '' : money(item.price), !complete && !soldOut && !short);
+        $('det-balance').textContent = complete ? '' : soldOut ? 'The shop has more tomorrow.' : short
             ? `You need ${money(item.price - cash)} more.` : `You will have ${money(cash - item.price)} left.`;
         $('det-balance').classList.toggle('short', short);
 

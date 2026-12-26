@@ -775,6 +775,94 @@ def choosing(pc):
     assert not pc.visible("#panel")
 
 
+def gold_frame(pc):
+    """The gold frame of a tile waits for an arrow key or Tab, whatever else is pressed."""
+    order = pc.order()
+    tile = lambda key: f'.mon[data-id="{key}"]'
+    gold = """[...document.querySelectorAll('.px-tile')].filter(tile => {
+        const [line, cursor] = ['--line', '--cursor'].map(name => getComputedStyle(tile).getPropertyValue(name));
+        return line === cursor; }).map(tile => tile.dataset.id)"""
+
+    def framed(*keys):
+        pc.until(lambda: pc.read(gold), list(keys), "tiles in a gold frame")
+
+    def looks(key):
+        """How a tile and everything on it is drawn, with the mouse somewhere else."""
+        pc.point(".page-title")
+        return pc.js(f"""
+            const tile = document.querySelector({json.dumps(tile(key))});
+            const parts = [[tile], [tile, '::after'], ...['.card', '.name', '.numbers', '.marks'].map(part => [tile.querySelector(part)])];
+            return parts.map(part => getComputedStyle(...part)).map(style =>
+                [style.background, style.outlineStyle, style.visibility, style.color, style.getPropertyValue('--outline')]);
+        """)
+
+    framed()
+    # A plain one, a favorite and the best friend: open and closed they look as with the mouse.
+    for key in ("mewtwo", "ember", "eevee"):
+        closed = looks(key)
+        pc.click(tile(key))
+        pc.until(pc.chosen, key, "chosen tile")
+        opened = looks(key)
+        for other in (Key.Key_A, Key.Key_Shift, Key.Key_Space):
+            pc.press(other)
+            assert looks(key) == opened, f"{key} looks different after {other}"
+        framed()
+        pc.press(Key.Key_Escape)
+        pc.shows("#panel", False)
+        pc.focused(key)
+        assert looks(key) == closed, f"{key} looks different after Esc"
+        framed()
+    # On a card only the line turns gold. Everything else stays.
+    for key in ("ember", "eevee"):
+        (_, *before), at = looks(key), pc.ids().index(key)
+        pc.click(tile(pc.ids()[at - 1]))
+        pc.click("#close-panel")
+        pc.press(Key.Key_Right)
+        framed(key)
+        (_, *after) = looks(key)
+        assert after == before, f"the gold frame changes the card of {key}"
+        assert pc.read(f"getComputedStyle(document.querySelector({json.dumps(tile(key) + ' .card')})).visibility") == "visible"
+    # An arrow key goes on from the last click. The frame stays until the next one.
+    pc.click(tile(order[1]))
+    pc.click("#close-panel")
+    framed()
+    pc.press(Key.Key_Right)
+    framed(order[2])
+    pc.press(Key.Key_Return, Key.Key_Escape)
+    pc.shows("#panel", False)
+    framed(order[2])
+    pc.click(tile(order[4]), button=RIGHT)
+    pc.press(Key.Key_Escape)
+    pc.focused(order[4])
+    framed()
+    # Page Down takes the focus along, but not the frame.
+    pc.press(Key.Key_PageDown)
+    pc.box(order[pc.room() : 2 * pc.room()])
+    framed()
+    pc.press(Key.Key_PageUp)
+    pc.box(order[: pc.room()])
+    pc.press(Key.Key_Tab)
+    pc.press(Key.Key_Tab, modifier=SHIFT)
+    framed(pc.focus())
+    # Enter in the search of the items goes on to the first one, which has to be marked.
+    pc.click(tile("crab"))
+    pc.click("#held-item")
+    pc.type("e")
+    framed()
+    pc.press(Key.Key_Return)
+    pc.until(lambda: pc.read("document.activeElement.matches('.item')"), True, "the first item has the focus")
+    pc.until(lambda: pc.read(gold.replace("tile.dataset.id", "tile === document.activeElement")), [True], "a gold item")
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    # Every visit starts without it.
+    pc.window.load_screen("items")
+    pc.until(lambda: pc.read("document.hidden"), True, "the page is hidden")
+    pc.window.load_screen("pc")
+    pc.until(lambda: pc.read("document.hidden"), False, "the page is hidden")
+    pc.press(Key.Key_Shift)
+    framed()
+
+
 def covered_columns(pc):
     """The box has slid for a tile in the last column. What matters next is in sight."""
     from Ankimon.singletons import notify_stats_changed
@@ -1307,6 +1395,16 @@ def favorite_cards(pc):
         assert tile["favorite"] is bool(pc.saved(tile["id"]).get("is_favorite")), tile
         assert tile["friend"] is (tile["id"] == "eevee"), tile
     assert set(in_step()) == {"ember", "mew", "eevee"}
+    # Only a card has an inside, and only the best friend's has hearts.
+    def inside(part=""):
+        return set(pc.read(
+            "[...document.querySelectorAll('.mon:not(.vacant)')].filter(tile => {"
+            f" const card = tile.querySelector('.card'), style = getComputedStyle(card, {json.dumps(part)});"
+            " return style.visibility === 'visible' && style.content !== 'none'; }).map(tile => tile.dataset.id)"
+        ))
+
+    assert inside("::before") == {"ember", "mew", "eevee"}
+    assert inside("::after") == {"eevee"}
     # An open favorite looks like any open tile.
     card, plain = look("ember"), look("mewtwo")
     assert card != plain and card == look("mew")
@@ -1321,6 +1419,7 @@ def favorite_cards(pc):
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
     assert (look("ember"), look("ember", "::after")) == (chosen, "hidden")
+    assert inside("::before") == {"mew", "eevee"}
     assert look("mew", "::after") == "visible"
     # A new one joins in, and other boxes and a new page keep the step.
     pc.click('.mon[data-id="mega"]')
@@ -2317,7 +2416,7 @@ def filters_pop_up(pc, look):
 
 
 PARTS = (
-    boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, choosing, double_clicks, in_a_narrow_window, commands,
+    boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
     items, favorite_cards, favorite_and_name, make_active, release, trade, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,

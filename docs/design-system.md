@@ -165,7 +165,9 @@ A corner is cut in steps, and its line follows them without a gap. Never use
   a price, a tick or anything else that can be selected. Only the name of a shiny
   Pokémon is gold too.
 - **A row gets the gold arrow, a tile gets a blue fill.** Never both. A tile has a gold
-  frame only while the keyboard is on it.
+  frame only while the keyboard is on it. After a click, a browser shows that frame at any
+  key, even Shift. The Pokémon PC has `data-mouse` on its root until the player presses an
+  arrow key or Tab, so the frame waits for them. Its cards keep their own fill in the frame.
 - **A chosen tile has a brighter blue fill** and no tick.
 - **Blue text can be changed or pressed.** Prices, stats, counts and estimates are
   white. The cursor may still stop on them when the dialogue box explains them.
@@ -259,7 +261,7 @@ none of these has the right meaning.
 | `--status-brn` and the other 8 | A Pokémon's condition, in its box in the reviewer. The text on them is `--type-ink`, or `--type-paper` on the dark ones |
 | `--line`, `--line-hover` | Frames of fields, buttons and panels. `--line-hover` is also the large frame |
 | `--tile-on` | A tile that the player has chosen, through `chosen` |
-| `--type-fire` and the other 17 | The Pokémon type, in a `px-type`, on a Discovery Map link or in the scene in Matchups. A `px-type` has its own shade of some of them |
+| `--type-fire` and the other 17 | The Pokémon type, in a `px-type`, on a Discovery Map link or in the scene in Matchups. A `px-type` has its own shade of some of them. In the reviewer, a type is a word in a shade that can be read on Anki's cards, which `pixel_theme.py` mixes from those |
 
 ### Light mode
 

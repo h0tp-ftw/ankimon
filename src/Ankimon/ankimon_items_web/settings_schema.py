@@ -184,6 +184,7 @@ GROUPS = [
                                 ("gui.hud_pokemon_gender", "Pokémon Gender"),
                                 ("gui.hud_pokemon_lvl", "Pokémon Level"),
                                 ("gui.hud_pokemon_name", "Pokémon Name"),
+                                ("gui.hud_enemy_type", "Enemy Type"),
                                 ("gui.hud_player_status_badge", "Player Status"),
                                 ("gui.hud_enemy_status_badge", "Enemy Status"),
                                 ("gui.hud_owned_indicator", "Pokéball Icon"),

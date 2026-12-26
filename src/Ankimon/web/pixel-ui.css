@@ -157,12 +157,15 @@
     --band: #eaeef2;
     --table-head: #d9e1ea;
     --favorite-line: #2d9186;
-    --favorite-plate: #e9f3f2;
-    --favorite-light: #c4e0dd;
+    --favorite-top: #eef8f6;
+    --favorite-deep: #b9e2dc;
+    --favorite-light: #ffffff8c;
     --friend-line: #d1006c;
-    --friend-plate: #ff78bd;
-    --friend-light: #ffa6d4;
-    --friend-favorite: #9be6dc;
+    --friend-top: #ffd0e9;
+    --friend-deep: #ff76bb;
+    --friend-heart: #ff188a30;
+    --friend-light: #ffffff6b;
+    --friend-favorite: #8ce3d6;
     --friend-ink: #1b0410;
     --friend-gold: #4a2c00;
     --night: #080b12;         /* The scene behind a rare Pokémon is dark in both themes */
@@ -732,11 +735,13 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 
 /* Tile: one item in a small list or grid. Only tiles get a filled highlight. Mark the
    one that is open with aria-current, and what the player picked with `chosen`. The
-   gold frame is for the keyboard. */
+   gold frame is for the keyboard. After a click the browser would show it at any key,
+   even Shift. While the page has `data-mouse` on its root, the tile looks as without it. */
 .px-tile { --step: 4px; --plate: var(--selection); }
-.px-tile:is(:hover, :focus-visible, [aria-current="true"], .chosen) { background: var(--plate); }
+.px-tile:is(:hover, :where(:root:not([data-mouse])) :focus-visible, [aria-current="true"], .chosen) { background: var(--plate); }
 .px-tile.chosen { --plate: var(--tile-on, #22405f); }
-.px-tile.px-tile:focus-visible { --line: var(--cursor); outline: none; background: var(--box); }
+.px-tile.px-tile:focus-visible { outline: none; }
+:where(:root:not([data-mouse])) .px-tile.px-tile:focus-visible { --line: var(--cursor); background: var(--box); }
 
 /* Keycap: a face with a darker lip below it. `used` has something on it. `taken` can't
    be changed, so it has no line and no lip. */

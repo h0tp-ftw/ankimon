@@ -220,9 +220,20 @@ def _cure_what_abilities_keep_off(state):
                 side.active.volatile_status.remove(volatile)
 
 
+def _enemy_key(enemy_pokemon):
+    return (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+
+
+def current_wild_types(state, enemy_pokemon):
+    """The types of the wild Pokemon now, which Protean and Libero change."""
+    if getattr(state, "_ankimon_enemy_key", None) == _enemy_key(enemy_pokemon):
+        return state.opponent.active.types
+    return enemy_pokemon.type
+
+
 def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_changes=None):
     """Prepare a new encounter, a companion switch, or an ordinary review turn."""
-    enemy_key = (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+    enemy_key = _enemy_key(enemy_pokemon)
     same_encounter = (
         state is not None
         and reset in (0, COMPANION_SWITCH)
@@ -375,6 +386,20 @@ def clear_active_pokemon_status(state, main_pokemon):
         return False
     state.user.active.status = None
     state.user.side_conditions[constants.TOXIC_COUNT] = 0
+    return True
+
+
+def clear_active_pokemon_confusion(state, main_pokemon):
+    """End the confusion in this individual's ongoing battle, if any."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    state.user.active.volatile_status.discard(constants.CONFUSION)
     return True
 
 

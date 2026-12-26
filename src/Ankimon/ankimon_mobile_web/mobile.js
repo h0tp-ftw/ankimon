@@ -38,6 +38,8 @@ const MOBILE_I18N = {
         unfinished: 'Wild {enemy} is still standing, but you’re out of reviews!',
         unfinished_help: 'Your reviews stay in the queue. Review more on your phone or AnkiWeb, then sync.',
         unfinished_switch: 'Your reviews stay in the queue. Review more on your phone, or choose another attacker.',
+        lost_help: 'Continue ends the battle and uses up its reviews.',
+        lost_switch: 'Another attacker can still try. Continue ends the battle and uses up its reviews.',
     },
     jp: {
         wild_appeared: '野生の{enemy}が現れた！',
@@ -59,6 +61,8 @@ const MOBILE_I18N = {
         unfinished: '野生の{enemy}はまだ倒れていない！でも復習カードが足りない…',
         unfinished_help: '復習はそのまま残ります。スマホやAnkiWebで復習してから同期しよう。',
         unfinished_switch: '復習はそのまま残ります。スマホでもっと復習するか、別のポケモンを選ぼう。',
+        lost_help: '「つづける」でバトルが終わり、復習カードを使います。',
+        lost_switch: '別のポケモンで再挑戦できます。「つづける」で復習を使って終わります。',
     },
     sp: {
         wild_appeared: '¡Un {enemy} salvaje apareció!',
@@ -80,6 +84,8 @@ const MOBILE_I18N = {
         unfinished: '¡El {enemy} salvaje sigue en pie, pero no quedan repasos!',
         unfinished_help: 'Tus repasos siguen en la cola. Repasa más en el móvil o en AnkiWeb y sincroniza.',
         unfinished_switch: 'Tus repasos siguen en la cola. Repasa más en el móvil o elige a otro atacante.',
+        lost_help: 'Continuar termina el combate y gasta sus repasos.',
+        lost_switch: 'Otro atacante puede intentarlo. Continuar termina el combate y gasta sus repasos.',
     },
 };
 MOBILE_I18N.es_latam = MOBILE_I18N.sp;
@@ -582,7 +588,7 @@ function stopResolve() {
     if (!mobileBridge) return;
     _closeStopConfirm = Menu.confirm({
         title: 'Stop auto-resolving?',
-        text: 'Everything earned so far is saved. The wild Pokémon in the current battle gets away, and unused reviews stay in the queue.',
+        text: 'Everything earned so far is saved. The current battle isn’t, so its reviews stay in the queue with the unused ones.',
         action: 'Stop',
         // The worker stops by itself, and the poller below picks up the result.
         onConfirm: () => mobileBridge.stopBulkResolve(function() {}),
@@ -643,7 +649,11 @@ function setLevel(meter, value, max = 100) {
 
 function showSummaryModal(result) {
     const battles = result.resolved || 0;
-    byId('summary-text').textContent = battles || result.processed ? 'These rewards are now in your game.' : 'It stopped before the first battle, so nothing changed.';
+    const kept = result.unfinished_reviews || 0;
+    byId('summary-text').textContent = !kept
+        ? (battles ? 'These rewards are now in your game.' : 'It stopped before the first battle, so nothing changed.')
+        : (battles ? 'These rewards are now in your game. The last battle isn’t over' : 'The first battle isn’t over')
+            + `, so its ${count(kept, 'review')} ${kept === 1 ? 'stays' : 'stay'} in the queue.`;
     byId('modal-summary-xp').textContent = gain(result.xp_gained);
     byId('modal-summary-encounters').textContent = battles.toLocaleString();
     byId('modal-summary-catches').textContent = Number(result.catches || 0).toLocaleString();
@@ -860,10 +870,10 @@ function renderReplayBattle(result) {
         if (idx >= turns.length) {
             const catchBtn = document.getElementById('replay-catch-btn');
             const defeatBtn = document.getElementById('replay-defeat-btn');
+            const others = document.querySelectorAll('.replay-member-card').length > 1;
             if (result.unfinished) {
                 // The reviews ran out before anyone fainted. There is nothing to
                 // save yet, so they stay in the queue for when there are more.
-                const others = document.querySelectorAll('.replay-member-card').length > 1;
                 Menu.narrate(
                     mt('unfinished', { enemy: strong(result.enemy_name, result.enemy_shiny) }),
                     mt(others ? 'unfinished_switch' : 'unfinished_help')
@@ -873,7 +883,8 @@ function renderReplayBattle(result) {
             }
             if (replayCompanionFainted(result)) {
                 // Companion fainted while the enemy is still standing — the battle
-                // was lost, so there is nothing to catch. Only allow acknowledging.
+                // was lost, so there is nothing to catch. Nothing is saved until
+                // Continue, so another attacker can still try.
                 if (choiceBox) {
                     choiceBox.classList.remove('hidden');
                     if (catchBtn) {
@@ -885,7 +896,10 @@ function renderReplayBattle(result) {
                         defeatBtn.textContent = mt('btn_continue');
                     }
                 }
-                Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy: strong(result.enemy_name, result.enemy_shiny) }));
+                Menu.narrate(
+                    mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy: strong(result.enemy_name, result.enemy_shiny) }),
+                    mt(others ? 'lost_switch' : 'lost_help')
+                );
                 Menu.follow(defeatBtn);
                 return;
             }

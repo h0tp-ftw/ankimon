@@ -121,8 +121,10 @@ def test_both_themes_give_every_color_the_hud_uses():
     styled = Path(SRC / "functions" / "create_gui_functions.py").read_text("utf-8")
     used = set(re.findall(r"var\(--([\w-]+)", STYLED + styled))
     # These come with a part: from its own rule or from its markup. The page's
-    # script sets the card's color. "status-" is the start of a condition's color.
-    parts = {"step", "fill", "level", "bar", "card", "edge", "status-"}
+    # script sets the card's color. "status-" and "word-" are the start of the colors
+    # of a condition and of a type's name.
+    parts = {"step", "fill", "level", "bar", "card", "edge", "type"}
+    parts |= {"status-", "word-"}
     assert used - light.keys() == parts
 
 

@@ -94,14 +94,15 @@ Open **Items** during a fight. Using an item closes the picker and returns to th
 - **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.
 - **`Esc`**, or a click outside the box, goes back to the card without using anything.
 
-Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Berries and gems are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
+Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Gems, and berries that don’t cure a status condition, are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
 
 ### How suggestions work
 
 The picker applies fixed rules when it opens. Search and paging preserve the order of the matching items. Reopen the picker to refresh it after the battle changes.
 
 - **Flee now** spends one escape item immediately. If Shadow Tag blocks normal Flee, escape items come first.
-- **Healing** favors the smallest heal that fills your HP bar. If none can, it picks the largest available heal. Each row shows the HP you would recover. At full HP, healing items are disabled.
+- **Healing** favors the smallest heal that fills your HP bar. If none can, it picks the largest available heal. Each row shows the HP you would recover. At full HP, healing items are disabled, except a Full Restore that would cure a status condition.
+- **Cures status** marks an item that cures a condition your Pokémon has now. The most specific one is suggested first, and a cure for confusion alone last. Cures that wouldn’t help are dimmed.
 - **↑ Sp. Atk** means Choice Specs boost Special Attack. A move name like **↑ Psychic** shows one move that would be stronger with the suggested item. **vs Earthquake** means the item can help against a move the opponent knows. The picker cannot predict the next attack.
 - **HP/turn** marks gradual healing. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and a defeat could grant extra XP. **↑ Cash** marks equipment that could increase the next review’s cash reward under the daily cap.
@@ -174,6 +175,7 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_pokemon_gender` [true/false]: Gender symbol (♂/♀) next to the name. Genderless Pokémon show nothing.
 - `gui.hud_pokemon_lvl` [true/false]: Level.
 - `gui.hud_pokemon_name` [true/false]: Pokémon names.
+- `gui.hud_enemy_type` [true/false] (default: false): The wild Pokémon's types, such as Fire. They change if its type changes in battle, as with Protean.
 - `gui.hud_enemy_shiny_indicator` [true/false]: The name of a shiny wild Pokémon in gold. A star if names or Styling are off.
 - `gui.hud_player_shiny_indicator` [true/false]: The name of your shiny main Pokémon in gold. A star if names or Styling are off.
 

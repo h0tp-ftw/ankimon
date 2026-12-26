@@ -10,7 +10,10 @@ Catch. It checks the replay-commit protocol end to end:
 * the reviews left on the page match the queue after every battle, and after
   pausing and resuming, although one battle can use several rounds of reviews;
 * a battle that runs out of reviews offers no Catch or Defeat, and its reviews
-  survive Pause & Save and Sync & Refresh until there are enough to finish it;
+  survive Pause & Save and Sync & Refresh until there are enough to finish it, also
+  when Auto-resolve is on and the sync brings new reviews;
+* a lost battle says that another attacker can try, if there is one, and saves nothing
+  before Continue;
 * the HP bars and numbers end on the HP of the simulated battle;
 * the result may reach the page before the slot's ``{loading: true}`` reply
   (the harness runs queries synchronously) or after it (a real worker thread);
@@ -22,7 +25,9 @@ Catch. It checks the replay-commit protocol end to end:
 * Auto-Battle and Always catch rare on the page are saved apart from the battle
   settings;
 * Resolve All on its worker thread publishes to the live main Pokémon only
-  after the commit, on the GUI thread, level-up stats included.
+  after the commit, on the GUI thread, level-up stats included;
+* Auto-Resolve All keeps the reviews of a battle that they can't finish, says so, and
+  finishes the battle once there are more.
 
 Run (Tier-2 environment; xvfb-run on Linux):
     python -m harness.checks.probe_real_mobile_replay
@@ -36,6 +41,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 # WebEngine must be configured and imported before QApplication is constructed.
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -76,6 +82,7 @@ def main() -> int:
         from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
         from Ankimon.functions import mobile_sync
         from Ankimon.functions.update_main_pokemon import update_main_pokemon
+        from Ankimon.pyobj.ankimon_sync import setup_ankimon_sync_hooks
         from Ankimon.singletons import get_items_window
         from harness.fixtures import _species_data, seed_db
 
@@ -331,13 +338,38 @@ def main() -> int:
             f"PASS: a resumed replay starts from the {paused['pending']} reviews left"
         )
 
+        # A lost battle is over only after Continue.
+        page_text = "document.getElementById('narration-text').textContent"
+        page_detail = "document.getElementById('narration-detail').textContent"
+        lose = """renderReplayBattle({..._currentReplayResult, turns: [
+            {..._currentReplayResult.turns.at(-1), comp_hp: 0, enemy_hp: 1}]}); true"""
+        js(lose)
+        wait_for_choices()
+        assert "fainted" in js(page_text)
+        assert js(page_detail) == "Continue ends the battle and uses up its reviews."
+        js(
+            """(() => {
+                const card = document.querySelector('.replay-member-card');
+                card.after(card.cloneNode(true));
+                return true;
+            })()"""
+        )
+        js(lose)
+        wait_for_choices()
+        assert js(page_detail).startswith("Another attacker can still try.")
+        js("document.querySelectorAll('.replay-member-card')[1].remove(); true")
+        assert saved() == paused, (paused, saved())
+        print(
+            "PASS: a lost battle says what Continue does, and saves nothing before it"
+        )
+
         # The reviews run out before anyone faints. Nothing is saved, so the player
         # can pause and sync, and finish the same battle later (#1306).
         js("pauseReplay(); true")
+        services.settings.set("mobile.resolution_mode", "auto")
         mobile_sync.dismiss_mobile_reviews(db)
         queue(1)
         waiting = saved()
-        page_text = "document.getElementById('narration-text').textContent"
         js("startReplay(); true")
         assert _wait_until(
             lambda: "still standing" in (js(page_text) or ""), REPLAY_TIMEOUT
@@ -346,7 +378,7 @@ def main() -> int:
             "document.getElementById('replay-choice-controls').classList.contains('hidden')"
         ), "an unfinished battle can be caught or defeated"
         # The team has nobody else, so the page doesn't suggest another attacker.
-        advice = js("document.getElementById('narration-detail').textContent")
+        advice = js(page_detail)
         assert "AnkiWeb" in advice and "attacker" not in advice, advice
         unfinished = bridge._current_pending_outcome["enemy_pokemon"]
         assert unfinished.hp > 0 and reviews_left() == 1
@@ -362,7 +394,32 @@ def main() -> int:
         assert _wait_until(lambda: js("_syncing === false"))
         dismiss_alerts()
         assert js(shows_queue) and saved() == waiting, (waiting, saved())
-        queue_enough()
+
+        # The next sync brings more reviews. Auto-resolve must not finish the battle
+        # with them (#1443).
+        phone = [
+            (next_review[0] + n, 7, 3, 900, 1)
+            for n in range(1, 13 - waiting["pending"])
+        ]
+        next_review[0] = phone[-1][0]
+        col = services.col
+        services.col = SimpleNamespace(
+            db=SimpleNamespace(
+                all=lambda *args: phone,
+                scalar=lambda *args: next_review[0],
+                list=lambda *args: [],
+            )
+        )
+        try:
+            setup_ankimon_sync_hooks(services.settings, services.logger)()
+            assert _wait_until(
+                lambda: db.get_pending_mobile_count() != waiting["pending"]
+            )
+        finally:
+            services.col = col
+        synced = {**waiting, "pending": waiting["pending"] + len(phone)}
+        assert saved() == synced, (synced, saved())
+        services.settings.set("mobile.resolution_mode", "manual")
         start_replay()
         outcome = bridge._current_pending_outcome
         assert outcome["enemy_pokemon"].name == unfinished.name
@@ -371,7 +428,7 @@ def main() -> int:
         click_defeat_twice()
         wait_for_result()
         check_committed(before, outcome)
-        print("PASS: an unfinished battle keeps its review through a pause and a sync")
+        print("PASS: an unfinished battle keeps its reviews through a pause and syncs")
 
         # 2. A real worker thread: the reply arrives first, the result later.
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mobile-commit")
@@ -679,7 +736,10 @@ def main() -> int:
             condition_evolutions.refresh_live_move_uses = refresh_live_move_uses
         assert refreshes == [True], refreshes
         after = saved()
-        assert after["pending"] == 0 and after["uses"] > before["uses"], (before, after)
+        # A last battle that ran out of reviews keeps them.
+        assert after["history"] > before["history"], (before, after)
+        assert after["pending"] < before["pending"], (before, after)
+        assert after["uses"] > before["uses"], (before, after)
         # Published from the committed record before anything reloads it.
         assert main.evo_condition == after["uses"], (main.evo_condition, after)
         assert main.level == db.get_pokemon(STANTLER)["level"] > level_before
@@ -695,7 +755,9 @@ def main() -> int:
         assert _wait_until(
             lambda: bridge.getBulkResolveProgress()["done"], REPLAY_TIMEOUT
         )
-        assert bridge.getBulkResolveProgress()["error"] is None
+        progress = bridge.getBulkResolveProgress()
+        assert progress["error"] is None
+        assert progress["unfinished_reviews"] == after["pending"], (progress, after)
         print(
             f"PASS: Resolve All on a worker published {after['uses'] - before['uses']} uses "
             f"and level {main.level} on the GUI thread after commit"
@@ -741,6 +803,42 @@ def main() -> int:
         print(
             "PASS: cancelling preserves the reward and Undo restores the queue, history and battle"
         )
+
+        # 8. The player's own Auto-Resolve All on Manual: a battle that its reviews
+        #    can't finish stays in the queue. It used to escape with all of them (#1443).
+        def auto_resolve_all():
+            js("loadStatus(); true")
+            pending = db.get_pending_mobile_count()
+            assert _wait_until(
+                lambda: js("_currentMobileStatus.pending_count") == pending
+            )
+            js("resolveAll(); true")
+            assert _wait_until(lambda: js("!!document.querySelector('dialog[open]')"))
+            js(
+                "[...document.querySelectorAll('dialog[open] button')]"
+                ".find(b => b.textContent === 'Auto-Resolve All').click(); true"
+            )
+            assert _wait_until(lambda: js("byId('summary-modal').open"), REPLAY_TIMEOUT)
+            text = js("byId('summary-text').textContent")
+            js("closeSummaryModal(); true")
+            return text
+
+        assert services.settings.get("mobile.resolution_mode") == "manual"
+        mobile_sync.dismiss_mobile_reviews(db)
+        queue(1)
+        waiting = saved()
+        text = auto_resolve_all()
+        assert text == (
+            "The first battle isn’t over, so its 1 review stays in the queue."
+        ), text
+        assert saved() == waiting, (waiting, saved())
+        queue_enough()
+        text = auto_resolve_all()
+        assert text.startswith("These rewards are now in your game."), text
+        after = saved()
+        assert after["history"] > waiting["history"] and after["pending"] < 12, after
+        assert "escaped" not in {row["outcome"] for row in db.get_mobile_history()}
+        print("PASS: Auto-Resolve All keeps the reviews of a battle it can't finish")
 
         mobile_sync.commit_replay_outcome = commit_replay_outcome
         window.close()

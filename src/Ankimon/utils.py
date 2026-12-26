@@ -16,7 +16,11 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
-from .functions.item_usage import KUBFU_SCROLLS, ONE_TIME_ITEMS, is_berry_or_gem
+from .functions.item_usage import (
+    KUBFU_SCROLLS,
+    ONE_TIME_ITEMS,
+    is_unavailable_berry_or_gem,
+)
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -380,16 +384,6 @@ USELESS_ITEMS = {
     "heart-scale",
     "shoal-salt",
     "shoal-shell",
-    # Non-heal status items that only work out of battle
-    "antidote",
-    "awakening",
-    "burn-heal",
-    "full-heal",
-    "ice-heal",
-    "lava-cookie",
-    "old-gateau",
-    "heal-powder",
-    "paralyze-heal",
     # Rare candy and PP / elixirs
     "rare-candy",
     "pp-max",
@@ -405,8 +399,8 @@ USELESS_ITEMS = {
 
 # Both review rewards and the daily shop can use bundled sprites. The scrolls
 # have a zero price in items.csv, so they only drop during reviews. The evolution
-# items and fossils are the ones the downloaded sprite pack lacks: without a
-# picture, they could be neither found nor bought.
+# items, fossils and treats are the ones the downloaded sprite pack lacks: without
+# a picture, they could be neither found nor bought.
 _BUNDLED_EVOLUTION_ITEMS = (
     "linking-cord",
     "sachet",
@@ -435,11 +429,19 @@ _BUNDLED_FOSSILS = (
     "fossilized-drake",
     "fossilized-dino",
 )
+_BUNDLED_TREATS = (
+    "rage-candy-bar",
+    "lumiose-galette",
+    "shalour-sable",
+    "big-malasada",
+    "pewter-crunchies",
+)
 _BUNDLED_ITEM_SPRITES = {
     name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
     for name in (
         *_BUNDLED_EVOLUTION_ITEMS,
         *_BUNDLED_FOSSILS,
+        *_BUNDLED_TREATS,
         *ONE_TIME_ITEMS,
         *KUBFU_SCROLLS,
     )
@@ -603,7 +605,7 @@ def daily_item_list():
         if (
             get_item_price(item_name) == 0
             or item_name in USELESS_ITEMS
-            or is_berry_or_gem(item_name)
+            or is_unavailable_berry_or_gem(item_name)
             or any(item_name.endswith(suffix) for suffix in excluded_suffixes)
         ):
             continue

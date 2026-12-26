@@ -189,8 +189,36 @@ def test_auto_mode_resolves_via_bridge(wired):
     hook()
     assert mock_bridge.resolveAll.called
     tooltip.assert_called_with(
-        "⚔ Auto-resolved 3 mobile/web reviews! +100 XP, +50¥. Caught: Pikachu."
+        "⚔ Auto-resolved 3 mobile/web battles! +100 XP, +50¥. Caught: Pikachu."
     )
+
+
+@pytest.mark.parametrize(
+    "resolved, kept, message",
+    [
+        (
+            0,
+            3,
+            "⚔ Mobile/web reviews synced: 3 in Normal! They can't finish a battle "
+            "yet, so they wait in the queue.",
+        ),
+        (
+            2,
+            1,
+            "⚔ Auto-resolved 2 mobile/web battles! +100 XP, +50¥. Caught: Pikachu. "
+            "The last battle isn't over, so 1 review waits in the queue.",
+        ),
+    ],
+)
+def test_auto_mode_says_that_an_unfinished_battle_waits(wired, resolved, kept, message):
+    """#1443"""
+    _db, build, tooltip, mock_bridge = wired
+    mock_bridge.resolveAll.return_value |= {
+        "resolved": resolved,
+        "unfinished_reviews": kept,
+    }
+    build([1, 2, 3], resolution_mode="auto")()
+    tooltip.assert_called_with(message)
 
 
 def test_auto_mode_leaves_a_paused_replay_to_the_player(wired, monkeypatch):
