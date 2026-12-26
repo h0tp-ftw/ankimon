@@ -588,7 +588,7 @@ function stopResolve() {
     if (!mobileBridge) return;
     _closeStopConfirm = Menu.confirm({
         title: 'Stop auto-resolving?',
-        text: 'Everything earned so far is saved. The wild Pokémon in the current battle gets away, and unused reviews stay in the queue.',
+        text: 'Everything earned so far is saved. The current battle isn’t, so its reviews stay in the queue with the unused ones.',
         action: 'Stop',
         // The worker stops by itself, and the poller below picks up the result.
         onConfirm: () => mobileBridge.stopBulkResolve(function() {}),
@@ -649,7 +649,11 @@ function setLevel(meter, value, max = 100) {
 
 function showSummaryModal(result) {
     const battles = result.resolved || 0;
-    byId('summary-text').textContent = battles || result.processed ? 'These rewards are now in your game.' : 'It stopped before the first battle, so nothing changed.';
+    const kept = result.unfinished_reviews || 0;
+    byId('summary-text').textContent = !kept
+        ? (battles ? 'These rewards are now in your game.' : 'It stopped before the first battle, so nothing changed.')
+        : (battles ? 'These rewards are now in your game. The last battle isn’t over' : 'The first battle isn’t over')
+            + `, so its ${count(kept, 'review')} ${kept === 1 ? 'stays' : 'stay'} in the queue.`;
     byId('modal-summary-xp').textContent = gain(result.xp_gained);
     byId('modal-summary-encounters').textContent = battles.toLocaleString();
     byId('modal-summary-catches').textContent = Number(result.catches || 0).toLocaleString();

@@ -397,6 +397,9 @@ Catch, Defeat and Pause & Save during a replay.
 - Catch and Defeat appear only when a Pokémon has fainted. If the reviews run out
   first, the battle isn't saved and its reviews stay in the queue. Auto-resolve
   after a sync leaves them there too, until the player finishes the replay.
+- Auto-Resolve All keeps the reviews of a battle that they can't finish as well, and
+  the results say how many. A wild Pokémon gets away only after 100 turns without a
+  winner, and only the reviews of that battle are used.
 - After a lost battle nothing is saved until Continue, so the dialogue box says that
   another attacker can still try.
 - The line under a title is a `px-bar` of its data: the grades, catches out
