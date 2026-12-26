@@ -616,6 +616,8 @@ def test_saved_encounter_from_disabled_generation_is_rerolled(startup_env):
 def test_ui_callbacks_show_downloader_and_keep_checker_alive(startup_env):
     env = startup_env
     env.folders_exist = False
+    env.db.main_pokemon = None
+    env.badges = ["boulder", "cascade"]
 
     results = env.mod.run_startup_background_checks()
     assert results["database_complete"] is False
@@ -623,6 +625,7 @@ def test_ui_callbacks_show_downloader_and_keep_checker_alive(startup_env):
 
     returned = env.mod.run_startup_ui_callbacks(results)
     assert returned is False
+    assert results["database_complete"] is False
 
     dialog_calls = _called(env, "show_agreement_and_download_dialog")
     assert len(dialog_calls) == 1
@@ -631,8 +634,70 @@ def test_ui_callbacks_show_downloader_and_keep_checker_alive(startup_env):
     assert FakeCheckFiles.instances[0].shown is True
     # The dialog is anchored on the module so it cannot be garbage-collected.
     assert env.mod._file_check_dialog is FakeCheckFiles.instances[0]
-    # No enemy was applied on the incomplete path.
+    # No enemy, starter, or rating prompt ran on the incomplete path.
     assert env.enemy.update_kwargs is None
+    assert _called(env, "generate_random_pokemon") == []
+    assert env.starter_window.calls == []
+    assert _called(env, "rate_this_addon") == []
+
+
+def test_ui_callbacks_recheck_assets_after_successful_first_download(
+    startup_env, monkeypatch
+):
+    """After the first sprite download completes, startup must re-check the
+    folders instead of reusing the stale pre-download result (#1330)."""
+    env = startup_env
+    env.folders_exist = False
+    env.db.main_pokemon = None
+    env.badges = ["boulder", "cascade"]
+
+    def install_sprites(**kwargs):
+        env.calls.append(("show_agreement_and_download_dialog", (), kwargs))
+        env.folders_exist = True
+
+    monkeypatch.setattr(env.mod, "show_agreement_and_download_dialog", install_sprites)
+
+    results = env.mod.run_startup_background_checks()
+    assert results["database_complete"] is False
+    assert results["enemy_info"] is None
+    assert results["needs_starter"] is False
+    assert results["needs_rating"] is False
+
+    returned = env.mod.run_startup_ui_callbacks(results)
+
+    assert returned is True
+    assert results["database_complete"] is True
+    assert len(_called(env, "show_agreement_and_download_dialog")) == 1
+    assert FakeCheckFiles.instances == []
+    assert env.mod._file_check_dialog is None
+    # Step 6 (first enemy, starter, rating) ran once assets were in place.
+    assert _called(env, "generate_random_pokemon")
+    assert env.enemy.update_kwargs["name"] == "Pikachu"
+    assert env.starter_window.calls == [("display_starter_pokemon",)]
+    assert len(_called(env, "rate_this_addon")) == 1
+
+
+def test_ui_callbacks_do_not_recheck_assets_when_already_complete(
+    startup_env, monkeypatch
+):
+    env = startup_env
+    asset_checks = 0
+    real_check = env.mod._check_assets_background
+
+    def counted_check():
+        nonlocal asset_checks
+        asset_checks += 1
+        return real_check()
+
+    monkeypatch.setattr(env.mod, "_check_assets_background", counted_check)
+
+    results = env.mod.run_startup_background_checks()
+    assert asset_checks == 1
+
+    returned = env.mod.run_startup_ui_callbacks(results)
+    assert returned is True
+    assert asset_checks == 1
+    assert _called(env, "show_agreement_and_download_dialog") == []
 
 
 def test_closing_anki_during_agreement_stops_startup(startup_env, monkeypatch):
