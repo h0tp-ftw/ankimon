@@ -21,6 +21,7 @@ from .pyobj.save_transfer import (
 )
 from . import update_notice
 from .services import services
+from .shortcut_conflicts import find_shortcut_conflict
 from .utils import is_alive, is_dev_mode, is_main_thread
 
 if TYPE_CHECKING:
@@ -63,13 +64,29 @@ def _submenu(parent: QMenu, key: str) -> QMenu:
 
 
 def _action(
-    menu: QMenu, key: str, callback: Callable, shortcut: Optional[str] = None
+    menu: QMenu,
+    key: str,
+    callback: Callable,
+    shortcut: Optional[str] = None,
+    *,
+    exclude_owners: tuple = (),
 ) -> QAction:
     action = QAction(_menu_text(key), menu)
     # macOS otherwise moves e.g. Settings and About into Anki's app menu.
     action.setMenuRole(QAction.MenuRole.NoRole)
     if shortcut:
-        action.setShortcut(QKeySequence(shortcut))
+        if find_shortcut_conflict(mw, shortcut, exclude_owners=exclude_owners):
+            msg = (
+                f"Ankimon skipped shortcut '{shortcut}' for "
+                f"'{_menu_text(key)}' because Anki already uses it."
+            )
+            log = getattr(services, "logger", None)
+            if log is not None and hasattr(log, "log"):
+                log.log("warning", msg)
+            else:
+                print(msg)
+        else:
+            action.setShortcut(QKeySequence(shortcut))
     # Don't pass triggered(bool) to callbacks with optional parameters.
     action.triggered.connect(lambda checked=False: callback())
     menu.addAction(action)
@@ -113,6 +130,8 @@ def create_menu_actions(
 
     # Keep the two live submenu handles used by the battle and challenge harnesses.
     global game_menu, profile_menu, _mobile_battles_action, _update_actions, _open_shell
+    previous = getattr(services, _MENU_RECORD, None)
+    retiring = (previous,) if is_alive(previous) else ()
     root = QMenu("&" + _menu_text("ankimon_button_title"), mw)
     root.menuAction().setMenuRole(QAction.MenuRole.NoRole)
 
@@ -156,6 +175,7 @@ def create_menu_actions(
             "open_ankimon_window_button",
             test_window.open_dynamic_window,
             ankimon_key,
+            exclude_owners=retiring,
         )
 
         def _refresh_flee_action():
@@ -192,6 +212,7 @@ def create_menu_actions(
         "trainer_card_button",
         lambda: _open_shell_at("profile", action="card"),
         "Ctrl+Shift+Q",
+        exclude_owners=retiring,
     )
     _action(
         profile_menu,
@@ -300,7 +321,13 @@ def create_menu_actions(
     _action(tools_menu, "ankimon_file_checker_button", lambda: FileCheckerApp().exec())
     tools_menu.addSeparator()
     _action(tools_menu, "database_diagnostics_button", trigger_database_diagnostics)
-    _action(tools_menu, "logger_button", logger.toggle_log_window, "Ctrl+Shift+L")
+    _action(
+        tools_menu,
+        "logger_button",
+        logger.toggle_log_window,
+        "Ctrl+Shift+L",
+        exclude_owners=retiring,
+    )
 
     def _open_encounter_simulator():
         from .pyobj.encounter_simulator_dialog import EncounterSimulatorDialog
@@ -319,6 +346,7 @@ def create_menu_actions(
         "ankimon_tracker_button",
         ankimon_tracker_window.toggle_window,
         "Ctrl+Shift+K",
+        exclude_owners=retiring,
     )
     _action(developer_menu, "encounter_simulator_button", _open_encounter_simulator)
     developer_menu.addSeparator()
@@ -360,7 +388,6 @@ def create_menu_actions(
 
     # Install only the complete tree. Its child menus own their actions, so a
     # second startup retires the old shortcuts along with the old menu.
-    previous = getattr(services, _MENU_RECORD, None)
     if is_alive(previous):
         mw.form.menubar.removeAction(previous.menuAction())
         previous.deleteLater()

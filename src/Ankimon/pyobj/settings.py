@@ -46,7 +46,7 @@ DEFAULT_CONFIG = {
     "controls.catch_only_key": "",
     "controls.team_cycle_key": "9",
     "controls.team_cycle_count": 3,
-    "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+P",
+    "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+B",
     "controls.allow_to_choose_moves": False,
     "gui.animate_time": True,
     "gui.ankidex_type_colors": True,
@@ -376,6 +376,14 @@ class Settings:
             config.get("gui.gif_in_collection"), bool
         ):
             config["gui.reviewer_image_gif"] = config["gui.gif_in_collection"]
+            modified = True
+        # Earlier builds defaulted the Battle Window shortcut to Ctrl+Shift+P,
+        # which clashes with Anki's File > Switch Profile shortcut.
+        battle_key = config.get("controls.key_for_opening_closing_ankimon")
+        if isinstance(battle_key, str) and battle_key.strip().lower() == "ctrl+shift+p":
+            config["controls.key_for_opening_closing_ankimon"] = DEFAULT_CONFIG[
+                "controls.key_for_opening_closing_ankimon"
+            ]
             modified = True
         for key in DEFAULT_CONFIG:
             if key not in config or (
