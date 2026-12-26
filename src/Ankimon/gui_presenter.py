@@ -309,6 +309,12 @@ class QtPresenter:
         else:
             showInfo(str(message))
 
+    def show_anki_update(self, news):
+        """Open the window about updating Anki. Its page loads first."""
+        from .dialog_boxes.anki_update.anki_update_window import AnkiUpdateWindow
+
+        AnkiUpdateWindow(news)
+
     def show_wishlist_popup(self, message, *, detail="", items=(), shop_button=False):
         """Open the Item Wishlist pop-up. It never blocks a review.
 

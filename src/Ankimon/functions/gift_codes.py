@@ -258,16 +258,25 @@ def why_not_traded(pokemon):
 
 
 def build_gift_pokemon(gift):
-    """A new record like that of a caught Pokémon. The rest is rolled as for a wild one."""
+    """The record of a new Pokémon, with the marks of its gift."""
     gift = _checked_gift(gift)
-    species = gift["pokemon"]["id"]
+    species, level, shiny = (gift["pokemon"][key] for key in ("id", "level", "shiny"))
+    pokemon = build_pokemon(species, level, shiny)
+    # An Ankimon from before gifts can lose both. AnkimonDB puts them back at its start.
+    return {**pokemon, "gift_id": gift["id"], "gift_from": gift["from"]}
+
+
+def build_pokemon(species, level, shiny):
+    """A new record like that of a caught Pokémon. The rest is rolled as for a wild one."""
     name = search_pokedex_by_id(species)
     base_stats = search_pokedex(name, "baseStats")
     abilities = search_pokedex(name, "abilities")
     pokemon = PokemonObject(
         individual_id=str(uuid.uuid4()),
         name=name,
-        **gift["pokemon"],
+        id=species,
+        level=level,
+        shiny=shiny,
         type=list(search_pokedex(name, "types")),
         base_stats=base_stats,
         # The hidden ability has the key "H".
@@ -275,14 +284,13 @@ def build_gift_pokemon(gift):
         nature=random.choice(ALL_NATURES),
         gender=pick_random_gender(name),
         iv={stat: random.randint(0, 31) for stat in base_stats},
-        attacks=get_random_moves_for_pokemon(name, gift["pokemon"]["level"]),
+        attacks=get_random_moves_for_pokemon(name, level),
         growth_rate=get_growth_rate(species),
         base_experience=get_base_experience(species),
         tier="Gmax" if species in GMAX else get_tier_by_id(species) or "Normal",
         captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     )
-    # An Ankimon from before gifts can lose both. AnkimonDB puts them back at its start.
-    return {**pokemon.to_dict(), "gift_id": gift["id"], "gift_from": gift["from"]}
+    return pokemon.to_dict()
 
 
 def save_gift(gift, *, expected_db_identity=None):
@@ -301,9 +309,15 @@ def save_gift(gift, *, expected_db_identity=None):
             pokemon, gift["id"], gift["note"], gift["tradable"]
         ):
             raise GiftProblem("opened")
-    maybe_grant_shiny_charm(db)
+    after_opening("gift", pokemon)
+    return pokemon
+
+
+def after_opening(event, pokemon):
+    """What follows once a Pokémon that was given out is saved."""
+    maybe_grant_shiny_charm(services.db)
     events.emit(
-        "gift",
+        event,
         pokemon=pokemon["name"],
         id=pokemon["id"],
         level=pokemon["level"],
@@ -316,7 +330,6 @@ def save_gift(gift, *, expected_db_identity=None):
         notify_stats_changed()
     except Exception:
         pass
-    return pokemon
 
 
 @contextlib.contextmanager

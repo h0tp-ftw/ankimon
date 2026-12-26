@@ -139,6 +139,7 @@ jobs:
           run_probe harness.checks.probe_real_backup_manager
           run_probe harness.checks.probe_real_update_manager
           run_probe harness.checks.probe_real_update_prompt
+          run_probe harness.checks.probe_real_anki_update
           run_probe harness.checks.probe_real_update_animations
           run_probe harness.checks.probe_real_mobile_replay
           run_probe harness.checks.probe_real_web_theme

@@ -202,7 +202,8 @@ A corner is cut in steps, and its line follows them without a gap. Never use
 
 ## Opening and closing
 
-- **News that can wait never opens a window.** `px-alert` marks the way to it.
+- **News that can wait never opens a window.** `px-alert` marks the way to it. The
+  exception is [Update Anki](design.md#update-anki).
 - **A step that has to come next covers the page,** such as the restart after a
   restored backup.
 - **One pop-up at a time,** and never over something the player is watching. Put the

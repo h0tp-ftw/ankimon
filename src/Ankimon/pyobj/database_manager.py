@@ -2020,30 +2020,20 @@ class AnkimonDB:
 
         return True
 
-    def save_gift_pokemon(
-        self,
-        pokemon_data: Dict[str, Any],
-        gift_id: str,
-        note: str = "",
-        tradable: bool = True,
+    def _save_with_claim(
+        self, pokemon_data: Dict[str, Any], claim_id: str, claim: Dict[str, Any]
     ) -> bool:
-        """Save the Pokemon of a gift, and that the gift was opened, in one transaction.
+        """Save a Pokemon, and a row that it was given out, in one transaction.
 
-        Return False, and add nothing, if this save opened the gift before. That stays
-        known when the Pokemon is released. It is a row in pokemon_history,
-        because AnkiSync refuses a save with a new user_data key. A release writes a row
-        with the Pokemon's own id, so this one has another. Without a species "id" it
-        doesn't count as a released Pokemon in the Ankidex.
-        The ``note`` of the giver, and whether they let it be traded, are only in this
-        row. get_gift_note() and is_gift_tradable() read them.
+        Return False, and add nothing, if this save has the row already. It stays when
+        the Pokemon is released. It is in pokemon_history, because AnkiSync refuses a
+        save with a new user_data key. A release writes a row with the Pokemon's own id,
+        so this one has another. Without a species "id" it doesn't count as a released
+        Pokemon in the Ankidex.
         """
-        claim_id = f"gift-claim:{gift_id}"
         claim = {
             "individual_id": claim_id,
-            "gift_pokemon": pokemon_data["individual_id"],
-            "gift_from": pokemon_data.get("gift_from", ""),
-            "gift_note": note,
-            "gift_tradable": tradable,
+            **claim,
             "opened_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         with self.lease_connection() as conn:
@@ -2062,6 +2052,34 @@ class AnkimonDB:
                 conn.rollback()
                 raise
 
+    def save_gift_pokemon(
+        self,
+        pokemon_data: Dict[str, Any],
+        gift_id: str,
+        note: str = "",
+        tradable: bool = True,
+    ) -> bool:
+        """Save the Pokemon of a gift, once for each gift. See _save_with_claim().
+
+        The ``note`` of the giver, and whether they let it be traded, are only in the
+        row of the claim. get_gift_note() and is_gift_tradable() read them.
+        """
+        claim = {
+            "gift_pokemon": pokemon_data["individual_id"],
+            "gift_from": pokemon_data.get("gift_from", ""),
+            "gift_note": note,
+            "gift_tradable": tradable,
+        }
+        return self._save_with_claim(pokemon_data, f"gift-claim:{gift_id}", claim)
+
+    def save_reward_pokemon(self, pokemon_data: Dict[str, Any], reward: str) -> bool:
+        """Save the Pokemon of a reward, once for each reward. See _save_with_claim().
+
+        Its row is no gift-claim, or _restore_gift_marks() would make it a gift.
+        """
+        claim = {"reward_pokemon": pokemon_data["individual_id"]}
+        return self._save_with_claim(pokemon_data, f"reward:{reward}", claim)
+
     def count_opened_gifts(self) -> int:
         """How many gifts this save has opened."""
         return self.execute(
@@ -2076,6 +2094,16 @@ class AnkimonDB:
         ).fetchone()
         claim = self._deobfuscate(row["data"]) if row else None
         return claim if isinstance(claim, dict) else {}
+
+    def is_reward_opened(self, reward: str) -> bool:
+        """Whether this save has opened the reward of save_reward_pokemon()."""
+        return (
+            self.execute(
+                "SELECT 1 FROM pokemon_history WHERE individual_id = ?",
+                (f"reward:{reward}",),
+            ).fetchone()
+            is not None
+        )
 
     def get_gift_note(self, gift_id: str) -> str:
         """What the giver wrote with a gift that this save opened, or ""."""

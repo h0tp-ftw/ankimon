@@ -289,6 +289,14 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                 parent=mw, exception=e, message="Error showing tip of the day:"
             )
 
+        # Ask players with an older Anki to update, or give them their reward.
+        try:
+            from .functions.anki_update import on_profile_open
+
+            on_profile_open()
+        except Exception as e:
+            logger.log("error", f"Failed to check for a newer Anki: {e}")
+
         # Item Wishlist: once a study day, say when a wished item is in the
         # shop. It waits for Anki's own dialogs, then keeps watch for the next
         # day while the profile stays open.
