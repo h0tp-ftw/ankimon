@@ -164,3 +164,216 @@ def test_export_to_pkmn_showdown_after_user_closes_previous_dialog(showdown_env)
     dialogs = mw.findChildren(QDialog, mod.SHOWDOWN_DIALOG_OBJECT_NAME)
     assert len(dialogs) == 1
     assert dialogs[0].isVisible() is True
+
+
+def test_export_to_pkmn_showdown_does_not_mutate_zero_evs(showdown_env):
+    mod = showdown_env.module
+    app = showdown_env.app
+    main_pokemon = sys.modules["Ankimon.singletons"].main_pokemon
+    main_pokemon.ev = {
+        "hp": 252,
+        "atk": 252,
+        "def": 4,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0,
+    }
+    invalidated = []
+    main_pokemon.invalidate_cp_cache = lambda: invalidated.append(True)
+
+    mod.export_to_pkmn_showdown()
+
+    assert main_pokemon.ev == {
+        "hp": 252,
+        "atk": 252,
+        "def": 4,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0,
+    }
+    assert invalidated == []
+    assert (
+        "EVs: 252 HP / 252 Atk / 4 Def / 0 SpA / 0 SpD / 0 Spe"
+        in app.clipboard().text()
+    )
+
+
+def test_export_main_and_collection_use_same_format_constant(showdown_env, monkeypatch):
+    qt_widgets = pytest.importorskip("PyQt6.QtWidgets")
+    mod = showdown_env.module
+    mw = showdown_env.mw
+    QDialog = showdown_env.QDialog
+
+    assert mod.SHOWDOWN_FORMAT == "[Gen 9] Anything Goes"
+
+    mod.export_to_pkmn_showdown()
+    main_dlg = mw.findChildren(QDialog, mod.SHOWDOWN_DIALOG_OBJECT_NAME)[0]
+    main_text = "\n".join(
+        lbl.text() for lbl in main_dlg.findChildren(qt_widgets.QLabel)
+    )
+    assert mod.SHOWDOWN_FORMAT in main_text
+    assert "[Gen 7] Anything Goes" not in main_text
+
+    captured = []
+
+    def fake_exec(self):
+        captured.append(self)
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+    pokemon_rows = [
+        {
+            "name": "Pikachu",
+            "nickname": "Sparky",
+            "gender": "M",
+            "level": 25,
+            "ability": "static",
+            "type": ["electric"],
+            "attacks": ["Thunderbolt"],
+            "ev": {"hp": 252, "atk": 0, "def": 4, "spa": 0, "spd": 0, "spe": 252},
+            "iv": {"hp": 31, "atk": 31, "def": 31, "spa": 31, "spd": 31, "spe": 31},
+        },
+        {
+            "name": "Bulbasaur",
+            "nickname": "",
+            "gender": "",
+            "level": 10,
+            "ability": "overgrow",
+            "type": ["grass", "poison"],
+            "attacks": ["Vine Whip"],
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "iv": {"hp": 10, "atk": 10, "def": 10, "spa": 10, "spd": 10, "spe": 10},
+        },
+    ]
+    monkeypatch.setattr(
+        mod.services, "db", SimpleNamespace(get_all_pokemon=lambda: pokemon_rows)
+    )
+    monkeypatch.setattr(
+        mod,
+        "show_warning_with_traceback",
+        lambda **kw: (_ for _ in ()).throw(kw["exception"]),
+    )
+
+    try:
+        mod.export_all_pkmn_showdown()
+        assert len(captured) == 1
+        all_dlg = captured[0]
+        all_text = "\n".join(
+            lbl.text() for lbl in all_dlg.findChildren(qt_widgets.QLabel)
+        )
+        assert mod.SHOWDOWN_FORMAT in all_text
+        assert "[Gen 7] Anything Goes" not in all_text
+
+        edits = all_dlg.findChildren(qt_widgets.QLineEdit)
+        buttons = all_dlg.findChildren(qt_widgets.QPushButton)
+        assert len(edits) == 1
+        assert len(buttons) == 1
+        assert buttons[0].text() == "Suggest a generation"
+        assert "Fix Pokemon Export Code" not in buttons[0].text()
+        assert "paste its validation message" in all_text.lower()
+        clipboard_text = showdown_env.app.clipboard().text()
+        assert "Sparky (Pikachu) (M)" in clipboard_text
+        assert "EVs: 252 HP / 0 Atk / 4 Def / 0 SpA / 0 SpD / 252 Spe" in clipboard_text
+        assert "Bulbasaur" in clipboard_text
+        assert "EVs: 0 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe" in clipboard_text
+    finally:
+        for dlg in captured:
+            dlg.close()
+            dlg.deleteLater()
+
+
+def test_save_error_code_reports_generation_once(monkeypatch):
+    from Ankimon import utils
+
+    warnings = []
+    monkeypatch.setattr(
+        utils, "show_warning_with_traceback", lambda **kw: warnings.append(kw)
+    )
+    calls = []
+    logger = SimpleNamespace(
+        log_and_showinfo=lambda kind, msg: calls.append((kind, msg))
+    )
+
+    utils.save_error_code(
+        "- Pikachu's Surf can't be transferred from Gen 7.", logger=logger
+    )
+
+    assert warnings == []
+    assert len(calls) == 1
+    kind, msg = calls[0]
+    assert kind == "info"
+    assert "Please use Gen 7 or lower" in msg
+    assert msg.count("Gen 7") == 1
+
+
+@pytest.mark.parametrize(
+    ("error_code", "expected_gen"),
+    [
+        (
+            "- Pikachu's Surf can't be transferred from Gen 7.\n"
+            "- Charizard's Toxic can't be transferred from Gen 6.",
+            6,
+        ),
+        ("- Pikachu's Surf can't be transferred from Gen 07.", 7),
+        (
+            "- Pikachu's Surf can't be transferred from Gen 0.\n"
+            "- Charizard's Toxic can't be transferred from Gen 5.",
+            5,
+        ),
+    ],
+)
+def test_save_error_code_picks_lowest_positive_generation(
+    monkeypatch, error_code, expected_gen
+):
+    from Ankimon import utils
+
+    warnings = []
+    monkeypatch.setattr(
+        utils, "show_warning_with_traceback", lambda **kw: warnings.append(kw)
+    )
+    calls = []
+    logger = SimpleNamespace(
+        log_and_showinfo=lambda kind, msg: calls.append((kind, msg))
+    )
+
+    utils.save_error_code(error_code, logger=logger)
+
+    assert warnings == []
+    assert len(calls) == 1
+    kind, msg = calls[0]
+    assert kind == "info"
+    assert msg == f"Please use Gen {expected_gen} or lower."
+
+
+@pytest.mark.parametrize(
+    "error_code",
+    [
+        "",
+        "   ",
+        "no digits here",
+        "can't be transferred from Gen",
+        "can't be transferred from Gen 0",
+        "unrelated error 123",
+        None,
+    ],
+)
+def test_save_error_code_handles_unmatched_text_without_error(monkeypatch, error_code):
+    from Ankimon import utils
+
+    warnings = []
+    monkeypatch.setattr(
+        utils, "show_warning_with_traceback", lambda **kw: warnings.append(kw)
+    )
+    calls = []
+    logger = SimpleNamespace(
+        log_and_showinfo=lambda kind, msg: calls.append((kind, msg))
+    )
+
+    utils.save_error_code(error_code, logger=logger)
+
+    assert warnings == []
+    assert len(calls) == 1
+    kind, msg = calls[0]
+    assert kind == "info"
+    assert msg.strip() != ""
+    assert "can't be transferred from Gen" in msg
