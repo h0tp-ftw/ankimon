@@ -20,7 +20,7 @@ GROUPS = [
             "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
             {"heading": "Advanced"},
-            "Developer Mode",
+            "Startup Backups",
         ],
     },
     {

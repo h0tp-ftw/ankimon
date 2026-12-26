@@ -98,7 +98,7 @@
     "misc.discord_rich_presence": "Show “Playing Ankimon” on Discord.",
     "misc.discord_rich_presence_text": "1 = Ankimon quotes, 2 = Pokémon in the current battle.",
     "misc.show_tip_on_startup": "Show an Ankimon tip when Anki opens.",
-    "misc.developer_mode": "Create a backup each time Anki opens.",
+    "misc.developer_mode": "Create a backup each time Anki opens and keep automatic backups for 14 days.\nDoes not enable the Developer menu.",
     "trainer.name": "The name on your trainer card.",
     "trainer.cash_reward_amount": "Cash per payout, up to 400¥ a day.\nEach payout is limited to 100¥ per card.",
     "trainer.cash_reward_interval": "Review 5 to 250 cards between payouts. You can earn up to 400¥ a day.",

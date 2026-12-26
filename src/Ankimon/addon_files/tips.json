@@ -54,6 +54,6 @@
     "You can customize what information is shown in your Discord Rich Presence. Check out the 'Discord Rich Presence Text' setting!",
     "You can set your trainer's name in the settings. Choose a name that fits your style with the 'Trainer Name' setting!",
     "Create and restore backups in Ankimon → Saves & Backups → Backup Manager.",
-    "You can enable Developer Mode in the settings for unlimited backups! Ankimon will take a backup every time it opens."
+    "You can enable Startup Backups in the settings to back up each time Anki opens and keep automatic backups for 14 days."
   ]
 }
