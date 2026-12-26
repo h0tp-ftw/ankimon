@@ -7,9 +7,11 @@ from aqt import mw
 from aqt.utils import showWarning
 from aqt.qt import (
     QFont,
+    QFontMetrics,
     QLabel,
     QPainter,
     QPixmap,
+    QRect,
     Qt,
     QVBoxLayout,
     QWidget,
@@ -40,6 +42,41 @@ from ..resources import addon_dir, frontdefault
 from ..const import total_generations
 from .error_handler import show_warning_with_traceback
 from ..functions.gui_functions import set_window_icon
+
+_CONFIRM_TEXT_MARGIN_X = 18
+_CONFIRM_TEXT_TOP = 260
+_CONFIRM_MIN_POINT_SIZE = 6
+
+
+def _draw_confirmation_text(
+    painter: QPainter,
+    pixmap: QPixmap,
+    text: str,
+    language: int,
+    *,
+    base_size: int = 32,
+    margin_x: int = _CONFIRM_TEXT_MARGIN_X,
+    top: int = _CONFIRM_TEXT_TOP,
+    min_point_size: int = _CONFIRM_MIN_POINT_SIZE,
+) -> QFont:
+    """Draw white confirmation text centered in the lower bar, shrinking to fit."""
+    font = load_custom_font(base_size, language)
+    max_width = max(0, pixmap.width() - 2 * margin_x)
+    point_size = font.pointSize()
+    if point_size > 0 and max_width > 0:
+        metrics = QFontMetrics(font, pixmap)
+        while point_size > min_point_size and max(
+            metrics.horizontalAdvance(text), metrics.boundingRect(text).width()
+        ) > max_width:
+            point_size -= 1
+            font.setPointSize(point_size)
+            metrics = QFontMetrics(font, pixmap)
+    painter.setFont(font)
+    painter.setPen(QColor(255, 255, 255))
+    text_rect = QRect(margin_x, top, max_width, max(0, pixmap.height() - top))
+    painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, text)
+    return font
+
 
 class StarterWindow(QWidget):
     def __init__(
@@ -360,14 +397,9 @@ class StarterWindow(QWidget):
             painter.drawPixmap(0, 0, pixmap_bckg)
             painter.drawPixmap(125,10,image_pixmap)
 
-        # custom font
-        custom_font = load_custom_font(32, int(self.settings_obj.get("misc.language")))
+        language = int(self.settings_obj.get("misc.language"))
         message_box_text = f"{(starter_name).capitalize()} was chosen as Starter !"
-        # Draw the text on top of the image
-        # Adjust the font size as needed
-        painter.setFont(custom_font)
-        painter.setPen(QColor(255,255,255))  # Text color
-        painter.drawText(40, 290, message_box_text)
+        _draw_confirmation_text(painter, merged_pixmap, message_box_text, language)
         painter.end()
         # Set the merged image as the pixmap for the QLabel
         starter_label = QLabel()
@@ -401,14 +433,9 @@ class StarterWindow(QWidget):
             painter.drawPixmap(0, 0, pixmap_bckg)
             painter.drawPixmap(125, 10, image_pixmap)
 
-        # custom font
-        custom_font = load_custom_font(32, int(self.settings_obj.get("misc.language")))
+        language = int(self.settings_obj.get("misc.language"))
         message_box_text = f"{(fossil_name).capitalize()} was brought to life !"
-        # Draw the text on top of the image
-        # Adjust the font size as needed
-        painter.setFont(custom_font)
-        painter.setPen(QColor(255,255,255))  # Text color
-        painter.drawText(40, 290, message_box_text)
+        _draw_confirmation_text(painter, merged_pixmap, message_box_text, language)
         painter.end()
         # Set the merged image as the pixmap for the QLabel
         fossil_label = QLabel()
