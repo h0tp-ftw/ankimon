@@ -38,6 +38,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   ankimon_profile_web/    # Profile and Team web-shell screens
   ankimon_pc_web/         # Pokémon PC web-shell screen: pc_data.py (aqt-free) + pc_bridge.py
   ankimon_mobile_web/     # Mobile companion web view (battle replay / history)
+  ankisync_web/           # AnkiSync window: pairing, comparing and choosing saves
   ankidex/                # Ankidex (Pokedex) web UI
   achievements/           # Achievement system
   encounter_simulator/    # Encounter-rate simulation web tool (dev/tuning)

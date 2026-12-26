@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import save_import as saves
 from .functions.encounter_persistence import ENCOUNTER_KEY
-from .sync_code import format_pairing_code, parse_pairing_code
+from .sync_code import format_pairing_code, invitation_key, parse_pairing_code
 
 # The game schema. Only these columns and keys cross machines. In particular
 # no SQLite pages, schema, free space, auth, update settings or machine paths.
@@ -152,7 +152,7 @@ class Revision:
     xp: int
     items: int
     caught: int
-    main: str
+    main: dict  # name, level, id, shiny, gift and gender, or empty
     badges: int
     # Only this prefix of history is a straight line of gameplay. A manual
     # resolution or rollback also supersedes saves it did NOT continue.
@@ -163,13 +163,20 @@ class Revision:
     def continues(self, base):
         return base in self.history[: self.depth]
 
-    def describe(self, *, local=False):
-        return (
-            f"{self.trainer} · Lv {self.level} · {self.xp:,} XP · ¥{self.cash:,}"
-            + ("" if local else f" · {self.id[:8]}")
-            + f"\n{self.main} · {self.caught} Pokémon · {self.badges} badges · {self.items:,} items"
-            + (f" · {self.pending:,} pending reviews" if self.pending else "")
-        )
+    def card(self):
+        """What a player needs to recognize this save, as plain data."""
+        return {
+            "id": self.id[:8],
+            "trainer": self.trainer,
+            "level": self.level,
+            "xp": self.xp,
+            "cash": self.cash,
+            "main": dict(self.main),
+            "caught": self.caught,
+            "badges": self.badges,
+            "items": self.items,
+            "pending": self.pending,
+        }
 
 
 def _summary(game, revision="", history=(), depth=0):
@@ -186,8 +193,16 @@ def _summary(game, revision="", history=(), depth=0):
         if not uid or str(mon["individual_id"]) != uid or main not in (0, 1):
             raise ValueError("Invalid Pokémon in save.")
         if main:
-            name = " ".join(mon["name"].split())
-            active.append(f"{name} Lv {int(mon['level'])}")
+            active.append(
+                {
+                    "name": " ".join(mon["name"].split()),
+                    "level": int(mon["level"]),
+                    "id": mon.get("id"),
+                    "shiny": bool(mon.get("shiny")),
+                    "gift": bool(mon.get("gift_id")),
+                    "gender": mon.get("gender") or "N",
+                }
+            )
     if len(active) > 1 or (revision and not active):
         raise ValueError("Expected one active Pokémon in the shared save.")
     badges = sum(v in (1, "true", "True") for _, v in game["badges"])
@@ -202,7 +217,7 @@ def _summary(game, revision="", history=(), depth=0):
         xp=int(cfg.get("trainer.xp", 0)),
         items=sum(int(item[2] or 0) for item in game["items"]),
         caught=len(team),
-        main=active[0] if active else "No active Pokémon",
+        main=active[0] if active else {},
         badges=badges,
         watermark=int(dict(game["metadata"]).get("mobile_revlog_watermark", 0)),
         pending=sum(not row[7] for row in game["pending_mobile_battles"]),
@@ -416,6 +431,17 @@ class View:
         return any(h.id != self.base for h in self.heads)
 
     @property
+    def elsewhere(self):
+        """Another computer replaced this save, and nobody has played here since."""
+        return (
+            self.incoming
+            and not self.changed
+            and bool(self.base)
+            and len(self.heads) == 1
+            and not self.heads[0].continues(self.base)
+        )
+
+    @property
     def conflict(self):
         return len(self.heads) > 1 or (
             self.incoming and (self.changed or not self.heads[0].continues(self.base))
@@ -505,6 +531,7 @@ class SyncStore:
         account="",
         encounter=None,
         check_snapshot=None,
+        pairing_seed=None,
     ):
         self.target = Path(target)
         self.media = Path(media)
@@ -512,6 +539,7 @@ class SyncStore:
         self.account = account
         self.encounter = json.dumps(encounter) if encounter is not None else None
         self.check_snapshot = check_snapshot
+        self.pairing_seed = pairing_seed
         self.guard = publish_guard
         self.state = pairing_path(self.target)
         self.archive = self.media.parent / "ankimon-sync-history"
@@ -522,6 +550,10 @@ class SyncStore:
             self.check_snapshot()
         return result
 
+    def local(self):
+        """This computer's save, without looking for a shared one."""
+        return self._snapshot()[1]
+
     def disconnect(self):
         """Leave all revisions intact, including those on other computers."""
         self._check_pending()
@@ -530,7 +562,20 @@ class SyncStore:
         saves._fsync_directory(self.state.parent)
 
     def pairing_code(self):
-        return format_pairing_code(self._load()["code"])
+        state = self._load()
+        invitation = state.get("invitation")
+        if invitation and self.pairing_seed is not None:
+            try:
+                seed = self.pairing_seed(create=False)
+            except ValueError:
+                seed = None  # damaged setting: fall back to the standalone code
+            if seed and hmac.compare_digest(
+                invitation_key(seed, invitation), state["code"]
+            ):
+                return format_pairing_code(invitation)
+        # Older pairings and restored collections without the original seed
+        # can still share the same game using its standalone 12-word code.
+        return format_pairing_code(state["code"])
 
     def set_automatic(self, enabled):
         self._check_pending()
@@ -596,28 +641,49 @@ class SyncStore:
         self.key = self._pairing_key(code)
         self.prefix = "_ankimon_" + _hash(self.key)[:16] + "_"
 
-    def create(self):
+    def _new_pairing(self, code, *, create):
+        state = {"owner": self.owner, "code": code, "automatic": True}
+        if len(code) == 16:
+            # Six words identify the invitation. Only the matching Anki
+            # collection can turn it into the full key used for save media.
+            if self.pairing_seed is None:
+                raise ValueError("Open the synced Anki collection to pair this game.")
+            seed = self.pairing_seed(create=create)
+            if seed is None:
+                raise ValueError(
+                    "The shared save hasn’t arrived yet. Sync Anki on the computer that "
+                    "shares it, then join again."
+                )
+            state["invitation"] = code
+            state["code"] = invitation_key(seed, code)
+        self._key(state["code"])
+        return state
+
+    @staticmethod
+    def new_code():
+        """Preview six words without pairing the game or changing Anki."""
+        return format_pairing_code(secrets.token_hex(8))
+
+    def create(self, *, invitation=None):
         """Start a new independent line. Joining never calls this."""
         self._check_unpaired()
-        code = secrets.token_hex(16)
-        display = format_pairing_code(code)
-        self._key(code)
-        self._send(
-            {"owner": self.owner, "code": code, "automatic": True},
-            *self._snapshot(),
-            [],
-        )
+        display = self.new_code() if invitation is None else invitation
+        code = parse_pairing_code(display)
+        if len(code) != 16:
+            raise ValueError("A new pairing requires six words.")
+        snapshot = self._snapshot()
+        state = self._new_pairing(code, create=True)
+        self._send(state, *snapshot, [])
         return display
 
     def join(self, code):
         self._check_unpaired()
-        code = parse_pairing_code(code)
-        self._key(code)
+        state = self._new_pairing(parse_pairing_code(code), create=False)
         if not self._scan():
             raise ValueError(
                 "No matching save. Check the code, save mode and media sync on both computers."
             )
-        self._save({"owner": self.owner, "code": code, "automatic": True})
+        self._save(state)
 
     def _check_unpaired(self):
         if os.path.lexists(self.state):

@@ -684,7 +684,14 @@ def test_a_second_computer_with_the_same_save(open_save, tmp_path):
     peers = []
     for name in ("one", "two"):
         (tmp_path / name).mkdir()
-        peers.append(SyncStore(tmp_path / name / "ankimon.db", media, name))
+        peers.append(
+            SyncStore(
+                tmp_path / name / "ankimon.db",
+                media,
+                name,
+                pairing_seed=lambda *, create: bytes(32),
+            )
+        )
         db = open_save(peers[-1].target)
         db.save_main_pokemon(
             {"individual_id": "abc", "name": "eevee", "id": 133, "level": 5}

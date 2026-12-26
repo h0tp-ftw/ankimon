@@ -526,6 +526,40 @@ Catch, Defeat and Pause & Save during a replay.
 | Auto-resolve | [Results](screenshots/mobile-reviews/results.png) |
 | Battle History | [List](screenshots/mobile-reviews/history.png) |
 
+## AnkiSync
+
+![The save on its card and what can be done with it](screenshots/ankisync/receiving-mode.png)
+
+The [AnkiSync](ankisync.md) window is one web page, `ankisync_web/`, in a small window of
+its own (`pyobj/ankisync_window.py`). Python sends it one step at a time through
+`services.ui.choose_sync` and waits for one answer.
+
+- **One question in each window.** The save is on a card on the left, and what can be done
+  with it on the right. The card has the same size and place in every window, so that it
+  doesn't jump, and what is beside it fills its height. There is nothing else: no icons, no
+  steps to follow and no dialogue box. If a step needs a picture to explain it, change the
+  order of the steps first.
+- The window is as large as its page, which reports its size. It is out of sight until then.
+- Every step that comes from another one leads back to it, with the arrow beside its title
+  or with Escape. **Cancel** on a yes or no question does the same. `_ask(..., back=...)`
+  takes what opens the step before, and it shows what the player saw there.
+- The window's own X closes it from anywhere and never decides anything, so there is no
+  other button for that.
+- [Two saves](screenshots/ankisync/offline-conflict.png) share one table with the names in
+  the middle. Under the main Pokémon it has only what differs, and the side that has more
+  says how much. A third save has no side to face, so the names move to the left.
+- Nothing is chosen in advance. An answer in the first third of a second is ignored, so a
+  double click can't answer the next question.
+- Anki syncs before the words show up. The other computer can then join at any time.
+- The menu looks at the shared save before it opens, and its title says how that stands.
+- Other screens ask their questions here too, such as the Rotom Catalog. Several options
+  become rows.
+- The red strip in the reviewer (`pyobj/sync_warning.py`) is a Qt widget, because it must
+  show with the HUD turned off. It never takes the keyboard from the card.
+
+`python -m harness.checks.probe_real_ankisync` answers every step in a real browser and
+checks the strip. Add a folder name to save pictures.
+
 ## Color theme
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in
