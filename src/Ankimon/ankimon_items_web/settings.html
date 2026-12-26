@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="shop.css?v=20261222">
     <link rel="stylesheet" href="theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226.7">
-    <link rel="stylesheet" href="pixel-shell.css?v=20261224.1">
+    <link rel="stylesheet" href="pixel-shell.css?v=20261226">
     <link rel="stylesheet" href="settings.css?v=20261224.2">
     <link rel="stylesheet" href="nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
@@ -44,12 +44,14 @@
                 <h2 id="section-title" class="page-title"></h2>
                 <select id="section-select" class="page-select" aria-label="Settings section"></select>
                 <div class="search-container px-field">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
-                    </svg>
-                    <input id="settings-search" type="text" placeholder="Search settings" aria-label="Search settings" aria-keyshortcuts="/" autocomplete="off">
-                    <kbd class="px-field" aria-hidden="true">/</kbd>
-                    <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
+                    <label class="search-label" for="settings-search">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                        </svg>
+                        <input id="settings-search" type="text" placeholder="Search settings" aria-label="Search settings" aria-keyshortcuts="/" autocomplete="off">
+                        <kbd class="px-field" aria-hidden="true">/</kbd>
+                    </label>
+                    <button id="clear-search" class="hidden" type="button" aria-label="Clear search">×</button>
                 </div>
             </header>
             <nav id="section-tabs" class="page-tabs" aria-label="Subsections"></nav>

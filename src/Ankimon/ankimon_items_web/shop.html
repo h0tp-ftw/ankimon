@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="shop.css?v=20261222.1">
     <link rel="stylesheet" href="theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226.7">
-    <link rel="stylesheet" href="pixel-shell.css?v=20261224.1">
+    <link rel="stylesheet" href="pixel-shell.css?v=20261226">
     <link rel="stylesheet" href="items.css?v=20261226.3">
     <link rel="stylesheet" href="nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
@@ -40,12 +40,14 @@
                 <h2 id="category-title" class="page-title"></h2>
                 <select id="category-select" class="page-select" aria-label="Shop or bag, and category"></select>
                 <div class="search-container px-field">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
-                    </svg>
-                    <input id="shop-search" type="text" placeholder="Search items" aria-label="Search items and TMs" aria-keyshortcuts="/" autocomplete="off">
-                    <kbd class="px-field" aria-hidden="true">/</kbd>
-                    <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
+                    <label class="search-label" for="shop-search">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                        </svg>
+                        <input id="shop-search" type="text" placeholder="Search items" aria-label="Search items and TMs" aria-keyshortcuts="/" autocomplete="off">
+                        <kbd class="px-field" aria-hidden="true">/</kbd>
+                    </label>
+                    <button id="clear-search" class="hidden" type="button" aria-label="Clear search">×</button>
                 </div>
             </header>
             <div class="content-scroll">

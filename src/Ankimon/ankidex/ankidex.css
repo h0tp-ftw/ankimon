@@ -137,11 +137,20 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     font-size: 0.88rem;
     color: var(--text-muted);
 }
-.search-container > svg { flex: none; }
-#pokemon-search { flex: 1; color: var(--text-bright); outline: none; }
+.search-label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: inherit;
+    align-self: stretch;
+    min-width: 0;
+    cursor: text;
+}
+.search-label > svg { flex: none; }
+#pokemon-search { flex: 1; align-self: stretch; color: var(--text-bright); outline: none; }
 .search-container kbd { width: 18px; flex: none; font: inherit; font-size: 0.75rem; line-height: 18px; text-align: center; }
 #pokemon-search:not(:placeholder-shown) + kbd { display: none; }
-#clear-search { width: 18px; font-size: 1.35rem; line-height: 1; }
+#clear-search { flex: none; min-width: 24px; min-height: 24px; margin-inline: -3px; font-size: 1.35rem; line-height: 1; }
 
 .workspace { display: flex; flex: 1; gap: 30px; min-height: 0; }
 .browser { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; }

@@ -63,7 +63,17 @@ input { user-select: text; -webkit-user-select: text; }
     color: var(--text-muted);
 }
 
-.search-container input { flex: 1; color: var(--text-bright); outline: none; }
+.search-label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: inherit;
+    align-self: stretch;
+    min-width: 0;
+    cursor: text;
+}
+
+.search-container input { flex: 1; align-self: stretch; color: var(--text-bright); outline: none; }
 .search-container kbd {
     width: 18px;
     font: inherit;
@@ -75,7 +85,7 @@ input { user-select: text; -webkit-user-select: text; }
 .search-container input:not(:placeholder-shown) + kbd, .search-container:focus-within kbd { display: none; }
 /* shop.css takes the frame away from the field while the player types. */
 .search-container:focus-within { background: var(--box); box-shadow: none; }
-.search-container button { width: 18px; font-size: 1.35rem; line-height: 1; }
+.search-container button { flex: none; min-width: 24px; min-height: 24px; margin-inline: -3px; font-size: 1.35rem; line-height: 1; }
 
 .page-tabs {
     display: flex;

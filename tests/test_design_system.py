@@ -239,3 +239,79 @@ def test_shared_parts_hold_still_for_players_who_reduce_motion():
 def test_agents_guide_points_to_the_design_system():
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "docs/design-system.md" in agents and "pixel-ui.css" in agents
+
+
+@pytest.mark.parametrize("name", ["items", "settings", "pc", "ankidex"])
+def test_search_boxes_and_clear_buttons_are_easy_to_click(name):
+    """Search boxes focus via a sibling <label> and clear buttons are valid 24x24px buttons."""
+    page, _script, layout = SCREENS[name]
+    container = re.search(
+        r'<div\b[^>]*\bclass="[^"]*\bsearch-container\b[^"]*"[^>]*>(.*?)</div>',
+        page,
+        flags=re.S,
+    )
+    assert container, f"{name}: .search-container should be a <div>"
+    container_body = container[1]
+    label = re.search(
+        r'<label\b([^>]*\bclass="[^"]*\bsearch-label\b[^"]*"[^>]*)>(.*?)</label>',
+        container_body,
+        flags=re.S,
+    )
+    assert label, (
+        f'{name}: .search-container should contain a <label class="search-label">'
+    )
+    attrs, label_body = label.groups()
+    target = re.search(r'\bfor="([^"]+)"', attrs)
+    field = re.search(r'<input\b[^>]*\bid="([^"]+)"', label_body)
+    assert target and field and target[1] == field[1], (
+        f"{name}: search <label> for= must match its <input> id"
+    )
+    assert re.search(r"<svg\b", label_body), (
+        f"{name}: search <svg> should be inside <label>"
+    )
+    assert 'id="clear-search"' not in label_body, (
+        f'{name}: <button id="clear-search"> must not be nested inside <label>'
+    )
+    clear_btn = re.search(r'<button\b([^>]*\bid="clear-search"[^>]*)>', container_body)
+    assert clear_btn, (
+        f'{name}: missing <button id="clear-search"> inside .search-container'
+    )
+    assert re.search(r'\btype="button"', clear_btn[1]), (
+        f'{name}: <button id="clear-search"> must have type="button"'
+    )
+
+    css = re.sub(
+        r"/\*.*?\*/", "", layout if name == "ankidex" else SHELL_CSS, flags=re.S
+    )
+    label_rule = re.search(r"\.search-label\s*\{([^}]*)\}", css)
+    assert label_rule and re.search(r"align-self:\s*stretch\b", label_rule[1]), (
+        f"{name}: .search-label should stretch to the full box height"
+    )
+    assert re.search(r"cursor:\s*text\b", label_rule[1]), (
+        f"{name}: .search-label should use cursor: text"
+    )
+    input_sel = (
+        r"#pokemon-search" if name == "ankidex" else r"\.search-container\s+input"
+    )
+    btn_sel = r"#clear-search" if name == "ankidex" else r"\.search-container\s+button"
+    input_rule = re.search(rf"{input_sel}\s*\{{([^}}]*)\}}", css)
+    btn_rule = re.search(rf"{btn_sel}\s*\{{([^}}]*)\}}", css)
+    assert input_rule and re.search(r"align-self:\s*stretch\b", input_rule[1]), (
+        f"{name}: search input should stretch to the full box height"
+    )
+    assert btn_rule, f"{name}: missing clear button rule"
+    min_w = re.search(r"min-width:\s*(\d+)px", btn_rule[1])
+    min_h = re.search(r"min-height:\s*(\d+)px", btn_rule[1])
+    assert min_w and int(min_w[1]) >= 24, f"{name}: clear button min-width < 24px"
+    assert min_h and int(min_h[1]) >= 24, f"{name}: clear button min-height < 24px"
+    assert not re.search(r"(?:^|;)\s*(?:width|height)\s*:", btn_rule[1]), (
+        f"{name}: clear button should use min-width/min-height, not fixed size"
+    )
+
+
+def test_wishlist_picker_close_uses_px_button():
+    """The wishlist picker Close control uses a full px-button, not a tiny x."""
+    script = SCREENS["settings"][1]
+    assert "wishlist-modal-close" not in script
+    assert "wishlist-modal-close" not in SCREENS["settings"][2]
+    assert "button('px-button', 'Close', close)" in script
