@@ -327,6 +327,10 @@ Many rules are checked by `tests/test_static_rules.py`, `tests/test_addon_integr
 and the harness probes, and are not repeated here. Run `python3 harness/check.py` and
 `pytest tests/`; a failing check explains its rule.
 
+## Discord help forum
+
+When a maintainer asks to run the Ankimon Discord help batch, follow `.agents/skills/ankimon-discord-help/SKILL.md`. Connection checks and dry runs are read-only. A batch only opens draft pull requests; a maintainer marks them ready for review.
+
 ## External Repos
 
 - `h0tp-ftw/ankimon-sprites` — Sprite assets. GitHub Action auto-builds ZIP + syncs to HuggingFace.
