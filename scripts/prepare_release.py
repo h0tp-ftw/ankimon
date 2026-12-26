@@ -371,6 +371,26 @@ def update_contributors(logins):
             f.write("\n")
 
 
+def format_release_summary(total_prs: int, num_enhancements: int, num_bugs: int) -> str:
+    """Describe included PR counts with proper plurals and no zero clauses."""
+    if total_prs == 0:
+        return ""
+    pr_word = "pull request" if total_prs == 1 else "pull requests"
+    parts = []
+    if num_enhancements:
+        word = "enhancement" if num_enhancements == 1 else "enhancements"
+        parts.append(f"{num_enhancements} {word}")
+    if num_bugs:
+        word = "bug fix" if num_bugs == 1 else "bug fixes"
+        parts.append(f"{num_bugs} {word}")
+    if parts:
+        return (
+            f"This release includes {total_prs} merged {pr_word} "
+            f"with {' and '.join(parts)}!"
+        )
+    return f"This release includes {total_prs} merged {pr_word}!"
+
+
 def generate_changelogs(
     version: str,
     pull_requests: List[Dict],
@@ -464,9 +484,9 @@ def generate_changelogs(
         num_bugs = len(categories["bug"])
         # Count only PRs actually included in the changelog (excluding filtered ones)
         total_included_prs = sum(len(prs) for prs in categories.values())
-        f.write(
-            f"This release includes {total_included_prs} merged pull requests with {num_enhancements} enhancements and {num_bugs} bug fixes!\n\n"
-        )
+        summary = format_release_summary(total_included_prs, num_enhancements, num_bugs)
+        if summary:
+            f.write(f"{summary}\n\n")
 
         if highlights:
             f.write(f"{highlights}\n\n")
