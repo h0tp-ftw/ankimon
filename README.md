@@ -1,12 +1,221 @@
-## Ankimon Experimental Branch `(h0tp-ftw/ankimon)`
- This repository is an **experimental branch** for [Ankimon](https://github.com/Unlucky-life/Ankimon) with new features and community-driven development. You can try out the latest features, but beware, you may also have bugs and issues!
+<div align="center">
+
+<img src="assets/HelpInfos/ankimon_logo.png" alt="Ankimon Logo" width="144" />
+
+# Ankimon
+
+**Turn every Anki card review into a Pokémon adventure.**<br />
+Battle, catch, train, and complete your Ankidex — right inside Anki while you study.
+
+<p>
+  <a href="https://github.com/h0tp-ftw/ankimon/releases/latest"><img src="https://img.shields.io/github/v/release/h0tp-ftw/ankimon?label=Release&color=3b82f6" alt="Latest Release" /></a>
+  <a href="https://github.com/h0tp-ftw/ankimon/releases"><img src="https://img.shields.io/github/downloads/h0tp-ftw/ankimon/total?label=Downloads&color=10b981" alt="Total Downloads" /></a>
+  <img src="https://img.shields.io/badge/Anki-2.1.66%2B%20(PyQt6)-1e293b" alt="Anki 2.1.66+ PyQt6" />
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/h0tp-ftw/ankimon?label=License&color=6366f1" alt="GPL-3.0 License" /></a>
+</p>
+
+<p>
+  <a href="#installation"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/download-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/download-light.png" /><img src="docs/screenshots/readme/buttons/download-dark.png" alt="Download" height="38" /></picture></a>&nbsp;
+  <a href="docs/HowToStart.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/quick-start-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/quick-start-light.png" /><img src="docs/screenshots/readme/buttons/quick-start-dark.png" alt="Quick Start" height="38" /></picture></a>&nbsp;
+  <a href="#features"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/features-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/features-light.png" /><img src="docs/screenshots/readme/buttons/features-dark.png" alt="Features" height="38" /></picture></a>&nbsp;
+  <a href="#screenshots"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/screenshots-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/screenshots-light.png" /><img src="docs/screenshots/readme/buttons/screenshots-dark.png" alt="Screenshots" height="38" /></picture></a>&nbsp;
+  <a href="#documentation"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/docs-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/docs-light.png" /><img src="docs/screenshots/readme/buttons/docs-dark.png" alt="Docs" height="38" /></picture></a>&nbsp;
+  <a href="https://discord.gg/eY8jPHZw4z"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/discord-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/discord-light.png" /><img src="docs/screenshots/readme/buttons/discord-dark.png" alt="Discord" height="38" /></picture></a>&nbsp;
+  <a href="#contributing"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/contribute-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/contribute-light.png" /><img src="docs/screenshots/readme/buttons/contribute-dark.png" alt="Contribute" height="38" /></picture></a>
+</p>
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/hero-light.png" />
+  <img src="docs/screenshots/readme/hero-dark.png" alt="Ankimon running in Anki with Ankidex and Pokémon PC" width="100%" />
+</picture>
+
+</div>
 
 ---
 
-**Playing Ankimon?** [Set up your first battle](docs/HowToStart.md) · [Battle controls and item suggestions](docs/reviewer-battle-actions.md) · [Settings reference](src/Ankimon/config.md)
+<a id="features"></a>
 
-### GitHub Contributors
-#### Ankimon Experimental: `h0tp-ftw/ankimon`
+## ✨ Features
+
+- **Study-First Pokémon Battles:** Every Anki card review powers a real battle engine underneath your cards. Answer well to deal damage, trigger status effects, throw Poké Balls (with Gen IV catch odds), or play hands-free with automatic battle modes.
+- **Complete Ankidex & Discovery Map:** Track all **1,025 Pokémon** across Generations I–IX — including shinies, regional forms, Mega/Gigantamax forms, and legendary unlock chains with Capture Requirements.
+- **Pokémon PC & 6-Slot Team:** Organize boxes with filters and sorting, customize movesets with move locks, manage held items, evolve your party, train EVs, and configure Classic or ORAS-style XP Share.
+- **Daily Shop, Bag & Trainer Profile:** Spend earned Pokédollars on rotating daily stock (Poké Balls, Evolution Stones, TMs, vitamins, and held items), earn study badges, customize your trainer sprite, and export your Trainer Card.
+- **AnkiSync & Mobile / Web Reviews:** Sync your save across desktops via Anki's built-in sync, and replay battles from reviews you completed on AnkiMobile, AnkiDroid, or AnkiWeb.
+- **Pixel UI in Dark & Light Mode:** Redesigned screens with full keyboard navigation, automatic dark/light theme support, and a built-in Update Manager supporting both **Stable** and **Experimental** release channels.
+- **Pokémon Showdown Export:** Copy your trained Pokémon directly to Pokémon Showdown or PokéPaste to challenge friends.
+
+---
+
+<a id="screenshots"></a>
+
+## 📸 Screenshots
+
+All screens support both **Dark Mode** and **Light Mode** automatically — switch your GitHub theme to preview both.
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/profile-shop-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/profile-shop-light.png" />
+    <img src="docs/screenshots/readme/profile-shop-dark.png" alt="Ankimon Trainer Profile and Daily Shop windows" width="100%" />
+  </picture>
+  <sub><b>Trainer Profile & Daily Shop</b> — Track badges, shiny odds, recent catches, and daily shop stock.</sub>
+</div>
+
+<br />
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/ankidex-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/ankidex-light.png" />
+        <img src="docs/screenshots/readme/ankidex-dark.png" alt="Ankidex" width="100%" />
+      </picture>
+      <sub><b>Ankidex</b> — Filter by generation, type, caught status, and shinies.</sub>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/discovery-map-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/discovery-map-light.png" />
+        <img src="docs/screenshots/readme/discovery-map-dark.png" alt="Discovery Map" width="100%" />
+      </picture>
+      <sub><b>Discovery Map</b> — Follow Capture Requirements to unlock rare & legendary chains.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/pc-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/pc-light.png" />
+        <img src="docs/screenshots/readme/pc-dark.png" alt="Pokémon PC" width="100%" />
+      </picture>
+      <sub><b>Pokémon PC</b> — Manage boxes, favorites, movesets, held items, and evolutions.</sub>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/team-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/team-light.png" />
+        <img src="docs/screenshots/readme/team-dark.png" alt="Team Manager" width="100%" />
+      </picture>
+      <sub><b>6-Slot Team</b> — Set party rotation, XP Share mode, and check type matchups.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/readme/mobile-replay.png" alt="Mobile & Web Reviews Battle Replay" width="100%" />
+      <sub><b>Mobile & Web Reviews</b> — Replay battles earned on AnkiMobile, AnkiDroid, or AnkiWeb.</sub>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/settings-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/settings-light.png" />
+        <img src="docs/screenshots/readme/settings-dark.png" alt="Ankimon Settings" width="100%" />
+      </picture>
+      <sub><b>Settings</b> — Tune battle pacing, HUD layout, keyboard shortcuts, and audio.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+<a id="installation"></a>
+
+## 🚀 Installation & Quick Start
+
+> **Updating from an older version?** Make a backup first under **Ankimon → Saves & Backups** before installing a major update.
+
+<p>
+  <a href="https://github.com/h0tp-ftw/ankimon/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/download-release-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/download-release-light.png" /><img src="docs/screenshots/readme/buttons/download-release-dark.png" alt="Download Latest Release" height="38" /></picture></a>
+</p>
+
+1. **Download the latest release:** Grab `Ankimon.ankiaddon` from the [**Releases**](https://github.com/h0tp-ftw/ankimon/releases/latest) page.
+2. **Install in Anki:** Double-click `Ankimon.ankiaddon` (or open **Tools → Add-ons → Install from file…** in Anki) and restart Anki.
+3. **Download sprites & pick your starter:** When prompted on first launch, download the sprite pack, restart Anki, choose your starter Pokémon, and start reviewing cards.
+
+Need a walkthrough of your first battle? Read [**Your First Battle in Ankimon**](docs/HowToStart.md).
+
+### Staying Up to Date (Stable & Experimental Channels)
+
+Open **Ankimon → Help → Check for Updates** to update Ankimon and sprites directly inside Anki. You can stay on the **Stable** channel or switch to **Experimental** to try new features and UI updates early. See the [Update Manager guide](docs/update_manager.md) for details.
+
+---
+
+<a id="documentation"></a>
+
+## 📖 Documentation
+
+| Guide | What it covers |
+| --- | --- |
+| [**Your First Battle**](docs/HowToStart.md) | First-run setup, downloading sprites, picking a starter, and reviewing cards |
+| [**Battle Controls & Items**](docs/reviewer-battle-actions.md) | Reviewer buttons, keyboard shortcuts, fleeing, catching, and item suggestions |
+| [**AnkiSync & Mobile Reviews**](docs/ankisync.md) | Pairing multiple computers and replaying AnkiMobile / AnkiDroid / AnkiWeb reviews |
+| [**Gameplay & System Notes**](docs/gameplay-notes.md) | Ankidex catch rules, XP Share movesets, EV training, evolutions, and backups |
+| [**Update Manager**](docs/update_manager.md) | Switching between Stable, Experimental, and Pre-release channels |
+| [**Settings Reference**](src/Ankimon/config.md) | Full reference of Ankimon configuration options |
+
+<details>
+<summary><b>Desktop Menu Quick Reference</b> (click to expand)</summary>
+
+<br />
+
+Open **Ankimon** in Anki's menu bar on Windows, Linux, or macOS:
+
+| To do this | Open |
+| --- | --- |
+| Watch or flee a battle, use an item, or visit the shop | **Game** |
+| Manage your Pokémon, change your team, or view the Ankidex | **Collection** |
+| Change your trainer sprite, see badges, or check the monthly challenge | **Profile** |
+| Resolve reviews from other devices | **Mobile & Web Reviews** |
+| Look up type matchups, natures, or generations | **Charts** |
+| Copy Pokémon for Showdown or PokéPaste | **Share Pokémon** |
+| View the leaderboard, join Discord, or rate the add-on | **Community** |
+| Sync, back up, transfer, or recover a save | **Saves & Backups** |
+| Download resources, check files, repair the database, or view logs | **Tools** |
+| Configure the add-on | **Settings…** |
+| Read the guide, report a bug, check for updates, or see your version | **Help** |
+
+</details>
+
+---
+
+## ⚠️ Compatibility & Support
+
+- **Anki version:** Requires **Anki 2.1.66 or newer (PyQt6)**.
+- **Linux users:** Before reporting an issue, please check if it reproduces on the official build from [ankitects/anki Releases](https://github.com/ankitects/anki/releases), as third-party distro packages or Flatpaks can bundle mismatched Qt libraries.
+- **Found a bug?** Choose **Ankimon → Help → Report a Bug on GitHub…** inside Anki (or open a [new bug report](https://github.com/h0tp-ftw/ankimon/issues/new?template=bug_report.md)).
+- **Need help?** Ask on the [**Ankimon Discord server**](https://discord.gg/eY8jPHZw4z) or start a thread in [**Discussions**](../../discussions).
+
+---
+
+<a id="contributing"></a>
+
+## 🤝 Contributing
+
+Ankimon is built 100% by volunteers — and **you don't need prior coding experience to get involved**. Both original creators started as beginners, and our community is happy to help you set up your environment, test pull requests, report bugs, or make your first contribution.
+
+- Read [**CONTRIBUTING.md**](CONTRIBUTING.md) for setup (`python setup.py`), branch/PR workflow, and testing guidelines.
+- Join the [**Ankimon Discord**](https://discord.gg/eY8jPHZw4z) and grab the **New Contributors** role to get help from maintainers.
+- Always open a Pull Request from your own branch (`yourname/feature-name`) rather than committing directly to `main`.
+
+---
+
+## 💖 Contributors & Credits
+
+<div align="center">
+
+<p>
+  <a href="https://github.com/h0tp-ftw/ankimon/graphs/contributors"><img src="https://img.shields.io/github/contributors/h0tp-ftw/ankimon?label=Contributors&color=58a6ff" alt="GitHub Contributors" /></a>
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-Welcome-10b981" alt="PRs Welcome" /></a>
+</p>
+
+Ankimon (`h0tp-ftw/ankimon`) is the active community-maintained continuation of [**Unlucky-Life/Ankimon**](https://github.com/Unlucky-Life/Ankimon), originally created by [@Unlucky-Life](https://github.com/Unlucky-Life).<br />
+Thank you to every volunteer who contributes code, art, testing, and ideas!
+
+<h3>Ankimon Community Contributors (<code>h0tp-ftw/ankimon</code>)</h3>
 
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
@@ -68,112 +277,56 @@
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-#### Ankimon: `Unlucky-Life/ankimon`
+<sub><b>Honorable Mentions:</b> <b>h0tp</b> (<a href="https://github.com/h0tp-ftw">@h0tp-ftw</a>) · <b>Peace</b> (<a href="https://github.com/thepeacemonk">@thepeacemonk</a>) · <b>Gill</b> (<a href="https://github.com/gykoh">@gykoh</a>) · <b>richy</b> (<a href="https://github.com/richy431">@richy431</a>)</sub>
+
+<br /><br />
+
+<a href="CONTRIBUTING.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/become-contributor-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/become-contributor-light.png" /><img src="docs/screenshots/readme/buttons/become-contributor-dark.png" alt="Become a Contributor" height="38" /></picture></a>
+
+<br /><br />
+
+<h3>Original Creator &amp; Contributors (<code>Unlucky-Life/Ankimon</code>)</h3>
 
 <a href="https://github.com/unlucky-life/ankimon/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=unlucky-life/ankimon&columns=4" />
+  <img src="https://contrib.rocks/image?repo=unlucky-life/ankimon&columns=4" alt="Original Ankimon Contributors" />
 </a>
 
+<br />
+<sub>Made with <a href="https://contrib.rocks">contrib.rocks</a></sub>
 
-Made with [contrib.rocks](https://contrib.rocks).
+<br /><br />
 
+Support the original creator ([@Unlucky-Life](https://github.com/Unlucky-Life)) on Ko-fi:
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/A0A7SGLI8)
 
-## Table of Contents
+</div>
 
-- [Downloading the Experimental Ankimon Build](#downloading-the-experimental-ankimon-build)
-- [Instructions for Current Contributors](#instructions-for-current-contributors)
-- [I don't know how to CODE! Where do I start?](#i-dont-know-how-to-code-where-do-i-start)
-- [Instructions for New Contributors](#instructions-for-new-contributors)
-- [Need Help?](#need-help)
+<br />
 
----
+<details>
+<summary><b>📈 Star History</b></summary>
 
-## Downloading the Experimental Ankimon Build
+<br />
 
-Check the [**Releases**](https://github.com/h0tp-ftw/ankimon/releases) tab here! Make sure to **BACKUP** before updating! 
+<div align="center">
 
-Releases will be published every time a major pull request or a large number of pull requests are merged into `main`; in simple words, after a major change is added. 
+[![Star History Chart](https://api.star-history.com/svg?repos=h0tp-ftw/ankimon,unlucky-life/ankimon&type=Date)](https://www.star-history.com/#h0tp-ftw/ankimon&unlucky-life/ankimon&Date)
 
-You can also download the source code directly, but this is NOT RECOMMENDED. If there is a specific fix or change you are looking for, you can download the individual files that are changed and replace those files.
+</div>
 
----
+</details>
 
-## Instructions for Current Contributors
+<details>
+<summary><b>📜 Original README by Unlucky-Life (Archive)</b> — click to expand</summary>
 
-- **Branching:** Always create a new branch for your changes.  
-  Name your branch using the format:
-  - `name/branch-name`
-  - e.g. If I am adding changes to achievement display, I named it as `h0tp/achievements-new-look`
-  
-  `main` is used to get changes from branches (after testing), it combines all the new changes to be combined into a "release".
+<br />
 
-- **Pull Requests:** After making your changes, open a Pull Request (PR) to merge your branch into the `main` branch.  
-  Add a clear description of your changes in the PR.
-
-- **Testing**: For the PRs that are created here, please feel free to review these changes and try them out. We will merge them ONLY if contributors show that it is working properly :)
-
-- After major changes, I will merge it to `upstream` branch, and add a PR to merge it with the official Ankimon branch. 
-
-
+> *Preserved below in honor of [@Unlucky-Life](https://github.com/Unlucky-Life), the original creator of [Unlucky-Life/Ankimon](https://github.com/Unlucky-Life/Ankimon).*
 
 ---
 
-## I don't know how to CODE! Where do I start?
-
-Both me (h0tp) and Unlucky started with barely any experience. You do not need ANY experience to start, as long as you have a **passion** for Ankimon and can spend some time learning new stuff! Ankimon is largely made using *Vibe-coding*, i.e. getting AI assistance with coding. 
-
-It is made 100% by volunteers that help in their spare time. Having more people (like you) will help to make Ankimon better! It is also made using Python (for functions) and JavaScript (for data storage), which are easy to learn!
-
-To get started:
-
-- Join our [Discord server](https://discord.gg/eY8jPHZw4z) and get the New Contributors role, so that we can help you out!
-- Download [VS Code](https://code.visualstudio.com/) for coding
-- Go through the [W3schools Python tutorial](https://www.w3schools.com/python/default.asp) - no need to learn and memorize every single topic in detail. Have a general understanding of what code looks like and how it works! 
-- Make some simple code for practice! For example, you could try making a calculator, or coding some new changes for Ankimon.
-- Go through the Ankimon code, especially [here](https://github.com/Unlucky-Life/ankimon/tree/main/src/Ankimon/functions) and learn about how functions work. For example, if it says 
-``` catchable = set()
-        for pokemon in self.excluded:
-            if self.can_catch(caught_pokemon, pokemon):
-                catchable.add(pokemon)
-        return catchable
-```
-Can you figure out what this code is actually trying to do? 
-- Start using AI! Use the AI service of your choice to get help with coding. Learn how to guide AI and spot the errors that AI makes in coding. 
-
-At this point, it is more important to let AI do the coding, and you should be able to *guide* it! Fixing the errors it makes will be your main concern. 
-
----
-
-## Instructions for New Contributors
-
-1. **Fork this repository:**  
-   Click the "Fork" button at the top right of this page to create your own copy.
-
-2. **Make your changes:**  
-   Add your improvements or fixes in your forked repository.
-
-3. **Submit a Pull Request:**  
-   - Push your changes to your fork.
-   - Go to this repository and click "Pull request".
-   - Add a description of your changes and submit.
-
-4. **After your first accepted PR**, you will become access to this repository as a **maintainer** to help shape the project!
-You will also get access to our Discord channel for contributors and can collaborate on new features and fixes.
-
----
-
-
-### Need Help?
-
-- Please reach out on the [Ankimon Discord server](https://discord.gg/eY8jPHZw4z)
-- You can also add to [Issues](../../issues) or [Discussions](../../discussions) tabs here
-
-___
-
-
-## Star History
-[![Star History Chart](https://api.star-history.com/svg?repos=unlucky-life/ankimon&type=Date)](https://www.star-history.com/#unlucky-life/ankimon&Date)
+### Ankimon - Gamify Your Learning Experience with Anki
 
 Ankimon is an Anki addon designed to gamify your learning experience by allowing you to catch, collect, train, and fight with Pokémon within the Anki environment. With Ankimon, learning becomes an adventure where you can enhance your knowledge while having fun.
 
@@ -181,90 +334,53 @@ Support my Caffeine Addiction (something that helps building this Addon):
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/A0A7SGLI8)
 
-## Features
+#### Features
 
 - **Pokémon Collection:** Catch and collect Pokémon as you progress through your Anki decks.
 - **Training:** Train your Pokémon to improve their abilities and strengths.
 - **Battles:** Engage in battles with other users on Pokémon Showdown to test your knowledge and skills.
 - **Interactive Learning:** Ankimon integrates seamlessly with Anki, enhancing your learning process by adding an element of excitement and challenge.
 
-## How to Use
+#### How to Use
 
 1. **Installation:** Download and install Ankimon addon for Anki.
 
    **Important:** You need to download: „Data Files, Sprite Files and Badges and Item Sprites“!
 
 2. **Catch Pokémon:** As you review your Anki cards, encounter and catch Pokémon to add to your collection.
-   Your Ankidex remembers each form you catch or receive in a trade, even after you release, evolve or trade it away. The reviewer Pokéball indicator and encounter Capture Requirements use this history. Seeing a Pokémon alone does not count as catching it.
-   Under **Battle → Automatic Battle**, select **Catch if uncollected**. By default, **Current collection (Living Dex)** catches a form again when you no longer own a copy. To skip forms you've already caught, open **What Counts as Collected?** and choose **Ankidex history**.
-   Throw a Poké Ball from the Bag or the reviewer's Items list to catch a Pokémon before it faints. The shop has Poké Balls every day. Better ones are there more often as your trainer level rises, and you can find balls while you review.
-   Use an escape item from the Bag to leave a battle and encounter a new Pokémon. A successful escape uses one item; if the encounter cannot be replaced, Ankimon reports whether the item was returned to your Bag.
 3. **Training:** Train your Pokémon using various methods to strengthen them for battles.
-
-   XP Share saves earned XP and friendship before opening a level-up moveset dialog. Cancelling or a dialog error keeps those rewards. Confirming updates only the moves, preserving mobile rewards and other edits saved while the dialog was open. Evolution checks then use the latest saved Pokémon and moves.
-
-   In the XP Share moveset dialog, select exactly four distinct moves to confirm. Duplicate spellings that differ only in capitalization, spaces, or hyphens count as one move and appear once. Each confirmed move is retained once, with retained moves keeping their original slots where possible. If fewer than four distinct moves are available in total, new moves are learned automatically without a dialog.
-
-   If the recipient was released, its species or moves changed, or you switched saves while the dialog was open, the old move choice is skipped. To teach skipped or declined moves later, open **Ankimon → Collection → Pokémon PC**, choose the Pokémon and click the move to replace.
-
-   Use vitamins, wings, mochi, and effort candies from the Bag to train your main Pokémon's EVs (effort values). The item is consumed and the training saved together: if validation or saving fails, the attempt leaves your item and Pokémon unchanged. If mobile reviews are being resolved, wait for them to finish and try again. An item is still consumed when the EV caps (252 per stat, 510 total) prevent any gain.
-
-   HP training recalculates maximum HP without healing or reviving your Pokémon. Trained stats and the reviewer HP display update immediately. Training during an encounter preserves current HP, boosts, statuses, moves, held items, and field conditions, including copied stats from Transform and Aegislash's active stance.
-
-   In Pokémon details, a ready level evolution has an Evolve button even when an item evolution is also available; item requirements appear as hints. Use evolution items from the Bag, not the Pokémon details screen. If the same item can evolve a Pokémon into both a regional and a standard form, the active region's form takes priority; otherwise the standard form is chosen. Regional item evolutions with no standard alternative for that item remain available in any region.
-
-   When choosing a Pokémon for an item in the web Bag, search by its custom nickname, localized species name, or English species name (including internal names such as `wooperpaldea`). Custom nicknames remain separate from species names; automatically assigned English names do not replace localized species names.
 4. **Battles:** Challenge other users on Pokémon Showdown to battles using your trained Pokémon.
-5. **Bug reporting** — Choose **Ankimon → Help → Report a Bug on GitHub…** to open a [new bug report](https://github.com/h0tp-ftw/ankimon/issues/new?template=bug_report.md). To check whether someone has already reported it, choose **Browse Issues on GitHub** in the same menu.
+5. **Bug Reporting:** If you encounter any issues or bugs, please report them on the [GitHub Issues Page](https://github.com/Unlucky-Life/ankimon/issues). Your feedback helps improve the addon for everyone.
 
-### Desktop menu
+#### Important Notes
 
-Open **Ankimon** in Anki’s menu bar on Windows or in the macOS menu bar.
-
-| To do this | Open |
-| --- | --- |
-| Watch or flee a battle, use an item or visit the shop | **Game** |
-| Manage your Pokémon, change your team or view the Ankidex | **Collection** |
-| Change your trainer sprite, see badges or check the monthly challenge | **Profile** |
-| Resolve reviews from other devices | **Mobile & Web Reviews** |
-| Look up type matchups, natures or generations | **Charts** |
-| Copy Pokémon for Showdown or PokéPaste | **Share Pokémon** |
-| View the leaderboard, join Discord or rate the add-on | **Community** |
-| Sync, back up, transfer or recover a save | **Saves & Backups** |
-| Download resources, check files, repair the database or view logs | **Tools** |
-| Configure the add-on | **Settings…** |
-| Read the guide, report a bug, [check for updates](docs/update_manager.md) or see your version | **Help** |
-
-## Important Notes
-
-- **Startup and automatic dialogs:** Ankimon's background startup checks run independently of Anki's collection work. Startup dialogs, automatic update notifications, and automatic monthly-challenge dialogs wait until an Anki profile is open, Anki's progress indicator has finished, and other modal dialogs have closed. These prompts may therefore appear after startup sync completes.
-- **[AnkiSync](docs/ankisync.md)** lets you continue a save on another desktop. Pair once under **Ankimon → Saves & Backups → AnkiSync…**. With Anki’s sync on open and close enabled, progress loads at startup when this game is unchanged. You can switch to manual receiving. Conflicts always need your choice.
-- **[Mobile & Web Reviews](docs/ankisync.md#mobile-reviews-on-either-computer)** detects reviews after Anki finishes syncing. If replay is paused, resume or stop it to let detection continue. On either paired computer, open **Ankimon → Mobile & Web Reviews** and choose how to resolve the battles once the shared game is ready. **Undo** returns the last batch to the queue if its rewards are unchanged. Anki keeps your answers and schedule.
 - **Linux OS** Before reporting an issue on Linux, make sure you check if it works with the package downloaded directly from the [Anki github](https://github.com/ankitects/anki/releases) as it could be a problem with the package maintained by a third party (distro maintainer or flatpak)
 - **Addon Status:** Ankimon is still in development. Please report any bugs you encounter to help improve the addon.
-- **Backup Files:** Migrating your legacy save now preserves "mypokemon.json" and "mainpokemon.json" and only archives them once the import is verified successful, so a failed or cancelled migration is safe to retry. We still recommend copying these files before updating as an extra precaution. Please check out my GitHub Ankimon Page before updating - I will let you know when an update is coming in.
-- **Backup Manager:** Legacy backups move from `ankimon_backups` beside the add-on to `Ankimon_Backups` in the current Anki profile. This archive migration runs in the background without delaying Ankimon's startup readiness; the rolling safety backup still runs before save migration. If that move is interrupted, Ankimon preserves originals whose copies cannot be verified and protects the migration's recovery copies from deletion; unrelated backups can still be deleted or rotated. Restore and Delete selections remain usable after a backup moves. If migration is running when you select one, try again shortly.
+- **Backup Files:** Before updating the addon, ensure to copy your "mypokemon.json" and "mainpokemon.json" files to prevent data loss before any updates. Please check out my GitHub Ankimon Page before updating - I will let you know when an update is coming in.
 - **Compatibility:** Currently, Ankimon is **only compatible with PyQt6**. Updates for compatibility with other versions will be provided in the future.
 
-## Screenshots
+#### Original Screenshots
+
 <div style="display:flex;flex-wrap:wrap;justify-content:center;">
-  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/d3d62c70-8473-407a-92b1-daf37817a9e6" alt="image" width="300" height="200">
-    <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/6a1a4979-10d1-4618-81f4-f8865caf7206" alt="image" width="250" height="300">
-  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/ad3bf54f-24dd-4150-abdc-25aa23b6543a" alt="image" width="600" height="200">
-    <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/cf131fdc-1ff4-4d67-a6a3-e9d1ec2a3d42" alt="image" width="600" height="200">
-  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/a6f2f1cf-e308-4a02-8c15-9f8a32b32cd7" alt="image" width="600" height="200">
-  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/6bdd303d-3055-4520-b0ae-bc144c3d55b9" alt="image" width="400" height="200">
-  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/ed6330ad-db26-4894-8375-869704a78a08" alt="image" width="400" height="200">
+  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/d3d62c70-8473-407a-92b1-daf37817a9e6" alt="Original Ankimon screenshot 1" width="300" height="200">
+  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/6a1a4979-10d1-4618-81f4-f8865caf7206" alt="Original Ankimon screenshot 2" width="250" height="300">
+  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/ad3bf54f-24dd-4150-abdc-25aa23b6543a" alt="Original Ankimon screenshot 3" width="600" height="200">
+  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/cf131fdc-1ff4-4d67-a6a3-e9d1ec2a3d42" alt="Original Ankimon screenshot 4" width="600" height="200">
+  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/a6f2f1cf-e308-4a02-8c15-9f8a32b32cd7" alt="Original Ankimon screenshot 5" width="600" height="200">
+  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/6bdd303d-3055-4520-b0ae-bc144c3d55b9" alt="Original Ankimon screenshot 6" width="400" height="200">
+  <img src="https://github.com/Unlucky-Life/ankimon/assets/77027147/ed6330ad-db26-4894-8375-869704a78a08" alt="Original Ankimon screenshot 7" width="400" height="200">
 </div>
 
 Start your Pokémon journey with Ankimon and make learning an adventure!
-![image](https://github.com/user-attachments/assets/1e5b9f0e-18c4-4115-a73e-08fc2e97f4d8)
 
+![Original Ankimon banner](https://github.com/user-attachments/assets/1e5b9f0e-18c4-4115-a73e-08fc2e97f4d8)
 
-### NOTE - for any contributions, make sure to **create your own branch** instead of merging into `main`, and add pull requests with your changes. We will review these changes and merge onto `main` after testing them.
+</details>
 
-## Honorable Mentions for current active contributors
-**h0tp** @h0tp-ftw
-**Peace** @thepeacemonk
-**Gill** @gykoh
-**richy** @richy431 
+---
+
+## 📄 License & Disclaimer
+
+Ankimon's code is licensed under the [GNU General Public License v3.0](LICENSE).
+
+*Pokémon and Pokémon character names are trademarks of Nintendo, Creatures Inc., and GAME FREAK inc. Ankimon is a fan-made, non-commercial, open-source project and is not affiliated with or endorsed by Nintendo, The Pokémon Company, or Anki.*
