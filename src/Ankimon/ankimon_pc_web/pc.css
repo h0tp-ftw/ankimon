@@ -95,13 +95,13 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     padding: 5px 1px 6px;
     text-align: center;
 }
-/* A favorite is on a teal card and the best friend on a pink one. Now and then a light
-   crosses them, as on a foil card. If one Pokémon is both, the light on the pink is teal. */
-.mon.favorite { --card-line: var(--favorite-line, #319588); --card: var(--favorite-plate, #142a2d); --card-light: var(--favorite-light, #1b4341); }
-.mon.friend { --card-line: var(--friend-line, #ff8ac8); --card: var(--friend-plate, #cf1173); --card-light: var(--friend-light, #dd1c80); }
+/* A favorite is on a teal card and the best friend on a pink one with hearts. Their color
+   gets deeper from --card at the top to --card-deep. Now and then a light crosses them, as
+   on a foil card. If one Pokémon is both, the light on the pink is teal. */
+.mon.favorite { --card-line: var(--favorite-line, #319588); --card: var(--favorite-top, #1d5552); --card-deep: var(--favorite-deep, #11282c); --card-light: var(--favorite-light, #8cf0df1a); }
+.mon.friend { --card-line: var(--friend-line, #ff8ac8); --card: var(--friend-top, #dc2f87); --card-deep: var(--friend-deep, #7b0b4a); --card-light: var(--friend-light, #ff8cc826); }
 .mon.friend.favorite { --card-light: var(--friend-favorite, #0c7a6d); }
 .mon:is(.favorite, .friend) { --line: var(--card-line); background: var(--box); }
-.mon:is(.favorite, .friend):not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) { --plate: var(--card); }
 /* Words and marks that can be read on the pink */
 .mon.friend:not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) {
     --text-bright: var(--friend-ink, #ffffff);
@@ -109,6 +109,22 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     --text-muted: var(--friend-ink, #ffffff);
     --shiny: var(--friend-gold, #fff0b8);
     --reward: var(--friend-gold, #fff0b8);
+}
+/* The inside of the card, behind the Pokémon and its name: the deeper color, the upper one
+   over it, then the hearts. The upper one goes in four steps, in the 4 by 4 pattern of the
+   sky (sky.js). They hang from the bottom, so that they end where the words begin, however
+   high the tile is. */
+.mon:is(.favorite, .friend):not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) { background: var(--line); }
+.mon .card { visibility: hidden; position: absolute; z-index: -1; inset: 2px; clip-path: inherit; background: var(--card-deep); }
+.mon:is(.favorite, .friend):not(:hover, :focus-visible, [aria-current="true"], [aria-expanded="true"]) .card { visibility: visible; }
+.mon:is(.favorite, .friend) .card::before, .mon.friend .card::after { content: ""; position: absolute; inset: 0; }
+.mon .card::before {
+    background: var(--card);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='512' viewBox='0 0 4 256' shape-rendering='crispEdges'%3E%3Cdefs%3E%3Cpath id='a' d='M-2-248h6v248h-6zM-1 0h3v1h-3zM3 0h1v1h-1zM-2 1h6v1h-6zM-1 2h1v1h-1zM1 2h1v1h-1zM3 2h1v1h-1zM-2 3h1v1h-1zM0 3h3v1h-3zM-1 4h1v1h-1zM1 4h1v1h-1zM3 4h1v1h-1zM-2 5h1v1h-1zM0 5h1v1h-1zM2 5h1v1h-1zM0 7h1v1h-1z'/%3E%3C/defs%3E%3Cuse href='%23a' y='231' x='2' opacity='.25'/%3E%3Cuse href='%23a' y='221' opacity='.3333'/%3E%3Cuse href='%23a' y='211' x='2' opacity='.5'/%3E%3Cuse href='%23a' y='201'/%3E%3C/svg%3E") 0 100% repeat-x;
+}
+.mon.friend .card::after {
+    background: var(--friend-heart, #ff8cc826);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='40' shape-rendering='crispEdges'%3E%3Cpath d='M3 4h4v2h-4zM9 4h4v2h-4zM1 6h14v2h-14zM1 8h14v2h-14zM3 10h10v2h-10zM5 12h6v2h-6zM7 14h2v2h-2zM19 24h4v2h-4zM25 24h4v2h-4zM17 26h14v2h-14zM17 28h14v2h-14zM19 30h10v2h-10zM21 32h6v2h-6zM23 34h2v2h-2z'/%3E%3C/svg%3E") calc(50% + 8px) 100%;
 }
 .mon:is(.favorite, .friend)::after {
     content: "";
@@ -336,7 +352,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 /* There is room for the level on a line of its own, and for the mark beside the numbers. */
 .ankimon-sprites-hidden .mon .numbers { flex-direction: column; justify-self: center; gap: 0; }
 .ankimon-sprites-hidden #box .mon .numbers .level { display: inline; }
-.ankimon-sprites-hidden .marks { top: calc(50% + 10px); right: max(2px, 50% - 50px); }  /* On the line of the last number */
+.ankimon-sprites-hidden .mon .card::before { -webkit-mask-position: 0 calc(50% - 214px); }  /* It ends behind the words, in the middle. */
+.ankimon-sprites-hidden .marks { --outline: var(--card-deep, var(--bg-dark)); top: calc(50% + 10px); right: max(2px, 50% - 50px); }  /* On the line of the last number */
 /* Clear of the line of the card, and on a narrow tile of the number too */
 .ankimon-sprites-hidden :is(.favorite, .friend) .marks { right: max(4px, min(7px, 50% - 44px), 50% - 50px); }
 .ankimon-sprites-hidden .item { grid-template-columns: minmax(0, 1fr) auto; min-height: 42px; padding-left: 12px; }
