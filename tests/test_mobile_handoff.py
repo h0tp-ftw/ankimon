@@ -316,6 +316,34 @@ def test_no_reward_when_the_xp_share_holder_is_released_before_payment(
     assert s.rows() == after[0]
 
 
+def test_the_xp_share_holder_cannot_be_released_during_resolve_all(mobile, monkeypatch):
+    """Resolve All pays at the end of its run, so the holder has to stay until then."""
+    s = mobile
+    holder = s.create(individual_id="HOLDER", active=False)
+    s.settings.set("trainer.xp_share", holder.individual_id)
+    s.db.set_config_value("trainer.xp_share", holder.individual_id)
+    split = s.sync._xp_share_split
+    shares = []
+
+    def split_then_release(*args, **kwargs):
+        share = split(*args, **kwargs)
+        shares.append(share[1][holder.individual_id])
+        # The GUI thread has its own connection.
+        with closing(sqlite3.connect(s.db.db_path, timeout=0)) as conn:
+            with pytest.raises(sqlite3.OperationalError, match="locked"), conn:
+                conn.execute(
+                    "DELETE FROM captured_pokemon WHERE individual_id=?",
+                    (holder.individual_id,),
+                )
+        return share
+
+    monkeypatch.setattr(s.sync, "_xp_share_split", split_then_release)
+    before = s.db.get_pokemon(holder.individual_id)["xp"]
+    assert s.bulk()["success"]
+    assert len(shares) == 3 and all(shares)
+    assert s.db.get_pokemon(holder.individual_id)["xp"] == before + sum(shares)
+
+
 def test_replay_and_bulk_work_are_bound_to_the_scan_at_click_time(mobile, monkeypatch):
     s = mobile
     sync = Mock()
