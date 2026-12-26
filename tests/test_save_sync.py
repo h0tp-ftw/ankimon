@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from Ankimon import save_import, save_sync
+from Ankimon.functions.badges_functions import SECRET_BADGES
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.save_sync import SyncStore
 from Ankimon.sync_code import format_pairing_code, parse_pairing_code
@@ -566,6 +567,17 @@ def test_a_different_save_is_never_recognized(peers):
     view, before = a.inspect(), a.state.read_bytes()
     assert view.elsewhere and not a.recognize(view)
     assert a.receive_at_startup() is None and a.state.read_bytes() == before
+
+
+def test_secret_badges_are_not_counted(peers):
+    a, _b = peers
+    before = a.local()
+    with sqlite3.connect(a.target) as db:
+        rows = [("1", 1), ("2", 1), ("3", 0), *((str(n), 1) for n in SECRET_BADGES)]
+        db.executemany("INSERT INTO badges VALUES (?, ?)", rows)
+    after = a.local()
+    assert after.badges == before.badges + 2 == after.card()["badges"]
+    assert after.digest != before.digest  # They still travel with the save.
 
 
 def test_a_save_knows_when_its_last_card_was_answered(peers):

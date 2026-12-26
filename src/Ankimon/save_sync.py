@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import save_import as saves
+from .functions.badges_functions import SECRET_BADGES
 from .functions.encounter_persistence import ENCOUNTER_KEY
 from .sync_code import format_pairing_code, invitation_key, parse_pairing_code
 
@@ -207,7 +208,12 @@ def _summary(game, revision="", history=(), depth=0):
             )
     if len(active) > 1 or (revision and not active):
         raise ValueError("Expected one active Pokémon in the shared save.")
-    badges = sum(v in (1, "true", "True") for _, v in game["badges"])
+    # As in the Profile, secret badges don't count.
+    secret = {str(badge) for badge in SECRET_BADGES}
+    badges = sum(
+        achieved in (1, "true", "True") and str(badge) not in secret
+        for badge, achieved in game["badges"]
+    )
     watermark = int(dict(game["metadata"]).get("mobile_revlog_watermark", 0))
     return Revision(
         id=revision,
