@@ -65,7 +65,12 @@ from ..utils import (
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
-from .encounter_persistence import save_current_encounter
+from .encounter_persistence import (
+    ENCOUNTER_KEY,
+    encounter_to_dict,
+    mark_encounter_active,
+    save_current_encounter,
+)
 from .spinda import SPINDA_ID
 from .spinda_sprites import schedule_cleanup
 from . import burmy, encounter_data
@@ -1428,6 +1433,8 @@ def new_pokemon(
         "gender": gender,
         "nature": nature,
         "battle_status": battle_status,
+        "battle_rounds": 0,
+        "already_caught": False,
         "battle_stats": battle_stats,
         "stat_stages": {
             "atk": 0,
@@ -1930,6 +1937,9 @@ def kill_pokemon(
     achievements: dict,
     trainer_card: Union[TrainerCard, None] = None,
 ):
+    if getattr(enemy_pokemon, "already_caught", False) is True:
+        return  # A Pokémon that joined the collection gives no rewards as well.
+
     origin_db = services.db
     origin_identity = origin_db.identity_token()
     origin_main_id = main_pokemon.individual_id
@@ -2033,33 +2043,13 @@ def save_caught_pokemon(
     enemy_pokemon: PokemonObject,
     nickname: Union[str, None] = None,
     achievements: Union[dict, None] = None,
+    spend_item: Union[str, None] = None,
 ):
-    global _shiny_charm_catch_scan_save
-    # Create a dictionary to store the Pokémon's data
-    # add all new values like hp as max_hp, evolution_data, description and growth rate
-    if enemy_pokemon.tier is not None and achievements is not None:
-        if has_tier(enemy_pokemon.tier, "Normal"):
-            check = check_for_badge(achievements, 17)
-            if check is False:
-                achievements = receive_badge(17, achievements)
-        elif has_tier(enemy_pokemon.tier, "Baby"):
-            check = check_for_badge(achievements, 18)
-            if check is False:
-                achievements = receive_badge(18, achievements)
-        elif has_tier(enemy_pokemon.tier, "Ultra"):
-            check = check_for_badge(achievements, 8)
-            if check is False:
-                achievements = receive_badge(8, achievements)
-        elif has_tier(enemy_pokemon.tier, "Legendary"):
-            check = check_for_badge(achievements, 9)
-            if check is False:
-                achievements = receive_badge(9, achievements)
-        elif has_tier(enemy_pokemon.tier, "Mythical"):
-            check = check_for_badge(achievements, 10)
-            if check is False:
-                achievements = receive_badge(10, achievements)
+    """Add the wild Pokémon to the collection.
 
-    # enemy_pokemon.stats["xp"] = 0
+    ``spend_item`` is the ball that caught it. It is paid in the same commit.
+    """
+    global _shiny_charm_catch_scan_save
     enemy_pokemon.xp = 0
     # Use to_dict() so the caught record shares the canonical shape with
     # saved main Pokemon (includes base_stats, level-scaled stats, cp,
@@ -2101,24 +2091,47 @@ def save_caught_pokemon(
     save_identity = (
         db.identity_token() if callable(getattr(db, "identity_token", None)) else None
     )
-    first_catch_for_save = _shiny_charm_catch_scan_save != save_identity
-    _shiny_charm_catch_scan_save = save_identity
-    if first_catch_for_save:
-        is_new_dex_entry = True
-    else:
-        is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
+    check_dex = (
+        _shiny_charm_catch_scan_save != save_identity
+        or enemy_pokemon.id not in db.get_caught_ids()
+    )
 
     # Save to database (replaces JSON file I/O for performance)
-    save_success = db.save_pokemon(caught_pokemon)
+    extra = {}
+    is_live_enemy = enemy_pokemon is services.enemy_pokemon
+    if is_live_enemy:
+        # Until another wild Pokemon replaces it, also after a restart, it must
+        # not be caught again. One commit, so that stopping Anki can't split them.
+        encounter = encounter_to_dict(enemy_pokemon, just_caught=True)
+        extra["user_data"] = {ENCOUNTER_KEY: encounter}
+    if spend_item is not None:
+        extra["spend_item"] = spend_item
+    save_success = db.save_pokemon(caught_pokemon, **extra)
 
-    if save_success and is_new_dex_entry:
-        maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
+    if save_success and is_live_enemy:
+        enemy_pokemon.already_caught = True
+        mark_encounter_active(db)
 
-    # Only award Badge 7 ("First Pokemon Caught !") if the save was successful
+    # Badges persist independently. Wait for both the catch and any ball
+    # payment to succeed. A Pokémon with overlapping tiers earns the first match.
     if save_success and achievements is not None:
-        check = check_for_badge(achievements, 7)
-        if check is False:
-            achievements = receive_badge(7, achievements)
+        for tier, badge in (
+            ("Normal", 17),
+            ("Baby", 18),
+            ("Ultra", 8),
+            ("Legendary", 9),
+            ("Mythical", 10),
+        ):
+            if has_tier(enemy_pokemon.tier, tier):
+                if not check_for_badge(achievements, badge):
+                    achievements = receive_badge(badge, achievements)
+                break
+        if not check_for_badge(achievements, 7):  # First Pokémon caught
+            receive_badge(7, achievements)
+
+    if save_success and check_dex:
+        maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
+        _shiny_charm_catch_scan_save = save_identity
 
     if _in_bulk_resolve():
         # The mobile transaction publishes its own stats only after commit.
@@ -2141,9 +2154,13 @@ def catch_pokemon(
     nickname: Union[str, None] = None,
     collected_pokemon_ids: Union[set, None] = None,
     achievements: Union[dict, None] = None,
+    spend_item: Union[str, None] = None,
+    announce: bool = True,
 ):
+    """Without ``announce``, the caller tells the player about the catch."""
     ankimon_tracker_obj.caught += 1
-    if ankimon_tracker_obj.caught > 1:
+    already_caught = getattr(enemy_pokemon, "already_caught", False) is True
+    if already_caught or ankimon_tracker_obj.caught > 1:
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
             show_battle_info(
                 logger, translator.translate("already_caught_pokemon")
@@ -2154,7 +2171,8 @@ def catch_pokemon(
     if not nickname:
         nickname = get_pretty_name_for_name(enemy_pokemon.name)
     try:
-        save_caught_pokemon(enemy_pokemon, nickname, achievements)
+        extra = {} if spend_item is None else {"spend_item": spend_item}
+        save_caught_pokemon(enemy_pokemon, nickname, achievements, **extra)
     except Exception:
         # It was not saved, so the player must be able to catch it again.
         ankimon_tracker_obj.caught -= 1
@@ -2171,6 +2189,8 @@ def catch_pokemon(
     )
 
     ankimon_tracker_obj.general_card_count_for_battle = 0
+    if not announce:
+        return
 
     msg = translator.translate(
         "caught_wild_pokemon",

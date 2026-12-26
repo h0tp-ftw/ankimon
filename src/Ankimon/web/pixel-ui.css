@@ -498,6 +498,22 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     .px-meter:is(.framed, .hp)::before { transition: width 0.24s steps(6); }
 }
 
+/* `reach` also has a hollow part up to `--reach`, for what the value can become. Set
+   `--fill` to color both. */
+@property --filled { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+.px-meter.reach {
+    --filled: var(--level, 0%);
+    --tone: var(--fill, var(--accent-blue));
+    height: 10px;
+    background:
+        linear-gradient(to right, var(--tone) var(--filled), transparent 0),
+        linear-gradient(var(--bg-darker) 0 0) 0 2px / calc(var(--reach, 0%) - 2px) 6px no-repeat,
+        linear-gradient(to right, var(--tone) var(--reach, 0%), var(--line-soft, #26303b) 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .px-meter.reach { transition: --filled 0.24s steps(6); }
+}
+
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and
    off is hollow, so that the two differ without color. */
 .px-switch::before {

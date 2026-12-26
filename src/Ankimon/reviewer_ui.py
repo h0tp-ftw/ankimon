@@ -267,7 +267,7 @@ def catch_shortcut_function():
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
-            _tell("You only catch a pokemon once it's fainted!")
+            _tell("Throw a ball from Items, or catch it once it faints.")
         else:
             # Auto-battle enabled - toggle override
             toggle_auto_battle_override("catch")

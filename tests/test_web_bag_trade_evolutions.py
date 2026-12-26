@@ -287,7 +287,7 @@ def test_web_bag_recognizes_sprite_cased_items(shop_obj, name, category):
         evolution_items={"peat-block"},
         hp_heal_items={"super-potion": 60},
         fossil_pokemon={"helix-fossil": 138},
-        pokeball_chances={"net-ball": 12, "smoke-ball": 1},
+        poke_balls={"net-ball": 12, "smoke-ball": 1},
         escape_items={"smoke-ball": True},
         ev_items={"fresh-start-mochi"},
     )
@@ -463,6 +463,7 @@ def test_the_bag_and_the_mobile_team_know_a_gift(shop_obj):
         _serialize_item=lambda **item: item,
         _get_skip_reroll_today=lambda _today: False,
         _wishlist_setting_ids=lambda: [],
+        item_window=None,
     )
     with patch.object(shop_obj, "services", services):
         (item,) = shop_obj.AnkimonItemsWeb.get_inventory_data(host)["items"]

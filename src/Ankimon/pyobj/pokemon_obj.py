@@ -345,6 +345,11 @@ class PokemonObject:
 
         # Battle and status
         self.battle_status = self._normalize_battle_status(battle_status)
+        self.battle_rounds = 0  # Rounds fought against this wild Pokémon
+        self.already_caught = False  # Saved, but not replaced by a new one yet
+        # A throw takes this turn. The next wild Pokémon inherits it, or catching
+        # one after another would need no reviews. Only a battle turn clears it.
+        self.ball_thrown = False
         self.position = (
             tuple(position) if isinstance(position, (list, tuple)) else (0, 0)
         )
@@ -756,6 +761,9 @@ class PokemonObject:
             "captured_date",
             "mega",
             "special_form",
+            "battle_rounds",
+            "already_caught",
+            "ball_thrown",
         }
     )
 

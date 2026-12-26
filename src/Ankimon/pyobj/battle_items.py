@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount, heal_item_summary
 from ..functions.item_usage import is_non_holdable, is_unavailable_in_picker
+from ..functions.poke_balls import chance_text
 from ..functions.status_cures import curable_statuses, status_cure_summary
 from ..functions.pokedex_functions import (
     _load_moves_cache,
@@ -104,7 +105,10 @@ def _battle_items(bag, main, enemy, battle=None):
             )
             continue
         action = bag.battle_item_action(key, entry.get("category_id"))
-        if key.lower() == held.lower() and action not in ("heal", "cure", "escape"):
+        is_ball = action in ("ball", "ball_wait")
+        if key.lower() == held.lower() and not (
+            is_ball or action in ("heal", "cure", "escape")
+        ):
             # More of what it holds, which has no other use here. One row is enough.
             more = equipped[0].quantity + quantity
             equipped = [equipped[0]._replace(quantity=more)]
@@ -119,6 +123,7 @@ def _battle_items(bag, main, enemy, battle=None):
                 action,
                 heal,
                 amount - heal,
+                chance=bag.catch_chance(key) if is_ball else 0,
                 cures=tuple(curable_statuses(key, main)) if main.current_hp > 0 else (),
             )
         )
@@ -691,6 +696,8 @@ class BattleItemsDialog(PixelDialog):
             return ""  # There is nothing for it to cure now.
         if action == "heal":
             return self.tr_text("battle_item_heal", amount=choice.heal)
+        if action == "ball":
+            return self.tr_text("battle_item_ball", chance=chance_text(choice.chance))
         if choice.match:
             return self._equipment_hint(choice)  # The button says "Equip".
         return self.tr_text(
@@ -744,6 +751,8 @@ class BattleItemsDialog(PixelDialog):
         self.about.explain(self._explain(choice) if choice else "")
 
     def _explain(self, choice):
+        if choice.action == "ball_wait":
+            return self.tr_text("ball_wait")
         about, effect = _describe(choice), self._effect(choice)
         if not about:
             return effect
@@ -774,7 +783,22 @@ class BattleItemsDialog(PixelDialog):
         if choice.action == "equipped":
             done = self.bag.unequip_for_battle()
         else:
-            done = self.bag.dispatch_use(choice.key, from_reviewer=True)["ok"]
+            result = self.bag.dispatch_use(
+                choice.key,
+                from_reviewer=True,
+                expected_chance=choice.chance if choice.action == "ball" else None,
+            )
+            if "new_chance" in result:
+                failed = self.tr_text("battle_item_failed", item=choice.label)
+                updated = self._effect(choice._replace(chance=result["new_chance"]))
+                reviewer_tooltip(f"{failed} {updated}")
+                return
+            done = result["ok"]
+            if choice.action == "ball":
+                # A catch has shown its own message already.
+                if not result.get("caught") and result["message"]:
+                    reviewer_tooltip(result["message"])
+                return
         message = {
             "equip": "battle_item_equipped_now",
             "equipped": "battle_item_unequipped_now",
