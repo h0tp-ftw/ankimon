@@ -1745,44 +1745,148 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
         logger.log("error", f"Error starting monthly check: {e}")
 
 
-def parse_to_canonical(code_str):
-    if not code_str:
+EV_STAT_CAP = 252  # Matches functions/ev_items.py and utils.limit_ev_yield
+EV_TOTAL_CAP = 510  # Matches functions/ev_items.py and utils.limit_ev_yield
+IV_STAT_CAP = 31
+MAX_LEVEL = 100
+MAX_MOVES = 4
+VALID_GENDERS = (0, 1, 2)
+VALID_SHINY = (0, 1)
+NATURES = (
+    "hardy",
+    "lonely",
+    "brave",
+    "adamant",
+    "naughty",
+    "bold",
+    "docile",
+    "relaxed",
+    "impish",
+    "lax",
+    "timid",
+    "hasty",
+    "serious",
+    "jolly",
+    "naive",
+    "modest",
+    "mild",
+    "quiet",
+    "bashful",
+    "rash",
+    "calm",
+    "gentle",
+    "sassy",
+    "careful",
+    "quirky",
+)
+
+
+def _level_cap_removed():
+    if services.settings is None:
+        return False
+    return bool(services.settings.get("misc.remove_level_cap", False))
+
+
+def _parse_trade_numbers(code_str):
+    """Parse a comma-separated trade code into ints, preserving a -200 marker."""
+    if not isinstance(code_str, str) or not code_str.strip():
         return None
-    parts = [p.strip() for p in code_str.strip().split(",") if p.strip()]
-    if not parts:
+    parts = [p.strip() for p in code_str.strip().split(",")]
+    # attack_ids() produces "" for 0 moves, leaving a single trailing comma.
+    if len(parts) > 1 and parts[-1] == "":
+        parts.pop()
+    if not parts or any(not p for p in parts):
         return None
     try:
-        if parts[0] == "-200":
-            if len(parts) < 18:
-                return None
-            species_id = int(parts[1])
-            level = int(parts[2])
-            gender = int(parts[3])
-            shiny = int(parts[4])
-            evs = [int(x) for x in parts[5:11]]
-            ivs = [int(x) for x in parts[11:17]]
-            nature = int(parts[17])
-            attacks = [int(x) for x in parts[18:]]
-        else:
-            if len(parts) < 16:
-                return None
-            species_id = int(parts[0])
-            level = int(parts[1])
-            gender = int(parts[2])
-            shiny = int(parts[3])
-            evs = [int(x) for x in parts[4:10]]
-            ivs = [int(x) for x in parts[10:16]]
-            nature = 12  # Default to Serious
-            attacks = [int(x) for x in parts[16:]]
-
-        while len(attacks) < 4:
-            attacks.append(33)
-        attacks = attacks[:4]
-
-        canonical = [species_id, level, gender, shiny] + evs + ivs + [nature] + attacks
-        return ",".join(map(str, canonical))
-    except Exception:
+        return [int(p) for p in parts]
+    except ValueError:
         return None
+
+
+def validate_trade_numbers(numbers, *, remove_level_cap=None):
+    """Return an error message if parsed trade code numbers are out of range."""
+    if not isinstance(numbers, (list, tuple)) or not numbers:
+        return "Code is incomplete."
+    if any(isinstance(value, bool) or not isinstance(value, int) for value in numbers):
+        return "Invalid trade code format. Please check the code."
+
+    if numbers[0] == -200:
+        if len(numbers) < 18:
+            return "Code is incomplete."
+        species_id = numbers[1]
+        level = numbers[2]
+        gender = numbers[3]
+        shiny = numbers[4]
+        evs = numbers[5:11]
+        ivs = numbers[11:17]
+        nature = numbers[17]
+        attacks = numbers[18:]
+    else:
+        if len(numbers) < 16:
+            return "Code is incomplete."
+        species_id = numbers[0]
+        level = numbers[1]
+        gender = numbers[2]
+        shiny = numbers[3]
+        evs = numbers[4:10]
+        ivs = numbers[10:16]
+        nature = 12  # Default to Serious
+        attacks = numbers[16:]
+
+    if species_id < 1:
+        return "Invalid trade code: species ID must be positive."
+
+    if remove_level_cap is None:
+        remove_level_cap = _level_cap_removed()
+    if level < 1:
+        return "Invalid trade code: level must be at least 1."
+    if not remove_level_cap and level > MAX_LEVEL:
+        return f"Invalid trade code: level must be between 1 and {MAX_LEVEL}."
+
+    if gender not in VALID_GENDERS:
+        return "Invalid trade code: gender must be 0, 1, or 2."
+    if shiny not in VALID_SHINY:
+        return "Invalid trade code: shiny must be 0 or 1."
+
+    if any(ev < 0 or ev > EV_STAT_CAP for ev in evs):
+        return f"Invalid trade code: each EV must be between 0 and {EV_STAT_CAP}."
+    if sum(evs) > EV_TOTAL_CAP:
+        return f"Invalid trade code: total EVs cannot exceed {EV_TOTAL_CAP}."
+
+    if any(iv < 0 or iv > IV_STAT_CAP for iv in ivs):
+        return f"Invalid trade code: each IV must be between 0 and {IV_STAT_CAP}."
+
+    if not 0 <= nature < len(NATURES):
+        return f"Invalid trade code: nature must be between 0 and {len(NATURES) - 1}."
+
+    if len(attacks) > MAX_MOVES:
+        return f"Invalid trade code: a Pokémon cannot have more than {MAX_MOVES} moves."
+
+    return None
+
+
+def parse_to_canonical(code_str):
+    numbers = _parse_trade_numbers(code_str)
+    if numbers is None or validate_trade_numbers(numbers):
+        return None
+    if numbers[0] == -200:
+        species_id, level, gender, shiny = numbers[1:5]
+        evs = numbers[5:11]
+        ivs = numbers[11:17]
+        nature = numbers[17]
+        attacks = list(numbers[18:])
+    else:
+        species_id, level, gender, shiny = numbers[0:4]
+        evs = numbers[4:10]
+        ivs = numbers[10:16]
+        nature = 12  # Default to Serious
+        attacks = list(numbers[16:])
+
+    while len(attacks) < MAX_MOVES:
+        attacks.append(33)
+
+    canonical = [species_id, level, gender, shiny] + evs + ivs + [nature] + attacks
+    return ",".join(map(str, canonical))
 
 
 class PokemonTrade:
@@ -2068,6 +2172,16 @@ class PokemonTrade:
             showWarning("Please enter a valid trade code from the other user.")
             return
 
+        for raw_code in (code1, code2):
+            numbers = _parse_trade_numbers(raw_code)
+            if numbers is None:
+                showWarning("Invalid trade code format. Please check the code.")
+                return
+            error = validate_trade_numbers(numbers)
+            if error:
+                showWarning(error)
+                return
+
         canonical1 = parse_to_canonical(code1)
         canonical2 = parse_to_canonical(code2)
 
@@ -2187,14 +2301,20 @@ class PokemonTrade:
 
         if their_part_entered == self._their_password_part:
             code = self.trade_code_input.text().strip()
-            canonical = parse_to_canonical(code)
-            if canonical:
-                incoming_id = int(canonical.split(",")[0])
-                if incoming_id == self.id:
-                    showWarning(
-                        "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
-                    )
-                    return
+            numbers = _parse_trade_numbers(code)
+            if numbers is None:
+                showWarning("Invalid trade code format. Please check the code.")
+                return
+            error = validate_trade_numbers(numbers)
+            if error:
+                showWarning(error)
+                return
+            incoming_id = numbers[1] if numbers[0] == -200 else numbers[0]
+            if incoming_id == self.id:
+                showWarning(
+                    "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
+                )
+                return
             self.confirm_trade(parent_window)
         else:
             showWarning("Incorrect password part. Please check with the other user.")
@@ -2371,33 +2491,32 @@ class PokemonTrade:
             self.trade_pokemon_in(code)
 
     def trade_pokemon_in(self, number_code):
-        code = number_code.strip()
-        try:
-            numbers = [int(num) for num in code.split(",")]
-            if len(numbers) < 16:
-                showWarning("Code is incomplete.")
-                return
-            incoming_id = numbers[0]
-            if incoming_id == -200:
-                if len(numbers) < 18:
-                    showWarning("Code is incomplete.")
-                    return
-                incoming_id = numbers[1]
-            if incoming_id == self.id:
-                showWarning(
-                    "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
-                )
-                return
-            self.process_trade(numbers)
-        except ValueError:
+        numbers = _parse_trade_numbers(number_code)
+        if numbers is None:
             showWarning("Please enter a valid Pokémon Code!")
+            return
+        error = validate_trade_numbers(numbers)
+        if error:
+            showWarning(error)
+            return
+        incoming_id = numbers[1] if numbers[0] == -200 else numbers[0]
+        if incoming_id == self.id:
+            showWarning(
+                "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
+            )
+            return
+        self.process_trade(numbers)
 
     def process_trade(self, numbers):
         from ..functions.pokedex_functions import search_pokedex, get_all_pokemon_moves
         import random
 
         try:
-            if len(numbers) > 0 and numbers[0] == -200:
+            error = validate_trade_numbers(numbers)
+            if error:
+                showWarning(error)
+                return
+            if numbers[0] == -200:
                 pokemon_id, level, gender_id, shiny = (
                     numbers[1],
                     numbers[2],
@@ -2636,68 +2755,14 @@ class PokemonTrade:
 
     def format_nature(self):
         nature_name = getattr(self, "nature", "serious").lower()
-        natures = [
-            "hardy",
-            "lonely",
-            "brave",
-            "adamant",
-            "naughty",
-            "bold",
-            "docile",
-            "relaxed",
-            "impish",
-            "lax",
-            "timid",
-            "hasty",
-            "serious",
-            "jolly",
-            "naive",
-            "modest",
-            "mild",
-            "quiet",
-            "bashful",
-            "rash",
-            "calm",
-            "gentle",
-            "sassy",
-            "careful",
-            "quirky",
-        ]
         try:
-            return natures.index(nature_name)
+            return NATURES.index(nature_name)
         except ValueError:
             return 12  # "serious"
 
     def nature_from_id(self, nature_id):
-        natures = [
-            "hardy",
-            "lonely",
-            "brave",
-            "adamant",
-            "naughty",
-            "bold",
-            "docile",
-            "relaxed",
-            "impish",
-            "lax",
-            "timid",
-            "hasty",
-            "serious",
-            "jolly",
-            "naive",
-            "modest",
-            "mild",
-            "quiet",
-            "bashful",
-            "rash",
-            "calm",
-            "gentle",
-            "sassy",
-            "careful",
-            "quirky",
-        ]
-        if 0 <= nature_id < len(natures):
-            return natures[nature_id]
+        if 0 <= nature_id < len(NATURES):
+            return NATURES[nature_id]
         return "serious"
 
     def ev_string(self):
