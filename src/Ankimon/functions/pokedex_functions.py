@@ -35,7 +35,6 @@ from .evolution_requirements import (
     party_allows,
     party_requirement,
 )
-from .move_locks import parse_moves
 
 GROWTH_RATES = {
     1: "slow",
@@ -1886,6 +1885,8 @@ def check_evolution_for_pokemon(
                                     pkmn_data = None
                                 if pkmn_data and "attacks" in pkmn_data:
                                     p_attacks = pkmn_data["attacks"]
+                            from .move_locks import parse_moves
+
                             parsed_attacks = parse_moves(p_attacks)
                             if (
                                 required_move
