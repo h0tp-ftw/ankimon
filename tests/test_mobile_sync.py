@@ -1354,9 +1354,10 @@ def test_a_bulk_run_counts_each_companions_own_uses(friendship_companion, monkey
         (None, {"MAIN"}, 50, 50, 0),
         (None, {"FIGHTER"}, 75, 75, 0),
         # XP Share splits first; then each egg boosts its own holder's share,
-        # as in a desktop battle.
-        ("classic", {"FIGHTER"}, 75, 37, 25),
-        ("classic", {"HOLDER"}, 50, 25, 37),
+        # as in a desktop battle. What is shown is what the fighter gets.
+        ("classic", set(), 25, 25, 25),
+        ("classic", {"FIGHTER"}, 37, 37, 25),
+        ("classic", {"HOLDER"}, 25, 25, 37),
         ("oras", {"FIGHTER"}, 75, 75, 50),
         ("oras", {"HOLDER"}, 50, 50, 75),
     ],
@@ -1416,7 +1417,8 @@ def test_mobile_lucky_egg_boosts_only_its_own_holder(
     [
         ("defeat", "lucky-egg", None, True),
         ("defeat", None, "lucky-egg", True),
-        ("defeat", None, "", False),  # both mean no item
+        ("defeat", None, "leftovers", False),  # doesn't change the XP
+        ("defeat", "leftovers", "lucky-egg", True),
         ("catch", "lucky-egg", None, False),  # a catch gives no XP
     ],
 )

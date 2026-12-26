@@ -397,6 +397,16 @@ def _xp_share_split(
     return earned_xp - share_half, {xp_share_id: share_half}
 
 
+def _fighter_xp(earned_xp: int, fighter, settings_obj, db) -> int:
+    """What the Pokémon that fought gets: its XP Share part, then its own egg."""
+    from ..business import lucky_egg_experience
+
+    kept, _targets = _xp_share_split(
+        earned_xp, getattr(fighter, "individual_id", None), settings_obj, db=db
+    )
+    return lucky_egg_experience(kept, getattr(fighter, "held_item", None))
+
+
 def _trainer_xp_for_tier(tier, settings) -> int:
     """Trainer XP for a defeated tier.
 
@@ -1592,7 +1602,7 @@ def _run_mobile_battles_impl(
             active_max_level = 5
 
         from ..pyobj.pokemon_obj import PokemonObject
-        from ..business import lucky_egg_experience, win_experience
+        from ..business import win_experience
 
         first_review = all_unresolved[0]
         encounter_idx = _encounter_count(db, cards_per_round, resolved_count)
@@ -1751,9 +1761,7 @@ def _run_mobile_battles_impl(
                 current_enemy_pokemon.level,
                 half_xp,
             )
-            battle_xp = lucky_egg_experience(
-                earned_xp, getattr(main_pokemon_clone, "held_item", None)
-            )
+            battle_xp = _fighter_xp(earned_xp, main_pokemon_clone, settings_obj, db)
 
             total_trainer_xp = _trainer_xp_for_tier(
                 current_enemy_pokemon.tier, settings_obj
@@ -1833,8 +1841,6 @@ def _run_mobile_battles_impl(
             # [species, uses]}), and the save they were simulated against.
             "move_uses": move_uses,
             "db_identity": db.identity_token(),
-            # battle_xp includes this item's boost.
-            "companion_held_item": getattr(main_pokemon_clone, "held_item", None),
         }
 
         pending_total_at_start = len(all_unresolved)
@@ -1904,11 +1910,7 @@ def _run_mobile_battles_impl(
         save_caught_pokemon,
     )
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
-    from ..business import (
-        calculate_cp_from_dict,
-        lucky_egg_experience,
-        win_experience,
-    )
+    from ..business import calculate_cp_from_dict, win_experience
     from ..pyobj.pokemon_obj import PokemonObject
 
     # Encounter unlocks always use permanent history. Snapshot the PC only
@@ -2246,8 +2248,8 @@ def _run_mobile_battles_impl(
                         cid = getattr(main_pokemon_clone, "individual_id", None)
                         if cid:
                             companion_xp[cid] = companion_xp.get(cid, 0) + earned_xp
-                        exp = lucky_egg_experience(
-                            earned_xp, getattr(main_pokemon_clone, "held_item", None)
+                        exp = _fighter_xp(
+                            earned_xp, main_pokemon_clone, settings_obj, db
                         )
                         pkmn_info["xp"] = exp
                         total_xp += exp
@@ -2434,11 +2436,10 @@ def _run_mobile_battles_impl(
                 extra_defeated = extra_encounters * defeated_ratio
                 extra_caught_count = int(extra_encounters * caught_ratio)
 
-                # Which companion would fight is unknown, so average their eggs.
+                # Which companion would fight is unknown, so average the team.
                 est_exp = win_experience(130, active_max_level, half_xp)
                 est_exp = sum(
-                    lucky_egg_experience(est_exp, getattr(c, "held_item", None))
-                    for c in team_clones
+                    _fighter_xp(est_exp, c, settings_obj, db) for c in team_clones
                 ) / len(team_clones)
                 total_xp += int(extra_defeated * est_exp)
             else:
@@ -2566,7 +2567,7 @@ def commit_replay_outcome(
     its reviews resolved commit together in one transaction, or not at all. A
     preview whose reviews were already resolved (committed twice, or resolved
     by a bulk run since) or that belongs to another save is refused as stale. So
-    is a win whose companion now holds another item, which would change its XP.
+    is a win that would now pay other XP, after a change of Lucky Egg or XP Share.
     One whose reviews ran out before anyone fainted has no outcome to save.
 
     Without ``on_complete`` this runs here and returns the result. With it, the
@@ -2604,7 +2605,7 @@ def commit_replay_outcome(
         gained_cash = 0
 
         # Calculate CP for the return value
-        from ..business import calculate_cp_from_dict
+        from ..business import calculate_cp_from_dict, lucky_egg_experience
 
         enemy_dict = enemy_pokemon.to_dict()
         enemy_dict.update(
@@ -2719,15 +2720,16 @@ def commit_replay_outcome(
                 raise StaleMobileReplay(
                     "The companion is no longer available. Replay the battle again."
                 )
-            if battle_xp and "companion_held_item" in outcome_data:
+            if battle_xp and "permission" in outcome_data:
                 # The transaction holds the writer by now, so this is the item
                 # that the reward above used.
                 companion = db.get_pokemon(companion_id)
-                if companion is not None and (companion.get("held_item") or None) != (
-                    outcome_data["companion_held_item"] or None
+                if (
+                    lucky_egg_experience(grant_xp, companion.get("held_item"))
+                    != battle_xp
                 ):
                     raise StaleMobileReplay(
-                        "The companion's held item changed. Replay the battle again."
+                        "This battle's XP changed. Replay the battle again."
                     )
             if review_ids and settings_obj:
                 terms = _cash_terms(db, settings_obj, main_pokemon, today_str)
