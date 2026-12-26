@@ -1910,7 +1910,11 @@ def _run_mobile_battles_impl(
         save_caught_pokemon,
     )
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
-    from ..business import calculate_cp_from_dict, win_experience
+    from ..business import (
+        calculate_cp_from_dict,
+        lucky_egg_experience,
+        win_experience,
+    )
     from ..pyobj.pokemon_obj import PokemonObject
 
     # Encounter unlocks always use permanent history. Snapshot the PC only
@@ -2248,17 +2252,19 @@ def _run_mobile_battles_impl(
                             half_xp,
                         )
                         cid = getattr(main_pokemon_clone, "individual_id", None)
+                        # Split once: XP Share can change at any time, and the
+                        # history must show what is paid.
+                        kept, targets = _xp_share_split(
+                            earned_xp, cid, settings_obj, db=db
+                        )
                         if cid:
-                            kept, targets = _xp_share_split(
-                                earned_xp, cid, settings_obj, db=db
-                            )
                             companion_xp[cid] = companion_xp.get(cid, 0) + kept
                             for target_id, amount in targets.items():
                                 xp_share_pending[target_id] = (
                                     xp_share_pending.get(target_id, 0) + amount
                                 )
-                        exp = _fighter_xp(
-                            earned_xp, main_pokemon_clone, settings_obj, db
+                        exp = lucky_egg_experience(
+                            kept, getattr(main_pokemon_clone, "held_item", None)
                         )
                         pkmn_info["xp"] = exp
                         total_xp += exp

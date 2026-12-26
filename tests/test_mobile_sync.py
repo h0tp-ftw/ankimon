@@ -1442,6 +1442,44 @@ def test_resolve_all_pays_the_shares_it_shows(friendship_companion, monkeypatch,
     assert db.get_pokemon("HOLDER")["xp"] == 2 * 25
 
 
+def test_resolve_all_shows_what_it_pays_when_xp_share_changes_during_a_win(
+    friendship_companion, monkeypatch
+):
+    """Releasing the holder clears the live setting before it deletes the record."""
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    fighter = state.create(individual_id="FIGHTER")
+    state.create(individual_id="HOLDER")
+    db.save_team([{"individual_id": "FIGHTER"}])
+    _queue(db, 1)
+    _encounter(monkeypatch, state, fighter)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    business = sys.modules["Ankimon.business"]
+    monkeypatch.setattr(business, "win_experience", lambda *args: 51)
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "battle.automatic_battle": 2,
+        "trainer.xp_share": "HOLDER",
+        "trainer.xp_share_mode": "classic",
+    })
+    split = state.sync._xp_share_split
+
+    def split_then_clear(*args, **kwargs):
+        share = split(*args, **kwargs)
+        settings.set("trainer.xp_share", None)
+        return share
+
+    monkeypatch.setattr(state.sync, "_xp_share_split", split_then_clear)
+    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+
+    assert db.get_pokemon("FIGHTER")["xp"] == 26
+    assert db.get_pokemon("HOLDER")["xp"] == 25
+    assert result["xp_gained"] == 26
+    assert [entry["xp_gained"] for entry in db.get_mobile_history()] == [26]
+
+
 @pytest.mark.parametrize(
     ("choice", "before", "after", "stale"),
     [
