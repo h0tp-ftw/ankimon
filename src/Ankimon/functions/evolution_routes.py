@@ -35,6 +35,7 @@ from .friendship_evolution import (
     get_time_of_day,
     is_evening,
 )
+from .move_locks import known_moves
 from .pokedex_functions import (
     _ITEM_EVO_TRIGGERS,
     _LEVEL_EVO_TRIGGERS,
@@ -347,7 +348,7 @@ def _condition(entry, pokemon):
     wanted = safe_int(entry.get("evoMoveUses"))
     if wanted > 0:
         return _count(f"{move} {'uses' if misses_count() else 'hits'}", uses, wanted)
-    known = {_normalize(attack) for attack in _pokemon_attr(pokemon, "attacks") or ()}
+    known = {_normalize(attack) for attack in known_moves(pokemon)}
     return _Need(f"knows {move}", _normalize(entry["evoMove"]) in known)
 
 

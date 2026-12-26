@@ -24,6 +24,7 @@ from .evolution_requirements import (
     party_allows,
     party_requirement,
 )
+from .move_locks import known_moves
 from .pokedex_functions import (
     _LEVEL_EVO_TRIGGERS,
     _ITEM_EVO_TRIGGERS,
@@ -657,12 +658,8 @@ def _known_move_types(pokemon: Any) -> frozenset:
     """
     if pokemon is None:
         return frozenset()
-    if isinstance(pokemon, dict):
-        attacks = pokemon.get("attacks") or []
-    else:
-        attacks = getattr(pokemon, "attacks", None) or []
     types: set = set()
-    for attack in attacks:
+    for attack in known_moves(pokemon):
         move_type = _move_type_of(attack)
         if move_type:
             types.add(move_type)
@@ -1307,15 +1304,10 @@ def _level_readiness(
                 )
             elif required_move:
                 knows_move = False
-                attacks = []
-                if isinstance(pokemon, dict):
-                    attacks = pokemon.get("attacks") or []
-                elif pokemon is not None:
-                    attacks = getattr(pokemon, "attacks", []) or []
                 needle = required_move.lower().replace(" ", "").replace("-", "")
                 if any(
-                    str(a).lower().replace(" ", "").replace("-", "") == needle
-                    for a in attacks
+                    a.lower().replace(" ", "").replace("-", "") == needle
+                    for a in known_moves(pokemon)
                 ):
                     knows_move = True
 
