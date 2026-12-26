@@ -141,6 +141,9 @@ sprites](screenshots/profile/no-sprites.png).
   - `python -m harness.checks.probe_real_gift_shows` plays all of them in a real browser.
 - Badge names live in `addon_files/badges.json`. Keep them short, because a badge
   has little room on the page. Leave out the final "!", which the badge pop-up adds.
+- The badges in `SECRET_BADGES` are surprises. The Profile leaves them out until the
+  player earns them, and neither its count nor the one on the trainer card includes them.
+  Pointing at one says so.
 - Badges 1 to 67 are Gym Badges from the downloaded sprites. From 68 on they are
   Ankimon's own, for things that no Gym Badge fits: a Pokémon's sprite in a round
   metal frame. Draw them as pixel art on 72×72 cells, save them at 144×144 px in

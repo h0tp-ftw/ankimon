@@ -46,7 +46,11 @@ from ..functions.pokedex_functions import (
 )
 
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
-from ..functions.badges_functions import check_for_badge, receive_badge
+from ..functions.badges_functions import (
+    HEALING_BADGE,
+    check_for_badge,
+    receive_badge,
+)
 from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
 from ..functions import rotom
 from ..functions.poke_balls import POKE_BALLS, catch_chance, chance_text
@@ -1522,11 +1526,11 @@ class ItemWindow(QWidget):
             reviewer.refresh_hud()
 
         # Everything below is bookkeeping and presentation, and runs only once
-        # the HP is safely granted. Badge 20 is "used a healing item", so it is
+        # the HP is safely granted. The badge is for using a healing item, so it is
         # awarded here rather than before the heal: an item was really spent.
-        check = check_for_badge(achievements, 20)
+        check = check_for_badge(achievements, HEALING_BADGE)
         if check is False:
-            receive_badge(20, achievements)
+            receive_badge(HEALING_BADGE, achievements)
         play_effect_sound(self.settings_obj, "HpHeal")
         effects = [f"healed for {actual_heal} HP"] if actual_heal > 0 else []
         if cured:

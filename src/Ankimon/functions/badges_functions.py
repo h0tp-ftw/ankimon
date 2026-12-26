@@ -5,6 +5,8 @@ from ..resources import badgebag_path
 from ..services import services
 
 
+# Earned by using a healing item.
+HEALING_BADGE = 20
 # Earned by opening every Settings section with the arrow keys.
 SETTINGS_TOUR_BADGE = 21
 # Earned by exporting the trainer card.
@@ -17,10 +19,12 @@ MEW_BADGE = 68
 RAPIDASH_BADGE = 69
 # Earned by finding Diancie in the hidden menu of battle replays, or meeting it.
 DIANCIE_BADGE = 60
-# Easter eggs. The Profile leaves these out until the player earns them.
+# The Profile leaves these out until the player earns them, and never counts them.
 SECRET_BADGES = frozenset(
     {
+        HEALING_BADGE,
         SETTINGS_TOUR_BADGE,
+        SHOW_OFF_BADGE,
         VISITOR_BADGE,
         HO_OH_BADGE,
         DITTO_BADGE,

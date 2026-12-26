@@ -242,6 +242,17 @@
         }
     }
 
+    // Secret badges don't count, or the total would show that there are more.
+    function badgeCount(badges) {
+        const counted = badges.filter(badge => !badge.secret);
+        return `${counted.filter(badge => badge.unlocked).length}/${counted.length}`;
+    }
+
+    function aboutBadge(badge) {
+        if (badge.secret) return 'A secret badge. It doesn\'t count towards the total.';
+        return badge.unlocked ? 'You earned this badge.' : 'You have not earned this badge yet.';
+    }
+
     function renderBadges(data) {
         const badges = data.badge_grid || [];
         const earned = badges.filter(badge => badge.unlocked);
@@ -249,9 +260,9 @@
         const build = badge => {
             const src = badge.sprite;
             const element = tile('badge', `badge:${badge.id}`, {src, name: badge.name});
-            return describe(element, badge.name, badge.unlocked ? 'You earned this badge.' : 'You have not earned this badge yet.', src);
+            return describe(element, badge.name, aboutBadge(badge), src);
         };
-        fill(part('badge-count'), `${earned.length}/${badges.length} earned`);
+        fill(part('badge-count'), `${badgeCount(badges)} earned`);
         const cursor = state.cursor?.matches('.badge') ? state.cursor : null;
         const focused = cursor === document.activeElement;
         for (const [name, group] of [['earned', earned], ['unearned', others]]) {
@@ -479,7 +490,7 @@
         // Say only what worked.
         const done = result.copied ? 'Copied to your clipboard.' : 'Saved to your Pictures.';
         let detail = 'It is also in your Pictures, in the Ankimon folder.';
-        if (result.new_badge) detail = `New badge: ${result.new_badge}!`;
+        if (result.new_badge) detail = `New secret badge: ${result.new_badge}!`;
         if (!result.saved) detail = 'It could not be saved to your Pictures.';
         if (!result.copied) detail = 'It could not be copied. Look in the Ankimon folder.';
         notice(`${done} ${GLOATS[gloat]}`, detail, `${SPRITES}/badges/${SHOW_OFF_BADGE}.png`, {time: 7000});
@@ -512,7 +523,7 @@
                 src: spriteOf(pokemon),
             })),
             badges: earned.map(badge => badge.sprite),
-            badgeCount: `${earned.length}/${badges.length} badges`,
+            badgeCount: `${badgeCount(badges)} badges`,
         };
     }
 
