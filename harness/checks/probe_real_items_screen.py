@@ -83,6 +83,7 @@ def _run(directory):
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS
     from Ankimon.singletons import get_item_window, get_items_window
     from Ankimon.study_day import study_day_key
+    from Ankimon.utils import give_item
 
     db = driver.services.db
     cash = lambda: driver.services.settings.get("trainer.cash")  # noqa: E731
@@ -318,6 +319,75 @@ def _run(directory):
         settle()
         assert cash() == 700
 
+        # What the shop has every day sells out. A reroll doesn't refill it.
+        driver.services.settings.set("trainer.cash", 1000)
+        window.update_ui_data()
+        wait("document.querySelector('#currency-value').textContent === '1,000¥'")
+        headings = (
+            "[...document.querySelectorAll('#items-grid section:not(.hidden) .px-heading')]"
+            ".map(heading => heading.textContent)"
+        )
+        assert js(headings) == ["Every day", "Only today", "TMs"], js(headings)
+        click(tile("antidote"))
+        # A wish with a goal. Up and Down leave the slider, Left and Right move it.
+        goals = lambda: db.get_user_data("item_wishlist_goals")  # noqa: E731
+        assert text("#wishlist-btn").strip() == "Add to item wishlist"
+        click("#wishlist-btn")
+        wait("document.querySelector('.wish-tick') !== null")
+        js("document.querySelector('#goal').focus()")
+        for _ in range(3):
+            press(Qt.Key.Key_Right)
+        assert _wait_until(lambda: goals() == {"antidote": 3}), goals()
+        press(Qt.Key.Key_Down)
+        assert js("document.activeElement.id") == "goal"
+        press(Qt.Key.Key_Up)
+        assert js("document.activeElement.id") == "wishlist-btn"
+        settle()
+        assert (goals(), text("#goal-value")) == ({"antidote": 3}, "3")
+        for left in (2, 1):
+            click("#buy-btn")
+            wait(f"document.querySelector('{tile('antidote')} .tile-note').textContent === '{left} left'")
+        screenshot("limit")
+        # Two clicks before Python answers still buy only the last one.
+        js("document.querySelector('#buy-btn').click(); document.querySelector('#buy-btn').click()")
+        wait("document.querySelector('#buy-btn').textContent.trim() === 'Sold out'")
+        # The last one also reaches the goal. The slider can't be moved while it says so.
+        assert text("#wishlist-btn").strip() == "Goal reached 3/3"
+        js("(goal => { goal.value = 1; goal.dispatchEvent(new Event('input', {bubbles: true})); })"
+           "(document.querySelector('#goal'))")
+        settle()
+        assert not js("document.querySelector('#toast').classList.contains('error')"), text("#toast")
+        wait("document.querySelector('#wishlist-btn').textContent.trim() === 'Add to item wishlist'")
+        assert goals() == {} and "antidote" not in driver.services.settings.get("gui.item_wishlist")
+        assert js("document.querySelector('#buy-btn').disabled")
+        assert js("document.activeElement.dataset.itemName") == "antidote"
+        assert text("#det-balance") == "The shop has more tomorrow."
+        assert text(tile("antidote") + " .tile-figure") == "Sold out"
+        assert (cash(), owned("antidote")) == (400, 3)
+        refused = window.handle_buy("antidote", False)
+        assert refused == {"ok": False, "message": "Antidote is sold out until tomorrow."}
+        assert window.handle_reroll()["ok"]
+        assert manager.stock_left(study_day_key())["antidote"] == 0
+        assert (cash(), owned("antidote")) == (300, 3)
+        screenshot("sold-out")
+        # A big number doesn't fit beside it in a narrow tile, which still keeps two lines.
+        db.save_item(None, "antidote", 888)
+        db.save_item(None, "awakening", 888)
+        window.resize(840, 590)
+        window.update_ui_data()
+        for name, facts in (("antidote", "Sold outOwn 888"), ("awakening", "200¥3 leftOwn 888")):
+            wait(f"document.querySelector('{tile(name)} .tile-facts').textContent === '{facts}'")
+            assert js(f"document.querySelector('{tile(name)} .tile-facts').offsetHeight") < 25, name
+        assert js(f"document.querySelector('{tile('antidote')}').classList.contains('short')")
+        js("document.querySelector('.view[data-view=\"owned\"]').click()")
+        assert text(tile("antidote") + " .tile-note") == ""
+        assert text(tile("awakening") + " .tile-note") == "In shop"
+        js("document.querySelector('.view[data-view=\"in_shop\"]').click()")
+        window.resize(1180, 720)
+        for name in ("antidote", "awakening"):
+            db.save_item(None, name, 0)
+        window.update_ui_data()
+
         # Nobody can use the stone: say so, and keep it.
         # The other list opens at the same category. A second click on the open
         # list leads back to everything.
@@ -536,6 +606,23 @@ def _run(directory):
             click(tile("poke-ball"))
             assert text("#buy-btn") == "Buy 200¥" and js("document.querySelector('#use-btn').disabled")
             assert "one ball each turn" in text("#det-note")
+            assert text(tile("poke-ball") + " .tile-note") == "10 left"
+            # An item from a review can reach the goal of its wish while the page is open.
+            settings = driver.services.settings
+            for name in ("poke-ball", "burn-heal"):
+                click(tile(name))
+                settings.set("gui.item_wishlist", [name])
+                goal = owned(name) + 1
+                db.set_user_data("item_wishlist_goals", {name: goal})
+                window.update_ui_data()
+                wait(f"document.querySelector('#wishlist-btn').textContent.includes('{goal - 1}/{goal}')")
+                screenshot(f"wish-{name}")
+                give_item(name)
+                assert settings.get("gui.item_wishlist") == []
+                driver.services.reviewer.refresh_hud()
+                wait(f"document.querySelector('#wishlist-btn').textContent.includes('Goal reached {goal}/{goal}')")
+                wait("document.querySelector('#wishlist-btn').textContent.trim() === 'Add to item wishlist'")
+            db.consume_item("burn-heal")
             click('.view[data-view="owned"]')
 
         # Search covers names with and without spaces, and counts each category.
@@ -592,6 +679,7 @@ def _run(directory):
                 assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, height])
                 js("document.querySelector('.item-tile').click()")
                 js(f"document.querySelector({json.dumps(tile('swordsdance'))}).click()")
+                current = js(LAYOUT)["current"]  # The long names below move the tiles.
                 # Some translated names are one long word.
                 js(
                     "for (const name of document.querySelectorAll('#items-grid .tile-name'))"
@@ -602,7 +690,7 @@ def _run(directory):
                     "(() => { const l = document.querySelector('.content-scroll');"
                     " return l.scrollWidth <= l.clientWidth; })()"
                 ), (width, height, show, "the list scrolls sideways")
-                layout = js(LAYOUT)
+                layout = {**js(LAYOUT), "current": current}
                 fits = {"sideways": False, "panel": True, "buy": True, "tiles": True, "current": True}
                 assert layout == fits, (width, height, show, layout)
                 window.update_ui_data()  # Puts the names back

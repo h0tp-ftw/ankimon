@@ -661,6 +661,7 @@ def test_mart_charges_for_items_with_capitalized_sprite_names(
     w.shop_manager.settings_obj = None
     w.shop_manager.get_daily_items = lambda day: [{"name": name}]
     w.shop_manager.get_daily_tms = lambda day: []
+    w.shop_manager.stock_left = lambda day: {}
     db = MagicMock()
     db.get_all_items.return_value = []
     db.get_all_pokemon.return_value = []
@@ -669,8 +670,8 @@ def test_mart_charges_for_items_with_capitalized_sprite_names(
     give_mock = MagicMock()
     monkeypatch.setattr(shop_obj, "give_item", give_mock)
 
-    items = {i["name"]: i["price"] for i in w.get_inventory_data()["items"]}
-    assert items == {name: 3000, "poke-ball": 200}  # Always for sale
+    (item,) = w.get_inventory_data()["items"]
+    assert (item["name"], item["price"]) == (name, 3000)
 
     assert w.handle_buy(name, False)["ok"] is True
     assert w.shop_manager._state["trainer.cash"] == 2000

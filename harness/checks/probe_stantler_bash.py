@@ -341,15 +341,28 @@ class StantlerBashOnMobile(_StantlerProbe):
     def test_a_bulk_resolve_counts_landed_uses(self):
         s = self.driver.services
         self.set_counter(3)
+
+        def resolve_all(limit=None):
+            result = self.mobile.resolve_all(
+                self.db, s.settings, s.tracker, s.trainer_card, self.player,
+                day_cutoff=1, limit=limit,
+            )
+            self.assertTrue(result["success"], result)
+
+        # Four reviews can't beat this Snorlax. The battle waits, and so do its uses.
         self.queue(4)
-        _, uses = self.preview()  # the bulk run replays this very battle
-        result = self.mobile.resolve_all(
-            self.db, s.settings, s.tracker, s.trainer_card, self.player, day_cutoff=1,
-        )
-        self.assertTrue(result["success"], result)
+        self.assertGreater(self.preview()[1], 0)
+        resolve_all()
+        self.assertEqual(self.saved(), 3)
+        self.assertEqual(self.db.get_pending_mobile_count(), 4)
+
+        self.queue_a_won_battle()
+        outcome, uses = self.preview()  # the bulk run replays this very battle
+        battle = len(outcome["review_ids"])
+        resolve_all(limit=battle)
         self.assertEqual(self.saved(), 3 + uses)
         self.assertEqual(self.player.evo_condition, 3 + uses)
-        self.assertEqual(self.db.get_pending_mobile_count(), 0)
+        self.assertEqual(self.db.get_pending_mobile_count(), 44 - battle)
 
     def test_a_refused_desktop_use_and_a_mobile_replay_add_up(self):
         self.set_counter(5)

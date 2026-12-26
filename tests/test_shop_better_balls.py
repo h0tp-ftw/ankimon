@@ -14,7 +14,8 @@ POOL = [{"name": name} for name in BALLS + [f"item-{n}" for n in range(200)]]
 @pytest.fixture
 def stocks(monkeypatch):
     """Many stocks at one trainer level, as lists of names."""
-    monkeypatch.setattr(ankimon_shop, "get_daily_items_pool", lambda: POOL)
+    monkeypatch.setattr(ankimon_shop, "daily_item_list", lambda: POOL)
+    monkeypatch.setattr(ankimon_shop, "_DAILY_ITEMS_POOL", None)
 
     def roll(level, times=3000):
         settings = SimpleNamespace(get=lambda key, default=None: level)
@@ -39,7 +40,7 @@ def test_other_items_only_follow_the_number_of_slots(stocks):
     at_50 = stocks(50)
     for name in ("luxury-ball", "item-7"):
         assert _share(at_50, name) < 0.1
-    # Always for sale, so it must not take up one of the slots as well.
+    # For sale every day, so it must not take up one of the slots as well.
     assert _share(at_50, "poke-ball") == 0
 
 

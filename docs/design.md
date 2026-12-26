@@ -133,6 +133,10 @@ and tiles.
   main action comes first: **Buy** in the shop, and the item's use in the bag. In a
   narrow window the panel opens under the list.
 - The lists scroll without a bar.
+- The shop has Poké Balls and a cure for each lasting condition every day, with a daily
+  limit (`DAILY_LIMITS` in `ankimon_shop.py`). They come first, under **Every day**, and the
+  random stock is under **Only today**. A tile says how many are left, or **Sold out**.
+  A reroll doesn't refill them.
 - Put a number on the button it belongs to: the price on **Buy**, how many you
   have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
   in fragments beside it.
@@ -287,6 +291,8 @@ of commands on its tile, and an empty slot opens the picker.
   system would draw a `title` its own way.
 - Slots and the XP Share holder wait for **Save Team**. The XP Share mode, the
   rotation and the sprite style are saved at once.
+- **Save Team** also sends the team that the page opened with. If another one is saved by
+  now, such as after a Shedinja joined, nothing is stored and the page shows that team.
 
 See the [party](screenshots/team/party.png), the
 [commands](screenshots/team/commands.png), the
@@ -322,13 +328,21 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   box from its upper left corner. All cards share one clock (`paintBox` in `pc.js`), so a
   new favorite joins in. Under the mouse the card turns blue and keeps its teal line. When
   it is open, it looks like any open tile.
-- The one Pokémon with the most friendship, the best friend, is on a bright pink card. If it
-  is a favorite as well, the light on the pink is teal. A card that was half pink and half
-  teal split its name. Without animations the teal light stands still in the middle of the
-  card. Words on the pink are white, or black in light mode, and a shiny name has a gold
-  that can be read on it.
+- The one Pokémon with the most friendship, the best friend, is on a pink card with small
+  hearts. If it is a favorite as well, the light on the pink is teal. A card that was half
+  pink and half teal split its name. Without animations the teal light stands still in the
+  middle of the card. Words on the pink are white, or black in light mode, and a shiny name
+  has a gold that can be read on it.
+- The color of every card gets deeper toward the bottom, in four steps of the sky's pixel
+  pattern. One flat pink looked like a part of another program. The steps end where the words
+  begin, so that these are not on the pixels. Without sprites the words are in the middle,
+  and the steps end behind them. All cards are drawn the same way and differ in four colors:
+  `--card` at the top, `--card-deep` at the bottom, `--card-line` and `--card-light`.
 - The sprite is centered by what can be seen of it (`art` in `pc_bridge.py`), and in the
   details it stands on ground in the color of its first type, as on Team.
+- The gold frame of a tile shows up with the first arrow key or Tab, or with Enter in the
+  search of the item list. It goes away with a click, and when the player leaves the page.
+  On a card only the line turns gold, so the gradient, the hearts and the light stay.
 - While the details are open, they follow the arrow keys. A right click has the quick
   commands and works without them.
 - A pop-up belongs to the Pokémon that it opened for, never to the one that is open by
@@ -388,7 +402,13 @@ Catch, Defeat and Pause & Save during a replay.
 - Show the review counts that Python sends. One battle can use several rounds of
   reviews, so the page can't work out how many are left.
 - Catch and Defeat appear only when a Pokémon has fainted. If the reviews run out
-  first, the battle isn't saved and its reviews stay in the queue.
+  first, the battle isn't saved and its reviews stay in the queue. Auto-resolve
+  after a sync leaves them there too, until the player finishes the replay.
+- Auto-Resolve All keeps the reviews of a battle that they can't finish as well, and
+  the results say how many. A wild Pokémon gets away only after 100 turns without a
+  winner, and only the reviews of that battle are used.
+- After a lost battle nothing is saved until Continue, so the dialogue box says that
+  another attacker can still try.
 - The line under a title is a `px-bar` of its data: the grades, catches out
   of all encounters, and one part for each team member.
 - Hard and Easy are hidden when none wait and Anki's log has none in 30 days.

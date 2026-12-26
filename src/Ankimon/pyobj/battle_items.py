@@ -38,8 +38,9 @@ from PyQt6.QtWidgets import (
 
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount, heal_item_summary
-from ..functions.item_usage import is_unavailable_in_picker
+from ..functions.item_usage import is_non_holdable, is_unavailable_in_picker
 from ..functions.poke_balls import chance_text
+from ..functions.status_cures import curable_statuses, status_cure_summary
 from ..functions.pokedex_functions import (
     _load_moves_cache,
     load_items_cost_index,
@@ -106,7 +107,7 @@ def _battle_items(bag, main, enemy, battle=None):
         action = bag.battle_item_action(key, entry.get("category_id"))
         is_ball = action in ("ball", "ball_wait")
         if key.lower() == held.lower() and not (
-            is_ball or action in ("heal", "escape")
+            is_ball or action in ("heal", "cure", "escape")
         ):
             # More of what it holds, which has no other use here. One row is enough.
             more = equipped[0].quantity + quantity
@@ -123,6 +124,7 @@ def _battle_items(bag, main, enemy, battle=None):
                 heal,
                 amount - heal,
                 chance=bag.catch_chance(key) if is_ball else 0,
+                cures=tuple(curable_statuses(key, main)) if main.current_hp > 0 else (),
             )
         )
 
@@ -156,15 +158,17 @@ def _tm_move(key):
 
 def _describe(choice):
     key = choice.key
-    if choice.action == "unavailable" or (
-        choice.action == "equipped" and is_unavailable_in_picker(key.lower())
-    ):
+    held = choice.action == "equipped"
+    if choice.action == "unavailable" or (held and is_unavailable_in_picker(key)):
         return services.translator.translate("item_effect_unavailable")
+    if held and is_non_holdable(key):  # In an older save
+        return services.translator.translate("item_only_from_bag")
     if choice.action == "tm":
         return move_description(key, _tm_move(key).get("shortDesc", ""))
-    if choice.action == "heal":
+    if choice.action in ("heal", "cure"):
         # The games' own texts promise other amounts, such as 20 HP for a Potion.
-        return heal_item_summary(key.lower()) if current_lang_code() == "en" else ""
+        summary = heal_item_summary(key.lower()) if current_lang_code() == "en" else ""
+        return status_cure_summary(key) or summary
     row = load_items_cost_index().get(normalize_item_identifier(key), {})
     return item_description(key) or _english_descriptions().get(row.get("id"), "")
 
@@ -686,6 +690,10 @@ class BattleItemsDialog(PixelDialog):
 
     def _effect(self, choice):
         action = choice.action
+        if choice.cures and not choice.heal:
+            return self.tr_text("battle_item_cure")
+        if action == "cure":
+            return ""  # There is nothing for it to cure now.
         if action == "heal":
             return self.tr_text("battle_item_heal", amount=choice.heal)
         if action == "ball":

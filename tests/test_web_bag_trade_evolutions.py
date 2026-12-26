@@ -270,6 +270,9 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
     [
         ("Peat-Block", "evolution"),
         ("Super-Potion", "heal"),
+        ("Antidote", "heal"),
+        ("Lum Berry", "heal"),
+        ("Oran-Berry", "other"),
         ("Helix-Fossil", "fossil"),
         ("Fossilized-Bird", "fossil"),
         ("Rotom-Catalog", "form"),
@@ -291,6 +294,24 @@ def test_web_bag_recognizes_sprite_cased_items(shop_obj, name, category):
     host = types.SimpleNamespace(item_window=bag)
     assert shop_obj.AnkimonItemsWeb._categorize(host, name, False) == category
     assert shop_obj.AnkimonItemsWeb._categorize(host, name, True) == "tm"
+
+
+def test_web_bag_does_not_promise_that_a_held_berry_works(shop_obj, monkeypatch):
+    from Ankimon.localized_text import item_description
+    from Ankimon.pyobj.translator import Translator
+
+    german = types.SimpleNamespace(get=lambda key, default=None: 6)
+    monkeypatch.setattr(shop_obj.services, "settings", german)
+    monkeypatch.setattr(shop_obj.services, "translator", Translator(6))
+    assert "zum Tragen" in item_description("lum-berry")
+
+    host = types.SimpleNamespace(
+        _categorize=lambda name, is_tm: "heal", _lookup_description=lambda name: ""
+    )
+    entry = shop_obj.AnkimonItemsWeb._serialize_item(
+        host, "lum-berry", False, True, 350, "", 1
+    )
+    assert entry["description"] == "Behebt alle Statusprobleme."
 
 
 @pytest.mark.parametrize(

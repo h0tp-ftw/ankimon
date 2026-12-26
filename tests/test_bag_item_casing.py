@@ -1,9 +1,11 @@
 """Exercise the native bag and shared item actions with case-sensitive SQLite keys."""
 
+from functools import partial
 import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -60,6 +62,7 @@ def _exercise_bag(profile):
     _check_a_miss_that_is_not_saved(driver, bag, db)
     _check_escape_items(driver, bag, db)
     _check_the_bag_says_it_once(driver, bag, db)
+    _check_status_cures(driver, bag, db)
 
 
 def _check_evolution(driver, bag, db, singletons):
@@ -440,6 +443,16 @@ def _check_battle_equipment(driver, bag, db):
     assert db.get_main_pokemon()["held_item"] == main.held_item == "Flame-Plate"
     assert not main.everstone and not db.get_main_pokemon()["everstone"]
     assert state.user.active.item == state._ankimon_equipped_item == "flameplate"
+
+    # An item that comes back can be the last one that the player wished for.
+    from Ankimon.functions import item_wishlist
+
+    driver.services.settings.set("gui.item_wishlist", ["Flame-Plate"])
+    item_wishlist.set_goal("Flame-Plate", 2)
+    assert bag.unequip_for_battle()
+    assert db.get_item("Flame-Plate")["quantity"] == 2
+    assert item_wishlist.wished_items() == [] and item_wishlist.goals() == {}
+    assert equip("Flame-Plate")
     assert state.user.active.hp == hp and state.user.active.speed_boost == 2
     assert equip("Everstone")
     assert db.get_item("Flame-Plate")["quantity"] == 2
@@ -834,6 +847,137 @@ def _check_the_bag_says_it_once(driver, bag, db):
         assert bag.dispatch_use("great-ball", from_reviewer=True)["caught"]
         assert "Snorlax" in tooltip.call_args.args[0]
     set_enemy(services, driver.events, {"species": "Pidgey"})
+
+
+def _check_status_cures(driver, bag, db):
+    from Ankimon.battle_loop import _state
+    from Ankimon.poke_engine_hooks import prepare_battle_state
+    from Ankimon.functions.battle_item_priority import BattleItemChoice
+    from Ankimon.pyobj.battle_items import BattleItemsDialog, _battle_items, _describe
+    from Ankimon.pyobj.pokemon_obj import bench_status, benched_status
+    from Ankimon.utils import USELESS_ITEMS
+    from harness.fixtures import set_enemy
+
+    main = driver.services.main_pokemon
+    main.update_stats(**db.get_main_pokemon())
+    wild = set_enemy(driver.services, driver.events, {"species": "Pidgey"})
+
+    def afflict(status, *volatile, hp=None):
+        main.current_hp = main.hp = main.max_hp if hp is None else hp
+        main.battle_status = status
+        main.volatile_status = set(volatile)
+        state = _state.new_state = prepare_battle_state(main, wild, None, 1)
+        state.user.active.status = None if status == "fighting" else status
+        state.user.active.volatile_status = set(volatile)
+        return state
+
+    def use(name):
+        return bag.dispatch_use(name, from_reviewer=True)["ok"]
+
+    def choice(name):
+        rows = _battle_items(bag, main, wild)
+        return next(row for row in rows if row.key == name)
+
+    for name in ("burn-heal", "Pecha Berry", "lum-berry", "full-restore", "potion"):
+        assert db.add_item(name, 3)
+        assert name not in USELESS_ITEMS
+
+    # An item that would do nothing is refused and kept.
+    state = afflict("brn")
+    assert not use("Pecha Berry") and db.get_item("Pecha Berry")["quantity"] == 3
+    assert state.user.active.status == main.battle_status == "brn"
+    assert not choice("Pecha Berry").usable and choice("burn-heal").usable
+
+    # At full HP, the most specific cure comes first.
+    rows = _battle_items(bag, main, wild)
+    assert rows[0].key == "burn-heal"
+    bench_status(main.individual_id, "brn")
+    assert use("burn-heal") and db.get_item("burn-heal")["quantity"] == 2
+    assert main.battle_status == "fighting" and state.user.active.status is None
+    assert benched_status(main.individual_id) == "fighting"
+    assert main.current_hp == main.max_hp
+
+    # A cure comes right after the best heal. Confusion does no harm, so a bigger
+    # stack of its cure isn't better.
+    assert db.add_item("persim-berry", 9)
+    afflict("brn", "confusion", hp=1)
+    rows = _battle_items(bag, main, wild)
+    assert [row.key for row in rows[:2]] == ["full-restore", "burn-heal"]
+    afflict("fighting", "confusion")
+    assert _battle_items(bag, main, wild)[0].key == "persim-berry"
+
+    # Only an item that would cure something now says so.
+    label = partial(BattleItemsDialog._effect, SimpleNamespace(tr_text=str))
+    assert label(choice("persim-berry")) == "battle_item_cure"
+    assert label(choice("burn-heal")) == ""
+
+    # The web Bag shows these messages, with the item's name and not its key.
+    message = bag.dispatch_use("persim-berry")["message"]
+    assert message.startswith("Cured ") and message.endswith(" with Persim Berry.")
+    message = bag.dispatch_use("persim-berry")["message"]
+    assert message == "Could not use Persim Berry. No item was consumed."
+
+    # A failed write leaves the item and the status.
+    state = afflict("tox")
+    with patch.object(db, "consume_item_and_save_main_pokemon", return_value=False):
+        assert not use("Pecha Berry")
+    assert main.battle_status == state.user.active.status == "tox"
+    assert use("Pecha Berry") and state.user.active.status is None
+
+    # Lum Berry ends confusion too, and nothing else that is volatile.
+    state = afflict("par", "confusion", "leechseed")
+    assert use("lum-berry")
+    assert main.battle_status == "fighting" and state.user.active.status is None
+    assert main.volatile_status == state.user.active.volatile_status == {"leechseed"}
+
+    # Full Restore works at full HP if there is a status, and does both at once.
+    state = afflict("slp")
+    assert choice("full-restore").usable
+    assert use("full-restore") and main.battle_status == "fighting"
+    state = afflict("psn", hp=1)
+    assert use("full-restore")
+    assert main.current_hp == state.user.active.hp == main.max_hp
+    assert main.battle_status == "fighting" and state.user.active.status is None
+    state = afflict("fighting")
+    assert not use("full-restore") and db.get_item("full-restore")["quantity"] == 1
+
+    # An old stack with the display name restores HP as well.
+    assert db.add_item("Full Restore", 2)
+    state = afflict("psn", hp=1)
+    assert choice("Full Restore").heal == main.max_hp - 1
+    assert use("Full Restore") and main.current_hp == main.max_hp
+    assert main.battle_status == "fighting"
+
+    # The Healing filter finds display names too.
+    shown = []
+    with patch.object(bag, "ItemLabel", side_effect=lambda n, *_: shown.append(n)):
+        bag.category.setCurrentIndex(3)
+        bag.filter_items()
+    bag.category.setCurrentIndex(0)
+    assert {"Pecha Berry", "Full Restore", "potion"} <= set(shown)
+
+    # The games' texts say that a held berry works, so More Info has its own.
+    with patch.object(bag.logger, "log_and_showinfo") as shown:
+        bag.more_info_button_act("Pecha Berry")
+    assert shown.call_args.args == ("info", "Cures poison.")
+    assert _describe(choice("Pecha Berry")) == "Cures poison."
+
+    # An older save can hold a cure, which does nothing there but works from the bag.
+    translate = driver.services.translator.translate
+    for name, text in (
+        ("lum-berry", "item_only_from_bag"),
+        ("antidote", "item_only_from_bag"),
+        ("oran-berry", "item_effect_unavailable"),
+    ):
+        held = BattleItemChoice(name, name, 0, "equipped")
+        assert _describe(held) == translate(text)
+
+    # A Potion still leaves the status, and a fainted Pokémon can't use a cure.
+    state = afflict("brn", hp=1)
+    assert use("potion") and main.battle_status == "brn"
+    main.current_hp = main.hp = 0
+    assert not choice("burn-heal").usable and not use("burn-heal")
+    assert db.get_item("burn-heal")["quantity"] == 2
 
 
 if __name__ == "__main__":

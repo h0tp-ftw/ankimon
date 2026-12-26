@@ -40,6 +40,16 @@
     // Long-time players can have 10,000 or more Pokémon. Search finds the rest.
     const PICKER_LIMIT = 60;
 
+    // Where the goal slider can stop. It shows the next ones after what the player has.
+    const GOALS = [1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 40, 50, 75, 99, 150, 200, 300, 500, 999];
+    const GOAL_STOPS = 14;
+    // A reached goal, in milliseconds: the tick breaks, then the button is an ordinary one
+    // again. The rest of the times are in items.css.
+    const GOAL_BREAKS = 1100;
+    const GOAL_ENDS = 1800;
+    // The tick's pixels, each 2px. The same shape is a clip-path in items.css.
+    const TICK = ['       ##', '      ###', '##   ### ', '### ###  ', ' #####   ', '  ###    ', '   #     '];
+
     const state = {
         data: null,
         view: 'in_shop',       // in_shop | owned
@@ -48,6 +58,9 @@
         list: '',              // the view, category and search on screen
         selected: null,        // item name
         last: null,            // the item picked last, where the keyboard goes on
+        wish: null,            // the item just put on the wishlist: its tick is stamped once
+        draft: null,           // {name, goal} from the slider, until Python has it
+        reached: null,         // {name, goal} while the panel shows that a goal is reached
         busy: false,           // an action is waiting for Python
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
         balls: new Map(),      // item name -> its row in the catch odds
@@ -88,6 +101,7 @@
 
     // Entry from Python
     window.initializeItems = function (data) {
+        noticeGoal(state.data, data);
         state.data = data;
         state.busy = false;
         // The Mart and Item Bag menu entries ask for a view, once. A pop-up
@@ -100,12 +114,15 @@
     };
 
     // The battle went on while this page was open.
-    window.refreshBalls = function (throwing, owned) {
+    window.refreshBalls = function (throwing, owned, wishes) {
         if (!state.data) return;
-        state.data.throw = throwing;
+        const before = state.data;
+        state.data = {...before, ...wishes, throw: throwing};
         for (const item of state.data.items) {
-            if (item.category === 'pokeball') item.owned_quantity = owned[item.name] || 0;
+            // A review can give the last item that a goal needs, so those count too.
+            if (item.category === 'pokeball' || before.wishlist_goals?.[item.name]) item.owned_quantity = owned[item.name] || 0;
         }
+        noticeGoal(before, state.data);
         render();
     };
 
@@ -166,8 +183,14 @@
         $('category-select').value = state.view + ' ' + state.category;
 
         const visible = items.filter((item) => matches(item, state.view, state.category));
-        const groups = [visible.filter((item) => !item.is_tm), visible.filter((item) => item.is_tm)];
-        const titled = groups.every((group) => group.length);
+        const inShop = state.view === 'in_shop';
+        const everyDay = inShop ? state.data.every_day || [] : [];
+        const groups = [
+            everyDay.map((name) => visible.find((item) => item.name === name)).filter(Boolean),
+            visible.filter((item) => !item.is_tm && !everyDay.includes(item.name)),
+            visible.filter((item) => item.is_tm),
+        ];
+        const titled = groups.filter((group) => group.length).length > 1;
         document.querySelectorAll('#items-grid section').forEach((section, index) => {
             section.classList.toggle('hidden', !groups[index].length);
             section.querySelector('.px-heading').classList.toggle('hidden', !titled);
@@ -177,6 +200,7 @@
                 list.replaceChildren(...tiles);
             }
         });
+        document.querySelectorAll('#items-grid .px-heading')[1].textContent = inShop ? 'Only today' : 'Items';
         $('empty-state').classList.toggle('hidden', visible.length > 0);
         $('empty-state').textContent = emptyText();
 
@@ -268,15 +292,19 @@
         const type = item.move_type_label || item.move_type;
         setSprite(image, item.image_url || '');
         name.textContent = item.ui_name || item.name;
+        facts.children[2]?.remove();
+        tile.classList.toggle('limited', state.view === 'in_shop' && item.left >= 0);
         if (state.view === 'in_shop') {
-            figure.textContent = money(item.price);
-            note.textContent = item.is_tm ? (owned ? 'Owned' : type) : owned ? 'Own ' + owned : '';
+            const own = owned ? 'Own ' + owned : '';
+            figure.textContent = isSoldOut(item) ? 'Sold out' : money(item.price);
+            note.textContent = item.is_tm ? (owned ? 'Owned' : type) : item.left ? item.left + ' left' : own;
+            if (item.left && own) facts.append(element('span', 'tile-note', own));
         } else {
             figure.textContent = item.is_tm ? type : owned ? '×' + owned : 'Held ×' + held;
-            note.textContent = item.unavailable_label || (owned && held ? 'Held ×' + held : item.in_shop ? 'In shop' : '');
+            note.textContent = item.unavailable_label || (owned && held ? 'Held ×' + held : item.in_shop && !isSoldOut(item) ? 'In shop' : '');
         }
         const short = state.view === 'in_shop' && isShort(item);
-        tile.classList.toggle('short', short);
+        tile.classList.toggle('short', short || (state.view === 'in_shop' && isSoldOut(item)));
         tile.title = short ? 'Not enough money' : '';
         return tile;
     }
@@ -288,7 +316,12 @@
     }
 
     function isShort(item) {
-        return item.in_shop && !isComplete(item) && state.data.cash < item.price;
+        return item.in_shop && !isComplete(item) && !isSoldOut(item) && state.data.cash < item.price;
+    }
+
+    // Only what the shop has every day has a limit, and so a `left`.
+    function isSoldOut(item) {
+        return item.left === 0;
     }
 
     function isCharm(item) {
@@ -302,6 +335,9 @@
         const tile = state.tiles.get(name) || currentTile();
         const top = tile?.getBoundingClientRect().top;
         state.last = name ?? state.selected;
+        state.wish = null;
+        state.reached = null;
+        saveGoal();
         state.selected = name;
         render();
         if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
@@ -327,8 +363,10 @@
         const complete = isComplete(item);
         const short = isShort(item);
         $('buy-box').classList.toggle('hidden', !item.in_shop);
-        paintButton($('buy-btn'), complete ? 'Already owned' : 'Buy', complete ? '' : money(item.price), !complete && !short);
-        $('det-balance').textContent = complete ? '' : short
+        const soldOut = isSoldOut(item);
+        paintButton($('buy-btn'), complete ? 'Already owned' : soldOut ? 'Sold out' : 'Buy',
+            complete || soldOut ? '' : money(item.price), !complete && !soldOut && !short);
+        $('det-balance').textContent = complete ? '' : soldOut ? 'The shop has more tomorrow.' : short
             ? `You need ${money(item.price - cash)} more.` : `You will have ${money(cash - item.price)} left.`;
         $('det-balance').classList.toggle('short', short);
 
@@ -346,11 +384,98 @@
             : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
             : isCharm(item) ? 'It works on its own in your bag.' : '';
 
+        paintWish(item);
+
         // The main action comes first: buying in the shop, using in the bag.
         const main = inShop ? $('buy-box') : $('use-btn');
         if (main !== $('det-actions').firstElementChild) $('det-actions').prepend(main);
         $('buy-btn').classList.toggle('primary', inShop);
         $('use-btn').classList.toggle('primary', !inShop);
+    }
+
+    // Below the other actions: the wish, and how many the player wants. An item that the
+    // wishlist cannot hold has no button.
+    function paintWish(item) {
+        const button = $('wishlist-btn');
+        const reached = state.reached?.name === item.name;
+        const wished = (state.data.item_wishlist || []).includes(item.name) || reached;
+        const goal = reached ? state.reached.goal
+            : state.draft?.name === item.name ? state.draft.goal : state.data.wishlist_goals?.[item.name] || 0;
+        button.classList.toggle('hidden', !item.wishable);
+        button.classList.toggle('reached', reached);
+        paintButton(button, reached ? 'Goal reached' : wished ? 'Remove from item wishlist' : 'Add to item wishlist',
+            wished && goal ? `${item.owned_quantity}/${goal}` : '', true);
+        const tick = button.children[1];
+        tick.classList.toggle('wish-tick', wished && !goal);
+        tick.classList.toggle('new', wished && !goal && state.wish === item.name);
+
+        const steps = goalSteps(item);
+        $('goal-box').classList.toggle('hidden', !wished || !item.takes_goal || !steps.length);
+        const slider = $('goal');
+        slider.max = steps.length;
+        slider.value = reached ? steps.length : goal && steps.filter((step) => step <= goal).length;
+        slider.style.setProperty('--level', `${100 * slider.value / steps.length}%`);
+        slider.setAttribute('aria-valuetext', goal ? `Until you have ${goal}` : 'None');
+        $('goal-value').textContent = goal || 'None';
+    }
+
+    function goalSteps(item) {
+        return GOALS.filter((step) => step > item.owned_quantity).slice(0, GOAL_STOPS);
+    }
+
+    let goalTimer = null;
+    function saveGoal() {
+        clearTimeout(goalTimer);
+        if (!state.draft) return;
+        const {name, goal} = state.draft;
+        bridge?.setWishlistGoal(name, goal, (result) => {
+            if (state.draft?.name === name && state.draft.goal === goal) state.draft = null;
+            if (result?.message) showToast(result.message, !result.ok);
+            render();
+        });
+    }
+
+    // Python took the open item off the wishlist because the bag holds its goal.
+    let reachedTimer = null;
+    function noticeGoal(before, after) {
+        const name = state.selected;
+        const goal = before?.wishlist_goals?.[name];
+        const item = (after.items || []).find((one) => one.name === name);
+        if (!goal || !item || after.item_wishlist.includes(name) || item.owned_quantity < goal) return;
+        const reached = state.reached = {name, goal};
+        const still = () => state.reached === reached;
+        clearTimeout(reachedTimer);
+        reachedTimer = setTimeout(() => {
+            if (!still()) return;
+            state.reached = null;
+            render();
+        }, GOAL_ENDS);
+        setTimeout(() => still() && breakTick(), GOAL_BREAKS);
+    }
+
+    // The tick comes apart. Each pixel flies off on its own way and falls.
+    function breakTick() {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const from = $('wishlist-btn').children[1].getBoundingClientRect();
+        const page = $('det-actions').getBoundingClientRect();
+        const left = from.right - 18 - page.left;
+        const top = from.top + from.height / 2 - 7 - page.top;
+        const colors = ['--accent-blue', '--text-bright', '--hp', '--reward'];
+        TICK.forEach((row, y) => [...row].forEach((filled, x) => {
+            if (filled === ' ') return;
+            const pixel = element('i', 'goal-pixel');
+            Object.assign(pixel.style, {left: `${left + 2 * x}px`, top: `${top + 2 * y}px`, background: `var(${colors[(x + 2 * y) % 4]})`});
+            const across = (x - 5) * 9 + (Math.random() - 0.5) * 40;
+            const up = 34 + Math.random() * 40;
+            const snap = (number) => 2 * Math.round(number / 2);
+            const frames = Array.from({length: 13}, (_, step) => {
+                const time = step / 12;
+                return {transform: `translate(${snap(across * time)}px, ${snap(150 * time * time - 2 * up * time)}px) scale(${1 + (x + y) % 2})`,
+                    opacity: time < 0.8 ? 1 : 0.5, easing: 'steps(1)'};
+            });
+            $('det-actions').append(pixel);
+            pixel.animate(frames, {duration: 700}).finished.then(() => pixel.remove(), () => pixel.remove());
+        }));
     }
 
     function kind(item) {
@@ -710,8 +835,9 @@
     const currentTile = () => document.querySelector('#items-grid .item-tile[aria-current="true"]');
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
     const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
-    const actionButtons = () => Array.from(document.querySelectorAll('#det-actions button:enabled:not(.hidden)'));
     const ballRows = () => $('catch-odds').classList.contains('hidden') ? [] : $('ball-list').children;
+    const actionButtons = () => Array.from(document.querySelectorAll(
+        '#det-actions button:enabled:not(.hidden), #goal-box:not(.hidden) #goal'));
     const focusMainAction = () => focusOn(actionButtons().find((button) => button.matches('.primary')));
 
     // The lists and categories are on the left, search is above, tiles are in the
@@ -762,7 +888,9 @@
                 || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) || focusOn($('close-panel')) : vertical ? focusOn(search) : focusCategory());
         }
         if ($('item-panel').contains(target)) {
-            return focusOn(neighbor(target, [$('close-panel'), ...ballRows(), ...actionButtons()], key)) || (step < 0 && focusTile());
+            if (target.id === 'goal' && !vertical) return false;  // Moves the slider.
+            return focusOn(neighbor(target, [$('close-panel'), ...ballRows(), ...actionButtons()], key)) || (step < 0 && focusTile())
+                || target.id === 'goal';  // Or Down would lower the goal.
         }
         return target === document.body && focusTile();
     }
@@ -891,10 +1019,26 @@
         for (const type of ['resize', 'scroll']) window.addEventListener(type, () => state.intro && placeIntro(), true);
         $('buy-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);
+            saveGoal();  // The last one goes first, so that this purchase counts.
             request('buy', item.name, item.is_tm);
         });
         $('use-btn').addEventListener('click', onUse);
         $('take-btn').addEventListener('click', onTake);
+        $('wishlist-btn').addEventListener('click', () => {
+            const item = itemNamed(state.selected);
+            if (!item || state.reached) return;
+            saveGoal();
+            state.wish = (state.data.item_wishlist || []).includes(item.name) ? null : item.name;
+            request('toggleWishlist', item.name);
+        });
+        $('goal').addEventListener('input', () => {
+            const item = itemNamed(state.selected);
+            if (state.reached) return paintWish(item);  // It is off the wishlist already.
+            state.draft = {name: item.name, goal: [0, ...goalSteps(item)][$('goal').value]};
+            paintWish(item);
+            clearTimeout(goalTimer);
+            goalTimer = setTimeout(saveGoal, 250);
+        });
 
         $('reroll-btn').addEventListener('click', onReroll);
         $('confirm-skip').addEventListener('click', (e) => {

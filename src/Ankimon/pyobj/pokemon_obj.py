@@ -1031,8 +1031,8 @@ class PokemonObject:
 
     def reset_bonuses(self):
         """
-        This method resets various bonuses and status effects currently applied
-        to the pokemon.
+        This method resets the stat boosts currently applied to the pokemon.
+        Its status condition stays: it lasts from one battle to the next.
 
         This method is typically used to reset the stat boosts of the main
         Pokemon when the opponent gets KOed, preventing the user from
