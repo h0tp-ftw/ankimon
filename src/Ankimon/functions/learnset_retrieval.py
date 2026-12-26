@@ -20,6 +20,28 @@ def _load_learnset_cache():
     return _learnset_cache
 
 
+def warm_learnset_cache() -> int:
+    """Load bundled learnset data off UI paths and return its entry count.
+
+    A failed/empty warm leaves the cache cold so a later lookup can retry
+    instead of memoizing a transient startup read failure for the process.
+    """
+    global _learnset_cache
+    if _learnset_cache:
+        return len(_learnset_cache)
+    try:
+        with open(learnset_path, "r", encoding="utf-8") as file:
+            loaded = json.load(file)
+    except Exception:
+        _learnset_cache = None
+        raise
+    if isinstance(loaded, dict) and loaded:
+        _learnset_cache = loaded
+        return len(loaded)
+    _learnset_cache = None
+    return 0
+
+
 def clear_learnset_cache():
     """Clear the learnset cache if data is updated"""
     global _learnset_cache
