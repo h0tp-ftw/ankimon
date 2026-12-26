@@ -498,14 +498,14 @@ class ProfileData:
         return self._badge_definitions().get(str(badge_id), "")
 
     def _badge_grid(self):
-        """All badges as {id, name, unlocked} for the Profile badge case.
+        """All badges as {id, name, sprite, unlocked} for the Profile badge case.
 
         Badge definitions never change at runtime, so the badges.json read is
         cached on the instance — the live refresh re-runs this per gameplay
         event, and re-reading the file each time would be wasteful. Only the
         unlocked set (cheap, from trainer_card) is recomputed. Secret badges
         are left out until they are unlocked, so nothing gives them away."""
-        from ..functions.badges_functions import SECRET_BADGES
+        from ..functions.badges_functions import SECRET_BADGES, badge_sprite
 
         definitions = self._badge_definitions()
         unlocked = set()
@@ -525,7 +525,14 @@ class ProfileData:
                 continue
             if bid in SECRET_BADGES and bid not in unlocked:
                 continue
-            grid.append({"id": bid, "name": name, "unlocked": bid in unlocked})
+            grid.append(
+                {
+                    "id": bid,
+                    "name": name,
+                    "sprite": badge_sprite(bid),
+                    "unlocked": bid in unlocked,
+                }
+            )
         return grid
 
     # ------------------------------------------------------------------

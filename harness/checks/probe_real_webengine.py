@@ -1046,13 +1046,9 @@ def _check_ankidex(window, settings):
         assert _wait_until(lambda: run("window.newBadges") is not None), kind
         return run("window.newBadges")
 
-    assert [record(kind) for kind in ("mew", "hooh", "hooh", "ditto", "1")] == [
-        1,
-        1,
-        0,
-        1,
-        0,
-    ]
+    # The first visitor also gives the badge that they share.
+    kinds = ("mew", "hooh", "hooh", "rapidash", "ditto", "1")
+    assert [record(kind) for kind in kinds] == [2, 1, 0, 1, 1, 0]
 
     run(
         """

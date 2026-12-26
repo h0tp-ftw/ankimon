@@ -13,19 +13,39 @@ SHOW_OFF_BADGE = 32
 VISITOR_BADGE = 46
 HO_OH_BADGE = 48
 DITTO_BADGE = 64
+MEW_BADGE = 68
+RAPIDASH_BADGE = 69
 # Earned by finding Diancie in the hidden menu of battle replays, or meeting it.
 DIANCIE_BADGE = 60
 # Easter eggs. The Profile leaves these out until the player earns them.
 SECRET_BADGES = frozenset(
-    {SETTINGS_TOUR_BADGE, VISITOR_BADGE, HO_OH_BADGE, DITTO_BADGE, DIANCIE_BADGE}
+    {
+        SETTINGS_TOUR_BADGE,
+        VISITOR_BADGE,
+        HO_OH_BADGE,
+        DITTO_BADGE,
+        DIANCIE_BADGE,
+        MEW_BADGE,
+        RAPIDASH_BADGE,
+    }
 )
+# Ankimon's own badges. Their pictures ship with the add-on (``addon_sprites/badges``).
+# The others are Gym Badges from the downloaded sprites.
+OWN_BADGES = frozenset({MEW_BADGE, RAPIDASH_BADGE})
+LAST_BADGE = 69
 # The badges for each sighting in ankidex/sightings.js
 SIGHTING_BADGES = {
-    "mew": (VISITOR_BADGE,),
-    "rapidash": (VISITOR_BADGE,),
+    "mew": (VISITOR_BADGE, MEW_BADGE),
+    "rapidash": (VISITOR_BADGE, RAPIDASH_BADGE),
     "hooh": (VISITOR_BADGE, HO_OH_BADGE),
     "ditto": (DITTO_BADGE,),
 }
+
+
+def badge_sprite(badge_num) -> str:
+    """The picture of a badge, as a path from the folder of a web page."""
+    folder = "addon_sprites" if badge_num in OWN_BADGES else "user_files/sprites"
+    return f"../{folder}/badges/{badge_num}.png"
 
 
 def get_achieved_badges() -> List[int]:
@@ -73,7 +93,7 @@ def receive_badge(badge_num, achievements):
     """Awards a badge and saves to database atomically."""
     # Build the collection
     badges_collection = []
-    for num in range(1, 69):
+    for num in range(1, LAST_BADGE + 1):
         if achievements.get(str(num)) is True:
             badges_collection.append(int(num))
     badges_collection.append(badge_num)

@@ -6,7 +6,8 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * Enter saves a new name, Escape cancels, and a hostile name stays plain text;
 * the sprite chooser searches, filters through the pixel menu, cancels and saves;
 * both changes are still there after the page is loaded again;
-* a catch, XP, cash and a badge reach the open page, even during a rename;
+* a catch, XP, cash and badges reach the open page, even during a rename;
+* a badge of Ankimon's own shows the picture that ships with the add-on;
 * the name of a shiny Pokémon is in foil, in its tile and in the dialogue box;
 * Export card copies and saves a picture and awards its badge once;
 * the desktop menu opens a gift code: a copied code is filled in and not sent, each box
@@ -243,7 +244,7 @@ def _check_sprite_chooser(profile, settings):
 
 def _check_live_updates(profile, session):
     """Change the save the way gameplay does while the page is open."""
-    from Ankimon.functions.badges_functions import receive_badge
+    from Ankimon.functions.badges_functions import MEW_BADGE, receive_badge
     from Ankimon.singletons import notify_stats_changed
 
     services = session.services
@@ -258,6 +259,7 @@ def _check_live_updates(profile, session):
     services.settings.set("trainer.cash", 4860)
     services.settings.set("trainer.level", 3)
     receive_badge(7, services.achievements)
+    receive_badge(MEW_BADGE, services.achievements)
     services.trainer_card.refresh()
     services.trainer_card.gain_xp("legendary")
     notify_stats_changed()
@@ -270,7 +272,11 @@ def _check_live_updates(profile, session):
     profile.wait_for_text("[data-stat=total]", "120")
     profile.wait_for_text("[data-part=level]", "Lv 3")
     profile.wait_for_text("[data-part=team-count]", "1/6")
-    profile.wait_for_text("#badge-summary", "1/21 earned")
+    profile.wait_for_text("#badge-summary", "2/22 earned")
+    profile.wait(
+        f"document.querySelector('[data-key=\"badge:{MEW_BADGE}\"] img').naturalWidth === 144",
+        "the picture of the Mew badge is missing",
+    )
     assert profile.js("document.activeElement.value") == "Half-typed", (
         "a live update interrupted the rename"
     )
@@ -318,7 +324,7 @@ def _check_export(profile, session):
         assert ("New badge" in profile.js(detail)) == (count == 1)
         assert get_achieved_badges().count(SHOW_OFF_BADGE) == 1
         profile.js(f"{message[:-12]}.textContent = ''")
-    profile.wait_for_text("#badge-summary", "2/21 earned")
+    profile.wait_for_text("#badge-summary", "3/22 earned")
 
 
 def _check_gift_code(profile, session):

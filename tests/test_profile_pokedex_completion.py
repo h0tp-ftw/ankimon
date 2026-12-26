@@ -262,7 +262,7 @@ def test_profile_pokedex_completion(profile_env):
     assert stats["highest_level"] == 60
 
 
-@pytest.mark.parametrize("secret", [21, 46, 48, 60, 64])
+@pytest.mark.parametrize("secret", [21, 46, 48, 60, 64, 68, 69])
 def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret):
     """The Profile must not give away an easter egg, even as a locked badge."""
     badges = _load_module(
@@ -272,7 +272,7 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret
     )
     profile_env.services.db = profile_env.db
     monkeypatch.setattr(profile_env.db, "is_migrated", lambda: True)
-    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 5
+    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 7
 
     def grid():
         card = types.SimpleNamespace(badges=badges.get_achieved_badges())
@@ -362,7 +362,7 @@ def test_badge_names_are_tidy():
         (_src / "Ankimon" / "addon_files" / "badges.json").read_text(encoding="utf-8")
     )
     names = [name for name in badges.values() if name not in ("changed", "Add")]
-    assert len(names) == len(set(names)) == 26
+    assert len(names) == len(set(names)) == 28
     for name in names:
         assert len(name) <= 33 and not name.endswith("!"), name
         assert "Pokemon" not in name, name

@@ -63,7 +63,7 @@ def card_images(data, addon_dir, user_path):
     urls = [data.get("sprite_url"), (data.get("favorite") or {}).get("sprite")]
     urls += [pokemon.get("sprite") for pokemon in data.get("team") or []]
     urls += [
-        f"../user_files/sprites/badges/{badge['id']}.png"
+        badge["sprite"]
         for badge in data.get("badge_grid") or []
         if badge["unlocked"]
     ]

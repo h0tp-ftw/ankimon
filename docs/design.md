@@ -141,6 +141,11 @@ sprites](screenshots/profile/no-sprites.png).
   - `python -m harness.checks.probe_real_gift_shows` plays all of them in a real browser.
 - Badge names live in `addon_files/badges.json`. Keep them short, because a badge
   has little room on the page. Leave out the final "!", which the badge pop-up adds.
+- Badges 1 to 67 are Gym Badges from the downloaded sprites. From 68 on they are
+  Ankimon's own, for things that no Gym Badge fits: a Pokémon's sprite in a round
+  metal frame. Draw them as pixel art on 72×72 cells, save them at 144×144 px in
+  `addon_sprites/badges`, and list them in `OWN_BADGES`. They show at 36 px, so check
+  them at that size on both themes.
 
 `python -m harness.checks.probe_real_profile` checks renaming, the sprite chooser,
 exporting, live updates and the arrow keys in a real browser.
@@ -582,10 +587,11 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
 - The **Catch** tab replaces the Chain Briefing. For a caught Pokémon it says whether
   another one can appear now. It opens first on the Discovery
   Map. Its rules follow `_meets_prerequisites` in `encounter_functions.py`.
-- Pointing at a Pokémon can set off a rare sighting, each with a secret badge. The
-  odds and the animations are in `sightings.js`. They play even while sprites are
-  hidden, and then only the visiting Pokémon shows. Each one has its own idea: Ho-Oh
-  draws a rainbow, Ditto takes the place of the others, Mew makes the tiles float, and
+- Pointing at a Pokémon can set off a rare sighting, each with a secret badge of its
+  own. Mew, Rapidash and Ho-Oh also share the badge for a rare visitor. The odds and
+  the animations are in `sightings.js`. They play even while sprites are hidden, and
+  then only the visiting Pokémon shows. Each one has its own idea: Ho-Oh draws a
+  rainbow, Ditto takes the place of the others, Mew makes the tiles float, and
   Rapidash leads a herd through the page. Every tile ends up where it was.
 - On the map, a link is dashed until the player catches the Pokémon it comes
   from. Then sparks run along it in the color of that Pokémon's type. Sparks that
