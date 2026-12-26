@@ -3162,28 +3162,18 @@ def _calculate_mobile_reward(
 
     levels_gained = 0
     # level-ups
-    while int(find_experience_for_level(growth_rate, level, remove_cap)) < xp and (
-        level_cap is None or level < level_cap
+    while (
+        experience_req > 0
+        and experience_req < xp
+        and (level_cap is None or level < level_cap)
     ):
-        if levels_gained >= 10:
-            messages.append(
-                (
-                    "error",
-                    f"Mobile sync level-up loop exceeded safety cap of 10 for {pkmndata.get('name')}",
-                )
-            )
-            next_level_cost = int(
-                find_experience_for_level(growth_rate, level, remove_cap)
-            )
-            xp = max(0, next_level_cost - 1)
-            break
         levels_gained += 1
         level += 1
         msg = f"Your {saved_pokemon_name(pkmndata)} is now level {level} !"
 
         messages.append(("level", msg))
 
-        xp = int(max(0, xp - int(experience_req)))
+        xp = int(max(0, xp - experience_req))
         experience_req = int(find_experience_for_level(growth_rate, level, remove_cap))
 
         # Compare all moves earned by a multi-level reward together.

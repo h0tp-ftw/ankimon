@@ -112,11 +112,21 @@ class _FakeRewardDB:
         return transaction()
 
 
-def test_save_main_pokemon_progress_caps_at_10_levelups():
+def _expected_uncapped(growth_rate, level, xp):
     from Ankimon.functions.pokemon_functions import find_experience_for_level
+
+    while True:
+        cost = int(find_experience_for_level(growth_rate, level, True))
+        if cost <= 0 or xp <= cost:
+            return level, xp, cost
+        xp -= cost
+        level += 1
+
+
+def test_save_main_pokemon_progress_gains_all_earned_levels():
     from Ankimon.functions.encounter_functions import save_main_pokemon_progress
 
-    # Test that save_main_pokemon_progress caps level ups to 10 and recalculates cost dynamically
+    # Test that save_main_pokemon_progress applies all earned level ups and keeps leftover XP
     # Mock settings
     settings = mock.MagicMock()
     settings.get = lambda k, d=None: {
@@ -183,17 +193,16 @@ def test_save_main_pokemon_progress_caps_at_10_levelups():
     )
     enemy = types.SimpleNamespace(ev_yield={})
 
-    # Give it massive XP (e.g. 1,000,000 XP) which would normally level it up more than 10 times
-    # At level 52, erratic curve needs ~2000-3000 XP per level. 1M XP would jump to level 100+.
-    # With the cap of 10, it should stop at level 62.
-    result_lvl = save_main_pokemon_progress(
-        main, enemy, 1000000, {}, mock.MagicMock(), None
+    # Give it massive XP (e.g. 1,000,000 XP) which levels it up more than 10 times
+    # without discarding excess XP when the level cap is removed.
+    expected_lvl, expected_xp, next_level_cost = _expected_uncapped(
+        "erratic", 52, 1000000
     )
+    save_main_pokemon_progress(main, enemy, 1000000, {}, mock.MagicMock(), None)
 
-    assert main.level == 62
-    # Verify that remaining XP is capped to next level's threshold - 1
-    next_level_cost = find_experience_for_level("erratic", 62)
-    assert main.xp == next_level_cost - 1
+    assert main.level == expected_lvl
+    assert main.level > 62
+    assert main.xp == expected_xp
 
     gained_xp_call = next(
         call
@@ -203,11 +212,10 @@ def test_save_main_pokemon_progress_caps_at_10_levelups():
     assert gained_xp_call.kwargs["experience_till_next_level"] == next_level_cost
 
 
-def test_xp_share_gain_exp_caps_at_10_levelups():
-    from Ankimon.functions.pokemon_functions import find_experience_for_level
+def test_xp_share_gain_exp_gains_all_earned_levels():
     from Ankimon.functions.trainer_functions import xp_share_gain_exp
 
-    # Test that xp_share_gain_exp caps level ups to 10
+    # Test that xp_share_gain_exp applies all earned level ups without a 10-level cap
     settings = mock.MagicMock()
     settings.get = lambda k, d=None: {
         "misc.remove_level_cap": True,
@@ -242,24 +250,23 @@ def test_xp_share_gain_exp_caps_at_10_levelups():
     tf.check_evolution_for_pokemon = mock.MagicMock(return_value=None)
 
     try:
-        # Give massive XP (e.g. 2,000,000 XP — ORAS-style XP Share grants the
-        # holder that same full amount, no longer halved)
+        # Classic mode (the default) splits XP 50/50, so the holder receives 1,000,000 XP.
         xp_share_gain_exp(
             mock.MagicMock(), settings, None, "other_id", 2000000, "some_id"
         )
 
-        assert pokemon_data["level"] == 62
-        next_level_cost = find_experience_for_level("erratic", 62)
-        assert pokemon_data["xp"] == next_level_cost - 1
+        expected_lvl, expected_xp, _ = _expected_uncapped("erratic", 52, 1000000)
+        assert pokemon_data["level"] == expected_lvl
+        assert pokemon_data["level"] > 62
+        assert pokemon_data["xp"] == expected_xp
     finally:
         tf.check_evolution_for_pokemon = orig_check
 
 
-def test_mobile_sync_gain_exp_caps_at_10_levelups():
-    from Ankimon.functions.pokemon_functions import find_experience_for_level
+def test_mobile_sync_gain_exp_gains_all_earned_levels():
     from Ankimon.functions.mobile_sync import _attribute_xp_and_evs_to_companion
 
-    # Test that _attribute_xp_and_evs_to_companion in mobile_sync caps level ups to 10
+    # Test that _attribute_xp_and_evs_to_companion in mobile_sync applies all earned level ups
     settings = mock.MagicMock()
     settings.get = lambda k, d=None: {
         "misc.remove_level_cap": True,
@@ -299,9 +306,10 @@ def test_mobile_sync_gain_exp_caps_at_10_levelups():
         _attribute_xp_and_evs_to_companion(
             "some_id", 1000000, {}, settings_obj=settings, battles_fought=0
         )
-        assert pkmndata["level"] == 62
-        next_level_cost = find_experience_for_level("erratic", 62)
-        assert pkmndata["xp"] == next_level_cost - 1
+        expected_lvl, expected_xp, _ = _expected_uncapped("erratic", 52, 1000000)
+        assert pkmndata["level"] == expected_lvl
+        assert pkmndata["level"] > 62
+        assert pkmndata["xp"] == expected_xp
     finally:
         if orig_move is not None:
             pf.get_levelup_move_for_pokemon = orig_move
