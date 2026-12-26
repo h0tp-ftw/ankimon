@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon Charts</title>
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.3">
+    <link rel="stylesheet" href="charts.css?v=20261225">
+</head>
+<body class="pixel-ui">
+    <!-- Drawn here, not loaded as pictures, so they stay when sprites are hidden. -->
+    <svg class="hidden" aria-hidden="true">
+        <symbol id="icon-ball" viewBox="0 0 13 13"><path d="M4 0h5v1h-5zM2 1h9v1h-9zM1 2h11v1h-11zM1 3h11v1h-11zM0 4h4v1h-4zM9 4h4v1h-4zM0 5h4v1h-4zM5 5h3v1h-3zM9 5h4v1h-4zM5 6h3v1h-3zM0 7h4v1h-4zM5 7h3v1h-3zM9 7h4v1h-4zM0 8h2v1h-2zM11 8h2v1h-2zM1 9h2v1h-2zM10 9h2v1h-2zM1 10h3v1h-3zM9 10h3v1h-3zM2 11h9v1h-9zM4 12h5v1h-5z"/></symbol>
+        <symbol id="icon-star" viewBox="0 0 14 14"><path d="M6 0h2v4h2v2h4v2h-4v2h-2v4h-2v-4h-2v-2h-4v-2h4v-2h2z"/></symbol>
+        <symbol id="icon-leaf" viewBox="0 0 13 13"><path d="M6 0h1v2h-1zM4 2h5v1h-5zM3 3h7v2h-7zM2 5h9v3h-9zM3 8h7v2h-7zM4 10h5v1h-5zM5 11h3v1h-3zM6 12h1v1h-1z"/></symbol>
+    </svg>
+
+    <div id="page">
+        <header class="top-bar">
+            <div id="nav-switcher" class="nav-switcher pixel-ui">
+                <button id="nav-trigger" class="nav-trigger px-name" type="button"
+                        aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
+                    <svg class="app-logo" aria-hidden="true"><use href="#icon-ball"/></svg>
+                    <h1>Charts</h1>
+                    <span class="nav-chevron" aria-hidden="true"></span>
+                </button>
+                <div id="nav-menu" class="nav-menu px-places hidden" role="menu" aria-label="Charts">
+                    <button type="button" class="nav-menu-item px-nav" role="menuitem" tabindex="-1"
+                            data-chart="matchups" aria-current="true">
+                        <svg class="nav-icon" aria-hidden="true"><use href="#icon-star"/></svg>
+                        <span>Type Effectiveness</span>
+                    </button>
+                    <button type="button" class="nav-menu-item px-nav" role="menuitem" tabindex="-1"
+                            data-chart="natures">
+                        <svg class="nav-icon" aria-hidden="true"><use href="#icon-leaf"/></svg>
+                        <span>Natures</span>
+                    </button>
+                    <button type="button" class="nav-menu-item px-nav" role="menuitem" tabindex="-1"
+                            data-chart="generations">
+                        <svg class="nav-icon" aria-hidden="true"><use href="#icon-ball"/></svg>
+                        <span>Generations</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main id="charts">
+            <section id="chart-matchups" class="chart" aria-label="Type Effectiveness">
+                <div class="chart-scroll" tabindex="-1">
+                    <h2 class="px-section">Type Effectiveness<span id="matchups-count"></span></h2>
+                    <table id="matchups-table" class="px-table matchups"></table>
+                </div>
+                <div class="px-box px-dialogue" role="status" aria-atomic="true">
+                    <div>
+                        <p>Attacking type down the side, defending type across the top.</p>
+                        <p>Green hits for double, red for half, and 0× does nothing. Table from Bulbapedia.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="chart-natures" class="chart hidden" aria-label="Natures">
+                <div class="chart-scroll" tabindex="-1">
+                    <h2 class="px-section">Natures<span id="natures-count"></span></h2>
+                    <table id="natures-table" class="px-table natures">
+                        <thead>
+                            <tr>
+                                <th scope="col">Nature</th>
+                                <th scope="col">Raised stat<span class="th-note"> +10%</span></th>
+                                <th scope="col">Lowered stat<span class="th-note"> −10%</span></th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="px-box px-dialogue" role="status" aria-atomic="true">
+                    <div>
+                        <p>Every nature raises one stat by a tenth and lowers another.</p>
+                        <p>Bashful, Docile, Hardy, Quirky and Serious change nothing.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="chart-generations" class="chart hidden" aria-label="Generations">
+                <div class="chart-scroll" tabindex="-1">
+                    <h2 class="px-section">Generations<span id="generations-count"></span></h2>
+                    <table id="generations-table" class="px-table generations">
+                        <thead>
+                            <tr>
+                                <th scope="col">Gen</th>
+                                <th scope="col">Years</th>
+                                <th scope="col">Region</th>
+                                <th scope="col">Games</th>
+                                <th scope="col" class="number">Pokémon to date</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="px-box px-dialogue" role="status" aria-atomic="true">
+                    <div>
+                        <p>Each generation's regions and games, with every Pokémon known by then.</p>
+                        <p>Table from Wikipedia.</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="charts.js?v=20261225"></script>
+</body>
+</html>

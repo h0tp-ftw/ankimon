@@ -107,6 +107,7 @@ STATE = {
     "Ankimon.singletons:_WINDOW_CACHE": (PROCESS, _QT),
     "Ankimon.singletons:_items_web_window": (PROCESS, _QT),
     "Ankimon.singletons:_ankidex_window": (PROCESS, _QT),
+    "Ankimon.singletons:_charts_window": (PROCESS, _QT),
     "Ankimon.startup:_file_check_dialog": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:badges": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:merged_pixmap": (PROCESS, _QT),

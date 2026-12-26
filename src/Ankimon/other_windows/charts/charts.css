@@ -1,0 +1,143 @@
+/* Layout of the Charts window: the title bar with the chart dropdown, one
+ * scrolling chart at a time, and the dialogue box under it. Colors and parts
+ * come from ../web/pixel-ui.css, which this page loads before this sheet. */
+
+.hidden { display: none; }
+
+#page {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+}
+
+/* ---- Title bar: the chart dropdown (same menu as the web shell) ---- */
+
+.top-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    min-height: 64px;
+    padding: 0 16px;
+    background: var(--bg-side);
+}
+
+.nav-switcher { position: relative; }
+
+.nav-trigger.nav-trigger { gap: 11px; height: 42px; padding: 0 9px; }
+.nav-trigger .app-logo { flex: none; width: 30px; height: 30px; fill: var(--text-main); }
+.nav-trigger.nav-trigger:focus-visible::before { left: -8px; }
+.nav-trigger h1 { flex: 1; min-width: 0; font-size: 1rem; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+
+/* A pixel arrow that points at the menu */
+.nav-chevron {
+    flex: none;
+    width: 14px;
+    height: 8px;
+    background: var(--text-muted);
+    clip-path: polygon(0 0, 14px 0, 14px 2px, 12px 2px, 12px 4px, 10px 4px, 10px 6px, 8px 6px, 8px 8px,
+                       6px 8px, 6px 6px, 4px 6px, 4px 4px, 2px 4px, 2px 2px, 0 2px);
+}
+.nav-trigger[aria-expanded="true"] .nav-chevron { transform: scaleY(-1); }
+
+/* The menu is a px-places panel: it starts under the title and dims the page. */
+.nav-menu {
+    position: fixed;
+    z-index: 200;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px;
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    margin: 4px 0 0 -8px;
+}
+.nav-menu.hidden { display: none; }
+.nav-menu-item.nav-menu-item { gap: 11px; min-height: 48px; padding: 4px 4px 4px 17px; font-size: 1.03rem; font-weight: 500; line-height: 1.15; }
+.nav-menu-item.current::before { left: 4px; width: 9px; height: 14px; }
+.nav-icon { flex: none; width: 21px; height: 21px; fill: currentColor; }
+
+/* ---- The charts: one visible section, its table scrolls, the dialogue
+        box stays put under it ---- */
+
+#charts {
+    flex: 1;
+    min-height: 0;
+}
+
+.chart {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.px-section { margin: 14px 0 12px; }
+
+.chart-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 22px 0;
+    scrollbar-width: none;
+}
+.chart-scroll::-webkit-scrollbar { display: none; }
+
+#charts .px-dialogue {
+    flex: none;
+    margin: 10px 22px 16px;
+    padding-block: 8px;
+}
+
+/* ---- Type Effectiveness: attacking types down the side, defending types
+        across the top. The header chips stand upright to keep 18 columns on
+        the page. ---- */
+
+.matchups td {
+    padding: 7px 4px;
+    text-align: center;
+    font-size: 0.85rem;
+}
+
+.matchups thead th {
+    height: 96px;
+    padding: 4px 3px;
+    vertical-align: bottom;
+    text-align: center;
+}
+
+.matchups thead .px-type { writing-mode: vertical-rl; }
+.matchups tbody th { padding: 4px 3px; }
+.matchups :is(tbody th, td) { min-width: 46px; }
+.matchups .corner { text-align: center; color: var(--text-muted); }
+
+/* Reading the grid: pick a type and only its row and column stay up. */
+.matchups.pick :is(td, th):not(.hot) { opacity: 0.32; }
+
+.matchups .m2 { color: var(--hp); font-weight: 650; }
+.matchups .m05 { color: var(--danger); }
+.matchups .m0 { color: var(--text-off); }
+.matchups .m1 { color: var(--text-muted); }
+
+/* ---- Natures and Generations: plain records ---- */
+
+.natures th, .natures td,
+.generations th, .generations td { vertical-align: middle; }
+
+.natures .nature { font-weight: 650; color: var(--text-bright); }
+.natures .up { color: var(--hp); font-weight: 550; }
+.natures .down { color: var(--danger); }
+.natures .neutral { text-align: center; color: var(--text-muted); }
+
+.th-note { color: var(--text-muted); font-weight: 500; }
+
+.generations .gen {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--text-bright);
+    text-align: center;
+}
+
+/* ---- A narrow window: give the text the edge back ---- */
+
+@media (max-width: 700px) {
+    .chart-scroll { padding-inline: 16px; }
+    #charts .px-dialogue { margin-inline: 16px; }
+}

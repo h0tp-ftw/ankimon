@@ -1,14 +1,19 @@
-"""Qt characterization tests for the F43 additions to ``gui_entities.py``.
+"""Qt characterization tests for the chart windows (gui_entities + charts).
 
-Pins the exp-ported behaviour layered onto main's version of the module:
+The three chart windows moved from ``gui_entities.py`` to
+``other_windows/charts/charts.py`` (which also builds the web Charts window);
+everything else stayed. This file pins:
 
-* ``NatureTableWidget`` — the new nature-chart window backed by the real
-  ``addon_files/nature_chart.html`` asset via ``resources.nature_chart_html_path``.
+* ``NatureTableWidget`` — the nature-chart window backed by the real
+  ``addon_files/nature_chart.html`` asset via ``resources.nature_chart_html_path``,
+  now living in ``other_windows/charts/charts.py`` together with
+  ``TableWidget`` (effectiveness) and ``IDTableWidget`` (generations) and the
+  widget-free ``build_charts_data()`` behind the web Charts window.
 * Lazy initialisation (``initialized``/``loaded`` flags, initUI-on-show) for
-  ``TableWidget``/``IDTableWidget``/``License``/``Credits``/``Version_Dialog``
-  so eager singleton construction at startup stays cheap.
-* ``Pokedex_Widget`` stays present: exp deleted it, but main's ``singletons.py``
-  still constructs it, and F43 is not authorized to remove it.
+  ``License``/``Credits``/``Version_Dialog`` so eager singleton construction
+  at startup stays cheap.
+* ``Pokedex_Widget`` stays present in ``gui_entities``: exp deleted it, but
+  main's ``singletons.py`` still constructs it.
 
 These need real PyQt6 (a QApplication), so they run in the Qt / Tier-2 env; the
 whole module skips cleanly where PyQt6 is absent OR has been mocked in
@@ -27,7 +32,6 @@ import pytest
 pytest.importorskip("PyQt6")  # Qt env only; skipped in the aqt-free Tier-1 env.
 
 
-_MODULE_NAME = "Ankimon.gui_entities"
 _SRC = Path(__file__).parent.parent / "src"
 
 
@@ -47,12 +51,56 @@ def _env_guard():
     yield
 
 
+def _stub_package(name):
+    mod = types.ModuleType(name)
+    mod.__path__ = [str(_SRC / name.replace(".", "/"))]
+    mod.__package__ = name
+    sys.modules[name] = mod
+    return mod
+
+
+def _load_real(name, relative_path):
+    spec = importlib.util.spec_from_file_location(name, _SRC / relative_path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _stub_aqt(qdialog):
+    """aqt stub: QDialog and Qt real (the widgets subclass/use them), the rest inert."""
+    from PyQt6.QtCore import Qt
+
+    aqt_mod = types.ModuleType("aqt")
+    aqt_mod.mw = None
+    aqt_mod.QDialog = qdialog
+    aqt_mod.QWebEnginePage = type("QWebEnginePage", (), {})
+    aqt_mod.QWebEngineView = type("QWebEngineView", (), {})
+    aqt_mod.gui_hooks = types.SimpleNamespace(theme_did_change=[])
+    aqt_qt = types.ModuleType("aqt.qt")
+    aqt_qt.QDialog = qdialog
+    aqt_qt.qconnect = lambda signal, func: signal.connect(func)
+    aqt_qt.Qt = Qt
+    # Only used inside the (never built) web window; real ones are wired in
+    # by the charts fixture below when the env has the WebEngine module.
+    for name in ("QFrame", "QUrl", "QWebEngineProfile", "QWebEngineScript"):
+        setattr(aqt_qt, name, None)
+    aqt_mod.qt = aqt_qt
+    aqt_theme = types.ModuleType("aqt.theme")
+    aqt_theme.theme_manager = types.SimpleNamespace(night_mode=False)
+    aqt_mod.theme = aqt_theme
+    sys.modules["aqt"] = aqt_mod
+    sys.modules["aqt.qt"] = aqt_qt
+    sys.modules["aqt.theme"] = aqt_theme
+    return aqt_mod
+
+
 @pytest.fixture
 def gui_entities(qapp):
     """Load ``gui_entities`` in isolation with aqt/utils/texts stubbed.
 
-    ``Ankimon.resources`` is the REAL module so the widgets read the real
-    shipped HTML assets (nature_chart.html, eff chart, license, credits).
+    ``Ankimon.resources`` is the REAL module so the windows read the real
+    shipped HTML assets (license, credits).
     """
     saved = {
         name: sys.modules.get(name)
@@ -67,46 +115,28 @@ def gui_entities(qapp):
             "aqt.qt",
             "aqt.utils",
             "markdown",
-            _MODULE_NAME,
+            "Ankimon.gui_entities",
         )
     }
 
     from PyQt6.QtWidgets import QDialog
 
     for pkg in ("Ankimon", "Ankimon.pyobj"):
-        mod = types.ModuleType(pkg)
-        mod.__path__ = [str(_SRC / pkg.replace(".", "/"))]
-        mod.__package__ = pkg
-        sys.modules[pkg] = mod
+        _stub_package(pkg)
 
-    # aqt stub: gui_entities only needs mw (as an error-dialog parent),
-    # QDialog/qconnect and the three notification helpers.
-    aqt_mod = types.ModuleType("aqt")
-    aqt_mod.mw = None
-    aqt_qt = types.ModuleType("aqt.qt")
-    aqt_qt.QDialog = QDialog
-    aqt_qt.qconnect = lambda signal, func: signal.connect(func)
     aqt_utils = types.ModuleType("aqt.utils")
     aqt_utils.showWarning = lambda *a, **k: None
     aqt_utils.showInfo = lambda *a, **k: None
     aqt_utils.tooltip = lambda *a, **k: None
-    aqt_mod.qt = aqt_qt
-    aqt_mod.utils = aqt_utils
-    sys.modules["aqt"] = aqt_mod
-    sys.modules["aqt.qt"] = aqt_qt
     sys.modules["aqt.utils"] = aqt_utils
+    _stub_aqt(QDialog)
 
     md = types.ModuleType("markdown")
     md.markdown = lambda text: f"<p>{text}</p>"
     sys.modules["markdown"] = md
 
     # Real resources module (aqt-free) so asset paths are the shipped ones.
-    spec = importlib.util.spec_from_file_location(
-        "Ankimon.resources", _SRC / "Ankimon" / "resources.py"
-    )
-    resources = importlib.util.module_from_spec(spec)
-    sys.modules["Ankimon.resources"] = resources
-    spec.loader.exec_module(resources)
+    _load_real("Ankimon.resources", _SRC / "Ankimon" / "resources.py")
 
     texts = types.ModuleType("Ankimon.texts")
     texts.terms_text = "terms"
@@ -143,12 +173,96 @@ def gui_entities(qapp):
     eh.show_warning_with_traceback = _raise
     sys.modules["Ankimon.pyobj.error_handler"] = eh
 
-    spec = importlib.util.spec_from_file_location(
-        _MODULE_NAME, _SRC / "Ankimon" / "gui_entities.py"
+    module = _load_real("Ankimon.gui_entities", _SRC / "Ankimon" / "gui_entities.py")
+
+    try:
+        yield module
+    finally:
+        for name, val in saved.items():
+            if val is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = val
+
+
+@pytest.fixture
+def charts(qapp):
+    """Load ``other_windows.charts.charts`` in isolation with aqt stubbed.
+
+    The real ``resources``/``services``/``gui_functions``/``web_theme`` load
+    alongside it (all aqt-free), so the chart widgets read the real shipped
+    HTML assets and ``build_charts_data`` reads the real ``eff_chart.json``.
+    """
+    saved = {
+        name: sys.modules.get(name)
+        for name in (
+            "Ankimon",
+            "Ankimon.other_windows",
+            "Ankimon.other_windows.charts",
+            "Ankimon.ankimon_items_web",
+            "Ankimon.functions",
+            "Ankimon.functions.gui_functions",
+            "Ankimon.resources",
+            "Ankimon.services",
+            "Ankimon.ankimon_items_web.web_theme",
+            "Ankimon.utils",
+            "aqt",
+            "aqt.qt",
+            "aqt.theme",
+            "Ankimon.other_windows.charts.charts",
+        )
+    }
+
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtWidgets import QDialog, QFrame
+
+    try:
+        from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineScript
+    except ImportError:  # class bases only; the web window is never built here
+        QWebEngineProfile = type("QWebEngineProfile", (), {})
+        QWebEngineScript = type("QWebEngineScript", (), {})
+
+    for pkg in (
+        "Ankimon",
+        "Ankimon.other_windows",
+        "Ankimon.other_windows.charts",
+        "Ankimon.ankimon_items_web",
+        "Ankimon.functions",
+    ):
+        _stub_package(pkg)
+
+    aqt_mod = _stub_aqt(QDialog)
+    # The web classes are only class bases here; the tests never build the
+    # web window itself (a QWebEngineView needs a booted WebEngine).
+    aqt_mod.qt.QFrame = QFrame
+    aqt_mod.qt.QUrl = QUrl
+    aqt_mod.qt.QWebEngineProfile = QWebEngineProfile
+    aqt_mod.qt.QWebEngineScript = QWebEngineScript
+
+    ut = types.ModuleType("Ankimon.utils")
+
+    def read_html_file(file_path):
+        with open(file_path, "r", encoding="utf-8") as f:
+            return f.read()
+
+    ut.read_html_file = read_html_file
+    sys.modules["Ankimon.utils"] = ut
+
+    _load_real("Ankimon.resources", _SRC / "Ankimon" / "resources.py")
+    _load_real("Ankimon.services", _SRC / "Ankimon" / "services.py")
+    _load_real(
+        "Ankimon.functions.gui_functions",
+        _SRC / "Ankimon" / "functions" / "gui_functions.py",
     )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[_MODULE_NAME] = module
-    spec.loader.exec_module(module)
+    _load_real(
+        "Ankimon.ankimon_items_web.web_theme",
+        _SRC / "Ankimon" / "ankimon_items_web" / "web_theme.py",
+    )
+
+    module = _load_real(
+        "Ankimon.other_windows.charts.charts",
+        _SRC / "Ankimon" / "other_windows" / "charts" / "charts.py",
+    )
 
     try:
         yield module
@@ -166,8 +280,8 @@ def _label_texts(widget):
     return [lbl.text() for lbl in widget.findChildren(QLabel)]
 
 
-def test_nature_table_widget_is_lazy_and_renders_the_real_asset(gui_entities):
-    w = gui_entities.NatureTableWidget()
+def test_nature_table_widget_is_lazy_and_renders_the_real_asset(charts):
+    w = charts.NatureTableWidget()
     assert w.initialized is False
     assert w.layout() is None  # nothing built at construction time
 
@@ -192,9 +306,9 @@ def test_nature_table_widget_is_lazy_and_renders_the_real_asset(gui_entities):
         w.close()
 
 
-def test_eff_and_gen_chart_widgets_init_lazily(gui_entities):
-    eff = gui_entities.TableWidget()
-    gen = gui_entities.IDTableWidget()
+def test_eff_and_gen_chart_widgets_init_lazily(charts):
+    eff = charts.TableWidget()
+    gen = charts.IDTableWidget()
     assert eff.initialized is False
     assert gen.initialized is False
 
@@ -208,6 +322,36 @@ def test_eff_and_gen_chart_widgets_init_lazily(gui_entities):
     finally:
         eff.close()
         gen.close()
+
+
+def test_build_charts_data_has_the_three_charts(charts):
+    data = charts.build_charts_data()
+
+    types = data["matchups"]["types"]
+    assert len(types) == 18
+    assert set(types) == {
+        "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug",
+        "Ghost", "Steel", "Fire", "Water", "Grass", "Electric", "Psychic",
+        "Ice", "Dragon", "Dark", "Fairy",
+    }
+    # One row per attacking type, one multiplier per defending type.
+    assert len(data["matchups"]["rows"]) == 18
+    assert all(len(row) == 18 for row in data["matchups"]["rows"])
+    # Spot checks from the shipped chart: Ground cannot hit Flying; Water is
+    # halved by Grass; Fairy resists Dark. (Attack row, defend column.)
+    assert data["matchups"]["rows"][types.index("Ground")][types.index("Flying")] == 0
+    assert data["matchups"]["rows"][types.index("Water")][types.index("Grass")] == 0.5
+    assert data["matchups"]["rows"][types.index("Dark")][types.index("Fairy")] == 0.5
+
+    names = [nature["name"] for nature in data["natures"]]
+    assert len(names) == 25
+    neutral = [n for n in data["natures"] if n["raised"] is None]
+    assert len(neutral) == 5
+    assert "Adamant" in names
+
+    assert len(data["generations"]) == 9
+    assert data["generations"][0]["entries"][0]["total"] == 151
+    assert data["generations"][-1]["entries"][0]["total"] == 1025
 
 
 def test_license_and_credits_init_lazily(gui_entities):
