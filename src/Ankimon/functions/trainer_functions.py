@@ -664,9 +664,9 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
                             pokemon["battle_status"] = "fighting"
 
         # Passive XP Share earns less friendship than battling; neither is capped.
-        friendship_gain = random.randint(1, 2)
-        if pokemon.get("held_item") == "soothe-bell":
-            friendship_gain = int(friendship_gain * 1.5)
+        from .poke_balls import apply_friendship_bonus
+
+        friendship_gain = apply_friendship_bonus(random.randint(1, 2), pokemon)
         pokemon["friendship"] = pokemon.get("friendship", 0) + friendship_gain
 
         update_saved_cp(pokemon)

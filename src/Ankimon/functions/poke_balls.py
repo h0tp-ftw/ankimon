@@ -73,3 +73,13 @@ def chance_text(chance):
     if chance >= 0.95:  # Below 1, but it would round to "1.0"
         return str(100 if chance >= 100 else min(99, round(chance)))
     return str(max(0.1, round(chance, 1)))
+
+
+def apply_friendship_bonus(gain: int, pokemon: dict) -> int:
+    """Apply Soothe Bell and Luxury Ball bonuses to a friendship gain."""
+    if pokemon.get("held_item") == "soothe-bell":
+        gain = int(gain * 1.5)
+    if str(pokemon.get("pokeball") or "").strip().lower() == "luxury-ball":
+        # Guarantee at least +1 so small XP Share gains (1) still benefit.
+        gain = max(gain + 1, int(gain * 1.5))
+    return gain

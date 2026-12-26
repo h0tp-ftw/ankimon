@@ -3319,10 +3319,11 @@ def _calculate_mobile_reward(
     # The level, EVs, IVs and base stats are final from here on.
     update_saved_cp(pkmndata)
 
+    from .poke_balls import apply_friendship_bonus
+
     friendship = int(pkmndata.get("friendship", 0))
     friendship_gain = random.randint(1, 2) if xp_share else random.randint(5, 9)
-    if pkmndata.get("held_item") == "soothe-bell":
-        friendship_gain = int(friendship_gain * 1.5)
+    friendship_gain = apply_friendship_bonus(friendship_gain, pkmndata)
     friendship += friendship_gain
     # Keep lifetime friendship uncapped, matching desktop and XP Share rewards.
     pkmndata["friendship"] = friendship
