@@ -2115,6 +2115,21 @@ class AnkimonDB:
         return self._gift_claim(gift_id).get("gift_tradable") is not False
 
     @contextlib.contextmanager
+    def write_batch(self):
+        """Save many records in one transaction, although each save commits itself.
+
+        A commit waits for the disk, so thousands of them freeze Anki.
+        """
+        conn = self._get_connection()
+        previous = conn._disable_commit
+        try:
+            with conn:
+                conn._disable_commit = True
+                yield
+        finally:
+            conn._disable_commit = previous
+
+    @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
         """Edit an existing recipient under write intent, without showing UI.
 

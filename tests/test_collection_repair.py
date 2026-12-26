@@ -9,6 +9,7 @@ import contextlib
 import pytest
 
 from Ankimon.business import calculate_cp_from_dict
+from Ankimon.functions import collection_repair
 from Ankimon.functions.collection_repair import repair_collection
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.services import services
@@ -117,3 +118,42 @@ def test_a_reward_during_the_sweep_survives(db, monkeypatch):
     assert db.repaired == ["stale"]
     assert db.get_pokemon("stale")["cp"] == _complete_row()["cp"]
     assert [db.get_pokemon(i)["xp"] for i in ("stale", "rewarded")] == [999, 999]
+
+
+def test_many_repairs_share_a_transaction(db):
+    """Regression (#1461): a transaction for each Pokémon froze Anki for seconds at the
+    first start after an update, because each one waits for the disk."""
+    for i in range(20):
+        db.save_pokemon(_complete_row(f"stale-{i}", cp=1460))
+    statements = []
+    db._get_connection()._conn.set_trace_callback(statements.append)
+    repair_collection()
+    db._get_connection()._conn.set_trace_callback(None)
+    assert len(db.repaired) == 20
+    assert [s for s in statements if s.startswith("COMMIT")] == ["COMMIT"]
+    assert {p["cp"] for p in db.get_all_pokemon()} == {_complete_row()["cp"]}
+
+
+def test_a_failure_keeps_the_batches_before_it(db, monkeypatch):
+    monkeypatch.setattr(collection_repair, "BATCH_SIZE", 2)
+    for i in range(4):
+        db.save_pokemon(_complete_row(f"stale-{i}", cp=1460))
+    transaction = db.pokemon_reward_transaction
+
+    def fail_at_the_last(individual_id):
+        if individual_id == "stale-3":
+            raise OSError("disk full")
+        return transaction(individual_id)
+
+    monkeypatch.setattr(db, "pokemon_reward_transaction", fail_at_the_last)
+    with pytest.raises(OSError):
+        repair_collection()
+    new_cp = _complete_row()["cp"]
+    saved = [db.get_pokemon(f"stale-{i}")["cp"] for i in range(4)]
+    assert saved == [new_cp, new_cp, 1460, 1460]
+
+    # Saving goes on as usual, and the next start repairs the rest.
+    monkeypatch.setattr(db, "pokemon_reward_transaction", transaction)
+    repair_collection()
+    assert {p["cp"] for p in db.get_all_pokemon()} == {new_cp}
+    assert not db._get_connection().in_transaction
