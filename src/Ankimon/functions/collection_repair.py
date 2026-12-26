@@ -52,6 +52,13 @@ def add_missing_fields(pokemon: dict) -> bool:
     return bool(missing)
 
 
+def _species_id(pokemon: dict) -> int:
+    try:
+        return int(pokemon.get("id") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def _repair_row(pokemon: dict) -> bool:
     """Apply the sweep's repairs in place; return whether anything changed."""
     changed = False
@@ -140,11 +147,11 @@ def repair_collection():
             for individual_id in stale_ids[start : start + BATCH_SIZE]:
                 with services.db.pokemon_reward_transaction(individual_id) as fresh:
                     if fresh is not None and _repair_row(fresh):
-                        repaired_species.add(str(fresh.get("id")))
+                        repaired_species.add(_species_id(fresh))
 
     # Same Pokedex bookkeeping the former whole-collection save did.
-    for species_id in repaired_species:
+    for species_id in repaired_species - {0}:
         try:
-            services.db.mark_as_caught(int(species_id))
+            services.db.mark_as_caught(species_id)
         except Exception:
             pass

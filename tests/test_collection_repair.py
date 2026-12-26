@@ -157,3 +157,11 @@ def test_a_failure_keeps_the_batches_before_it(db, monkeypatch):
     repair_collection()
     assert {p["cp"] for p in db.get_all_pokemon()} == {new_cp}
     assert not db._get_connection().in_transaction
+
+
+def test_the_ankidex_learns_of_repaired_species(db):
+    for i, species_id in enumerate((150, 151.0, "152", 0, None, ["bad"])):
+        db.save_pokemon(_complete_row(f"stale-{i}", id=species_id, cp=1460))
+    db.set_user_data("pokedex_caught", [])
+    repair_collection()
+    assert set(db.get_user_data("pokedex_caught")) == {150, 151, 152}
