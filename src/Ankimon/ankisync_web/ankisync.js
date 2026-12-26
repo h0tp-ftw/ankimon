@@ -6,13 +6,14 @@
  *   words    the pairing words
  *   join     boxes to type them in
  *   compare  two or more saves in one table. The options stand under them.
- *   history  one row for each save, and the card shows the one under the cursor
+ *   history  one row for each save, in pages, and the card shows the one under the cursor.
+ *            `at` is the save to start with, if it isn't the first.
  *   ask      a question with its buttons at the foot
  */
 (() => {
     'use strict';
     const page = document.getElementById('page');
-    let bridge = null, step = null, shownAt = 0, answered = false, form = null, pointed = null;
+    let bridge = null, step = null, shownAt = 0, answered = false, form = null, pointed = null, turn = null;
 
     const el = (tag, className = '', ...kids) => {
         const node = document.createElement(tag);
@@ -70,6 +71,7 @@
         'Phone reviews': { text: save => save.pending ? `${number(save.pending)} waiting` : 'None' },
     };
     const CARD = ['Trainer', 'Caught', 'Badges', 'Money'];
+    const PAGE = 4;  // Saves on one page of the history, which is then as high as the card
 
     // Only what differs. XP starts again at each level, so it counts within one level.
     const differences = saves => {
@@ -103,6 +105,13 @@
         img.onerror = () => frame.remove();
         return frame;
     };
+    // "Yesterday, 21:12". The player picks a save by it, so it has the exact time.
+    const when = ({ played }) => {
+        if (!played) return '';
+        const midnight = time => new Date(time).setHours(0, 0, 0, 0), days = Math.round((midnight(Date.now()) - midnight(played)) / 86400000);
+        const day = days < 1 ? 'Today' : days === 1 ? 'Yesterday' : `${number(days)} days ago`;
+        return `${day}, ${new Date(played).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    };
     const cardParts = (save, title) => [
         el('h2', '', title),
         el('div', 'lead', portrait(save, 64, 60), el('div', '', mainName(save), el('span', '', save.main ? `Lv ${save.main_level}` : ''))),
@@ -115,9 +124,10 @@
         const pictures = saves.some(save => save.main_sprite), top = pictures ? 3 : 2, column = side => pair ? side * 2 + 1 : side + 2;
         const put = (node, row, at) => { node.style.gridArea = `${row} / ${at}`; cells.push(node); };
         const place = side => pair && !side ? 'left' : '';
+        const fact = (name, save) => el('span', 'value', name === 'Main Pokémon' && save.main ? [mainName(save), ` Lv ${save.main_level}`] : FACTS[name].text(save));
         saves.forEach((save, side) => {
             const choose = button(step.options[side], () => {}), pick = el('div', 'pick px-notch', choose);
-            choose.setAttribute('aria-label', `${step.options[side]}. ${step.names[side]}: ${names.map(name => `${name} ${FACTS[name].text(save)}`).join(', ')}`);
+            choose.setAttribute('aria-label', `${step.options[side]}. ${step.names[side]}: ${names.map(name => `${name} ${fact(name, save).textContent}`).join(', ')}`);
             pick.style.gridColumn = column(side);
             pick.addEventListener('click', () => answer(side));
             cells.push(pick);
@@ -126,7 +136,7 @@
         });
         names.forEach((name, line) => {
             put(el('span', 'name', name), top + line, pair ? 2 : 1);
-            saves.forEach((save, side) => put(el('span', `fact ${place(side)}`, FACTS[name].text(save), pair && more(name, save, saves[1 - side])), top + line, column(side)));
+            saves.forEach((save, side) => put(el('span', `fact ${place(side)}`, fact(name, save), pair && more(name, save, saves[1 - side])), top + line, column(side)));
         });
         put(el('span', 'foot'), top + names.length, 1);
         const table = el('div', `saves px-panel start${pair ? ' pair' : ''}`, cells);
@@ -141,7 +151,7 @@
     const codeForm = action => {
         const fields = el('div', 'fields start'), fault = el('p', 'fault');
         const join = button(action, () => { if (good !== null && good === value()) send('answerCode', good); }, 'primary');
-        let inputs = [], good = null, ticket = 0;
+        let inputs = [], good = null, ticket = 0, ended = false;
         fault.setAttribute('role', 'status');
         const value = () => inputs.map(input => input.value.trim()).filter(Boolean).join(' ');
 
@@ -182,13 +192,20 @@
                 input.dataset.nav = '';
                 input.addEventListener('input', () => { if (!/\S\s+\S/.test(input.value) || !spread(input.value, index)) check(); });
                 input.addEventListener('blur', () => { if (input.value.trim()) check(true); });
+                input.addEventListener('focus', () => { ended = false; });
                 input.addEventListener('paste', event => { if (spread(event.clipboardData.getData('text'), index)) event.preventDefault(); });
                 input.addEventListener('keydown', event => {
+                    if (event.key === 'Tab' && !event.shiftKey && !inputs[index + 1] && input.value.trim()) {
+                        ended = true;
+                        if (join.disabled) { event.preventDefault(); check(true); }
+                        return;
+                    }
                     if (event.key !== 'Enter' && event.key !== ' ') return;
                     event.preventDefault();
                     if (!input.value.trim() || event.isComposing) return;
-                    if (inputs[index + 1]) inputs[index + 1].focus();
-                    else if (join.disabled) check(true);
+                    if (inputs[index + 1]) { inputs[index + 1].focus(); return; }
+                    ended = true;
+                    if (join.disabled) check(true);
                     else if (event.key === ' ') join.focus();
                     else if (!event.repeat) join.click();
                 });
@@ -202,7 +219,21 @@
         };
         draw(6);
         join.disabled = true;
-        form = { first: () => inputs.find(input => !input.value) || inputs[0], paste: text => spread(text, 0) };
+        form = {
+            first: () => inputs.find(input => !input.value) || inputs[0],
+            paste: text => spread(text, 0),
+            // Who types on after the sixth word has the twelve of a pairing from before.
+            typed(key) {
+                if (key === 'Shift' || key === 'Tab') return;
+                if (ended && key.length === 1 && key !== ' ' && inputs.length === 6) {
+                    const words = inputs.map(input => input.value);
+                    draw(12);
+                    words.forEach((word, at) => { inputs[at].value = word; });
+                    inputs[6].focus();
+                }
+                ended = false;
+            },
+        };
         return [fields, fault, el('div', 'buttons', join)];
     };
 
@@ -234,18 +265,49 @@
         join: () => beside(null, '', text(), codeForm(step.options[0])),
         compare: () => beside(null, '', text(), compareSaves()),
         history() {
-            const shown = card(step.saves[0], 'Earlier save'), { saves } = step;
-            const rows = el('div', 'rows start', saves.map((save, index) => {
-                const line = row(el('span', 'earlier', portrait(save, 46, 36), el('span', '', mainName(save), save.main && el('span', 'level', ` Lv ${save.main_level}`))), index);
-                line.firstChild.setAttribute('aria-label', `${line.textContent}. ${CARD.map(name => `${name} ${FACTS[name].text(save)}`).join(', ')}`);
-                return line;
-            }));
+            const { saves, at: start = 0 } = step, extra = step.options[saves.length], pages = Math.ceil(saves.length / PAGE);
+            let page = Math.floor(start / PAGE);
+            const shown = card(saves[start], 'Earlier save'), rows = el('div', `rows start${pages > 1 ? ' paged' : ''}`);
+            const show = save => shown.replaceChildren(...el('div', '', cardParts(save, 'Earlier save')).childNodes);
+            const line = (save, index) => {
+                const node = row(el('span', 'earlier', portrait(save, 46, 36), el('span', '', mainName(save), save.main && el('span', 'level', ` Lv ${save.main_level}`))), index);
+                const facts = CARD.map(name => `${name} ${FACTS[name].text(save)}`).join(', ');
+                node.firstChild.setAttribute('aria-label', `${node.textContent}. ${[when(save), facts].filter(Boolean).join('. ')}`);
+                node.lastChild.before(el('span', 'when', when(save)));
+                return node;
+            };
             pointed = node => {
                 const at = [...rows.children].indexOf(node);
-                if (at >= 0) shown.replaceChildren(...el('div', '', cardParts(saves[at], 'Earlier save')).childNodes);
+                if (at >= 0) show(saves[page * PAGE + at]);
             };
-            const extra = step.options[saves.length];
-            return [shown, el('section', 'side', head(), text(), rows, extra && el('div', 'buttons', link(extra, () => answer(saves.length))))];
+            const arrow = (name, by, look = '') => {
+                const node = el('button', `px-arrow ${look}`);
+                node.type = 'button';
+                node.dataset.nav = '';
+                node.setAttribute('aria-label', name);
+                node.addEventListener('click', () => turn(by));
+                return node;
+            };
+            const newer = arrow('Newer saves', -1, 'previous'), older = arrow('Older saves', 1), count = el('span');
+            count.setAttribute('role', 'status');
+            const draw = () => {
+                rows.replaceChildren(...saves.slice(page * PAGE, (page + 1) * PAGE).map((save, at) => line(save, page * PAGE + at)));
+                count.textContent = `${page + 1} of ${pages}`;
+                newer.setAttribute('aria-disabled', String(!page));
+                older.setAttribute('aria-disabled', String(page === pages - 1));
+            };
+            turn = by => {
+                if (!saves[(page + by) * PAGE]) return;
+                const held = [...rows.children].indexOf(place(document.activeElement));
+                page += by;
+                draw();
+                show(saves[page * PAGE]);
+                // The cursor stays at its height.
+                if (held >= 0) rows.children[Math.min(held, rows.children.length - 1)].querySelector('[data-nav]').focus();
+            };
+            draw();
+            const foot = [extra && link(extra, () => answer(saves.length)), pages > 1 && el('div', 'pager px-stepper', newer, count, older)];
+            return [shown, el('section', 'side', head(), text(), rows, foot.some(Boolean) && el('div', 'buttons', foot))];
         },
         ask() {
             const [action, extra] = step.options;
@@ -266,7 +328,7 @@
         step = next;
         answered = false;
         shownAt = same ? -Infinity : performance.now();
-        form = pointed = null;
+        form = pointed = turn = null;
         document.activeElement.blur();  // Enter must not go on to a button of the new step.
         touched = false;
         document.title = step.title;
@@ -318,7 +380,7 @@
         const a = box(from), sideways = key === 'ArrowLeft' || key === 'ArrowRight', back = key === 'ArrowLeft' || key === 'ArrowUp';
         let best = null, least = Infinity;
         for (const node of page.querySelectorAll('[data-nav]')) {
-            if (node === from || node.disabled) continue;
+            if (node === from || node.disabled || node.getAttribute('aria-disabled') === 'true') continue;
             const b = box(node);
             const [near, far, low, high, low2, high2] = sideways ? [a.left, a.right, a.top, a.bottom, b.top, b.bottom] : [a.top, a.bottom, a.left, a.right, b.left, b.right];
             const gap = back ? near - (sideways ? b.right : b.bottom) : (sideways ? b.left : b.top) - far;
@@ -340,6 +402,7 @@
         if (event.repeat && ['Escape', 'Enter', ' '].includes(key)) { event.preventDefault(); return; }
         if (key === 'Escape') { event.preventDefault(); if (step.back) goBack(); else bridge.cancel(); return; }
         if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (form) form.typed(key);
         if (/^Arrow/.test(key)) {
             if (active.matches('input')) {
                 const { selectionStart: from, selectionEnd: to, value } = active;
@@ -348,6 +411,8 @@
             event.preventDefault();
             const line = active.closest('.px-row'), toggle = active.getAttribute('role') === 'switch';
             if (line && toggle && (key === 'ArrowLeft' || key === 'ArrowRight')) { if (step.on !== (key === 'ArrowRight')) active.click(); return; }
+            // Left and right turn the page of a list.
+            if (turn && (line || lost) && (key === 'ArrowLeft' || key === 'ArrowRight')) { turn(key === 'ArrowRight' ? 1 : -1); return; }
             const next = lost ? first() : reach(active, key);
             if (next) { next.focus(); next.scrollIntoView({ block: 'nearest' }); }
         } else if (lost && form && key.length === 1) form.first().focus();  // Typing works at once.

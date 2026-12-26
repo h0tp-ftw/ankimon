@@ -548,6 +548,9 @@ its own (`pyobj/ankisync_window.py`). Python sends it one step at a time through
 - [Two saves](screenshots/ankisync/offline-conflict.png) share one table with the names in
   the middle. Under the main Pokémon it has only what differs, and the side that has more
   says how much. A third save has no side to face, so the names move to the left.
+- [Earlier saves](screenshots/ankisync/revision-history.png) have pages of four, which are
+  as high as the card. Left and right turn the page. Each row says when that save was last
+  played, because the Pokémon is often the same.
 - Nothing is chosen in advance. An answer in the first third of a second is ignored, so a
   double click can't answer the next question.
 - Anki syncs before the words show up. The other computer can then join at any time.
@@ -555,7 +558,10 @@ its own (`pyobj/ankisync_window.py`). Python sends it one step at a time through
 - Other screens ask their questions here too, such as the Rotom Catalog. Several options
   become rows.
 - The red strip in the reviewer (`pyobj/sync_warning.py`) is a Qt widget, because it must
-  show with the HUD turned off. It never takes the keyboard from the card.
+  show with the HUD turned off. It never takes the keyboard from the card. What it says
+  must stay true while the player goes on, because it isn't updated on every card.
+- A web page that asks a question here must do so through `_answer_later` in `shop_obj.py`.
+  Qt loads no page while another one waits for an answer from Python.
 
 `python -m harness.checks.probe_real_ankisync` answers every step in a real browser and
 checks the strip. Add a folder name to save pictures.

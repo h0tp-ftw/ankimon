@@ -3,7 +3,8 @@
 Opens each step through the real presenter and answers it with real key presses
 and clicks. Checks that closing or pressing Enter too early never decides
 anything, that the words come back as typed, that names are never read as HTML,
-that the window fits its page, and that the strip leaves the keyboard to the card.
+that the window fits its page, that a question also opens when a web page asks it, and
+that the strip leaves the keyboard to the card.
 
 Run (Tier-2 environment; xvfb-run on Linux):
     python -m harness.checks.probe_real_ankisync [folder for pictures]
@@ -15,6 +16,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -68,7 +70,13 @@ EARLIER = [
     dict(HERE, level=9, cash=240, caught=38, badges=2, main=dict(MAIN, level=26)),
     dict(HERE, level=9, cash=95, caught=35, main=dict(STARTER["main"], level=24)),
     dict(HERE, level=8, cash=1204, caught=31, main=dict(STARTER["main"], level=22)),
+    dict(HERE, level=7, cash=880, caught=28, main=dict(STARTER["main"], level=21)),
+    dict(HERE, level=7, cash=640, caught=27, main=dict(STARTER["main"], level=19)),
 ]
+for age, hours in enumerate((0, 6.6, 21.5, 46.6, 58.2, 71.2)):
+    # Each some hours before the evening of yesterday
+    evening = time.mktime((*time.localtime()[:3], 18, 40, 0, 0, 0, -1)) - 24 * 3600
+    EARLIER[age]["played"] = int((evening - hours * 3600) * 1000)
 
 
 class Popup:
@@ -94,14 +102,19 @@ class Popup:
         QTest.qWait(60)
 
     def click(self, text):
-        """A real click on the control that says ``text``."""
-        spot = self.js(
+        """A real click on the control that says ``text`` or has it as its label."""
+        self.click_at(
             "(() => { const node = [...document.querySelectorAll('button')]"
-            f".find(node => node.textContent.includes({json.dumps(text)}));"
+            f".find(node => node.textContent.includes({json.dumps(text)})"
+            f" || node.getAttribute('aria-label') === {json.dumps(text)});"
             " if (!node) return null; const box = node.getBoundingClientRect();"
             " return [box.x + box.width / 2, box.y + box.height / 2]; })()"
         )
-        assert spot, f"No control: {text}"
+
+    def click_at(self, script):
+        """A real click on the point that ``script`` returns."""
+        spot = self.js(script)
+        assert spot, f"Nothing to click: {script}"
         QTest.mouseClick(
             self.window._view.focusProxy(),
             Qt.MouseButton.LeftButton,
@@ -125,7 +138,7 @@ def main(folder=None):
     session = start_real_session(first_run=True, webengine=True, require_webengine=True)
     from Ankimon.gui_presenter import QtPresenter
     from Ankimon.pyobj.ankisync_window import AnkiSyncWindow
-    from Ankimon.sync_code import format_pairing_code
+    from Ankimon.sync_code import check_pairing_code, format_pairing_code
     from Ankimon.ui_port import BACK
 
     app = session.app
@@ -137,8 +150,13 @@ def main(folder=None):
     def during(act, ask):
         """Run ``act`` on the window that ``ask`` opens, and return its answer."""
 
+        deadline = time.monotonic() + 10
+
         def drive():
             window = app.activeModalWidget()
+            if window is None and time.monotonic() < deadline:
+                QTimer.singleShot(20, drive)  # A page asks a moment later.
+                return
             assert isinstance(window, AnkiSyncWindow), window
             popup = Popup(window, folder)
             try:
@@ -150,7 +168,7 @@ def main(folder=None):
                 if window.step["step"] != "menu":
                     popup.js(
                         f"(showStep({json.dumps(window.step)}),"
-                        " [...document.querySelectorAll('button')].pop().click())"
+                        " [...document.querySelectorAll('button:not(.px-arrow)')].pop().click())"
                     )
                 QTest.qWait(450)
                 assert window.isVisible(), f"{title} took an answer at once"
@@ -254,6 +272,24 @@ def main(folder=None):
     broken = dict(THERE, trainer="<img src=x onerror=document.title='broken'>")
     during(read_name, lambda: compare((HERE, broken)))
 
+    # A shiny or a gift has its color in the table too, and a long name stays inside.
+    def long_name(popup):
+        popup.picture("names")
+        assert popup.js("document.querySelectorAll('.fact .px-shiny.px-gift').length")
+        assert popup.js(
+            "(() => { const edge = document.querySelector('.saves').getBoundingClientRect();"
+            " return [...document.querySelectorAll('.value')].every(node => {"
+            " const box = node.getBoundingClientRect();"
+            " return box.left > edge.left && box.right < edge.right; }); })()"
+        ), "A name runs out of the table"
+        assert popup.js(
+            "[...document.querySelectorAll('.sr-only')].every(node => node.offsetWidth < 2)"
+        ), "A word for screen readers takes space"
+        popup.press(Key.Key_Escape)
+
+    rare = dict(HERE, trainer="W" * 24, main=dict(MAIN, shiny=True, gift=True))
+    during(long_name, lambda: compare((rare, THERE)))
+
     # Burmy's cloaks come with the add-on, so their pictures are in another folder.
     def cloak(popup):
         assert _wait_until(
@@ -273,14 +309,15 @@ def main(folder=None):
     assert during(lambda popup: popup.click("Quit Anki now"), confirm) == 0
 
     # The card shows the save under the cursor.
-    def history():
+    def history(at=0, saves=EARLIER):
         return ui.choose_sync(
             "Earlier saves",
             "",
-            ["Go back to this save"] * 4 + ["Move older saves off sync"],
+            ["Go back to this save"] * 6 + ["Clear old saves"],
             step="history",
             window="AnkiSync",
-            saves=EARLIER,
+            saves=saves,
+            at=at,
         )
 
     def third_save(popup):
@@ -292,7 +329,42 @@ def main(folder=None):
         popup.press(Key.Key_Return)
 
     assert during(third_save, history) == 2
-    assert during(lambda popup: popup.click("Move older saves"), history) == 4
+    assert during(lambda popup: popup.click("Clear old saves"), history) == 6
+
+    # Left and right turn the page, and so do the arrows. The window keeps its size.
+    def pages(popup):
+        size = popup.window.size()
+        shown = "document.querySelector('.pager span').innerText"
+        assert popup.js(shown) == "1 of 2" and popup.has("Yesterday")
+        popup.press(Key.Key_Down, Key.Key_Down, Key.Key_Right)
+        assert popup.js(shown) == "2 of 2"
+        assert "640¥" in popup.js("document.querySelector('.card').innerText")
+        popup.picture("history-2")
+        popup.press(Key.Key_Right)  # There is no third one.
+        popup.click("Newer saves")
+        assert popup.js(shown) == "1 of 2"
+        popup.click("Older saves")
+        assert popup.js(shown) == "2 of 2" and popup.window.size() == size
+        # The foot of a row, where the empty edge of the next sprite lies over it.
+        assert popup.js("document.querySelectorAll('.px-row img').length") == 2
+        popup.click_at(
+            "(() => { const box = document.querySelector('.px-row')"
+            ".getBoundingClientRect(); return [box.x + 22, box.bottom - 5]; })()"
+        )
+
+    # Burmy's cloaks come with the add-on, so these have pictures everywhere.
+    cloaked = [
+        dict(save, main=dict(save["main"], name="burmysandy", id=20001))
+        for save in EARLIER
+    ]
+    assert during(pages, lambda: history(saves=cloaked)) == 4
+
+    def second_page(popup):
+        assert "640¥" in popup.js("document.querySelector('.card').innerText")
+        assert popup.has("2 of 2")
+        popup.press(Key.Key_Left, Key.Key_Down, Key.Key_Return)
+
+    assert during(second_page, lambda: history(5)) == 0
 
     # A switch turns over in place, and the window stays open.
     state = {"on": True}
@@ -456,6 +528,47 @@ def main(folder=None):
         answer = during(paste("\n".join(shown)), ui.enter_sync_code)
         assert answer.lower().split() == shown, (shown, answer)
 
+    # Nobody can paste words from another computer's window, so they can be typed.
+    typed = next(
+        words
+        for words in (format_pairing_code(f"{n:02x}" * 16).split() for n in range(99))
+        if not check_pairing_code(" ".join(words[:6]))["ok"]
+    )
+
+    def type_older(move_on):
+        def act(popup):
+            for word in typed[:6]:
+                popup.type(word)
+                popup.press(move_on)
+            boxes = "document.querySelectorAll('input').length"
+            assert popup.js(boxes) == 6 and popup.disabled("Join")
+            for word in typed[6:]:
+                popup.type(word)
+                popup.press(move_on)
+            assert popup.js(boxes) == 12
+            assert _wait_until(lambda: not popup.disabled("Join")), "Twelve don't fit"
+            popup.click("Join")
+
+        return act
+
+    for move_on in (Key.Key_Space, Key.Key_Return, Key.Key_Tab):
+        answer = during(type_older(move_on), ui.enter_sync_code)
+        assert answer.lower().split() == typed, move_on
+
+    # Going back to fix a word after the sixth doesn't add any.
+    def fix(popup):
+        popup.type(" ".join([*code[:4], "typo", code[5]]) + " ")
+        assert _wait_until(lambda: popup.has("Check word 5"))
+        popup.press(Key.Key_Up, *[Key.Key_Backspace] * 4)
+        popup.press(Key.Key_Left, *[Key.Key_Backspace] * 4)
+        popup.js("[...document.querySelectorAll('input')][4].select()")
+        popup.js("[...document.querySelectorAll('input')][4].focus()")
+        popup.type(code[4])
+        assert popup.js("document.querySelectorAll('input').length") == 6
+        popup.press(Key.Key_Escape)
+
+    during(fix, ui.enter_sync_code)
+
     # An error can offer to try again.
     def read(popup):
         assert popup.has("AnkiSync is paused") and popup.has("Close")
@@ -468,12 +581,92 @@ def main(folder=None):
     # The card is the one thing that stays, so it must not jump between windows.
     assert len(cards) == 1, cards
 
+    asked_by_a_page(session, during, ui)
     strip(session, folder)
     assert not [
         event for event in session.events.drain() if event.get("type") == "error"
     ]
     print(f"probe_real_ankisync: OK ({len(windows)} steps answered)")
     return 0
+
+
+def asked_by_a_page(session, during, ui):
+    """Qt loads no page while another one waits for an answer from Python."""
+    from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS, SCREEN_MOBILE
+    from Ankimon.functions import mobile_undo, rotom
+    from Ankimon.singletons import get_items_window
+    from Ankimon.utils import give_item
+
+    from harness.fixtures import build_pokemon
+
+    services = session.services
+    services.ui = ui
+    for item in ("fossilized-bird", "fossilized-drake", rotom.CATALOG):
+        give_item(item)
+    ghost = build_pokemon({"name": "rotom", "level": 30}).to_dict()
+    ghost["attacks"] = ["astonish"]
+    services.db.save_pokemon(ghost)
+    shell = get_items_window()
+    shell.pending_view = "owned"
+    shell.load_screen(SCREEN_ITEMS)
+    shell.show()
+    page = shell.webview_items.page()
+    assert _wait_until(
+        lambda: _run_javascript(
+            page, "!!window.bridge && document.body.innerText.length > 100"
+        )
+    )
+    caught = len(services.db.get_all_pokemon())
+    answers = []
+
+    def answer(question, button):
+        def act(popup):
+            assert popup.has(question)
+            popup.click(button)
+            answers.append(button)
+
+        return act
+
+    def asks(script):
+        def ask():
+            before = len(answers)
+            _run_javascript(page, f"{script}; true")
+            assert _wait_until(lambda: len(answers) > before)
+
+        return ask
+
+    # With the page's own button, which waits until the first question is over.
+    tile = "document.querySelector('[data-item-name=\"fossilized-bird\"]')"
+    assert _wait_until(lambda: _run_javascript(page, f"!!{tile}")), "No fossil"
+    use = asks(f"{tile}.click(); document.getElementById('use-btn').click()")
+    during(answer("Revive Dracozolt?", "Cancel"), use)
+    assert len(services.db.get_all_pokemon()) == caught
+    during(answer("Revive Dracozolt?", "Revive"), use)
+    assert _wait_until(lambda: len(services.db.get_all_pokemon()) == caught + 1)
+    toast = "document.getElementById('toast').innerText"
+    assert _wait_until(lambda: "Revived Dracozolt" in _run_javascript(page, toast))
+
+    hop = f"window.bridge.useItemOnPokemon('{rotom.CATALOG}', '{ghost['individual_id']}', () => {{}})"
+    during(answer("Which device should Rotom hop into?", "Electric fan"), asks(hop))
+    assert _wait_until(
+        lambda: services.db.get_pokemon(ghost["individual_id"])["id"] != ghost["id"]
+    )
+
+    # Undo in Mobile & Web Reviews asks the same way.
+    shell.load_screen(SCREEN_MOBILE)
+    page = shell.webview_mobile.page()
+    ready = "typeof mobileBridge !== 'undefined' && !!mobileBridge && !!window.mobileUndone"
+    assert _wait_until(lambda: _run_javascript(page, ready))
+    page.runJavaScript("window.mobileUndone = result => { window.undone = result; }")
+
+    def undo():
+        page.runJavaScript("mobileBridge.undoMobileAction('last'); true")
+        assert _wait_until(lambda: _run_javascript(page, "window.undone?.cancelled"))
+
+    action = {"id": "last", "reviews": 3, "kind": "dismiss"}
+    with patch.object(mobile_undo, "latest", lambda db: action):
+        during(answer("Return 3 reviews to the pending list?", "Cancel"), undo)
+    shell.close()
 
 
 def strip(session, folder):

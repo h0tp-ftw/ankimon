@@ -58,8 +58,6 @@ def parse_pairing_code(text):
         return legacy
 
     phrase = text.replace("-", " ").split()
-    if len(phrase) not in (6, 12):
-        raise PairingCodeError("Type all six words.")
     words = _words()
     bits = 0
     for position, word in enumerate(phrase, 1):
@@ -70,6 +68,8 @@ def parse_pairing_code(text):
                 f"Check word {position}. It isn’t on the word list.", position
             ) from None
         bits = (bits << 11) | index
+    if len(phrase) not in (6, 12):
+        raise PairingCodeError("Type all six words.")
     size = len(phrase) // 3
     raw = (bits >> size).to_bytes(4 * size, "big")
     if bits & ((1 << size) - 1) != _checksum(raw):

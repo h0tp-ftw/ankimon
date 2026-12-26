@@ -156,13 +156,13 @@ def run(root, url):
     sync(b)
     sync(a)
     assert [h.cash for h in a.inspect().heads] == [101]
-    assert b.archive_old(b.inspect(history=True)) == 1
+    assert b.clear_old(2) == 1
     sync(b)
     for peer in (a, c):
         sync(peer)
         assert len(list(peer.media.glob("_ankimon_*.bin"))) == 3
         assert [h.cash for h in peer.inspect().heads] == [101]
-    assert len(b.inspect(history=True).older) == 3
+    assert len(b.inspect(history=True).older) == 2
     # A decision is never a silent continuation. Explicitly adopt it,
     # simulate a restart, and continue the resulting game on another client.
     assert not a.receive_at_startup()
@@ -206,7 +206,7 @@ def run(root, url):
     assert a.inspect().local.digest == b.inspect().local.digest
     assert not b.publish()
     print(
-        "Real Anki media: fork, resolution, archive, automatic handoff, mobile Undo and Check Media passed"
+        "Real Anki media: fork, resolution, clearing, automatic handoff, mobile Undo and Check Media passed"
     )
 
 

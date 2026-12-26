@@ -19,13 +19,15 @@ _PENDING_SYNC = object()
 _WATCH = "AnkiSync, whether Anki gave up the sync"
 
 # What the red strip in the reviewer says, and its tip
+# It isn't updated on every card, so it must stay true when the player goes on.
 _LOST = "What you do here from now on is lost if you pick the other save."
-NEWER = "Restart Anki to load the newer save", _LOST
+_RESTART = "Restart Anki before you play on"
+NEWER = _RESTART, f"Your other computer has a newer save. {_LOST}"
 UNDECIDED = "Choose which save to keep", _LOST
-CHOSEN = (
-    "Restart Anki to load the save you chose",
-    "If you play on here first, it won’t load.",
-)
+CHOSEN = _RESTART, "The save you chose loads then, but not if you play on here first."
+
+KEPT = 4  # Earlier saves that stay when the player clears them: one page
+LIMIT = 50  # Earlier saves before Ankimon clears the oldest by itself
 
 
 class _BattleChanged(RuntimeError):
@@ -122,31 +124,36 @@ def _reviews(count):
 
 
 def _comparison(view, choices, joining):
-    """What the player is asked, and the option under each save, this one first."""
+    """What the player is asked, and the option under each save, this one first.
+
+    ``load`` is the question after picking another save than this one.
+    """
     several = len(choices) > 1
     step = {
         "message": "",
         "names": ["This computer", "Other computer"],
         "options": ["Keep this save", "Use this save"],
+        "load": "Load the other computer’s save?",
     }
     if several:
         others = range(1, len(choices) + 1)
         step["names"] = ["This computer", *(f"Other save {n}" for n in others)]
         step["options"] = ["Keep this save", *("Use this save" for _ in others)]
-    # The second computer has no shared ancestor on its first join. A single
-    # incoming game is expected, but multiple tips still conflict.
-    if joining and len(view.heads) == 1 and not view.base:
-        return {
-            **step,
-            "reason": "first",
-            "title": "Which save do you want to play here?",
-        }
+    # Nothing links this save to the shared one after a first join, a restored
+    # backup or an import, so nobody can say who played. Several shared saves
+    # still conflict with each other.
+    if len(view.heads) == 1 and not view.base:
+        first = {"reason": "first", "title": "Which save do you want to play here?"}
+        if not joining:  # The shared one can come from this computer, too.
+            first["names"] = ["This computer", "Shared save"]
+            first["load"] = "Load the shared save?"
+        return {**step, **first}
     if view.elsewhere:
         return {
             **step,
             "reason": "elsewhere",
-            "title": "Your other computer chose another save",
-            "message": "Pick the same one here to go on with it.",
+            "title": "Your other computer has a different save",
+            "message": "Pick that one to go on with it here.",
         }
     if view.conflict:
         return {
@@ -167,6 +174,7 @@ def _comparison(view, choices, joining):
             "options": ["Keep it", "Drop it"]
             if view.overlap == 1
             else ["Keep them", "Drop them"],
+            "load": f"Drop {_reviews(view.overlap)}?",
         }
     if view.incoming:
         return {
@@ -180,6 +188,7 @@ def _comparison(view, choices, joining):
         "message": "",
         "names": ["This computer", "Last shared"],
         "options": ["Share this save", "Go back to this"],
+        "load": "Go back to the last shared save?",
     }
 
 
@@ -188,7 +197,7 @@ def _standing(view):
     if not view.heads:
         return "No shared save has arrived", "", True
     if view.elsewhere:
-        return "Your other computer chose another save", "", True
+        return "Your other computer has a different save", "", True
     if view.conflict:
         return "Your saves are out of sync", "", True
     if view.overlap:
@@ -542,6 +551,8 @@ class SaveSync:
                                 if view.can_receive
                                 else "Choose which game to continue before resolving reviews."
                             )
+                        if ready and not manual and store.shared > LIMIT + 1:
+                            self._clear_by_itself(store)
                         if not ready or not self.resume_reviews:
                             services.ui.refresh_mobile()
                         if not manual and view.can_receive:
@@ -571,7 +582,14 @@ class SaveSync:
                                 return (
                                     _PENDING_SYNC if "sync_guard" in pending else None
                                 )
-                        return store.inspect(history=history)
+                        view = store.inspect(history=history)
+                        if view.elsewhere:
+                            try:
+                                if _exclusive(lambda _: store.recognize(view)):
+                                    view = store.inspect(history=history)
+                            except Exception as exc:  # A replay runs. Ask as before.
+                                services.logger.log("info", f"AnkiSync: {exc}")
+                        return view
 
                     self._run(
                         store,
@@ -664,8 +682,8 @@ class SaveSync:
             "Type these words on your other computer",
             "On your other computer(s), click Join. Don’t quit Anki on this computer."
             if len(words) == 6
-            # A pairing from before the six words. The boxes make room for a pasted code.
-            else "On your other computer(s), click Join and paste all 12 words.",
+            # A pairing from before the six words. The boxes make room for them.
+            else "On your other computer(s), click Join and type all 12 words.",
             ["Done"],
             back=back,
             step="words",
@@ -804,7 +822,10 @@ class SaveSync:
                 except Exception as exc:  # Offline, so it stays unsent.
                     services.logger.log("info", f"AnkiSync: {exc}")
             try:
-                return store.inspect(), None
+                view = store.inspect()
+                if view.elsewhere and _exclusive(lambda _: store.recognize(view)):
+                    view = store.inspect()
+                return view, None
             except Exception as exc:
                 return None, exc
 
@@ -847,7 +868,9 @@ class SaveSync:
                 store = self._capture()
                 _exclusive(lambda _: store.set_automatic(not automatic))
                 automatic = not automatic
-                return {"on": automatic, "message": message}
+                # A restart only loads a newer save while this is on.
+                restart = automatic or not (view and view.can_receive)
+                return {"on": automatic, "message": message if restart else ""}
             except Exception as exc:
                 return {"message": str(exc)}
 
@@ -937,7 +960,7 @@ class SaveSync:
         # This computer's own last save only matters while there is no other one.
         choices = [r for r in view.heads if r.id != view.base] or list(view.heads)
         step = _comparison(view, choices, joining)
-        reason = step["reason"]
+        reason, load = step["reason"], step.pop("load")
         index = self._ask(
             step.pop("title"),
             step.pop("message"),
@@ -956,11 +979,7 @@ class SaveSync:
         if index == 0:
             self._keep(store, view, reason, number, again)
             return
-        title = {
-            "overlap": f"Drop {_reviews(view.overlap)}?",
-            "unpublished": "Go back to the last shared save?",
-        }.get(reason, "Load the other computer’s save?")
-        self._load(store, view, choices[index - 1], title, step["names"][index], again)
+        self._load(store, view, choices[index - 1], load, step["names"][index], again)
 
     def _nothing_arrived(self, store, view, number, back):
         index = self._ask(
@@ -974,33 +993,33 @@ class SaveSync:
         elif index == 1:
             self._send(store, view, number)
 
-    def _earlier_saves(self, store, view, back):
+    def _earlier_saves(self, store, view, back, at=0):
+        """One page of saves after the other. ``at`` is the one to start with."""
         choices = list(view.older)
         if not choices:
             nothing = "There are no earlier saves on this computer yet."
             back(nothing) if back else services.ui.sync_notice(nothing)
             return
 
-        def again():
-            self._earlier_saves(store, view, back)
-
-        # Moving saves off sync is only offered when nothing waits for a choice.
-        archive = (
-            len(view.heads) == 1
-            and not view.incoming
-            and len(view.heads[0].history) > 2
-        )
+        # Clearing is only offered when nothing waits for a choice.
+        old = len(choices) - KEPT
+        clear = old > 0 and len(view.heads) == 1 and not view.incoming
         index = self._ask(
             "Earlier saves",
             "",
             ["Go back to this save"] * len(choices)
-            + ["Move older saves off sync"] * archive,
+            + ["Clear old saves"] * clear,
             back=back,
             step="history",
             saves=[r.card() for r in choices],
+            at=at,
         )
         if index is None:
             return
+
+        def again():
+            self._earlier_saves(store, view, back, index % len(choices))
+
         if index < len(choices):
             self._load(
                 store,
@@ -1012,20 +1031,34 @@ class SaveSync:
             )
         elif (
             self._ask(
-                "Move older saves to this computer?",
-                "The three newest stay shared. The others leave your other devices, "
-                "and you can still open them here.",
-                ["Move saves"],
+                "Clear 1 old save?" if old == 1 else f"Clear {old} old saves?",
+                "The newest four stay. "
+                + ("The other one is" if old == 1 else "The others are")
+                + " deleted on all your computers for good.",
+                ["Clear saves"],
                 back=again,
+                tone="danger",
             )
             == 0
         ):
             self._run(
                 store,
-                lambda _: store.archive_old(view),
-                lambda n: services.ui.sync_notice(f"Moved {n} older saves off sync."),
+                lambda _: store.clear_old(KEPT, view),
+                lambda _: self.scan(manual=True, history=True, back=back),
                 manual=True,
+                back=again,
             )
+
+    def _clear_by_itself(self, store):
+        """Keep the list, and what every computer downloads, from growing forever."""
+
+        def clear(_):
+            try:
+                _exclusive(lambda _: store.clear_old(LIMIT))
+            except Exception as exc:  # The next sync tries again.
+                services.logger.log("info", f"AnkiSync: {exc}")
+
+        self._run(store, clear, lambda _: None, read_only=True)
 
     def _keep(self, store, view, reason, number, back):
         if reason == "unpublished":

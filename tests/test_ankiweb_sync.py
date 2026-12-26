@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import sqlite3
 import sys
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -10,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from test_save_sync import TEST_SEED, change, make_peer
+from test_save_sync import TEST_SEED, boot, change, make_peer
 
 from Ankimon.functions.mobile_sync import mobile_sync_guard
 from Ankimon.pyobj import ankiweb_sync as integration
@@ -299,7 +300,7 @@ def test_a_choice_on_the_other_computer_is_not_called_a_conflict(host, tmp_path)
     h.session.scan(manual=True)
     h.drain()
     choice = h.ui.choose_sync.call_args
-    assert choice.args[0] == "Your other computer chose another save"
+    assert choice.args[0] == "Your other computer has a different save"
     assert choice.kwargs["reason"] == "elsewhere" and "tone" not in choice.kwargs
     assert h.session.out_of_sync_targets == {store.target: integration.UNDECIDED}
     h.session.menu()
@@ -311,7 +312,132 @@ def test_a_choice_on_the_other_computer_is_not_called_a_conflict(host, tmp_path)
     assert h.ui.choose_sync.call_args.args[0] == "Merge Conflict"
 
 
-def test_every_step_after_the_first_leads_back_to_the_one_before(host, tmp_path):
+def test_nobody_is_asked_about_the_save_that_they_already_have(host, tmp_path):
+    h = host
+    store = _remote_progress(h, tmp_path)
+    view = store.inspect()
+    change(store, 105)
+    remote = make_peer(tmp_path / "third", 0, media=h.peer.media)
+    remote.account = store.account
+    remote.join(store.pairing_code())
+    assert store.publish()  # A conflict: 75 on the other computer, 105 here.
+    view = remote.inspect()
+    remote.choose(view, next(r.id for r in view.heads if r.cash == 105))
+    boot(remote)
+    assert remote.publish()
+    assert store.inspect().elsewhere
+    with mobile_sync_guard():  # A replay is running, so nothing changes.
+        h.session.scan(manual=True)
+        h.drain()
+    assert h.ui.choose_sync.call_args.kwargs["reason"] == "elsewhere"
+    h.ui.choose_sync.reset_mock()
+    h.session.scan()
+    h.drain()
+    h.ui.choose_sync.assert_not_called()
+    assert not h.session.out_of_sync_targets and not store.inspect().incoming
+    h.session.menu()
+    h.drain()
+    assert h.ui.choose_sync.call_args.args[0] == "Your shared save is up to date"
+
+
+@pytest.mark.parametrize("restored", [False, True])
+def test_only_what_is_known_is_said_about_a_save_without_a_link(
+    host, tmp_path, restored
+):
+    """After a restored backup, or a join whose first question was closed."""
+    h = host
+    store = h.session._capture()
+    if restored:
+        store.create()
+        with sqlite3.connect(store.target) as db:
+            db.execute("INSERT OR REPLACE INTO metadata VALUES ('import_token', 'x')")
+        change(store, 90)
+    else:
+        first = make_peer(tmp_path / "first", 250, media=h.peer.media)
+        first.account = store.account
+        store.join(first.create())
+    h.ui.choose_sync.side_effect = [1, None]
+    h.session.scan(manual=True)
+    h.drain()
+    choice, question = h.ui.choose_sync.call_args_list
+    assert choice.args[0] == "Which save do you want to play here?"
+    assert "tone" not in choice.kwargs and "load" not in choice.kwargs
+    assert choice.kwargs["names"] == ["This computer", "Shared save"]
+    assert question.args[0] == "Load the shared save?"
+
+
+def _publish(store, *cashes):
+    for cash in cashes:
+        change(store, cash)
+        assert store.publish()
+
+
+def test_earlier_saves_are_cleared_after_a_question(host):
+    h = host
+    store = h.session._capture()
+    store.create()
+    _publish(store, *range(201, 205))
+    h.ui.choose_sync.side_effect = [1, None]
+    h.session.menu()
+    h.drain()
+    options = ["Go back to this save"] * 4
+    # One page has nothing to clear.
+    assert h.ui.choose_sync.call_args.args[2] == options
+    _publish(store, 205, 206)
+    back = integration.BACK
+    # The list, the question, back to the same page, the question again, and yes.
+    h.ui.choose_sync.side_effect = [1, 6, back, 6, 0, None]
+    h.session.menu()
+    h.drain()
+    listed, asked, again, _, done = h.ui.choose_sync.call_args_list[-5:]
+    assert listed.args[2] == [*options, *options[:2], "Clear old saves"]
+    assert listed.kwargs["at"] == again.kwargs["at"] == 0
+    assert asked.args[0] == "Clear 2 old saves?" and asked.kwargs["tone"] == "danger"
+    assert integration.KEPT == 4 and "The newest four stay." in asked.args[1]
+    assert done.args[2] == options
+    assert [save["cash"] for save in done.kwargs["saves"]] == [205, 204, 203, 202]
+    assert len(store.inspect(history=True).older) == 4
+    # Another save on the second page leads back to that page.
+    _publish(store, 207)
+    h.ui.choose_sync.side_effect = [1, 5, None]
+    h.session.menu()
+    h.drain()
+    assert h.ui.choose_sync.call_args.args[0] == "Clear 1 old save?"
+    _publish(store, 208)
+    h.ui.choose_sync.side_effect = [1, 5, back, None]
+    h.session.menu()
+    h.drain()
+    assert h.ui.choose_sync.call_args.kwargs["at"] == 5
+    h.ui.sync_error.assert_not_called()
+
+
+def test_the_oldest_saves_go_by_themselves_once_there_are_many(host, monkeypatch):
+    h = host
+    assert integration.LIMIT == 50
+    monkeypatch.setattr(integration, "LIMIT", 5)
+    store = h.session._capture()
+    store.create()
+    _publish(store, *range(201, 206))
+    h.session.scan()
+    h.drain()
+    assert len(store.inspect(history=True).older) == 5
+    _publish(store, 206, 207)
+    with mobile_sync_guard():  # Not while a replay is running, and without a word.
+        h.session.scan()
+        h.drain()
+    assert len(store.inspect(history=True).older) == 7
+    h.session.scan()
+    h.drain()
+    older = store.inspect(history=True).older
+    assert [r.cash for r in older] == [206, 205, 204, 203, 202]
+    h.ui.choose_sync.assert_not_called()
+    h.ui.sync_error.assert_not_called()
+    h.ui.sync_notice.assert_not_called()
+
+
+def test_every_step_after_the_first_leads_back_to_the_one_before(
+    host, tmp_path, monkeypatch
+):
     h = host
     back = integration.BACK
 
@@ -343,6 +469,10 @@ def test_every_step_after_the_first_leads_back_to_the_one_before(host, tmp_path)
     ):
         titles, ways = walk(row, back, None, ask=h.session.menu)
         assert titles == [menu, title, menu] and ways == [False, True, False]
+    # Nothing can be cleared while a save waits for a choice.
+    monkeypatch.setattr(integration, "KEPT", 0)
+    walk(2, back, None, ask=h.session.menu)
+    assert set(h.ui.choose_sync.call_args_list[1].args[2]) == {"Go back to this save"}
     # A question leads back to what it was about, and that one to the menu.
     for row, title, questions in (
         (0, "Merge Conflict", (0, 1)),
@@ -572,7 +702,7 @@ def test_restored_collection_can_show_a_working_legacy_code(host, tmp_path, seed
     h.session.menu()
     h.drain()
     dialog = h.ui.choose_sync.call_args
-    assert "paste all 12 words" in dialog.args[1]
+    assert "type all 12 words" in dialog.args[1]
     assert len(dialog.kwargs["words"]) == 12
     standalone = " ".join(dialog.kwargs["words"])
     peer = make_peer(tmp_path / "second", 0, media=store.media)
@@ -1187,9 +1317,13 @@ def test_live_download_leaves_runtime_alone_and_manual_comparison_available(
     h.session.menu()
     h.drain()
     menu = h.ui.choose_sync.call_args.kwargs
-    assert menu["on"] is True and menu["flip"]()["on"] is False
+    # A restart doesn't load it while that is off.
+    assert menu["on"] is True and menu["flip"]() == {"on": False, "message": ""}
     assert not store.inspect().can_receive
-    assert menu["flip"]()["on"] is True and store.inspect().can_receive
+    message = h.ui.choose_sync.call_args.args[1]
+    assert "Restart Anki" in message
+    assert menu["flip"]() == {"on": True, "message": message}
+    assert store.inspect().can_receive
     with mobile_sync_guard():  # A replay is running, so nothing changes.
         assert "on" not in menu["flip"]()
     assert store.inspect().can_receive

@@ -464,6 +464,26 @@ class SettingsBridge(QObject):
         return self._w.handle_wishlist_item_search(query)
 
 
+def _answer_later(view, callback, work):
+    """Run ``work`` once the page has its answer, and pass the result to ``callback``.
+
+    For anything that asks a question: its window is a web page, too, and Qt loads
+    none while another page waits for the end of a call.
+    """
+
+    def run():
+        try:
+            result = work()
+        except Exception as error:
+            result = {"ok": False, "message": str(error)}
+        if is_alive(view):
+            view.page().runJavaScript(
+                f"if (window.{callback}) window.{callback}({json.dumps(result)});"
+            )
+
+    QTimer.singleShot(0, run)
+
+
 class ItemsBridge(QObject):
     """Items-screen actions — only meaningful when Items is loaded."""
 
@@ -502,9 +522,20 @@ class ItemsBridge(QObject):
 
     @pyqtSlot(str, result="QVariant")
     def useItem(self, item_name):
-        result = self._w.handle_use(item_name)
-        self._w.push_screen_data()
-        return result
+        return self._use(item_name, lambda: self._w.handle_use(item_name))
+
+    def _use(self, item_name, use):
+        from ..functions import encounter_data, rotom
+
+        def work():
+            result = use()
+            self._w.push_screen_data()
+            return result
+
+        if item_name.lower() not in encounter_data.FOSSIL_HALVES | {rotom.CATALOG}:
+            return work()
+        _answer_later(self._w.webview_items, "itemUsed", work)
+        return {"asking": True}
 
     @pyqtSlot(str, result="QVariant")
     def toggleWishlist(self, item_name):
@@ -531,9 +562,10 @@ class ItemsBridge(QObject):
 
     @pyqtSlot(str, str, result="QVariant")
     def useItemOnPokemon(self, item_name, individual_id):
-        result = self._w.handle_use_with_target(item_name, individual_id)
-        self._w.push_screen_data()
-        return result
+        return self._use(
+            item_name,
+            lambda: self._w.handle_use_with_target(item_name, individual_id),
+        )
 
     @pyqtSlot(str, str, result="QVariant")
     def unequipItem(self, individual_id, item_name):
@@ -850,8 +882,13 @@ class MobileBridge(QObject):
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    @pyqtSlot(str, result="QVariant")
-    def undoMobileAction(self, action_id: str) -> dict:
+    @pyqtSlot(str)
+    def undoMobileAction(self, action_id: str) -> None:
+        _answer_later(
+            self._w.webview_mobile, "mobileUndone", lambda: self._undo(action_id)
+        )
+
+    def _undo(self, action_id: str) -> dict:
         """Confirm outside the transaction and recheck the exact game afterwards."""
         from ..functions import mobile_undo, mobile_sync
 

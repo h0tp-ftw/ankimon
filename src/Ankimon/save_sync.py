@@ -159,6 +159,7 @@ class Revision:
     depth: int = 0
     watermark: int = 0
     pending: int = 0
+    played: int = 0  # When the last card was answered, in milliseconds
 
     def continues(self, base):
         return base in self.history[: self.depth]
@@ -176,6 +177,7 @@ class Revision:
             "badges": self.badges,
             "items": self.items,
             "pending": self.pending,
+            "played": self.played,
         }
 
 
@@ -206,6 +208,7 @@ def _summary(game, revision="", history=(), depth=0):
     if len(active) > 1 or (revision and not active):
         raise ValueError("Expected one active Pokémon in the shared save.")
     badges = sum(v in (1, "true", "True") for _, v in game["badges"])
+    watermark = int(dict(game["metadata"]).get("mobile_revlog_watermark", 0))
     return Revision(
         id=revision,
         history=tuple(history),
@@ -219,8 +222,17 @@ def _summary(game, revision="", history=(), depth=0):
         caught=len(team),
         main=active[0] if active else {},
         badges=badges,
-        watermark=int(dict(game["metadata"]).get("mobile_revlog_watermark", 0)),
+        watermark=watermark,
         pending=sum(not row[7] for row in game["pending_mobile_battles"]),
+        # Anki names a review after the time of its answer. The ones up to the
+        # watermark are pruned. Phone reviews count when they are resolved.
+        played=max(
+            [
+                watermark,
+                *(row[0] for row in game["desktop_processed_reviews"]),
+                *(row[8] or 0 for row in game["pending_mobile_battles"]),
+            ]
+        ),
     )
 
 
@@ -543,6 +555,7 @@ class SyncStore:
         self.guard = publish_guard
         self.state = pairing_path(self.target)
         self.archive = self.media.parent / "ankimon-sync-history"
+        self.shared = 0  # How many saves the last look found in media
 
     def _snapshot(self, path=None):
         result = _local(path or self.target, self.encounter)
@@ -706,6 +719,7 @@ class SyncStore:
                 if name != self.prefix + rid + ".bin" or not _HASH.fullmatch(rid):
                     raise ValueError("Unrecognized AnkiSync file. Check for updates.")
                 paths[rid] = self.media / name
+        self.shared = len(paths)
         # Authenticate potential tips first. No reason to inflate every old
         # save on every sync. Only a verified successor can hide an ancestor.
         current = base["id"] if base else None
@@ -819,8 +833,10 @@ class SyncStore:
                 if _HASH.fullmatch(rid) and rid not in present:
                     older.append(_unpack(self.key, path, rid)[1])
         if older:
-            order = _lineage(heads)
-            older.sort(key=lambda r: order.index(r.id) if r.id in order else len(order))
+            # The newest first. After a conflict the lineage has one computer's saves
+            # after all of the other's, so it only orders those of the same time.
+            order = {rid: at for at, rid in enumerate(_lineage(heads))}
+            older.sort(key=lambda r: (-r.played, order.get(r.id, len(order))))
         changed = _changed(base, local, game)
         base_id = base["id"] if base else ""
         pending = state.get("pending")
@@ -877,6 +893,8 @@ class SyncStore:
             # The read-only inspection can't roll back a crashed SQLite writer.
             saves._recover_hot_journal(self.target, deadline=time.monotonic() + 1)
         view = self.inspect()
+        if self.recognize(view):
+            view = self.inspect()
         if not view.can_receive:
             return None
         chosen = view.heads[0]
@@ -925,40 +943,65 @@ class SyncStore:
         state.pop("sending", None)
         self._save(state)
 
-    def archive_old(self, view):
-        """Explicit housekeeping only. Never touch peers, forks or unverified files."""
-        if view != self.inspect(history=True) or view.incoming or len(view.heads) != 1:
-            raise ValueError("Resolve any changes and check the history again.")
-        saves._private_directory(self.archive)
-        recent = set(view.heads[0].history[:2])
-        moved = 0
-        for revision in view.older:
+    def recognize(self, view):
+        """Take this same game as our own when it comes back under another name.
+
+        A computer that picks our save in a conflict shares it as a new revision.
+        Nothing differs, so there is nothing to ask. True if that was the case.
+        """
+        if not view.elsewhere:
+            return False
+        state = self._load()
+        base = self._base(state, view.token)
+        if base.get("resolve"):
+            return False  # The player went back to this save on purpose.
+        head = view.heads[0]
+        for rid in (head.id, *head.history[: head.depth]):
+            path = self.media / (self.prefix + rid + ".bin")
+            if not path.exists():
+                continue  # Cleared
+            same = _unpack(self.key, path, rid)[1]
+            if same.digest == base["digest"]:
+                moved = dict(base, id=rid, history=same.history, depth=same.depth)
+                state["pending" if state.get("pending") == base else "base"] = moved
+                self._save(state)
+                return True
+        return False
+
+    def clear_old(self, keep, view=None):
+        """Delete all but the newest ``keep`` earlier saves. Anki's next sync deletes
+        them on the other computers. Never touch forks or unverified files.
+
+        ``view`` is what the player saw when they agreed.
+        """
+        now = self.inspect(history=True)
+        if view not in (None, now) or now.incoming or len(now.heads) != 1:
+            raise ValueError("Your saves changed. Open Earlier saves again.")
+        old = now.older[keep:]
+        for revision in old:
             path = self._media_path(revision)
-            if revision.id in recent or not path.exists():
-                continue
-            kept = self.archive / path.name
-            # Retain and verify before unlinking. A crash between operations
-            # leaves both names, so retrying must tolerate the existing copy.
-            if saves._is_link(path) or not path.is_file():
-                raise ValueError("The revision changed during archiving.")
-            with path.open("rb") as handle:
-                original = os.fstat(handle.fileno())
-                packet = handle.read(_MAX_FILE + 1)
-            if _hash(packet) != revision.id:
-                raise ValueError("The revision changed during archiving.")
-            _atomic(kept, packet, self.guard, immutable=True)
-            saves._fsync_directory(self.archive.parent)
-            _unpack(self.key, kept, revision.id)
-            _unpack(self.key, path, revision.id)
+            # Ankimon used to move old saves to the second folder.
+            for kept in (path, self.archive / path.name):
+                if os.path.lexists(kept):
+                    self._delete(kept, revision.id)
+        return len(old)
 
-            def remove(path=path, original=original):
-                if not os.path.samestat(original, path.lstat()):
-                    raise ValueError("The revision changed during archiving.")
-                path.unlink()
+    def _delete(self, path, rid):
+        changed = "An earlier save changed while it was being cleared."
+        if saves._is_link(path) or not path.is_file():
+            raise ValueError(changed)
+        with path.open("rb") as handle:
+            original = os.fstat(handle.fileno())
+            packet = handle.read(_MAX_FILE + 1)
+        if _hash(packet) != rid:
+            raise ValueError(changed)
 
-            saves._retry_on_file_lock(lambda: self.guard(remove))
-            moved += 1
-        return moved
+        def remove():
+            if not os.path.samestat(original, path.lstat()):
+                raise ValueError(changed)
+            path.unlink()
+
+        saves._retry_on_file_lock(lambda: self.guard(remove))
 
     def choose(self, view, selected, operation=None):
         """Explicitly continue here (None) or install a reviewed peer after restart."""

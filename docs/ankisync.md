@@ -40,7 +40,7 @@ Use the words from your own computer. The example above uses a public test
 code. Keep your own words out of screenshots and support requests.
 
 Pairings from before the six words keep working. Their **Pairing words** are 12, and so
-are those of a restored Anki collection. Paste all of them into any box to join.
+are those of a restored Anki collection. Type all of them, or paste them into any box.
 
 ## Switch computers
 
@@ -140,8 +140,8 @@ to review every incoming save on this computer. Sending still follows Anki’s s
 
 Choose the save to use, or close the window to leave both alone. If you choose the other
 one, Anki quits and loads it at the next start. If you keep this one, Anki syncs it. The
-other computer then says that you chose another save, because it never replaces its own
-without asking. Pick the same one there.
+other computer then asks which one to use, because it never replaces its own save without
+asking. Pick the same one there. If it has that save already, it doesn’t ask.
 
 ![Compare the local save with a newer one](screenshots/ankisync/continue-game.png)
 
@@ -169,11 +169,11 @@ spend the same item or credit the same review twice.
   installations and retry. Keep each computer’s game until you have verified
   the other copy. Manual export and import work independently of pairing.
 - Each revision is a compressed snapshot. Every device syncing media receives
-  it. To reduce storage, use **Earlier saves → Move older saves off sync** on
-  the computer where you want to keep the archive.
-  This removes older shared copies from other devices as they sync. The current
-  version and two recent predecessors stay in media. Keep your pairing code
-  to read the local archive in the profile’s `ankimon-sync-history` folder.
+  it. **Earlier saves → Clear old saves** keeps the newest four and deletes the
+  others for good, on your other computers as they sync. Ankimon does the same
+  by itself with the oldest ones once there are more than 50. Neither happens
+  while a save waits for your choice. Saves that an older version moved to the
+  profile’s `ankimon-sync-history` folder are in the same list.
 - **Disconnect** stops future participation on this computer.
   Keep your code first. Existing files remain in media and can continue
   syncing. Anki can send those files to another account if you change accounts

@@ -143,10 +143,10 @@ def exercise(root, seed):
         assert not peer.publish()
         assert not peer.inspect().incoming
 
-    # An archive is local. Simulate another computer returning with every
-    # retired file and the first losing its entire *media* index and folder.
+    # Clear the old saves on one computer. Then simulate another one returning with
+    # every cleared file and the first losing its entire *media* index and folder.
     peer, other = rng.sample(peers, 2)
-    assert peer.archive_old(peer.inspect(history=True))
+    assert peer.clear_old(2)
     for path in peer.media.iterdir():
         path.unlink()
     assert not peer.inspect().heads and not peer.publish()
