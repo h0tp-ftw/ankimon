@@ -825,6 +825,58 @@ def _install_ramping_moves():
     modify_move.move_lookup.update(storedpower=_stages_power, powertrip=_stages_power)
 
 
+# The engine resolves a multi-hit move as one strike, so its power has to stand for
+# all the hits. It has no rule for these, which dealt the damage of a single hit.
+_TWO_HITS = (
+    "doublehit",
+    "doublekick",
+    "dualchop",
+    "tachyoncutter",
+    "twineedle",
+)
+_TWO_TO_FIVE_HITS = (
+    "armthrust",
+    "barrage",
+    "cometpunch",
+    "doubleslap",
+    "furyattack",
+    "furyswipes",
+    "spikecannon",
+)
+
+
+def _triple_kick(_side, move, *_turn):
+    """Triple Kick: 10, 20, then 30 power, each hit rolling its accuracy of 90.
+
+    As the engine does for Triple Axel, the move always hits with the power it
+    has on average: 0.9 * 10 + 0.81 * 20 + 0.729 * 30.
+    """
+    return {**move, constants.BASE_POWER: 47, constants.ACCURACY: 100}
+
+
+def _install_multi_hit_moves():
+    """Give the multi-hit moves the engine passes over the power of all their hits."""
+    lookup = modify_move.move_lookup
+    lookup.update(dict.fromkeys(_TWO_HITS, modify_move.dualwingbeat))
+    # Leaves a Skill Link user's power alone; the ability multiplies it by five.
+    lookup.update(dict.fromkeys(_TWO_TO_FIVE_HITS, modify_move.tailslap))
+    lookup["triplekick"] = _triple_kick
+
+
+def _weight_power(_side, move, _other_move, _user, target, *_turn):
+    """Low Kick, Grass Knot: the heavier the target, the stronger.
+
+    The engine has the step from 60 to 80 power at 60 kg instead of 50.
+    """
+    weight = modify_move.pokedex[target.id][constants.WEIGHT]
+    steps = sum(weight >= least for least in (10, 25, 50, 100, 200))
+    return {**move, constants.BASE_POWER: 20 * (1 + steps)}
+
+
+def _install_weight_moves():
+    modify_move.move_lookup.update(lowkick=_weight_power, grassknot=_weight_power)
+
+
 def _install_memento():
     """Have Memento's user faint only if the move reaches its target.
 

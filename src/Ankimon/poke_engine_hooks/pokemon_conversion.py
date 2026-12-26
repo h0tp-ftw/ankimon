@@ -34,18 +34,40 @@ def resolve_pokedex_key(name):
     return best
 
 
+def _species_with_weight(name):
+    """The longest species name ``name`` starts with whose weight is known."""
+    known = (
+        key
+        for key, entry in _engine_pokedex.items()
+        if name.startswith(key) and entry.get(constants.WEIGHT)
+    )
+    return max(known, key=len, default=None)
+
+
 class _FormTolerantPokedex:
-    """Look up alternate form ids through their base species when needed."""
-    __slots__ = ("_base",)
+    """Look up alternate form ids through their base species when needed.
+
+    The data gives Gigantamax forms and Eternamax Eternatus a weight of 0, for
+    unknown. They weigh as much as their species here, or Heavy Slam would do
+    nothing for them and Low Kick next to nothing against them.
+    """
+    __slots__ = ("_base", "_weighed")
     _FALLBACK = {constants.WEIGHT: 100.0}
 
     def __init__(self, base):
         self._base = base
+        self._weighed = {}
 
     def __getitem__(self, key):
         base = self._base
         if key in base:
-            return base[key]
+            entry = base[key]
+            if entry.get(constants.WEIGHT):
+                return entry
+            if key not in self._weighed:
+                species = base.get(_species_with_weight(key), self._FALLBACK)
+                self._weighed[key] = {**entry, constants.WEIGHT: species[constants.WEIGHT]}
+            return self._weighed[key]
         resolved = resolve_pokedex_key(key)
         return base[resolved] if resolved is not None else self._FALLBACK
 

@@ -621,8 +621,8 @@ def parental_bond_second_hit(
 
 # --- Skill Link ---------------------------------------------------------------------
 # The engine has no multi-hit strikes. It folds each multi-hit move's hits into its
-# power (Bullet Seed and eight others x3.2 in modify_move.tailslap, which skips a
-# Skill Link holder), and its own Skill Link handler then multiplied power by five
+# power (x3.2 for those that hit two to five times, in modify_move.tailslap, which
+# skips a Skill Link holder), and its own Skill Link handler then multiplied power by five
 # for six of those moves only: a Skill Link Bone Rush or Scale Shot hit once.
 
 # Every hit landing, for the moves whose later hits roll accuracy again; the

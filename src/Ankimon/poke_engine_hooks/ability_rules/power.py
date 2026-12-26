@@ -1,8 +1,9 @@
 """How strong a move is for one ability, and against which defense.
 
-The engine's handlers for Transistor, Reckless and Dry Skin stop short of what
-the abilities do, it has none for Grass Pelt, and its damage formula reads Unaware on the defender against
-the wrong stat: a special move still gets the attacker's stat stages.
+The engine's handlers for Transistor, Reckless, Technician and Dry Skin stop short of
+what the abilities do, it has none for Grass Pelt, and its damage formula reads
+Unaware on the defender against the wrong stat: a special move still gets the
+attacker's stat stages.
 
 Psyshock and its like are special moves that hit Defense. The engine gives them
 the ratio of the target's two defenses as extra power, and leaves out what else
@@ -50,6 +51,19 @@ def _reckless(
     1.2 times as strong."""
     if constants.RECOIL in attacking_move or constants.CRASH in attacking_move:
         attacking_move = _times_power(attacking_move, 1.2)
+    return attacking_move
+
+
+def _technician(
+    attacking_move, defending_move, attacking_pokemon, defending_pokemon, first_move, weather
+):
+    """Technician: moves of 60 power or less are 1.5 times as strong.
+
+    What counts is the power of one hit, and no multi-hit move has more than 60.
+    By now the power of such a move is that of all its hits together.
+    """
+    if attacking_move.get("multihit") or attacking_move[constants.BASE_POWER] <= 60:
+        attacking_move = _times_power(attacking_move, 1.5)
     return attacking_move
 
 
@@ -163,7 +177,7 @@ def _damage(original):
 
 def install():
     modify_attack_being_used.ability_lookup.update(
-        transistor=_transistor, reckless=_reckless
+        transistor=_transistor, reckless=_reckless, technician=_technician
     )
     modify_attack_against.ability_lookup["dryskin"] = _dry_skin
     modify_move.move_lookup.update(dict.fromkeys(_HITS_DEFENSE, _hits_defense))
