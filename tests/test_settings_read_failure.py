@@ -110,6 +110,20 @@ def test_old_settings_do_not_stand_in_for_unreadable_ones(save, monkeypatch, tmp
     assert (tmp_path / "config.obf").read_text() == "untouched"
 
 
+def test_a_null_does_not_make_the_others_unreadable(save):
+    """A table that an import had to create allows it."""
+    save.execute("CREATE TABLE config_2 (key TEXT PRIMARY KEY, value TEXT)")
+    save.execute("INSERT INTO config_2 SELECT key, value FROM config")
+    save.execute("UPDATE config_2 SET value = NULL WHERE key = 'trainer.sprite'")
+    save.execute("DROP TABLE config")
+    save.execute("ALTER TABLE config_2 RENAME TO config")
+    save._get_connection().commit()
+    settings = Settings()
+    assert settings.load_error is None
+    assert settings.get("trainer.sprite") == DEFAULT_CONFIG["trainer.sprite"]
+    assert {key: settings.get(key) for key in SAVED} == SAVED
+
+
 def test_one_damaged_value_costs_only_itself(save):
     save.execute(
         "UPDATE config SET value = CAST(x'C328' AS TEXT) WHERE key = 'trainer.sprite'"

@@ -211,14 +211,20 @@ def run_startup_ui_callbacks(results):
             return None
 
     if settings_obj.load_error is not None:
+        migrated = results["is_migrated"]
         show_warning_with_traceback(
             parent=mw,
             exception=settings_obj.load_error,
             message="Ankimon could not read your settings and uses the defaults for now. "
             "Your cash, trainer level and settings are still in your save. "
-            "Restart Anki to get them back. Until then, changes to them are not saved.",
+            "Restart Anki to get them back. Until then, changes to them are not saved."
+            if migrated
+            else "Ankimon could not read your settings, so it did not import your old "
+            "save yet. Nothing was changed. Restart Anki to try again.",
         )
-        if _main_window_deleted():
+        # The migration puts the old files away, also those with the old settings.
+        # The next start still needs them.
+        if not migrated or _main_window_deleted():
             return None
 
     # Database migration dialog.

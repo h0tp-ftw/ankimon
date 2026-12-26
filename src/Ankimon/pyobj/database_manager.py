@@ -3839,7 +3839,9 @@ class AnkimonDB:
         result = {}
         for row in cursor.fetchall():
             key = row["key"]
-            val = row["value"].decode("utf-8", "replace")
+            val = row["value"]
+            if val is not None:
+                val = val.decode("utf-8", "replace")
             try:
                 result[key] = json.loads(val)
             except (json.JSONDecodeError, TypeError):

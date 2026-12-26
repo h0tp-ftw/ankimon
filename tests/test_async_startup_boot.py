@@ -679,6 +679,21 @@ def test_unreadable_settings_are_reported_on_the_ui_side(startup_env, monkeypatc
     assert "still in your save" in warning[2]["message"]
 
 
+def test_unreadable_settings_hold_the_migration_back(startup_env, monkeypatch):
+    """It puts config.obf and mypokemon.json away, and the next start needs them to
+    find the old settings."""
+    env = startup_env
+    env.db.migrated = False
+    monkeypatch.setattr(env.mod.settings_obj, "load_error", RuntimeError("locked"))
+
+    results = env.mod.run_startup_background_checks()
+    assert env.mod.run_startup_ui_callbacks(results) is None
+
+    assert _called(env, "show_migration_dialog_if_needed") == []
+    (warning,) = _called(env, "show_warning_with_traceback")
+    assert "did not import your old save yet" in warning[2]["message"]
+
+
 def test_migration_dialog_shown_only_when_not_migrated(startup_env):
     env = startup_env
     env.db.migrated = False
