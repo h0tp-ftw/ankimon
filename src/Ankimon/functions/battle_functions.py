@@ -993,6 +993,14 @@ def battle_lines(
                         announcement(copied)
                     else:
                         say(translator.translate("move_failed"))
+                elif side in (battle_info.get("called_moves") or ()):
+                    # Metronome, Sleep Talk, and Nature Power name the move they
+                    # called, or say it failed.
+                    called = battle_info["called_moves"][side]
+                    if called:
+                        announcement(called)
+                    else:
+                        say(translator.translate("move_failed"))
                 say(outcome_msg)
             if after:
                 end_of_turn_lines.append(BattleLine(after, side))
