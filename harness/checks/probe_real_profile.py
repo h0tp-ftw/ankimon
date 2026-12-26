@@ -39,6 +39,7 @@ os.environ.setdefault(
 from PyQt6.QtCore import QCoreApplication, QEvent, Qt
 from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtTest import QTest
+from PyQt6.QtWebEngineCore import qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 from PyQt6.QtWidgets import QApplication
 
@@ -48,8 +49,11 @@ from harness.checks.probe_real_webengine import _run_javascript, _wait_until
 from harness.real_env import start_real_session
 
 # Window sizes, and the tabs that replace the single page when it can't fit.
+# At 720, the page has 11px to spare, less than one more line in a badge. On Linux, the
+# older browsers already show tabs there.
+OLDER_BROWSER = int(qWebEngineChromiumVersion().split(".")[0]) < 120  # Before Anki 25.09
 SIZES = {
-    (1180, 720): [],
+    (1180, 760 if OLDER_BROWSER else 720): [],
     (840, 590): ["Overview", "Badges"],
     (420, 640): ["Stats", "Team", "Catches", "Badges"],
 }
@@ -516,16 +520,27 @@ def _check_arrow_keys(profile, window):
     """
     seen = """
         (() => {
-            const {scrollWidth, scrollHeight, clientWidth, clientHeight} = document.querySelector('.content-scroll');
             const tabs = Array.from(document.querySelectorAll('.px-tab')).filter(e => e.getClientRects().length);
-            return [tabs.length, innerWidth, innerHeight, `${scrollWidth} x ${scrollHeight} in ${clientWidth} x ${clientHeight}`];
+            return [tabs.length, innerWidth, innerHeight];
+        })()
+    """
+    room = """
+        (() => {
+            const modes = document.body.classList, tabbed = modes.contains('tabbed');
+            modes.remove('tabbed');
+            const boxes = ['.content-scroll', '.pokemon'].map(name => {
+                const box = document.querySelector(name);
+                return `${name} has ${box.clientWidth} x ${box.clientHeight} and needs ${box.scrollWidth} x ${box.scrollHeight}`;
+            });
+            modes.toggle('tabbed', tabbed);
+            return boxes.join(', ');
         })()
     """
     for (width, height), tabs in SIZES.items():
         window.resize(width, height)
         assert _wait_until(
-            lambda: profile.js(seen)[:3] == [len(tabs), width, height], 8
-        ), f"tabs did not settle for {width} x {height}: {profile.js(seen)}"
+            lambda: profile.js(seen) == [len(tabs), width, height], 8
+        ), f"tabs did not settle for {width} x {height}: {profile.js(seen)}, {profile.js(room)}"
         result = profile.js(walk)
         expected = {"tabs": tabs, "covered": [], "missed": [], "wide": False}
         assert result == expected, (width, result)
