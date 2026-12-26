@@ -8,6 +8,7 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * both changes are still there after the page is loaded again;
 * a catch, XP, cash and badges reach the open page, even during a rename;
 * a badge of Ankimon's own shows the picture that ships with the add-on;
+* a secret badge shows up once it is earned, and no count includes it;
 * the name of a shiny Pokémon is in foil, in its tile and in the dialogue box;
 * Export card copies and saves a picture and awards its badge once;
 * the desktop menu opens a gift code: a copied code is filled in and not sent, each box
@@ -141,10 +142,10 @@ def _check_new_profile(profile):
     profile.wait_for_text("[data-stat=caught]", "0")
     profile.wait_for_text("[data-stat=rate]", "—")
     profile.wait_for_text("[data-part=team-count]", "0/6")
-    profile.wait_for_text("#badge-summary", "0/21 earned")
+    profile.wait_for_text("#badge-summary", "0/19 earned")
     assert (
         profile.js("document.querySelectorAll('[data-part=unearned] .badge').length")
-        == 21
+        == 19
     )
 
 
@@ -272,7 +273,8 @@ def _check_live_updates(profile, session):
     profile.wait_for_text("[data-stat=total]", "120")
     profile.wait_for_text("[data-part=level]", "Lv 3")
     profile.wait_for_text("[data-part=team-count]", "1/6")
-    profile.wait_for_text("#badge-summary", "2/22 earned")
+    # The Mew badge is a secret one.
+    profile.wait_for_text("#badge-summary", "1/19 earned")
     profile.wait(
         f"document.querySelector('[data-key=\"badge:{MEW_BADGE}\"] img').naturalWidth === 144",
         "the picture of the Mew badge is missing",
@@ -292,6 +294,12 @@ def _check_live_updates(profile, session):
     profile.js("document.querySelectorAll('[data-part=recent] .mon')[1].focus()")
     profile.wait_for_text("#help-text", "Shiny Charmander, Lv 9.")
     profile.wait_for_text("#help-text .px-shiny", "Shiny Charmander")
+    for badge, detail in (
+        (7, "You earned this badge."),
+        (MEW_BADGE, "A secret badge. It doesn't count towards the total."),
+    ):
+        profile.js(f"document.querySelector('[data-key=\"badge:{badge}\"]').focus()")
+        profile.wait_for_text("#help-detail", detail)
 
 
 def _check_export(profile, session):
@@ -307,6 +315,14 @@ def _check_export(profile, session):
     detail = "document.getElementById('help-detail').textContent"
 
     assert SHOW_OFF_BADGE not in get_achieved_badges()
+    profile.js(
+        """
+        const draw = window.drawTrainerCard;
+        window.drawTrainerCard = (card, images) => { window.drawnCard = card; return draw(card, images); };
+        """
+    )
+    # A real click also moves the focus, and the new badge redraws the one that has it.
+    profile.js("document.getElementById('export-card').focus()")
     for count in (1, 2):
         clipboard.clear()
         profile.click("#export-card")
@@ -321,10 +337,17 @@ def _check_export(profile, session):
             image.pixel(x, y) for x in range(0, 1920, 8) for y in range(0, 1200, 8)
         }
         assert len(colors) > 12, f"the card is almost empty: {len(colors)} colors"
-        assert ("New badge" in profile.js(detail)) == (count == 1)
+        assert ("New secret badge" in profile.js(detail)) == (count == 1)
         assert get_achieved_badges().count(SHOW_OFF_BADGE) == 1
         profile.js(f"{message[:-12]}.textContent = ''")
-    profile.wait_for_text("#badge-summary", "3/22 earned")
+    profile.wait(
+        f"Boolean(document.querySelector('[data-key=\"badge:{SHOW_OFF_BADGE}\"]'))",
+        "the new badge did not show up",
+    )
+    profile.wait_for_text("#badge-summary", "1/19 earned")
+    # The card shows the pictures of the secret badges, but doesn't count them either.
+    assert profile.js("drawnCard.badgeCount") == "1/19 badges"
+    assert profile.js("drawnCard.badges.length") == 3
 
 
 def _check_gift_code(profile, session):
