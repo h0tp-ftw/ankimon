@@ -595,7 +595,10 @@ def _run(directory):
             for name in ("master-ball", "quick-ball", "net-ball", "heal-ball"):
                 db.consume_item(name)
             window.update_ui_data()
+            # The page draws the shorter list once its pictures are there. That moves the tiles.
+            wait(f"!document.querySelector({json.dumps(tile('heal-ball'))})")
             click(tile("great-ball"))
+            assert text("#det-name") == "Great Ball"
             # A throw from the reviewer's list counts here too, also under the shop.
             with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
                 assert window.item_window.dispatch_use("great-ball", from_reviewer=True)["ok"]
