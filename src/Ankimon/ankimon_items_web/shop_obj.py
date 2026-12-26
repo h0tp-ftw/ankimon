@@ -3326,7 +3326,7 @@ class AnkimonItemsWeb(QDialog):
                 return "pokeball"
             if name in getattr(bag, "evolution_items", set()):
                 return "evolution"
-            if name in getattr(bag, "ev_items", set()):
+            if item_key(name) in getattr(bag, "ev_items", set()):
                 return "ev"
         return "other"
 

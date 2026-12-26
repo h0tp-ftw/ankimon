@@ -65,8 +65,11 @@ from ..functions.ev_items import (
     WINGS,
     MOCHI,
     CANDIES,
+    EV_REDUCING_BERRIES,
     FRESH_START_MOCHI,
     apply_ev_item,
+    apply_ev_reducing_berry,
+    is_ev_reducing_berry,
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..functions.item_usage import (
@@ -94,6 +97,16 @@ UserRole = 1000
 
 def _item_title(item_name: str) -> str:
     return item_name.replace("-", " ").title()
+
+
+_STAT_LABELS = {
+    "hp": "HP",
+    "atk": "Attack",
+    "def": "Defense",
+    "spa": "Sp. Atk",
+    "spd": "Sp. Def",
+    "spe": "Speed",
+}
 
 
 def _shown_name(item_name: str) -> str:
@@ -129,11 +142,16 @@ class ItemWindow(QWidget):
 
         self.fossil_pokemon = dict(FOSSILS)
 
-        # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
-        # literal dict here — this set is only for the "is it one of these"
+        # Vitamins/wings/mochi/candies/EV berries: covered by functions.ev_items,
+        # not a literal dict here — this set is only for the "is it one of these"
         # branch below.
         self.ev_items = (
-            set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
+            set(VITAMINS)
+            | set(WINGS)
+            | set(MOCHI)
+            | set(CANDIES)
+            | set(EV_REDUCING_BERRIES)
+            | {FRESH_START_MOCHI}
         )
 
         self.poke_balls = set(POKE_BALLS)
@@ -459,10 +477,13 @@ class ItemWindow(QWidget):
             use_item_button.clicked.connect(
                 lambda: self._prompt_and_check_evo_item(item_name)
             )
-        elif name in self.ev_items:
-            label = (
-                "Reset EVs" if name == FRESH_START_MOCHI else "Train Mainpokemon's EVs"
-            )
+        elif item_key(name) in self.ev_items:
+            if name == FRESH_START_MOCHI:
+                label = "Reset EVs"
+            elif is_ev_reducing_berry(name):
+                label = "Lower EV & Raise Friendship"
+            else:
+                label = "Train Mainpokemon's EVs"
             use_item_button = QPushButton(label)
             use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
         elif is_unavailable_in_picker(name):
@@ -510,7 +531,7 @@ class ItemWindow(QWidget):
             return "unavailable"
         if name == "shiny-charm":
             return "passive"
-        if name in BAG_ONLY_ITEMS:
+        if item_key(name) in BAG_ONLY_ITEMS:
             return "bag"
         # Legacy and mixed-case drops may lack category metadata. Use the
         # catalogue to distinguish equipment from e.g. Revives and TMs.
@@ -700,13 +721,24 @@ class ItemWindow(QWidget):
             if name in self.evolution_items:
                 self._prompt_and_check_evo_item(item_name)
                 return {"ok": True, "message": ""}
-            if name in self.ev_items:
+            if item_key(name) in self.ev_items:
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to train."}
                 spent, granted = self._use_ev_item(item_name)
                 if name == FRESH_START_MOCHI:
                     # The shared action shows the result. Cancelling is silent.
                     return {"ok": spent, "message": ""}
+                if is_ev_reducing_berry(name):
+                    if not spent:
+                        return {
+                            "ok": False,
+                            "message": getattr(self, "_last_ev_message", "")
+                            or f"Could not use {_shown_name(item_name)}. Your item and Pokémon were unchanged.",
+                        }
+                    return {
+                        "ok": True,
+                        "message": getattr(self, "_last_ev_message", ""),
+                    }
                 if not spent:
                     return {
                         "ok": False,
@@ -1588,11 +1620,12 @@ class ItemWindow(QWidget):
         refund and leaves both the save and live combat state untouched.
         Items still cost one unit when the EV caps prevent any gain.
         """
+        self._last_ev_message = ""
         main = self.main_pokemon
         if main is None:
             self.logger.log_and_showinfo("error", "No active Pokemon to train.")
             return False, 0
-        identifier = item_name.lower()
+        identifier = item_key(item_name)
         if identifier not in self.ev_items:
             return False, 0
 
@@ -1663,8 +1696,25 @@ class ItemWindow(QWidget):
                             "volatile_status": main.volatile_status,
                         }
                     )
-                    new_ev, granted = apply_ev_item(dict(candidate.ev), identifier)
-                    candidate.update_stats(ev=new_ev)
+                    friendship_gain = 0
+                    if is_ev_reducing_berry(identifier):
+                        new_ev, granted, new_friendship, friendship_gain = (
+                            apply_ev_reducing_berry(
+                                dict(candidate.ev),
+                                getattr(candidate, "friendship", 0),
+                                identifier,
+                            )
+                        )
+                        if granted == 0 and friendship_gain == 0:
+                            pretty = get_pretty_name_for_name(main.name)
+                            message = f"It won't have any effect on {pretty}."
+                            self._last_ev_message = message
+                            self.logger.log_and_showinfo("info", message)
+                            return False, 0
+                        candidate.update_stats(ev=new_ev, friendship=new_friendship)
+                    else:
+                        new_ev, granted = apply_ev_item(dict(candidate.ev), identifier)
+                        candidate.update_stats(ev=new_ev)
                     candidate_data = candidate.to_dict()
                     pokemon_data = {**expected, **candidate_data}
                     saved = db.consume_item_and_save_main_pokemon(
@@ -1705,12 +1755,27 @@ class ItemWindow(QWidget):
 
         self._refresh_ev_training_state(main, item_name, granted)
         self._refresh_bag()
+        if is_ev_reducing_berry(identifier):
+            pretty = get_pretty_name_for_name(main.name)
+            stat_label = _STAT_LABELS.get(EV_REDUCING_BERRIES[identifier], "stat")
+            if granted < 0 and friendship_gain > 0:
+                message = (
+                    f"{pretty}'s {stat_label} EV fell by {-granted}, "
+                    f"and its friendship rose by {friendship_gain}!"
+                )
+            elif granted < 0:
+                message = f"{pretty}'s {stat_label} EV fell by {-granted}!"
+            else:
+                message = f"{pretty}'s friendship rose by {friendship_gain}!"
+            self._last_ev_message = message
         try:
             play_effect_sound(self.settings_obj, "HpHeal")
             if identifier == FRESH_START_MOCHI:
                 self.logger.log_and_showinfo(
                     "info", f"Reset all six EVs. Removed {-granted} EVs."
                 )
+            elif is_ev_reducing_berry(identifier):
+                self.logger.log_and_showinfo("info", self._last_ev_message)
             elif granted > 0:
                 self.logger.log_and_showinfo(
                     "info", f"{get_pretty_name_for_name(main.name)}'s stats rose! (+{granted} EV)"
