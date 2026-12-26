@@ -26,6 +26,7 @@ _COLORS = (
     "gift",
     "gift-glint",
     "gift-gold",
+    "gift-rim",
     "gift-glow",
     *(f"status-{status}" for status in status_names),
     *(f"word-{name}" for name in TYPES),
@@ -117,7 +118,6 @@ _STYLED = f"""
 /* The name of a shiny Pokémon or a gift, in the foil of px-shiny and px-gift. The foil is
    on the text inside, because the name itself has the card's color behind it. */
 #ankimon-hud .gift {{ --shiny: var(--gift); --shiny-glint: var(--gift-glint); }}
-#ankimon-hud .gift.shiny {{ --shiny-glint: var(--gift-gold); }}
 #ankimon-hud .name-line :is(.shiny, .gift) {{ color: var(--shiny); }}
 #ankimon-hud .foil {{
     background: linear-gradient(105deg, var(--shiny) 0 44%, var(--shiny-glint) 0 50%, var(--shiny) 0 53%,
@@ -129,15 +129,28 @@ _STYLED = f"""
     text-shadow: none;
     filter: {_EDGES};
 }}
+#ankimon-hud .gift.shiny .foil {{
+    background-image: linear-gradient(105deg, var(--gift) 0 11%, var(--gift-rim) 0 14%, var(--gift-gold) 0 36%, var(--gift-rim) 0 39%, var(--gift) 0 61%,
+                                      var(--gift-rim) 0 64%, var(--gift-gold) 0 86%, var(--gift-rim) 0 89%, var(--gift) 0);
+    background-position: 25% 0;
+    background-size: 200% 100%;
+}}
 @media (prefers-reduced-motion: no-preference) {{
     /* The page's script turns off every other animation. */
     #ankimon-hud .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite !important; }}
     #ankimon-hud .gift .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite,
                                          ankimon-gift-pulse 2.4s steps(12) infinite alternate !important; }}
+    #ankimon-hud .gift.shiny .foil {{ animation: ankimon-gift-flow 9s steps(150) infinite,
+                                               ankimon-gift-glow 2.4s steps(12) infinite alternate !important; }}
 }}
 @keyframes ankimon-gift-pulse {{
     from {{ filter: brightness(1) drop-shadow(0 0 0 transparent) {_EDGES}; }}
     to {{ filter: brightness(1.25) drop-shadow(0 0 var(--gift-blur) var(--gift-glow)) {_EDGES}; }}
+}}
+@keyframes ankimon-gift-flow {{ from {{ background-position: 200% 0; }} to {{ background-position: 0 0; }} }}
+@keyframes ankimon-gift-glow {{
+    from {{ filter: drop-shadow(0 0 0 transparent) {_EDGES}; }}
+    to {{ filter: drop-shadow(0 0 var(--gift-blur) var(--gift-glow)) {_EDGES}; }}
 }}
 @keyframes ankimon-shiny-glint {{
     0%, 55% {{ background-position: 100% 0; }}

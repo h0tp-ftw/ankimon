@@ -77,7 +77,8 @@ main { flex: 1; min-height: 0; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
 #xp-share :is(.px-shiny, .px-gift) { pointer-events: none; }  /* The tip of the holder says more. */
 #xp-share > span, #xp-share :is(.px-shiny, .px-gift) { flex: 1; min-width: 0; overflow: clip; overflow-clip-margin: 8px; white-space: nowrap; text-overflow: ellipsis; }
-#xp-share :is(.px-shiny, .px-gift) { display: block; }  /* Its dots are in foil too. */
+#xp-share :is(.px-shiny, .px-gift) { display: block; flex: 0 1 auto; width: fit-content; max-width: 100%; }  /* Its dots are in foil too. */
+#xp-share::after { margin-left: auto; }
 /* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
 :is(#xp-share, .dropdown)::after {
     content: "";

@@ -136,10 +136,10 @@
             const look = pokemon.gift ? {weight: 700, fill: 'gift'} : pokemon.shiny ? {weight: 700, fill: 'shiny'} : {weight: 600};
             const name = more => text(pokemon.name, center, 494, {size: 16, ...look, ...more, align: 'center', max: 130, least: 12});
             name();
-            if (pokemon.shiny && pokemon.gift) {  // Its gold glint, which stands still here
+            if (pokemon.shiny && pokemon.gift) {  // Half of it is gold, as without animations
                 pen.save();
                 pen.beginPath();
-                for (const [x, y] of [[-2, 478], [12, 478], [6, 500], [-8, 500]]) pen.lineTo(center + x, y);
+                for (const [x, y] of [[-69, 476], [3, 476], [-3, 502], [-69, 502]]) pen.lineTo(center + x, y);
                 pen.clip();
                 name({fill: 'gift-gold'});
                 pen.restore();
