@@ -1979,6 +1979,9 @@ def kill_pokemon(
     # Handle XP share logic. "oras" mode applies to the whole active team
     # automatically (no holder to pick), so it must run even when
     # trainer.xp_share (the classic-mode holder) was never set.
+    # Defer recipient move/evolution dialogs until the active Pokémon's reward
+    # is also saved, so closing or killing Anki during a dialog cannot drop it.
+    deferred_prompts = []
     xp_share_individual_id = settings_obj.get("trainer.xp_share")
     xp_share_mode = settings_obj.get("trainer.xp_share_mode", "classic")
     if xp_share_individual_id or xp_share_mode == "oras":
@@ -1990,6 +1993,7 @@ def kill_pokemon(
                 main_pokemon.individual_id,
                 exp,
                 xp_share_individual_id,
+                deferred_prompts=deferred_prompts,
             )
         except Exception as e:
             # xp_share_gain_exp's evolution check calls evo_window.ask_pokemon_evo(...)
@@ -2029,7 +2033,18 @@ def kill_pokemon(
         evo_window,
     )
 
+    if not same_battle_context():
+        return
+
     ankimon_tracker_obj.general_card_count_for_battle = 0
+
+    for finish_prompt in deferred_prompts:
+        if not same_battle_context():
+            return
+        try:
+            finish_prompt()
+        except Exception as e:
+            services.logger.log("error", f"XP-share evolution check failed: {e}")
 
 
 # The save whose first catch already ran the Shiny Charm dex scan in
