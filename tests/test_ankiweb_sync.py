@@ -121,6 +121,7 @@ def test_reload_open_profile_replaces_session_and_publishes_without_prompts(
     h = host
     h.session._capture().create()
     h.hooks.profile_did_open = []
+    h.hooks.state_did_change = []
     profile = _exec_profile_hooks(monkeypatch, h.hooks)
     profile.services, profile.mw = h.services, h.mw
     h.services._is_reloading = True

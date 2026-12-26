@@ -850,6 +850,17 @@ def test_release(pc, settings):
     assert pc.release("eevee")["ok"] and settings["trainer.xp_share"] == "pikachu"
 
 
+def test_a_release_can_reach_the_goal_of_a_wish(pc, settings):
+    from Ankimon.functions import item_wishlist
+
+    settings["gui.item_wishlist"] = ["leftovers", "potion"]
+    services.db.add_item("leftovers", 1)
+    item_wishlist.set_goal("leftovers", 2)
+    pc.add("snorlax", held_item="leftovers")
+    assert pc.release("snorlax")["ok"]
+    assert settings["gui.item_wishlist"] == ["potion"] and item_wishlist.goals() == {}
+
+
 def test_a_release_that_fails_halfway_changes_nothing(pc, settings, monkeypatch):
     db = services.db
     pc.add("pikachu", main=True)

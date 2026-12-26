@@ -18,6 +18,7 @@ SHELL_DIRS = (
     "ankimon_pc_web",
     "ankimon_profile_web",
     "ankimon_manager_web",
+    "dialog_boxes",  # Pop-ups that are a page of their own
 )
 PAGES = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.html"))]
 SHEETS = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.css"))]
@@ -34,6 +35,7 @@ PIXEL_FILES = (
     "nav-switcher.",
     "profile.",
     "backup_manager.",
+    "wishlist_popup.",
     "team.",
     "pc.",
     "mobile.",
@@ -169,6 +171,10 @@ def test_fallback_variables_exist():
         (SRC / "ankimon_profile_web" / "gift.css", set()),
         (
             SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
+            set(),
+        ),
+        (
+            SRC / "dialog_boxes" / "item_wishlist" / "wishlist_popup.css",
             set(),
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),

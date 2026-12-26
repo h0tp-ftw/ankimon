@@ -665,6 +665,22 @@ def test_mobile_worker_never_reads_anki_collection(
     assert result == {"done": True}
 
 
+def _record_sync_idles(scheduled):
+    """A ``call_when_anki_idle`` recorder for the mobile-sync callbacks.
+
+    A profile open also hands the Item Wishlist's once-a-day shop check to the
+    same scheduler; those callbacks are not this module's business, so the
+    recorder leaves them out and they never fire.
+    """
+
+    def record(callback, *args, **kwargs):
+        if getattr(callback, "__module__", "").endswith("item_wishlist"):
+            return
+        scheduled.append(callback)
+
+    return record
+
+
 def _open_mobile_profile(
     monkeypatch, review_ids, save_sync=None, *, mobile_enabled=True
 ):
@@ -768,7 +784,7 @@ def test_contended_profile_initializes_once_before_either_sync_callback(
     monkeypatch.setattr(
         background_ops,
         "call_when_anki_idle",
-        lambda callback, reason, **kwargs: scheduled.append(callback),
+        _record_sync_idles(scheduled),
     )
     profile, sync_hook = _open_mobile_profile(monkeypatch, [100])
     assert len(scheduled) == 1
@@ -844,7 +860,7 @@ def test_contended_initialization_keeps_desktop_answers_during_wait(
     monkeypatch.setattr(
         background_ops,
         "call_when_anki_idle",
-        lambda callback, reason, **kwargs: scheduled.append(callback),
+        _record_sync_idles(scheduled),
     )
     profile, _ = _open_mobile_profile(monkeypatch, [100])
     profile.mw.col.db = _FakeCol([100, 101, 102]).db

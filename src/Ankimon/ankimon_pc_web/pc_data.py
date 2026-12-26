@@ -38,6 +38,7 @@ from ..functions.item_usage import (
     UNIMPLEMENTED_ABILITY_ITEMS,
     is_unavailable_in_picker,
 )
+from ..functions.item_wishlist import drop_reached_goal
 from ..functions.learnset_retrieval import get_all_pokemon_moves
 from ..functions.move_locks import (
     change_moves,
@@ -1023,6 +1024,8 @@ class PcData:
                 conn.rollback()
                 raise
         db._clear_reviewer_ownership_cache()
+        if held:
+            drop_reached_goal(held)
         # XP Share would fail with a Pokémon that doesn't exist.
         if str(self._setting("trainer.xp_share", None)) == individual_id:
             services.settings.set("trainer.xp_share", None)

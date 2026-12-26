@@ -60,6 +60,7 @@ from .functions.condition_evolutions import (
     record_move_use,
     tracked_move,
 )
+from .functions.item_wishlist import received_detail, received_message, wished_items
 from .pyobj.error_handler import show_warning_with_traceback
 
 # Shared game state used as bare module globals below. core.bind_runtime_globals()
@@ -429,29 +430,55 @@ def on_review_card(*args):
         s.item_receive_value -= 1
         if s.item_receive_value <= 0:
             s.item_receive_value = random.randint(3, 385)
-            # Reward the item every time this trigger fires (main granted it
-            # unconditionally). display_item() both rolls+grants the reward (via
-            # random_item -> give_item) AND paints the popup; the grant is the
-            # actual reward, the QDialog is only the visual. Two reasons we may
-            # skip the popup: the user turned it off (it interrupts reviews), or
-            # the liveness guard (F24) found the seam window dead — it may have
-            # been closed (its C++ object deleted) since boot. In both cases we
-            # still roll+grant the reward directly via random_item() so it is
-            # never silently dropped; only the popup is skipped.
+            # Reward the item every time this trigger fires. The reward is
+            # rolled and granted here, so it is never dropped: display_item()
+            # only paints it. Two reasons the pop-up may be skipped: the user
+            # turned it off (it interrupts reviews), or the liveness guard
+            # (F24) found the seam window dead — it may have been closed (its
+            # C++ object deleted) since boot. With the pop-up turned off, an
+            # item on the Item Wishlist still gets a pop-up of its own.
             item_window = services.test_window
-            show_item_popup = settings_obj.get(
-                "gui.show_reviewer_popups", True
-            ) and settings_obj.get("gui.pop_up_dialog_message_on_item", True)
-            if show_item_popup and is_alive(item_window):
+            reviewer_popups = settings_obj.get("gui.show_reviewer_popups", True)
+            show_item_popup = reviewer_popups and settings_obj.get(
+                "gui.pop_up_dialog_message_on_item", True
+            )
+            wishes = wished_items()  # An item that reaches its goal leaves the list.
+            try:
+                item_name = random_item()
+            except Exception as exc:
+                item_name = None
+                if services.logger is not None:
+                    services.logger.log("error", f"Could not grant the item reward: {exc}")
+            if show_item_popup and item_name is not None and is_alive(item_window):
                 try:
-                    item_window.display_item()
-                except RuntimeError:
-                    pass
-            else:
+                    item_window.display_item(item_name)
+                except RuntimeError as exc:
+                    if services.logger is not None:
+                        services.logger.log(
+                            "error", f"Failed to display item reward popup: {exc}"
+                        )
+            elif (
+                reviewer_popups
+                and not show_item_popup
+                and settings_obj.get(
+                    "gui.pop_up_dialog_message_wishlist_override", True
+                )
+                and item_name in wishes
+            ):
+                # Presentation only: the reward is already granted, and the
+                # rest of the review (badge, cash) is still due whether the
+                # pop-up succeeds or not. A failure here is logged, not retried.
                 try:
-                    random_item()
-                except Exception:
-                    pass
+                    services.ui.show_wishlist_popup(
+                        received_message(item_name),
+                        detail=received_detail(item_name),
+                        items=[item_name],
+                    )
+                except Exception as exc:
+                    if services.logger is not None:
+                        services.logger.log(
+                            "error", f"Failed to show the wishlist item popup: {exc}"
+                        )
             if not check_for_badge(achievements, 6):
                 receive_badge(6, achievements)
 

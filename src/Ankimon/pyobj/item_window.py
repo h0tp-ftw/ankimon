@@ -529,6 +529,7 @@ class ItemWindow(QWidget):
         from ..battle_loop import _state
         from ..events import events
         from ..poke_engine_hooks import sync_active_pokemon_item
+        from ..functions.item_wishlist import drop_reached_goal
         from ..functions.mobile_sync import mobile_sync_guard
         from ..functions.pokedex_functions import (
             load_items_cost_index,
@@ -572,6 +573,8 @@ class ItemWindow(QWidget):
                 return False
             main.held_item = item_name
             main.everstone = everstone
+        if old:
+            drop_reached_goal(old)
         try:
             sync_active_pokemon_item(_state.new_state, main)
             events.emit(
