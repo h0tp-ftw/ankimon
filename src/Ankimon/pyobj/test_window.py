@@ -1,5 +1,6 @@
 import json
 import time
+import weakref
 
 from aqt import mw
 
@@ -68,6 +69,38 @@ from ..resources import (
 )
 
 
+_ITEM_REWARD_TIMEOUT_MS = 4000
+
+
+class _ItemRewardDialog(QDialog):
+    """Non-activating item reward alert that closes on click or timeout."""
+
+    def __init__(self, parent=None, icon=None, on_close=None):
+        super().__init__(parent)
+        self._on_close = on_close
+        self.setWindowTitle("Item received")
+        if icon is not None:
+            self.setWindowIcon(icon)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, True)
+        self._auto_close_timer = QTimer(self)
+        self._auto_close_timer.setSingleShot(True)
+        self._auto_close_timer.timeout.connect(self.close)
+
+    def mousePressEvent(self, event):
+        event.accept()
+        self.close()
+
+    def closeEvent(self, event):
+        self._auto_close_timer.stop()
+        if self._on_close is not None:
+            on_close, self._on_close = self._on_close, None
+            on_close(self)
+        super().closeEvent(event)
+
+
 class TestWindow(QWidget):
     def __init__(
         self,
@@ -123,6 +156,7 @@ class TestWindow(QWidget):
         # Per-window render caches — see _cached_pixmap()/_scaled_sprite().
         self._pixmap_cache = {}
         self._sprite_cache = {}
+        self._item_dialogs = {}
 
         self.init_ui()
         # self.update()
@@ -1152,22 +1186,34 @@ class TestWindow(QWidget):
         for i, offset in enumerate(offsets):
             QTimer.singleShot(step_ms * i, lambda offset=offset: _step(offset))
 
-    def rate_display_item(self, item):
-        Receive_Window = QDialog(mw)
-        Receive_Window.setWindowTitle("Ankimon")
-        Receive_Window.setWindowIcon(self.windowIcon())
+    def _show_item_dialog(self, item_name):
+        dialog = _ItemRewardDialog(mw, icon=self.windowIcon())
+        dialog_id = id(dialog)
+        win_ref = weakref.ref(self)
+
+        def _discard_dialog(_obj=None):
+            win = win_ref()
+            if win is not None:
+                win._item_dialogs.pop(dialog_id, None)
+
+        dialog._on_close = _discard_dialog
+        dialog.destroyed.connect(_discard_dialog)
+
         layout = QHBoxLayout()
-
-        item_widget = self.pokemon_display_item(item)
-
+        item_widget = self.pokemon_display_item(item_name)
         layout.addWidget(item_widget)
 
-        Receive_Window.setStyleSheet("background-color: rgb(44,44,44);")
-        Receive_Window.setMaximumWidth(512)
-        Receive_Window.setMaximumHeight(320)
+        dialog.setStyleSheet("background-color: rgb(44,44,44);")
+        dialog.setMaximumWidth(512)
+        dialog.setMaximumHeight(320)
+        dialog.setLayout(layout)
 
-        Receive_Window.setLayout(layout)
-        Receive_Window.show()
+        self._item_dialogs[dialog_id] = dialog
+        dialog.show()
+        dialog._auto_close_timer.start(_ITEM_REWARD_TIMEOUT_MS)
+
+    def rate_display_item(self, item):
+        self._show_item_dialog(item)
 
     def display_item(self, item_name=None):
         # Without an item, roll and grant the reward here. With one, show the
@@ -1177,21 +1223,7 @@ class TestWindow(QWidget):
         if item_name is None:
             return
 
-        Receive_Window = QDialog(mw)
-        Receive_Window.setWindowTitle("Ankimon")
-        Receive_Window.setWindowIcon(self.windowIcon())
-        layout = QHBoxLayout()
-
-        item_widget = self.pokemon_display_item(item_name)
-
-        layout.addWidget(item_widget)
-
-        Receive_Window.setStyleSheet("background-color: rgb(44,44,44);")
-        Receive_Window.setMaximumWidth(512)
-        Receive_Window.setMaximumHeight(320)
-
-        Receive_Window.setLayout(layout)
-        Receive_Window.show()
+        self._show_item_dialog(item_name)
 
     def display_pokemon_death(self):
         # Debounce duplicate death renders (same guard as display_battle)
