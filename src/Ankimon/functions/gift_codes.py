@@ -51,7 +51,7 @@ PROBLEMS = {
     "server": "The gift server has a problem. Try again later.",
     "unknown": "There is no gift with this code. Check it and try again.",
     "used": "This gift has already been opened.",
-    "choose": "Choose your Pokémon first. The link is in your Discord message.",
+    "choose": "Choose your Pokémon first. Then open the gift.",
     "expired": "This code has expired. Ask for a new one.",
     "cancelled": "This gift was taken back.",
     "opened": "You have already opened this gift.",
@@ -183,6 +183,11 @@ def _claim_url():
     if url.scheme != "https" and (url.scheme, url.hostname) != ("http", "127.0.0.1"):
         raise GiftProblem("not_set_up")
     return f"{GIFT_SERVER_URL}/claim"
+
+
+def choose_url(code):
+    """The page where the player picks the Pokémon. The part after # stays in the browser."""
+    return f"{GIFT_SERVER_URL}/choose#{code}"
 
 
 def _read_answer(response):

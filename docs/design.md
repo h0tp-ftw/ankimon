@@ -122,7 +122,21 @@ sprites](screenshots/profile/no-sprites.png).
   good (`_carry_locks_and_gift` in `database_manager.py`). Its name is in `px-gift` purple
   wherever that of a shiny one is gold. It can't be traded, which only `why_not_traded` in
   `gift_codes.py` decides. The pop-up closes with the window like the sprite chooser, but
-  not while the server answers.
+  not while the server answers. If the player may choose the Pokémon and hasn't yet, the
+  answer brings a **Choose your Pokémon** button for the page in the browser.
+- A show plays over the whole window when a gift opens (`gift_shows`). The first gift always
+  has [the giant](screenshots/profile/gift-giant.png), then come [the
+  courier](screenshots/profile/gift-moose.png), [the paper](screenshots/profile/gift-unwrap.png),
+  [the claw machine](screenshots/profile/gift-claw.png) and [the
+  fireworks](screenshots/profile/gift-fireworks.png), and then it starts over (`SHOWS` in
+  `gift_bridge.py`).
+  - `engine.js` runs a show, and says at its top how one is made. Each is one file that draws
+    pixels on canvases, and only the script of the next one is loaded.
+  - A click or any key skips to the end, and the buttons work as soon as the gift stands there.
+    The end lives on slowly for as long as the pop-up is open, and it winds down: a party
+    that just stops looked like a mistake.
+  - With reduced motion only the last picture shows. A show that fails never keeps the gift.
+  - `python -m harness.checks.probe_real_gift_shows` plays all of them in a real browser.
 - Badge names live in `addon_files/badges.json`. Keep them short, because a badge
   has little room on the page. Leave out the final "!", which the badge pop-up adds.
 

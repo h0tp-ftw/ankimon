@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226.3">
     <link rel="stylesheet" href="profile.css?v=20261224.3">
-    <link rel="stylesheet" href="gift.css?v=20261226">
+    <link rel="stylesheet" href="gift.css?v=20261226.1">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -147,6 +147,7 @@
                 <p id="gift-status" role="status"></p>
                 <div class="button-row">
                     <button type="button" class="px-button" data-close>Cancel</button>
+                    <button type="button" class="px-button" id="gift-choose" hidden>Choose your Pokémon</button>
                     <button class="px-button primary">Open</button>
                 </div>
             </form>
@@ -166,7 +167,8 @@
     <script src="../web/pixel-menu.js?v=20261225"></script>
     <script src="../ankimon_items_web/nav-switcher.js?v=20261225"></script>
     <script src="trainer-card.js?v=20261225"></script>
-    <script src="gift.js?v=20261226.1"></script>
+    <script src="gift_shows/engine.js?v=20261226"></script>
+    <script src="gift.js?v=20261226.2"></script>
     <script src="profile.js?v=20261225.2"></script>
 </body>
 </html>

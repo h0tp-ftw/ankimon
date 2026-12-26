@@ -387,9 +387,12 @@ def _check_gift_code(profile, session):
     assert profile.js(status) == ""
     profile.press(Qt.Key.Key_Return)
     profile.wait(f"{status} === {json.dumps(PROBLEMS['offline'])}", "not offline")
+    # A show plays, and the first key only ends it. probe_real_gift_shows has all of them.
     with patch.object(gift_bridge, "request_gift", return_value=gift):
         profile.press(Qt.Key.Key_Return)
-        profile.wait(f"{step} === 'open'", "the present did not open")
+        profile.wait("GiftShow.running && GiftShow.state?.phase === 'open'", "no show")
+        profile.press(Qt.Key.Key_Return)
+        profile.wait(f"{step} === 'open' && !GiftShow.running", "the present did not open")
     # Its name is purple, here and in the tile, and only screen readers get the words.
     profile.wait_for_text("#gift-opened h3 .px-shiny.px-gift", "Shiny Gift Pichu")
     profile.wait_for_text("[data-part=recent] .px-shiny.px-gift", "Shiny Gift Pichu")
@@ -419,7 +422,14 @@ def _check_gift_code(profile, session):
         refuse = query.call_args.args[2]
         refuse(gift_bridge.GiftProblem("choose"))
     profile.wait(f"{status} === {json.dumps(PROBLEMS['choose'])}", "no answer")
-    assert profile.js(value) == "K7QM2XPD9RTA"
+    assert profile.js(value) == "K7QM2XPD9RTA" and not profile.js("GiftShow.running")
+    # The page to choose on is one press away, and then the next press opens the gift.
+    with patch.object(gift_bridge.QDesktopServices, "openUrl", return_value=True) as browser:
+        profile.press(Qt.Key.Key_Return)
+        profile.wait("document.activeElement.textContent === 'Open'", "did not go on to Open")
+    assert browser.call_args.args[0].toString().endswith("/choose#K7QM2XPD9RTA")
+    profile.press(Qt.Key.Key_Up, "a")
+    profile.wait("document.getElementById('gift-choose').hidden", "still for the old code")
     profile.press(Qt.Key.Key_Escape)
     profile.wait(f"!{is_open}", "Escape did not close the pop-up")
     assert profile.window.isVisible(), "Escape closed the window"

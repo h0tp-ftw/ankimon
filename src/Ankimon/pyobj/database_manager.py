@@ -2045,6 +2045,12 @@ class AnkimonDB:
                 conn.rollback()
                 raise
 
+    def count_opened_gifts(self) -> int:
+        """How many gifts this save has opened."""
+        return self.execute(
+            "SELECT COUNT(*) FROM pokemon_history WHERE individual_id GLOB 'gift-claim:*'"
+        ).fetchone()[0]
+
     def get_gift_note(self, gift_id: str) -> str:
         """What the giver wrote with a gift that this save opened, or ""."""
         row = self.execute(

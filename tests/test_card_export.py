@@ -68,7 +68,7 @@ def test_only_sprite_folders_are_read(tmp_path):
     addon, user = tmp_path / "addon", tmp_path / "user_files"
 
     def find(url):
-        return card_export._picture_file(url, addon, user)
+        return card_export.picture_file(url, addon, user)
 
     trainers = addon.resolve() / "addon_sprites" / "trainers"
     assert find("../addon_sprites/trainers/ash.png") == trainers / "ash.png"

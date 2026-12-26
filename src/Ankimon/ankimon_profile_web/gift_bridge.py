@@ -2,20 +2,26 @@
 
 import json
 
-from PyQt6.QtCore import QObject, pyqtSlot
+from PyQt6.QtCore import QObject, QUrl, pyqtSlot
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QApplication
 
 from ..background_ops import run_query
 from ..functions.gift_codes import (
     GiftProblem,
+    choose_url,
     claim_id,
     read_code,
     request_gift,
     save_gift,
 )
 from ..services import services
-from ..utils import is_alive
+from ..utils import is_alive, png_to_base64
+from .card_export import picture_file
 from .profile_data import _local_species_name
+
+# In gift_shows. The first gift of a player shows the first of them, and so on.
+SHOWS = ("giant", "moose", "unwrap", "claw", "fireworks")
 
 
 class GiftBridge(QObject):
@@ -41,6 +47,28 @@ class GiftBridge(QObject):
     def codeInClipboard(self):
         code = self.findCode(QApplication.clipboard().text())
         return "" if code.replace("-", "") == self._opened else code
+
+    @pyqtSlot(result=str)
+    def nextShow(self):
+        try:
+            return SHOWS[services.db.count_opened_gifts() % len(SHOWS)]
+        except Exception as error:
+            services.logger.log("error", f"No show for a gift: {error}")
+            return ""
+
+    @pyqtSlot(str, result=str)
+    def picture(self, url):
+        """A sprite as a data URL, or "": the page can't read the pixels of a file."""
+        from ..resources import user_path
+
+        path = picture_file(url, self._w.addon_dir, user_path)
+        return png_to_base64(str(path)) if path and path.suffix == ".png" else ""
+
+    @pyqtSlot(str, result=bool)
+    def choosePokemon(self, text):
+        """Open the page where the player picks the Pokémon for this code."""
+        code = read_code(text)
+        return bool(code and QDesktopServices.openUrl(QUrl(choose_url(code))))
 
     @pyqtSlot(str)
     def openGift(self, text):
@@ -95,7 +123,10 @@ class GiftBridge(QObject):
 
     def _refuse(self, error):
         if isinstance(error, GiftProblem):
-            self._answer({"problem": str(error)}, f"Your gift was not opened. {error}")
+            answer = {"problem": str(error)}
+            if error.reason == "choose":
+                answer["choose"] = True
+            self._answer(answer, f"Your gift was not opened. {error}")
             return
         self._answer({"problem": ""})
         try:

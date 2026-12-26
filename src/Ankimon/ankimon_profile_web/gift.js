@@ -1,5 +1,5 @@
 // The pop-up on Profile that opens a gift code. gift_bridge.py asks the server and saves
-// the Pokémon. Its answer comes to showGift.
+// the Pokémon. Its answer comes to showGift. A show from gift_shows plays around it.
 
 (function () {
     'use strict';
@@ -17,17 +17,25 @@
         $('gift-code').append(box);
         return box;
     });
+    const show = window.GiftShow;
     // The buttons that show now
-    const buttons = () => Array.from(popUp.querySelectorAll(popUp.dataset.step === 'open' ? '#gift-opened button' : '#gift-form button'));
+    const buttons = () => Array.from(popUp.querySelectorAll(`${popUp.dataset.step === 'open' ? '#gift-opened' : '#gift-form'} button:not([hidden])`));
     // profile.js connects it once the page has its channel.
     const bridge = new Promise(resolve => { window.connectGift = resolve; });
+    show.getFile = async path => (await bridge).picture(path);
 
     // "closed" is a present with the form under it, "busy" waits for the server.
-    function setStep(step, status = '') {
+    function setStep(step, status, choose) {
         popUp.dataset.step = step;
-        $('gift-status').textContent = status;
+        say(status, choose);
         for (const box of boxes) box.readOnly = step === 'busy';
         for (const button of buttons()) button.disabled = step === 'busy';
+    }
+
+    // `choose` adds the button for a gift whose Pokémon the player picks.
+    function say(status = '', choose = false) {
+        $('gift-status').textContent = status;
+        $('gift-choose').hidden = !choose;
     }
 
     // As in K7QM-2XPD-9RTA
@@ -46,7 +54,7 @@
 
     // What is typed or pasted in a box: a part of a code, or a text with a whole one in it
     async function enter(text, at) {
-        $('gift-status').textContent = '';
+        say();
         if (text.length < 14 && charactersIn(text).length < 12) {
             fill(text, at);
             return;
@@ -59,23 +67,33 @@
     }
 
     // It starts at the first empty box. In a full row, the next code replaces the old one.
-    function askForCode(problem) {
-        setStep('closed', problem);
-        (boxes.find(box => !box.value) || boxes[0]).focus();
+    function askForCode(problem, choose = false) {
+        setStep('closed', problem, choose);
+        (choose ? $('gift-choose') : boxes.find(box => !box.value) || boxes[0]).focus();
     }
 
     // The opened side is only hidden, and a long note would keep the box tall.
     function startOver() {
+        show.end();
+        nextShow();
         for (const box of boxes) box.value = '';
         $('gift-from').textContent = $('gift-note').textContent = '';
         askForCode();
     }
 
+    let ready = null;
+    function nextShow() {
+        ready = bridge.then(gift => gift.nextShow()).then(show.choose);
+    }
+
     window.openGift = async function () {
         if (!popUp.open) popUp.showModal();
-        if (popUp.dataset.step === 'busy') return;
+        if (['busy', 'show'].includes(popUp.dataset.step)) return;
         if (popUp.dataset.step === 'open') startOver();
-        else askForCode($('gift-status').textContent);
+        else {
+            nextShow();
+            askForCode($('gift-status').textContent, !$('gift-choose').hidden);
+        }
         const before = codeInBoxes();
         const code = await (await bridge).codeInClipboard();
         // A newly copied code replaces what is left from the last time.
@@ -86,13 +104,17 @@
 
     // While the server answers, the pop-up stays, like the one that prepares a backup.
     window.closeGift = function () {
-        if (popUp.dataset.step !== 'busy') popUp.close();
+        if (popUp.dataset.step === 'show') show.skip();
+        else if (popUp.dataset.step !== 'busy') popUp.close();
     };
 
     // The note and the names are only ever set as text.
-    window.showGift = function ({problem, name, level, shiny, sprite, art, note, from}) {
+    let last = null;
+    window.showGift = function (answer) {
+        const {problem, choose, name, level, shiny, sprite, art, note, from} = last = answer;
         if (!name) {
-            askForCode(problem);
+            show.end();
+            askForCode(problem, choose);
             return;
         }
         $('gift-words').textContent = shiny ? 'Shiny Gift ' : 'Gift ';
@@ -122,13 +144,22 @@
 
     function reveal({type}) {
         $('present').classList.toggle('no-sprite', type === 'error');
-        setStep('open');
-        popUp.focus();  // No button is chosen yet. Enter closes it.
+        const finish = () => {
+            setStep('open');
+            popUp.focus();  // No button is chosen yet. Enter closes it.
+        };
+        if (show.running) show.open(last, finish);
+        else finish();
     }
 
     function onKeyDown(event) {
         const {key, target} = event;
         if (!popUp.open || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (show.running && !show.landed && popUp.dataset.step !== 'busy') {  // Any key ends the show, and only that.
+            if (!event.repeat) show.skip();
+            event.preventDefault();
+            return;
+        }
         const at = boxes.indexOf(target);
         const row = at < 0 ? buttons() : boxes;
         const side = {ArrowLeft: -1, ArrowRight: 1}[key];
@@ -147,7 +178,8 @@
 
     function erase(at) {
         if (boxes[at].readOnly) return;
-        $('gift-status').textContent = boxes[at].value = '';
+        say();
+        boxes[at].value = '';
         boxes[at].focus();
     }
 
@@ -159,6 +191,8 @@
             return;
         }
         setStep('busy', 'Asking the gift server…');
+        await ready;  // Somebody can press Enter before the show has loaded.
+        show.begin();
         (await bridge).openGift(codeInBoxes());
     });
     // The page makes every change itself, so that a box never has two characters. Undo does
@@ -183,11 +217,19 @@
     picture.addEventListener('load', reveal);
     picture.addEventListener('error', reveal);
     $('gift-again').addEventListener('click', startOver);
+    $('gift-choose').addEventListener('click', async () => {
+        const opened = await (await bridge).choosePokemon(codeInBoxes());
+        say(opened ? 'Choose it in your browser, then press Open.' : 'The page could not be opened. The link is in your Discord message.', true);
+        if (opened) buttons().at(-1).focus();
+    });
+    popUp.addEventListener('close', () => show.end());
     // A click on the shade closes it. Letting go of the mouse out there after selecting
     // text does not.
     let pressed = null;
     popUp.addEventListener('pointerdown', event => { pressed = event.target; });
     popUp.addEventListener('click', event => {
+        // The buttons work as soon as the gift stands there.
+        if (show.running && !(show.landed && event.target.closest('button'))) return show.skip();
         if ((event.target === popUp && pressed === popUp) || event.target.closest('[data-close]')) window.closeGift();
     });
     document.addEventListener('keydown', onKeyDown);

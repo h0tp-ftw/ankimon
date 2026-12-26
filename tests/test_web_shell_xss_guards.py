@@ -77,8 +77,13 @@ def test_profile_never_builds_html_from_a_string():
     # The note of a gift comes from a server.
     gift = PROFILE_JS.with_name("gift.js").read_text(encoding="utf-8")
 
+    shows = "".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(PROFILE_JS.with_name("gift_shows").glob("*.js"))
+    )
+
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
-        assert sink not in source + gift
+        assert sink not in source + gift + shows
     assert "element.textContent = text" in source
 
 

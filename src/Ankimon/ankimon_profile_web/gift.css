@@ -59,9 +59,18 @@ body:not(.ankimon-sprites-hidden) #present:not(.no-sprite) .ball, .no-sprite img
     [data-step="open"] .lid { animation: gift-lid 0.56s steps(7) both; }
     [data-step="open"] :is(img, .ball) { animation: gift-rise 0.64s steps(16) 0.24s backwards; }
     [data-step="open"] #present i { animation: gift-light 1.2s steps(6) 0.16s; }
+    .staged #gift-opened > * { animation: gift-words 0.3s steps(4) both; }
 }
 @keyframes gift-shake { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
 @keyframes gift-lid { from { visibility: visible; } 99% { visibility: visible; opacity: 1; } to { visibility: hidden; transform: translate(42px, -42px); opacity: 0; } }
 /* Nothing shows below the edge of the present, or a wide Pokémon would stick out of its sides. */
 @keyframes gift-rise { from { transform: translateY(var(--sunk)); clip-path: inset(0 0 calc(var(--sunk) + var(--rim))); } to { transform: none; clip-path: inset(0 0 var(--rim)); } }
 @keyframes gift-light { 30% { opacity: 0.32; } }
+
+/* While a show plays: the pop-up keeps its place and its size, and the show draws the present. */
+.gift-layer { position: fixed; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }
+#gift-dialog > .px-box { position: relative; z-index: 2; }
+#gift-dialog[data-step="show"] :is(#gift-title, #gift-form, #gift-opened, #present > *) { visibility: hidden; }
+#gift-dialog.staged :is(.lid, img, .ball, i) { animation: none !important; }
+#gift-dialog.staged:not(.landed) #present > * { visibility: hidden !important; }
+@keyframes gift-words { from { opacity: 0; translate: 0 8px; } }

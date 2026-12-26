@@ -140,7 +140,8 @@ def test_the_page_calls_only_slots_that_exist():
     profile = (WEB / "profile.js").read_text(encoding="utf-8")
     bridge = (WEB / "gift_bridge.py").read_text(encoding="utf-8")
     slots = set(re.findall(r"@pyqtSlot\([^\n]*\)\n    def (\w+)\(", bridge))
-    assert slots == set(re.findall(r"\(await bridge\)\.(\w+)\(", page))
+    called = r"(?:\(await bridge\)|bridge\.then\(gift => gift)\.(\w+)\("
+    assert slots == set(re.findall(called, page))
     offered = set(re.findall(r"window\.(\w+Gift) =", page))
     assert set(re.findall(r"window\.(\w+Gift)\(", bridge + profile)) == offered
 
@@ -179,7 +180,9 @@ def test_a_gift_is_asked_for_once_and_shown(gifts):
 def test_a_refused_gift_says_why_and_can_be_tried_again(gifts, reply, reason):
     gifts.server.reply = reply
     gifts.bridge.openGift(MESSAGE)
-    assert gifts.finish() == {"problem": gift_codes.PROBLEMS[reason]}
+    answer = {"problem": gift_codes.PROBLEMS[reason]}
+    # The page then has a button for it.
+    assert gifts.finish() == {**answer, **({"choose": True} if reason == "choose" else {})}
     gifts.server.reply = None
     gifts.bridge.openGift(MESSAGE)
     assert gifts.finish()["name"] == "Pichu"
@@ -280,6 +283,59 @@ def test_another_error_is_reported(gifts, monkeypatch, step):
 def test_the_code_in_a_pasted_text_is_found(gifts, text, code):
     assert gifts.bridge.findCode(text) == code
     assert not gifts.server.requests
+
+
+def test_each_gift_has_another_show(gifts, monkeypatch):
+    """The first one shows the giant. A code that was refused doesn't count."""
+    files = {path.stem for path in (WEB / "gift_shows").glob("*.js")}
+    assert files == {*gift_bridge.SHOWS, "engine"}
+    for name in gift_bridge.SHOWS:
+        script = (WEB / "gift_shows" / f"{name}.js").read_text(encoding="utf-8")
+        assert re.findall(r"GiftShow\.add\('(\w+)'", script) == [name]
+
+    seen = []
+    for number in range(6):
+        seen.append(gifts.bridge.nextShow())
+        gifts.server.reply = (410, {"error": "expired"})
+        gifts.bridge.openGift(MESSAGE)
+        gifts.finish()
+        assert gifts.bridge.nextShow() == seen[-1]
+        gifts.server.reply = (200, {"gift": {**GIFT, "id": f"gift-{number}"}})
+        gifts.bridge.openGift(MESSAGE)
+        gifts.finish()
+    assert seen == ["giant", "moose", "unwrap", "claw", "fireworks", "giant"]
+    # Without a show the gift still opens.
+    monkeypatch.setattr(gifts.db, "count_opened_gifts", MagicMock(side_effect=OSError))
+    assert gifts.bridge.nextShow() == ""
+
+
+def test_a_show_gets_sprites_and_nothing_else(gifts, monkeypatch):
+    sprites = gifts.path / "sprites" / "front_default"
+    sprites.mkdir(parents=True)
+    (sprites / "25.png").write_bytes(b"picture")
+    (sprites / "25.txt").write_bytes(b"secret")
+    monkeypatch.setattr("Ankimon.resources.user_path", gifts.path)
+    gifts.window.addon_dir = gifts.path
+    front = "../user_files/sprites/front_default"
+    assert gifts.bridge.picture(f"{front}/25.png") == "data:image/png;base64,cGljdHVyZQ=="
+    for url in (
+        f"{front}/26.png",
+        f"{front}/25.txt",
+        "../user_files/sprites/../ankimon.db",
+        "",
+    ):
+        assert gifts.bridge.picture(url) == ""
+
+
+def test_the_page_to_choose_a_pokemon_opens_in_the_browser(gifts, monkeypatch):
+    browser = MagicMock(return_value=True)
+    monkeypatch.setattr(gift_bridge.QDesktopServices, "openUrl", browser)
+    monkeypatch.setattr(gift_codes, "GIFT_SERVER_URL", "https://gifts.example")
+    assert gifts.bridge.choosePokemon("k7qm-2xpd-9rta") is True
+    url = browser.call_args.args[0].toString()
+    assert url == "https://gifts.example/choose#K7QM2XPD9RTA"
+    assert gifts.bridge.choosePokemon("no code") is False
+    browser.assert_called_once()
 
 
 def test_a_copied_code_is_only_filled_in(gifts, monkeypatch):
