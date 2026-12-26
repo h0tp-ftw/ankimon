@@ -589,28 +589,83 @@ def detect_mobile_reviews(
     ]
 
 
-# Residual known edge (deliberately NOT auto-recovered): a mobile review can sync
-# in with a revlog id OLDER than the desktop's latest review, so it lands at or
-# below the monotonic watermark and the ``id > watermark`` detector above never
-# sees it. Registering the post-sync hook (setup_ankimon_sync_hooks) makes the
-# watermark advance AFTER a sync rather than speculatively, which shrinks this
-# window; the remainder is benign (a few reviews just don't become battles).
-# It is NOT closed by scanning below the watermark, because that window also
-# contains ordinary desktop reviews Ankimon already battled and there is no
-# durable record that reliably distinguishes them (desktop_processed_reviews is
-# pruned as the watermark advances) — such a scan would re-queue already-credited
-# desktop reviews as phantom mobile battles (double XP). A safe recovery would
-# require a durable, age-pruned processed-review ledger; left as future work.
+# Keep a 7-day lookback window behind the newest review for unlinked saves
+# (matching save_sync.paired_review_boundary) so a phone review answered earlier
+# is still found if it syncs after a newer desktop session. Desktop reviews
+# inside that window stay protected in desktop_processed_reviews (only pruned
+# once the watermark advances past them), and already-queued or resolved phone
+# reviews stay protected in pending_mobile_battles. Because the watermark never
+# moves backwards, upgrading from an exact watermark starts the window at that
+# watermark instead of re-scanning older already-pruned desktop reviews.
+# Reviews arriving more than 7 days behind the latest review remain outside the
+# window.
+
+
+def known_mobile_revlog_ids(ankimon_db, boundary: int) -> set[int]:
+    """Return revlog IDs already queued or resolved above ``boundary``."""
+    return {
+        int(row[0])
+        for row in ankimon_db.execute(
+            "SELECT revlog_id FROM pending_mobile_battles WHERE revlog_id > ?",
+            (boundary,),
+        ).fetchall()
+    }
+
+
+def review_window_watermark(
+    boundary: int,
+    max_revlog_id: int | float | None,
+    *,
+    discarded_max_id: int | None = None,
+) -> int:
+    """Return the next watermark kept one lookback window behind ``max_revlog_id``.
+
+    Never moves backwards, and advances past ``discarded_max_id`` when
+    ``MOBILE_QUEUE_CAP`` permanently drops older reviews so they are not
+    re-queued on the next sync.
+    """
+    from ..save_sync import REVIEW_LOOKBACK_MS
+
+    target = int(boundary)
+    if isinstance(max_revlog_id, (int, float)):
+        target = max(target, int(max_revlog_id) - REVIEW_LOOKBACK_MS)
+    if discarded_max_id is not None:
+        target = max(target, int(discarded_max_id))
+    return target
+
+
+def persist_resolved_desktop_card_ids(db, col, boundary: int) -> None:
+    """Persist revlog IDs resolved from the in-memory card-ID fallback.
+
+    Only runs when ``record_desktop_review`` had to fall back to a card ID
+    (Anki didn't expose the exact revlog ID). Because the lookback window keeps
+    the watermark behind recent reviews after ``clear_desktop_session()`` runs,
+    those resolved IDs must be recorded in ``desktop_processed_reviews`` or the
+    next sync would re-queue them as mobile battles.
+    """
+    if db is None or col is None or not _desktop_session_card_ids:
+        return
+    try:
+        placeholders = ",".join("?" for _ in _desktop_session_card_ids)
+        rows = col.db.list(
+            f"SELECT id FROM revlog WHERE cid IN ({placeholders})",
+            *list(_desktop_session_card_ids),
+        )
+        for r_id in rows:
+            if r_id > boundary:
+                db.record_desktop_processed_review(r_id)
+    except Exception:
+        pass
 
 
 def process_mobile_reviews_after_sync(col, ankimon_db, settings_obj, logger) -> int:
     """
     Full post-sync pipeline:
     1. Read watermark from DB
-    2. Diff revlog against session set
+    2. Diff revlog against desktop session and already-known mobile battles
     3. Apply system cap (MOBILE_QUEUE_CAP)
     4. Queue new mobile battles (INSERT OR IGNORE)
-    5. Advance watermark to max(revlog.id) right now
+    5. Advance watermark to max(watermark, max(revlog.id) - lookback, discarded_max)
     6. Clear session set
     Returns count of newly queued battles.
     """
@@ -622,16 +677,20 @@ def process_mobile_reviews_after_sync(col, ankimon_db, settings_obj, logger) -> 
 
         rebase_after_import(ankimon_db, col)
         watermark = ankimon_db.get_mobile_watermark()
-        desktop_ids = get_desktop_session_revlog_ids()
+        desktop_ids = get_desktop_session_revlog_ids(col)
+        persist_resolved_desktop_card_ids(ankimon_db, col, watermark)
+        known_ids = known_mobile_revlog_ids(ankimon_db, watermark)
 
-        all_mobile = detect_mobile_reviews(col, watermark, desktop_ids)
+        all_mobile = detect_mobile_reviews(col, watermark, desktop_ids | known_ids)
 
         # Apply cap — take the MOST RECENT N (highest revlog IDs). The dropped
         # oldest reviews are permanently discarded (the watermark advances past
         # them below), so this must NOT be silent: surface a user-visible
         # warning, not just an info log line.
+        discarded_max_id = None
         if len(all_mobile) > MOBILE_QUEUE_CAP:
             discarded = len(all_mobile) - MOBILE_QUEUE_CAP
+            discarded_max_id = all_mobile[-MOBILE_QUEUE_CAP - 1]["id"]
             msg = (
                 f"Mobile sync: {len(all_mobile)} new reviews exceed the "
                 f"{MOBILE_QUEUE_CAP} system cap — the {discarded} oldest were "
@@ -647,9 +706,14 @@ def process_mobile_reviews_after_sync(col, ankimon_db, settings_obj, logger) -> 
 
         newly_queued = ankimon_db.queue_mobile_battles(all_mobile)
 
-        # Advance watermark to max revlog.id in the collection right now
-        new_watermark = col.db.scalar("SELECT MAX(id) FROM revlog") or watermark
-        ankimon_db.set_mobile_watermark(new_watermark)
+        # Keep a lookback window behind max revlog.id so late-arriving phone
+        # reviews remain detectable; never move backwards.
+        max_revlog_id = col.db.scalar("SELECT MAX(id) FROM revlog")
+        new_watermark = review_window_watermark(
+            watermark, max_revlog_id, discarded_max_id=discarded_max_id
+        )
+        if new_watermark > watermark:
+            ankimon_db.set_mobile_watermark(new_watermark)
 
         # Clear session set — next inter-sync interval starts fresh
         clear_desktop_session()
