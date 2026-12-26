@@ -255,3 +255,28 @@ def test_swap_repaints_the_open_web_shell_in_the_new_accounts_theme(swap_env):
 
     refreshes = [call[0] for call in shell.method_calls if call[0] != "isVisible"]
     assert refreshes[-2:] == ["apply_theme", "update_ui_data"]
+
+
+@pytest.mark.parametrize("was_registered", [True, False])
+def test_swap_reregisters_overview_hooks_and_refreshes(
+    swap_env, monkeypatch, was_registered
+):
+    """After switching accounts, overview hooks must match the new account's
+    setting and the deck list must refresh (forcing refresh when hooks were
+    previously registered so a disabled setting clears the old grid)."""
+    swap_env.update_main_pokemon.return_value = (swap_env.main_pokemon, False)
+    swap_env.services._overview_team_hook_handlers = (
+        (("hook", "handler"),) if was_registered else ()
+    )
+
+    events = []
+    overview_stub = _stub_module(
+        "Ankimon.gui_classes.overview_team",
+        register_overview_hooks=lambda: events.append(("register",)),
+        refresh_team_overview=lambda force=False: events.append(("refresh", force)),
+    )
+    monkeypatch.setitem(sys.modules, "Ankimon.gui_classes.overview_team", overview_stub)
+
+    swap_env.singletons.swap_ankimon_account()
+
+    assert events == [("register",), ("refresh", was_registered)]
