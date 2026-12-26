@@ -287,6 +287,35 @@ def test_no_catch_after_loss_or_reward_for_a_released_companion(mobile):
     assert s.rows() == after
 
 
+def test_no_reward_when_the_xp_share_holder_is_released_before_payment(
+    mobile, monkeypatch
+):
+    s = mobile
+    holder = s.create(individual_id="HOLDER", active=False)
+    s.settings.set("trainer.xp_share", holder.individual_id)
+    s.db.set_config_value("trainer.xp_share", holder.individual_id)
+    preview = s.preview()
+    split = s.sync._xp_share_split
+    after = []
+
+    def split_then_release(*args, **kwargs):
+        share = split(*args, **kwargs)
+        assert share[1][holder.individual_id] > 0
+        with s.db._get_connection() as conn:
+            conn.execute(
+                "DELETE FROM captured_pokemon WHERE individual_id=?",
+                (holder.individual_id,),
+            )
+        after.append(s.rows())
+        return share
+
+    monkeypatch.setattr(s.sync, "_xp_share_split", split_then_release)
+    result = s.commit("defeat", preview)
+    assert result["stale"] and not result["success"]
+    assert "XP Share" in result["error"]
+    assert s.rows() == after[0]
+
+
 def test_replay_and_bulk_work_are_bound_to_the_scan_at_click_time(mobile, monkeypatch):
     s = mobile
     sync = Mock()

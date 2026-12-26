@@ -2721,6 +2721,14 @@ def commit_replay_outcome(
                 raise StaleMobileReplay(
                     "The companion is no longer available. Replay the battle again."
                 )
+            # Released since the split: half of the XP would go to nobody.
+            if grant_xp < total_xp and any(
+                db.get_pokemon(target_id) is None for target_id in share_targets
+            ):
+                raise StaleMobileReplay(
+                    "The XP Share holder is no longer available. "
+                    "Replay the battle again."
+                )
             if battle_xp and "permission" in outcome_data:
                 # The transaction holds the writer by now, so this is the item
                 # that the reward above used.
