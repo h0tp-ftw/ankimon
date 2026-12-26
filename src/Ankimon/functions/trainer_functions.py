@@ -567,14 +567,24 @@ def find_trainer_rank(highest_level, trainer_level):
         return "Unknown Rank"
 
 
-def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
+def _grant_xp_to_pokemon(
+    logger,
+    settings_obj,
+    evo_window,
+    individual_id,
+    exp,
+    *,
+    deferred_prompts=None,
+):
     """Apply XP and uncapped friendship to one stored Pokémon by individual_id.
 
     Save level-ups and rewards before evolution prompts. Shared by both
     XP Share modes below (classic grants this to one chosen holder; ORAS
-    grants it to every other team member). Returns False if the Pokémon
-    no longer exists (released/traded since it was selected/added to the
-    team), True otherwise."""
+    grants it to every other team member). When ``deferred_prompts`` is a list,
+    move-learning and evolution checks are appended to it instead of running
+    immediately so callers can finish saving other rewards before any dialog
+    opens. Returns False if the Pokémon no longer exists (released/traded
+    since it was selected/added to the team), True otherwise."""
     from ..business import update_saved_cp
 
     db = services.db
@@ -671,88 +681,108 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
 
         update_saved_cp(pokemon)
 
-    if levels_gained > 0:
-        try:
-            _learn_levelup_moves(
-                logger, pokemon, current_level - levels_gained, current_level
-            )
-        except Exception as error:
-            logger.log(
-                "error", f"XP Share move learning failed for {individual_id}: {error}"
-            )
+    def _finish_grant():
+        nonlocal msg, pokemon, evolution_triggered
         if services.db is not db or db.identity_token() != db_identity:
             return True
-        pokemon = db.get_pokemon(individual_id)
-        if pokemon is None:
-            return False
 
-    # Check for evolution
-    evo_id = check_evolution_for_pokemon(
-        pokemon["individual_id"],
-        pokemon["id"],
-        pokemon["level"],
-        evo_window,
-        pokemon.get("everstone", False),
-        pokemon.get("evolution_rejected", False),
-        current_attacks=pokemon.get("attacks"),
-        gender=pokemon.get("gender"),
-        nature=pokemon.get("nature"),
-    )
+        if levels_gained > 0:
+            try:
+                _learn_levelup_moves(
+                    logger, pokemon, current_level - levels_gained, current_level
+                )
+            except Exception as error:
+                logger.log(
+                    "error",
+                    f"XP Share move learning failed for {individual_id}: {error}",
+                )
+            if services.db is not db or db.identity_token() != db_identity:
+                return True
+            pokemon = db.get_pokemon(individual_id)
+            if pokemon is None:
+                return False
 
-    if evo_id is not None:
-        evo_disp_name = return_name_for_id(evo_id)
-        evo_disp_name = (
-            get_pretty_name_for_name(evo_disp_name) if evo_disp_name else str(evo_id)
+        # Check for evolution
+        evo_id = check_evolution_for_pokemon(
+            pokemon["individual_id"],
+            pokemon["id"],
+            pokemon["level"],
+            evo_window,
+            pokemon.get("everstone", False),
+            pokemon.get("evolution_rejected", False),
+            current_attacks=pokemon.get("attacks"),
+            gender=pokemon.get("gender"),
+            nature=pokemon.get("nature"),
         )
-        msg += f"{get_pretty_name_for_name(pokemon['name'])} is about to evolve to {evo_disp_name} at level {pokemon['level']}"
-        evolution_triggered = True
 
-    # Secondary friendship/time-of-day evolution check. Only fires if the level
-    # check above did not already prompt an evolution (avoids double-prompting).
-    if not evolution_triggered and evo_window is not None:
-        try:
-            friendship_evo_id = check_friendship_evolution_for_pokemon(
-                pokemon["individual_id"],
-                pokemon["id"],
-                evo_window,
-                pokemon.get("everstone", False),
-                pokemon.get("friendship", 0),
-                pokemon.get("evolution_rejected", False),
-                # Both values are already loaded in `pokemon`; passing them
-                # avoids a synchronous DB read on the XP-share review path.
-                attacks=pokemon.get("attacks"),
-                pokemon_defeated=pokemon.get("pokemon_defeated", 0),
-                gender=pokemon.get("gender"),
+        if evo_id is not None:
+            evo_disp_name = return_name_for_id(evo_id)
+            evo_disp_name = (
+                get_pretty_name_for_name(evo_disp_name)
+                if evo_disp_name
+                else str(evo_id)
             )
-        except RuntimeError as error:
-            # A deleted Qt window cannot prompt, but its recipient's reward is
-            # already committed. Continue distributing ORAS rewards to the
-            # rest of the team; a later victory can offer this evolution again.
-            logger.log(
-                "error",
-                f"XP Share evolution prompt failed for {individual_id}: {error}",
-            )
-            return True
-        if friendship_evo_id is not None:
-            friendship_evo_name = return_name_for_id(friendship_evo_id)
-            friendship_evo_name = (
-                get_pretty_name_for_name(friendship_evo_name)
-                if friendship_evo_name
-                else str(friendship_evo_id)
-            )
-            msg += evo_window.translator.translate(
-                "pokemon_about_to_evolve_friendship",
-                main_pokemon_name=get_pretty_name_for_name(pokemon["name"]),
-                evo_pokemon_name=friendship_evo_name,
-            )
+            msg += f"{get_pretty_name_for_name(pokemon['name'])} is about to evolve to {evo_disp_name} at level {pokemon['level']}"
             evolution_triggered = True
 
-    logger.log("info", f"{msg}")
-    return True
+        # Secondary friendship/time-of-day evolution check. Only fires if the level
+        # check above did not already prompt an evolution (avoids double-prompting).
+        if not evolution_triggered and evo_window is not None:
+            try:
+                friendship_evo_id = check_friendship_evolution_for_pokemon(
+                    pokemon["individual_id"],
+                    pokemon["id"],
+                    evo_window,
+                    pokemon.get("everstone", False),
+                    pokemon.get("friendship", 0),
+                    pokemon.get("evolution_rejected", False),
+                    # Both values are already loaded in `pokemon`; passing them
+                    # avoids a synchronous DB read on the XP-share review path.
+                    attacks=pokemon.get("attacks"),
+                    pokemon_defeated=pokemon.get("pokemon_defeated", 0),
+                    gender=pokemon.get("gender"),
+                )
+            except RuntimeError as error:
+                # A deleted Qt window cannot prompt, but its recipient's reward is
+                # already committed. Continue distributing ORAS rewards to the
+                # rest of the team; a later victory can offer this evolution again.
+                logger.log(
+                    "error",
+                    f"XP Share evolution prompt failed for {individual_id}: {error}",
+                )
+                return True
+            if friendship_evo_id is not None:
+                friendship_evo_name = return_name_for_id(friendship_evo_id)
+                friendship_evo_name = (
+                    get_pretty_name_for_name(friendship_evo_name)
+                    if friendship_evo_name
+                    else str(friendship_evo_id)
+                )
+                msg += evo_window.translator.translate(
+                    "pokemon_about_to_evolve_friendship",
+                    main_pokemon_name=get_pretty_name_for_name(pokemon["name"]),
+                    evo_pokemon_name=friendship_evo_name,
+                )
+                evolution_triggered = True
+
+        logger.log("info", f"{msg}")
+        return True
+
+    if deferred_prompts is not None:
+        deferred_prompts.append(_finish_grant)
+        return True
+    return _finish_grant()
 
 
 def xp_share_gain_exp(
-    logger, settings_obj, evo_window, main_pokemon_id, exp, xp_share_individual_id
+    logger,
+    settings_obj,
+    evo_window,
+    main_pokemon_id,
+    exp,
+    xp_share_individual_id,
+    *,
+    deferred_prompts=None,
 ):
     """Grant XP Share's cut of ``exp``. Two modes, picked by
     ``trainer.xp_share_mode`` (default "classic" — never silently changes
@@ -765,6 +795,9 @@ def xp_share_gain_exp(
       un-reduced experience, and EVERY other Pokémon on the active team also
       earns that same full amount, as if each had battled too — no holder to
       choose, XP Share is just "on" for the whole team.
+
+    When ``deferred_prompts`` is a list, each recipient's move-learning and
+    evolution checks are appended to it instead of running immediately.
 
     Returns the amount the ACTIVE Pokémon should be credited.
     """
@@ -783,7 +816,14 @@ def xp_share_gain_exp(
             ind_id = row.get("individual_id")
             if not ind_id or ind_id == main_pokemon_id:
                 continue
-            _grant_xp_to_pokemon(logger, settings_obj, evo_window, ind_id, exp)
+            _grant_xp_to_pokemon(
+                logger,
+                settings_obj,
+                evo_window,
+                ind_id,
+                exp,
+                deferred_prompts=deferred_prompts,
+            )
         return exp  # the active Pokémon's own, full, unreduced share
 
     # --- classic mode ---
@@ -801,6 +841,11 @@ def xp_share_gain_exp(
     original_exp = int(exp * 0.5)
     half_exp = int(exp * 0.5)
     _grant_xp_to_pokemon(
-        logger, settings_obj, evo_window, xp_share_individual_id, half_exp
+        logger,
+        settings_obj,
+        evo_window,
+        xp_share_individual_id,
+        half_exp,
+        deferred_prompts=deferred_prompts,
     )
     return original_exp
