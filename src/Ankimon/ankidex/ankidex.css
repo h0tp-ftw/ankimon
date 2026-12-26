@@ -136,9 +136,17 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
     padding: 0 11px;
     font-size: 0.88rem;
     color: var(--text-muted);
+}
+.search-label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: inherit;
+    align-self: stretch;
+    min-width: 0;
     cursor: text;
 }
-.search-container > svg { flex: none; }
+.search-label > svg { flex: none; }
 #pokemon-search { flex: 1; align-self: stretch; color: var(--text-bright); outline: none; }
 .search-container kbd { width: 18px; flex: none; font: inherit; font-size: 0.75rem; line-height: 18px; text-align: center; }
 #pokemon-search:not(:placeholder-shown) + kbd { display: none; }

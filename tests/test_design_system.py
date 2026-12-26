@@ -243,24 +243,52 @@ def test_agents_guide_points_to_the_design_system():
 
 @pytest.mark.parametrize("name", ["items", "settings", "pc", "ankidex"])
 def test_search_boxes_and_clear_buttons_are_easy_to_click(name):
-    """Search boxes focus on click anywhere and clear buttons are at least 24x24px."""
+    """Search boxes focus via a sibling <label> and clear buttons are valid 24x24px buttons."""
     page, _script, layout = SCREENS[name]
-    label = re.search(
-        r'<label\b([^>]*\bclass="[^"]*\bsearch-container\b[^"]*"[^>]*)>(.*?)</label>',
+    container = re.search(
+        r'<div\b[^>]*\bclass="[^"]*\bsearch-container\b[^"]*"[^>]*>(.*?)</div>',
         page,
         flags=re.S,
     )
-    assert label, f"{name}: .search-container should be a <label>"
-    attrs, body = label.groups()
+    assert container, f"{name}: .search-container should be a <div>"
+    container_body = container[1]
+    label = re.search(
+        r'<label\b([^>]*\bclass="[^"]*\bsearch-label\b[^"]*"[^>]*)>(.*?)</label>',
+        container_body,
+        flags=re.S,
+    )
+    assert label, (
+        f'{name}: .search-container should contain a <label class="search-label">'
+    )
+    attrs, label_body = label.groups()
     target = re.search(r'\bfor="([^"]+)"', attrs)
-    field = re.search(r'<input\b[^>]*\bid="([^"]+)"', body)
+    field = re.search(r'<input\b[^>]*\bid="([^"]+)"', label_body)
     assert target and field and target[1] == field[1], (
         f"{name}: search <label> for= must match its <input> id"
     )
-    assert 'id="clear-search"' in body
+    assert re.search(r"<svg\b", label_body), (
+        f"{name}: search <svg> should be inside <label>"
+    )
+    assert 'id="clear-search"' not in label_body, (
+        f'{name}: <button id="clear-search"> must not be nested inside <label>'
+    )
+    clear_btn = re.search(r'<button\b([^>]*\bid="clear-search"[^>]*)>', container_body)
+    assert clear_btn, (
+        f'{name}: missing <button id="clear-search"> inside .search-container'
+    )
+    assert re.search(r'\btype="button"', clear_btn[1]), (
+        f'{name}: <button id="clear-search"> must have type="button"'
+    )
 
     css = re.sub(
         r"/\*.*?\*/", "", layout if name == "ankidex" else SHELL_CSS, flags=re.S
+    )
+    label_rule = re.search(r"\.search-label\s*\{([^}]*)\}", css)
+    assert label_rule and re.search(r"align-self:\s*stretch\b", label_rule[1]), (
+        f"{name}: .search-label should stretch to the full box height"
+    )
+    assert re.search(r"cursor:\s*text\b", label_rule[1]), (
+        f"{name}: .search-label should use cursor: text"
     )
     input_sel = (
         r"#pokemon-search" if name == "ankidex" else r"\.search-container\s+input"

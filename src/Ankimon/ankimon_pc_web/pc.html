@@ -81,14 +81,16 @@
                     <h2 class="page-title"><span>Box <span id="box-number">1</span> <span id="box-count"></span></span></h2>
                     <button id="next-box" class="px-arrow solid px-notch hidden" aria-label="Next box"></button>
                 </div>
-                <label class="search-container px-field" for="search">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
-                    </svg>
-                    <input id="search" type="text" placeholder="Name or number" aria-label="Search by name or number" aria-keyshortcuts="/" autocomplete="off">
-                    <kbd class="px-field" aria-hidden="true">/</kbd>
-                    <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
-                </label>
+                <div class="search-container px-field">
+                    <label class="search-label" for="search">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                        </svg>
+                        <input id="search" type="text" placeholder="Name or number" aria-label="Search by name or number" aria-keyshortcuts="/" autocomplete="off">
+                        <kbd class="px-field" aria-hidden="true">/</kbd>
+                    </label>
+                    <button id="clear-search" class="hidden" type="button" aria-label="Clear search">×</button>
+                </div>
             </header>
             <div class="content-scroll">
                 <div id="box" class="page-content" role="group" aria-label="Pokémon in this box"></div>
