@@ -1121,7 +1121,7 @@ def test_a_removal_that_fails_part_way_cannot_pose_as_the_newest_backup(mock_env
         (made[0] / name).write_bytes(b"x")
     stamp = time.time() - 3600
     os.utime(made[0], (stamp, stamp))
-    unlink, calls = os.unlink, []
+    unlink, calls = Path.unlink, []
 
     def second_file_locked(path, *args, **kwargs):
         calls.append(path)
@@ -1129,7 +1129,7 @@ def test_a_removal_that_fails_part_way_cannot_pose_as_the_newest_backup(mock_env
             raise PermissionError("simulated lock on one file of the oldest backup")
         return unlink(path, *args, **kwargs)
 
-    with patch.object(os, "unlink", side_effect=second_file_locked):
+    with patch.object(Path, "unlink", second_file_locked):
         bm.cleanup_backups()
     assert len(calls) == 2, "the removal was not cut short part-way"
 
@@ -1149,7 +1149,7 @@ def test_a_removal_stops_between_entries_once_the_shutdown_budget_is_spent(mock_
     for name in ("ankimon.db", "ankimonDEV.db", "summary.json"):
         (doomed / name).write_bytes(b"x")
     clock = [0.0]
-    unlink = os.unlink
+    unlink = Path.unlink
 
     def slow_disk(path, *args, **kwargs):
         clock[0] += 10  # every deletion outlasts the whole budget
@@ -1157,7 +1157,7 @@ def test_a_removal_stops_between_entries_once_the_shutdown_budget_is_spent(mock_
 
     with (
         patch.object(_bm_mod.time, "monotonic", side_effect=lambda: clock[0]),
-        patch.object(os, "unlink", side_effect=slow_disk),
+        patch.object(Path, "unlink", slow_disk),
     ):
         assert bm._discard(doomed, "old backup", deadline=5.0) is False
 
@@ -1247,7 +1247,7 @@ def test_a_manual_delete_that_fails_part_way_cannot_pose_as_the_newest_backup(mo
     made = _fake_backups(bm, bm.MAX_BACKUPS)
     for name in ("ankimon.db", "ankimonDEV.db", "summary.json"):
         (made[1] / name).write_bytes(b"x")
-    unlink, calls = os.unlink, []
+    unlink, calls = Path.unlink, []
 
     def second_file_locked(path, *args, **kwargs):
         calls.append(path)
@@ -1256,7 +1256,7 @@ def test_a_manual_delete_that_fails_part_way_cannot_pose_as_the_newest_backup(mo
         return unlink(path, *args, **kwargs)
 
     with (
-        patch.object(os, "unlink", side_effect=second_file_locked),
+        patch.object(Path, "unlink", second_file_locked),
         patch.object(_bm_mod, "showInfo"),
         patch.object(_bm_mod, "showWarning"),
     ):

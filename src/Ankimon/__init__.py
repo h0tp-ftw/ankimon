@@ -21,8 +21,10 @@ from aqt import gui_hooks, mw
 from aqt.gui_hooks import webview_will_set_content
 from aqt.webview import WebContent
 
+from . import older_anki
 from .resources import ensure_ankimon_infrastructure, user_path, addon_dir
 
+older_anki.prepare()
 ensure_ankimon_infrastructure(addon_dir, user_path)
 
 

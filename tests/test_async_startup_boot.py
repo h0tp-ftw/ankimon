@@ -26,6 +26,7 @@ House pattern: mock aqt + the collaborating Ankimon modules in
 """
 
 import importlib.util
+import logging
 import sys
 import types
 from pathlib import Path
@@ -993,6 +994,10 @@ def boot_env(monkeypatch):
         reviewer=SimpleNamespace(Reviewer=type("Reviewer", (), {})),
     )
     monkeypatch.setitem(sys.modules, "aqt", aqt_stub)
+    # Whatever Anki is installed. What older ones need is in test_older_anki.py.
+    monkeypatch.setitem(
+        sys.modules, "anki.buildinfo", _stub_module("anki.buildinfo", version="26.11")
+    )
     monkeypatch.setitem(
         sys.modules,
         "aqt.qt",
@@ -1218,6 +1223,18 @@ def _first(env, name):
         if c[0] == name:
             return c
     raise AssertionError(f"{name} was never called")
+
+
+def test_boot_fills_the_gaps_of_an_older_anki_first(boot_env, monkeypatch):
+    """Without them, the boot ends at its first QueryOp in Anki 2.1.66."""
+    version = _stub_module("anki.buildinfo", version="2.1.66")
+    monkeypatch.setitem(sys.modules, "anki.buildinfo", version)
+    monkeypatch.delattr(SyncQueryOp, "without_collection")
+    log = logging.getLogger("Ankimon")
+    monkeypatch.setattr(log, "handlers", log.handlers[:])
+    monkeypatch.setattr(log, "propagate", log.propagate)
+    boot_env.exec_init()
+    assert "create_menu_actions" in _names(boot_env)
 
 
 def test_boot_ordering_background_then_ui_then_menu(boot_env):

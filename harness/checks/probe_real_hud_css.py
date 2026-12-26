@@ -974,15 +974,21 @@ def _check_onigiri(page, view, reviewer):
         view.setHtml(
             style + '<center id="outer"><table id="innertable" cellspacing="0" '
             'cellpadding="0"><tr><td class="stat"><button>Edit</button></td>'
-            '<td id="middle"><table cellpadding="0"><tr>'
-            '<td class="stat2" style="padding-top: 10px">'
-            '<button style="width: 360px">Show Answer</button></td></tr></table></td>'
+            '<td id="middle"></td>'
             '<td class="stat"><button>More</button></td></tr></table></center>'
             "<script>window.asked = [];"
             "function pycmd(command) { asked.push(command); }</script>"
             + reviewer._bottomHTML()
         )
         assert _wait_until(lambda: bool(loaded)) and loaded[-1]
+        # Anki adds Show Answer once the page is there. Any earlier, both pairs of buttons
+        # are still in the row with it, and ours can move down for good.
+        _run_javascript(
+            page,
+            """document.getElementById('middle').innerHTML = '<table cellpadding="0"><tr>'
+                + '<td class="stat2" style="padding-top: 10px">'
+                + '<button style="width: 360px">Show Answer</button></td></tr></table>'""",
+        )
 
     def settle(height):
         """Answer the page's requests, as Anki does, until the bar keeps this height."""
@@ -1186,10 +1192,13 @@ def _check_bottom_actions(session, view):
     assert visible_keys() == ["Ctrl+K", "Ctrl+J", "9"]
     for width in (1000, 860):
         view.resize(width, 100)
-        assert _wait_until(lambda: _run_javascript(page, "innerWidth") == width)
-        assert _run_javascript(
-            page,
-            "document.getElementById('more').getBoundingClientRect().right <= innerWidth",
+        # An older engine has the new width before the page hears of the resize.
+        assert _wait_until(
+            lambda: _run_javascript(
+                page,
+                f"innerWidth === {width} && "
+                "document.getElementById('more').getBoundingClientRect().right <= innerWidth",
+            )
         ), width
     # Already narrow: changing labels can wrap the third button without
     # crossing the media-query breakpoint. Ask Anki to grow and shrink.

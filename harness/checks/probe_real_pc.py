@@ -272,8 +272,12 @@ class Player:
         return self.view.focusProxy()
 
     def spot(self, selector, containing=""):
-        """The middle of an element, which the mouse has to be able to reach."""
-        found = self.js(
+        """The middle of an element, which the mouse has to be able to reach.
+
+        What the last click opens can come a moment later.
+        """
+        found = []
+        look = (
             f"const element = [...document.querySelectorAll({json.dumps(selector)})]"
             f".find(e => e.getClientRects().length && e.textContent.includes({json.dumps(containing)}));"
             "if (!element) return null;"
@@ -284,7 +288,12 @@ class Player:
             "return [x, y, element.contains(top) || Boolean(top?.contains(element)),"
             " top?.outerHTML.slice(0, 120)];"
         )
-        assert found, f"not on the page: {selector} {containing}"
+
+        def there():
+            found[:] = self.js(look) or []
+            return bool(found)
+
+        assert _wait_until(there, 3), f"not on the page: {selector} {containing}"
         x, y, reachable, cover = found
         assert reachable, f"{selector} {containing} is under {cover}"
         return QPoint(x, y)
@@ -820,7 +829,7 @@ def gold_frame(pc):
     order = pc.order()
     tile = lambda key: f'.mon[data-id="{key}"]'
     gold = """[...document.querySelectorAll('.px-tile')].filter(tile => {
-        const [line, cursor] = ['--line', '--cursor'].map(name => getComputedStyle(tile).getPropertyValue(name));
+        const [line, cursor] = ['--line', '--cursor'].map(name => getComputedStyle(tile).getPropertyValue(name).trim());
         return line === cursor; }).map(tile => tile.dataset.id)"""
 
     def framed(*keys):
@@ -835,6 +844,12 @@ def gold_frame(pc):
             return parts.map(part => getComputedStyle(...part)).map(style =>
                 [style.background, style.outlineStyle, style.visibility, style.color, style.getPropertyValue('--outline')]);
         """)
+
+    def open_and_close(selector):
+        pc.click(selector)
+        pc.shows("#panel")
+        pc.click("#close-panel")
+        pc.shows("#panel", False)
 
     framed()
     # A plain one, a favorite, the best friend and a gift: open and closed they look as with the mouse.
@@ -858,20 +873,20 @@ def gold_frame(pc):
         # From the tile beside it, which is on the right of the first one in a row.
         columns = pc.read("Number(getComputedStyle(document.querySelector('#box')).getPropertyValue('--columns'))")
         beside, arrow = (at - 1, Key.Key_Right) if at % columns else (at + 1, Key.Key_Left)
-        pc.click(tile(pc.ids()[beside]))
-        pc.click("#close-panel")
+        open_and_close(tile(pc.ids()[beside]))
         pc.press(arrow)
         framed(key)
         (_, *after) = looks(key)
         assert after == before, f"the gold frame changes the card of {key}"
         assert pc.read(f"getComputedStyle(document.querySelector({json.dumps(tile(key) + ' .card')})).visibility") == "visible"
     # An arrow key goes on from the last click. The frame stays until the next one.
-    pc.click(tile(order[1]))
-    pc.click("#close-panel")
+    open_and_close(tile(order[1]))
     framed()
     pc.press(Key.Key_Right)
     framed(order[2])
-    pc.press(Key.Key_Return, Key.Key_Escape)
+    pc.press(Key.Key_Return)
+    pc.shows("#panel")
+    pc.press(Key.Key_Escape)
     pc.shows("#panel", False)
     framed(order[2])
     pc.click(tile(order[4]), button=RIGHT)
@@ -889,7 +904,9 @@ def gold_frame(pc):
     framed(pc.focus())
     # Enter in the search of the items goes on to the first one, which has to be marked.
     pc.click(tile("crab"))
+    pc.shows("#held-item")
     pc.click("#held-item")
+    pc.focused("item-search")
     pc.type("e")
     framed()
     pc.press(Key.Key_Return)
@@ -1078,7 +1095,9 @@ def commands(pc):
         pc.shows("#menu", False)
         pc.focused(focus)
 
-    # It goes away with its Pokémon.
+    # It goes away with its Pokémon. The page takes a turn right after it loads for the end
+    # of the last one.
+    pc.until(lambda: pc.read("performance.now() > 200"), True, "a pause")
     pc.click('.mon[data-id="mew"]', button=RIGHT)
     pc.shows("#menu")
     pc.wheel(-1)
@@ -2064,6 +2083,8 @@ def html_names(pc):
     pc.says("#item-title", f"Give {HTML_NAME} an item")
     pc.click('.item[data-item="everstone"]')
     pc.says("#toast.visible", f"{HTML_NAME} now holds Everstone.")
+    pc.says("#held-item", "Everstone")
+    pc.gone()
     pc.click("#held-item")
     pc.click("#take-item")
     pc.says("#held-item", "Give an item")

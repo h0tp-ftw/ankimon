@@ -31,6 +31,7 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
+from PyQt6.QtWebEngineCore import qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
@@ -103,6 +104,25 @@ def main() -> int:
     def open_screen(screen):
         window.load_screen(screen)
         assert _wait_until(lambda: screen in window.ready_screens), screen
+        # Only older browsers get the styles for them. The newest Anki has to stay as it is.
+        extra = _run_javascript(
+            window._views[screen].page(),
+            "document.querySelectorAll('#older-anki').length",
+        )
+        older = int(qWebEngineChromiumVersion().split(".")[0]) < 134
+        assert extra == older, (screen, "styles for older versions", extra)
+        # An @supports that never holds would leave these out without a sign.
+        drawn = _run_javascript(
+            window._views[screen].page(),
+            """(() => {
+                const link = document.body.appendChild(document.createElement('a'));
+                link.className = 'px-link out';
+                const {webkitMaskImage} = getComputedStyle(link, '::after');
+                link.remove();
+                return webkitMaskImage.startsWith('url');
+            })()""",
+        )
+        assert drawn, (screen, "the arrow of a link is a square")
 
     def check(theme, screens):
         for screen in screens:

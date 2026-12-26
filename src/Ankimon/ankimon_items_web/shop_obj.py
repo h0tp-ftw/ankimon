@@ -135,7 +135,7 @@ from ..functions.item_usage import (
 )
 from ..ankimon_profile_web.gift_bridge import GiftBridge
 from ..ankimon_profile_web.profile_data import ProfileData
-from .. import update_notice
+from .. import older_anki, update_notice
 from ..services import services
 from ..study_day import study_day_key
 from ..reviewer_notifications import first_times
@@ -2198,6 +2198,7 @@ class AnkimonItemsWeb(QDialog):
         # Instantiate isolated, private browser profile to prevent Anki
         # and other addons from injecting conflicting scripts/stylesheets
         self.profile = QWebEngineProfile()
+        older_anki.fix_pages(self.profile)
 
         # Profile + Team are folded into this shell so all five screens share
         # one window and one dropdown. Their data lives in ProfileData.

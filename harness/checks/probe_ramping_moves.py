@@ -102,7 +102,8 @@ class RampingPower(unittest.TestCase):
 
     def assert_powers(self, damages, multipliers):
         self.assertGreater(damages[0], 0)
-        for damage, multiplier in zip(damages, multipliers, strict=True):
+        self.assertEqual(len(damages), len(multipliers))
+        for damage, multiplier in zip(damages, multipliers):
             self.assertAlmostEqual(
                 damage / damages[0],
                 multiplier,

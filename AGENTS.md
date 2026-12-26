@@ -307,6 +307,7 @@ python -m harness.scenarios.screenshots     # PNG of the real battle window
 ### Common Pitfalls
 
 - `aqt` and `anki` modules are only available inside Anki runtime. Tests must mock them.
+- The oldest Anki that Ankimon supports is 2.1.66, with Python 3.9, Qt 6.5 and Chromium 108. Anki 25.09, which many players have, comes with Chromium 122. What only they need goes in `older_anki.py`, `web/older-anki.css` and `web/older-anki.js`, which change nothing on the newest Anki. That stylesheet repeats rules of the pages in a way that an old browser can read, so change both together. CI runs the browser probes with the browsers of 25.09, 24.11 and 2.1.66 too, and all tests on 2.1.66.
 - Qt widgets can only be created/accessed on the main thread.
 - `settings_obj.get()` is called live everywhere — values are not cached at startup.
 - Sprites are gitignored and downloaded on first run. Source of truth: `h0tp-ftw/ankimon-sprites` repo.
