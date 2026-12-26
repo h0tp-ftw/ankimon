@@ -46,6 +46,7 @@ from ..functions.auto_move_replacement import (
     auto_move_replacement_enabled,
     saved_moves,
 )
+from ..functions.move_locks import parse_moves
 from ..functions.trainer_functions import (
     fit_new_moves,
     learned_moves_message,
@@ -1586,9 +1587,11 @@ def _refresh_live_progress(main_pokemon, record, levels_gained):
     burmy.refresh_cloak(main_pokemon, record)
     main_pokemon.friendship = int(record.get("friendship") or 0)
     main_pokemon.pokemon_defeated = int(record.get("pokemon_defeated") or 0)
-    if isinstance(record.get("attacks"), list):
+    raw_attacks = record.get("attacks")
+    parsed_attacks = parse_moves(raw_attacks)
+    if isinstance(raw_attacks, list) or parsed_attacks:
         # Moves learned on this level-up are usable right away.
-        main_pokemon.attacks = list(record["attacks"])
+        main_pokemon.attacks = parsed_attacks
     main_pokemon.invalidate_cp_cache()
     main_pokemon.update_stats()
     if levels_gained > 0:
@@ -1721,7 +1724,7 @@ def save_main_pokemon_progress(
     # (the same one XP Share recipients get), then saved by a patch that only
     # applies to the moveset the prompt was shown (another writer may have
     # rewarded the Pokémon meanwhile; that reward is kept).
-    attacks = list(record.get("attacks") or [])
+    attacks = parse_moves(record.get("attacks"))
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
     automatic = auto_move_replacement_enabled(services.settings)

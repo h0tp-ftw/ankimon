@@ -11,6 +11,7 @@ Most Pokémon have neither. Don't write defaults: other code compares whole reco
 Whoever changes the moves of a record should do it through ``change_moves``.
 """
 
+import ast
 import json
 
 from ..localized_text import normalize_key
@@ -31,6 +32,29 @@ def _move_list(value):
     return list(value)
 
 
+def parse_moves(value):
+    """Return string move names from a list/tuple or a JSON/Python list string.
+
+    Malformed or non-list text (such as ``"charm"`` or ``"[broken"``) returns
+    ``[]`` rather than iterating characters or inventing moves. Non-string
+    entries inside a list are skipped.
+    """
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped.startswith("["):
+            return []
+        try:
+            value = json.loads(stripped)
+        except ValueError:
+            try:
+                value = ast.literal_eval(stripped)
+            except (ValueError, SyntaxError):
+                return []
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [m for m in value if isinstance(m, str)]
+
+
 def saved_moves(pokemon):
     """A copy of the saved moves, or None if they can't be read."""
     return _move_list(pokemon.get("attacks", []))
@@ -39,16 +63,18 @@ def saved_moves(pokemon):
 def known_moves(pokemon):
     """The saved moves without broken entries, for where the player looks and chooses.
 
-    Anything that changes moves by itself uses ``saved_moves``, and leaves a list with a
+    Accepts a dict or an object with an ``attacks`` attribute. Anything that
+    changes moves by itself uses ``saved_moves``, and leaves a list with a
     broken entry alone.
     """
-    moves = pokemon.get("attacks")
-    if isinstance(moves, str):
-        try:
-            moves = json.loads(moves)
-        except ValueError:
-            return []
-    return [m for m in moves if isinstance(m, str)] if isinstance(moves, list) else []
+    if pokemon is None:
+        return []
+    moves = (
+        pokemon.get("attacks")
+        if isinstance(pokemon, dict)
+        else getattr(pokemon, "attacks", None)
+    )
+    return parse_moves(moves)
 
 
 def locked_move_ids(pokemon):
