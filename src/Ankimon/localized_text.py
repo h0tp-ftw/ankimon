@@ -85,8 +85,16 @@ def ability_description(ability: str, fallback: str = "") -> str:
     return localized("ability_desc", ability, fallback, prettify=False)
 
 
+_ENGLISH_ITEM_NAMES = {
+    "pokeball": "Poké Ball",
+    "pokedoll": "Poké Doll",
+    "poketoy": "Poké Toy",
+}
+
+
 def item_name(item: str, fallback: str = "") -> str:
-    return localized("item_names", item, fallback)
+    english = _ENGLISH_ITEM_NAMES.get(normalize_key(item))
+    return localized("item_names", item, english or fallback)
 
 
 def item_description(item: str, fallback: str = "") -> str:

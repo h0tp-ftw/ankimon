@@ -139,12 +139,17 @@
         return item.owned_quantity > 0 || holders(item).length > 0;
     }
 
+    function foldSearch(text) {
+        return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+
     function matches(item, view, category) {
         if (view === 'in_shop' ? !item.in_shop : !isOwned(item)) return false;
         const types = CATEGORIES.find((c) => c.id === category)?.types;
         if (types && !types.includes(item.category)) return false;
-        return [item.ui_name, item.name, item.move_type, item.move_type_label, item.category]
-            .filter(Boolean).join(' ').toLowerCase().includes(state.search.toLowerCase());
+        const needle = foldSearch(state.search);
+        return foldSearch([item.ui_name, item.name, item.move_type, item.move_type_label, item.category]
+            .filter(Boolean).join(' ')).includes(needle);
     }
 
     function openList(view, category) {
