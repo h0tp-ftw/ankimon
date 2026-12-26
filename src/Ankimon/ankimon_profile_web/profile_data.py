@@ -24,7 +24,9 @@ _NOT_FORMS = {"yanmega"}
 def _capitalize_name(s):
     """Capitalize the first letter of each word segment, preserving separators
     (so "mr-mime" -> "Mr-Mime", "dragonite" -> "Dragonite")."""
-    return re.sub(r"(^|[\s\-/])([a-z])", lambda m: m.group(1) + m.group(2).upper(), str(s))
+    return re.sub(
+        r"(^|[\s\-/])([a-z])", lambda m: m.group(1) + m.group(2).upper(), str(s)
+    )
 
 
 def _local_species_name(internal_name, pokedex_id):
@@ -103,6 +105,7 @@ def format_pokemon_name(raw):
         if m:
             return "Gmax " + _species_name(m.group(1))
     from ..functions.pokedex_functions import format_lore_name
+
     return format_lore_name(_species_name(s))
 
 
@@ -116,13 +119,37 @@ def format_pokemon_name(raw):
 _SPRITE_GEN_RE = re.compile(r"^gen(\d+)([a-z0-9]*)$")
 
 _SPRITE_VARIANT = {
-    "rb": "RB", "rby": "RBY", "jp": "JP", "rs": "RS", "dp": "DP", "pt": "Pt",
-    "bw": "BW", "bw2": "BW2", "xy": "XY", "oras": "ORAS", "frlg": "FRLG",
-    "lgpe": "LGPE", "usum": "USUM", "sm": "SM", "hgss": "HGSS", "gs": "GS",
-    "champion": "Champion", "title": "Title", "kanto": "Kanto", "johto": "Johto",
-    "two": "II", "main": "Main", "c": "C", "masters": "Masters", "anime": "Anime",
-    "casual": "Casual", "s": "Scarlet", "v": "Violet", "pwt": "PWT",
-    "isekai": "Isekai", "shuffle": "Shuffle",
+    "rb": "RB",
+    "rby": "RBY",
+    "jp": "JP",
+    "rs": "RS",
+    "dp": "DP",
+    "pt": "Pt",
+    "bw": "BW",
+    "bw2": "BW2",
+    "xy": "XY",
+    "oras": "ORAS",
+    "frlg": "FRLG",
+    "lgpe": "LGPE",
+    "usum": "USUM",
+    "sm": "SM",
+    "hgss": "HGSS",
+    "gs": "GS",
+    "champion": "Champion",
+    "title": "Title",
+    "kanto": "Kanto",
+    "johto": "Johto",
+    "two": "II",
+    "main": "Main",
+    "c": "C",
+    "masters": "Masters",
+    "anime": "Anime",
+    "casual": "Casual",
+    "s": "Scarlet",
+    "v": "Violet",
+    "pwt": "PWT",
+    "isekai": "Isekai",
+    "shuffle": "Shuffle",
 }
 _SPRITE_VKEYS = sorted(_SPRITE_VARIANT, key=len, reverse=True)
 
@@ -131,70 +158,305 @@ _SPRITE_VKEYS = sorted(_SPRITE_VARIANT, key=len, reverse=True)
 # token is only split if the WHOLE thing is consumed, so single-word named
 # characters ("misty") fall back to plain capitalization and aren't mangled.
 _SPRITE_VOCAB = {
-    "acetrainer": "Ace Trainer", "cooltrainer": "Cool Trainer",
-    "blackbelt": "Black Belt", "birdkeeper": "Bird Keeper",
-    "bugcatcher": "Bug Catcher", "schoolkid": "School Kid", "richboy": "Rich Boy",
-    "supernerd": "Super Nerd", "youngcouple": "Young Couple",
-    "aromalady": "Aroma Lady", "parasollady": "Parasol Lady",
-    "dragontamer": "Dragon Tamer", "ruinmaniac": "Ruin Maniac",
-    "pokemaniac": "Poké Maniac", "pokefan": "Poké Fan",
-    "pokemonbreeder": "Pokémon Breeder", "pokemonranger": "Pokémon Ranger",
-    "battlegirl": "Battle Girl", "ltsurge": "Lt. Surge", "hexmaniac": "Hex Maniac",
-    "ninjaboy": "Ninja Boy", "kimonogirl": "Kimono Girl", "officeworker": "Office Worker",
-    "risingstar": "Rising Star", "rollerskater": "Roller Skater", "crushgirl": "Crush Girl",
-    "securitycorps": "Security Corps", "skytrainer": "Sky Trainer",
-    "rocketexecutive": "Rocket Executive", "aetherfoundation": "Aether Foundation",
-    "aetheremployee": "Aether Employee", "leaguestaff": "League Staff",
-    "scubadiver": "Scuba Diver", "streetthug": "Street Thug", "depotagent": "Depot Agent",
-    "firebreather": "Fire Breather", "nurseryaide": "Nursery Aide",
-    "furisodegirl": "Furisode Girl", "fairytalegirl": "Fairy Tale Girl",
-    "schoolgirl": "School Girl", "youngathlete": "Young Athlete", "poffincook": "Poffin Cook",
+    "acetrainer": "Ace Trainer",
+    "cooltrainer": "Cool Trainer",
+    "blackbelt": "Black Belt",
+    "birdkeeper": "Bird Keeper",
+    "bugcatcher": "Bug Catcher",
+    "schoolkid": "School Kid",
+    "richboy": "Rich Boy",
+    "supernerd": "Super Nerd",
+    "youngcouple": "Young Couple",
+    "aromalady": "Aroma Lady",
+    "parasollady": "Parasol Lady",
+    "dragontamer": "Dragon Tamer",
+    "ruinmaniac": "Ruin Maniac",
+    "pokemaniac": "Poké Maniac",
+    "pokefan": "Poké Fan",
+    "pokemonbreeder": "Pokémon Breeder",
+    "pokemonranger": "Pokémon Ranger",
+    "battlegirl": "Battle Girl",
+    "ltsurge": "Lt. Surge",
+    "hexmaniac": "Hex Maniac",
+    "ninjaboy": "Ninja Boy",
+    "kimonogirl": "Kimono Girl",
+    "officeworker": "Office Worker",
+    "risingstar": "Rising Star",
+    "rollerskater": "Roller Skater",
+    "crushgirl": "Crush Girl",
+    "securitycorps": "Security Corps",
+    "skytrainer": "Sky Trainer",
+    "rocketexecutive": "Rocket Executive",
+    "aetherfoundation": "Aether Foundation",
+    "aetheremployee": "Aether Employee",
+    "leaguestaff": "League Staff",
+    "scubadiver": "Scuba Diver",
+    "streetthug": "Street Thug",
+    "depotagent": "Depot Agent",
+    "firebreather": "Fire Breather",
+    "nurseryaide": "Nursery Aide",
+    "furisodegirl": "Furisode Girl",
+    "fairytalegirl": "Fairy Tale Girl",
+    "schoolgirl": "School Girl",
+    "youngathlete": "Young Athlete",
+    "poffincook": "Poffin Cook",
     # multi-word named characters
-    "cedricjuniper": "Cedric Juniper", "crasherwake": "Crasher Wake",
-    "jessiejames": "Jessie & James", "tateandliza": "Tate & Liza",
-    "shadowtriad": "Shadow Triad", "pearlclanmember": "Pearl Clan Member",
-    "diamondclanmember": "Diamond Clan Member", "pokemoncenterlady": "Pokémon Center Lady",
+    "cedricjuniper": "Cedric Juniper",
+    "crasherwake": "Crasher Wake",
+    "jessiejames": "Jessie & James",
+    "tateandliza": "Tate & Liza",
+    "shadowtriad": "Shadow Triad",
+    "pearlclanmember": "Pearl Clan Member",
+    "diamondclanmember": "Diamond Clan Member",
+    "pokemoncenterlady": "Pokémon Center Lady",
     # atomic pieces (compounds above win via longest-match)
-    "triathlete": "Triathlete", "biker": "Biker", "runner": "Runner", "swimmer": "Swimmer",
-    "trainer": "Trainer", "couple": "Couple", "grunt": "Grunt", "worker": "Worker",
-    "star": "Star", "snow": "Snow", "skater": "Skater", "team": "Team", "aqua": "Aqua",
-    "magma": "Magma", "rocket": "Rocket", "skull": "Skull", "flare": "Flare",
-    "galactic": "Galactic", "plasma": "Plasma", "yell": "Yell", "girl": "Girl",
-    "boy": "Boy", "jr": "Jr.",
+    "triathlete": "Triathlete",
+    "biker": "Biker",
+    "runner": "Runner",
+    "swimmer": "Swimmer",
+    "trainer": "Trainer",
+    "couple": "Couple",
+    "grunt": "Grunt",
+    "worker": "Worker",
+    "star": "Star",
+    "snow": "Snow",
+    "skater": "Skater",
+    "team": "Team",
+    "aqua": "Aqua",
+    "magma": "Magma",
+    "rocket": "Rocket",
+    "skull": "Skull",
+    "flare": "Flare",
+    "galactic": "Galactic",
+    "plasma": "Plasma",
+    "yell": "Yell",
+    "girl": "Girl",
+    "boy": "Boy",
+    "jr": "Jr.",
 }
 _SPRITE_VKEYS_WORDS = sorted(_SPRITE_VOCAB, key=len, reverse=True)
 
 # Inherently single-gender classes that don't follow the …f / …m sibling
 # convention — supplements the data-driven gender detection below.
 _SPRITE_FEMALE_ROLES = {
-    "lass", "beauty", "madame", "lady", "nurse", "idol", "waitress", "kimonogirl",
-    "cowgirl", "showgirl", "crushgirl", "policewoman", "battlegirl", "aromalady",
-    "parasollady", "beautician", "furisodegirl", "fairytalegirl", "schoolgirl",
+    "lass",
+    "beauty",
+    "madame",
+    "lady",
+    "nurse",
+    "idol",
+    "waitress",
+    "kimonogirl",
+    "cowgirl",
+    "showgirl",
+    "crushgirl",
+    "policewoman",
+    "battlegirl",
+    "aromalady",
+    "parasollady",
+    "beautician",
+    "furisodegirl",
+    "fairytalegirl",
+    "schoolgirl",
     "picnicker",
 }
 _SPRITE_MALE_ROLES = {
-    "youngster", "gentleman", "blackbelt", "richboy", "cueball", "fisherman",
-    "policeman", "cameraman", "ninjaboy", "sailor", "biker", "bugcatcher",
-    "burglar", "gambler", "guitarist", "schoolboy",
+    "youngster",
+    "gentleman",
+    "blackbelt",
+    "richboy",
+    "cueball",
+    "fisherman",
+    "policeman",
+    "cameraman",
+    "ninjaboy",
+    "sailor",
+    "biker",
+    "bugcatcher",
+    "burglar",
+    "gambler",
+    "guitarist",
+    "schoolboy",
 }
 
 # (category, keyword substrings) — first match wins; unmatched → "Characters"
 # (the big bucket of named people, browsed via search).
 _SPRITE_CATEGORIES = [
     ("Medical", ("nurse", "doctor", "medic", "joy")),
-    ("Science", ("scientist", "supernerd", "nerd", "engineer", "researcher", "professor")),
-    ("Mystic", ("psychic", "hex", "medium", "channeler", "mystic", "fortune", "seer", "witch", "shaman", "sage", "monk", "cultist")),
-    ("Athletic", ("blackbelt", "battlegirl", "swimmer", "hiker", "fisherman", "sailor", "biker", "cyclist", "crusher", "karate", "wrestler", "jogger", "runner", "tuber", "skier", "roughneck", "cueball", "athlete", "boarder")),
-    ("Outdoors", ("bugcatcher", "birdkeeper", "camper", "picnicker", "ranger", "aromalady", "gardener", "worker", "ruinmaniac", "dragontamer", "hunter", "farmer", "breeder", "kindler", "backpacker", "collector")),
-    ("Performer", ("guitarist", "artist", "juggler", "dancer", "musician", "comedian", "idol", "singer", "painter", "actor", "actress", "entertainer", "performer", "magician", "clown", "poet")),
-    ("Youth", ("youngster", "lass", "schoolkid", "twins", "preschooler", "child", "student", "youngcouple", "schoolboy", "schoolgirl", "kindergarten")),
-    ("Elegant", ("lady", "madame", "gentleman", "richboy", "socialite", "butler", "maid", "parasollady", "aristocrat", "noble", "beauty", "waiter", "waitress", "rich")),
-    ("Official", ("policeman", "officer", "guard", "soldier", "grunt", "rocket", "aqua", "magma", "galactic", "plasma", "flare", "skull", "yell", "admin", "interviewer", "cameraman")),
-    ("Trainer", ("acetrainer", "cooltrainer", "pokefan", "pokemaniac", "veteran", "trainer", "expert", "tamer", "gambler", "gamer", "burglar", "tourist", "ninjaboy")),
+    (
+        "Science",
+        ("scientist", "supernerd", "nerd", "engineer", "researcher", "professor"),
+    ),
+    (
+        "Mystic",
+        (
+            "psychic",
+            "hex",
+            "medium",
+            "channeler",
+            "mystic",
+            "fortune",
+            "seer",
+            "witch",
+            "shaman",
+            "sage",
+            "monk",
+            "cultist",
+        ),
+    ),
+    (
+        "Athletic",
+        (
+            "blackbelt",
+            "battlegirl",
+            "swimmer",
+            "hiker",
+            "fisherman",
+            "sailor",
+            "biker",
+            "cyclist",
+            "crusher",
+            "karate",
+            "wrestler",
+            "jogger",
+            "runner",
+            "tuber",
+            "skier",
+            "roughneck",
+            "cueball",
+            "athlete",
+            "boarder",
+        ),
+    ),
+    (
+        "Outdoors",
+        (
+            "bugcatcher",
+            "birdkeeper",
+            "camper",
+            "picnicker",
+            "ranger",
+            "aromalady",
+            "gardener",
+            "worker",
+            "ruinmaniac",
+            "dragontamer",
+            "hunter",
+            "farmer",
+            "breeder",
+            "kindler",
+            "backpacker",
+            "collector",
+        ),
+    ),
+    (
+        "Performer",
+        (
+            "guitarist",
+            "artist",
+            "juggler",
+            "dancer",
+            "musician",
+            "comedian",
+            "idol",
+            "singer",
+            "painter",
+            "actor",
+            "actress",
+            "entertainer",
+            "performer",
+            "magician",
+            "clown",
+            "poet",
+        ),
+    ),
+    (
+        "Youth",
+        (
+            "youngster",
+            "lass",
+            "schoolkid",
+            "twins",
+            "preschooler",
+            "child",
+            "student",
+            "youngcouple",
+            "schoolboy",
+            "schoolgirl",
+            "kindergarten",
+        ),
+    ),
+    (
+        "Elegant",
+        (
+            "lady",
+            "madame",
+            "gentleman",
+            "richboy",
+            "socialite",
+            "butler",
+            "maid",
+            "parasollady",
+            "aristocrat",
+            "noble",
+            "beauty",
+            "waiter",
+            "waitress",
+            "rich",
+        ),
+    ),
+    (
+        "Official",
+        (
+            "policeman",
+            "officer",
+            "guard",
+            "soldier",
+            "grunt",
+            "rocket",
+            "aqua",
+            "magma",
+            "galactic",
+            "plasma",
+            "flare",
+            "skull",
+            "yell",
+            "admin",
+            "interviewer",
+            "cameraman",
+        ),
+    ),
+    (
+        "Trainer",
+        (
+            "acetrainer",
+            "cooltrainer",
+            "pokefan",
+            "pokemaniac",
+            "veteran",
+            "trainer",
+            "expert",
+            "tamer",
+            "gambler",
+            "gamer",
+            "burglar",
+            "tourist",
+            "ninjaboy",
+        ),
+    ),
 ]
 _SPRITE_CATEGORY_ORDER = [
-    "Characters", "Trainer", "Athletic", "Outdoors", "Youth", "Elegant",
-    "Mystic", "Science", "Performer", "Official", "Medical",
+    "Characters",
+    "Trainer",
+    "Athletic",
+    "Outdoors",
+    "Youth",
+    "Elegant",
+    "Mystic",
+    "Science",
+    "Performer",
+    "Official",
+    "Medical",
 ]
 
 
@@ -276,7 +538,9 @@ def _describe_sprite(name, roles):
         if m:
             gen = int(m.group(1))
             var = m.group(2)
-            subs.append("Gen " + str(gen) + (" " + _split_sprite_variant(var) if var else ""))
+            subs.append(
+                "Gen " + str(gen) + (" " + _split_sprite_variant(var) if var else "")
+            )
         else:
             mm = re.match(r"^([a-z]+)(\d*)$", p)
             if mm:
@@ -380,12 +644,16 @@ class ProfileData:
             except Exception:
                 pass
 
-
         # 2. Map all caught IDs to their base species_id (deduplicating Megas, Gmax, and forms)
-        from ..functions.pokedex_functions import _load_pokedex_cache, search_pokedex_by_id, safe_int
+        from ..functions.pokedex_functions import (
+            _load_pokedex_cache,
+            search_pokedex_by_id,
+            safe_int,
+        )
+
         pokedex = _load_pokedex_cache()
         caught_species = set()
-        
+
         for pid in caught_ids:
             internal_name = search_pokedex_by_id(pid)
             if internal_name and internal_name in pokedex:
@@ -495,21 +763,39 @@ class ProfileData:
             self._badge_defs_cache = definitions
         return definitions
 
+    def _badge_descriptions(self):
+        """badge_descriptions.json as ``{id: description}``, read once."""
+        descriptions = getattr(self, "_badge_descs_cache", None)
+        if descriptions is None:
+            try:
+                desc_path = self.addon_dir / "addon_files" / "badge_descriptions.json"
+                with open(desc_path, "r", encoding="utf-8") as f:
+                    descriptions = json.load(f)
+            except Exception as e:
+                print(f"[Ankimon] profile: failed to load badge_descriptions.json: {e}")
+                descriptions = {}
+            self._badge_descs_cache = descriptions
+        return descriptions
+
     def badge_name(self, badge_id):
         return self._badge_definitions().get(str(badge_id), "")
 
-    def _badge_grid(self):
-        """All badges as {id, name, sprite, unlocked, secret} for the badge case.
+    def badge_description(self, badge_id):
+        return self._badge_descriptions().get(str(badge_id), "")
 
-        Badge definitions never change at runtime, so the badges.json read is
-        cached on the instance — the live refresh re-runs this per gameplay
-        event, and re-reading the file each time would be wasteful. Only the
-        unlocked set (cheap, from trainer_card) is recomputed. Secret badges
-        are left out until they are unlocked, and the page doesn't count them, so
-        nothing gives them away."""
+    def _badge_grid(self):
+        """All badges as {id, name, description, sprite, unlocked, secret} for the badge case.
+
+        Badge definitions never change at runtime, so badges.json and
+        badge_descriptions.json are cached on the instance — the live refresh
+        re-runs this per gameplay event, and re-reading the files each time
+        would be wasteful. Only the unlocked set (cheap, from trainer_card) is
+        recomputed. Secret badges are left out until they are unlocked, and the
+        page doesn't count them, so nothing gives them away."""
         from ..functions.badges_functions import SECRET_BADGES, badge_sprite
 
         definitions = self._badge_definitions()
+        descriptions = self._badge_descriptions()
         unlocked = set()
         try:
             for b in getattr(self.trainer_card, "badges", []) or []:
@@ -531,6 +817,7 @@ class ProfileData:
                 {
                     "id": bid,
                     "name": name,
+                    "description": descriptions.get(str(bid), ""),
                     "sprite": badge_sprite(bid),
                     "unlocked": bid in unlocked,
                     "secret": bid in SECRET_BADGES,
@@ -556,7 +843,11 @@ class ProfileData:
         None if the team can't be read, which is not the same as an empty team."""
         try:
             ordered_ids = self._saved_team_ids()
-            rows = services.db.get_pokemons_by_individual_ids(ordered_ids) if ordered_ids else []
+            rows = (
+                services.db.get_pokemons_by_individual_ids(ordered_ids)
+                if ordered_ids
+                else []
+            )
         except Exception as e:
             print(f"[Ankimon] profile: the team could not be read: {e}")
             return None, []
@@ -767,7 +1058,9 @@ class ProfileData:
             # In "oras" mode the whole team gets XP and the holder is ignored.
             "xp_share_mode": xp_share_mode,
             "companion": str(companion_id) if companion_id else None,
-            "companion_info": self._resolve_stub(companion_id, members) if companion_id else None,
+            "companion_info": self._resolve_stub(companion_id, members)
+            if companion_id
+            else None,
             "sprite_mode": sprite_mode,
             "team_cycle_count": cycle_count,
             "team_cycle_key": cycle_key,
@@ -921,6 +1214,7 @@ class ProfileData:
             cp = data.get("cp")
             if not cp:
                 from ..business import calculate_cp_from_dict
+
                 cp = calculate_cp_from_dict(data)
             return int(cp or 0)
         except Exception as e:
@@ -1026,9 +1320,8 @@ class ProfileData:
                 if not services.db.set_main_pokemon(companion_id):
                     raise RuntimeError("The selected companion was not found")
                 from ..functions.update_main_pokemon import update_main_pokemon
-                new_main, mainpokemon_empty = update_main_pokemon(
-                    services.main_pokemon
-                )
+
+                new_main, mainpokemon_empty = update_main_pokemon(services.main_pokemon)
                 if new_main is not None and new_main is not services.main_pokemon:
                     services.main_pokemon.update_stats(**new_main.to_dict())
                 if mainpokemon_empty:
