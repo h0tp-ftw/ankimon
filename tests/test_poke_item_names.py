@@ -119,3 +119,8 @@ for (const [query, expectedNames] of [
 }
 """
     subprocess.run(["node", "-e", script, str(SHOP_JS)], check=True)
+
+
+def test_shop_js_picker_tile_prefers_localized_held_item_name():
+    source = SHOP_JS.read_text(encoding="utf-8")
+    assert "if (choice.h) addFact(note, 'Holds', choice.hn || titleCase(choice.h));" in source
