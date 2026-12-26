@@ -920,9 +920,9 @@ _TRANSFER_GEN_RE = re.compile(
 
 def save_error_code(error_code, logger=None):
     text = error_code if isinstance(error_code, str) else ""
-    match = _TRANSFER_GEN_RE.search(text)
-    if match:
-        error_fix_msg = f"Please use Gen {match.group(1)} or lower."
+    gens = [int(g) for g in _TRANSFER_GEN_RE.findall(text) if int(g) > 0]
+    if gens:
+        error_fix_msg = f"Please use Gen {min(gens)} or lower."
     else:
         error_fix_msg = (
             "Paste a Showdown validation message containing "

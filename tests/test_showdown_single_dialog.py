@@ -307,12 +307,52 @@ def test_save_error_code_reports_generation_once(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("error_code", "expected_gen"),
+    [
+        (
+            "- Pikachu's Surf can't be transferred from Gen 7.\n"
+            "- Charizard's Toxic can't be transferred from Gen 6.",
+            6,
+        ),
+        ("- Pikachu's Surf can't be transferred from Gen 07.", 7),
+        (
+            "- Pikachu's Surf can't be transferred from Gen 0.\n"
+            "- Charizard's Toxic can't be transferred from Gen 5.",
+            5,
+        ),
+    ],
+)
+def test_save_error_code_picks_lowest_positive_generation(
+    monkeypatch, error_code, expected_gen
+):
+    from Ankimon import utils
+
+    warnings = []
+    monkeypatch.setattr(
+        utils, "show_warning_with_traceback", lambda **kw: warnings.append(kw)
+    )
+    calls = []
+    logger = SimpleNamespace(
+        log_and_showinfo=lambda kind, msg: calls.append((kind, msg))
+    )
+
+    utils.save_error_code(error_code, logger=logger)
+
+    assert warnings == []
+    assert len(calls) == 1
+    kind, msg = calls[0]
+    assert kind == "info"
+    assert msg == f"Please use Gen {expected_gen} or lower."
+
+
+@pytest.mark.parametrize(
     "error_code",
     [
         "",
         "   ",
         "no digits here",
         "can't be transferred from Gen",
+        "can't be transferred from Gen 0",
         "unrelated error 123",
         None,
     ],
