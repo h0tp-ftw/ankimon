@@ -622,28 +622,21 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
             if experience_needed > exp + current_xp:
                 pokemon["xp"] = current_xp + exp
             else:
-                while exp + current_xp > experience_needed:
-                    if remove_level_cap or current_level < 100:
-                        if levels_gained >= 10:
-                            logger.log(
-                                "error",
-                                f"XP Share level-up loop exceeded safety cap of 10 for {pokemon['name']}",
-                            )
-                            exp = max(0, experience_needed - 1)
-                            current_xp = 0
-                            break
-                        levels_gained += 1
-                        current_level += 1
-                        exp = exp + current_xp - experience_needed
-                        current_xp = 0
-                        experience_needed = int(
-                            find_experience_for_level(
-                                growth_rate, current_level, remove_level_cap
-                            )
-                        )  # MODIFIED: Recalculate needed XP
-                        msg += f"XP increased for {pokemon['name']} with level {current_level} and XP {exp}\n"
-                    else:
-                        break
+                while (
+                    experience_needed > 0
+                    and exp + current_xp > experience_needed
+                    and not at_level_cap(current_level)
+                ):
+                    levels_gained += 1
+                    current_level += 1
+                    exp = exp + current_xp - experience_needed
+                    current_xp = 0
+                    experience_needed = int(
+                        find_experience_for_level(
+                            growth_rate, current_level, remove_level_cap
+                        )
+                    )  # MODIFIED: Recalculate needed XP
+                    msg += f"XP increased for {pokemon['name']} with level {current_level} and XP {exp}\n"
                 pokemon["level"] = current_level
                 # The loop folds current_xp into exp on its first pass only; an
                 # exact threshold hit runs it zero times, so the stored progress
