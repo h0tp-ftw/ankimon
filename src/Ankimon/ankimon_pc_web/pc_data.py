@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from ..business import calculate_cp_from_dict
 from ..const import gen_ids
@@ -33,6 +33,7 @@ from ..functions.friendship_evolution import (
     is_evening,
 )
 from ..functions.gift_codes import giver_name, why_not_traded
+from ..functions.monthly_challenges import monthly_challenge_tag
 from ..functions.item_usage import (
     BAG_ONLY_ITEMS,
     UNIMPLEMENTED_ABILITY_ITEMS,
@@ -132,6 +133,7 @@ class _Entry:
     favorite: bool
     shiny: bool
     gift: bool
+    monthly: Union[str, bool, None]
     held: str
     caught: str
     # Numbers to sort by, worked out when they are first needed.
@@ -424,6 +426,9 @@ class PcData:
             favorite=bool(record.get("is_favorite")),
             shiny=bool(record.get("shiny")),
             gift=bool(record.get("gift_id")),
+            monthly=monthly_challenge_tag(
+                individual_id, record.get("monthly_challenge")
+            ),
             held=str(record.get("held_item") or ""),
             # Trades once saved the date under another name.
             caught=str(record.get("captured_date") or record.get("capture_date") or ""),
@@ -588,6 +593,7 @@ class PcData:
             "gift": {"id": str(record["gift_id"]), **self._gift(record)}
             if entry.gift
             else None,
+            "monthly": entry.monthly,
             "kept": self._safely("", why_not_traded, record),
             "gender": gender if gender in ("M", "F") else "N",
             "types": [{"t": t, "n": type_name(t, t)} for t in entry.types],
@@ -1153,6 +1159,7 @@ def _arrange(entries, query, sort):
         and (not query.get("gift") or entry.gift)
         and (not query.get("shiny") or entry.shiny)
         and (not query.get("holding") or entry.held)
+        and (not query.get("monthly") or entry.monthly)
         and (
             not text
             or text in entry.search
