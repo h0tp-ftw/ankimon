@@ -4262,7 +4262,12 @@ class AnkimonItemsWeb(QDialog):
         from .. import singletons
 
         try:
-            if is_alive(services.reviewer):
+            from aqt import mw
+
+            if (
+                services.reviewer is not None
+                and getattr(mw, "state", None) == "review"
+            ):
                 services.reviewer.refresh_hud()
         except Exception:
             pass
