@@ -136,7 +136,7 @@ _STYLED = f"""
     background-size: 200% 100%;
 }}
 @media (prefers-reduced-motion: no-preference) {{
-    /* The page's script turns off every other animation. */
+    /* The page's script turns off animations except on the battle sprites. */
     #ankimon-hud .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite !important; }}
     #ankimon-hud .gift .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite,
                                          ankimon-gift-pulse 2.4s steps(12) infinite alternate !important; }}
@@ -217,7 +217,7 @@ _STYLED = f"""
 /* Sprites */
 #ankimon-hud .sprite {{ min-width: 0; }}
 #ankimon-hud .sprite img {{ display: block; max-width: 100%; image-rendering: pixelated; }}
-#ankimon-hud .force-flip {{ transform: scaleX(-1) !important; }}
+#ankimon-hud .force-flip {{ transform: scaleX(-1); }}
 @keyframes ankimon-shake-normal {{
     0%, 100% {{ transform: translateY(0); }}
     10%, 30%, 50%, 70%, 90% {{ transform: translateY(-2px); }}
