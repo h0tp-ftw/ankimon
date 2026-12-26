@@ -247,3 +247,124 @@ assert any(
 print("OK")
 """
     )
+
+
+def test_log_and_showinfo_deleted_owner_still_shows_unowned_dialog(tmp_path):
+    log_path = str(tmp_path / "app.log")
+    _run_qt(
+        f"""
+from PyQt6 import sip
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+from Ankimon.pyobj.InfoLogger import ShowInfoLogger
+
+app = QApplication([])
+owner = QDialog()
+owner.show()
+app.processEvents()
+sip.delete(owner)
+
+captured = []
+titles = []
+orig_set_title = QMessageBox.setWindowTitle
+orig_exec = QMessageBox.exec
+
+
+def spy_set_title(self, title):
+    titles.append(title)
+    return orig_set_title(self, title)
+
+
+def fake_exec(self):
+    captured.append({{
+        "title_arg": titles[-1] if titles else None,
+        "window_title": self.windowTitle(),
+        "parent": self.parent(),
+        "transient": self.windowHandle().transientParent() if self.windowHandle() else None,
+    }})
+    return 0
+
+
+QMessageBox.setWindowTitle = spy_set_title
+QMessageBox.exec = fake_exec
+QApplication.activeModalWidget = staticmethod(lambda: None)
+QApplication.activeWindow = staticmethod(lambda: owner)
+
+try:
+    logger = ShowInfoLogger(name="test-1353-deleted", log_filename={log_path!r})
+    logger.log_and_showinfo("info", "deleted owner")
+finally:
+    QMessageBox.setWindowTitle = orig_set_title
+    QMessageBox.exec = orig_exec
+
+assert len(captured) == 1, f"expected 1 dialog, got {{len(captured)}}"
+info = captured[0]
+assert info["title_arg"] == "Ankimon", f"unexpected title arg: {{info['title_arg']!r}}"
+if sys.platform != "darwin":
+    assert info["window_title"] == "Ankimon"
+assert info["parent"] is None
+assert info["transient"] is None, f"expected no transientParent, got {{info['transient']!r}}"
+print("OK")
+"""
+    )
+
+
+def test_log_and_showinfo_hidden_and_minimized_owners_not_attached(tmp_path):
+    log_path = str(tmp_path / "app.log")
+    _run_qt(
+        f"""
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+from Ankimon.pyobj.InfoLogger import ShowInfoLogger
+
+app = QApplication([])
+
+hidden_owner = QDialog()
+hidden_owner.show()
+app.processEvents()
+hidden_owner.hide()
+app.processEvents()
+assert not hidden_owner.isVisible()
+assert hidden_owner.windowHandle() is not None, "premise: hidden window retains windowHandle"
+
+minimized_owner = QDialog()
+minimized_owner.show()
+app.processEvents()
+minimized_owner.showMinimized()
+app.processEvents()
+# Offscreen QPA may not honor showMinimized(); patch isMinimized if needed.
+orig_is_minimized = minimized_owner.isMinimized
+minimized_owner.isMinimized = lambda: True
+
+captured = []
+orig_exec = QMessageBox.exec
+
+
+def fake_exec(self):
+    captured.append({{
+        "parent": self.parent(),
+        "transient": self.windowHandle().transientParent() if self.windowHandle() else None,
+    }})
+    return 0
+
+
+QMessageBox.exec = fake_exec
+QApplication.activeModalWidget = staticmethod(lambda: None)
+
+try:
+    logger = ShowInfoLogger(name="test-1353-hidden-min", log_filename={log_path!r})
+    QApplication.activeWindow = staticmethod(lambda: hidden_owner)
+    logger.log_and_showinfo("info", "hidden owner")
+    QApplication.activeWindow = staticmethod(lambda: minimized_owner)
+    logger.log_and_showinfo("info", "minimized owner")
+finally:
+    QMessageBox.exec = orig_exec
+    minimized_owner.isMinimized = orig_is_minimized
+
+assert len(captured) == 2, f"expected 2 dialogs, got {{len(captured)}}"
+for label, info in (("hidden", captured[0]), ("minimized", captured[1])):
+    assert info["parent"] is None, f"{{label}}: expected parent=None"
+    assert info["transient"] is None, (
+        f"{{label}}: expected transientParent=None, got {{info['transient']!r}}"
+    )
+print("OK")
+"""
+    )
