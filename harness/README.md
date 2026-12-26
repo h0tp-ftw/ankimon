@@ -128,7 +128,7 @@ python -m harness.checks.probe_real_items_screen  # buy, reroll, give, take back
 python -m harness.checks.probe_real_item_picker_names  # nicknames + localized/English species search
 python -m harness.checks.probe_real_hud_css    # reviewer styles in the real closed shadow root
 python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on every web screen
-python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, live updates and arrow keys
+python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, gift codes, live updates and arrow keys
 python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
 python -m harness.checks.probe_real_pc         # Pokémon PC: boxes, details, moves, locks, items, release
 python -m harness.checks.probe_real_menu_selector  # title menu with real keys on every web screen
@@ -389,6 +389,7 @@ for _ in range(50):
 | `catch` / `defeat` | resolution | pokemon, id, tier (catch also: shiny, nickname) |
 | `release` | a Pokémon is released in the PC | pokemon, id, individual_id |
 | `levelup` | the main levels up | pokemon, level |
+| `gift` | a gift code is opened | pokemon, id, level, shiny, individual_id |
 | `regen` | the main regenerates HP between rounds | pokemon, gained, hp |
 | `evolution_offered` | evolution eligible | pokemon, trigger (`level`/`friendship`), evo_id |
 | `tooltip` | on-screen battle/level text | message, color |

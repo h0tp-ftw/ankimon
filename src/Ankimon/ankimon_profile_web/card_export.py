@@ -21,14 +21,18 @@ MAX_PICTURE_SIZE = 192
 MAX_NAME_LENGTH = 60
 
 
-def _picture_file(url, addon_dir, user_path):
+def picture_file(url, addon_dir, user_path):
     """The file behind a picture path that the Profile page uses."""
     for prefix, folder in (
         ("../user_files/sprites/", Path(user_path) / "sprites"),
         ("../addon_sprites/", Path(addon_dir) / "addon_sprites"),
     ):
         if url and url.startswith(prefix):
-            path = (folder / url[len(prefix) :]).resolve()
+            name = url[len(prefix) :]
+            # On Windows these can lead to another drive, or to a computer in the network.
+            if name.startswith("/") or "\\" in name or ":" in name:
+                return None
+            path = (folder / name).resolve()
             return path if path.is_relative_to(folder.resolve()) else None
     return None
 
@@ -65,7 +69,7 @@ def card_images(data, addon_dir, user_path):
     ]
     images = {}
     for url in dict.fromkeys(filter(None, urls)):
-        path = _picture_file(url, addon_dir, user_path)
+        path = picture_file(url, addon_dir, user_path)
         if path and path.is_file():
             images[url] = _data_url(str(path))
     return {url: image for url, image in images.items() if image}

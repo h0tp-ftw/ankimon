@@ -62,6 +62,7 @@ from ..events import events
 from ..background_ops import call_when_anki_idle, run_in_background
 import os
 from ..functions.collection_repair import add_missing_fields
+from ..functions.gift_codes import why_not_traded
 from ..functions.gui_functions import set_window_icon
 from .animation import Animation
 from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
@@ -1849,17 +1850,22 @@ class PokemonTrade:
             return []
 
     def check_and_trade(self):
-        if not self._refuse_main_pokemon():
+        if not self._refuse_main_or_gift():
             self.open_trade_window()
 
-    def _refuse_main_pokemon(self):
-        if not any(map(self._match_main_pokemon, self.load_pokemon_data())):
-            return False
-        self.logger.log_and_showinfo(
-            "warning",
-            "You can't trade your Main Pokémon!\nPlease pick a different Main Pokémon.",
-        )
-        return True
+    def _refuse_main_or_gift(self):
+        if any(map(self._match_main_pokemon, self.load_pokemon_data())):
+            reason = (
+                "You can't trade your Main Pokémon!\n"
+                "Please pick a different Main Pokémon."
+            )
+        else:
+            reason = why_not_traded(services.db.get_pokemon(self.individual_id) or {})
+            if "<" in reason or "&" in reason:  # The message box could show it as HTML.
+                reason = f"<p>{escape(reason, quote=False)}</p>"
+        if reason:
+            self.logger.log_and_showinfo("warning", reason)
+        return bool(reason)
 
     def _match_main_pokemon(self, pokemon):
         # Not by level, EVs or moves: a battle changes them while the PC is open.
@@ -2571,7 +2577,7 @@ class PokemonTrade:
         If the trade was not saved, say so and leave everything as it was.
         """
         # It can have become the main Pokémon while this window was open.
-        if self._refuse_main_pokemon():
+        if self._refuse_main_or_gift():
             return
         try:
             with mobile_sync_guard():

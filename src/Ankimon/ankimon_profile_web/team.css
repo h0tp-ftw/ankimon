@@ -75,9 +75,9 @@ main { flex: 1; min-height: 0; }
 #xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
 #xp-share .sprite { flex: none; width: 48px; height: 48px; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
-#xp-share .px-shiny { pointer-events: none; }  /* The tip of the holder says more. */
-#xp-share > span, #xp-share .px-shiny { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#xp-share .px-shiny { display: block; }  /* Its dots are gold too. */
+#xp-share :is(.px-shiny, .px-gift) { pointer-events: none; }  /* The tip of the holder says more. */
+#xp-share > span, #xp-share :is(.px-shiny, .px-gift) { flex: 1; min-width: 0; overflow: clip; overflow-clip-margin: 8px; white-space: nowrap; text-overflow: ellipsis; }
+#xp-share :is(.px-shiny, .px-gift) { display: block; }  /* Its dots are in foil too. */
 /* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
 :is(#xp-share, .dropdown)::after {
     content: "";
@@ -151,6 +151,7 @@ main { flex: 1; min-height: 0; }
         linear-gradient(transparent calc(var(--top) + 4px), var(--crest) 0 calc(var(--top) + 8px), var(--type) 0 calc(var(--top) + 16px), color-mix(in srgb, var(--type) 64%, var(--bg-dark)) 0 calc(var(--below) - var(--name)), color-mix(in srgb, var(--type) var(--deep, 40%), var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
 }
 :root[data-theme="light"] .stage { --deep: 20%; }  /* Pale enough to read a gold name on every type */
+#stage:has(.px-gift) { --deep: 10%; }  /* A purple one needs more. */
 .wild { grid-column: span 3; position: relative; }
 .wild::before, .wild > * { position: absolute; left: 50%; transform: translateX(-50%); }
 .wild::before {  /* It sets in the flood. */

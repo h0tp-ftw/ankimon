@@ -1484,6 +1484,8 @@ def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(
             "held_item": "leftovers",
             "locked_moves": ["scratch"],
             "last_auto_moves": {"before": ["leer"], "after": ["scratch"]},
+            "gift_id": "one",
+            "gift_from": "Oura",
         }
         mock_db.get_pokemon.side_effect = lambda key: None if key in gone else nincada
 
@@ -1505,6 +1507,8 @@ def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(
         assert ninjask["held_item"] == "leftovers"
         assert shedinja["id"] == 292
         assert shedinja["individual_id"] not in ("", "nincada-uuid")
+        assert (ninjask["gift_id"], ninjask["gift_from"]) == ("one", "Oura")
+        assert not {"gift_id", "gift_from"} & shedinja.keys()
         assert shedinja["attacks"] == ["scratch"]
         # Only Ninjask changed its moves, so only it can take them back.
         assert "last_auto_moves" not in shedinja

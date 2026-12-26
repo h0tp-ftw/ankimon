@@ -15,7 +15,7 @@ SCREEN_BRIDGE_NAMES = {
     "items": ("bridge", "nav"),
     "ankidex": ("dex", "nav"),
     "settings": ("settings", "nav"),
-    "profile": ("trainer", "nav"),
+    "profile": ("trainer", "gift", "nav"),
     "team": ("team", "nav"),
     "pc": ("pc", "nav"),
     "mobile": ("mobile", "nav"),

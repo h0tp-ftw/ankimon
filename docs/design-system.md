@@ -164,6 +164,8 @@ A corner is cut in steps, and its line follows them without a gap. Never use
 - **Gold means "you are here",** for the mouse and the keyboard alike. Never use it for
   a price, a tick or anything else that can be selected. Only the name of a shiny
   Pokémon is gold too.
+- **Purple means "from a maintainer".** Only the name of a Pokémon from a gift code is
+  purple, and its card in the Pokémon PC.
 - **A row gets the gold arrow, a tile gets a blue fill.** Never both. A tile has a gold
   frame only while the keyboard is on it. After a click, a browser shows that frame at any
   key, even Shift. The Pokémon PC has `data-mouse` on its root until the player presses an
@@ -255,6 +257,7 @@ none of these has the right meaning.
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, only through `px-shiny` |
+| `--gift`, `--gift-glint`, `--gift-gold`, `--gift-glow` | The name of a Pokémon from a maintainer, only through `px-gift`. The gold is the glint of a shiny one. Its card in the Pokémon PC has its own shades, such as `--gift-top` |
 | `--favorite` | A favorite Pokémon: its bookmark, and its card in the Pokémon PC |
 | `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
 | `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |
@@ -302,12 +305,13 @@ the example page to compare them.
 | `px-field` | Text field or search box | `aria-invalid="true"` turns it red. The whole field gets the gold frame while it is in use |
 | `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded`. A plain `select` gets the same look by itself |
 | `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list. A list that is too long gets a scroll bar in pixels from it, too |
-| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. It looks the same everywhere, also beside a page title |
+| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. If its tip says why it is off, use `aria-disabled` instead of `disabled`, so that the keyboard reaches it. It looks the same everywhere, also beside a page title |
 | `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-shiny` | Name of a shiny Pokémon | Gold foil with a glint, wherever that name is. No star and no ✨. Add the word Shiny for screen readers, as in the example |
+| `px-gift` | Name of a Pokémon from a maintainer, which the player got with a gift code | The foil of `px-shiny` in royal purple, with a glow that comes and goes. Use both classes for a shiny one, and its glint is gold. Add the word Gift for screen readers, after Shiny |
 | `px-book` | A quoted passage, such as a Pokédex entry | In Alegreya, slanted like a line from a book. Add `upright` to Japanese, Korean and Chinese |
-| `sr-only` | Words for screen readers only | The word Shiny before a gold name, or a status that is not on the page |
+| `sr-only` | Words for screen readers only | The words Shiny and Gift before a name in foil, or a status that is not on the page |
 | `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. The word is white in dark mode and black in light mode, on a deeper or paler shade of the types where that would be hard to read. Write the whole word |

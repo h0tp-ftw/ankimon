@@ -404,8 +404,8 @@ class ProfileData:
         }
 
     def _row_to_stub(self, row):
-        """Base {n, sprite} render stub, with s for a shiny, from a
-        captured_pokemon row whose first six columns are pokedex_id, name, shiny, gender, iv, nature (or None if
+        """Base {n, sprite} render stub, with s for a shiny and g for a gift, from a
+        captured_pokemon row whose first seven columns are pokedex_id, name, shiny, gender, iv, nature, gift_id (or None if
         the row is empty). Shared by the favorite/highest/friendship stubs so the p-dict
         build and sprite resolution live in one place with fixed column
         positions (no per-query index drift)."""
@@ -422,6 +422,8 @@ class ProfileData:
         stub = {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
         if p["shiny"]:
             stub["s"] = 1
+        if row[6]:
+            stub["g"] = 1
         return stub
 
     def _favorite_stub(self):
@@ -429,7 +431,8 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id') "
                 "FROM captured_pokemon WHERE is_main = 1 LIMIT 1"
             ).fetchone()
         except Exception:
@@ -441,7 +444,8 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), level "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id'), level "
                 "FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1"
             ).fetchone()
         except Exception:
@@ -449,7 +453,7 @@ class ProfileData:
         stub = self._row_to_stub(row)
         if stub is None:
             return None
-        stub["l"] = int(row[6]) if row[6] is not None else 0
+        stub["l"] = int(row[7]) if row[7] is not None else 0
         return stub
 
     def _friendship_stub(self):
@@ -459,6 +463,7 @@ class ProfileData:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
                 "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id'), "
                 "json_extract(data, '$.friendship') AS fr "
                 "FROM captured_pokemon WHERE name IS NOT NULL "
                 "ORDER BY fr DESC LIMIT 1"
@@ -469,7 +474,7 @@ class ProfileData:
         if stub is None:
             return None
         try:
-            fr_val = int(row[6]) if row[6] is not None else 0
+            fr_val = int(row[7]) if row[7] is not None else 0
         except (ValueError, TypeError):
             fr_val = 0
         stub["fr"] = fr_val
@@ -564,6 +569,8 @@ class ProfileData:
             }
             if p.get("shiny"):
                 stub["s"] = 1
+            if p.get("gift_id"):
+                stub["g"] = 1
             stubs.append(stub)
         return ordered_ids, stubs
 
@@ -636,7 +643,8 @@ class ProfileData:
         try:
             rows = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id') "
                 "FROM captured_pokemon WHERE pokedex_id = ?",
                 (SPINDA_ID,),
             ).fetchall()
@@ -657,7 +665,8 @@ class ProfileData:
                 SELECT individual_id, name, level, pokedex_id, shiny,
                        json_extract(data, '$.gender') AS gender,
                        json_extract(data, '$.iv') AS iv,
-                       json_extract(data, '$.nature') AS nature
+                       json_extract(data, '$.nature') AS nature,
+                       json_extract(data, '$.gift_id') AS gift_id
                 FROM captured_pokemon
                 ORDER BY json_extract(data, '$.captured_date') DESC, rowid DESC
                 LIMIT 6
@@ -690,6 +699,8 @@ class ProfileData:
             }
             if row[4]:
                 stub["s"] = 1
+            if row[8]:
+                stub["g"] = 1
             out.append(stub)
         return out
 
@@ -766,8 +777,7 @@ class ProfileData:
         for m in members or []:
             if str(m.get("id")) == ind_id:
                 stub = {"id": m["id"], "p": m["p"], "n": m["n"], "l": m["l"]}
-                if m.get("s"):
-                    stub["s"] = 1
+                stub.update({key: 1 for key in ("s", "g") if m.get(key)})
                 if m.get("sprite"):
                     stub["sprite"] = m["sprite"]
                 return stub
@@ -786,6 +796,8 @@ class ProfileData:
         }
         if p.get("shiny"):
             stub["s"] = 1
+        if p.get("gift_id"):
+            stub["g"] = 1
         return stub
 
     def get_roster_data(self):
@@ -806,7 +818,8 @@ class ProfileData:
                        CASE WHEN pokedex_id = 327
                             THEN json_extract(data, '$.gender') END AS spinda_gender,
                        CASE WHEN pokedex_id = 327
-                            THEN json_extract(data, '$.nature') END AS spinda_nature
+                            THEN json_extract(data, '$.nature') END AS spinda_nature,
+                       json_extract(data, '$.gift_id') AS gift_id
                 FROM captured_pokemon
                 ORDER BY COALESCE(json_extract(data, '$.cp'), 0) DESC,
                          level DESC, name ASC
@@ -837,6 +850,8 @@ class ProfileData:
             }
             if shiny:
                 entry["s"] = 1
+            if row[9]:
+                entry["g"] = 1
             # Mega/Gmax & other forme ids (>= 10000) have no sprite at
             # front_default/<id>.png — the stored pokedex_id is a forme id. Resolve
             # via the addon's own sprite logic (get_sprite_path), which falls back

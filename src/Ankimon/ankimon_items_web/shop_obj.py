@@ -133,6 +133,7 @@ from ..functions.item_usage import (
     is_unavailable_berry_or_gem,
     is_unavailable_consumable,
 )
+from ..ankimon_profile_web.gift_bridge import GiftBridge
 from ..ankimon_profile_web.profile_data import ProfileData
 from .. import update_notice
 from ..services import services
@@ -1398,6 +1399,7 @@ class MobileBridge(QObject):
                                 "level": level,
                                 "sprite_path": sprite_path,
                                 "shiny": shiny,
+                                "gift": bool(pkmn.gift_id),
                                 "type": pkmn_type,
                                 "inactive": is_inactive,
                             }
@@ -2321,6 +2323,7 @@ class AnkimonItemsWeb(QDialog):
         self.dex_bridge = DexBridge(self)
         self.settings_bridge = SettingsBridge(self)
         self.trainer_bridge = TrainerBridge(self)
+        self.gift_bridge = GiftBridge(self)
         self.team_bridge = TeamBridge(self)
         self.pc_bridge = PcBridge(self)
         self._mobile_bridge = MobileBridge(self)
@@ -2335,6 +2338,7 @@ class AnkimonItemsWeb(QDialog):
             "dex": self.dex_bridge,
             "settings": self.settings_bridge,
             "trainer": self.trainer_bridge,
+            "gift": self.gift_bridge,
             "team": self.team_bridge,
             "pc": self.pc_bridge,
             "mobile": self._mobile_bridge,
@@ -2466,7 +2470,7 @@ class AnkimonItemsWeb(QDialog):
             if self.current_screen == SCREEN_BACKUP and screen != SCREEN_BACKUP:
                 self._retire_backup_confirmation()
             if self.current_screen == SCREEN_PROFILE and screen != SCREEN_PROFILE:
-                self._close_profile_sprite_chooser()
+                self._close_profile_pop_ups()
             self.current_screen = screen
             if screen == SCREEN_ITEMS:
                 target_view = self.webview_items
@@ -2670,7 +2674,7 @@ class AnkimonItemsWeb(QDialog):
             self.webview_history.page().runJavaScript(js)
 
     def get_profile_payload(self):
-        """Profile data and the requested menu destination (card, sprite or badges)."""
+        """Profile data and what the menu asked for: card, sprite, gift or badges."""
         data = self.profile_data.get_profile_data()
         data["action"] = self._consume_profile_action()
         return data
@@ -2865,9 +2869,10 @@ class AnkimonItemsWeb(QDialog):
             "if (window.retireBackupConfirmation) window.retireBackupConfirmation();"
         )
 
-    def _close_profile_sprite_chooser(self):
+    def _close_profile_pop_ups(self):
+        """Close the sprite chooser and the gift. That stays while the server answers."""
         # The first getProfile() may still be waiting for the page to load.
-        if self._pending_profile_action == "sprite":
+        if self._pending_profile_action in ("sprite", "gift"):
             self._pending_profile_action = None
         # Running JS on an unused page starts a Chromium renderer.
         if SCREEN_PROFILE not in self.loaded_screens:
@@ -2875,7 +2880,10 @@ class AnkimonItemsWeb(QDialog):
         view = getattr(self, "webview_profile", None)
         page = view.page() if view is not None else None
         if page is not None:
-            page.runJavaScript("window.closeChooser && window.closeChooser();")
+            page.runJavaScript(
+                "window.closeChooser && window.closeChooser();"
+                "window.closeGift && window.closeGift();"
+            )
 
     def closeEvent(self, event):
         self.update_bridge.forget_prompt()  # Before the close can be put off
@@ -2883,7 +2891,7 @@ class AnkimonItemsWeb(QDialog):
             event.ignore()
             return
         self._retire_backup_confirmation()
-        self._close_profile_sprite_chooser()
+        self._close_profile_pop_ups()
         if self.current_screen == SCREEN_ANKIDEX:
             self._save_ankidex_prefs()
         self._save_geometry()
@@ -2894,7 +2902,7 @@ class AnkimonItemsWeb(QDialog):
             self.update_bridge.forget_prompt()
         self._retire_backup_confirmation()
         if not event.spontaneous():
-            self._close_profile_sprite_chooser()
+            self._close_profile_pop_ups()
         self._save_geometry()
         super().hideEvent(event)
 
@@ -3080,6 +3088,7 @@ class AnkimonItemsWeb(QDialog):
                             "name": _holder_name(pkm),
                             "individual_id": pkm.get("individual_id"),
                             "shiny": bool(pkm.get("shiny")),
+                            "gift": bool(pkm.get("gift_id")),
                         }
                     )
         except Exception as e:
@@ -3635,6 +3644,8 @@ class AnkimonItemsWeb(QDialog):
                 }
                 if shiny:
                     entry["s"] = 1
+                if data.get("gift_id"):
+                    entry["g"] = 1
                 if is_main:
                     entry["m"] = 1
                 if held_item:

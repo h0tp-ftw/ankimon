@@ -100,7 +100,7 @@ def main() -> int:
             db,
         )
         with db.pokemon_reward_transaction(STANTLER) as record:
-            record["evo_condition"] = 2
+            record.update(evo_condition=2, gift_id="probe")
         update_main_pokemon(services.main_pokemon)
         main = services.main_pokemon
         assert main.individual_id == STANTLER and main.evo_condition == 2, (
@@ -249,6 +249,8 @@ def main() -> int:
                     for _text, (hp, most), fill in plates()
                 )
 
+            name = js("document.querySelector('#replay-player-name .px-gift').textContent")
+            assert name == "Gift Stantler", name  # In purple, for a gift
             assert _wait_until(settled), plates()
             (wild_text, wild, _), (text, mine, _) = plates()
             left = js("_currentReplayResult.turns.at(-1).comp_hp")
@@ -299,6 +301,9 @@ def main() -> int:
                 after,
             )
             assert after["history"] == before["history"] + 1
+            # A gift from a maintainer stays one, and Battle History knows it.
+            assert db.get_pokemon(STANTLER)["gift_id"] == "probe"
+            assert db.get_mobile_history(1)[0]["companion_gift"] is True
             assert reviews_left() == after["pending"], (reviews_left(), after)
             # The live main shows the committed count once the commit lands.
             assert services.main_pokemon.evo_condition == after["uses"], (
