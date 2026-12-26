@@ -494,8 +494,6 @@ class SaveSync:
                                 "Wait for Anki to finish syncing media, then try again."
                             )
                         return
-                    if self._media_ran and _media_completed(self.mw.media_syncer):
-                        self.unsent = None  # The player synced without this window.
                     store = self._capture()
 
                     def display(view):
@@ -617,13 +615,15 @@ class SaveSync:
     def _send_first(self, store, code, local):
         self.unsent, self._media_ran = store.target, False
 
-        def sent(_):
+        def sent(words):
             self.unsent = None
-            self._show_words(code, local)
+            self._show_words(words, local)
 
         self._sync_then(
             store,
-            lambda _: None,
+            # A full download can replace the collection, and with it what makes the
+            # six words work. Then these are the twelve that still do.
+            lambda _: store.pairing_code(),
             sent,
             retry=lambda: self._send_first(self._capture(), code, local),
         )
@@ -750,7 +750,18 @@ class SaveSync:
             )
             return
 
+        unsent = self.unsent == store.target
+        media = unsent and self._media_ran and _media_completed(self.mw.media_syncer)
+        col, auth = self.mw.col, self.mw.pm.sync_auth()
+
         def look(_):
+            if media:  # The player can have synced without this window.
+                try:
+                    status = col.sync_status(auth)
+                    if status.required == status.NO_CHANGES:
+                        self.unsent = None
+                except Exception as exc:  # Offline, so it stays unsent.
+                    services.logger.log("info", f"AnkiSync: {exc}")
             try:
                 return store.inspect(), None
             except Exception as exc:
@@ -765,7 +776,9 @@ class SaveSync:
             else:
                 self._show_menu(view, *_standing(view))
 
-        self._run(store, look, show, manual=True, read_only=True)
+        self._run(
+            store, look, show, manual=True, read_only=True, uses_collection=bool(media)
+        )
 
     def _show_menu(self, view, title, message, compare=False):
         entries = []

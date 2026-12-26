@@ -305,6 +305,47 @@ def test_a_choice_on_the_other_computer_is_not_called_a_conflict(host, tmp_path)
     assert h.ui.choose_sync.call_args.args[0] == "Merge Conflict"
 
 
+def test_words_still_work_after_the_collection_was_replaced(host, tmp_path):
+    h = host
+    h.ui.choose_sync.side_effect = [0, None]
+    h.session.menu()
+    h.drain()
+    h.media(True)
+    h.config.clear()  # The player accepts a full download from AnkiWeb.
+    h.finish_collection()
+    h.media(False)
+    h.drain()
+    shown = h.ui.choose_sync.call_args
+    assert shown.kwargs["step"] == "words" and len(shown.kwargs["words"]) == 12
+    peer = make_peer(tmp_path / "second", 0, media=h.peer.media)
+    peer.account, peer.pairing_seed = h.session._capture().account, None
+    peer.join(" ".join(shown.kwargs["words"]))
+    assert [r.cash for r in peer.inspect().heads] == [100]
+
+
+@pytest.mark.parametrize("problem", ["declined", "offline"])
+def test_save_stays_unsent_until_the_collection_is_synced_too(host, problem):
+    h = host
+    h.ui.choose_sync.side_effect = [0]
+    h.session.menu()
+    h.drain()
+    h.mw.col.sync_status.return_value.required = 2
+    h.finish_sync()  # Media arrives, but the player declines a full sync.
+    h.drain()
+    h.ui.sync_error.assert_called_once()
+    if problem == "offline":
+        h.mw.col.sync_status.side_effect = RuntimeError("offline")
+    for sent in (False, True):
+        if sent:
+            h.mw.col.sync_status.side_effect = None
+            h.mw.col.sync_status.return_value.required = 0
+        h.ui.choose_sync.side_effect = [None]
+        h.session.menu()
+        h.drain()
+        title = h.ui.choose_sync.call_args.args[0]
+        assert (title == "Your shared save is up to date") is sent, title
+
+
 @pytest.mark.parametrize("later", ["menu", "sync"])
 def test_words_wait_until_an_unsent_save_is_sent(host, later):
     h = host

@@ -144,8 +144,13 @@ def main(folder=None):
                 title = window.step["title"]
                 assert _wait_until(lambda: window.windowOpacity() == 1), title
                 assert _wait_until(lambda: popup.has(title)), f"{title} did not open"
-                # The second half of a double click belongs to the question before.
-                popup.js("[...document.querySelectorAll('button')].pop().click()")
+                # The second half of a double click belongs to the question before. A
+                # switch brings its menu back, so that one answers at once.
+                if window.step["step"] != "menu":
+                    popup.js(
+                        f"(showStep({json.dumps(window.step)}),"
+                        " [...document.querySelectorAll('button')].pop().click())"
+                    )
                 QTest.qWait(450)
                 assert window.isVisible(), f"{title} took an answer at once"
                 assert popup.js(
@@ -240,6 +245,22 @@ def main(folder=None):
 
     broken = dict(THERE, trainer="<img src=x onerror=document.title='broken'>")
     during(read_name, lambda: compare((HERE, broken)))
+
+    # Burmy's cloaks come with the add-on, so their pictures are in another folder.
+    def cloak(popup):
+        assert _wait_until(
+            lambda: (
+                popup.js(
+                    "[...document.images].every(image => image.naturalWidth > 0)"
+                    " && document.images.length"
+                )
+                == 1
+            )
+        ), "The cloak has no picture"
+        popup.press(Key.Key_Escape)
+
+    burmy = dict(MAIN, name="burmy", id=20001)
+    during(cloak, lambda: compare((dict(HERE, main={}), dict(THERE, main=burmy))))
 
     assert during(lambda popup: popup.click("Quit Anki now"), confirm) == 0
 

@@ -41,9 +41,10 @@ def _visible_box(path):
 
 def _save_for_page(save):
     """Replace the active Pokémon of a save summary with what the page shows."""
+    from .ankimon_profile_web.card_export import picture_file
     from .ankimon_profile_web.profile_data import _local_species_name
     from .functions.sprite_functions import get_relative_sprite_path
-    from .resources import user_path
+    from .resources import addon_dir, user_path
 
     main = save["main"]
     if not main:
@@ -58,7 +59,7 @@ def _save_for_page(save):
         "main_shiny": main["shiny"],
         "main_gift": main["gift"],
         "main_sprite": sprite,
-        "main_box": _visible_box(user_path / sprite.split("user_files/", 1)[1]),
+        "main_box": _visible_box(picture_file(sprite, addon_dir, user_path) or ""),
     }
 
 
