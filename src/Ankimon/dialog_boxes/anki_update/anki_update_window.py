@@ -22,6 +22,7 @@ from ...ankimon_profile_web.card_export import picture_file
 from ...background_ops import call_when_anki_idle
 from ...functions import anki_update
 from ...functions.gui_functions import set_window_icon
+from ...functions.sprite_settings import sprites_shown
 from ...resources import addon_dir, user_path
 from ...reviewer_notifications import reviewing
 from ...services import services
@@ -156,7 +157,7 @@ class AnkiUpdateWindow(QDialog):
         news = {
             **self._news,
             "theme": web_theme.resolve_theme(choice, theme_manager.night_mode),
-            "sprites": bool(setting("gui.show_sprites_across_ankimon", True)),
+            "sprites": sprites_shown(services.settings),
         }
         self.view.page().runJavaScript(f"window.showAnkiUpdate({json.dumps(news)})")
 

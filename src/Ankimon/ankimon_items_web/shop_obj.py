@@ -133,6 +133,7 @@ from ..functions.item_usage import (
     is_unavailable_berry_or_gem,
     is_unavailable_consumable,
 )
+from ..functions.sprite_settings import dex_sprite_mode, sprite_type, sprites_shown
 from ..ankimon_profile_web.gift_bridge import GiftBridge
 from ..ankimon_profile_web.profile_data import ProfileData
 from .. import older_anki, update_notice
@@ -681,17 +682,7 @@ class MobileBridge(QObject):
             # Main Pokémon info for preview
             main_pokemon_name = None
             main_pokemon_level = None
-            sprite_mode = "static"
-            if settings_obj is not None:
-                sprite_mode = settings_obj.get(
-                    "ankidex.spriteMode",
-                    settings_obj.get(
-                        "pokedex_v2.spriteMode",
-                        "animated"
-                        if settings_obj.get("gui.gif_in_collection", True)
-                        else "static",
-                    ),
-                )
+            sprite_mode = dex_sprite_mode(settings_obj)
 
             main_pokemon_sprite = None
             if main_pokemon is not None:
@@ -703,12 +694,7 @@ class MobileBridge(QObject):
                 # Mobile sprites always followed the GIF path; they obey the
                 # master GIF setting, not the AnkiDex per-screen mode (which
                 # AnkiDex stores passively on every exit).
-                main_sprite_format = (
-                    "gif"
-                    if settings_obj is None
-                    or settings_obj.get("gui.gif_in_collection", True)
-                    else "png"
-                )
+                main_sprite_format = sprite_type(settings_obj)
                 main_pokemon_sprite = get_relative_sprite_path(
                     main_pokemon.id,
                     bool(main_pokemon.shiny),
@@ -1362,11 +1348,7 @@ class MobileBridge(QObject):
                 if settings_obj
                 else set()
             )
-            sprite_format = (
-                "gif"
-                if not settings_obj or settings_obj.get("gui.gif_in_collection", True)
-                else "png"
-            )
+            sprite_format = sprite_type(settings_obj)
             from ..functions.sprite_functions import get_relative_sprite_path
 
             team_list = []
@@ -2549,7 +2531,7 @@ class AnkimonItemsWeb(QDialog):
         )
         if settings_obj is not None and screen in SPRITE_VISIBILITY_SCREENS:
             self._apply_sprite_visibility(
-                settings_obj.get("gui.show_sprites_across_ankimon", True),
+                sprites_shown(settings_obj),
                 screens=(screen,),
             )
         if self.current_screen == screen:
@@ -4211,9 +4193,7 @@ class AnkimonItemsWeb(QDialog):
 
         self.apply_theme()
         # Apply sprite visibility to web views and then refresh hotkeys.
-        self._apply_sprite_visibility(
-            final_config.get("gui.show_sprites_across_ankimon", True)
-        )
+        self._apply_sprite_visibility(sprites_shown(final_config))
         self._refresh_reviewer_hotkeys(final_config)
 
         # Refresh already-open native windows that depend on sprite visibility.
@@ -4253,9 +4233,7 @@ class AnkimonItemsWeb(QDialog):
                 except Exception:
                     pass
         if config is not None:
-            self._apply_sprite_visibility(
-                config.get("gui.show_sprites_across_ankimon", True)
-            )
+            self._apply_sprite_visibility(sprites_shown(config))
 
     def _refresh_native_windows(self):
         from ..utils import is_alive

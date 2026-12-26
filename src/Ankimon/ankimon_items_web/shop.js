@@ -35,7 +35,6 @@
     };
 
     const ITEM_SPRITES = '../user_files/sprites/items/';
-    const POKEMON_SPRITES = '../user_files/sprites/front_default/';
 
     // Long-time players can have 10,000 or more Pokémon. Search finds the rest.
     const PICKER_LIMIT = 60;
@@ -250,15 +249,11 @@
         return node;
     }
 
-    // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
-    const pokemonSprite = (id, folder = '') =>
-        `${id > 20000 ? '../addon_sprites/pokemon/front_default/' : POKEMON_SPRITES}${folder}${id}.png`;
-
     // Show the first picture that loads. A faint placeholder is the last resort.
     function setSprite(image, ...urls) {
         if (image.dataset.sprite === urls[0]) return;
         image.dataset.sprite = urls[0];
-        const sources = [...urls, POKEMON_SPRITES + '0.png'];
+        const sources = [...urls, pokemonSprite(0)];
         const next = () => {
             image.style.opacity = sources.length > 1 ? '' : '0.25';
             image.src = sources.shift();

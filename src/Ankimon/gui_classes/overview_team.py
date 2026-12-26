@@ -38,6 +38,7 @@ from aqt import gui_hooks
 
 from ..business import calculate_cp_from_dict
 from ..functions.sprite_functions import get_sprite_path
+from ..functions.sprite_settings import sprite_type, sprites_shown
 from ..resources import mypokemon_path, icon_path as pokeball_path, team_pokemon_path
 from ..services import services
 from ..utils import png_to_base64
@@ -297,22 +298,12 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
 
     safe_id = f"{id_prefix}-{name.lower().replace(' ', '-')}"
 
-    settings = services.settings
-    show_sprites = (
-        settings.get("gui.show_sprites_across_ankimon", True)
-        if settings is not None
-        else True
-    )
-    gif_in_collection = (
-        settings.get("gui.gif_in_collection", True)
-        if settings is not None
-        else True
-    )
+    show_sprites = sprites_shown(services.settings)
     sprite_src = ""
     if show_sprites:
         sprite_path = get_sprite_path(
             "front",
-            "gif" if gif_in_collection else "png",
+            sprite_type(services.settings),
             pokemon.get("id", 132),
             pokemon.get("shiny", False),
             gender,

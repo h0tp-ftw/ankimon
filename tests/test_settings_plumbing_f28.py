@@ -554,13 +554,13 @@ def test_mobile_sprites_follow_master_gif_setting_not_ankidex_mode():
     """AnkiDex stores its mode passively on exit, so a stored "static" must
     not downgrade mobile sprites that were always animated."""
     src = _src / "Ankimon"
-    for path in (
-        src / "ankimon_items_web" / "shop_obj.py",
-        src / "functions" / "mobile_sync.py",
+    for path, uses in (
+        (src / "ankimon_items_web" / "shop_obj.py", 2),
+        (src / "functions" / "mobile_sync.py", 1),
     ):
         text = path.read_text(encoding="utf-8")
         assert 'if sprite_mode == "animated" else "png"' not in text
-        assert 'settings_obj.get("gui.gif_in_collection", True)' in text
+        assert text.count("sprite_format = sprite_type(settings_obj)") == uses
 
 
 def test_unchanged_ankidex_mode_save_preserves_override(isolated_env):

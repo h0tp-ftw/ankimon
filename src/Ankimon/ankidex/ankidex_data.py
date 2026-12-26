@@ -8,6 +8,7 @@ stays cheap to import and easy to stub in tests.
 """
 
 from ..functions import encounter_data, rotom
+from ..functions.sprite_settings import dex_sprite_mode
 from ..study_day import study_day_key
 
 
@@ -231,15 +232,7 @@ def _prefs(settings):
         "sortMode": settings.get(
             "ankidex.sortMode", settings.get("pokedex_v2.sortMode", "id-asc")
         ),
-        "spriteMode": settings.get(
-            "ankidex.spriteMode",
-            settings.get(
-                "pokedex_v2.spriteMode",
-                "animated"
-                if settings.get("gui.gif_in_collection", True)
-                else "static",
-            ),
-        ),
+        "spriteMode": dex_sprite_mode(settings),
     }
 
 

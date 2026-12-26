@@ -1768,14 +1768,11 @@ def _run_mobile_battles_impl(
 
         from .rare_entrances import entrance_effects, entrance_for
         from .sprite_functions import get_relative_sprite_path
+        from .sprite_settings import sprite_type
 
         # Mobile replays obey the master GIF setting, not the AnkiDex
         # per-screen mode that AnkiDex stores passively on every exit.
-        sprite_format = (
-            "gif"
-            if not settings_obj or settings_obj.get("gui.gif_in_collection", True)
-            else "png"
-        )
+        sprite_format = sprite_type(settings_obj)
 
         companion_details = _companion_details(main_pokemon_clone)
         last_result_data = {

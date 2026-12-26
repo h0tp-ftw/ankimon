@@ -14,28 +14,18 @@ from PyQt6.QtWidgets import (
     QTextBrowser,
     QSizePolicy,
 )
-from PyQt6.QtGui import QPixmap, QFont, QIcon, QColor
+from PyQt6.QtGui import QPixmap, QFont, QIcon, QColor, QImage
 from PyQt6.QtCore import QSize, Qt
 from aqt.utils import showWarning, showInfo
 from aqt import mw, utils
 from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_path
 from ..functions.sprite_functions import get_sprite_path
+from ..functions.sprite_settings import sprite_type, sprites_shown
 from datetime import datetime
 import uuid
 from ..functions.pokedex_functions import get_base_experience, get_growth_rate, maybe_grant_shiny_charm
 from ..utils import get_tier_by_id
 from .error_handler import show_warning_with_traceback
-
-
-def _should_use_gif() -> bool:
-    try:
-        from ..services import services
-
-        if services.settings:
-            return services.settings.get("gui.gif_in_collection", True)
-    except Exception:
-        pass
-    return True
 
 
 def _local_species_name(internal_name, pokedex_id):
@@ -66,6 +56,63 @@ from ..functions.gift_codes import why_not_traded
 from ..functions.gui_functions import set_window_icon
 from .animation import Animation
 from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
+
+
+TRADE_SPRITE_SIZE = QSize(64, 64)
+
+
+def _fit_trade_sprite(pixmap):
+    return pixmap.scaled(
+        TRADE_SPRITE_SIZE,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+
+
+def _unknown_trade_sprite():
+    """A Poké Ball, or with sprites hidden an empty picture that keeps the space."""
+    if sprites_shown(services.settings):
+        return _fit_trade_sprite(QPixmap(":/icons/pokeball.png"))
+    pixmap = QPixmap(TRADE_SPRITE_SIZE)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    return pixmap
+
+
+def _trade_sprite_label():
+    label = QLabel()
+    label.setMaximumSize(TRADE_SPRITE_SIZE)
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    label.setScaledContents(False)
+    label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    return label
+
+
+def _play_trade_sprite(label, sprite_path, edit_frame=lambda frame: frame):
+    """Play the sprite in the label, with ``edit_frame`` applied to every frame."""
+    movie = Animation(sprite_path)
+
+    def show_frame():
+        frame = movie.currentImage()
+        if not frame.isNull():
+            label.setPixmap(_fit_trade_sprite(QPixmap.fromImage(edit_frame(frame))))
+
+    movie.frameChanged.connect(lambda _: show_frame())
+    label.setMovie(movie)
+    movie.start()
+    show_frame()
+    return movie
+
+
+def _in_gray(frame):
+    gray = QImage(frame.size(), QImage.Format.Format_ARGB32)
+    for y in range(frame.height()):
+        for x in range(frame.width()):
+            color = frame.pixelColor(x, y)
+            value = int(
+                0.299 * color.red() + 0.587 * color.green() + 0.114 * color.blue()
+            )
+            gray.setPixelColor(x, y, QColor(value, value, value, color.alpha()))
+    return gray
 
 
 class MonthlyChallengeDialog(QDialog):
@@ -150,7 +197,7 @@ def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprit
 
             sprite_path = get_sprite_path(
                 side="front",
-                sprite_type="gif" if _should_use_gif() else "png",
+                sprite_type=sprite_type(services.settings),
                 id=pokemon_id,
                 shiny=shiny,
                 gender=gender,
@@ -356,16 +403,7 @@ def show_monthly_challenge_dialog(challenge_pokemon, description, parent_window=
     window.setMinimumWidth(620)
     window.setMinimumHeight(380)
 
-    # Check if sprites should be shown
-    show_sprites = True
-    try:
-        from ..services import services
-
-        settings_obj = services.settings
-        if settings_obj is not None:
-            show_sprites = settings_obj.get("gui.show_sprites_across_ankimon", True)
-    except Exception:
-        pass
+    show_sprites = sprites_shown(services.settings)
 
     palette = _challenge_palette()
     bg = palette["bg"]
@@ -578,16 +616,7 @@ def show_monthly_acceptance_dialog(parent_window=None, challenge_pokemon=None):
     window.setMinimumWidth(520)
     window.setMinimumHeight(200)
 
-    # Check if sprites should be shown
-    show_sprites = True
-    try:
-        from ..services import services
-
-        settings_obj = services.settings
-        if settings_obj is not None:
-            show_sprites = settings_obj.get("gui.show_sprites_across_ankimon", True)
-    except Exception:
-        pass
+    show_sprites = sprites_shown(services.settings)
 
     palette = _challenge_palette()
     bg = palette["bg"]
@@ -709,16 +738,7 @@ def show_monthly_rejection_dialog(parent_window=None, challenge_pokemon=None):
     window.setMinimumWidth(520)
     window.setMinimumHeight(160)
 
-    # Check if sprites should be shown
-    show_sprites = True
-    try:
-        from ..services import services
-
-        settings_obj = services.settings
-        if settings_obj is not None:
-            show_sprites = settings_obj.get("gui.show_sprites_across_ankimon", True)
-    except Exception:
-        pass
+    show_sprites = sprites_shown(services.settings)
 
     palette = _challenge_palette()
     bg = palette["bg"]
@@ -983,13 +1003,7 @@ def _monthly_challenge_info_window(
     window.setMinimumWidth(620)
     window.setMinimumHeight(360)
 
-    show_sprites = True
-    try:
-        settings_obj = services.settings
-        if settings_obj is not None:
-            show_sprites = settings_obj.get("gui.show_sprites_across_ankimon", True)
-    except Exception:
-        pass
+    show_sprites = sprites_shown(services.settings)
 
     palette = _challenge_palette()
     bg = palette["bg"]
@@ -1825,16 +1839,6 @@ class PokemonTrade:
         self.pokedex_path = pokedex_path
         self.check_and_trade()
 
-    def _should_show_sprites(self) -> bool:
-        """Check if sprites should be shown based on the setting."""
-        try:
-            settings_obj = services.settings
-            if settings_obj is not None:
-                return settings_obj.get("gui.show_sprites_across_ankimon", True)
-            return True
-        except Exception:
-            return True
-
     def load_pokemon_data(self):
         """Load main pokemon data from database."""
         try:
@@ -1893,23 +1897,12 @@ class PokemonTrade:
 
         your_pokemon_layout = QVBoxLayout()
         your_pokemon_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        from PyQt6.QtGui import QImage, QPixmap
+        your_pokemon_sprite_label = _trade_sprite_label()
 
-        your_pokemon_sprite_label = QLabel()
-        sprite_size = QSize(64, 64)
-        your_pokemon_sprite_label.setMaximumSize(sprite_size)
-        your_pokemon_sprite_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        your_pokemon_sprite_label.setScaledContents(False)
-        your_pokemon_sprite_label.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
-
-        # Only load and display sprite if setting allows
-        show_sprites = self._should_show_sprites()
-        if show_sprites:
+        if sprites_shown(services.settings):
             your_pokemon_gif_path = get_sprite_path(
                 side="front",
-                sprite_type="gif" if _should_use_gif() else "png",
+                sprite_type=sprite_type(services.settings),
                 id=self.id,
                 shiny=getattr(self, "shiny", False),
                 gender=self.gender,
@@ -1918,40 +1911,11 @@ class PokemonTrade:
                 wait=True,
             )
 
-            your_pokemon_movie = Animation(your_pokemon_gif_path)
-
-            def set_bw_frame():
-                frame = your_pokemon_movie.currentImage()
-                if not frame.isNull():
-                    gray = QImage(frame.size(), QImage.Format.Format_ARGB32)
-                    for y in range(frame.height()):
-                        for x in range(frame.width()):
-                            color = frame.pixelColor(x, y)
-                            alpha = color.alpha()
-                            gray_value = int(
-                                0.299 * color.red()
-                                + 0.587 * color.green()
-                                + 0.114 * color.blue()
-                            )
-                            gray.setPixelColor(
-                                x, y, QColor(gray_value, gray_value, gray_value, alpha)
-                            )
-                    scaled = QPixmap.fromImage(gray).scaled(
-                        sprite_size,
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
-                    )
-                    your_pokemon_sprite_label.setPixmap(scaled)
-
-            your_pokemon_movie.frameChanged.connect(lambda _: set_bw_frame())
-            your_pokemon_sprite_label.setMovie(your_pokemon_movie)
-            your_pokemon_movie.start()
-            set_bw_frame()
+            _play_trade_sprite(
+                your_pokemon_sprite_label, your_pokemon_gif_path, _in_gray
+            )
         else:
-            # Display a transparent placeholder when sprites are hidden to preserve layout geometry
-            transparent_pixmap = QPixmap(64, 64)
-            transparent_pixmap.fill(Qt.GlobalColor.transparent)
-            your_pokemon_sprite_label.setPixmap(transparent_pixmap)
+            your_pokemon_sprite_label.setPixmap(_unknown_trade_sprite())
 
         your_pokemon_name_label = QLabel(f"{self.display_name}")
         your_pokemon_name_label.setFont(QFont("Arial", 12))
@@ -1965,27 +1929,8 @@ class PokemonTrade:
 
         other_pokemon_layout = QVBoxLayout()
         other_pokemon_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.other_pokemon_sprite_label = QLabel()
-        self.other_pokemon_sprite_label.setMaximumSize(sprite_size)
-        self.other_pokemon_sprite_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.other_pokemon_sprite_label.setScaledContents(False)
-        self.other_pokemon_sprite_label.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
-
-        if show_sprites:
-            self.other_pokemon_sprite_label.setPixmap(
-                QPixmap(":/icons/pokeball.png").scaled(
-                    sprite_size,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
-        else:
-            # Use transparent 64x64 placeholder to preserve layout geometry
-            transparent_pixmap = QPixmap(64, 64)
-            transparent_pixmap.fill(Qt.GlobalColor.transparent)
-            self.other_pokemon_sprite_label.setPixmap(transparent_pixmap)
+        self.other_pokemon_sprite_label = _trade_sprite_label()
+        self.other_pokemon_sprite_label.setPixmap(_unknown_trade_sprite())
 
         self.other_pokemon_name_label = QLabel("")
         self.other_pokemon_name_label.setFont(QFont("Arial", 12))
@@ -2205,19 +2150,12 @@ class PokemonTrade:
         showInfo("Trade code copied to clipboard!")
 
     def update_other_pokemon_sprite(self, code):
-        from PyQt6.QtGui import QPixmap
-
         try:
-            sprite_size = QSize(64, 64)
             self.other_pokemon_sprite_label.clear()
 
             # Only show sprites if the setting allows
-            show_sprites = self._should_show_sprites()
-            if not show_sprites:
-                # Use transparent placeholder to preserve layout
-                transparent_pixmap = QPixmap(64, 64)
-                transparent_pixmap.fill(Qt.GlobalColor.transparent)
-                self.other_pokemon_sprite_label.setPixmap(transparent_pixmap)
+            if not sprites_shown(services.settings):
+                self.other_pokemon_sprite_label.setPixmap(_unknown_trade_sprite())
                 self.other_pokemon_name_label.setText("")
                 # Still attempt to parse and display the Pokémon name even without sprites
                 canonical = parse_to_canonical(code)
@@ -2251,7 +2189,7 @@ class PokemonTrade:
 
                 sprite_path = get_sprite_path(
                     side="front",
-                    sprite_type="gif" if _should_use_gif() else "png",
+                    sprite_type=sprite_type(services.settings),
                     id=pokemon_id,
                     shiny=other_shiny,
                     gender=other_gender,
@@ -2273,46 +2211,14 @@ class PokemonTrade:
                     self._other_pokemon_movie.stop()
                     self._other_pokemon_movie.deleteLater()
                     self._other_pokemon_movie = None
-                other_pokemon_movie = Animation(sprite_path)
-                self._other_pokemon_movie = other_pokemon_movie
-
-                def set_other_frame():
-                    frame = other_pokemon_movie.currentImage()
-                    if not frame.isNull():
-                        scaled = QPixmap.fromImage(frame).scaled(
-                            sprite_size,
-                            Qt.AspectRatioMode.KeepAspectRatio,
-                            Qt.TransformationMode.SmoothTransformation,
-                        )
-                        self.other_pokemon_sprite_label.setPixmap(scaled)
-
-                other_pokemon_movie.frameChanged.connect(lambda _: set_other_frame())
-                self.other_pokemon_sprite_label.setMovie(other_pokemon_movie)
-                other_pokemon_movie.start()
-                set_other_frame()
-            else:
-                self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
-                    )
+                self._other_pokemon_movie = _play_trade_sprite(
+                    self.other_pokemon_sprite_label, sprite_path
                 )
+            else:
+                self.other_pokemon_sprite_label.setPixmap(_unknown_trade_sprite())
                 self.other_pokemon_name_label.setText("")
         except Exception:
-            if self._should_show_sprites():
-                self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
-                    )
-                )
-            else:
-                # Use transparent 64x64 placeholder
-                transparent_pixmap = QPixmap(64, 64)
-                transparent_pixmap.fill(Qt.GlobalColor.transparent)
-                self.other_pokemon_sprite_label.setPixmap(transparent_pixmap)
+            self.other_pokemon_sprite_label.setPixmap(_unknown_trade_sprite())
             self.other_pokemon_name_label.setText("")
 
     def get_pokemon_name_by_id(self, pokemon_id):

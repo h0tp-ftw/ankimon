@@ -434,19 +434,10 @@ function getDisplayId(p) {
   return isBase ? p.species_id : p.actual_id;
 }
 
-// Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
-const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
-
-// The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
-const spriteRoot = (id) =>
-  id > 20000 ? "../addon_sprites/pokemon" : "../user_files/sprites";
-
 function getSpritePath(id, mode = state.ui.spriteMode) {
   // A player who owns the shiny sees it in place of the normal one.
   const folder = state.collection.shinies.has(Number(id)) ? "shiny/" : "";
-  if (mode === "animated")
-    return `${spriteRoot(id)}/front_default_gif/${folder}${GIF_NAMES[id] || id}.gif`;
-  return `${spriteRoot(id)}/front_default/${folder}${id}.png`;
+  return pokemonSprite(id, folder, mode === "animated");
 }
 
 function handleSpriteError(img, id, speciesId) {
@@ -455,11 +446,11 @@ function handleSpriteError(img, id, speciesId) {
     return;
   }
   if (img.src.includes("/shiny/")) {
-    img.src = `${spriteRoot(id)}/front_default/${id}.png`;
+    img.src = pokemonSprite(id);
     return;
   }
   if (id !== speciesId) {
-    img.src = `../user_files/sprites/front_default/${speciesId}.png`;
+    img.src = pokemonSprite(speciesId);
     return;
   }
   if (!img.src.endsWith("/0.png"))
