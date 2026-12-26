@@ -92,14 +92,38 @@ class CursorWrapper:
             self._conn_wrapper._drop_busy_implicit_transaction(
                 was_in_transaction, error
             )
+            self._conn_wrapper._remember_corruption(error)
+            raise
+        except sqlite3.DatabaseError as error:
+            self._conn_wrapper._remember_corruption(error)
             raise
         return self
+
+    def _fetch(self, method, args, kwargs):
+        try:
+            return getattr(self._cursor, method)(*args, **kwargs)
+        except sqlite3.DatabaseError as error:
+            self._conn_wrapper._remember_corruption(error)
+            raise
+
+    def fetchone(self, *args, **kwargs):
+        return self._fetch("fetchone", args, kwargs)
+
+    def fetchmany(self, *args, **kwargs):
+        return self._fetch("fetchmany", args, kwargs)
+
+    def fetchall(self, *args, **kwargs):
+        return self._fetch("fetchall", args, kwargs)
 
     def __iter__(self):
         return self
 
     def __next__(self):
-        return next(self._cursor)
+        try:
+            return next(self._cursor)
+        except sqlite3.DatabaseError as error:
+            self._conn_wrapper._remember_corruption(error)
+            raise
 
     def __getattr__(self, name):
         return getattr(self._cursor, name)
@@ -703,6 +727,7 @@ class AnkimonDB:
         # wholesale, so without this an interleaved save loses an id.
         self._pokedex_lock = threading.Lock()
         self._is_repairing = False
+        self._repair_failure_notified = False
         # When non-None, mark_mobile_battle_resolved defers the mirror-DB sync
         # (which commits on a separate connection, escaping any outer transaction)
         # and collects the revlog ids here to be flushed after the caller's bulk
@@ -1083,24 +1108,55 @@ class AnkimonDB:
         with self._conn_lock:
             yield self._close_locked(wait_seconds)
 
+    def _notify_repair_failed(self, error: BaseException) -> None:
+        """Emit a repair-failure event and invoke any registered recovery prompt once."""
+        if self._repair_failure_notified:
+            return
+        self._repair_failure_notified = True
+        try:
+            from ..events import events
+
+            events.emit("db_repair_failed", db_path=str(self.db_path), error=str(error))
+        except Exception:
+            pass
+        try:
+            from ..services import services
+
+            handler = getattr(services, "_save_recovery_handler", None)
+            if callable(handler):
+                handler(str(self.db_path), str(error))
+        except Exception:
+            pass
+
     def repair_database(self):
         """Repair a corrupted/malformed database out-of-place."""
         # The snapshot and publication must belong to one database generation.
         # Draining only before replacement lets a writer commit after the dump,
         # then silently replaces its progress with the older snapshot.
-        with self._conn_lock:
-            if self._is_repairing:
-                return
-            self._is_repairing = True
-            try:
-                with self.quiesce(2.0) as closed:
-                    if not closed:
-                        raise RuntimeError(
-                            "Database repair aborted because active operations did not finish"
-                        )
-                    self._repair_database_locked()
-            finally:
-                self._is_repairing = False
+        repair_error = None
+        try:
+            with self._conn_lock:
+                if self._is_repairing:
+                    return
+                self._is_repairing = True
+                try:
+                    with self.quiesce(2.0) as closed:
+                        if not closed:
+                            raise RuntimeError(
+                                "Database repair aborted because active operations did not finish"
+                            )
+                        try:
+                            self._repair_database_locked()
+                        except Exception as error:
+                            repair_error = error
+                            raise
+                        self._repair_failure_notified = False
+                finally:
+                    self._is_repairing = False
+        except Exception:
+            if repair_error is not None:
+                self._notify_repair_failed(repair_error)
+            raise
 
     def _repair_database_locked(self):
         """Rebuild with all managed handles closed and the lifecycle lock held."""
