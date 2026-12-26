@@ -114,6 +114,7 @@ def _make_webengine_stubs(QWidget):
             DocumentCreation = 0
 
         class ScriptWorldId:
+            MainWorld = 0
             ApplicationWorld = 1
 
         def __getattr__(self, _):

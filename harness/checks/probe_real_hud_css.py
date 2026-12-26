@@ -1162,10 +1162,13 @@ def _check_bottom_actions(session, view):
     assert visible_keys() == ["Ctrl+K", "Ctrl+J", "9"]
     for width in (1000, 860):
         view.resize(width, 100)
-        assert _wait_until(lambda: _run_javascript(page, "innerWidth") == width)
-        assert _run_javascript(
-            page,
-            "document.getElementById('more').getBoundingClientRect().right <= innerWidth",
+        # An older engine has the new width before the page hears of the resize.
+        assert _wait_until(
+            lambda: _run_javascript(
+                page,
+                f"innerWidth === {width} && "
+                "document.getElementById('more').getBoundingClientRect().right <= innerWidth",
+            )
         ), width
     # Already narrow: changing labels can wrap the third button without
     # crossing the media-query breakpoint. Ask Anki to grow and shrink.
@@ -1196,7 +1199,10 @@ def _check_bottom_actions(session, view):
             assert current == normal
         assert visible_actions() == live
     _check_other_addons(page, view, visible_actions, live)
-    _check_onigiri(page, view, reviewer)
+    # This puts Show Answer into the page at once, and Anki does it later. In older versions
+    # the buttons then move down for good, which doesn't happen in Anki itself.
+    if int(qWebEngineChromiumVersion().split(".")[0]) >= 134:
+        _check_onigiri(page, view, reviewer)
     assert not page.errors, page.errors
 
 

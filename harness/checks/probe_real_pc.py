@@ -780,7 +780,7 @@ def gold_frame(pc):
     order = pc.order()
     tile = lambda key: f'.mon[data-id="{key}"]'
     gold = """[...document.querySelectorAll('.px-tile')].filter(tile => {
-        const [line, cursor] = ['--line', '--cursor'].map(name => getComputedStyle(tile).getPropertyValue(name));
+        const [line, cursor] = ['--line', '--cursor'].map(name => getComputedStyle(tile).getPropertyValue(name).trim());
         return line === cursor; }).map(tile => tile.dataset.id)"""
 
     def framed(*keys):
@@ -795,6 +795,12 @@ def gold_frame(pc):
             return parts.map(part => getComputedStyle(...part)).map(style =>
                 [style.background, style.outlineStyle, style.visibility, style.color, style.getPropertyValue('--outline')]);
         """)
+
+    def open_and_close(selector):
+        pc.click(selector)
+        pc.shows("#panel")
+        pc.click("#close-panel")
+        pc.shows("#panel", False)
 
     framed()
     # A plain one, a favorite and the best friend: open and closed they look as with the mouse.
@@ -815,20 +821,20 @@ def gold_frame(pc):
     # On a card only the line turns gold. Everything else stays.
     for key in ("ember", "eevee"):
         (_, *before), at = looks(key), pc.ids().index(key)
-        pc.click(tile(pc.ids()[at - 1]))
-        pc.click("#close-panel")
+        open_and_close(tile(pc.ids()[at - 1]))
         pc.press(Key.Key_Right)
         framed(key)
         (_, *after) = looks(key)
         assert after == before, f"the gold frame changes the card of {key}"
         assert pc.read(f"getComputedStyle(document.querySelector({json.dumps(tile(key) + ' .card')})).visibility") == "visible"
     # An arrow key goes on from the last click. The frame stays until the next one.
-    pc.click(tile(order[1]))
-    pc.click("#close-panel")
+    open_and_close(tile(order[1]))
     framed()
     pc.press(Key.Key_Right)
     framed(order[2])
-    pc.press(Key.Key_Return, Key.Key_Escape)
+    pc.press(Key.Key_Return)
+    pc.shows("#panel")
+    pc.press(Key.Key_Escape)
     pc.shows("#panel", False)
     framed(order[2])
     pc.click(tile(order[4]), button=RIGHT)
@@ -846,7 +852,9 @@ def gold_frame(pc):
     framed(pc.focus())
     # Enter in the search of the items goes on to the first one, which has to be marked.
     pc.click(tile("crab"))
+    pc.shows("#held-item")
     pc.click("#held-item")
+    pc.focused("item-search")
     pc.type("e")
     framed()
     pc.press(Key.Key_Return)
@@ -1035,7 +1043,9 @@ def commands(pc):
         pc.shows("#menu", False)
         pc.focused(focus)
 
-    # It goes away with its Pokémon.
+    # It goes away with its Pokémon. The page takes a turn right after it loads for the end
+    # of the last one.
+    pc.until(lambda: pc.read("performance.now() > 200"), True, "a pause")
     pc.click('.mon[data-id="mew"]', button=RIGHT)
     pc.shows("#menu")
     pc.wheel(-1)

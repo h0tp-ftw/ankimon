@@ -6,12 +6,14 @@ imported without triggering Ankimon/__init__.py, which depends on Anki internals
 
 import contextlib
 import os
+import pkgutil
 import shutil
 import sys
 import tempfile
 import types
 import uuid
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -21,6 +23,11 @@ from module_isolation import install_package_stubs, preserve_state
 _src = Path(__file__).parent.parent / "src"
 
 install_package_stubs()
+
+# Python 3.9, which Anki had up to 25.02, looks for what a test patches in the package
+# around it, and not in sys.modules. Later versions do it like this.
+if hasattr(mock, "_importer"):
+    mock._importer = pkgutil.resolve_name
 
 _temp_root = None
 _temp_before = None

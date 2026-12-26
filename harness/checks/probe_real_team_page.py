@@ -25,6 +25,7 @@ os.environ.setdefault(
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
+from PyQt6.QtWebEngineCore import qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
@@ -132,10 +133,12 @@ def main() -> int:
     # Switch a slot, fill an empty one and give XP Share to a team member.
     command(0, "Switch")
     # The hint can be read, and an arrow with the focus gets a gold line.
-    hint = "getComputedStyle(document.getElementById('picker-search'), '::placeholder').color"
-    assert js(f"return {hint}") == {"dark": "rgb(148, 161, 179)", "light": "rgb(79, 90, 102)"}[
-        js("return document.documentElement.dataset.theme") or "dark"
-    ]
+    # Chromium 122 (Anki 25.09) and older give the color of the field for its hint.
+    if int(qWebEngineChromiumVersion().split(".")[0]) > 122:
+        hint = "getComputedStyle(document.getElementById('picker-search'), '::placeholder').color"
+        assert js(f"return {hint}") == {"dark": "rgb(148, 161, 179)", "light": "rgb(79, 90, 102)"}[
+            js("return document.documentElement.dataset.theme") or "dark"
+        ]
     outline, line = tab_to("#picker .px-arrow")
     gold = js(
         "const probe = document.body.appendChild(document.createElement('i'));"

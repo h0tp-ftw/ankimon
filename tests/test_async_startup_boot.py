@@ -993,6 +993,10 @@ def boot_env(monkeypatch):
         reviewer=SimpleNamespace(Reviewer=type("Reviewer", (), {})),
     )
     monkeypatch.setitem(sys.modules, "aqt", aqt_stub)
+    # Whatever Anki is installed. What older ones need is in test_older_anki.py.
+    monkeypatch.setitem(
+        sys.modules, "anki.buildinfo", _stub_module("anki.buildinfo", version="26.11")
+    )
     monkeypatch.setitem(
         sys.modules,
         "aqt.qt",
