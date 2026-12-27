@@ -327,6 +327,9 @@ def save_gift(gift, *, expected_db_identity=None):
 def after_opening(event, pokemon):
     """What follows once a Pokémon that was given out is saved."""
     maybe_grant_shiny_charm(services.db)
+    from .fossil_completion import maybe_show_fossil_completion_hint
+
+    maybe_show_fossil_completion_hint(db=services.db)
     events.emit(
         event,
         pokemon=pokemon["name"],

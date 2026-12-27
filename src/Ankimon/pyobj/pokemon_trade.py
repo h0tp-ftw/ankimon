@@ -303,6 +303,9 @@ def add_pokemon_to_collection(
     
     # add shiny charm if trade completed pokedex.
     maybe_grant_shiny_charm(db)
+    from ..functions.fossil_completion import maybe_show_fossil_completion_hint
+
+    maybe_show_fossil_completion_hint(db=db)
 
     if refresh:
         _refresh_collection(refresh_callback, parent_window)

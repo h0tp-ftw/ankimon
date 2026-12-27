@@ -2131,6 +2131,10 @@ def save_caught_pokemon(
 
     if save_success and check_dex:
         maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
+        if not _in_bulk_resolve():
+            from .fossil_completion import maybe_show_fossil_completion_hint
+
+            maybe_show_fossil_completion_hint(db=db)
         _shiny_charm_catch_scan_save = save_identity
 
     if _in_bulk_resolve():
