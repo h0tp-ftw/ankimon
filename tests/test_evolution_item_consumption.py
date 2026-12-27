@@ -250,18 +250,21 @@ def _install_moveset_choice(evo_mod, chosen=None, on_ask=None):
     Evolution asks for a moveset the same way a level-up during reviews does
     (one checklist through ``services.ui``), so the tests answer at that seam
     instead of driving a dialog's event loop. ``on_ask`` runs when the
-    question opens, for things that can change while it is up.
+    question opens, for things that can change while it is up. The stand-in
+    is a MagicMock, so the other presenter calls along the way (warn, ...)
+    stay harmless.
     """
     events = []
 
-    class FakeUI:
-        def choose_moveset(self, name, attacks, new_attacks):
-            events.append(("moveset", name, list(attacks), list(new_attacks)))
-            if on_ask is not None:
-                on_ask()
-            return list(chosen) if chosen is not None else None
+    def answer(name, attacks, new_attacks):
+        events.append(("moveset", name, list(attacks), list(new_attacks)))
+        if on_ask is not None:
+            on_ask()
+        return list(chosen) if chosen is not None else None
 
-    evo_mod.services.ui = FakeUI()
+    ui = MagicMock()
+    ui.choose_moveset.side_effect = answer
+    evo_mod.services.ui = ui
     return events
 
 

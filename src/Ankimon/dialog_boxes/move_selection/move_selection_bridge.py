@@ -389,6 +389,7 @@ if WEB_ENGINE_AVAILABLE:
                 self._load_failed = True
                 self._measuring = False
                 self.reject()
+                self._quit_wait()
                 return
             self._loaded = True
             self._push()
@@ -396,12 +397,13 @@ if WEB_ENGINE_AVAILABLE:
         def _push(self):
             payload, self._pending = self._pending, None
             if payload is None:
+                self._quit_wait()
                 return
             data = json.dumps(payload, ensure_ascii=False)
             if self._mode == "moveset":
                 # The page reports the pop-up's height as the script's value,
                 # so the bare box opens at the right size and never shows an
-                # empty one first.
+                # empty one first. Its callback ends the readiness wait.
                 self._measuring = True
                 script = (
                     "if (window.initializeMoves) window.initializeMoves("
@@ -411,6 +413,9 @@ if WEB_ENGINE_AVAILABLE:
             else:
                 js = f"if (window.initializeMoves) window.initializeMoves({data});"
                 self._view.page().runJavaScript(js)
+                # No callback answers this push, so end the readiness wait
+                # here: the loop re-checks and sees the question in place.
+                self._quit_wait()
 
         def _on_height(self, height):
             self._measuring = False
@@ -482,8 +487,9 @@ if WEB_ENGINE_AVAILABLE:
 
             exec() runs right after ask(), while the page may still be loading
             or measuring its pop-up. Waiting here keeps every mode free of a
-            flash of an empty box, and a timeout ends the turn the way a
-            cancelled dialog does (the native dialog takes the next question).
+            flash of an empty box. A timeout means this page will not answer,
+            so the dialog says so (_load_failed): the caller opens the native
+            dialog instead of losing the question to a silent cancel.
             """
             loop = QEventLoop()
             self._wait_callback = loop.quit
@@ -498,7 +504,10 @@ if WEB_ENGINE_AVAILABLE:
             finally:
                 self._wait_callback = None
                 watchdog.stop()
-            return not self._load_failed and self._is_ready()
+            if not (not self._load_failed and self._is_ready()):
+                self._load_failed = True
+                return False
+            return True
 
         def showEvent(self, event):
             # Keys are answered by the page, so the view must hold the focus.

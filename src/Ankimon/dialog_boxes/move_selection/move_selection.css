@@ -112,9 +112,12 @@ body.moveset .moverow {
 }
 
 /* A row: the move's name, then the facts about it. A row gets the gold
- * cursor while it is pointed at or chosen with the keyboard, never a fill. */
+ * cursor while it is pointed at or chosen with the keyboard, never a fill.
+ * The row is a button, so it must be told to fill the width its grid
+ * template needs; shrink-to-fit would pull its columns off the header's. */
 .moverow {
     position: relative;
+    width: 100%;
     min-height: 46px;
     text-align: left;
     color: var(--text-main);
@@ -260,12 +263,20 @@ footer {
     display: none !important;
 }
 
-/* A narrow window reads the name and how hard the move hits. */
+/* A narrow window reads the name and how hard the move hits. Class and PP
+ * leave entirely: their tracks leave the template too, so every remaining
+ * cell keeps its own line instead of sliding into a hidden column. */
 @media (max-width: 560px) {
     .head,
     .moverow {
+        grid-template-columns: minmax(0, 1fr) 86px 52px 64px;
         gap: 8px;
         padding-inline: 20px 4px;
+    }
+
+    body.moveset .head,
+    body.moveset .moverow {
+        grid-template-columns: 30px minmax(0, 1fr) 86px 52px 64px;
     }
 
     .head :is(.cat, .pp),

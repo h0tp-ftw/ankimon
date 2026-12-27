@@ -231,6 +231,13 @@
 
     // ---------------- input ----------------
 
+    // A focused action button answers itself: Enter and Space belong to it,
+    // so keyboard-only players can Confirm, Keep current moves and Close.
+    // Arrows and digits still steer the rows, and Escape still cancels.
+    const onActionButton = (target) => Boolean(
+        target.closest?.('#actions button, #close')
+    );
+
     // The arrows work like a D-pad, digits pick a row, Enter works the current
     // one, and Escape keeps the moves the Pokémon already has. Ctrl/Alt/Meta
     // chords belong to Anki or another add-on; Shift stays, so AZERTY-style
@@ -238,6 +245,10 @@
     document.addEventListener('keydown', (event) => {
         if (event.ctrlKey || event.altKey || event.metaKey) return;
         if (!state) return;
+        if (onActionButton(event.target)
+            && (event.key === 'Enter' || event.key === ' ' || event.key === 'Tab')) {
+            return;
+        }
         if (!state.rows.length) {
             if (event.key === 'Escape') cancel();
             else event.preventDefault();

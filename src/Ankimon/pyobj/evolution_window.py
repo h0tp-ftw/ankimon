@@ -1186,6 +1186,7 @@ class EvoWindow(QWidget):
 
             # The same selection a level-up during reviews uses: the offers
             # fill free slots, and a full set asks once about all of them.
+            learned = None
             if attacks is not None and new_attacks:
                 before_dialog = list(attacks)
                 attacks = fit_new_moves(
@@ -1196,12 +1197,10 @@ class EvoWindow(QWidget):
                     pokemon=pokemon_to_update,
                 )
                 if attacks != before_dialog:
-                    show_learned_moves(
-                        learned_moves_message(
-                            str(pokemon_to_update.get("nickname") or prevo_name),
-                            before_dialog,
-                            attacks,
-                        )
+                    learned = learned_moves_message(
+                        str(pokemon_to_update.get("nickname") or prevo_name),
+                        before_dialog,
+                        attacks,
                     )
 
             if attacks is not None:
@@ -1210,6 +1209,11 @@ class EvoWindow(QWidget):
 
             # Save to database
             db.save_pokemon(pokemon_to_update)
+
+            # The moves are on disk: only now tell the player what changed,
+            # so a refused save never announces a moveset that never was.
+            if learned:
+                show_learned_moves(learned)
 
             # If the main pokemon was the one, update its object in memory
             if self.main_pokemon and self.main_pokemon.individual_id == individual_id:

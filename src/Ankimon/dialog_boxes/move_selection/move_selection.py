@@ -579,13 +579,12 @@ def run_modal(dialog, attribute):
     return getattr(dialog, attribute, None) if accepted else None
 
 
-def _web_or_native(open_web, build_native):
-    """The web picker when it can be hosted, else the native dialog here."""
-    dialog = None
+def _web_dialog(open_web):
+    """The shared web dialog with the question queued, or None if it can't."""
     try:
         from . import move_selection_bridge as bridge
 
-        dialog = open_web(bridge)
+        return open_web(bridge)
     except Exception as error:
         # A broken web page must not lose the choice: fall through to the
         # native dialog, which is the behaviour everything before this
@@ -593,7 +592,28 @@ def _web_or_native(open_web, build_native):
         logger = getattr(services, "logger", None)
         if logger is not None:
             logger.log("warning", f"Web move selection unavailable: {error!r}")
-    return dialog if dialog is not None else build_native()
+    return None
+
+
+def _answer_or_native(open_web, run_native, attribute):
+    """The web page's answer, or the native dialog's when the page can't.
+
+    None from a loaded page is the player's answer (keep the move, keep the
+    current set). Only a page that never came up — it failed to load or timed
+    out, which the dialog reports through ``_load_failed`` — hands the
+    question to the native dialog, so a broken page never swallows it.
+    """
+    dialog = _web_dialog(open_web)
+    if dialog is None:
+        return run_native()
+    value = run_modal(dialog, attribute)
+    if value is None and getattr(dialog, "_load_failed", False):
+        logger = getattr(services, "logger", None)
+        if logger is not None:
+            logger.log("warning", "Web move selection page did not come up; "
+                                  "the native dialog takes the question.")
+        return run_native()
+    return value
 
 
 def show_choose_move(attacks, parent=None):
@@ -608,10 +628,10 @@ def show_choose_move(attacks, parent=None):
     def open_web(bridge):
         return bridge.open_choose_move(attacks, parent)
 
-    dialog = _web_or_native(
-        open_web, lambda: MoveSelectionDialog(attacks, parent=parent)
-    )
-    return run_modal(dialog, "selected_move")
+    def run_native():
+        return run_modal(MoveSelectionDialog(attacks, parent=parent), "selected_move")
+
+    return _answer_or_native(open_web, run_native, "selected_move")
 
 
 def show_replace_attack(attacks, new_attack, parent=None):
@@ -624,10 +644,10 @@ def show_replace_attack(attacks, new_attack, parent=None):
     def open_web(bridge):
         return bridge.open_replace_attack(attacks, new_attack, parent)
 
-    dialog = _web_or_native(
-        open_web, lambda: AttackDialog(attacks, new_attack, parent=parent)
-    )
-    return run_modal(dialog, "selected_attack")
+    def run_native():
+        return run_modal(AttackDialog(attacks, new_attack, parent=parent), "selected_attack")
+
+    return _answer_or_native(open_web, run_native, "selected_attack")
 
 
 def show_moveset(pokemon_name, attacks, new_attacks, parent=None):
@@ -641,8 +661,10 @@ def show_moveset(pokemon_name, attacks, new_attacks, parent=None):
     def open_web(bridge):
         return bridge.open_moveset(pokemon_name, attacks, new_attacks, parent)
 
-    dialog = _web_or_native(
-        open_web,
-        lambda: MovesetDialog(pokemon_name, attacks, new_attacks, parent=parent),
-    )
-    return run_modal(dialog, "selected_moves")
+    def run_native():
+        return run_modal(
+            MovesetDialog(pokemon_name, attacks, new_attacks, parent=parent),
+            "selected_moves",
+        )
+
+    return _answer_or_native(open_web, run_native, "selected_moves")
