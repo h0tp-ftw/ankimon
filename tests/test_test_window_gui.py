@@ -1232,7 +1232,7 @@ def test_a_new_shake_retires_the_previous_turns_chain(make_window):
     "name, gender, shiny, parts",
     [
         ("Mawile", "F", False, ["Mawile", "♀", ""]),
-        ("Nidoran♀", "F", False, ["Nidoran", "♀", ""]),
+        ("Nidoran♀", "F", False, ["Nidoran♀", "", ""]),
         ("Ralts", "Male", True, ["Ralts", "♂", " 🌠"]),
         ("Ditto", "N", False, ["Ditto", "", ""]),
         ("Squawkabilly", "M", True, ["Squawkabilly", "♂", " 🌠"]),

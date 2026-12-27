@@ -222,9 +222,9 @@ def draw_battle_name(
     are the same afterwards.
     """
     symbol = gender_symbol(pokemon, name_shown=False)
-    if symbol:
-        # Nidoran's name has the symbol in it already.
-        name = name.replace(symbol, "")
+    if symbol in name:
+        # Nidoran's name has the symbol in it, so the games draw no colored one.
+        symbol = ""
     font, pen = painter.font(), painter.pen()
     color = QColor(20, 100, 210) if symbol == "♂" else QColor(210, 20, 20)
     parts = [(name, pen), (symbol, color), (" 🌠" if pokemon.shiny else "", pen)]
