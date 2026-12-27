@@ -2048,11 +2048,11 @@ class AnkimonDB:
             return pokemon_data
         marks = ("gift_id", "gift_from", UNLOCK_LEVEL)
         gift = {key: stored[key] for key in marks if stored.get(key)}
-        from .pokemon_obj import normalize_trainer_name
-
-        stored_ot = normalize_trainer_name(stored.get("captured_by"))
-        if stored_ot:
-            gift["captured_by"] = stored_ot
+        raw_ot = stored.get("captured_by")
+        if isinstance(raw_ot, str):
+            cleaned_ot = " ".join(raw_ot.split())[:64].rstrip()
+            if cleaned_ot:
+                gift["captured_by"] = cleaned_ot
         return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(
