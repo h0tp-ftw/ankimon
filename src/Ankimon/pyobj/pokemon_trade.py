@@ -138,14 +138,14 @@ _MAX_CACHED_MOVIE_FRAMES = 256
 
 def _stop_movie(movie, label=None):
     """Stop a QMovie, disconnect its signals, detach from its label, and schedule deletion."""
+    if movie is None or sip.isdeleted(movie):
+        return
     if label is not None and not sip.isdeleted(label):
         try:
             if label.movie() is movie:
                 label.setMovie(None)
         except RuntimeError:
             pass
-    if movie is None or sip.isdeleted(movie):
-        return
     try:
         movie.stop()
     except RuntimeError:
@@ -2080,7 +2080,15 @@ class PokemonTrade:
         set_window_icon(window)
         window.setWindowModality(Qt.WindowModality.ApplicationModal)
         window.setMinimumSize(380, 450)
-        window.finished.connect(lambda _result: self._cleanup_movies())
+        self_ref = weakref.ref(self)
+        window_ref = weakref.ref(window)
+        window.finished.connect(
+            lambda _result, sr=self_ref, wr=window_ref: (
+                sr()._cleanup_movies()
+                if sr() is not None and sr().trade_window is wr()
+                else None
+            )
+        )
 
         main_layout = QVBoxLayout(window)
         main_layout.setContentsMargins(20, 20, 20, 20)
