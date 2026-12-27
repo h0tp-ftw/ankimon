@@ -11,7 +11,7 @@ The addon runs inside Anki's Python/Qt environment. `aqt` is Anki's module, `mw`
 ```
 src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   __init__.py             # Entry point — imports, wiring, hook registration
-  ankiweb_updates.py      # Leaves Ankimon out of Anki's own add-on updates (a setting, off by default)
+  ankiweb_updates.py      # Anki's own add-on updates: leaves Ankimon out (a setting), closes its files for an install
   battle_loop.py          # Core battle loop (on_review_card), BattleState dataclass
   card_hooks.py           # Card timer + answer quality tracking hooks
   changelog.py            # GitHub changelog fetch + update notification
@@ -38,6 +38,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   ankimon_profile_web/    # Profile and Team web-shell screens
   ankimon_pc_web/         # Pokémon PC web-shell screen: pc_data.py (aqt-free) + pc_bridge.py
   ankimon_mobile_web/     # Mobile companion web view (battle replay / history)
+  ankisync_web/           # AnkiSync window: pairing, comparing and choosing saves
   ankidex/                # Ankidex (Pokedex) web UI
   achievements/           # Achievement system
   encounter_simulator/    # Encounter-rate simulation web tool (dev/tuning)
@@ -120,7 +121,8 @@ styles, and open `docs/design-system/index.html` to see every part.
   text can be changed or pressed, so prices, stats and counts are white.
 - Say each thing once, in one sentence. Leave out boxes, dividing lines and dots between
   facts.
-- The name of a shiny Pokémon is in `px-shiny` gold everywhere, without a star.
+- The name of a shiny Pokémon is in `px-shiny` gold everywhere, without a star. That of a
+  gift from a maintainer is in `px-gift` purple.
 - Everything works with the arrow keys, with sprites hidden, and in dark and light mode.
 - Show a new look as working options on a local page before you build it. The pull request
   has pictures of before and after.
@@ -306,6 +308,7 @@ python -m harness.scenarios.screenshots     # PNG of the real battle window
 ### Common Pitfalls
 
 - `aqt` and `anki` modules are only available inside Anki runtime. Tests must mock them.
+- The oldest Anki that Ankimon supports is 2.1.66, with Python 3.9, Qt 6.5 and Chromium 108. Anki 25.09, which many players have, comes with Chromium 122. What only they need goes in `older_anki.py`, `web/older-anki.css` and `web/older-anki.js`, which change nothing on the newest Anki. That stylesheet repeats rules of the pages in a way that an old browser can read, so change both together. CI runs the browser probes with the browsers of 25.09, 24.11 and 2.1.66 too, and all tests on 2.1.66.
 - Qt widgets can only be created/accessed on the main thread.
 - `settings_obj.get()` is called live everywhere — values are not cached at startup.
 - Sprites are gitignored and downloaded on first run. Source of truth: `h0tp-ftw/ankimon-sprites` repo.

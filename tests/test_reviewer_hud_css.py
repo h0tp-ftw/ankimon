@@ -121,8 +121,10 @@ def test_both_themes_give_every_color_the_hud_uses():
     styled = Path(SRC / "functions" / "create_gui_functions.py").read_text("utf-8")
     used = set(re.findall(r"var\(--([\w-]+)", STYLED + styled))
     # These come with a part: from its own rule or from its markup. The page's
-    # script sets the card's color. "status-" is the start of a condition's color.
-    parts = {"step", "fill", "level", "bar", "card", "edge", "status-"}
+    # script sets the card's color. "status-" and "word-" are the start of the colors
+    # of a condition and of a type's name.
+    parts = {"step", "fill", "level", "bar", "card", "edge", "type"}
+    parts |= {"status-", "word-"}
     assert used - light.keys() == parts
 
 
@@ -143,7 +145,7 @@ def test_every_condition_has_a_box_that_its_name_can_be_read_on():
 
 
 def test_a_shiny_name_has_the_foil_of_the_pixel_ui():
-    """The HUD can't link pixel-ui.css, so it repeats ``px-shiny``."""
+    """The HUD can't link pixel-ui.css, so it repeats ``px-shiny`` and ``px-gift``."""
     sheet = (SRC / "web" / "pixel-ui.css").read_text("utf-8")
 
     def foil(css):
@@ -155,9 +157,36 @@ def test_a_shiny_name_has_the_foil_of_the_pixel_ui():
         return [" ".join(part[1].split()) for part in (gradient, steps, timing)]
 
     assert foil(STYLED) == foil(sheet)
-    moving = STYLED.index("animation: ankimon-shiny-glint")
-    before = STYLED[:moving].rindex("@media")
-    assert STYLED[before:].startswith("@media (prefers-reduced-motion: no-preference)")
+    for part in (
+        r"{ (--shiny: var\(--gift\); --shiny-glint: var\(--gift-glint\);) }",
+        r"gift-pulse (2\.4s steps\(12\) infinite alternate)",
+        r"(brightness\(1\.25\) drop-shadow\(0 0 var\(--gift-blur)",
+    ):
+        assert re.search(part, STYLED)[1] == re.search(part, sheet)[1]
+
+    def shiny_gift(css):
+        found = [
+            re.search(part, css, re.S)[1]
+            for part in (
+                r"(background-image: linear-gradient\([^;]*--gift-gold[^;]*;.*?)\}",
+                r"@keyframes [\w-]*gift-flow \{ (.*?\}) \}",
+                r"gift-flow (9s steps\(\d+\) infinite)",
+                r"gift-glow (2\.4s steps\(12\) infinite alternate)",
+            )
+        ]
+        return [" ".join(part.split()) for part in found]
+
+    assert shiny_gift(STYLED) == shiny_gift(sheet)
+    # Brighter, the gold would be white.
+    for css in (STYLED, sheet):
+        glow = css[css.index("gift-glow {") :].split("@keyframes")[0]
+        assert "drop-shadow" in glow and "brightness" not in glow
+    for name in ("shiny-glint", "gift-flow"):
+        moving = STYLED.index(f"animation: ankimon-{name}")
+        before = STYLED[:moving].rindex("@media")
+        assert STYLED[before:].startswith(
+            "@media (prefers-reduced-motion: no-preference)"
+        )
 
 
 def test_the_stylesheet_adds_no_color_and_no_round_corner_of_its_own():

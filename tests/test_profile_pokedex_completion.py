@@ -262,7 +262,7 @@ def test_profile_pokedex_completion(profile_env):
     assert stats["highest_level"] == 60
 
 
-@pytest.mark.parametrize("secret", [21, 46, 48, 60, 64])
+@pytest.mark.parametrize("secret", [20, 21, 32, 46, 48, 60, 64, 68, 69])
 def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret):
     """The Profile must not give away an easter egg, even as a locked badge."""
     badges = _load_module(
@@ -272,12 +272,15 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret
     )
     profile_env.services.db = profile_env.db
     monkeypatch.setattr(profile_env.db, "is_migrated", lambda: True)
-    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 5
+    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 9
 
     def grid():
         card = types.SimpleNamespace(badges=badges.get_achieved_badges())
         profile = profile_env.ProfileData(_src / "Ankimon", card, None, None)
-        return {badge["id"]: badge["unlocked"] for badge in profile._badge_grid()}
+        badge_grid = profile._badge_grid()
+        for badge in badge_grid:  # The page counts all but the secret ones.
+            assert badge["secret"] == (badge["id"] in badges.SECRET_BADGES)
+        return {badge["id"]: badge["unlocked"] for badge in badge_grid}
 
     before = grid()
     assert secret not in before
@@ -324,17 +327,28 @@ def test_new_profile_has_no_placeholder_text(profile_env, monkeypatch):
     assert data["caught"] == data["dex_seen"] == data["shinies"] == 0
 
 
-def test_the_pokemon_beside_the_trainer_say_if_they_are_shiny(profile_env, monkeypatch):
-    """The page draws the name of a shiny Pokémon in gold."""
+@pytest.mark.parametrize("gift", [False, True])
+@pytest.mark.parametrize("shiny", [False, True])
+def test_every_stub_says_if_the_pokemon_is_shiny_or_a_gift(
+    profile_env, monkeypatch, shiny, gift
+):
+    """Profile and Team draw the name of the first in gold and of the second in purple."""
     profile_env.services.db = profile_env.db
     monkeypatch.setattr(profile_env.ProfileData, "_sprite_url", lambda self, p: "")
     pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
-    for shiny in (True, False):
-        profile_env.db.save_main_pokemon(
-            {"individual_id": "a", "id": 25, "name": "pikachu", "level": 9, "shiny": shiny}
-        )
-        stubs = pd._favorite_stub(), pd._highest_stub(), pd._friendship_stub()
-        assert [bool(stub.get("s")) for stub in stubs] == [shiny] * 3
+    pd._roster_cache = None
+    mon = {"individual_id": "a", "id": 25, "name": "pikachu", "level": 9, "shiny": shiny}
+    profile_env.db.save_main_pokemon(mon | {"gift_id": "one"} if gift else mon)
+    profile_env.db.save_team([{"individual_id": "a"}])
+    team = pd._team_member_stubs()
+    stubs = [
+        *(pd._favorite_stub(), pd._highest_stub(), pd._friendship_stub()),
+        *(*team, *pd._recent_catches(), *pd.get_roster_data()["choices"]),
+        *(pd._resolve_stub("a", team), pd._resolve_stub("a")),
+    ]
+    assert len(stubs) == 8
+    looks = {(bool(stub.get("s")), bool(stub.get("g"))) for stub in stubs}
+    assert looks == {(shiny, gift)}
 
 
 @pytest.mark.parametrize(
@@ -351,7 +365,7 @@ def test_badge_names_are_tidy():
         (_src / "Ankimon" / "addon_files" / "badges.json").read_text(encoding="utf-8")
     )
     names = [name for name in badges.values() if name not in ("changed", "Add")]
-    assert len(names) == len(set(names)) == 26
+    assert len(names) == len(set(names)) == 28
     for name in names:
         assert len(name) <= 33 and not name.endswith("!"), name
         assert "Pokemon" not in name, name

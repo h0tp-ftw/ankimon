@@ -76,7 +76,7 @@
         'misc.ssh': 'Check for updates',
         'misc.ankiweb_updates': 'AnkiWeb updates',
         'misc.YouShallNotPass_Ankimon_News': 'Hide news at startup',
-        'misc.developer_mode': 'Developer mode',
+        'misc.developer_mode': 'Startup backups',
         'misc.discord_rich_presence': 'Discord activity',
         'misc.discord_rich_presence_text': 'Activity text',
         'trainer.xp_share_mode': 'XP Share',
@@ -124,6 +124,7 @@
         'gui.pop_up_dialog_message_on_defeat': 'Defeat alert',
         'gui.pop_up_dialog_message_on_encounter': 'Rare encounter alert',
         'gui.pop_up_dialog_message_on_item': 'Item alert',
+        'gui.pop_up_dialog_message_wishlist_override': 'Wishlist item alert',
         '__chips__hud_element_toggles': 'Visible elements',
         'gui.hud_status_style': 'Status style',
         'audio.sound_effects': 'Sound effects',
@@ -132,6 +133,7 @@
         'battle.daily_average': 'Daily review goal',
         'trainer.cash_reward_amount': 'Cash per reward',
         'trainer.cash_reward_interval': 'Cards per reward',
+        'gui.item_wishlist': 'Item wishlist',
         'misc.active_region': 'Active region',
         '__chips__enabled_generations': 'Enabled generations',
         'mobile.enabled': 'Mobile and web reviews',
@@ -150,7 +152,7 @@
         'misc.ssh': 'upgrade new version release internet online network connection',
         'misc.ankiweb_updates': 'upgrade release addon add-on',
         'misc.YouShallNotPass_Ankimon_News': 'announcements changelog launch open popup annoying',
-        'misc.developer_mode': 'debug backup save testing',
+        'misc.developer_mode': 'developer mode debug backup save retention testing',
         'misc.discord_rich_presence': 'status friends playing streaming privacy',
         'misc.discord_rich_presence_text': 'status quote message',
         'trainer.xp_share_mode': 'experience exp split team level up faster holder',
@@ -198,9 +200,11 @@
         'gui.pop_up_dialog_message_on_defeat': 'notifications message kill win',
         'gui.pop_up_dialog_message_on_encounter': 'notifications message legendary spawn appear',
         'gui.pop_up_dialog_message_on_item': 'notifications message drop loot reward',
+        'gui.pop_up_dialog_message_wishlist_override': 'notifications message drop loot reward wishlist item received wish',
         '__chips__hud_element_toggles': 'hide show remove clutter gender level health interface display overlay',
         'gui.hud_player_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge mine own',
         'gui.hud_enemy_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge wild their',
+        'gui.hud_enemy_type': 'types element weakness weak strong effective matchup wild their fire water grass',
         'gui.hud_status_style': 'condition poisoned paralyzed asleep frozen fainted badge boxy label color colour text',
         'gui.battle_log_moves': 'attack attacks names text messages',
         'gui.battle_log_effects': 'damage lost gained healed missed messages',
@@ -211,6 +215,7 @@
         'battle.daily_average': 'target reviews per day amount encounter chance odds spawn rarity legendary',
         'trainer.cash_reward_amount': 'money coins currency pokedollars income earn salary rich',
         'trainer.cash_reward_interval': 'money coins currency pokedollars income earn how often',
+        'gui.item_wishlist': 'shop store mart stock daily rotation buy purchase want need favorite favourite wish waiting list bag items',
         'misc.active_region': 'kanto johto hoenn sinnoh unova kalos alola galar hisui paldea location area',
         '__chips__enabled_generations': 'gen gens old new classic only kanto johto hoenn sinnoh unova kalos alola galar paldea',
         'mobile.enabled': 'phone ios android iphone ipad ankidroid ankiweb tablet sync',
@@ -262,6 +267,7 @@
         'gui.hud_status_style': 'burn-heal',
         'trainer.cash_reward_amount': 'nugget',
         'trainer.cash_reward_interval': 'nugget',
+        'gui.item_wishlist': 'wishing-piece',
     };
 
     // The HUD picture's switches, with the place of each element in
@@ -293,8 +299,9 @@
             'gui.hud_player_shiny_indicator': [[34, 94, 62, 18]],
             'gui.hud_enemy_shiny_indicator': [[751, 94, 48, 18]],
             'gui.hud_owned_indicator': [[698, 95, 15, 15]],
+            'gui.hud_enemy_type': [[738, 68, 51, 18, 'box'], [738, 71, 51, 18, 'minimal']],
             'gui.hud_player_status_badge': [[111, 65, 83, 24, 'box'], [110, 71, 61, 18, 'minimal']],
-            'gui.hud_enemy_status_badge': [[719, 65, 70, 24, 'box'], [741, 71, 49, 18, 'minimal']],
+            'gui.hud_enemy_status_badge': [[661, 65, 70, 24, 'box'], [683, 71, 49, 18, 'minimal']],
         },
     };
 
@@ -517,33 +524,76 @@
         return input;
     }
 
-    function pokemonTile(className, id, name) {
+    // A tile of one wished thing: its picture over its name. `fallback` is the
+    // picture for when the first is missing. Without one, a missing picture is
+    // hidden and the name stands alone.
+    function wishlistTile(className, id, name, src, fallback) {
         const tile = button(className, '', () => {});
         const sprite = node('img', 'wishlist-sprite', tile);
         sprite.alt = '';
         sprite.loading = 'lazy';
         sprite.onerror = () => {
             sprite.onerror = null;
-            sprite.src = '../user_files/sprites/front_default/0.png';
+            if (fallback) sprite.src = fallback;
+            else sprite.hidden = true;
         };
-        // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
-        const root = id > 20000 ? '../addon_sprites/pokemon' : '../user_files/sprites';
-        sprite.src = `${root}/front_default/${id}.png`;
+        if (src) sprite.src = src;
+        else sprite.hidden = true;
         node('span', '', tile).textContent = name;
         return tile;
     }
 
-    // The wishlist is a row of sprites. A click removes one, and Add opens the
+    // What a wishlist holds. Each one draws its entries as tiles, and its
+    // picker offers what the player owns until they search for more. An entry
+    // is {id, name, image}, with the id in the form the setting saves.
+    const WISHLISTS = {
+        'battle.auto_catch_wishlist': {
+            keyOf: Number,
+            entry: ({id, name}) => ({id: Number(id), name}),
+            // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+            tile: (className, id, name) => wishlistTile(className, id, name,
+                `../${id > 20000 ? 'addon_sprites/pokemon' : 'user_files/sprites'}/front_default/${id}.png`,
+                '../user_files/sprites/front_default/0.png'),
+            title: ({id, name}) => `${name} (#${id})`,
+            picker: 'Catch wishlist',
+            search: 'Search any Pokémon',
+            owned: 'Pokémon you have caught',
+            none: 'Search for a Pokémon to add it.',
+            noMatch: query => `No Pokémon match “${query}”.`,
+            fetchOwned: done => bridge?.getCaughtPokemon?.(done),
+            find: (query, done) => bridge?.searchPokemon?.(query, done),
+        },
+        'gui.item_wishlist': {
+            keyOf: String,
+            entry: ({id, name, image_url}) => ({id: String(id), name, image: image_url}),
+            tile: (className, id, name, image) => wishlistTile(className, id, name, image),
+            title: ({name}) => name,
+            picker: 'Item wishlist',
+            search: 'Search any item',
+            owned: 'Every item you can wish for',
+            none: 'Search for an item to add it.',
+            noMatch: query => `No items match “${query}”.`,
+            fetchOwned: done => bridge?.getWishlistItems?.(done),
+            find: (query, done) => bridge?.searchWishlistItems?.(query, done),
+        },
+    };
+
+    // The wishlist is a row of tiles. A click removes one, and Add opens the
     // picker for more.
     function buildWishlistControl(setting) {
-        const names = {...setting.names};
+        const source = WISHLISTS[setting.key];
+        const known = new Map();
+        const remember = entry => known.set(String(entry.id), entry);
+        (setting.items || []).forEach(entry => remember(source.entry(entry)));
+        // The catch wishlist's names arrive as a map from id to name.
+        for (const [id, name] of Object.entries(setting.names || {})) remember({id: source.keyOf(id), name});
         const list = node('div', 'wishlist-items');
-        const ids = () => (currentValue(setting) || []).map(Number);
+        const ids = () => (currentValue(setting) || []).map(source.keyOf);
 
-        function toggle(id, name) {
-            names[id] = name;
+        function toggle(entry) {
+            remember(entry);
             const current = ids();
-            setEdit(setting.key, current.includes(id) ? current.filter(other => other !== id) : [...current, id]);
+            setEdit(setting.key, current.includes(entry.id) ? current.filter(other => other !== entry.id) : [...current, entry.id]);
             paint();
             updateDirtyUI();
         }
@@ -551,20 +601,21 @@
         function paint() {
             list.replaceChildren();
             ids().forEach((id, index) => {
-                const name = names[id] || '#' + id;
-                const tile = pokemonTile('wishlist-item px-tile', id, name);
-                tile.title = `Remove ${name} (#${id})`;
+                const entry = known.get(String(id)) || {id, name: '#' + id};
+                const tile = source.tile('wishlist-item px-tile', id, entry.name, entry.image);
+                tile.title = `Remove ${source.title(entry)}`;
                 tile.setAttribute('aria-label', tile.title);
                 tile.addEventListener('click', () => {
-                    toggle(id, name);
+                    toggle(entry);
                     list.children[index].focus();
                 });
                 list.append(tile);
             });
             const add = button('wishlist-item wishlist-add px-tile', 'Add', () => {
-                openWishlistPicker(ids, toggle, () => list.lastElementChild.focus());
+                openWishlistPicker(source, ids, toggle, () => list.lastElementChild.focus());
             });
-            add.setAttribute('aria-label', 'Add Pokémon to the wishlist');
+            add.setAttribute('aria-label', source === WISHLISTS['gui.item_wishlist']
+                ? 'Add an item to the wishlist' : 'Add Pokémon to the wishlist');
             list.append(add);
         }
 
@@ -572,40 +623,41 @@
         return list;
     }
 
-    // Shows the player's caught Pokémon until they search for another one.
-    function openWishlistPicker(ids, toggle, onClose) {
+    // Shows what the player owns until they search for something else.
+    function openWishlistPicker(source, ids, toggle, onClose) {
         const backdrop = node('div', 'wishlist-modal-backdrop', document.body);
         const content = node('div', 'wishlist-modal-content px-box', backdrop);
         content.setAttribute('role', 'dialog');
-        content.setAttribute('aria-label', 'Catch wishlist');
+        content.setAttribute('aria-label', source.picker);
         const header = node('div', 'wishlist-modal-header', content);
-        node('h3', 'wishlist-modal-title', header).textContent = 'Catch wishlist';
+        node('h3', 'wishlist-modal-title', header).textContent = source.picker;
         const body = node('div', 'wishlist-modal-body', content);
         const input = node('input', 'setting-input px-field', body);
         input.type = 'text';
-        input.placeholder = 'Search any Pokémon';
+        input.placeholder = source.search;
         input.setAttribute('aria-label', input.placeholder);
         const caption = node('p', 'wishlist-modal-subtitle', body);
         const grid = node('div', 'wishlist-suggestions-grid', body);
 
-        let caught = [];
+        let owned = [];
         let request = 0;
         let timer = null;
         let shown = '';  // The search whose results are in the grid.
 
-        function show(pokemon, text) {
+        function show(entries, text) {
             caption.textContent = text;
-            grid.replaceChildren(...pokemon.map(({id, name}) => {
-                const card = pokemonTile('wishlist-suggestion-card px-tile', id, name);
-                card.title = `${name} (#${id})`;
+            grid.replaceChildren(...entries.map(raw => {
+                const entry = source.entry(raw);
+                const card = source.tile('wishlist-suggestion-card px-tile', entry.id, entry.name, entry.image);
+                card.title = source.title(entry);
                 const paint = () => {
-                    const listed = ids().includes(id);
+                    const listed = ids().includes(entry.id);
                     card.classList.toggle('chosen', listed);
                     card.setAttribute('aria-pressed', String(listed));
                 };
                 paint();
                 card.addEventListener('click', () => {
-                    toggle(id, name);
+                    toggle(entry);
                     paint();
                 });
                 return card;
@@ -617,14 +669,14 @@
             const current = ++request;  // Ignore answers to an older search.
             if (query.length < 2) {
                 shown = '';
-                show(caught, caught.length ? 'Pokémon you have caught' : 'Search for a Pokémon to add it.');
+                show(owned, owned.length ? source.owned : source.none);
                 return;
             }
-            bridge?.searchPokemon?.(query, result => {
+            source.find(query, result => {
                 if (current !== request) return;
                 const found = result?.results || [];
                 shown = query;
-                show(found, found.length ? 'Search results' : `No Pokémon match “${query}”.`);
+                show(found, found.length ? 'Search results' : source.noMatch(query));
                 if (pickFirst) grid.firstElementChild?.click();
             });
         }
@@ -669,8 +721,8 @@
         });
         refresh();
         input.focus();
-        bridge?.getCaughtPokemon?.(result => {
-            caught = result?.results || [];
+        source.fetchOwned(result => {
+            owned = result?.results || [];
             if (input.value.trim().length < 2) refresh();
         });
     }
@@ -690,6 +742,12 @@
             if (current && !eventOnly) btn.classList.add('active');
             btn.textContent = chip.label;
             btn.setAttribute('aria-pressed', String(!!current && !eventOnly));
+            for (const type of ['pointerenter', 'focus']) {
+                btn.addEventListener(type, () => explainPart(chip.key));
+            }
+            for (const type of ['pointerleave', 'blur']) {
+                btn.addEventListener(type, () => explainPart(null));
+            }
             if (eventOnly) {
                 btn.setAttribute('aria-disabled', 'true');
                 btn.addEventListener('click', () => {
@@ -745,8 +803,6 @@
         }
         for (const [key, chip] of chips) {
             if (!chip.isConnected && !switches.contains(chip)) switches.firstChild.append(chip);
-            for (const type of ['pointerenter', 'focus']) chip.addEventListener(type, () => explainPart(key));
-            for (const type of ['pointerleave', 'blur']) chip.addEventListener(type, () => explainPart(null));
         }
         return wrap;
     }

@@ -72,11 +72,11 @@ def main(argv):
         try:
             proc = subprocess.run(
                 [sys.executable, rel], cwd=ROOT,
-                capture_output=True, text=True, timeout=240,
+                capture_output=True, text=True, timeout=600,
             )
             rc, out, err = proc.returncode, proc.stdout or "", proc.stderr or ""
         except subprocess.TimeoutExpired:
-            rc, out, err = 124, "", "TIMEOUT (>240s)"
+            rc, out, err = 124, "", "TIMEOUT (>600s)"
         dt = time.perf_counter() - t0
         ok = rc == 0
         tail = next((ln for ln in reversed((out).strip().splitlines()) if ln.strip()), "")

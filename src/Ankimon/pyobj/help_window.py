@@ -7,6 +7,7 @@ from aqt.utils import showWarning, QWebEngineSettings, QWebEnginePage, QWebEngin
 from PyQt6.QtWebChannel import QWebChannel  # Add this import
 
 from ..ankimon_items_web import web_theme
+from .. import older_anki
 from ..background_ops import run_query
 from ..resources import icon_path, addon_dir
 from ..services import services
@@ -133,6 +134,7 @@ class HelpWindow(QDialog):
         script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         self.web_view.page().scripts().insert(script)
+        older_anki.fix_pages(self.web_view.page())
 
         layout.addWidget(self.web_view)
 

@@ -41,6 +41,20 @@ def test_a_dark_value_written_in_place_is_found():
     assert theme.colors(False)["on-accent"] == "#ffffff"
 
 
+@pytest.mark.parametrize("name", theme.TYPES)
+def test_the_name_of_a_type_is_readable_on_ankis_cards(name):
+    word = f"word-{name}"
+    assert _contrast(theme.colors(True)[word], "#2c2c2c") >= 4.5
+    for card in ("#ffffff", "#f5f5f5"):
+        assert _contrast(theme.colors(False)[word], card) >= 4.5
+
+
+def test_every_type_of_the_stylesheet_has_a_name_color():
+    for dark in (True, False):
+        found = {key[5:] for key in theme.colors(dark) if key.startswith("type-")}
+        assert found == {*theme.TYPES, "ink", "paper"}
+
+
 def test_variables_can_go_into_any_rule():
     assert theme.css_variables(True, ["bg-dark", "hp"]) == (
         f"--bg-dark: {theme.colors(True)['bg-dark']}; --hp: {theme.colors(True)['hp']};"

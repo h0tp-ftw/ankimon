@@ -9,6 +9,7 @@ payloads the profile.js / team.js pages consume.
 import json
 import re
 
+from ..functions.gift_lock import UNLOCK_LEVEL, why_locked
 from ..services import services
 
 from ..utils import get_all_sprites, POKEMON_NAME_LOOKUP
@@ -404,8 +405,8 @@ class ProfileData:
         }
 
     def _row_to_stub(self, row):
-        """Base {n, sprite} render stub, with s for a shiny, from a
-        captured_pokemon row whose first six columns are pokedex_id, name, shiny, gender, iv, nature (or None if
+        """Base {n, sprite} render stub, with s for a shiny and g for a gift, from a
+        captured_pokemon row whose first seven columns are pokedex_id, name, shiny, gender, iv, nature, gift_id (or None if
         the row is empty). Shared by the favorite/highest/friendship stubs so the p-dict
         build and sprite resolution live in one place with fixed column
         positions (no per-query index drift)."""
@@ -422,6 +423,8 @@ class ProfileData:
         stub = {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
         if p["shiny"]:
             stub["s"] = 1
+        if row[6]:
+            stub["g"] = 1
         return stub
 
     def _favorite_stub(self):
@@ -429,7 +432,8 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id') "
                 "FROM captured_pokemon WHERE is_main = 1 LIMIT 1"
             ).fetchone()
         except Exception:
@@ -441,7 +445,8 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), level "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id'), level "
                 "FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1"
             ).fetchone()
         except Exception:
@@ -449,7 +454,7 @@ class ProfileData:
         stub = self._row_to_stub(row)
         if stub is None:
             return None
-        stub["l"] = int(row[6]) if row[6] is not None else 0
+        stub["l"] = int(row[7]) if row[7] is not None else 0
         return stub
 
     def _friendship_stub(self):
@@ -459,6 +464,7 @@ class ProfileData:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
                 "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id'), "
                 "json_extract(data, '$.friendship') AS fr "
                 "FROM captured_pokemon WHERE name IS NOT NULL "
                 "ORDER BY fr DESC LIMIT 1"
@@ -469,7 +475,7 @@ class ProfileData:
         if stub is None:
             return None
         try:
-            fr_val = int(row[6]) if row[6] is not None else 0
+            fr_val = int(row[7]) if row[7] is not None else 0
         except (ValueError, TypeError):
             fr_val = 0
         stub["fr"] = fr_val
@@ -493,14 +499,15 @@ class ProfileData:
         return self._badge_definitions().get(str(badge_id), "")
 
     def _badge_grid(self):
-        """All badges as {id, name, unlocked} for the Profile badge case.
+        """All badges as {id, name, sprite, unlocked, secret} for the badge case.
 
         Badge definitions never change at runtime, so the badges.json read is
         cached on the instance — the live refresh re-runs this per gameplay
         event, and re-reading the file each time would be wasteful. Only the
         unlocked set (cheap, from trainer_card) is recomputed. Secret badges
-        are left out until they are unlocked, so nothing gives them away."""
-        from ..functions.badges_functions import SECRET_BADGES
+        are left out until they are unlocked, and the page doesn't count them, so
+        nothing gives them away."""
+        from ..functions.badges_functions import SECRET_BADGES, badge_sprite
 
         definitions = self._badge_definitions()
         unlocked = set()
@@ -520,7 +527,15 @@ class ProfileData:
                 continue
             if bid in SECRET_BADGES and bid not in unlocked:
                 continue
-            grid.append({"id": bid, "name": name, "unlocked": bid in unlocked})
+            grid.append(
+                {
+                    "id": bid,
+                    "name": name,
+                    "sprite": badge_sprite(bid),
+                    "unlocked": bid in unlocked,
+                    "secret": bid in SECRET_BADGES,
+                }
+            )
         return grid
 
     # ------------------------------------------------------------------
@@ -528,23 +543,23 @@ class ProfileData:
     # ------------------------------------------------------------------
     def _team_member_stubs(self):
         """Ordered current-team members as lightweight render stubs."""
-        try:
-            team_data = services.db.get_team() or []
-        except Exception:
-            return []
+        return self._read_team()[1]
 
-        ordered_ids = [
-            str(t.get("individual_id"))
-            for t in team_data
-            if t.get("individual_id")
-        ]
-        if not ordered_ids:
-            return []
+    @staticmethod
+    def _saved_team_ids():
+        """Every saved id in order, also one whose Pokémon is gone."""
+        rows = services.db.get_team() or []
+        return [str(t["individual_id"]) for t in rows if t.get("individual_id")]
 
+    def _read_team(self):
+        """The saved ids and a stub for each member that has a Pokémon. The ids are
+        None if the team can't be read, which is not the same as an empty team."""
         try:
-            rows = services.db.get_pokemons_by_individual_ids(ordered_ids) or []
-        except Exception:
-            return []
+            ordered_ids = self._saved_team_ids()
+            rows = services.db.get_pokemons_by_individual_ids(ordered_ids) if ordered_ids else []
+        except Exception as e:
+            print(f"[Ankimon] profile: the team could not be read: {e}")
+            return None, []
         by_id = {str(p.get("individual_id")): p for p in rows}
 
         stubs = []
@@ -564,8 +579,10 @@ class ProfileData:
             }
             if p.get("shiny"):
                 stub["s"] = 1
+            if p.get("gift_id"):
+                stub["g"] = 1
             stubs.append(stub)
-        return stubs
+        return ordered_ids, stubs
 
     def _pokemon_types(self, raw_name):
         """Type list (title-cased) for a species — drives the team cards' type
@@ -636,7 +653,8 @@ class ProfileData:
         try:
             rows = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.gift_id') "
                 "FROM captured_pokemon WHERE pokedex_id = ?",
                 (SPINDA_ID,),
             ).fetchall()
@@ -657,7 +675,8 @@ class ProfileData:
                 SELECT individual_id, name, level, pokedex_id, shiny,
                        json_extract(data, '$.gender') AS gender,
                        json_extract(data, '$.iv') AS iv,
-                       json_extract(data, '$.nature') AS nature
+                       json_extract(data, '$.nature') AS nature,
+                       json_extract(data, '$.gift_id') AS gift_id
                 FROM captured_pokemon
                 ORDER BY json_extract(data, '$.captured_date') DESC, rowid DESC
                 LIMIT 6
@@ -690,6 +709,8 @@ class ProfileData:
             }
             if row[4]:
                 stub["s"] = 1
+            if row[8]:
+                stub["g"] = 1
             out.append(stub)
         return out
 
@@ -706,7 +727,7 @@ class ProfileData:
         )
 
     def get_team_data(self):
-        members = self._team_member_stubs()
+        saved_ids, members = self._read_team()
         for m in members:
             m["cp"] = self._calc_cp(m["id"])
 
@@ -726,6 +747,8 @@ class ProfileData:
         holder = self._resolve_stub(xp_share, members) if xp_share else None
         if xp_share and holder is None and self._is_gone(xp_share):
             xp_share = None
+        if holder and holder.get("unusable"):  # It gets no XP.
+            xp_share = holder = None
 
         # companion/companion_info expose the current main Pokémon as a ready
         # read-seam for the deferred Active Companion picker (team.js does not
@@ -738,6 +761,7 @@ class ProfileData:
         return {
             "max_size": MAX_TEAM_SIZE,
             "team": members,
+            "saved_ids": saved_ids,  # The page sends them back with Save Team.
             "xp_share": str(xp_share) if xp_share else None,
             "xp_share_info": holder,
             # In "oras" mode the whole team gets XP and the holder is ignored.
@@ -765,8 +789,7 @@ class ProfileData:
         for m in members or []:
             if str(m.get("id")) == ind_id:
                 stub = {"id": m["id"], "p": m["p"], "n": m["n"], "l": m["l"]}
-                if m.get("s"):
-                    stub["s"] = 1
+                stub.update({key: 1 for key in ("s", "g") if m.get(key)})
                 if m.get("sprite"):
                     stub["sprite"] = m["sprite"]
                 return stub
@@ -785,6 +808,11 @@ class ProfileData:
         }
         if p.get("shiny"):
             stub["s"] = 1
+        if p.get("gift_id"):
+            stub["g"] = 1
+        unusable = why_locked(p, services.db)
+        if unusable:
+            stub["unusable"] = unusable
         return stub
 
     def get_roster_data(self):
@@ -805,7 +833,9 @@ class ProfileData:
                        CASE WHEN pokedex_id = 327
                             THEN json_extract(data, '$.gender') END AS spinda_gender,
                        CASE WHEN pokedex_id = 327
-                            THEN json_extract(data, '$.nature') END AS spinda_nature
+                            THEN json_extract(data, '$.nature') END AS spinda_nature,
+                       json_extract(data, '$.gift_id') AS gift_id,
+                       json_extract(data, '$.unlock_level') AS unlock_level
                 FROM captured_pokemon
                 ORDER BY COALESCE(json_extract(data, '$.cp'), 0) DESC,
                          level DESC, name ASC
@@ -836,6 +866,11 @@ class ProfileData:
             }
             if shiny:
                 entry["s"] = 1
+            if row[9]:
+                entry["g"] = 1
+            unusable = why_locked({UNLOCK_LEVEL: row[10]}, services.db)
+            if unusable:
+                entry["unusable"] = unusable
             # Mega/Gmax & other forme ids (>= 10000) have no sprite at
             # front_default/<id>.png — the stored pokedex_id is a forme id. Resolve
             # via the addon's own sprite logic (get_sprite_path), which falls back
@@ -892,8 +927,22 @@ class ProfileData:
             print(f"[Ankimon] profile: CP calc failed for {individual_id}: {e}")
             return 0
 
-    def handle_save_team(self, team_ids, xp_share_id, companion_id):
+    @staticmethod
+    def _why_locked(ids):
+        """Why the player can't use one of these Pokémon yet, or ""."""
+        for ind_id in filter(None, ids):
+            p = services.db.get_pokemon(ind_id)
+            if p and why_locked(p, services.db):
+                name = _local_species_name(p.get("name"), p.get("id"))
+                return why_locked(p, services.db, name)
+        return ""
+
+    def handle_save_team(self, team_ids, xp_share_id, companion_id, loaded_ids):
         """Persist the chosen team + XP Share holder.
+
+        ``loaded_ids`` are the ``saved_ids`` that the page opened with. If they are
+        not the saved team, the page would undo a change that it doesn't show, or
+        store an empty team because it could not read the real one.
 
         ``companion_id`` (Active Companion / main-Pokémon override) is a ready
         write-seam, but NO shipped UI populates it yet — the Team screen's
@@ -914,6 +963,25 @@ class ProfileData:
         team_data = [{"individual_id": ind_id} for ind_id in clean_ids]
         xp_share_id = str(xp_share_id) if xp_share_id else None
         companion_id = str(companion_id) if companion_id else None
+
+        try:
+            is_current = loaded_ids == self._saved_team_ids()
+            locked = self._why_locked([*clean_ids, xp_share_id, companion_id])
+        except Exception as e:
+            return {"ok": False, "message": f"Failed to save team: {e}"}
+        if locked:
+            return {"ok": False, "message": f"{locked} Nothing was saved."}
+        if not is_current:
+            reason = (
+                "could not be read before"
+                if loaded_ids is None
+                else "has changed in the meantime"
+            )
+            return {
+                "ok": False,
+                "outdated": True,
+                "message": f"Your team {reason}. Nothing was saved.",
+            }
 
         try:
             active = services.main_pokemon
@@ -951,8 +1019,9 @@ class ProfileData:
             # NOTE: no legacy "trainer.team" config write — the DB team table
             # (services.db.save_team) is the sole source of truth every read path
             # uses; settings.py migrates/deletes the old config key on load.
-            self.settings_obj.set("trainer.xp_share", xp_share_id)
             services.db.save_team(team_data)
+            # Only now, so that a team that could not be saved changes nothing.
+            self.settings_obj.set("trainer.xp_share", xp_share_id)
             if companion_id:
                 if not services.db.set_main_pokemon(companion_id):
                     raise RuntimeError("The selected companion was not found")
@@ -997,7 +1066,12 @@ class ProfileData:
             pass
 
         self._roster_cache = None
-        return {"ok": True, "message": "Team saved.", "count": len(team_data)}
+        return {
+            "ok": True,
+            "message": "Team saved.",
+            "count": len(team_data),
+            "saved_ids": clean_ids,
+        }
 
     # ------------------------------------------------------------------
     # Trainer sprite picker

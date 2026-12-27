@@ -213,7 +213,7 @@ def _make_window(mod, db, main_pokemon=None):
     win.hp_heal_items = {}
     win.fossil_pokemon = {}
     win.escape_items = {}
-    win.pokeball_chances = {}
+    win.poke_balls = {}
     win.evolution_items = {}
     win.ev_items = (
         set(mod.VITAMINS) | set(mod.WINGS) | set(mod.MOCHI) | set(mod.CANDIES)

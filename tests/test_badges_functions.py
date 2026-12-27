@@ -13,6 +13,8 @@ is the whole setup. No Anki runtime, no sys.modules surgery.
 """
 
 import json
+import struct
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +23,8 @@ import pytest
 # sys.modules during collection.
 from Ankimon.services import services
 from Ankimon.functions import badges_functions as bf
+
+ADDON = Path(__file__).resolve().parents[1] / "src/Ankimon"
 
 
 class FakeDB:
@@ -208,3 +212,49 @@ def test_badge_11_candidate_survives_failed_persistence_and_retries(monkeypatch)
     assert achievements["11"] is True
     assert pending == set()
     assert saved_candidate_states == [set()]
+
+
+# --- Badge pictures -----------------------------------------------------------
+
+
+def test_every_badge_can_be_saved_and_has_a_name():
+    names = json.loads((ADDON / "addon_files/badges.json").read_text(encoding="utf-8"))
+    assert [int(badge) for badge in names] == list(range(1, bf.LAST_BADGE + 1))
+
+    services.db = db = FakeDB()
+    achievements = {str(badge): True for badge in names}
+    bf.receive_badge(1, achievements)
+    assert {key for key, _ in db.saved} == set(names)
+
+
+def test_own_badges_come_with_the_add_on():
+    web_page = ADDON / "ankimon_profile_web"
+    for badge in bf.OWN_BADGES:
+        picture = (web_page / bf.badge_sprite(badge)).resolve()
+        header = picture.read_bytes()[:24]
+        assert header.startswith(b"\x89PNG"), picture
+        assert struct.unpack(">II", header[16:24]) == (144, 144), picture
+    folder = ADDON / "addon_sprites/badges"
+    assert {int(path.stem) for path in folder.glob("*.png")} == bf.OWN_BADGES
+
+
+def test_gym_badges_come_from_the_downloaded_sprites():
+    assert bf.badge_sprite(7) == "../user_files/sprites/badges/7.png"
+    assert bf.badge_sprite(bf.VISITOR_BADGE) == "../user_files/sprites/badges/46.png"
+
+
+def test_the_profile_and_the_trainer_card_find_the_picture_of_an_own_badge():
+    from types import SimpleNamespace
+
+    from Ankimon.ankimon_profile_web.card_export import picture_file
+    from Ankimon.ankimon_profile_web.profile_data import ProfileData
+
+    data = ProfileData.__new__(ProfileData)
+    data.addon_dir = ADDON
+    data.trainer_card = SimpleNamespace(badges=[7, bf.MEW_BADGE])
+    grid = {badge["id"]: badge for badge in data._badge_grid()}
+
+    assert grid[bf.MEW_BADGE]["unlocked"]
+    assert bf.RAPIDASH_BADGE not in grid  # Still a secret
+    url = grid[bf.MEW_BADGE]["sprite"]
+    assert picture_file(url, ADDON, ADDON / "user_files").is_file()

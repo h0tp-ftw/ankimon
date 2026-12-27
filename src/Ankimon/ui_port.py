@@ -34,6 +34,9 @@ from .events import events
 FLEE_CHOICE = "__flee__"
 
 
+BACK = -1  # The answer of a player who wants the AnkiSync step before this one
+
+
 class HeadlessPresenter:
     """Default, GUI-less presenter: records intent, returns scripted answers.
 
@@ -155,25 +158,64 @@ class HeadlessPresenter:
         )
         return chosen
 
-    def choose_sync(self, title, message, options=(), *, pairing_code=None):
-        """Cancel unless a presenter explicitly selects an action."""
-        events.emit("dialog", dialog="save_sync", title=title)
+    def choose_sync(self, title, message, options=(), *, step="ask", **details):
+        """Ask one AnkiSync question. Returns an index into ``options`` or None.
+
+        ``step`` names the layout and ``details`` holds the plain data it shows,
+        such as the saves to compare. None means Cancel, which is the answer
+        unless a presenter explicitly selects an action. With ``back`` the answer
+        can also be BACK.
+        """
+        events.emit("dialog", dialog="save_sync", title=title, step=step)
         return None
 
     def refresh_mobile(self):
         events.emit("mobile_status_changed")
 
-    def enter_sync_code(self):
+    def enter_sync_code(self, back=False):
         return None
 
     def sync_notice(self, message):
         self.notify("info", message)
+
+    def sync_error(self, message, action=""):
+        self.notify("warning", message)
+        return False
 
     # --- notifications (no return) ----------------------------------------
 
     def notify(self, level: str, message: str) -> None:
         """A would-be info/warning/error popup. Recorded, not shown."""
         events.emit("notify", level=level, message=message)
+
+    def show_anki_update(self, news: dict) -> None:
+        """A would-be window about updating Anki, with what
+        ``functions.anki_update.status()`` said. Recorded, not shown."""
+        events.emit("dialog", dialog="anki_update", **news)
+
+    def show_wishlist_popup(
+        self, message: str, *, detail: str = "", items=(), shop_button: bool = False
+    ) -> bool:
+        """A would-be Item Wishlist pop-up. Recorded, not shown.
+
+        ``items`` are the item identifiers it shows. ``shop_button`` asks for
+        a button that opens the Item Shop. Returns True: the record is the
+        delivery, so the caller may count the notice as out.
+        """
+        # Lazy: the wishlist module reads `services`, which is still being
+        # built the first time this module is imported.
+        from .functions.item_wishlist import POPUP_TITLE
+
+        events.emit(
+            "dialog",
+            dialog="item_wishlist",
+            title=POPUP_TITLE,
+            message=message,
+            detail=detail,
+            items=list(items),
+            shop_button=shop_button,
+        )
+        return True
 
     def warn(self, message: str) -> None:
         """A would-be warning popup."""
