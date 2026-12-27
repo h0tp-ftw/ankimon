@@ -327,9 +327,6 @@ def save_gift(gift, *, expected_db_identity=None):
 def after_opening(event, pokemon):
     """What follows once a Pokémon that was given out is saved."""
     maybe_grant_shiny_charm(services.db)
-    from .fossil_completion import maybe_show_fossil_completion_hint
-
-    maybe_show_fossil_completion_hint(db=services.db)
     events.emit(
         event,
         pokemon=pokemon["name"],
@@ -338,6 +335,9 @@ def after_opening(event, pokemon):
         shiny=pokemon["shiny"],
         individual_id=pokemon["individual_id"],
     )
+    from .fossil_completion import maybe_show_fossil_completion_hint
+
+    maybe_show_fossil_completion_hint(db=services.db)
     try:
         from ..singletons import notify_stats_changed
 

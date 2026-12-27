@@ -100,7 +100,7 @@ def _collect_caught_base_ids(
     raw_ids: set[Any] = set()
     if collected_pokemon_ids is not None:
         raw_ids.update(collected_pokemon_ids)
-    if db is not None and hasattr(db, "get_caught_ids"):
+    elif db is not None and hasattr(db, "get_caught_ids"):
         try:
             raw_ids.update(db.get_caught_ids() or ())
         except Exception:
@@ -119,7 +119,7 @@ def _is_hint_already_shown(db: Any) -> bool:
     try:
         return bool(db.get_user_data(FOSSIL_HINT_FLAG))
     except Exception:
-        return False
+        return True
 
 
 def should_show_fossil_completion_hint(
@@ -152,6 +152,10 @@ def maybe_show_fossil_completion_hint(
         db = services.db
     if db is None:
         return False
+    ui = services.ui
+    if ui is None:
+        return False
+
     try:
         if hasattr(db, "get_user_data") and db.get_user_data(FOSSIL_HINT_FLAG):
             return False
@@ -174,30 +178,39 @@ def maybe_show_fossil_completion_hint(
             logger.log("error", f"Could not check or persist {FOSSIL_HINT_FLAG}: {exc}")
         return False
 
+    failed = False
+
+    def _notify() -> None:
+        nonlocal failed
+        try:
+            ui.notify("info", FOSSIL_HINT_MESSAGE)
+        except Exception as exc:
+            failed = True
+            logger = services.logger
+            if logger is not None:
+                logger.log("error", f"Could not display {FOSSIL_HINT_FLAG}: {exc}")
+
+    try:
+        if hasattr(ui, "run_on_main"):
+            ui.run_on_main(_notify)
+        else:
+            _notify()
+    except Exception as exc:
+        failed = True
+        logger = services.logger
+        if logger is not None:
+            logger.log("error", f"Could not display {FOSSIL_HINT_FLAG}: {exc}")
+
+    if failed:
+        try:
+            db.set_user_data(FOSSIL_HINT_FLAG, False)
+        except Exception:
+            pass
+        return False
+
     events.emit(
         "fossil_hint_shown",
         missing_fossils=missing_fossils,
         standard_count=len(standard_ids),
     )
-
-    ui = services.ui
-    if ui is not None:
-
-        def _notify() -> None:
-            try:
-                ui.notify("info", FOSSIL_HINT_MESSAGE)
-            except Exception as exc:
-                logger = services.logger
-                if logger is not None:
-                    logger.log("error", f"Could not display {FOSSIL_HINT_FLAG}: {exc}")
-
-        try:
-            if hasattr(ui, "run_on_main"):
-                ui.run_on_main(_notify)
-            else:
-                _notify()
-        except Exception as exc:
-            logger = services.logger
-            if logger is not None:
-                logger.log("error", f"Could not display {FOSSIL_HINT_FLAG}: {exc}")
     return True
