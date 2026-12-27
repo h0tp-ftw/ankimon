@@ -846,7 +846,9 @@
             span.dataset.sepFor = key;
             span.textContent = text;
         };
-        // The paths the reviewer would try, one after another, then no picture.
+        // The paths the reviewer would try, one after another. Without any,
+        // the picture stays behind, hidden, so its switch keeps a place to
+        // mark; an empty frame never shows.
         const sprite = (parent, key, files) => {
             const img = node('img', 'live-sprite', parent);
             img.alt = '';
@@ -855,7 +857,7 @@
             img.onerror = () => {
                 attempt += 1;
                 if (attempt < files.length) img.src = files[attempt];
-                else img.remove();
+                else img.style.display = 'none';
             };
             img.src = files[0];
         };

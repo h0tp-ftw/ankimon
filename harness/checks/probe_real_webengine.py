@@ -458,19 +458,20 @@ def _check_settings_hud_picture(page):
             const hotWords = Array.from(picture.querySelectorAll('.hud-live .hot')).map(mark => mark.textContent);
             chip('hud_enemy_status_badge').blur();
             // A sprite switch takes its whole picture away, so the two sprite
-            // toggles make four different pictures.
-            const shown = () => Array.from(picture.querySelectorAll('.hud-live .live-sprite'))
-                .filter(sprite => !sprite.classList.contains('gone')).length;
-            const states = [shown()];
+            // toggles make four different pictures. The class says which are
+            // away, whether or not this computer has their sprite files.
+            const goneParts = () => Array.from(picture.querySelectorAll('.hud-live .live-sprite.gone'))
+                .map(sprite => sprite.dataset.part).sort().join(' ');
+            const states = [goneParts()];
             chip('hud_enemy_sprite').click();
             const goneEnemy = getComputedStyle(picture.querySelector('.hud-live [data-part="gui.hud_enemy_sprite"]')).display;
-            states.push(shown());  // Only the player's sprite.
+            states.push(goneParts());  // Only the player's picture.
             chip('hud_player_sprite').click();
-            states.push(shown());  // None.
+            states.push(goneParts());  // No picture.
             chip('hud_enemy_sprite').click();
-            states.push(shown());  // Only the enemy's sprite.
+            states.push(goneParts());  // Only the enemy's picture.
             chip('hud_player_sprite').click();
-            states.push(shown());  // Both again.
+            states.push(goneParts());  // Both again.
             chip('hud_styling').click();
             next();
             const back = [row.querySelector('select').value, row.classList.contains('unavailable'), live()];
@@ -497,7 +498,13 @@ def _check_settings_hud_picture(page):
         # The type and the toggled-off enemy condition dim their separators.
         "sepOff": 2,
         "hotWords": ["*BURNED"],
-        "states": [2, 1, 0, 1, 2],
+        "states": [
+            "",
+            "gui.hud_enemy_sprite",
+            "gui.hud_enemy_sprite gui.hud_player_sprite",
+            "gui.hud_player_sprite",
+            "",
+        ],
         "goneEnemy": "none",
         "back": ["box", False, False],
     }, result
