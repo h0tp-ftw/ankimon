@@ -712,9 +712,15 @@ def _run(directory):
         window.update_ui_data()
         wait(f"!!document.querySelector({json.dumps(tile('potion'))})")
         # Neither a Shiny Charm nor a TM can be sold, and nothing is sold from the shop.
-        for name in ("shiny-charm", "swordsdance"):
+        for name, note in (
+            ("shiny-charm", ""), ("swordsdance", "You keep a TM after using it. Use it in the Pokémon PC."),
+        ):
             click(tile(name))
-            assert not js("document.querySelector('#sell-btn').getClientRects().length"), name
+            assert text("#det-note") == note, name
+            assert text("#sell-btn").strip() == "Can't be sold", name
+            click("#sell-btn")
+            assert closed() and js("document.querySelector('#sell-btn').disabled"), name
+            screenshot(f"no-sale-{name}")
         click('.view[data-view="in_shop"]')
         click(tile("poke-ball"))  # One is in the bag, too.
         assert owned("poke-ball") and not js("document.querySelector('#sell-btn').getClientRects().length")

@@ -387,8 +387,9 @@
             : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
             : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled && !wait);
 
-        $('sell-btn').classList.toggle('hidden', inShop || !owned || !item.sell_price);
-        paintButton($('sell-btn'), 'Sell', money(item.sell_price), true);
+        const price = item.sell_price;
+        $('sell-btn').classList.toggle('hidden', inShop || !owned);
+        paintButton($('sell-btn'), price ? 'Sell' : "Can't be sold", price ? money(price) : '', !!price);
 
         const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
@@ -396,8 +397,7 @@
         if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny, held[0].gift);
 
         $('det-note').textContent = !owned ? '' : wait ? wait
-            : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
-            : isCharm(item) ? 'It works on its own in your bag.' : '';
+            : !inShop && item.is_tm ? 'You keep a TM after using it. Use it in the Pokémon PC.' : '';
 
         paintWish(item);
 
