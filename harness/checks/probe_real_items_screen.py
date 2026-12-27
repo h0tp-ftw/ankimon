@@ -745,9 +745,6 @@ def _run(directory):
 
         from harness.fixtures import set_enemy
 
-        # Close the panel so the earlier poke-ball selection doesn't consume the
-        # one-time catch-odds intro before double_click(tile("great-ball")).
-        click("#close-panel")
         wild = set_enemy(driver.services, driver.events, {"species": "Magikarp", "level": 5})
         with patch("Ankimon.pyobj.item_window.has_live_encounter", return_value=True):
             db.add_item("great-ball", 3)
