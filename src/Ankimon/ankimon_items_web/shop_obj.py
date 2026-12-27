@@ -505,6 +505,14 @@ class ItemsBridge(QObject):
         self._w.push_screen_data()
         return result
 
+    @pyqtSlot(str, int, result="QVariant")
+    def sell(self, item_name, count):
+        from ..functions.item_selling import sell
+
+        result = sell(item_name, count)
+        self._w.push_screen_data()
+        return result
+
     @pyqtSlot(result="QVariant")
     def reroll(self):
         result = self._w.handle_reroll()
@@ -3204,11 +3212,13 @@ class AnkimonItemsWeb(QDialog):
                 items[-1]["left"] = left[name]
 
         # The Item Wishlist: what is on it, and which of these items it takes.
+        from ..functions.item_selling import sell_price
         from ..functions.item_wishlist import goals, item_pool as _wishlist_pool
 
         saved_wishlist = self._wishlist_setting_ids()
         wishlist_pool = set(_wishlist_pool())
         for entry in items:
+            entry["sell_price"] = sell_price(entry["name"])
             entry["wishable"] = (
                 entry["name"] in wishlist_pool or entry["name"] in saved_wishlist
             )

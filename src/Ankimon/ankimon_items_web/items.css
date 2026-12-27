@@ -24,12 +24,43 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #category-list { margin: 0 0 8px 16px; }
 #items-grid { padding-top: 4px; }
 
+/* A tile is as wide with the panel as without it. The panel covers the last column, and the
+   list slides under the edge of its place for an item in that one, as in the Pokémon PC. */
+@media (min-width: 761px) {
+    :root {
+        --shown: 2;  /* Columns beside the panel. There is one more without it. */
+        /* Wider than usual where a column is, too, or the last one would not fit without it. */
+        --panel-width: max(clamp(236px, 23vw, 280px), (100vw - var(--sidebar-width) - var(--gutter) + 2px + 14px * var(--shown)) / (var(--shown) + 1));
+        --list-width: calc(100vw - var(--sidebar-width) - var(--panel-width) - var(--gutter) - 2px);
+        --column: calc((var(--list-width) + 4px) / var(--shown));  /* With its gap */
+        --beyond: calc(var(--panel-width) + 10px - var(--column));  /* Right of the last column */
+    }
+    .page-panel { width: var(--panel-width); }
+    .main-content .top-bar { width: auto; margin-inline: var(--gutter) var(--beyond); }
+    .panel-open .main-content .top-bar { margin-right: 18px; }
+    .main-content .content-scroll { margin-left: calc(var(--gutter) - 8px); overflow-x: hidden; }
+    /* A swipe to the side shows the covered column. */
+    .panel-open .main-content .content-scroll { margin-right: 10px; overflow-x: auto; }
+    #items-grid { width: calc((var(--shown) + 1) * var(--column) - 4px); margin: 0; }
+    #items-grid .item-tiles { grid-template-columns: repeat(calc(var(--shown) + 1), minmax(0, 1fr)); margin-inline: 0; }
+    #items-grid .px-heading { position: sticky; left: 8px; width: fit-content; margin-left: 8px; }
+    #empty-state { padding-left: 8px; }
+}
+/* As many columns of 186px or more as fit */
+@media (min-width: 1062px) { :root { --shown: 3; } }
+@media (min-width: 1330px) { :root { --shown: 4; } }
+@media (min-width: 1526px) { :root { --shown: 5; } }
+@media (min-width: 1714px) { :root { --shown: 6; } }
+@media (min-width: 1904px) { :root { --shown: 7; } }
+@media (min-width: 2094px) { :root { --shown: 8; } }
+@media (min-width: 2284px) { :root { --shown: 9; } }
+
 /* Tiles: a picture and a name over a figure and a note */
 #items-grid section:not(.hidden) ~ section:not(.hidden) { margin-top: 22px; }
 #items-grid .px-heading { margin-bottom: 8px; font-size: 1.12rem; line-height: 1.3; }
 .item-tiles {
     display: grid;
-    /* Room for a price and a type side by side. The panel leaves two columns or more. */
+    /* Room for a price and a type side by side */
     grid-template-columns: repeat(auto-fill, minmax(min(186px, 50% - 2px), 1fr));
     gap: 4px;
     margin-inline: -8px;
@@ -52,7 +83,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .item-tile > img[src*="Bag_TM"] { width: 60px; height: 60px; margin: -6px; object-fit: contain; image-rendering: pixelated; }
 .tile-name { align-self: end; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
 [aria-current="true"] .tile-name { font-weight: 600; }
-/* Opening or closing the panel can move another item under a mouse that isn't moving. */
+/* The list can slide another item under a mouse that isn't moving. */
 .tiles-moved #items-grid .item-tile:hover:not([aria-current="true"]) { background: none; }
 .item-tile span, #det-name { min-width: 0; overflow-wrap: anywhere; }  /* Long German names */
 /* A note that doesn't fit beside the figure goes under it in one piece. */
@@ -196,8 +227,15 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .pop-up .px-box { display: flex; flex-direction: column; width: min(100%, 420px); max-height: 100%; padding: 12px 16px 14px; }
 .pop-up h3 { margin-bottom: 8px; font-size: 1.2rem; line-height: 1.3; color: var(--text-bright); }
 .pop-up p { line-height: 1.5; }
-#confirm-modal b { font-weight: 600; color: var(--text-bright); }
+:is(#confirm-modal, #sell-modal) b { font-weight: 600; color: var(--text-bright); }
 #confirm-skip { display: flex; align-items: center; gap: 11px; min-height: 36px; margin: 12px -8px 18px; padding: 5px 8px; }
+
+#sale-count { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; margin-top: 18px; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
+#sale-count label { margin-bottom: 6px; }
+#sale-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+#sale-slider, #sale-marks { grid-column: 1 / -1; width: 100%; }
+#sale-slider { cursor: pointer; }
+#sell-modal .button-row { margin-top: 20px; }
 
 #picker-modal .px-box { width: min(100%, 760px); }
 #picker-modal .px-box:has(#picker-search:not(.hidden)) { height: min(100%, 580px); }
