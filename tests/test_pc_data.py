@@ -521,9 +521,11 @@ def test_details_show_the_evolutions(pc, settings, at):
     assert [need["met"] for need in route["needs"]] == [True, True]
     assert golbat["evolution"]["ready_id"] is None
     assert "Everstone" in golbat["evolution"]["status"]
-    assert pc.ready_evolution("riolu") == (447, 448)
+    assert pc.possible_evolution("riolu", 448) == (447, None)
+    with pytest.raises(pc_data.Refused, match="can't evolve right now"):
+        pc.possible_evolution("riolu", 169)
     with pytest.raises(pc_data.Refused, match="Everstone"):
-        pc.ready_evolution("golbat")
+        pc.possible_evolution("golbat", 169)
     settings["evolution.friendship_time_enabled"] = False
     assert pc.details("riolu")["friendship"]["goal"] is None
 
@@ -573,7 +575,36 @@ def test_the_evolution_that_is_shown_is_the_one_that_happens(pc, nature):
     shown = pc.details("toxel")["evolution"]
     ready = next(route for route in shown["routes"] if route["ready"])
     assert ready["n"].startswith("Toxtricity") and ready["id"] == shown["ready_id"]
-    assert pc.ready_evolution("toxel") == (848, ready["id"])
+    assert pc.possible_evolution("toxel", ready["id"]) == (848, None)
+
+
+def test_an_item_in_the_bag_makes_its_evolution_possible(pc, at):
+    at(23)
+    pc.add("eevee", friendship=160)
+    pc.add("feebas")
+
+    def possible(key):
+        routes = pc.details(key)["evolution"]["routes"]
+        return {route["id"]: route["item"] for route in routes if route["now"]}
+
+    def refused(key, target):
+        with pytest.raises(pc_data.Refused) as reason:
+            pc.possible_evolution(key, target)
+        return str(reason.value)
+
+    assert possible("eevee") == {197: None} and possible("feebas") == {}
+    assert refused("feebas", 350) == "Feebas can't evolve right now."
+    for item in ("prism-scale", "fire-stone"):
+        services.db.add_item(item, 1)
+    assert possible("eevee") == {197: None, 136: "fire-stone"}
+    assert possible("feebas") == {350: "prism-scale"}
+    assert pc.possible_evolution("eevee", 136) == (133, "fire-stone")
+    assert pc.possible_evolution("feebas", 350) == (349, "prism-scale")
+    # The one that was clicked, or none: at noon this Umbreon is an Espeon.
+    at(12)
+    assert refused("eevee", 197) == "Eevee can't evolve right now."
+    services.db.update_item_quantity("prism-scale", -1)
+    assert refused("feebas", 350) == "Feebas can't evolve right now."
 
 
 def test_a_sprite_is_drawn_from_the_whole_record(pc, monkeypatch):

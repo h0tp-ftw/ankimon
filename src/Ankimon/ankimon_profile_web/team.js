@@ -572,6 +572,7 @@
 
     // Why a Pokémon cannot be picked, or '' if it can.
     function refusal(m) {
+        if (m.unusable) return `${m.n}: ${m.unusable}`;
         const slot = state.picker?.xpShare ? -1 : state.team.findIndex((other) => other && sameId(other, m));
         return slot < 0 ? '' : slot === state.picker.slot
             ? `${m.n} is already in this slot.`
@@ -602,16 +603,17 @@
             const refused = refusal(m);
             const chosen = state.picker.xpShare && sameId(m, state.xpShare);
             const slot = state.team.findIndex((other) => other && sameId(other, m));
-            const tag = chosen ? 'Now' : slot >= 0 ? `Slot ${slot + 1}` : '';
+            const tag = m.unusable ? 'Locked' : chosen ? 'Now' : slot >= 0 ? `Slot ${slot + 1}` : '';
             return `
                 <button class="pick px-tile${chosen ? ' chosen' : ''}" data-act="choose" data-id="${esc(m.id)}" aria-disabled="${!!refused}"
                     data-pick="${esc(refused || (state.picker.xpShare ? `Give ${nameIn(m)} half of the XP from each battle.` : `Put ${nameIn(m)} in slot ${state.picker.slot + 1}.`))}">
-                    ${sprite(m)}<b>${nameOf(m)}</b>
+                    ${m.unusable ? `<span class="chained">${sprite(m)}<canvas class="px-chains" width="96" height="96" aria-hidden="true"></canvas></span>` : sprite(m)}<b>${nameOf(m)}</b>
                     ${numbers(m)}
                     <span class="types">${typeLabels(m)}</span>
                     ${tag ? `<span class="px-tag">${tag}</span>` : ''}
                 </button>`;
         }).join('') + (found.length > PICKER_LIMIT ? `<p class="note">The first ${PICKER_LIMIT} of ${num(found.length)}. Search or pick a type to see the rest.</p>` : '');
+        for (const chains of $('roster').querySelectorAll('.px-chains')) pixelChains.hold(chains);
         $('picker-empty').classList.toggle('hidden', found.length > 0);
         $('roster').parentElement.scrollTop = 0;
     }

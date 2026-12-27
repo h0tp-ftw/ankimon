@@ -363,6 +363,7 @@ def _check_gift_code(profile, session):
         "pokemon": {"id": 172, "level": 50, "shiny": True},
         "note": HOSTILE,
         "from": "<b>Oura",
+        "unlock_level": 50,
     }
     menu = {action.text(): action for action in menu_buttons.profile_menu.actions()}
     status = "document.getElementById('gift-status').textContent"
@@ -433,6 +434,14 @@ def _check_gift_code(profile, session):
     assert profile.js("document.querySelector('[data-part=recent] b.short .px-gift') !== null")
     profile.wait_for_text("#gift-level", "Lv 50")
     profile.wait_for_text("#gift-from", "From <b>Oura")
+    profile.wait_for_text(
+        "#gift-lock",
+        "Locked until your trainer level is 50. You are at %d."
+        % session.services.settings.get("trainer.level"),
+    )
+    if folder := os.environ.get("ANKIMON_PROOF_SCREENSHOTS"):
+        QTest.qWait(1500)  # Its words appear one after the other.
+        profile.window.grab().save(os.path.join(folder, "gift-opened-lock.png"))
     profile.wait_for_text("#gift-note", HOSTILE)
     assert profile.js("!document.querySelector('img[src=x]') && !window.a")
     assert session.services.db.get_pokemon_count() == before + 1
