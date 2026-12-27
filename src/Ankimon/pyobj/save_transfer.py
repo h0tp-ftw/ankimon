@@ -13,6 +13,7 @@ arrival timestamps, so mtimes cannot identify the save with newer progress.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import sqlite3
@@ -84,6 +85,11 @@ _EMPTY_MEDIA_FINGERPRINT = "empty"
 # Remember the answered snapshot/folder independently: an unreadable neighbor
 # requires another scan without repeating an already answered rescue prompt.
 _MIGRATION_ANSWERED_FLAG = "ankimonMediaSyncRemovedAnsweredV1"
+
+# Which bare media saves have a copy in the recovery folder. Unlike the results of
+# this session's scans it outlives Anki, so an old save that stays in
+# collection.media doesn't pause media sync at every start.
+_CAPTURED_FLAG = "ankimonMediaCapturedV1"
 
 # Bound automatic probes so locks and oversized saves do not delay rescanning.
 # Manual export/import retain their longer timeout for user-requested transfers.
@@ -1617,7 +1623,6 @@ def _migration_scan(
     _, before_protection = _pending_media_protection(media_dir, target, entries)
 
     protection = _protect_bare_saves(media_dir)
-    notes.extend(protection["log"])
     # The state this result actually describes. The caller's dispatch-time
     # signature is not it: a transient stat failure there reads as "unknown",
     # and comparing that against a readable file later would discard a sound
@@ -1628,6 +1633,8 @@ def _migration_scan(
     # copies and archives are written outside the folder), so an unequal pair
     # means somebody else wrote, not that we did.
     stable_capture = before_protection == captured_signature
+    record = _capture_record(media_dir, captured_signature[0], protection)
+    notes.extend(protection["log"])
 
     unreadable.extend(protection["unprotected"])
     written.extend(
@@ -1659,6 +1666,7 @@ def _migration_scan(
             "local_stats": None,
             "fingerprint": _join_fingerprint(entries),
             "protection": protection,
+            "record": record,
             # Only the fixed save names: that is all the callback rechecks,
             # since listing the folder again there would put this work back on
             # the GUI thread. A candidate landing during the capture already
@@ -1956,6 +1964,58 @@ def _protect_bare_saves(media_dir: Path) -> Dict[str, Any]:
     return result
 
 
+def _capture_record(
+    media_dir: Path, signature, protection: Dict[str, Any]
+) -> Optional[str]:
+    """What to remember about the copies that cover the bare saves, on the worker.
+
+    ``signature`` is the stat signature the capture is bound to, so the record
+    expires with any change to a save or its sidecars. ``None`` when a save has no
+    copy, or when its copy may not survive a power cut: the record would, and it
+    would let a download replace the only good bytes.
+    """
+    from ..save_import import _fsync_directory, _fsync_file
+
+    uncaptured = set(protection["unprotected"]) - set(protection["archived_sources"])
+    copies = [*protection["protected"].values(), *protection["archives"]]
+    unknown = any("unknown" in entry for entry in signature)
+    if uncaptured or unknown or not copies:
+        return None
+    try:
+        for copy in copies:
+            _fsync_file(copy)
+        _fsync_directory(_recovery_store(media_dir))
+        sizes = [[copy.name, copy.stat().st_size] for copy in copies]
+    except OSError as error:
+        protection["log"].append(
+            ("info", f"Ankimon: media sync waits again next time: {error}")
+        )
+        return None
+    return json.dumps([signature, sizes])
+
+
+def _captured_before(media_dir: Path, signature) -> bool:
+    """Were the bare saves copied exactly as they stat now, with the copies still there?
+
+    Only stat calls, so it can run on the GUI thread before Anki's first sync. It
+    decides about the pause alone: every start still scans, which verifies the
+    bytes of the copies and replaces a damaged one.
+    """
+    try:
+        saved, copies = json.loads(_profile_flag(_CAPTURED_FLAG))
+        if not copies or saved != json.loads(json.dumps(signature)):
+            return False
+        recovery = _recovery_store(media_dir)
+        return all(
+            (recovery / name).is_file()
+            and not (recovery / name).is_symlink()
+            and (recovery / name).stat().st_size == size
+            for name, size in copies
+        )
+    except Exception:
+        return False  # No record, or one that says nothing about these saves
+
+
 def _resume_deferred_media_sync() -> bool:
     """Re-request one media sync the guard turned away; say whether it went.
 
@@ -2038,7 +2098,12 @@ def _guard_uncaptured_media(media_dir: Path, protection: Dict[str, Any]) -> None
         if not uncaptured:
             return
         original = pm.media_syncing_enabled
-        state = {"blocked": set(), "deferred": set(), "lock": threading.Lock()}
+        state = {
+            "blocked": set(),
+            "deferred": set(),
+            "lock": threading.Lock(),
+            "original": original,
+        }
 
         def enabled():
             # The preference first: Anki's own media_syncing_enabled is a dict
@@ -2070,6 +2135,7 @@ def _guard_uncaptured_media(media_dir: Path, protection: Dict[str, Any]) -> None
     state.setdefault("deferred", set())
     lock = state.setdefault("lock", threading.Lock())
     with lock:
+        lifted = not uncaptured and media_dir in state["blocked"]
         if uncaptured:
             state["blocked"].add(media_dir)
             deferred = False
@@ -2086,6 +2152,36 @@ def _guard_uncaptured_media(media_dir: Path, protection: Dict[str, Any]) -> None
         # for the rest of the session.
         with lock:
             state["deferred"].add(media_dir)
+    elif lifted and not deferred:
+        # AnkiSync waited as well. A resumed sync makes it look when that stops.
+        _rescan_save_sync()
+
+
+def _rescan_save_sync() -> None:
+    from ..services import services
+
+    try:
+        session = getattr(services, "_save_sync", None)
+        if session is not None:
+            session.scan()
+    except Exception as error:
+        _log_transfer_failure("could not start the AnkiSync check", error)
+
+
+def media_sync_wanted(pm) -> bool:
+    """The player's own media-sync setting, whether or not Ankimon pauses it."""
+    state = getattr(pm, "_ankimon_media_protection_guard", None)
+    if isinstance(state, dict) and "original" in state:
+        return state["original"]()
+    return pm.media_syncing_enabled()
+
+
+def media_sync_paused(pm) -> bool:
+    """Does Ankimon hold back media sync until an old save has been copied?"""
+    state = getattr(pm, "_ankimon_media_protection_guard", None)
+    if not isinstance(state, dict):
+        return False
+    return Path(pm.profileFolder()) / "collection.media" in state["blocked"]
 
 
 _LAST_PROTECTION_NOTICE = None
@@ -2500,7 +2596,9 @@ def guard_media_saves_now(logger) -> None:
         media_dir = _media_dir()
         if media_dir is None or not media_dir.is_dir():
             return
-        protection, _ = _stat_bare_saves(media_dir)
+        protection, signature = _stat_bare_saves(media_dir)
+        if _captured_before(media_dir, signature):
+            protection = {"unprotected": [], "archived_sources": []}
         _guard_uncaptured_media(media_dir, protection)
     except Exception as e:
         try:
@@ -2559,6 +2657,7 @@ def start_media_migration(settings_obj, logger) -> None:
                         _schedule_migration_retry(settings_obj, logger, delay=remaining)
                     return
                 earlier = None
+        captured = earlier is not None or _captured_before(media_dir, signature)
         # A bare save this session has not captured is captured whatever the
         # stored fingerprint says. Otherwise the worker first compares the folder
         # with that fingerprint, and scans only if it no longer matches.
@@ -2570,14 +2669,14 @@ def start_media_migration(settings_obj, logger) -> None:
 
         # Anki checks this gate before startup/periodic media sync. Pause it
         # before dispatch so neither SQLite backups nor raw ZIP writes block
-        # profile-open; only a completed capture releases it. The exception is a
-        # capture this session already made of saves that still stat as they did
-        # then: the guard only ever covers those two files, so that verdict
-        # stands while the worker looks at the rest of the folder. Holding media
-        # sync for the check paused it on every sync stop, and this is also what
-        # lifts the stat-only guard a profile reopen arms.
+        # profile-open; only a completed capture releases it. The exception is an
+        # earlier capture of saves that still stat as they did then: the guard
+        # only ever covers those two files, so that verdict stands while the
+        # worker looks at the rest of the folder. Holding media sync for the check
+        # paused it on every sync stop, and at every start of Anki.
         _guard_uncaptured_media(
-            media_dir, earlier if earlier is not None else protection
+            media_dir,
+            {"unprotected": [], "archived_sources": []} if captured else protection,
         )
 
         if _MIGRATION_SCAN_STATE["running"]:
@@ -2634,6 +2733,8 @@ def start_media_migration(settings_obj, logger) -> None:
                                 "protection": result["protection"],
                                 "retry_at": time.monotonic() + _MIGRATION_RETRY_DELAY,
                             }
+                            if _profile_flag(_CAPTURED_FLAG) != result["record"]:
+                                _set_profile_flag(_CAPTURED_FLAG, result["record"])
                             _guard_uncaptured_media(media_dir, result["protection"])
                             if set(result["protection"]["unprotected"]) - set(
                                 result["protection"]["archived_sources"]
@@ -2647,8 +2748,8 @@ def start_media_migration(settings_obj, logger) -> None:
                 try:
                     logger.log("error", f"AnkiWeb sync-removal migration failed: {e}")
                     if _media_dir() == media_dir and _active_collection() is collection:
-                        if earlier is None:
-                            # As on a failed dispatch: otherwise this session's
+                        if not captured:
+                            # As on a failed dispatch: otherwise an earlier
                             # capture covers the saves as they stat, and media
                             # sync was never paused for them.
                             _report_protection(protection, logger)
@@ -2684,9 +2785,9 @@ def start_media_migration(settings_obj, logger) -> None:
                 # warning; one a download has made stale gets the warning below,
                 # as any failed dispatch does.
                 return
-            if earlier is None:
-                # Otherwise this session's capture already covers the saves as
-                # they stat, and reporting them as uncaptured would be wrong.
+            if not captured:
+                # Otherwise an earlier capture already covers the saves as they
+                # stat, and reporting them as uncaptured would be wrong.
                 _report_protection(protection, logger)
             showWarning(
                 "Ankimon could not start its media recovery scan. "
