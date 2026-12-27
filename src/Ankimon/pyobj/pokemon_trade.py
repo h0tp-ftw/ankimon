@@ -22,7 +22,11 @@ from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_pat
 from ..functions.sprite_functions import get_sprite_path
 from datetime import datetime
 import uuid
-from ..functions.pokedex_functions import get_base_experience, get_growth_rate, maybe_grant_shiny_charm
+from ..functions.pokedex_functions import (
+    get_base_experience,
+    get_growth_rate,
+    maybe_grant_shiny_charm,
+)
 from ..utils import get_tier_by_id
 from .error_handler import show_warning_with_traceback
 
@@ -294,7 +298,7 @@ def add_pokemon_to_collection(
             message="Error adding Pokemon to collection",
         )
         return False
-    
+
     # add shiny charm if trade completed pokedex.
     maybe_grant_shiny_charm(db)
 
@@ -1747,7 +1751,9 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
 
 EV_STAT_CAP = 252  # Matches functions/ev_items.py and utils.limit_ev_yield
 EV_TOTAL_CAP = 510  # Matches functions/ev_items.py and utils.limit_ev_yield
+LEGACY_EV_STAT_CAP = 255  # Accept pre-cap/Gen 1-5 EVs and clamp on receive
 IV_STAT_CAP = 31
+LEGACY_IV_STAT_CAP = 32  # Older Ankimon rolled IVs with randint(1, 32)
 MAX_LEVEL = 100
 MAX_MOVES = 4
 VALID_GENDERS = (0, 1, 2)
@@ -1803,16 +1809,50 @@ def _parse_trade_numbers(code_str):
         return None
 
 
-def validate_trade_numbers(numbers, *, remove_level_cap=None):
+def _clamp_evs(evs):
+    """Clamp legacy EVs to the per-stat and total caps (252 each, 510 total)."""
+    clamped = [min(ev, EV_STAT_CAP) for ev in evs]
+    excess = sum(clamped) - EV_TOTAL_CAP
+    for index in range(len(clamped) - 1, -1, -1):
+        if excess <= 0:
+            break
+        reduction = min(clamped[index], excess)
+        clamped[index] -= reduction
+        excess -= reduction
+    return clamped
+
+
+def _clamp_ivs(ivs):
+    """Clamp legacy IVs (e.g. 32 from older Ankimon) to the 0..31 cap."""
+    return [min(iv, IV_STAT_CAP) for iv in ivs]
+
+
+def _own_pokemon_format_error():
+    return "Your Pokémon's data could not be prepared for trading. Please check your Pokémon."
+
+
+def validate_trade_numbers(numbers, *, remove_level_cap=None, is_own_pokemon=False):
     """Return an error message if parsed trade code numbers are out of range."""
+    prefix = "Cannot trade your Pokémon" if is_own_pokemon else "Invalid trade code"
+    incomplete = (
+        "Your Pokémon's trade code is incomplete."
+        if is_own_pokemon
+        else "Code is incomplete."
+    )
+    bad_format = (
+        _own_pokemon_format_error()
+        if is_own_pokemon
+        else "Invalid trade code format. Please check the code."
+    )
+
     if not isinstance(numbers, (list, tuple)) or not numbers:
-        return "Code is incomplete."
+        return incomplete
     if any(isinstance(value, bool) or not isinstance(value, int) for value in numbers):
-        return "Invalid trade code format. Please check the code."
+        return bad_format
 
     if numbers[0] == -200:
         if len(numbers) < 18:
-            return "Code is incomplete."
+            return incomplete
         species_id = numbers[1]
         level = numbers[2]
         gender = numbers[3]
@@ -1823,7 +1863,7 @@ def validate_trade_numbers(numbers, *, remove_level_cap=None):
         attacks = numbers[18:]
     else:
         if len(numbers) < 16:
-            return "Code is incomplete."
+            return incomplete
         species_id = numbers[0]
         level = numbers[1]
         gender = numbers[2]
@@ -1834,33 +1874,38 @@ def validate_trade_numbers(numbers, *, remove_level_cap=None):
         attacks = numbers[16:]
 
     if species_id < 1:
-        return "Invalid trade code: species ID must be positive."
+        return f"{prefix}: species ID must be positive."
 
+    # Policy pending maintainer confirmation: uses the receiver's level-cap setting.
     if remove_level_cap is None:
         remove_level_cap = _level_cap_removed()
     if level < 1:
-        return "Invalid trade code: level must be at least 1."
+        return f"{prefix}: level must be at least 1."
     if not remove_level_cap and level > MAX_LEVEL:
-        return f"Invalid trade code: level must be between 1 and {MAX_LEVEL}."
+        return f"{prefix}: level must be between 1 and {MAX_LEVEL}."
 
     if gender not in VALID_GENDERS:
-        return "Invalid trade code: gender must be 0, 1, or 2."
+        return f"{prefix}: gender must be 0, 1, or 2."
     if shiny not in VALID_SHINY:
-        return "Invalid trade code: shiny must be 0 or 1."
+        return f"{prefix}: shiny must be 0 or 1."
 
-    if any(ev < 0 or ev > EV_STAT_CAP for ev in evs):
-        return f"Invalid trade code: each EV must be between 0 and {EV_STAT_CAP}."
-    if sum(evs) > EV_TOTAL_CAP:
-        return f"Invalid trade code: total EVs cannot exceed {EV_TOTAL_CAP}."
+    if any(ev < 0 or ev > LEGACY_EV_STAT_CAP for ev in evs):
+        return (
+            f"{prefix}: each EV must be between 0 and {EV_STAT_CAP} "
+            f"(up to {LEGACY_EV_STAT_CAP} for older Pokémon)."
+        )
 
-    if any(iv < 0 or iv > IV_STAT_CAP for iv in ivs):
-        return f"Invalid trade code: each IV must be between 0 and {IV_STAT_CAP}."
+    if any(iv < 0 or iv > LEGACY_IV_STAT_CAP for iv in ivs):
+        return (
+            f"{prefix}: each IV must be between 0 and {IV_STAT_CAP} "
+            f"({LEGACY_IV_STAT_CAP} for older Pokémon)."
+        )
 
     if not 0 <= nature < len(NATURES):
-        return f"Invalid trade code: nature must be between 0 and {len(NATURES) - 1}."
+        return f"{prefix}: nature must be between 0 and {len(NATURES) - 1}."
 
     if len(attacks) > MAX_MOVES:
-        return f"Invalid trade code: a Pokémon cannot have more than {MAX_MOVES} moves."
+        return f"{prefix}: a Pokémon cannot have more than {MAX_MOVES} moves."
 
     return None
 
@@ -2168,16 +2213,23 @@ class PokemonTrade:
     def generate_and_show_passwords(self, window):
         code1 = self.trade_code_display.text().strip()
         code2 = self.trade_code_input.text().strip()
-        if not code1 or not code2:
+        if not code1:
+            showWarning(_own_pokemon_format_error())
+            return
+        if not code2:
             showWarning("Please enter a valid trade code from the other user.")
             return
 
-        for raw_code in (code1, code2):
+        for raw_code, is_own in ((code1, True), (code2, False)):
             numbers = _parse_trade_numbers(raw_code)
             if numbers is None:
-                showWarning("Invalid trade code format. Please check the code.")
+                showWarning(
+                    _own_pokemon_format_error()
+                    if is_own
+                    else "Invalid trade code format. Please check the code."
+                )
                 return
-            error = validate_trade_numbers(numbers)
+            error = validate_trade_numbers(numbers, is_own_pokemon=is_own)
             if error:
                 showWarning(error)
                 return
@@ -2185,7 +2237,10 @@ class PokemonTrade:
         canonical1 = parse_to_canonical(code1)
         canonical2 = parse_to_canonical(code2)
 
-        if not canonical1 or not canonical2:
+        if not canonical1:
+            showWarning(_own_pokemon_format_error())
+            return
+        if not canonical2:
             showWarning("Invalid trade code format. Please check the code.")
             return
 
@@ -2524,10 +2579,16 @@ class PokemonTrade:
                     numbers[4],
                 )
                 ev_stats = dict(
-                    zip(["hp", "atk", "def", "spa", "spd", "spe"], numbers[5:11])
+                    zip(
+                        ["hp", "atk", "def", "spa", "spd", "spe"],
+                        _clamp_evs(numbers[5:11]),
+                    )
                 )
                 iv_stats = dict(
-                    zip(["hp", "atk", "def", "spa", "spd", "spe"], numbers[11:17])
+                    zip(
+                        ["hp", "atk", "def", "spa", "spd", "spe"],
+                        _clamp_ivs(numbers[11:17]),
+                    )
                 )
                 nature_id = numbers[17]
                 nature = self.nature_from_id(nature_id)
@@ -2543,10 +2604,16 @@ class PokemonTrade:
                     numbers[3],
                 )
                 ev_stats = dict(
-                    zip(["hp", "atk", "def", "spa", "spd", "spe"], numbers[4:10])
+                    zip(
+                        ["hp", "atk", "def", "spa", "spd", "spe"],
+                        _clamp_evs(numbers[4:10]),
+                    )
                 )
                 iv_stats = dict(
-                    zip(["hp", "atk", "def", "spa", "spd", "spe"], numbers[10:16])
+                    zip(
+                        ["hp", "atk", "def", "spa", "spd", "spe"],
+                        _clamp_ivs(numbers[10:16]),
+                    )
                 )
                 nature = "serious"
                 attacks = [
