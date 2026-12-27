@@ -128,6 +128,21 @@ class Popup:
             f".find(node => node.textContent === {json.dumps(text)}).disabled"
         )
 
+    def settled(self):
+        """What was just pasted can have grown the page, and the window is resized
+        to it while the next click is measured. Wait until they agree on a size,
+        as ``drive`` asks of a fresh step."""
+        assert _wait_until(
+            lambda: self.js(
+                "[innerHeight - Math.ceil(document.getElementById('page')"
+                ".getBoundingClientRect().height),"
+                " document.documentElement.scrollWidth - innerWidth]"
+            )
+            == [0, 0],
+            5,
+        ), "the window did not take the size of its page"
+        QTest.qWait(60)
+
     def picture(self, name):
         if self.folder:
             QTest.qWait(150)
@@ -192,8 +207,10 @@ def main(folder=None):
                 if card:
                     cards.setdefault(card, title)
                 act(popup)
-                QTest.qWait(80)
-                assert not window.isVisible(), f"{title} is still waiting"
+                # The answer goes over the WebChannel to Python, which can take
+                # longer than a blink on a busy machine. What must not happen is
+                # for the window to stay up once it has arrived.
+                assert _wait_until(lambda: not window.isVisible(), 5), f"{title} is still waiting"
             except Exception as error:
                 failures.append(error)
                 window.reject()
@@ -519,6 +536,7 @@ def main(folder=None):
                 " {clipboardData: data, bubbles: true, cancelable: true})); })()"
             )
             assert _wait_until(lambda: not popup.disabled("Join"))
+            popup.settled()
             popup.click("Join")
 
         return act
