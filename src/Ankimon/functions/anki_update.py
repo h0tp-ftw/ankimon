@@ -18,6 +18,7 @@ from ..services import services
 from .encounter_functions import (
     _meets_prerequisites,
     check_id_ok,
+    effective_gen_config_scope,
     check_min_generate_level,
     get_all_pokemon_in_tier,
 )
@@ -243,7 +244,8 @@ def reward_pool(tiers, level, caught):
     ]
     common = "Normal" in tiers
     # Every generation can be off. Then the common ones are there all the same.
-    pool = [species for species in pool if check_id_ok(species)] or pool * common
+    with effective_gen_config_scope(caught):
+        pool = [species for species in pool if check_id_ok(species)] or pool * common
     # Whoever has a form has the species. The other forms of it are still new.
     known = {*caught, *map(get_species_id, caught)}
     return [species for species in pool if species not in known] or pool
