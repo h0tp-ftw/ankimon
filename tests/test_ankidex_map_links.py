@@ -60,7 +60,8 @@ def _stretches(sparks):
         )
         speed = stripes[0]["gap"] / 4
         fronts = {}
-        for pokemon, stripe in zip(start.split(), stripes, strict=True):
+        assert len(start.split()) == len(stripes)
+        for pokemon, stripe in zip(start.split(), stripes):
             drawn = sum(float(n) for n in stripe["dashes"].split()[:-1])
             fronts[pokemon] = (stripe["start"] - drawn) / speed
         ends = {pokemon: time + length / speed for pokemon, time in fronts.items()}

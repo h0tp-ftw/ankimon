@@ -350,6 +350,13 @@ def test_save_caught_pokemon_scans_dex_on_first_catch_for_a_save(monkeypatch):
     grant_mock = MagicMock(return_value=False)
     monkeypatch.setattr(encounter_functions, "maybe_grant_shiny_charm", grant_mock)
 
+    # A failed payment must leave the first-catch scan available for the retry.
+    fake_db.save_pokemon.side_effect = OSError("failed ball payment")
+    with pytest.raises(OSError, match="failed ball payment"):
+        encounter_functions.save_caught_pokemon(_make_enemy(25), spend_item="poke-ball")
+    grant_mock.assert_not_called()
+    fake_db.save_pokemon.side_effect = None
+
     encounter_functions.save_caught_pokemon(_make_enemy(25))
 
     # The dex may already have been complete when the charm arrived, so the
@@ -654,6 +661,7 @@ def test_mart_charges_for_items_with_capitalized_sprite_names(
     w.shop_manager.settings_obj = None
     w.shop_manager.get_daily_items = lambda day: [{"name": name}]
     w.shop_manager.get_daily_tms = lambda day: []
+    w.shop_manager.stock_left = lambda day: {}
     db = MagicMock()
     db.get_all_items.return_value = []
     db.get_all_pokemon.return_value = []

@@ -68,7 +68,7 @@ def test_only_sprite_folders_are_read(tmp_path):
     addon, user = tmp_path / "addon", tmp_path / "user_files"
 
     def find(url):
-        return card_export._picture_file(url, addon, user)
+        return card_export.picture_file(url, addon, user)
 
     trainers = addon.resolve() / "addon_sprites" / "trainers"
     assert find("../addon_sprites/trainers/ash.png") == trainers / "ash.png"
@@ -78,6 +78,10 @@ def test_only_sprite_folders_are_read(tmp_path):
         "../addon_sprites/trainers/../../../secret.png",
         "../user_files/sprites/../ankimon.db",
         "file:///etc/passwd",
+        # Windows would look for these on the network and on another drive.
+        "../user_files/sprites/\\\\host\\share\\1.png",
+        "../user_files/sprites///host/share/1.png",
+        "../user_files/sprites/D:1.png",
         "",
         None,
     ):

@@ -531,6 +531,39 @@ class EvolutionSpriteTests(unittest.TestCase):
             starter.close()
             starter.deleteLater()
 
+    def test_every_screen_is_readable_in_light_mode(self):
+        app = self.driver.env.app
+        theme = app.palette()
+        light = QPalette(theme)
+        for role in (QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
+            light.setColor(role, QColor("#020202"))
+        app.setPalette(light)
+        self.addCleanup(app.setPalette, theme)
+
+        def check(*names):
+            self.assertEqual(set(self.buttons()), set(names))
+            labels = self.window.findChildren(QLabel)
+            for widget in [*self.buttons().values(), *filter(QLabel.text, labels)]:
+                widget.ensurePolished()
+                text = widget.palette().color(widget.foregroundRole()).lightness()
+                fill = widget.palette().color(widget.backgroundRole()).lightness()
+                self.assertGreater(text - fill, 150, widget.text())
+
+        self.window.ask_pokemon_evo(self.pokemon(False), 1, 2)
+        check("Close")  # While it loads
+        self.finish_latest()
+        check("Evolve Pokémon", "Cancel Evolution")
+
+        self.window.display_evo_complete(1, 2, False)
+        self.finish_latest()
+        check("Close")
+        fill = self.buttons()["Close"].palette().color(QPalette.ColorRole.Button).name()
+        self.assertNotEqual(fill, self.window.palette().color(QPalette.ColorRole.Window).name())
+
+        self.window.ask_pokemon_evo("missing", 1, 2)
+        self.finish_latest()
+        check("Retry", "Close")
+
     def test_lookup_error_is_logged_and_retry_recovers_without_false_ordinary_sprite(
         self,
     ):

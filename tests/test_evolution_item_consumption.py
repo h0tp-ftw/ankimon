@@ -225,7 +225,10 @@ def _apply_common_patches():
         "badge": patch(p + "check_for_badge").start(),
         "is_alive": patch(p + "is_alive", return_value=False).start(),
         "atomic": patch(p + "save_item_evolution", return_value=True).start(),
+        # The item data is a stand-in here, so nothing can be looked up in it.
+        "gives": patch(p + "check_evolution_by_item").start(),
     }
+    handles["gives"].side_effect = lambda species, *_: {133: 136, 440: 113}[species]
     handles["moves"].return_value = []
     handles["hp"].return_value = 100
     handles["growth"].return_value = "medium"
@@ -729,6 +732,70 @@ def test_cancelling_an_evolution_drops_the_lock_of_a_move_given_up(monkeypatch):
     assert saved["locked_moves"] == ["bite"]
     # An open PC says now that the player stopped it.
     sys.modules["Ankimon.singletons"].notify_stats_changed.assert_called_once_with()
+
+
+def test_an_item_is_kept_when_it_gives_another_form_by_now():
+    """The active region can change while the window asks about an Alolan Raichu."""
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    # A new record each time: an evolution changes the one that it gets.
+    mock_db.get_pokemon.side_effect = lambda _: {
+        "individual_id": "pikachu",
+        "id": 25,
+        "name": "Pikachu",
+        "level": 20,
+        "gender": "F",
+        "attacks": [],
+        "iv": {},
+        "ev": {},
+    }
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Electric"],
+            "baseStats": {"hp": 60},
+            "abilities": {},
+        }.get(key)
+        handles["gives"].side_effect = None
+        for gives, charged in ((26, False), (None, False), (10100, True)):
+            handles["gives"].return_value = gives
+            win = _make_evo_window(evo_mod)
+            win.evolve_pokemon(
+                "pikachu", 25, "pikachu", 10100, "raichualola", None, "thunder-stone"
+            )
+            assert handles["atomic"].called is charged, gives
+            told = [call.args[1] for call in win.logger.log_and_showinfo.mock_calls]
+            assert charged or "Nothing was used" in told[0], told
+        assert handles["gives"].call_args.args[0] == 25
+        assert handles["gives"].call_args.args[2] == "F"
+    finally:
+        patch.stopall()
+
+
+@pytest.mark.parametrize("item, rejected", [(None, True), ("dawn-stone", False)])
+def test_a_no_to_an_item_keeps_the_other_evolutions(monkeypatch, item, rejected):
+    """A Kirlia that didn't become a Gallade is still asked about Gardevoir at level 30."""
+    evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(evo_mod.services, "settings", {})
+    monkeypatch.setattr(evo_mod, "get_levelup_move_for_pokemon", lambda *_: ["wish"])
+    mock_db = MagicMock()
+    mock_db.get_pokemon.return_value = {
+        "id": 281,
+        "name": "Kirlia",
+        "level": 25,
+        "attacks": ["confusion"],
+    }
+    evo_mod.services.db = mock_db
+    window = _make_evo_window(evo_mod)
+    window.main_pokemon = None
+    window.close = MagicMock()
+    window.cancel_evolution("some-uuid", "kirlia", item)
+    # Nor does it learn a move from its level.
+    assert mock_db.save_pokemon.called is rejected
+    if rejected:
+        assert mock_db.save_pokemon.call_args.args[0]["evolution_rejected"] is True
+    window.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize("auto", [False, True])
@@ -1484,6 +1551,8 @@ def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(
             "held_item": "leftovers",
             "locked_moves": ["scratch"],
             "last_auto_moves": {"before": ["leer"], "after": ["scratch"]},
+            "gift_id": "one",
+            "gift_from": "Oura",
         }
         mock_db.get_pokemon.side_effect = lambda key: None if key in gone else nincada
 
@@ -1505,6 +1574,8 @@ def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(
         assert ninjask["held_item"] == "leftovers"
         assert shedinja["id"] == 292
         assert shedinja["individual_id"] not in ("", "nincada-uuid")
+        assert (ninjask["gift_id"], ninjask["gift_from"]) == ("one", "Oura")
+        assert not {"gift_id", "gift_from"} & shedinja.keys()
         assert shedinja["attacks"] == ["scratch"]
         # Only Ninjask changed its moves, so only it can take them back.
         assert "last_auto_moves" not in shedinja
@@ -1545,6 +1616,34 @@ def test_shedinja_cannot_take_back_what_nincada_learned_earlier(monkeypatch):
     shedinja = db.save_pokemon.call_args.args[0]
     assert (shedinja["attacks"], shedinja["locked_moves"]) == (["scratch", "dig"], ["dig"])
     assert "last_auto_moves" not in shedinja and "last_auto_moves" in ninjask
+
+
+@pytest.mark.parametrize("trainer_level", [49, 50])
+def test_the_shedinja_of_a_locked_gift_is_locked_too(monkeypatch, trainer_level):
+    """It is as strong as the Nincada, so it would be a way around the lock (#1435)."""
+    evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(evo_mod.services, "trainer_card", None)
+    monkeypatch.setattr(evo_mod, "search_pokedex_by_id", lambda _: "shedinja")
+    db = MagicMock()
+    db.get_team.return_value = []
+    db.get_config_value.return_value = trainer_level
+    window = _make_evo_window(evo_mod)
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {"abilities": {"0": "x"}}.get(key)
+        window._leave_shedinja(db, {"id": 291, "gift_id": "one", "unlock_level": 50}, [])
+    finally:
+        patch.stopall()
+    shedinja = db.save_pokemon.call_args.args[0]
+    assert shedinja["unlock_level"] == 50 and "gift_id" not in shedinja
+    said = window.logger.log_and_showinfo.call_args.args[1]
+    if trainer_level < 50:
+        db.save_team.assert_not_called()
+        why = "Locked until your trainer level is 50. You are at 49."
+        assert said == f"A Shedinja appeared in your PC too! {why}"
+    else:
+        db.save_team.assert_called_once()
+        assert said == "A Shedinja appeared on your team too!"
 
 
 @pytest.mark.parametrize(

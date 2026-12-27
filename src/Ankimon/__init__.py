@@ -21,8 +21,10 @@ from aqt import gui_hooks, mw
 from aqt.gui_hooks import webview_will_set_content
 from aqt.webview import WebContent
 
+from . import older_anki
 from .resources import ensure_ankimon_infrastructure, user_path, addon_dir
 
+older_anki.prepare()
 ensure_ankimon_infrastructure(addon_dir, user_path)
 
 
@@ -433,6 +435,7 @@ def _start_ankimon(*, profile_open=False):
 
 
 from .ankiweb_updates import (
+    close_files_while_anki_installs,
     leave_out_of_anki_updates,
     repeat_skipped_check,
     start_failed,
@@ -448,5 +451,8 @@ def _start(**kwargs):
         raise
 
 
+_package = mw.addonManager.addonFromModule(__name__)
+# Before the start, so that Anki can install a repaired version if it fails.
+close_files_while_anki_installs(mw, _package)
 start_after_sync(mw, gui_hooks, user_path, _start)
-leave_out_of_anki_updates(mw.addonManager, mw.addonManager.addonFromModule(__name__))
+leave_out_of_anki_updates(mw.addonManager, _package)

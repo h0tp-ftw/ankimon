@@ -24,6 +24,7 @@ from ..functions.hp_recovery import (
 )
 from ..pyobj.database_manager import canonicalize_pokemon_record
 from ..services import services
+from ..functions.gift_lock import why_locked
 
 
 def _resolve_persisted_hp(pokemon_data):
@@ -99,6 +100,13 @@ def MainPokemon(
 
     db = services.db
     outgoing_id = getattr(main_pokemon, "individual_id", None)
+
+    is_other = str(outgoing_id) != str(pokemon_data.get("individual_id"))
+    if is_other and why_locked(pokemon_data, db):
+        from ..functions.pokedex_functions import saved_pokemon_name
+
+        name = saved_pokemon_name(pokemon_data)
+        return {"ok": False, "message": why_locked(pokemon_data, db, name)}
 
     # Save combat HP without replacing newer stored moves, rewards, or metadata.
     try:
@@ -199,6 +207,8 @@ def MainPokemon(
         # Add common extra fields if constructor supports them
         friendship=pokemon_data.get("friendship", 0),
         evo_condition=pokemon_data.get("evo_condition"),
+        gift_id=pokemon_data.get("gift_id"),
+        gift_from=pokemon_data.get("gift_from"),
         pokemon_defeated=pokemon_data.get("pokemon_defeated", 0),
         everstone=pokemon_data.get("everstone", False),
         evolution_rejected=pokemon_data.get("evolution_rejected", False),

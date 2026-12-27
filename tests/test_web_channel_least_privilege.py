@@ -15,13 +15,17 @@ EXPECTED_BRIDGES = {
     "items": ("bridge", "nav"),
     "ankidex": ("dex", "nav"),
     "settings": ("settings", "nav"),
-    "profile": ("trainer", "nav"),
+    "profile": ("trainer", "gift", "nav"),
     "team": ("team", "nav"),
     "pc": ("pc", "nav"),
     "mobile": ("mobile", "nav"),
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),
     "update_manager": ("update", "nav"),
+    # The pop-up reaches no screen of the shell: only itself and the shop.
+    "wishlist_popup": ("popup",),
+    # It only opens the download, the reward and the Pokémon PC.
+    "anki_update": ("anki",),
 }
 
 
@@ -43,11 +47,14 @@ def test_each_screen_receives_only_its_required_bridges(screen_id, expected_name
             "dex",
             "settings",
             "trainer",
+            "gift",
             "team",
             "pc",
             "mobile",
             "backup",
             "update",
+            "popup",
+            "anki",
         )
     }
     channel = RecordingChannel()

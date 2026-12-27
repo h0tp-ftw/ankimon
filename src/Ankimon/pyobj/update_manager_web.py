@@ -1253,10 +1253,8 @@ class UpdateManagerBridge(QObject):
                             main_commit_date = None
 
             if self._git_clone:
-                messages = []
 
                 def status(message):
-                    messages.append(message)
                     self._send_from_worker("onUpdateStatus", {"message": message})
                     if message.startswith("Fetching "):
                         percent = 12
@@ -1273,16 +1271,13 @@ class UpdateManagerBridge(QObject):
                     source_name,
                     status_cb=status,
                 )
-                return success, message, messages, None
+                return success, message, None
 
             def progress(current, total):
                 if total > 0:
                     send_percent(current / total * 40 * _VERSION_SHARE)
 
-            messages = []
-
             def status(message):
-                messages.append(message)
                 if message.startswith("__PROGRESS__"):
                     try:
                         current, total = message[len("__PROGRESS__") :].split("|", 1)
@@ -1301,7 +1296,6 @@ class UpdateManagerBridge(QObject):
                 return (
                     False,
                     "Download failed. Check your internet connection.",
-                    [],
                     None,
                 )
 
@@ -1315,13 +1309,13 @@ class UpdateManagerBridge(QObject):
                 main_commit_sha=main_commit_sha,
                 main_commit_date=main_commit_date,
             )
-            return success, message, messages, pending_mod
+            return success, message, pending_mod
 
         def worker(_col):
             result = install()
             sprites = None
             if result[0]:
-                self._run_on_main(lambda: installed(result[3]))
+                self._run_on_main(lambda: installed(result[2]))
                 sprites = update_sprites_with_version(
                     lambda percent: send_percent(
                         100 * _VERSION_SHARE + percent * (1 - _VERSION_SHARE)
@@ -1350,7 +1344,7 @@ class UpdateManagerBridge(QObject):
 
         def done(result):
             self._ends_at = time.monotonic() + _ENDING_SECONDS
-            success, message, messages, _pending_mod, sprites = result
+            success, message, _pending_mod, sprites = result
             if not success:
                 updater.resume_sounds_after_update()
             if sprites is not None:
@@ -1363,7 +1357,6 @@ class UpdateManagerBridge(QObject):
                 {
                     "success": success,
                     "message": message,
-                    "status": messages[-1] if messages else message,
                     "sprites": sprites,
                     "git": self._git_clone,
                 },

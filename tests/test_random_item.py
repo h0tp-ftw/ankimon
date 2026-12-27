@@ -95,3 +95,16 @@ def test_random_item_pool_is_cached_until_cleared(monkeypatch, tmp_path):
     utils.clear_utils_caches()
     assert utils.random_item() == "hyper-potion"
     assert set(utils._random_item_cache) == {"super-potion", "hyper-potion"}
+
+
+def test_random_item_drops_poke_balls_but_not_held_balls(monkeypatch, tmp_path):
+    from Ankimon import utils
+
+    for name in ("poke-ball", "master-ball", "light-ball", "smoke-ball"):
+        (tmp_path / f"{name}.png").touch()
+    monkeypatch.setattr(utils, "items_path", tmp_path)
+    monkeypatch.setattr(utils, "_BUNDLED_ITEM_SPRITES", {})
+    monkeypatch.setattr(utils, "give_item", lambda item_name: None)
+
+    utils.random_item()
+    assert utils._random_item_cache == ["poke-ball"]

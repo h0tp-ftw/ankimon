@@ -22,8 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import save_import as saves
+from .functions.badges_functions import SECRET_BADGES
 from .functions.encounter_persistence import ENCOUNTER_KEY
-from .sync_code import format_pairing_code, parse_pairing_code
+from .sync_code import format_pairing_code, invitation_key, parse_pairing_code
 
 # The game schema. Only these columns and keys cross machines. In particular
 # no SQLite pages, schema, free space, auth, update settings or machine paths.
@@ -152,24 +153,33 @@ class Revision:
     xp: int
     items: int
     caught: int
-    main: str
+    main: dict  # name, level, id, shiny, gift and gender, or empty
     badges: int
     # Only this prefix of history is a straight line of gameplay. A manual
     # resolution or rollback also supersedes saves it did NOT continue.
     depth: int = 0
     watermark: int = 0
     pending: int = 0
+    played: int = 0  # When the last card was answered, in milliseconds
 
     def continues(self, base):
         return base in self.history[: self.depth]
 
-    def describe(self, *, local=False):
-        return (
-            f"{self.trainer} · Lv {self.level} · {self.xp:,} XP · ¥{self.cash:,}"
-            + ("" if local else f" · {self.id[:8]}")
-            + f"\n{self.main} · {self.caught} Pokémon · {self.badges} badges · {self.items:,} items"
-            + (f" · {self.pending:,} pending reviews" if self.pending else "")
-        )
+    def card(self):
+        """What a player needs to recognize this save, as plain data."""
+        return {
+            "id": self.id[:8],
+            "trainer": self.trainer,
+            "level": self.level,
+            "xp": self.xp,
+            "cash": self.cash,
+            "main": dict(self.main),
+            "caught": self.caught,
+            "badges": self.badges,
+            "items": self.items,
+            "pending": self.pending,
+            "played": self.played,
+        }
 
 
 def _summary(game, revision="", history=(), depth=0):
@@ -186,11 +196,25 @@ def _summary(game, revision="", history=(), depth=0):
         if not uid or str(mon["individual_id"]) != uid or main not in (0, 1):
             raise ValueError("Invalid Pokémon in save.")
         if main:
-            name = " ".join(mon["name"].split())
-            active.append(f"{name} Lv {int(mon['level'])}")
+            active.append(
+                {
+                    "name": " ".join(mon["name"].split()),
+                    "level": int(mon["level"]),
+                    "id": mon.get("id"),
+                    "shiny": bool(mon.get("shiny")),
+                    "gift": bool(mon.get("gift_id")),
+                    "gender": mon.get("gender") or "N",
+                }
+            )
     if len(active) > 1 or (revision and not active):
         raise ValueError("Expected one active Pokémon in the shared save.")
-    badges = sum(v in (1, "true", "True") for _, v in game["badges"])
+    # As in the Profile, secret badges don't count.
+    secret = {str(badge) for badge in SECRET_BADGES}
+    badges = sum(
+        achieved in (1, "true", "True") and str(badge) not in secret
+        for badge, achieved in game["badges"]
+    )
+    watermark = int(dict(game["metadata"]).get("mobile_revlog_watermark", 0))
     return Revision(
         id=revision,
         history=tuple(history),
@@ -202,10 +226,19 @@ def _summary(game, revision="", history=(), depth=0):
         xp=int(cfg.get("trainer.xp", 0)),
         items=sum(int(item[2] or 0) for item in game["items"]),
         caught=len(team),
-        main=active[0] if active else "No active Pokémon",
+        main=active[0] if active else {},
         badges=badges,
-        watermark=int(dict(game["metadata"]).get("mobile_revlog_watermark", 0)),
+        watermark=watermark,
         pending=sum(not row[7] for row in game["pending_mobile_battles"]),
+        # Anki names a review after the time of its answer. The ones up to the
+        # watermark are pruned. Phone reviews count when they are resolved.
+        played=max(
+            [
+                watermark,
+                *(row[0] for row in game["desktop_processed_reviews"]),
+                *(row[8] or 0 for row in game["pending_mobile_battles"]),
+            ]
+        ),
     )
 
 
@@ -416,6 +449,17 @@ class View:
         return any(h.id != self.base for h in self.heads)
 
     @property
+    def elsewhere(self):
+        """Another computer replaced this save, and nobody has played here since."""
+        return (
+            self.incoming
+            and not self.changed
+            and bool(self.base)
+            and len(self.heads) == 1
+            and not self.heads[0].continues(self.base)
+        )
+
+    @property
     def conflict(self):
         return len(self.heads) > 1 or (
             self.incoming and (self.changed or not self.heads[0].continues(self.base))
@@ -505,6 +549,7 @@ class SyncStore:
         account="",
         encounter=None,
         check_snapshot=None,
+        pairing_seed=None,
     ):
         self.target = Path(target)
         self.media = Path(media)
@@ -512,15 +557,21 @@ class SyncStore:
         self.account = account
         self.encounter = json.dumps(encounter) if encounter is not None else None
         self.check_snapshot = check_snapshot
+        self.pairing_seed = pairing_seed
         self.guard = publish_guard
         self.state = pairing_path(self.target)
         self.archive = self.media.parent / "ankimon-sync-history"
+        self.shared = 0  # How many saves the last look found in media
 
     def _snapshot(self, path=None):
         result = _local(path or self.target, self.encounter)
         if self.check_snapshot:
             self.check_snapshot()
         return result
+
+    def local(self):
+        """This computer's save, without looking for a shared one."""
+        return self._snapshot()[1]
 
     def disconnect(self):
         """Leave all revisions intact, including those on other computers."""
@@ -530,7 +581,20 @@ class SyncStore:
         saves._fsync_directory(self.state.parent)
 
     def pairing_code(self):
-        return format_pairing_code(self._load()["code"])
+        state = self._load()
+        invitation = state.get("invitation")
+        if invitation and self.pairing_seed is not None:
+            try:
+                seed = self.pairing_seed(create=False)
+            except ValueError:
+                seed = None  # damaged setting: fall back to the standalone code
+            if seed and hmac.compare_digest(
+                invitation_key(seed, invitation), state["code"]
+            ):
+                return format_pairing_code(invitation)
+        # Older pairings and restored collections without the original seed
+        # can still share the same game using its standalone 12-word code.
+        return format_pairing_code(state["code"])
 
     def set_automatic(self, enabled):
         self._check_pending()
@@ -596,28 +660,49 @@ class SyncStore:
         self.key = self._pairing_key(code)
         self.prefix = "_ankimon_" + _hash(self.key)[:16] + "_"
 
-    def create(self):
+    def _new_pairing(self, code, *, create):
+        state = {"owner": self.owner, "code": code, "automatic": True}
+        if len(code) == 16:
+            # Six words identify the invitation. Only the matching Anki
+            # collection can turn it into the full key used for save media.
+            if self.pairing_seed is None:
+                raise ValueError("Open the synced Anki collection to pair this game.")
+            seed = self.pairing_seed(create=create)
+            if seed is None:
+                raise ValueError(
+                    "The shared save hasn’t arrived yet. Sync Anki on the computer that "
+                    "shares it, then join again."
+                )
+            state["invitation"] = code
+            state["code"] = invitation_key(seed, code)
+        self._key(state["code"])
+        return state
+
+    @staticmethod
+    def new_code():
+        """Preview six words without pairing the game or changing Anki."""
+        return format_pairing_code(secrets.token_hex(8))
+
+    def create(self, *, invitation=None):
         """Start a new independent line. Joining never calls this."""
         self._check_unpaired()
-        code = secrets.token_hex(16)
-        display = format_pairing_code(code)
-        self._key(code)
-        self._send(
-            {"owner": self.owner, "code": code, "automatic": True},
-            *self._snapshot(),
-            [],
-        )
+        display = self.new_code() if invitation is None else invitation
+        code = parse_pairing_code(display)
+        if len(code) != 16:
+            raise ValueError("A new pairing requires six words.")
+        snapshot = self._snapshot()
+        state = self._new_pairing(code, create=True)
+        self._send(state, *snapshot, [])
         return display
 
     def join(self, code):
         self._check_unpaired()
-        code = parse_pairing_code(code)
-        self._key(code)
+        state = self._new_pairing(parse_pairing_code(code), create=False)
         if not self._scan():
             raise ValueError(
                 "No matching save. Check the code, save mode and media sync on both computers."
             )
-        self._save({"owner": self.owner, "code": code, "automatic": True})
+        self._save(state)
 
     def _check_unpaired(self):
         if os.path.lexists(self.state):
@@ -640,6 +725,7 @@ class SyncStore:
                 if name != self.prefix + rid + ".bin" or not _HASH.fullmatch(rid):
                     raise ValueError("Unrecognized AnkiSync file. Check for updates.")
                 paths[rid] = self.media / name
+        self.shared = len(paths)
         # Authenticate potential tips first. No reason to inflate every old
         # save on every sync. Only a verified successor can hide an ancestor.
         current = base["id"] if base else None
@@ -753,8 +839,10 @@ class SyncStore:
                 if _HASH.fullmatch(rid) and rid not in present:
                     older.append(_unpack(self.key, path, rid)[1])
         if older:
-            order = _lineage(heads)
-            older.sort(key=lambda r: order.index(r.id) if r.id in order else len(order))
+            # The newest first. After a conflict the lineage has one computer's saves
+            # after all of the other's, so it only orders those of the same time.
+            order = {rid: at for at, rid in enumerate(_lineage(heads))}
+            older.sort(key=lambda r: (-r.played, order.get(r.id, len(order))))
         changed = _changed(base, local, game)
         base_id = base["id"] if base else ""
         pending = state.get("pending")
@@ -811,6 +899,8 @@ class SyncStore:
             # The read-only inspection can't roll back a crashed SQLite writer.
             saves._recover_hot_journal(self.target, deadline=time.monotonic() + 1)
         view = self.inspect()
+        if self.recognize(view):
+            view = self.inspect()
         if not view.can_receive:
             return None
         chosen = view.heads[0]
@@ -859,40 +949,65 @@ class SyncStore:
         state.pop("sending", None)
         self._save(state)
 
-    def archive_old(self, view):
-        """Explicit housekeeping only. Never touch peers, forks or unverified files."""
-        if view != self.inspect(history=True) or view.incoming or len(view.heads) != 1:
-            raise ValueError("Resolve any changes and check the history again.")
-        saves._private_directory(self.archive)
-        recent = set(view.heads[0].history[:2])
-        moved = 0
-        for revision in view.older:
+    def recognize(self, view):
+        """Take this same game as our own when it comes back under another name.
+
+        A computer that picks our save in a conflict shares it as a new revision.
+        Nothing differs, so there is nothing to ask. True if that was the case.
+        """
+        if not view.elsewhere:
+            return False
+        state = self._load()
+        base = self._base(state, view.token)
+        if base.get("resolve"):
+            return False  # The player went back to this save on purpose.
+        head = view.heads[0]
+        for rid in (head.id, *head.history[: head.depth]):
+            path = self.media / (self.prefix + rid + ".bin")
+            if not path.exists():
+                continue  # Cleared
+            same = _unpack(self.key, path, rid)[1]
+            if same.digest == base["digest"]:
+                moved = dict(base, id=rid, history=same.history, depth=same.depth)
+                state["pending" if state.get("pending") == base else "base"] = moved
+                self._save(state)
+                return True
+        return False
+
+    def clear_old(self, keep, view=None):
+        """Delete all but the newest ``keep`` earlier saves. Anki's next sync deletes
+        them on the other computers. Never touch forks or unverified files.
+
+        ``view`` is what the player saw when they agreed.
+        """
+        now = self.inspect(history=True)
+        if view not in (None, now) or now.incoming or len(now.heads) != 1:
+            raise ValueError("Your saves changed. Open Earlier saves again.")
+        old = now.older[keep:]
+        for revision in old:
             path = self._media_path(revision)
-            if revision.id in recent or not path.exists():
-                continue
-            kept = self.archive / path.name
-            # Retain and verify before unlinking. A crash between operations
-            # leaves both names, so retrying must tolerate the existing copy.
-            if saves._is_link(path) or not path.is_file():
-                raise ValueError("The revision changed during archiving.")
-            with path.open("rb") as handle:
-                original = os.fstat(handle.fileno())
-                packet = handle.read(_MAX_FILE + 1)
-            if _hash(packet) != revision.id:
-                raise ValueError("The revision changed during archiving.")
-            _atomic(kept, packet, self.guard, immutable=True)
-            saves._fsync_directory(self.archive.parent)
-            _unpack(self.key, kept, revision.id)
-            _unpack(self.key, path, revision.id)
+            # Ankimon used to move old saves to the second folder.
+            for kept in (path, self.archive / path.name):
+                if os.path.lexists(kept):
+                    self._delete(kept, revision.id)
+        return len(old)
 
-            def remove(path=path, original=original):
-                if not os.path.samestat(original, path.lstat()):
-                    raise ValueError("The revision changed during archiving.")
-                path.unlink()
+    def _delete(self, path, rid):
+        changed = "An earlier save changed while it was being cleared."
+        if saves._is_link(path) or not path.is_file():
+            raise ValueError(changed)
+        with path.open("rb") as handle:
+            original = os.fstat(handle.fileno())
+            packet = handle.read(_MAX_FILE + 1)
+        if _hash(packet) != rid:
+            raise ValueError(changed)
 
-            saves._retry_on_file_lock(lambda: self.guard(remove))
-            moved += 1
-        return moved
+        def remove():
+            if not os.path.samestat(original, path.lstat()):
+                raise ValueError(changed)
+            path.unlink()
+
+        saves._retry_on_file_lock(lambda: self.guard(remove))
 
     def choose(self, view, selected, operation=None):
         """Explicitly continue here (None) or install a reviewed peer after restart."""
