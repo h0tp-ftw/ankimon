@@ -289,7 +289,8 @@ main { flex: 1; min-height: 0; }
 .pick .types { justify-content: center; }
 .pick .px-tag { position: absolute; top: 7px; right: 7px; }
 .pick[aria-disabled="true"] { cursor: default; }
-.pick[aria-disabled="true"] > :not(.px-tag) { opacity: 0.45; }
+.pick[aria-disabled="true"] > :not(.px-tag, .chained), .pick .chained img { opacity: 0.45; }
+.pick .chained { position: relative; display: grid; }
 .note { grid-column: 1 / -1; padding: 12px; text-align: center; color: var(--text-muted); }
 .picker-empty { padding: 48px 12px; text-align: center; }
 .picker-empty .px-button { margin-top: 14px; }

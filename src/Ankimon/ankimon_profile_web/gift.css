@@ -35,8 +35,9 @@
 #gift-level { margin-left: 5px; font-size: 0.94rem; font-weight: 500; color: var(--text-muted); }
 #gift-from { font-size: 0.85rem; line-height: 1.3; color: var(--text-muted); overflow-wrap: anywhere; }
 #gift-note { margin-top: 4px; font-size: 0.94rem; overflow-wrap: anywhere; }
-:is(#gift-from, #gift-note):empty { display: none; }
+:is(#gift-from, #gift-note, #gift-lock):empty { display: none; }
 #gift-note ~ p { margin-block: 4px 10px; font-size: 0.88rem; }
+#gift-opened #gift-lock { margin-block: -6px 14px; font-weight: 600; color: var(--text-bright); }
 
 /* The present. It shares its place with the title, which is above it while it is closed. */
 #present { grid-area: 1 / 1; position: relative; justify-self: center; width: 96px; height: 104px; }

@@ -110,3 +110,10 @@ jobs:
       run: |
         uv pip install --system PyQt6==6.6.1 PyQt6-Qt6==6.6.2
         python -m pytest -q -rs tests/test_windows_font_lock.py
+    - name: Let Anki replace the add-on while it runs
+      # Last, because Anki needs a newer Qt than the step above. Imported first,
+      # because the test is skipped without Anki.
+      run: |
+        uv pip install --system --upgrade aqt PyQt6 PyQt6-Qt6
+        python -c "import aqt.addons"
+        python -m pytest -q -rs tests/test_anki_installs_ankimon.py
