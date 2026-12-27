@@ -368,3 +368,259 @@ for label, info in (("hidden", captured[0]), ("minimized", captured[1])):
 print("OK")
 """
     )
+
+
+def test_log_and_showinfo_clamps_dialog_inside_screen_for_offscreen_owner(tmp_path):
+    log_path = str(tmp_path / "app.log")
+    _run_qt(
+        f"""
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+from Ankimon.pyobj.InfoLogger import ShowInfoLogger
+
+app = QApplication([])
+owner = QDialog()
+avail = app.primaryScreen().availableGeometry()
+
+captured = []
+orig_exec = QMessageBox.exec
+
+
+def fake_exec(self):
+    ok = self.button(QMessageBox.StandardButton.Ok)
+    assert ok is not None, "premise: shown QMessageBox has an OK button"
+    ok_tl = ok.mapToGlobal(ok.rect().topLeft())
+    ok_br = ok.mapToGlobal(ok.rect().bottomRight())
+    captured.append({{
+        "frame": self.frameGeometry(),
+        "avail": (owner.screen() or app.primaryScreen()).availableGeometry(),
+        "ok_tl": ok_tl,
+        "ok_br": ok_br,
+        "is_modal": self.isModal(),
+    }})
+    return 0
+
+
+QMessageBox.exec = fake_exec
+QApplication.activeModalWidget = staticmethod(lambda: None)
+QApplication.activeWindow = staticmethod(lambda: owner)
+
+try:
+    logger = ShowInfoLogger(name="test-1353-clamp", log_filename={log_path!r})
+    # Bottom-right partly off-screen, then top-left partly off-screen.
+    for x, y in (
+        (avail.right() - 80, avail.bottom() - 80),
+        (avail.left() - 250, avail.top() - 200),
+    ):
+        owner.setGeometry(x, y, 400, 300)
+        owner.show()
+        app.processEvents()
+        logger.log_and_showinfo("info", "owner partly off-screen")
+finally:
+    QMessageBox.exec = orig_exec
+
+assert len(captured) == 2
+for idx, info in enumerate(captured):
+    frame = info["frame"]
+    screen_avail = info["avail"]
+    assert info["is_modal"], f"case {{idx}}: dialog must remain modal"
+    assert screen_avail.contains(frame), (
+        f"case {{idx}}: frame {{frame.getRect()}} outside {{screen_avail.getRect()}}"
+    )
+    assert screen_avail.contains(info["ok_tl"]) and screen_avail.contains(info["ok_br"]), (
+        f"case {{idx}}: OK button outside {{screen_avail.getRect()}}"
+    )
+print("OK")
+"""
+    )
+
+
+def test_log_and_showinfo_centers_long_notice_using_post_show_size(tmp_path):
+    log_path = str(tmp_path / "app.log")
+    _run_qt(
+        f"""
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+from Ankimon.pyobj.InfoLogger import ShowInfoLogger
+
+app = QApplication([])
+avail = app.primaryScreen().availableGeometry()
+owner = QDialog()
+owner.setGeometry(
+    avail.left() + 100,
+    avail.top() + 100,
+    max(300, avail.width() - 200),
+    max(300, avail.height() - 200),
+)
+owner.show()
+app.processEvents()
+
+long_msg = (
+    "This is a long diagnostic message explaining what happened during battle. " * 12
+)
+
+# Confirm premise: pre-show adjustSize() differs from post-show wrapped size.
+probe = QMessageBox()
+probe.setWindowTitle("Ankimon")
+probe.setText(long_msg)
+probe.setIcon(QMessageBox.Icon.Information)
+probe.adjustSize()
+pre_show_size = (probe.size().width(), probe.size().height())
+probe.close()
+
+captured = []
+orig_exec = QMessageBox.exec
+
+
+def fake_exec(self):
+    captured.append({{
+        "size": (self.size().width(), self.size().height()),
+        "box_center": (self.frameGeometry().center().x(), self.frameGeometry().center().y()),
+        "owner_center": (owner.frameGeometry().center().x(), owner.frameGeometry().center().y()),
+        "frame": self.frameGeometry(),
+    }})
+    return 0
+
+
+QMessageBox.exec = fake_exec
+QApplication.activeModalWidget = staticmethod(lambda: None)
+QApplication.activeWindow = staticmethod(lambda: owner)
+
+try:
+    logger = ShowInfoLogger(name="test-1353-long-center", log_filename={log_path!r})
+    logger.log_and_showinfo("info", long_msg)
+finally:
+    QMessageBox.exec = orig_exec
+
+assert len(captured) == 1
+info = captured[0]
+assert info["size"] != pre_show_size, (
+    f"premise: expected post-show size {{info['size']}} to differ from pre-show {{pre_show_size}}"
+)
+assert avail.contains(info["frame"]), (
+    f"frame {{info['frame'].getRect()}} outside {{avail.getRect()}}"
+)
+dx = abs(info["box_center"][0] - info["owner_center"][0])
+dy = abs(info["box_center"][1] - info["owner_center"][1])
+assert dx <= 2 and dy <= 2, (
+    f"long dialog center {{info['box_center']}} not centered on owner {{info['owner_center']}}"
+)
+print("OK")
+"""
+    )
+
+
+def test_log_and_showinfo_very_long_message_offscreen_owner_keeps_ok_visible(tmp_path):
+    log_path = str(tmp_path / "app.log")
+    _run_qt(
+        f"""
+from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+from Ankimon.pyobj.InfoLogger import ShowInfoLogger
+
+app = QApplication([])
+avail = app.primaryScreen().availableGeometry()
+owner = QDialog()
+owner.setGeometry(avail.right() - 60, avail.bottom() - 60, 400, 300)
+owner.show()
+app.processEvents()
+
+very_long_msg = (
+    "This is a very long diagnostic message explaining what happened during battle. " * 40
+)
+
+captured = []
+orig_exec = QMessageBox.exec
+
+
+def spy_exec(self):
+    def inspect_and_close():
+        ok = self.button(QMessageBox.StandardButton.Ok)
+        assert ok is not None, "expected OK button on shown QMessageBox"
+        captured.append({{
+            "is_modal": self.isModal(),
+            "frame_h": self.frameGeometry().height(),
+            "ok_tl": ok.mapToGlobal(ok.rect().topLeft()),
+            "ok_br": ok.mapToGlobal(ok.rect().bottomRight()),
+            "avail": (owner.screen() or app.primaryScreen()).availableGeometry(),
+        }})
+        self.accept()
+
+    QTimer.singleShot(0, inspect_and_close)
+    return orig_exec(self)
+
+
+QMessageBox.exec = spy_exec
+QApplication.activeModalWidget = staticmethod(lambda: None)
+QApplication.activeWindow = staticmethod(lambda: owner)
+
+try:
+    logger = ShowInfoLogger(name="test-1353-very-long", log_filename={log_path!r})
+    logger.log_and_showinfo("info", very_long_msg)
+finally:
+    QMessageBox.exec = orig_exec
+
+assert len(captured) == 1
+info = captured[0]
+screen_avail = info["avail"]
+assert info["is_modal"], "real exec() after show() must remain modal"
+assert screen_avail.contains(info["ok_tl"]) and screen_avail.contains(info["ok_br"]), (
+    f"OK button ({{info['ok_tl'].x()}}, {{info['ok_tl'].y()}})..({{info['ok_br'].x()}}, {{info['ok_br'].y()}}) "
+    f"outside {{screen_avail.getRect()}} (frame_h={{info['frame_h']}})"
+)
+print("OK")
+"""
+    )
+
+
+def test_log_and_showinfo_falls_back_to_primary_screen_when_owner_screen_is_none(
+    tmp_path,
+):
+    log_path = str(tmp_path / "app.log")
+    _run_qt(
+        f"""
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
+from Ankimon.pyobj.InfoLogger import ShowInfoLogger
+
+app = QApplication([])
+primary_avail = app.primaryScreen().availableGeometry()
+owner = QDialog()
+owner.setGeometry(primary_avail.right() + 500, primary_avail.bottom() + 500, 400, 300)
+owner.show()
+app.processEvents()
+owner.screen = lambda: None
+
+captured = []
+orig_exec = QMessageBox.exec
+
+
+def fake_exec(self):
+    ok = self.button(QMessageBox.StandardButton.Ok)
+    assert ok is not None
+    captured.append({{
+        "frame": self.frameGeometry(),
+        "ok_tl": ok.mapToGlobal(ok.rect().topLeft()),
+        "ok_br": ok.mapToGlobal(ok.rect().bottomRight()),
+    }})
+    return 0
+
+
+QMessageBox.exec = fake_exec
+QApplication.activeModalWidget = staticmethod(lambda: None)
+QApplication.activeWindow = staticmethod(lambda: owner)
+
+try:
+    logger = ShowInfoLogger(name="test-1353-primary-fallback", log_filename={log_path!r})
+    logger.log_and_showinfo("info", "owner has no screen")
+finally:
+    QMessageBox.exec = orig_exec
+
+assert len(captured) == 1
+info = captured[0]
+assert primary_avail.contains(info["frame"]), (
+    f"frame {{info['frame'].getRect()}} outside primary {{primary_avail.getRect()}}"
+)
+assert primary_avail.contains(info["ok_tl"]) and primary_avail.contains(info["ok_br"]), (
+    f"OK button outside primary {{primary_avail.getRect()}}"
+)
+print("OK")
+"""
+    )
