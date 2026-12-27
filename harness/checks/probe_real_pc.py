@@ -1652,7 +1652,7 @@ def favorite_cards(pc):
         pc.until(lambda: sorted((key, start, round(delay)) for key, start, delay in lights()), expected, "lights")
         return set(cards)
 
-    pc.point(".page-title")  # A card under the mouse has no inside.
+    pc.point(".page-title")
     reduced = pc.read("matchMedia('(prefers-reduced-motion: reduce)').matches")
     for tile in pc.tiles():
         assert tile["favorite"] is bool(pc.saved(tile["id"]).get("is_favorite")), tile
@@ -1670,22 +1670,24 @@ def favorite_cards(pc):
 
     assert inside("::before") == cards
     assert inside("::after") == {"eevee"}
-    # An open favorite looks like any open tile.
+    # A card stays a card while it is open, and has a blue frame.
     card, plain = look("ember"), look("mewtwo")
     assert card != plain and card == look("mew")
     assert look("eevee") not in (card, plain)
-    pc.click('.mon[data-id="mewtwo"]')
-    pc.until(pc.chosen, "mewtwo", "chosen")
-    pc.point("#pc-name")
-    pc.js("document.activeElement.blur()")
-    chosen = look("mewtwo")
+    def frame(key):
+        """The color of its line, and how thick it is on a card."""
+        tile = f"document.querySelector('.mon[data-id={json.dumps(key)}]')"
+        return pc.read(f"[getComputedStyle({tile}).getPropertyValue('--line').trim(), getComputedStyle({tile}.querySelector('.card')).top]")
+
+    blue = pc.read("getComputedStyle(document.body).getPropertyValue('--accent-blue').trim()")
+    closed = frame("ember")
+    assert closed[0] != blue and closed[1] == "2px", closed
     pc.click('.mon[data-id="ember"]')
     pc.until(pc.chosen, "ember", "chosen")
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
-    assert (look("ember"), look("ember", "::after")) == (chosen, "hidden")
-    assert inside("::before") == cards - {"ember"}
-    assert look("mew", "::after") == "visible"
+    assert frame("ember") == [blue, "4px"], frame("ember")
+    assert inside("::before") == cards and look("ember", "::after") == "visible"
     # A new one joins in, and other boxes and a new page keep the step.
     pc.click('.mon[data-id="mega"]')
     pc.says("#pc-name", pc.name("mega"))
@@ -1744,8 +1746,7 @@ def favorite_cards(pc):
         pc.window.refresh_live_screen()
         pc.until(lambda: pc.tile("lapras")["friend"], friendship > 230, "best friend")
 
-    def under_the_mouse(key):
-        pc.point(f'.mon[data-id="{key}"]')
+    def words(key):
         style = f"getComputedStyle(document.querySelector('.mon[data-id={json.dumps(key)}]'))"
         return pc.read(f"['--plate', '--text-bright', '--gift', '--gift-gold', '--reward'].map(name => {style}.getPropertyValue(name))")
 
@@ -1759,15 +1760,17 @@ def favorite_cards(pc):
     both = stripes()
     assert in_step() == cards - {"eevee"}
     assert (inside("::before"), inside("::after")) == (cards - {"eevee"}, set())  # No hearts on the purple
-    # They are gone under the mouse and while it is open.
-    assert under_the_mouse("lapras") == under_the_mouse("mewtwo")
+    # They stay under the mouse and while it is open, and so do the words that fit the purple.
+    resting = words("lapras")
+    assert resting != words("mewtwo")
     pc.point('.mon[data-id="lapras"]')
-    assert [seen for *_, seen in light("lapras")] == ["hidden", "hidden"]
+    assert words("lapras") == resting and [seen for *_, seen in light("lapras")] == ["visible", "visible"]
     pc.click('.mon[data-id="lapras"]')
     pc.until(pc.chosen, "lapras", "chosen")
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
-    assert (look("lapras"), [seen for *_, seen in light("lapras")]) == (chosen, ["hidden", "hidden"])
+    assert words("lapras") == resting and [seen for *_, seen in light("lapras")] == ["visible", "visible"]
+    assert frame("lapras") == [blue, "4px"] and "lapras" in inside("::before")
     pc.click("#close-panel")
     pc.point("#count")
     pc.js("document.activeElement.blur()")
