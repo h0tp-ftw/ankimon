@@ -100,21 +100,20 @@ def get_iv_total(iv_data: Any) -> Optional[int]:
         return None
 
     total = 0
-    seen_any = False
     for stat in IV_STATS:
         raw = iv_data.get(stat)
-        if raw is None:
-            continue
-        if isinstance(raw, bool):
+        if raw is None or isinstance(raw, bool):
             return None
-        if isinstance(raw, float) and not math.isfinite(raw):
+        if isinstance(raw, float) and (not math.isfinite(raw) or not raw.is_integer()):
             return None
         try:
-            total += int(raw)
+            parsed = int(raw)
         except (TypeError, ValueError, OverflowError):
             return None
-        seen_any = True
-    return total if seen_any else None
+        if parsed < 0:
+            return None
+        total += parsed
+    return total
 
 
 def get_pokemon_iv_total(pokemon: Any) -> Optional[int]:
@@ -177,9 +176,10 @@ def get_owned_max_iv_by_chain(db: Any = None) -> dict[int, int]:
             if prev is None or total > prev:
                 best[chain_id] = total
 
+    frozen_best = MappingProxyType(best)
     if cache_key is not None:
-        setattr(services, _CACHE_ATTR, (cache_key, best))
-    return best
+        setattr(services, _CACHE_ATTR, (cache_key, frozen_best))
+    return frozen_best
 
 
 def get_best_owned_iv_for_line(pokemon_id: Any, db: Any = None) -> Optional[int]:
