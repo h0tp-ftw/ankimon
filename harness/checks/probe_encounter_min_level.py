@@ -188,6 +188,15 @@ def _generate(
         stack.enter_context(
             patch.object(
                 encounters.random,
+                "choices",
+                side_effect=lambda population, weights=None, **kw: [
+                    target if target in population else population[0]
+                ],
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                encounters.random,
                 "random",
                 side_effect=lambda: next(random_rolls, 0.99),
             )

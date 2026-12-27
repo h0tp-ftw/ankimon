@@ -711,6 +711,11 @@ def format_lore_name(name: str) -> str:
     if _has_one_name(name):
         return name.partition("-")[0]
 
+    # Cap Pikachu forms use "Pikachu-<Cap>" like Hoenn/Sinnoh/Unova/Kalos;
+    # keep them out of Magearna's "-Original" and regional "-Alola" rewrites.
+    if name in ("Pikachu-Original", "Pikachu-Alola"):
+        return name
+
     if name.lower() == "eternatus-eternamax":
         return "Eternamax"
 
@@ -737,6 +742,7 @@ def format_lore_name(name: str) -> str:
         "-Paldea": "Paldean ",
         "-Hisui": "Hisuian ",
         "-Primal": "Primal ",
+        "-Original": "Original Color ",
         "-Origin": "Origin ",
         "-Therian": "Therian ",
         "-Attack": "Attack ",
@@ -756,7 +762,6 @@ def format_lore_name(name: str) -> str:
         "-Dawn-Wings": "Dawn Wings ",
         "-Ultra": "Ultra ",
         "-Unbound": "Unbound ",
-        "-Original": "Original Color ",
         "-Rapid-Strike": "Rapid Strike ",
         "-10%": "10% ",
         "-Complete": "Complete ",
@@ -1051,6 +1056,8 @@ def get_pokemon_diff_lang_name(pokemon_id: int, language: int):
                     return base_lang_name
                 if "-" in raw_pokedex_name:
                     suffix = raw_pokedex_name[raw_pokedex_name.find("-") :]
+                    if raw_pokedex_name in ("Pikachu-Original", "Pikachu-Alola"):
+                        return base_lang_name + suffix
                     localized = _localize_form_name(base_lang_name, suffix, language)
                     if localized:
                         return localized
