@@ -3,6 +3,7 @@
 
 .hidden { display: none !important; }
 
+body { margin: 0; }
 #page { width: 640px; padding: 2px; }
 
 .challenge { display: flex; flex-direction: column; gap: 14px; padding: 10px 22px 16px; }

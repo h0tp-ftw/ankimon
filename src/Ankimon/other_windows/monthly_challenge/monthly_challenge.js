@@ -16,7 +16,7 @@
 
     const page = document.getElementById('page');
     const scrim = document.getElementById('scrim');
-    let bridge = null, shown = null, asked = null;
+    let bridge = null, shown = null, asked = null, opener = null;
 
     const $ = (id) => document.getElementById(id);
     const el = (tag, className = '', ...kids) => {
@@ -66,7 +66,7 @@
         if (shown.owned) {
             const owned = shown.owned_details;
             const lead = el('p', 'lead', 'You already have this month\u2019s ');
-            lead.append(nameNode(shown.species, shown.shiny), '!');
+            lead.append(nameNode(owned.name, owned.shiny), '!');
             const facts = el('dl', 'facts');
             for (const [name, value] of [['Level', owned.level], ['Pokémon Defeated', owned.defeated]]) {
                 facts.append(el('div', '', el('dt', '', name), el('dd', '', String(value))));
@@ -113,6 +113,7 @@
     // outside close it, back to the window.
     function showConfirm(kind) {
         asked = kind;
+        opener = $(kind);
         const words = shown.confirm[kind];
         $('confirm-title').textContent = words.title;
         $('confirm-text').textContent = words.text;
@@ -127,7 +128,21 @@
     function hideConfirm() {
         asked = null;
         scrim.classList.add('hidden');
+        // The keyboard goes back to the button that asked, not to the page.
+        if (opener && !opener.disabled) opener.focus();
+        opener = null;
     }
+
+    // While the confirmation is open the keyboard stays inside it: Tab cycles
+    // between its two buttons and never reaches the window's buttons under the
+    // dimmed page.
+    scrim.addEventListener('keydown', (event) => {
+        if (event.key !== 'Tab' || scrim.classList.contains('hidden')) return;
+        event.preventDefault();
+        const next = document.activeElement === $('confirm-cancel')
+            ? $('confirm-ok') : $('confirm-cancel');
+        next.focus();
+    });
 
     function answer(kind) {
         if (asked !== kind) return;
