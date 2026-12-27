@@ -218,7 +218,7 @@ def _read_backup_metadata(
                 if cleaned:
                     date_text = cleaned
                     sort_ts = _parse_timestamp(cleaned)
-            except (OSError, IndexError):
+            except (OSError, IndexError, ValueError):
                 pass
 
     if not date_text:
@@ -369,7 +369,11 @@ def _stage_verified_backup_copy(backup_file: Path, staged_path: Path) -> None:
             try:
                 row = conn.execute("PRAGMA journal_mode").fetchone()
                 if row and str(row[0]).lower() == "wal":
-                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    ckpt = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    if not ckpt or ckpt[0] != 0 or ckpt[1] != ckpt[2]:
+                        raise RuntimeError(
+                            f"WAL checkpoint did not complete: {ckpt!r}"
+                        )
                 conn.commit()
             finally:
                 conn.close()

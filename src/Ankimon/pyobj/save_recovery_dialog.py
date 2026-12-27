@@ -201,11 +201,13 @@ class SaveRecoveryDialog(PixelDialog):
     def eventFilter(self, obj, event) -> bool:
         if isinstance(obj, _BackupRow):
             if event.type() == QEvent.Type.MouseButtonPress:
-                self._select(obj.index)
+                if event.button() == Qt.MouseButton.LeftButton:
+                    self._select(obj.index)
                 return True
             if event.type() == QEvent.Type.MouseButtonDblClick:
-                self._select(obj.index)
-                self._handle_restore()
+                if event.button() == Qt.MouseButton.LeftButton:
+                    self._select(obj.index)
+                    self._handle_restore()
                 return True
         return super().eventFilter(obj, event)
 

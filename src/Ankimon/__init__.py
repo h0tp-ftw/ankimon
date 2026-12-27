@@ -161,16 +161,29 @@ def _start_ankimon(*, profile_open=False):
         detect_zero_byte_recovery,
         is_corruption_error,
         is_lock_error,
+        is_zero_byte_save,
     )
     from .save_import import ImportUnsafeToOpenError
 
     db_path = Path(user_path) / "ankimon.db"
     try:
         ensure_engine(addon_dir)
+        profile_folder = _get_profile_folder()
+        if (
+            profile_folder is None
+            and not profile_open
+            and getattr(mw, "col", None) is None
+            and is_zero_byte_save(db_path)
+            and hasattr(gui_hooks, "profile_did_open")
+        ):
+            from aqt.addons import AbortAddonImport
+
+            gui_hooks.profile_did_open.append(lambda: _start_ankimon(profile_open=True))
+            raise AbortAddonImport()
         zero_byte_backups = detect_zero_byte_recovery(
             db_path,
             Path(user_path),
-            profile_folder=_get_profile_folder(),
+            profile_folder=profile_folder,
             addon_dir=Path(addon_dir),
         )
         if zero_byte_backups:
