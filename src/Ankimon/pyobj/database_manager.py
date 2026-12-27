@@ -3182,14 +3182,7 @@ class AnkimonDB:
                 else:
                     if began_tx and not conn._disable_commit:
                         conn.rollback()
-            elif (
-                began_tx
-                or (
-                    conn._in_transaction()
-                    if hasattr(conn, "_in_transaction")
-                    else conn.in_transaction
-                )
-            ) and not conn._disable_commit:
+            elif began_tx and not conn._disable_commit:
                 conn.rollback()
             raise
         finally:
@@ -3947,6 +3940,7 @@ class AnkimonDB:
                         return False
                     pre_pop_seq = self._current_owned_ids_populate_seq()
                     conn.commit()
+                    committed = not self._is_in_uncommitted_tx(conn)
             except Exception:
                 if began_transaction:
                     try:
@@ -3959,7 +3953,7 @@ class AnkimonDB:
         self._apply_owned_id_change(
             old_id,
             new_id,
-            committed=True,
+            committed=committed,
             conn=conn,
             pre_pop_seq=pre_pop_seq,
         )
