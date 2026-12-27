@@ -387,6 +387,22 @@ class Reviewer_Manager:
             self._hp_sync_key = None
         return main_hp, main_max
 
+    def _transformed_appearance(self, side):
+        """Temporary appearance copied by Transform in this live battle, or None."""
+        try:
+            from ..battle_loop import _state
+            from ..poke_engine_hooks import transformed_appearance
+
+            return transformed_appearance(
+                _state.new_state,
+                side,
+                self.main_pokemon,
+                self.enemy_pokemon,
+                getattr(_state, "mutator_full_reset", 0),
+            )
+        except Exception:
+            return None
+
     def _wild_types(self):
         """The types the wild Pokémon has now, as (key, name in the player's language)."""
         types = getattr(self.enemy_pokemon, "type", None)
@@ -544,6 +560,8 @@ class Reviewer_Manager:
         )
 
         wild_types = self._wild_types()
+        main_appearance = self._transformed_appearance("user")
+        enemy_appearance = self._transformed_appearance("opponent")
         current_state = (
             self.enemy_pokemon.id,
             enemy_hp,
@@ -576,6 +594,8 @@ class Reviewer_Manager:
             getattr(self.enemy_pokemon, "gender", None),
             getattr(self.main_pokemon, "gender", None),
             wild_types,
+            main_appearance,
+            enemy_appearance,
             self.settings.get("gui.hud_pokemon_lvl"),
             self.settings.get("gui.hud_pokemon_name"),
             self.settings.get("gui.hud_enemy_type"),
@@ -622,14 +642,16 @@ class Reviewer_Manager:
         enemy_sprite = main_sprite = ""
         if self.settings.get("gui.hud_enemy_sprite"):
             enemy_sprite = sprite_html(
-                get_sprite_url(self.enemy_pokemon, "front"),
+                get_sprite_url(enemy_appearance or self.enemy_pokemon, "front"),
                 f'style="animation: ankimon-shake-normal {self.seconds}s ease;"',
             )
         layout = int(self.settings.get("gui.show_mainpkmn_in_reviewer"))
         if layout > 0 and self.settings.get("gui.hud_player_sprite"):
             front = self.settings.compute_special_variable("view_main_front") == -1
             main_sprite = sprite_html(
-                get_sprite_url(self.main_pokemon, "front" if front else "back"),
+                get_sprite_url(
+                    main_appearance or self.main_pokemon, "front" if front else "back"
+                ),
                 'class="force-flip"'
                 if front
                 else f'style="animation: ankimon-shake-flipped {self.myseconds}s ease;"',

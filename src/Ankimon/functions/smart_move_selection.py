@@ -136,17 +136,17 @@ def score_moves(
 ):
     """Score direct HP damage. Optionally record shield breaks and raw damage for ties."""
     from ..poke_engine_hooks import (
+        active_battle_moves,
         move_hit_probability,
         review_blocks_ohko,
         substitute_absorbs_hit,
     )
     from ..poke_engine_hooks.patches.moves import _scale_review_damage
 
-    attacks = list(getattr(main_pokemon, "attacks", None) or [])
+    state = _build_state(main_pokemon, enemy_pokemon, live_state, mutator_full_reset)
+    attacks = active_battle_moves(state, constants.USER, main_pokemon, enemy_pokemon, 0)
     if not attacks:
         return []
-
-    state = _build_state(main_pokemon, enemy_pokemon, live_state, mutator_full_reset)
     enemy_move_id = normalize_name(enemy_move or "splash")
     if get_move(enemy_move_id) is None:
         enemy_move_id = "splash"

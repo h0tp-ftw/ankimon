@@ -276,14 +276,21 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
 
 def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
     from ..move_names import normalize_move_id
-    from ..poke_engine_hooks import locked_in_moves, pending_two_turn_moves
+    from ..poke_engine import constants
+    from ..poke_engine_hooks import (
+        active_battle_moves,
+        locked_in_moves,
+        pending_two_turn_moves,
+    )
     from .pokedex_functions import _load_moves_cache
     from .ramping_moves import break_hit_streak
 
-    def pick_move(pokemon, forced):
+    def pick_move(side, pokemon, opponent, forced):
         if forced:
             return forced
-        attacks = getattr(pokemon, "attacks", None)
+        attacks = active_battle_moves(
+            state, side, pokemon, opponent, mutator_full_reset
+        )
         if isinstance(attacks, (list, tuple)) and attacks:
             move = random.choice(attacks)
             # There is no adjacent ally in a singles battle. Keep the
@@ -306,8 +313,8 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
         state, companion, enemy, mutator_full_reset
     )
     return (
-        pick_move(companion, user_forced or user_locked),
-        pick_move(enemy, enemy_forced or enemy_locked),
+        pick_move(constants.USER, companion, enemy, user_forced or user_locked),
+        pick_move(constants.OPPONENT, enemy, companion, enemy_forced or enemy_locked),
     )
 
 

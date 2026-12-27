@@ -16,12 +16,18 @@ from ..services import services
 from ..functions import ramping_moves
 from .patches.moves import (
     ME_FIRST,
+    MUTATOR_TRANSFORM,
     _all_state_instructions,
+    _copied_boosts_from_payload,
     _resolve_me_first_move,
     review_blocks_ohko,
 )
-from .battle_state import prepare_battle_state
-from .battle_state import diff_states
+from .battle_state import (
+    _cure_what_abilities_keep_off,
+    active_battle_moves,
+    diff_states,
+    prepare_battle_state,
+)
 from .ankimon_mechanics import _review_damage_fallback
 from .patches.conditions import _track_paradox_field_changes
 from .move_tracking import (
@@ -92,11 +98,19 @@ def simulate_battle_with_poke_engine(
         - The state mutator is applied to update the battle state after the moves are resolved.
     """
 
-    # If no move is provided, use a random move
-    if main_move is None and main_pokemon.attacks:
-        main_move = random.choice(main_pokemon.attacks)
-    if enemy_move is None and enemy_pokemon.attacks:
-        enemy_move = random.choice(enemy_pokemon.attacks)
+    # If no move is provided, use a random move from the active battle moveset
+    if main_move is None:
+        user_moves = active_battle_moves(
+            state, constants.USER, main_pokemon, enemy_pokemon, mutator_full_reset
+        )
+        if user_moves:
+            main_move = random.choice(user_moves)
+    if enemy_move is None:
+        enemy_moves = active_battle_moves(
+            state, constants.OPPONENT, enemy_pokemon, main_pokemon, mutator_full_reset
+        )
+        if enemy_moves:
+            enemy_move = random.choice(enemy_moves)
     if not main_move:
         main_move = "Splash"
     if not enemy_move:
@@ -223,6 +237,16 @@ def simulate_battle_with_poke_engine(
         # as ``battle_info_changes`` and consumed by battle_loop.
         state_before = copy.deepcopy(mutator.state)
         mutator.apply(instrs)
+        transformed_sides = {
+            instr[1]
+            for instr in instrs
+            if isinstance(instr, (list, tuple))
+            and len(instr) >= 3
+            and instr[0] == MUTATOR_TRANSFORM
+        }
+        if transformed_sides:
+            _cure_what_abilities_keep_off(mutator.state)
+            battle_abilities._refresh_booster_energy(mutator)
         # Recovery can produce fractional HP (e.g. half of an odd maximum).
         # Publish the integer health used by saves and the HUD into the cached
         # engine state too, so the next turn cannot resurrect a lost fraction.
@@ -306,6 +330,28 @@ def simulate_battle_with_poke_engine(
         for instr in instrs:
             battle_effects.append(list(instr))  # Convert tuples to lists
 
+        transform_failed = {
+            side
+            for side, move_id in turn_moves.items()
+            if move_id == constants.TRANSFORM
+            and acted.get(side)
+            and side not in transformed_sides
+        }
+        transform_copied_boosts = dict(
+            getattr(state, "_ankimon_entry_transform_boosts", None) or {}
+        )
+        if hasattr(state, "_ankimon_entry_transform_boosts"):
+            state._ankimon_entry_transform_boosts = {}
+        for instr in instrs:
+            if (
+                isinstance(instr, (list, tuple))
+                and len(instr) >= 3
+                and instr[0] == MUTATOR_TRANSFORM
+            ):
+                transform_copied_boosts[instr[1]] = _copied_boosts_from_payload(
+                    instr[2]
+                )
+
         battle_info = {
             "battle_header": battle_header,
             "instructions": battle_effects,
@@ -326,6 +372,10 @@ def simulate_battle_with_poke_engine(
             "acted": acted,
             "state": new_state,
         }
+        if transform_failed:
+            battle_info["transform_failed"] = transform_failed
+        if transform_copied_boosts:
+            battle_info["transform_copied_boosts"] = transform_copied_boosts
         if main_move_normalized == ME_FIRST:
             # The attack Me First copied, or None when it failed.
             battle_info["me_first_copied"] = (

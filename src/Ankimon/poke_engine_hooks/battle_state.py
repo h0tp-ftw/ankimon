@@ -18,6 +18,7 @@ from .patches.abilities import (
     _refresh_booster_energy,
     clear_abandoned_strong_weather,
 )
+from .patches.moves import TransformedAppearance
 from .ability_rules.suppression import (
     effective_ability,
     keeps_off,
@@ -25,6 +26,7 @@ from .ability_rules.suppression import (
     switched_off,
 )
 from .patches.items import _apply_entry_item
+from .pokemon_conversion import is_engine_move
 
 COMPANION_SWITCH = 2
 # Abilities that act on entry once in a battle, so not again as Neutralizing Gas lifts.
@@ -245,11 +247,27 @@ def _cure_what_abilities_keep_off(state):
 
 
 def _enemy_key(enemy_pokemon):
-    return (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+    return (
+        getattr(enemy_pokemon, "name", None),
+        getattr(enemy_pokemon, "individual_id", None),
+    )
+
+
+def _appearance_of(pokemon):
+    try:
+        pid = int(getattr(pokemon, "id", 0) or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    return TransformedAppearance(
+        id=pid,
+        name=str(getattr(pokemon, "name", "") or ""),
+        shiny=bool(getattr(pokemon, "shiny", False)),
+        gender=str(getattr(pokemon, "gender", "N") or "N"),
+    )
 
 
 def current_wild_types(state, enemy_pokemon):
-    """The types of the wild Pokemon now, which Protean and Libero change."""
+    """The types of the wild Pokemon now, which Protean, Libero and Transform change."""
     if getattr(state, "_ankimon_enemy_key", None) == _enemy_key(enemy_pokemon):
         return state.opponent.active.types
     return enemy_pokemon.type
@@ -294,13 +312,17 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         state.user.side_conditions[constants.TOXIC_COUNT] = 0
         ramping_moves.break_hit_streak(state.user)
         state._ankimon_booster_sides.discard(constants.USER)
+        state._ankimon_side_appearances[constants.USER] = _appearance_of(main_pokemon)
+        state._ankimon_transformed_appearances.pop(constants.USER, None)
     else:
         # Mobile sync reuses a companion for its next fight without the old state.
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
         player.volatile_status.discard("curse")
         player.volatile_status.discard("flashfire")
+        player.volatile_status.discard(constants.TRANSFORM)
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         wild.volatile_status.discard("curse")
+        wild.volatile_status.discard(constants.TRANSFORM)
         if state is not None:
             wild.volatile_status.clear()
         state = _AnkimonEngineState(
@@ -309,10 +331,17 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         state._ankimon_bench_items = {}
         state._ankimon_booster_sides = set()
         state._ankimon_enemy_key = enemy_key
+        state._ankimon_side_appearances = {
+            constants.USER: _appearance_of(main_pokemon),
+            constants.OPPONENT: _appearance_of(enemy_pokemon),
+        }
+        state._ankimon_transformed_appearances = {}
 
     state._ankimon_main_individual_id = getattr(main_pokemon, "individual_id", None)
+    state._ankimon_main_species_id = normalize_name(main_pokemon.name)
     state._ankimon_main_stats = dict(main_pokemon.stats)
     state._ankimon_equipped_item = equipped_item
+    state._ankimon_entry_transform_boosts = {}
     before_entry = copy.deepcopy(state) if entry_changes is not None else None
     _apply_switch_in_effects(
         StateMutator(state), both_enter=not same_encounter, gas_left=gas_left
@@ -327,12 +356,16 @@ class _AnkimonEngineState(State):
 
     __slots__ = (
         "_ankimon_main_individual_id",
+        "_ankimon_main_species_id",
         "_ankimon_main_stats",
         "_ankimon_equipped_item",
         "_ankimon_bench_items",
         "_ankimon_enemy_key",
         "_ankimon_booster_sides",
         "_ankimon_future_sight_user",
+        "_ankimon_side_appearances",
+        "_ankimon_transformed_appearances",
+        "_ankimon_entry_transform_boosts",
     )
 
 
@@ -449,7 +482,8 @@ def sync_active_pokemon_stats(state, main_pokemon):
     ):
         return False
     active = state.user.active
-    if active.id != normalize_name(main_pokemon.name):
+    species_id = getattr(state, "_ankimon_main_species_id", active.id)
+    if species_id != normalize_name(main_pokemon.name):
         return False
 
     old_stats = state._ankimon_main_stats
@@ -526,11 +560,160 @@ def _continues_battle(state, main_pokemon, mutator_full_reset):
     """Whether the same active companion continues into this review turn."""
     if state is None or mutator_full_reset != 0:
         return False
-    if state.user.active.id != normalize_name(main_pokemon.name):
+    species_id = getattr(state, "_ankimon_main_species_id", state.user.active.id)
+    if species_id != normalize_name(main_pokemon.name):
         return False
     previous_id = getattr(state, "_ankimon_main_individual_id", None)
     current_id = getattr(main_pokemon, "individual_id", None)
     return previous_id is None or str(previous_id) == str(current_id)
+
+
+def _pokemon_hp(pokemon):
+    raw = getattr(pokemon, "current_hp", None)
+    if raw is None:
+        raw = getattr(pokemon, "hp", 0)
+    try:
+        return int(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _engine_move_ids(moves):
+    ids = [
+        move[constants.ID]
+        for move in (moves or ())
+        if isinstance(move, dict) and move.get(constants.ID)
+    ]
+    return ids or ["struggle"]
+
+
+def _entry_imposter_moves(state, side, pokemon, opponent_pokemon, mutator_full_reset):
+    """Moves ``pokemon`` will copy from ``opponent_pokemon`` via Imposter on entry, or None."""
+    if opponent_pokemon is None or mutator_full_reset == 0:
+        return None
+    if normalize_name(str(getattr(pokemon, "ability", "") or "")) != "imposter":
+        return None
+    if _pokemon_hp(pokemon) <= 0 or _pokemon_hp(opponent_pokemon) <= 0:
+        return None
+    item = normalize_name(str(getattr(pokemon, "held_item", "") or ""))
+    same_encounter = (
+        state is not None
+        and mutator_full_reset == COMPANION_SWITCH
+        and getattr(state, "_ankimon_enemy_key", None) == _enemy_key(opponent_pokemon)
+    )
+    if same_encounter:
+        if side != constants.USER:
+            return None
+        foe_active = state.opponent.active
+        if (
+            foe_active.hp <= 0
+            or constants.TRANSFORM in foe_active.volatile_status
+            or constants.SUBSTITUTE in foe_active.volatile_status
+        ):
+            return None
+        if foe_active.ability == "neutralizinggas" and item != "abilityshield":
+            return None
+        return _engine_move_ids(foe_active.moves)
+
+    opp_ability = normalize_name(str(getattr(opponent_pokemon, "ability", "") or ""))
+    if opp_ability == "neutralizinggas" and item != "abilityshield":
+        return None
+    if opp_ability == "imposter":
+        # On a fresh encounter, opponent wins speed ties and enters first in
+        # _apply_switch_in_effects, blocking the slower side's Imposter.
+        user_spe = int(
+            (getattr(pokemon, "stats", None) or {}).get("spe", 0)
+            if side == constants.USER
+            else (getattr(opponent_pokemon, "stats", None) or {}).get("spe", 0)
+        )
+        opp_spe = int(
+            (getattr(opponent_pokemon, "stats", None) or {}).get("spe", 0)
+            if side == constants.USER
+            else (getattr(pokemon, "stats", None) or {}).get("spe", 0)
+        )
+        opp_first = opp_spe >= user_spe
+        if (side == constants.USER and opp_first) or (
+            side == constants.OPPONENT and not opp_first
+        ):
+            return None
+
+    copied = [
+        normalize_name(move)
+        for move in (getattr(opponent_pokemon, "attacks", None) or ())
+        if isinstance(move, str) and is_engine_move(move)
+    ]
+    return copied or ["struggle"]
+
+
+def active_battle_moves(
+    state, side, pokemon, opponent_pokemon=None, mutator_full_reset=0
+):
+    """Moves ``pokemon`` can currently use in battle, without mutating ``pokemon.attacks``.
+
+    When ``side`` is transformed in the live battle state, returns its copied moves.
+    When ``pokemon`` is about to enter with Imposter, returns the moves it will copy
+    on entry so manual/auto/smart selection uses them on turn 1 as well.
+    """
+    if side == constants.USER:
+        same_encounter = (
+            state is not None
+            and (
+                opponent_pokemon is None
+                or getattr(state, "_ankimon_enemy_key", None)
+                == _enemy_key(opponent_pokemon)
+            )
+        )
+        if (
+            same_encounter
+            and _continues_battle(state, pokemon, mutator_full_reset)
+            and constants.TRANSFORM
+            in getattr(state.user.active, "volatile_status", ())
+        ):
+            return _engine_move_ids(state.user.active.moves)
+    elif side == constants.OPPONENT:
+        if (
+            state is not None
+            and mutator_full_reset in (0, COMPANION_SWITCH)
+            and getattr(state, "_ankimon_enemy_key", None) == _enemy_key(pokemon)
+            and constants.TRANSFORM
+            in getattr(state.opponent.active, "volatile_status", ())
+        ):
+            return _engine_move_ids(state.opponent.active.moves)
+
+    imposter_moves = _entry_imposter_moves(
+        state, side, pokemon, opponent_pokemon, mutator_full_reset
+    )
+    if imposter_moves is not None:
+        return imposter_moves
+    return list(getattr(pokemon, "attacks", None) or [])
+
+
+def transformed_appearance(
+    state, side, main_pokemon, enemy_pokemon, mutator_full_reset=0
+):
+    """The copied ``TransformedAppearance`` for ``side`` in this battle, or None."""
+    if state is None or main_pokemon is None or enemy_pokemon is None:
+        return None
+    if getattr(state, "_ankimon_enemy_key", None) != _enemy_key(enemy_pokemon):
+        return None
+    appearances = getattr(state, "_ankimon_transformed_appearances", None)
+    if not isinstance(appearances, dict):
+        return None
+    if side == constants.USER:
+        if (
+            not _continues_battle(state, main_pokemon, mutator_full_reset)
+            or constants.TRANSFORM not in state.user.active.volatile_status
+        ):
+            return None
+        return appearances.get(constants.USER)
+    if side == constants.OPPONENT:
+        if (
+            mutator_full_reset not in (0, COMPANION_SWITCH)
+            or constants.TRANSFORM not in state.opponent.active.volatile_status
+        ):
+            return None
+        return appearances.get(constants.OPPONENT)
+    return None
 
 
 def switch_out_ability(state, pokemon, reset):
@@ -560,5 +743,11 @@ def locked_in_moves(state, main_pokemon, enemy_pokemon, mutator_full_reset):
         return None, None
     user_move = None
     if _continues_battle(state, main_pokemon, mutator_full_reset):
-        user_move = ramping_moves.rolling_move(state.user, main_pokemon.attacks)
-    return user_move, ramping_moves.rolling_move(state.opponent, enemy_pokemon.attacks)
+        user_attacks = active_battle_moves(
+            state, constants.USER, main_pokemon, enemy_pokemon, mutator_full_reset
+        )
+        user_move = ramping_moves.rolling_move(state.user, user_attacks)
+    enemy_attacks = active_battle_moves(
+        state, constants.OPPONENT, enemy_pokemon, main_pokemon, mutator_full_reset
+    )
+    return user_move, ramping_moves.rolling_move(state.opponent, enemy_attacks)

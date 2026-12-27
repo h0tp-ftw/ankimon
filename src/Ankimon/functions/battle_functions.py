@@ -297,6 +297,7 @@ def _process_battle_effects(
     current_state=None,
     changes=None,
     stated_status_sides=(),
+    transform_copied_boosts=None,
 ) -> list:
     """
     Process battle changes with Pokemon names and persistent effect messages.
@@ -337,6 +338,8 @@ def _process_battle_effects(
         except (KeyError, AttributeError, Exception) as e:
             print(f"Translation error for key '{key}': {e}")
 
+        if "pokemon_name" in kwargs and "target_name" in kwargs:
+            return f"{kwargs['pokemon_name']} transformed into {kwargs['target_name']}!"
         if "pokemon_name" in kwargs and "item" in kwargs:
             return f"{kwargs['pokemon_name']} used up its {kwargs['item']}!"
         if "pokemon_name" in kwargs and "status_name" in kwargs:
@@ -353,6 +356,11 @@ def _process_battle_effects(
     # Track newly applied statuses/volatiles from changes
     newly_applied_statuses = set()
     newly_applied_volatiles = set()
+    copied_boosts_remaining = {
+        side: dict(stages)
+        for side, stages in (transform_copied_boosts or {}).items()
+        if isinstance(stages, dict)
+    }
 
     # First pass: identify newly applied effects
     for change in changes:
@@ -583,6 +591,15 @@ def _process_battle_effects(
                     added_volatiles = after - before if before else after
                     for volatile_status in added_volatiles:
                         normalized_status = normalize_status_name(volatile_status)
+                        if normalized_status == constants.TRANSFORM:
+                            foe = "opponent" if target == "user" else "user"
+                            message = safe_translate(
+                                "battle_effect_transformed",
+                                pokemon_name=pokemon_name,
+                                target_name=get_pokemon_name(foe),
+                            )
+                            say(target, message)
+                            continue
                         translation_key = f"volatile_{normalized_status}_apply"
 
                         if normalized_status in constants.KNOWN_VOLATILE_STATUSES:
@@ -679,7 +696,12 @@ def _process_battle_effects(
                 stat_name = _stat_name(stat_part, stat_part.replace("_", " ").title())
 
                 if isinstance(before, (int, float)) and isinstance(after, (int, float)):
-                    change_amount = after - before
+                    side_copied = copied_boosts_remaining.get(target)
+                    if side_copied is not None and stat_part in side_copied:
+                        baseline = side_copied.pop(stat_part)
+                    else:
+                        baseline = before
+                    change_amount = after - baseline
                     if change_amount != 0:
                         direction = safe_translate(
                             "stat_increased" if change_amount > 0 else "stat_decreased"
@@ -993,6 +1015,8 @@ def battle_lines(
                         announcement(copied)
                     else:
                         say(translator.translate("move_failed"))
+                if side in (battle_info.get("transform_failed") or ()):
+                    say(translator.translate("move_failed"))
                 say(outcome_msg)
             if after:
                 end_of_turn_lines.append(BattleLine(after, side))
@@ -1041,6 +1065,7 @@ def battle_lines(
                     current_state=battle_info.get("state"),
                     changes=changes,
                     stated_status_sides=stated_status_sides,
+                    transform_copied_boosts=battle_info.get("transform_copied_boosts"),
                 )
                 if effects_messages:
                     message_parts.extend(effects_messages)
