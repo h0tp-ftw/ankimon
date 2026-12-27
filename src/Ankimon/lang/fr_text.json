@@ -198,6 +198,7 @@
   "effect_weather_change": "Le climat change en {weather} !",
   "battle_effect_weather_start": "Le climat change en {weather} !",
   "battle_effect_ability_traced": "{pokemon_name} copie le talent {ability} de {foe_name} !",
+  "battle_effect_transformed": "{pokemon_name} se transforme en {target_name} !",
   "battle_effect_weather_end": "Le climat {weather} se termine !",
   "your_pokemon": "Votre Pokémon",
   "enemy_pokemon": "Le Pokémon adverse",

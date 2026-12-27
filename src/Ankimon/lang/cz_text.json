@@ -198,6 +198,7 @@
   "effect_weather_change": "Počasí se změnilo na {weather}!",
   "battle_effect_weather_start": "Počasí se změnilo na {weather}!",
   "battle_effect_ability_traced": "{pokemon_name} zkopíroval schopnost {ability} od {foe_name}!",
+  "battle_effect_transformed": "{pokemon_name} se proměnil v {target_name}!",
   "battle_effect_weather_end": "Počasí {weather} skončilo!",
   "your_pokemon": "Váš Pokémon",
   "enemy_pokemon": "Protivníkův Pokémon",

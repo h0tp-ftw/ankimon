@@ -198,6 +198,7 @@
   "effect_weather_change": "天气变为 {weather}！",
   "battle_effect_weather_start": "天气变为 {weather}！",
   "battle_effect_ability_traced": "{pokemon_name}复制了{foe_name}的{ability}！",
+  "battle_effect_transformed": "{pokemon_name}变成了{target_name}！",
   "battle_effect_weather_end": "{weather} 天气结束了！",
   "your_pokemon": "你的宝可梦",
   "enemy_pokemon": "对方宝可梦",
