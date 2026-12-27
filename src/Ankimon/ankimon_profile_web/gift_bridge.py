@@ -15,6 +15,7 @@ from ..functions.gift_codes import (
     request_gift,
     save_gift,
 )
+from ..functions.gift_lock import why_locked
 from ..services import services
 from ..utils import is_alive, png_to_base64
 from .card_export import picture_file
@@ -96,15 +97,18 @@ class GiftBridge(QObject):
             return
         self._opened = code
         name = _local_species_name(pokemon["name"], pokemon["id"])
+        unusable = why_locked(pokemon, services.db)
         answer = {
             "name": name,
             "level": pokemon["level"],
             "shiny": pokemon["shiny"],
             "note": gift["note"],
             "from": gift["from"],
+            "unusable": unusable,
             **self._picture(pokemon),
         }
-        self._answer(answer, f"Your gift is open. {name} is in your Pokémon PC.")
+        notice = f"Your gift is open. {name} is in your Pokémon PC. {unusable}"
+        self._answer(answer, notice.rstrip())
 
     def _picture(self, pokemon):
         """Empty without a sprite, and if it fails: the gift is saved and has to be shown."""

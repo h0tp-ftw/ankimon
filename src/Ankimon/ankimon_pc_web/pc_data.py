@@ -33,6 +33,7 @@ from ..functions.friendship_evolution import (
     is_evening,
 )
 from ..functions.gift_codes import giver_name, why_not_traded
+from ..functions.gift_lock import saved_trainer_level, unlock_level, why_locked
 from ..functions.item_usage import (
     BAG_ONLY_ITEMS,
     UNIMPLEMENTED_ABILITY_ITEMS,
@@ -518,6 +519,9 @@ class PcData:
                 tile[key] = 1
         if entry.gift:
             tile["g"] = self._gift(record)
+        unusable = why_locked(record, services.db)
+        if unusable:
+            tile["unusable"] = unusable
         mark = self._safely(None, self._evolution_mark, record, entry)
         if mark:
             tile["evo"] = mark
@@ -589,6 +593,12 @@ class PcData:
             if entry.gift
             else None,
             "kept": self._safely("", why_not_traded, record),
+            "unusable": why_locked(record, services.db),
+            # For the lock: the player's own level, and the one that they need
+            "trainer": {
+                "now": saved_trainer_level(services.db),
+                "need": unlock_level(record),
+            },
             "gender": gender if gender in ("M", "F") else "N",
             "types": [{"t": t, "n": type_name(t, t)} for t in entry.types],
             **self._own_sprite(record, entry),
@@ -1061,9 +1071,10 @@ class PcData:
             return None
         if record.get("held_item"):
             give_item(record["held_item"])
-        db.save_team(
-            [m for m in db.get_team() if str(m["individual_id"]) != individual_id]
-        )
+        # get_team() doesn't show a locked gift, so saving that again would drop it.
+        with db.lease_connection() as conn:
+            conn.execute("DELETE FROM team WHERE individual_id = ?", (individual_id,))
+            conn.commit()
         new = db.execute(
             "SELECT individual_id FROM captured_pokemon WHERE rowid = ?", (row,)
         ).fetchone()

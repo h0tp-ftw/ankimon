@@ -851,6 +851,9 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-silhouette img { filter: brightness(0) invert(var(--silhouette, 1)); opacity: 0.13; -webkit-user-drag: none; }
 .px-silhouette.seen img { opacity: 0.38; }
 
+/* The chains over a locked Pokémon (pixel-chains.js), over the whole of the picture's place */
+.px-chains { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: none; image-rendering: pixelated; pointer-events: none; }
+
 /* A word that the player hasn't earned yet. pixel-dex.js draws the eight frames. */
 .px-unknown {
     --pixel: 2px;
