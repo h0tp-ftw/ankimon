@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from ..business import calculate_cp_from_dict
+from ..business import calculate_cp_from_dict, normalize_stat_keys
 from ..const import gen_ids
 from ..events import events
 from ..ankidex.ankidex_data import caught_and_seen
@@ -92,7 +92,7 @@ STATS = {
     "spe": ("speed", "Speed"),
 }
 # Sorted by a number that the page shows on each Pokémon.
-VALUE_SORTS = ("cp", "friendship", "iv", "ev", *STATS)
+VALUE_SORTS = ("cp", "cp_lv100", "friendship", "iv", "ev", *STATS)
 ENGLISH = 9
 NO_ANIMATIONS = "gui.pc_disable_animations"
 
@@ -148,6 +148,8 @@ class _Entry:
     def _work_out(self, sort):
         if sort == "cp":
             return self.cp_at(self.level)
+        if sort == "cp_lv100":
+            return self.cp_at(100)
         if sort == "friendship":
             return self.friendship
         if sort in ("iv", "ev"):
@@ -1129,7 +1131,10 @@ def _letters(text):
 def _stats_of(record, name):
     """Base stats, IVs and EVs. What can't be read counts as nothing."""
     # A caught Pokémon has its base stats as "stats".
-    found = (record.get("base_stats"), record.get("stats"))
+    found = (
+        normalize_stat_keys(record.get("base_stats")),
+        normalize_stat_keys(record.get("stats")),
+    )
     base = next(filter(is_valid_base_stats, found), None)
     if base is None:
         base = search_pokedex(name, "baseStats")

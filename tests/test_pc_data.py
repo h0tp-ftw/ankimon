@@ -163,6 +163,59 @@ def test_every_order(pc, sort, highest, value):
     assert pc.ids(sort=sort, descending=False) == [lowest, highest]
 
 
+def test_sort_cp_lv100_and_legacy_stats(pc):
+    legacy_stats = {
+        "hp": 106,
+        "attack": 110,
+        "defense": 90,
+        "special-attack": 154,
+        "special-defense": 90,
+        "speed": 130,
+    }
+    pc.add("pidgey", "high-lv-pidgey", level=100, iv=dict.fromkeys(SIX, 31))
+    pc.add(
+        "mewtwo",
+        "low-lv-legacy-mewtwo",
+        level=5,
+        base_stats={"xp": 0},
+        stats=legacy_stats,
+        iv=dict.fromkeys(SIX, 31),
+    )
+    pc.add("mewtwo", "lv-120-mewtwo", level=120, iv=dict.fromkeys(SIX, 31))
+
+    page = pc.ask(sort="cp_lv100")
+    ids = [mon["id"] for mon in page["pokemon"]]
+    assert ids[2] == "high-lv-pidgey"
+    assert set(ids[:2]) == {"low-lv-legacy-mewtwo", "lv-120-mewtwo"}
+
+    expected = calculate_cp_from_dict(
+        {
+            "stats": legacy_stats,
+            "iv": dict.fromkeys(SIX, 31),
+            "ev": dict.fromkeys(SIX, 0),
+            "level": 100,
+        }
+    )
+    assert expected > 10000
+    assert page["pokemon"][0]["v"] == f"{expected:,}"
+    assert page["pokemon"][1]["v"] == f"{expected:,}"
+    assert pc.ids(sort="cp_lv100", descending=False)[0] == "high-lv-pidgey"
+
+    # Legacy keys must resolve identically in calculate_cp_from_dict directly.
+    assert (
+        calculate_cp_from_dict(
+            {
+                "base_stats": {"xp": 0},
+                "stats": legacy_stats,
+                "iv": dict.fromkeys(SIX, 31),
+                "ev": dict.fromkeys(SIX, 0),
+                "level": 100,
+            }
+        )
+        == expected
+    )
+
+
 @pytest.mark.parametrize(
     "language, text, found",
     [
