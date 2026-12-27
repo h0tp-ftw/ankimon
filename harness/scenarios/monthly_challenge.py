@@ -192,9 +192,17 @@ def run(scenario):
 
     def manual_window():
         """The open Monthly Challenge window; its bridge is called as the page does."""
-        dialog = QApplication.activeModalWidget()
-        assert dialog is not None and hasattr(dialog, "bridge"), dialog
-        return dialog
+        from Ankimon.other_windows.monthly_challenge.monthly_challenge import (
+            MonthlyChallengeWindow,
+        )
+
+        open_windows = [
+            widget
+            for widget in QApplication.topLevelWidgets()
+            if isinstance(widget, MonthlyChallengeWindow) and widget.isVisible()
+        ]
+        assert len(open_windows) == 1, open_windows
+        return open_windows[0]
 
     def decide_manually(choice):
         """Answer the open Monthly Challenge window as its page does after its pop-up."""
@@ -333,7 +341,7 @@ def run(scenario):
 
             with (
                 patch.object(singletons, "notify_stats_changed", side_effect=refresh),
-                patch.object(trade, "show_warning_with_traceback") as warning,
+                patch.object(monthly, "show_warning_with_traceback") as warning,
             ):
                 monthly.check_and_award_monthly_pokemon(logger)
                 finish()
@@ -418,13 +426,13 @@ def run(scenario):
 
             action = monthly_action()
             with (
-                patch.object(trade, "show_warning_with_traceback", side_effect=warning),
+                patch.object(monthly, "show_warning_with_traceback", side_effect=warning),
                 patch.object(
                     errors,
                     "load_error_images",
                     return_value={"path": "", "credit": "", "url": ""},
                 ),
-                patch.object(trade, "_refresh_collection") as refresh,
+                patch.object(monthly, "_refresh_collection") as refresh,
             ):
                 action.trigger()
                 decide_manually("accept")

@@ -138,6 +138,9 @@ def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprit
         gender = challenge_pokemon.get("gender", "N")
 
         try:
+            # Fetched here, so that tests that patch sprite_functions reach it.
+            from ...functions.sprite_functions import get_sprite_path
+
             sprite_path = get_sprite_path(
                 side="front",
                 sprite_type="gif" if _should_use_gif() else "png",
@@ -795,6 +798,8 @@ def _sprite_payload(pokemon):
     caller, and the page then hides the stage instead.
     """
     from ...ankimon_pc_web.pc_bridge import visible_part
+    # Fetched here, so that tests that patch sprite_functions reach it.
+    from ...functions.sprite_functions import get_sprite_path
 
     try:
         path = get_sprite_path(
@@ -906,17 +911,20 @@ class MonthlyChallengeWindow(QDialog):
         self.setStyleSheet(f"QDialog {{ background-color: {background}; }}")
 
         # Imported here, so that loading this module does not load Qt's web
-        # engine with it: QtWebEngineWidgets must arrive before the first
-        # QCoreApplication, so only the real Anki process (which has it) may
-        # import it, and only when this window is built. Qt deletes children
-        # in the order they were added, and a page must go before its
-        # profile. The private profile keeps other add-ons out.
+        # engine with it. They come from aqt, as the web shell does: the real
+        # classes in Anki, and the harness's empty-page stubs in tests — never
+        # a direct PyQt6 import, which fails after the first QCoreApplication.
+        # Qt deletes children in the order they were added, and a page must go
+        # before its profile. The private profile keeps other add-ons out.
+        from aqt import QWebEngineView
+        from aqt.qt import QWebEngineProfile, QWebEngineScript
+
         from ... import older_anki
         from ...ankimon_items_web.shop_obj import SafeWebEnginePage
+        from .monthly_challenge_bridge import MonthlyChallengeBridge
         from PyQt6.QtWebChannel import QWebChannel
-        from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineScript
-        from PyQt6.QtWebEngineWidgets import QWebEngineView
 
+        self.bridge = MonthlyChallengeBridge(self)
         view = QWebEngineView(self)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         profile = QWebEngineProfile(self)
@@ -927,10 +935,14 @@ class MonthlyChallengeWindow(QDialog):
         script.setSourceCode(web_theme.theme_script(theme))
         script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
         script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
-        self._page.scripts().insert(script)
-        older_anki.fix_pages(self._page)
-        self.bridge = MonthlyChallengeBridge(self)
-        channel = QWebChannel(self._page)
+        # The theme goes into the profile, so that it runs before the page's
+        # own scripts and paints its first frame in the right colors.
+        profile.scripts().insert(script)
+        older_anki.fix_pages(profile)
+        # No parent: the page it would hang off can be a harness stub, which
+        # is no QObject. The window holds the channel, and drops it with it.
+        channel = QWebChannel()
+        self._channel = channel
         register_screen_bridges(channel, SCREEN, {"monthly": self.bridge})
         self._page.setWebChannel(channel)
         view.setPage(self._page)
@@ -939,9 +951,15 @@ class MonthlyChallengeWindow(QDialog):
         layout.addWidget(view)
         self._view = view
 
+        # Given before exec(), as the other add-on windows do, so that nothing
+        # under this one can be touched while it is open.
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+
         # Without its page, nobody would see what locks Anki.
         view.loadFinished.connect(lambda ok: ok or self.reject())
-        self._page.renderProcessTerminated.connect(lambda *_: self.reject())
+        terminated = getattr(self._page, "renderProcessTerminated", None)
+        if hasattr(terminated, "connect"):  # The harness's empty-page stub has none.
+            terminated.connect(lambda *_: self.reject())
         self._patience = QTimer(self)
         self._patience.setSingleShot(True)
         self._patience.setInterval(2000)
