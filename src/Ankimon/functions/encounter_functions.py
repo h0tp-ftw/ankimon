@@ -1728,7 +1728,9 @@ def save_main_pokemon_progress(
     # (the same one XP Share recipients get), then saved by a patch that only
     # applies to the moveset the prompt was shown (another writer may have
     # rewarded the Pokémon meanwhile; that reward is kept).
-    attacks = parse_moves(record.get("attacks"))
+    attacks = saved_moves(record)
+    if attacks is None:
+        return
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
     automatic = auto_move_replacement_enabled(services.settings)
