@@ -23,9 +23,11 @@ def enemy_attacks_enabled(settings) -> bool:
         value = settings.get("battle.enemy_attacks", True)
     except Exception:
         return True
+    if value is None:
+        return True
     if isinstance(value, str):
         return value.strip().lower() not in ("false", "0", "no", "off")
-    return value is not False
+    return bool(value)
 
 # battle_info["move_outcomes"] (see poke_engine_hooks.MOVE_MISSED and
 # friends) to the game's own line for it. The line names the TARGET, which is the

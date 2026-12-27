@@ -1014,13 +1014,24 @@ def _seed_encounter(first_review):
     random.seed(first_review.get("revlog_id") or first_review.get("id") or 42)
 
 
-def _simulate_turn(companion, enemy, engine_state, reset, reviews, settings, tracker):
+def _simulate_turn(
+    companion,
+    enemy,
+    engine_state,
+    reset,
+    reviews,
+    settings,
+    tracker,
+    *,
+    allow_enemy_attacks=None,
+):
     """Use one engine path for previews and claims. A failed turn earns nothing."""
     from ..poke_engine_hooks import simulate_battle_with_poke_engine
     from .battle_functions import enemy_attacks_enabled
     from .condition_evolutions import tracked_move
 
-    allow_enemy_attacks = enemy_attacks_enabled(settings)
+    if allow_enemy_attacks is None:
+        allow_enemy_attacks = enemy_attacks_enabled(settings)
     if not allow_enemy_attacks and engine_state is not None:
         engine_state.opponent.future_sight = (0, 0)
     multiplier = multiplier_from_reviews(reviews, settings)
@@ -1700,6 +1711,10 @@ def _run_mobile_battles_impl(
         ):
             lucky_egg_boost = 1.5
 
+        from .battle_functions import enemy_attacks_enabled
+
+        allow_enemy_attacks = enemy_attacks_enabled(settings_obj)
+
         chunk_idx = 0
         while chunk_idx < len(all_unresolved):
             chunk = all_unresolved[chunk_idx : chunk_idx + cards_per_round]
@@ -1718,6 +1733,7 @@ def _run_mobile_battles_impl(
                     chunk,
                     settings_obj,
                     tracker,
+                    allow_enemy_attacks=allow_enemy_attacks,
                 )
             )
             _count_move_use(move_uses, main_pokemon_clone, battle_info)
@@ -1731,15 +1747,12 @@ def _run_mobile_battles_impl(
             enemy_hp_after = max(0, enemy_hp_val)
 
             from ..move_names import format_move_name
-            from .battle_functions import enemy_attacks_enabled
 
             turns_log.append(
                 {
                     "user_attack": format_move_name(user_attack),
                     "enemy_attack": (
-                        format_move_name(enemy_attack)
-                        if enemy_attacks_enabled(settings_obj)
-                        else ""
+                        format_move_name(enemy_attack) if allow_enemy_attacks else ""
                     ),
                     "comp_hp": comp_hp_after,
                     "enemy_hp": enemy_hp_after,
