@@ -37,6 +37,9 @@
         animation: none !important;
         transition: none !important;
       }
+      #hud-root > #ankimon-hud.ankimon-avoid-bottom {
+        padding-bottom: max(6px, var(--ankimon-hud-avoid-bottom, 0px));
+      }
     `;
     const hudStyle = document.createElement("style");
     const hudRoot = document.createElement("div");
@@ -90,6 +93,96 @@
       hud.style.setProperty("--card",
         color || (dark ? "rgba(44, 44, 44, 0.75)" : "rgba(255, 255, 255, 0.75)"));
     };
+    // Avoid third-party floating buttons (e.g. AnkiHub AI chatbot) anchored in the
+    // bottom-right corner of the viewport.
+    const OVERLAY_GAP = 8;
+    const OVERLAY_CORNER_MAX_OFFSET = 120;
+    const OVERLAY_MIN_SIZE = 16;
+    const OVERLAY_MAX_WIDTH = 280;
+    const OVERLAY_MAX_HEIGHT = 220;
+    const OVERLAY_MAX_VIEWPORT_SHARE = 0.45;
+    const SKIP_OVERLAY_TAGS = new Set([
+      "HEAD", "SCRIPT", "STYLE", "META", "LINK", "TITLE", "NOSCRIPT", "TEMPLATE"
+    ]);
+    let lastAvoid = -1;
+    let lastActive = null;
+    let avoidRaf = 0;
+
+    const computeAvoidBottom = () => {
+      const rootEl = document.documentElement;
+      if (!rootEl || innerWidth <= 0 || innerHeight <= 0) return 0;
+      const maxWidth = Math.min(OVERLAY_MAX_WIDTH, innerWidth * OVERLAY_MAX_VIEWPORT_SHARE);
+      const maxHeight = Math.min(OVERLAY_MAX_HEIGHT, innerHeight * OVERLAY_MAX_VIEWPORT_SHARE);
+      const stack = [];
+      for (const child of rootEl.children) stack.push([child, false]);
+      let clearance = 0;
+      while (stack.length) {
+        const [el, inTransparentFixed] = stack.pop();
+        if (el === host || el.id === "ankimon-hud-host") continue;
+        if (SKIP_OVERLAY_TAGS.has(el.tagName)) continue;
+        const style = getComputedStyle(el);
+        if (style.display === "none" || parseFloat(style.opacity) <= 0.01) continue;
+        const pos = style.position;
+        const isCandidatePos =
+          pos === "fixed" || pos === "sticky" || (inTransparentFixed && pos === "absolute");
+        if (
+          isCandidatePos &&
+          style.pointerEvents !== "none" &&
+          style.visibility !== "hidden" &&
+          style.visibility !== "collapse"
+        ) {
+          const rect = el.getBoundingClientRect();
+          if (
+            rect.width >= OVERLAY_MIN_SIZE &&
+            rect.height >= OVERLAY_MIN_SIZE &&
+            rect.width <= maxWidth &&
+            rect.height <= maxHeight &&
+            rect.right > innerWidth * 0.5 &&
+            rect.bottom > innerHeight * 0.5 &&
+            rect.left < innerWidth &&
+            rect.top < innerHeight &&
+            innerWidth - rect.right <= OVERLAY_CORNER_MAX_OFFSET &&
+            innerHeight - rect.bottom <= OVERLAY_CORNER_MAX_OFFSET
+          ) {
+            clearance = Math.max(clearance, Math.ceil(innerHeight - rect.top + OVERLAY_GAP));
+          }
+        }
+        if (el.tagName === "SVG" || el.tagName === "svg") continue;
+        const passTransparentFixed =
+          inTransparentFixed || (pos === "fixed" && style.pointerEvents === "none");
+        if (el.shadowRoot) {
+          for (const child of el.shadowRoot.children) stack.push([child, passTransparentFixed]);
+        }
+        for (const child of el.children) stack.push([child, passTransparentFixed]);
+      }
+      if (!clearance) return 0;
+      return Math.min(clearance, Math.max(0, Math.floor(innerHeight * OVERLAY_MAX_VIEWPORT_SHARE)));
+    };
+
+    const applyAvoidance = (force = false) => {
+      const hud = hudRoot.firstElementChild;
+      if (!hud) return;
+      const isFixed = getComputedStyle(hud).position === "fixed";
+      const nextAvoid = isFixed ? computeAvoidBottom() : 0;
+      const nextActive = isFixed && nextAvoid > 0;
+      if (!force && nextAvoid === lastAvoid && nextActive === lastActive) return;
+      lastAvoid = nextAvoid;
+      lastActive = nextActive;
+      hud.style.setProperty("--ankimon-hud-avoid-bottom", `${nextAvoid}px`);
+      hud.classList.toggle("ankimon-avoid-bottom", nextActive);
+    };
+
+    const scheduleAvoidUpdate = () => {
+      if (avoidRaf) return;
+      avoidRaf = requestAnimationFrame(() => {
+        avoidRaf = 0;
+        applyAvoidance(false);
+      });
+    };
+
+    const isOnlyHostMutation = (records) =>
+      records.length > 0 && records.every((r) => r.target === host || host.contains(r.target));
+
     let watching = false;
 
     // Public API used by Python to render/update HUD content
@@ -125,6 +218,7 @@
           hudRoot.innerHTML = html || "";
           themeIsDark = Boolean(hudRoot.firstElementChild?.matches(".night_mode"));
           matchCard();
+          applyAvoidance(true);
           showChanges();
           // The glint on a name in foil goes on where it was before this card.
           for (const name of hudRoot.querySelectorAll(".foil")) {
@@ -135,6 +229,16 @@
             watching = true;
             new MutationObserver(matchCard)
               .observe(document.body, { attributeFilter: ["class", "style"] });
+            new MutationObserver((records) => {
+              if (!isOnlyHostMutation(records)) scheduleAvoidUpdate();
+            }).observe(document.documentElement, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ["style", "class", "hidden"],
+            });
+            window.addEventListener("resize", scheduleAvoidUpdate, { passive: true });
+            window.addEventListener("scroll", scheduleAvoidUpdate, { passive: true });
           }
         } catch (e) {
           try { console.error("Ankimon HUD update failed:", e); } catch (_) {}
@@ -146,7 +250,11 @@
         return showChanges();
       },
       clear: () => {
-        try { hudRoot.textContent = ""; } catch (_) {}
+        try {
+          lastAvoid = -1;
+          lastActive = null;
+          hudRoot.textContent = "";
+        } catch (_) {}
       }
     };
   } catch (e) {
