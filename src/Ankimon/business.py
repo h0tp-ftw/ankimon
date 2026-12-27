@@ -338,12 +338,12 @@ def _resolve_base_stats(pokemon_dict: dict):
 
     if is_valid_base_stats(norm_base) or _has_valid_stats(norm_base, _CP_STAT_KEYS):
         return norm_base
+    if _has_any_stat_key(norm_base):
+        return norm_base
     if raw_stats is not None and not isinstance(raw_stats, dict):
         return raw_stats
     if is_valid_base_stats(norm_stats) or _has_valid_stats(norm_stats, _CP_STAT_KEYS):
         return norm_stats
-    if _has_any_stat_key(norm_base):
-        return norm_base
     if _has_any_stat_key(norm_stats):
         return norm_stats
     if isinstance(norm_base, dict) and norm_base:
