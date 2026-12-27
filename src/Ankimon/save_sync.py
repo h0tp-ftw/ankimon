@@ -47,6 +47,8 @@ _KEYS = {
         "mobile_revlog_watermark",
         "mobile_resolved_encounters_count",
         "mobile_undo",
+        "total_encounters",
+        "total_defeated",
     ),
     "user_data": (
         "pokedex_seen",

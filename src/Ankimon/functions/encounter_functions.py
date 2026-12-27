@@ -1322,6 +1322,19 @@ def generate_random_pokemon(
     )
 
 
+def _sync_trainer_card_counters(total_encounters=None, total_defeated=None):
+    """Keep live TrainerCard lifetime counter attributes in sync."""
+    seen_cards = set()
+    for card in (getattr(services, "trainer_card", None), trainer_card):
+        if card is None or id(card) in seen_cards:
+            continue
+        seen_cards.add(id(card))
+        if total_encounters is not None:
+            card.total_encounters = int(total_encounters)
+        if total_defeated is not None:
+            card.total_defeated = int(total_defeated)
+
+
 def new_pokemon(
     pokemon: PokemonObject,
     test_window: TestWindow,
@@ -1527,6 +1540,29 @@ def new_pokemon(
             except Exception:
                 pass
 
+    # Track lifetime wild encounters separately from unique Pokedex species.
+    if (
+        db is not None
+        and not _in_bulk_resolve()
+        and hasattr(db, "increment_metadata_counters")
+    ):
+        try:
+            updated = db.increment_metadata_counters(encounters=1)
+            _sync_trainer_card_counters(
+                total_encounters=updated.get("total_encounters")
+            )
+            try:
+                from ..singletons import notify_stats_changed
+
+                notify_stats_changed()
+            except Exception:
+                pass
+        except Exception as e:
+            if services.logger is not None:
+                services.logger.log(
+                    "warning", f"Could not increment encounter count: {e}"
+                )
+
     # Observable: a fresh wild Pokemon appeared.
     events.emit(
         "encounter",
@@ -1634,9 +1670,10 @@ def save_main_pokemon_progress(
     saved_level = None
     record = moves_before = None
     try:
-        with db.pokemon_reward_transaction(
-            individual_id, expected_db_identity=db.identity_token()
-        ) as stored:
+        reward_kwargs = {"expected_db_identity": db.identity_token()}
+        if hasattr(db, "increment_metadata_counters"):
+            reward_kwargs["defeated_count"] = len(rewards)
+        with db.pokemon_reward_transaction(individual_id, **reward_kwargs) as stored:
             if stored is not None:
                 record = stored
                 moves_before = saved_moves(record)
@@ -1680,9 +1717,22 @@ def save_main_pokemon_progress(
         return main_pokemon.level
     _unsaved_defeat_rewards.pop(key, None)
 
+    in_bulk = _in_bulk_resolve()
+    if hasattr(db, "get_total_defeated"):
+        try:
+            _sync_trainer_card_counters(total_defeated=db.get_total_defeated())
+            if not in_bulk:
+                try:
+                    from ..singletons import notify_stats_changed
+
+                    notify_stats_changed()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
     levels_gained = int(record["level"]) - saved_level
     old_id, old_name = main_pokemon.id, _disp_name(main_pokemon)
-    in_bulk = _in_bulk_resolve()
     popups = settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True
 
     def notify(msg, color="#6A4DAC"):

@@ -1233,6 +1233,42 @@ def refresh_trainer(db, settings, card, keys):
             setattr(card, key.split(".")[1], settings.get(key, 0))
 
 
+def _record_mobile_lifetime_stats(db, card, encounters, defeated, after_commit):
+    """Increment lifetime counters inside the active mobile transaction."""
+    if (
+        db is None
+        or not hasattr(db, "increment_metadata_counters")
+        or (encounters <= 0 and defeated <= 0)
+    ):
+        return
+    db.increment_metadata_counters(
+        encounters=encounters,
+        defeated=defeated,
+        conn=db._get_connection(),
+    )
+    identity = db.identity_token()
+
+    def publish():
+        from ..services import services
+
+        if identity != db.identity_token() or services.db is not db:
+            return
+        seen_cards = set()
+        for target in (card, getattr(services, "trainer_card", None)):
+            if target is None or id(target) in seen_cards:
+                continue
+            seen_cards.add(id(target))
+            if hasattr(db, "get_total_encounters"):
+                target.total_encounters = db.get_total_encounters()
+            if hasattr(db, "get_total_defeated"):
+                target.total_defeated = db.get_total_defeated()
+
+    if after_commit is None:
+        publish()
+    else:
+        after_commit.append(publish)
+
+
 def _pay_trainer(db, settings, card, terms, reviews, xp, after_commit):
     """Commit trainer progression and its undo with the queue and Pokémon."""
     cash = terms.reward(reviews)
@@ -2424,6 +2460,14 @@ def _run_mobile_battles_impl(
         if encounters_fought:
             _save_encounter_count(db._get_connection(), encounter_idx)
 
+        mobile_encounters = len(history_entries_to_add)
+        mobile_defeated = sum(
+            1 for entry in history_entries_to_add if entry.get("outcome") == "defeated"
+        )
+        _record_mobile_lifetime_stats(
+            db, trainer_card, mobile_encounters, mobile_defeated, after_commit
+        )
+
         if after_commit is None:
             _publish_mobile_queue(db, logger, collection_changed=bool(caught_count))
         else:
@@ -2809,6 +2853,14 @@ def commit_replay_outcome(
             outcome_val = "caught" if choice == "catch" else "defeated"
             if outcome_data.get("companion_fainted", False):
                 outcome_val = "lost"
+
+            _record_mobile_lifetime_stats(
+                db,
+                trainer_card,
+                1,
+                1 if outcome_val == "defeated" else 0,
+                trainer_refresh,
+            )
 
             if not db.add_mobile_history_entry(
                 {

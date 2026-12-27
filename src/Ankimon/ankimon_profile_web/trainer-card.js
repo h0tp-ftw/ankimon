@@ -114,10 +114,15 @@
         text(card.level, LEFT, 178, {size: 21, weight: 600});
         text(card.xp, LEFT + 430, 178, {size: 16, fill: 'text-muted', align: 'right'});
         meter(LEFT, 190, 430, 12, 3, card.percent);
+        const cols = card.stats.length > 6 ? 4 : 3;
+        const step = cols === 4 ? 109 : 148;
+        const maxWidth = cols === 4 ? 101 : 138;
+        const valueSize = cols === 4 ? 22 : 25;
+        const labelSize = cols === 4 ? 13.5 : 15;
         card.stats.forEach(([value, label], index) => {
-            const [x, y] = [LEFT + (index % 3) * 148, 246 + Math.floor(index / 3) * 58];
-            text(value, x, y, {size: 25, weight: 600, max: 138});
-            text(label, x, y + 20, {size: 15, fill: 'text-muted'});
+            const [x, y] = [LEFT + (index % cols) * step, 246 + Math.floor(index / cols) * 58];
+            text(value, x, y, {size: valueSize, weight: 600, max: maxWidth});
+            text(label, x, y + 20, {size: labelSize, fill: 'text-muted', max: maxWidth});
         });
 
         // The trainer, and their main Pokémon in the space that is left beside them

@@ -109,7 +109,7 @@ body {
 /* A scoreboard: the number over its name. Rows with a cursor and a blue value
    are for things that the player can change. */
 /* The first and the last stat are equally far from the edge of the panel. */
-.stats { display: grid; grid-template-columns: repeat(6, max-content); justify-content: space-between; gap: 8px 16px; margin: 0; cursor: default; }
+.stats { display: grid; grid-template-columns: repeat(8, max-content); justify-content: space-between; gap: 8px 12px; margin: 0; cursor: default; }
 .stats div { display: flex; flex-direction: column-reverse; }
 .stats dt { font-size: 0.85rem; color: var(--text-muted); }
 .stats dd {
@@ -284,6 +284,7 @@ body {
 .tabbed #badges-title { display: none; }  /* The tab already says it. */
 .tabbed #badges-title + span { font-size: 0.94rem; }
 @media (max-width: 1050px) {
+    .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .pokemon { grid-template-columns: minmax(0, 1fr); }
     .badges { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 }

@@ -87,6 +87,8 @@
             value: d => (d.caught > 0 && d.shinies > 0 ? `1 in ${number(Math.round(d.caught / d.shinies))}` : '—'),
             help: 'How often a Pokémon you own is shiny.',
         },
+        encounters: {icon: 'safari-ball', value: d => number(d.total_encounters), help: 'Wild Pokémon you have encountered.'},
+        defeated: {icon: 'muscle-band', value: d => number(d.total_defeated), help: 'Wild Pokémon you have defeated.'},
     };
 
     function renderTrainer(data) {
