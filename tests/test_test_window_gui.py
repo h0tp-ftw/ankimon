@@ -1226,3 +1226,43 @@ def test_a_new_shake_retires_the_previous_turns_chain(make_window):
     # Retiring the old chain also settles both sprites, so the side the new
     # chain does not cover cannot stay frozen at a mid-shake offset.
     assert win._main_shake_offset == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "name, gender, shiny, parts",
+    [
+        ("Mawile", "F", False, ["Mawile", "♀", ""]),
+        ("Nidoran♀", "F", False, ["Nidoran", "♀", ""]),
+        ("Ralts", "Male", True, ["Ralts", "♂", " 🌠"]),
+        ("Ditto", "N", False, ["Ditto", "", ""]),
+        ("Squawkabilly", "M", True, ["Squawkabilly", "♂", " 🌠"]),
+    ],
+)
+def test_gender_follows_the_name_and_stays_clear_of_the_level(
+    tw_module, qapp, name, gender, shiny, parts
+):
+    from PyQt6.QtGui import QFont, QPainter, QPixmap
+
+    drawn = []
+
+    class Painter(QPainter):
+        def drawText(self, x, y, text):
+            drawn.append((x, text, self.fontMetrics().horizontalAdvance(text)))
+
+    pixmap = QPixmap(556, 300)
+    painter = Painter(pixmap)
+    font = QFont(painter.font())
+    font.setPixelSize(20)
+    painter.setFont(font)
+    pokemon = types.SimpleNamespace(gender=gender, shiny=shiny)
+    tw_module.draw_battle_name(painter, 48, 67, 131, name, pokemon)
+    stretch_after = painter.font().stretch()
+    painter.end()
+
+    assert [text for _, text, _ in drawn] == parts
+    x = 48
+    for start, _, width in drawn:
+        assert start == x
+        x += width
+    assert x <= 48 + 131
+    assert stretch_after == font.stretch()
