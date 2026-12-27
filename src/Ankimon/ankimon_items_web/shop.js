@@ -115,10 +115,10 @@
     };
 
     // The battle went on while this page was open.
-    window.refreshBalls = function (throwing, owned, wishes) {
+    window.refreshBalls = function (owned, rest) {
         if (!state.data) return;
         const before = state.data;
-        state.data = {...before, ...wishes, throw: throwing};
+        state.data = {...before, ...rest};
         for (const item of state.data.items) {
             // A review can give the last item that a goal needs, so those count too.
             if (item.category === 'pokeball' || before.wishlist_goals?.[item.name]) item.owned_quantity = owned[item.name] || 0;
@@ -183,6 +183,8 @@
         $('category-title').textContent = openPlace().label;
         $('category-select').value = state.view + ' ' + state.category;
 
+        const list = [state.view, state.category, state.search].join();
+        const place = shownTiles().indexOf(state.tiles.get(state.last));
         const visible = items.filter((item) => matches(item, state.view, state.category));
         const inShop = state.view === 'in_shop';
         const everyDay = inShop ? state.data.every_day || [] : [];
@@ -206,15 +208,20 @@
         $('empty-state').textContent = emptyText();
 
         const item = visible.find((entry) => entry.name === state.selected);
+        const tiles = shownTiles();
+        // The arrow keys go on from the last item. If an action took it away, such as a
+        // sale, they go on from the one that has its place now.
+        if (list === state.list && place >= 0 && !tiles.includes(state.tiles.get(state.last))) {
+            state.last = tiles[Math.min(place, tiles.length - 1)]?.dataset.itemName;
+        }
         const last = state.tiles.get(item?.name ?? state.last);
-        const entry = last?.isConnected ? last : document.querySelector('.item-tile');
-        for (const tile of document.querySelectorAll('#items-grid .item-tile')) {
+        const entry = tiles.includes(last) ? last : tiles[0];
+        for (const tile of tiles) {
             tile.setAttribute('aria-current', String(tile.dataset.itemName === item?.name));
             tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
         }
         explain(item);
         uncover(true);
-        const list = [state.view, state.category, state.search].join();
         if (list !== state.list) {
             state.list = list;
             scroller().scrollTop = 0;
@@ -224,6 +231,7 @@
         }
         keepFocus(focused, item);
         if ($('sell-modal').open) paintSale();
+        if ($('confirm-modal').open) paintReroll();
     }
 
     function showSelected() {
@@ -695,16 +703,20 @@
 
     // ---------- Reroll ----------
     function onReroll() {
-        const {cash, reroll_cost: cost, skip_reroll_confirm: skip} = state.data;
-        if (skip) {
+        if (state.data.skip_reroll_confirm) {
             reroll();
             return;
         }
-        $('confirm-cost').textContent = money(cost);
-        $('confirm-balance').textContent = money(cash - cost);
+        paintReroll();
         $('confirm-skip').setAttribute('aria-pressed', 'false');
         $('confirm-modal').showModal();
         $('confirm-ok').focus();
+    }
+
+    function paintReroll() {
+        const {cash, reroll_cost: cost} = state.data;
+        $('confirm-cost').textContent = money(cost);
+        $('confirm-balance').textContent = money(cash - cost);
     }
 
     function confirmReroll() {
@@ -987,6 +999,7 @@
             .sort((a, b) => a.ahead - b.ahead || a.aside - b.aside)[0]?.target;
     }
 
+    const shownTiles = () => Array.from(document.querySelectorAll('#items-grid .item-tile'));
     const currentTile = () => document.querySelector('#items-grid .item-tile[aria-current="true"]');
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
     const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
