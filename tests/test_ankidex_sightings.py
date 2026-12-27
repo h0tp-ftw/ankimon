@@ -74,6 +74,10 @@ def test_every_sighting_has_secret_badges_with_names():
     for earned in badges.SIGHTING_BADGES.values():
         assert set(earned) <= badges.SECRET_BADGES
         assert not {names[str(badge)] for badge in earned} & {"changed", "Add"}
+    # Each sighting has a badge that no other one gives.
+    given = [badge for earned in badges.SIGHTING_BADGES.values() for badge in earned]
+    for earned in badges.SIGHTING_BADGES.values():
+        assert any(given.count(badge) == 1 for badge in earned)
 
 
 def test_a_secret_badge_is_new_only_once(monkeypatch):

@@ -17,6 +17,7 @@
     "In Items, press Ctrl+F (⌘F on Mac) to search the whole bag. Press Return once to focus the results, then choose a row.",
     "A Potion can move to the top when you only need a few HP. The number beside a healing item shows how much HP you would actually recover.",
     "Flee waits for the next battle round. If Shadow Tag blocks it, a Flee now item such as a Smoke Ball can get you out immediately.",
+    "Running out of time or HP? Throw a Poké Ball from Items to catch a wild Pokémon before it faints. Each row shows your chance.",
     "See which Pokémon you've caught in Ankimon → Collection → Ankidex.",
     "See your badges in Ankimon → Profile → Achievements.",
     "Use Ankimon → Share Pokémon to copy your Pokémon and open the Showdown Teambuilder.",
@@ -53,6 +54,6 @@
     "You can customize what information is shown in your Discord Rich Presence. Check out the 'Discord Rich Presence Text' setting!",
     "You can set your trainer's name in the settings. Choose a name that fits your style with the 'Trainer Name' setting!",
     "Create and restore backups in Ankimon → Saves & Backups → Backup Manager.",
-    "You can enable Developer Mode in the settings for unlimited backups! Ankimon will take a backup every time it opens."
+    "You can enable Startup Backups in the settings to back up each time Anki opens and keep automatic backups for 14 days."
   ]
 }

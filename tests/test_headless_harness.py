@@ -779,6 +779,59 @@ def test_toxel_evolves_by_nature_on_level_up():
     assert result["xp_share_modest"] == [10184]
 
 
+def test_only_finished_rounds_count_for_poke_balls():
+    """A round the engine could not fight keeps the Quick Ball's first-round bonus."""
+    result = _subrun(
+        "from unittest.mock import patch\n"
+        "from harness.driver import Driver\n"
+        "d = Driver(settings_overrides={'battle.cards_per_round': 1})\n"
+        "import Ankimon.battle_loop as loop\n"
+        "d.set_enemy(species='Snorlax', level=60)\n"
+        "enemy = d.services.enemy_pokemon\n"
+        "with patch.object(loop, 'simulate_battle_with_poke_engine',\n"
+        "                  return_value=None):\n"
+        "    d.answer('good')\n"
+        "failed = enemy.battle_rounds\n"
+        "d.answer('good')\n"
+        f"print({_MARKER!r} + json.dumps([failed, enemy.battle_rounds]))"
+    )
+    assert result == [0, 1]
+
+
+def test_a_battle_turn_gives_the_next_ball_throw():
+    """Not each card, but also a turn that is spent on fleeing."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(settings_overrides={'battle.cards_per_round': 2})\n"
+        "d.set_enemy(species='Snorlax', level=60)\n"
+        "enemy, tracker = d.services.enemy_pokemon, d.services.tracker\n"
+        "seen = []\n"
+        "for flee in (False, True):\n"
+        "    enemy.ball_thrown, tracker.flee_requested = True, flee\n"
+        "    for _ in range(2):\n"
+        "        d.answer('good')\n"
+        "        seen.append(enemy.ball_thrown)\n"
+        f"print({_MARKER!r} + json.dumps(seen))"
+    )
+    assert result == [True, False, True, False]
+
+
+def test_a_caught_pokemon_is_replaced_instead_of_fought():
+    """If no new one could be made after the catch, the next round tries again."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "d = Driver(settings_overrides={'battle.cards_per_round': 1})\n"
+        "d.set_enemy(species='Snorlax', level=60)\n"
+        "enemy = d.services.enemy_pokemon\n"
+        "enemy.already_caught = True\n"
+        "names = [e['type'] for e in d.answer('good')]\n"
+        f"print({_MARKER!r} + json.dumps("
+        "[enemy.already_caught, enemy.battle_rounds, 'encounter' in names, "
+        "'battle' in names, 'error' in names]))"
+    )
+    assert result == [False, 0, True, False, False]
+
+
 def test_constant_decides_evolution_on_both_paths():
     """The level-up prompt and "Evolve now" offer an individual the same form."""
     result = _subrun(
@@ -831,4 +884,7 @@ if __name__ == "__main__":
     test_victory_path_still_consults_the_store_when_there_is_no_main_record()
     test_toxel_evolves_by_nature_on_level_up()
     test_constant_decides_evolution_on_both_paths()
+    test_only_finished_rounds_count_for_poke_balls()
+    test_a_battle_turn_gives_the_next_ball_throw()
+    test_a_caught_pokemon_is_replaced_instead_of_fought()
     print("headless harness tests: OK")

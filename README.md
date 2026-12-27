@@ -197,6 +197,7 @@ Support my Caffeine Addiction (something that helps building this Addon):
 2. **Catch Pokémon:** As you review your Anki cards, encounter and catch Pokémon to add to your collection.
    Your Ankidex remembers each form you catch or receive in a trade, even after you release, evolve or trade it away. The reviewer Pokéball indicator and encounter Capture Requirements use this history. Seeing a Pokémon alone does not count as catching it.
    Under **Battle → Automatic Battle**, select **Catch if uncollected**. By default, **Current collection (Living Dex)** catches a form again when you no longer own a copy. To skip forms you've already caught, open **What Counts as Collected?** and choose **Ankidex history**.
+   Throw a Poké Ball from the Bag or the reviewer's Items list to catch a Pokémon before it faints. The shop has Poké Balls every day. Better ones are there more often as your trainer level rises, and you can find balls while you review.
    Use an escape item from the Bag to leave a battle and encounter a new Pokémon. A successful escape uses one item; if the encounter cannot be replaced, Ankimon reports whether the item was returned to your Bag.
 3. **Training:** Train your Pokémon using various methods to strengthen them for battles.
 
@@ -210,7 +211,7 @@ Support my Caffeine Addiction (something that helps building this Addon):
 
    HP training recalculates maximum HP without healing or reviving your Pokémon. Trained stats and the reviewer HP display update immediately. Training during an encounter preserves current HP, boosts, statuses, moves, held items, and field conditions, including copied stats from Transform and Aegislash's active stance.
 
-   In Pokémon details, a ready level evolution has an Evolve button even when an item evolution is also available; item requirements appear as hints. Use evolution items from the Bag, not the Pokémon details screen. If the same item can evolve a Pokémon into both a regional and a standard form, the active region's form takes priority; otherwise the standard form is chosen. Regional item evolutions with no standard alternative for that item remain available in any region.
+   In the Pokémon PC, the Evolution tab has an **Evolve** button. Click an evolution to pick it: the button says which item it uses, or what is missing. If several are possible and you haven't picked one, it asks you which. An item is only used up when you confirm. You can also use evolution items from the Bag. If the same item can evolve a Pokémon into both a regional and a standard form, the active region's form takes priority; otherwise the standard form is chosen. Regional item evolutions with no standard alternative for that item remain available in any region.
 
    When choosing a Pokémon for an item in the web Bag, search by its custom nickname, localized species name, or English species name (including internal names such as `wooperpaldea`). Custom nicknames remain separate from species names; automatically assigned English names do not replace localized species names.
 4. **Battles:** Challenge other users on Pokémon Showdown to battles using your trained Pokémon.

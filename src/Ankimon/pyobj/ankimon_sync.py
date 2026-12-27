@@ -606,12 +606,27 @@ def setup_ankimon_sync_hooks(
                                     if caught_names
                                     else ""
                                 )
-                                tooltip(
-                                    f"⚔ Auto-resolved {resolved} mobile/web reviews! +{xp_gained:,} XP, +{cash_gained:,}¥.{caught_str}"
-                                )
+                                battles = "battle" if resolved == 1 else "battles"
+                                # A battle that ran out of reviews keeps them.
+                                kept = result.get("unfinished_reviews", 0)
+                                if kept and not resolved:
+                                    tooltip(
+                                        f"⚔ Mobile/web reviews synced: {', '.join(msg_parts)}! "
+                                        "They can't finish a battle yet, so they wait in the queue."
+                                    )
+                                else:
+                                    kept_str = (
+                                        f" The last battle isn't over, so {kept} "
+                                        f"{'review waits' if kept == 1 else 'reviews wait'} in the queue."
+                                        if kept
+                                        else ""
+                                    )
+                                    tooltip(
+                                        f"⚔ Auto-resolved {resolved} mobile/web {battles}! +{xp_gained:,} XP, +{cash_gained:,}¥.{caught_str}{kept_str}"
+                                    )
                                 logger.log(
                                     "info",
-                                    f"Auto-resolved {resolved} mobile/web reviews on active DB. +{xp_gained:,} XP, +{cash_gained:,}¥.{caught_str}",
+                                    f"Auto-resolved {resolved} mobile/web {battles} on active DB. +{xp_gained:,} XP, +{cash_gained:,}¥.{caught_str} Kept for an unfinished battle: {kept}.",
                                 )
                             else:
                                 error_msg = result.get("error", "Unknown error")

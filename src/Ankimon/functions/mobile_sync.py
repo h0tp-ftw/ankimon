@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from typing import NamedTuple
 
 from ..study_day import study_day_key, study_day_start
+from .gift_lock import why_locked
 
 _mobile_sync_lock = threading.Lock()
 
@@ -44,6 +45,9 @@ def mobile_sync_guard(*, wait=True):
 _desktop_session_revlog_ids: set[int] = set()
 _desktop_session_card_ids: set[int] = set()
 MOBILE_QUEUE_CAP = 10_000
+# Some battles never end, such as Splash against Harden. Without a limit, one of
+# them would hold back every review behind it.
+AUTO_RESOLVE_TURN_LIMIT = 100
 
 
 def _mobile_battle_language() -> str:
@@ -333,8 +337,8 @@ def _xp_share_split(
 
     Returns ``(xp_kept_by_earner, {target_id: xp_for_target, ...})``. The
     targets dict is empty when there's nothing to share (XP-Share unset,
-    no positive XP, or — classic only — the holder is the earner itself or
-    no longer exists).
+    no positive XP, or — classic only — the holder is the earner itself, no
+    longer exists or is a locked gift).
     """
     if earned_xp <= 0:
         return earned_xp, {}
@@ -364,8 +368,10 @@ def _xp_share_split(
     xp_share_id = settings_obj.get("trainer.xp_share") if settings_obj else None
     if not xp_share_id or str(xp_share_id) == str(earner_id):
         return earned_xp, {}
-    if db is not None and db.get_pokemon(xp_share_id) is None:
-        return earned_xp, {}  # The holder was released or traded away.
+    if db is not None:
+        holder = db.get_pokemon(xp_share_id)
+        if holder is None or why_locked(holder, db):
+            return earned_xp, {}  # It is gone, or the player can't use it yet.
     share_half = int(earned_xp * 0.5)
     return earned_xp - share_half, {xp_share_id: share_half}
 
@@ -810,6 +816,7 @@ def _companion_details(companion):
         "companion_name": companion.display_name,
         "companion_level": companion.level,
         "companion_shiny": bool(companion.shiny),
+        "companion_gift": bool(companion.gift_id),
     }
 
 
@@ -1049,31 +1056,39 @@ def replay_in_progress(db) -> bool:
     )
 
 
-def _remember_replay(db, unfinished):
+def _remember_replay(db):
     """Save which reviews this replay covers, for ``replay_in_progress``.
 
     Queue ids only grow, so this never needs clearing once they are resolved, and
-    Undo brings a paused replay back with its reviews. A battle that ran out of
-    reviews used all of them, so the player has nothing left to play by hand.
+    Undo brings a paused replay back with its reviews. That includes a battle that
+    ran out of reviews: the page tells the player to come back with more (#1443).
     """
-    end = None
-    if not unfinished:
-        end = db.execute(
-            "SELECT MAX(id) FROM pending_mobile_battles WHERE resolved = 0"
-        ).fetchone()[0]
+    end = db.execute(
+        "SELECT MAX(id) FROM pending_mobile_battles WHERE resolved = 0"
+    ).fetchone()[0]
     saved = db.execute(
         "SELECT value FROM metadata WHERE key = 'mobile_replay_end'"
     ).fetchone()
-    if (saved and saved[0]) == (None if end is None else str(end)):
+    if end is None or (saved and saved[0] == str(end)):
         return
     with db._get_connection() as conn:
-        if end is None:
-            conn.execute("DELETE FROM metadata WHERE key = 'mobile_replay_end'")
-        else:
-            conn.execute(
-                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('mobile_replay_end', ?)",
-                (str(end),),
-            )
+        conn.execute(
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES ('mobile_replay_end', ?)",
+            (str(end),),
+        )
+
+
+def _release_replay(conn, first_id):
+    """Auto-Resolve All took over the battle that starts at review ``first_id``.
+
+    A sync may finish it now. The reviews before it stay part of the replay, so
+    Undo still brings the replay back with them.
+    """
+    conn.execute(
+        "UPDATE metadata SET value = ? "
+        "WHERE key = 'mobile_replay_end' AND CAST(value AS INTEGER) >= ?",
+        (str(first_id - 1), first_id),
+    )
 
 
 class StaleMobileReplay(ValueError):
@@ -1463,7 +1478,7 @@ def run_mobile_battles(
                         and settings_obj.get("mobile.resolution_mode") == "auto"
                     ):
                         try:
-                            _remember_replay(db, outcome["unfinished"])
+                            _remember_replay(db)
                         except sqlite3.Error as error:
                             if logger:
                                 logger.log(
@@ -1621,7 +1636,7 @@ def _run_mobile_battles_impl(
             if selected_override is None:
                 try:
                     data = db.get_pokemon(companion_override_id)
-                    if data:
+                    if data and not why_locked(data, db):
                         from ..pyobj.pokemon_obj import PokemonObject
 
                         pkmn = PokemonObject(**data)
@@ -1992,11 +2007,15 @@ def _run_mobile_battles_impl(
         current_battle_cash = 0
 
     move_uses = {}
+    uses_before_battle = {}
     hp_lost = 0
     encounters_fought = 0
     reviews_spent_for_resolved = 0
     resolved_encounters = 0
     current_encounter_reviews = 0
+    battle_turns = 0
+    unfinished_reviews = 0
+    stopped = False
 
     caught_pokemon = []
     defeated_pokemon = []
@@ -2041,6 +2060,7 @@ def _run_mobile_battles_impl(
                         }
                     )
                     if cb_res is False:
+                        stopped = True
                         break
                 except TypeError:
                     try:
@@ -2048,6 +2068,7 @@ def _run_mobile_battles_impl(
                             total_reviews_processed, len(reviews_to_process)
                         )
                         if cb_res is False:
+                            stopped = True
                             break
                     except Exception:
                         pass
@@ -2069,6 +2090,7 @@ def _run_mobile_battles_impl(
                 if current_enemy_pokemon is None:
                     encounters_fought += 1
                     current_encounter_reviews = len(current_turn_reviews)
+                    uses_before_battle = {k: list(v) for k, v in move_uses.items()}
 
                     _seed_encounter(current_turn_reviews[0])
                     encounter_idx += 1
@@ -2112,7 +2134,9 @@ def _run_mobile_battles_impl(
                     mutator_full_reset = 1
                     engine_state = None
                     hp_lost = 0
+                    battle_turns = 0
 
+                battle_turns += 1
                 engine_state, mutator_full_reset, battle_info, _, _ = _simulate_turn(
                     main_pokemon_clone,
                     current_enemy_pokemon,
@@ -2254,9 +2278,12 @@ def _run_mobile_battles_impl(
                     for c in team_clones:
                         _heal_to_full(c)
 
-                elif isinstance(companion_hp, (int, float)) and companion_hp <= 0:
+                elif (
+                    fainted := isinstance(companion_hp, (int, float))
+                    and companion_hp <= 0
+                ) or battle_turns >= AUTO_RESOLVE_TURN_LIMIT:
                     if commit:
-                        remember("lost")
+                        remember("lost" if fainted else "escaped")
 
                     reviews_spent_for_resolved += current_encounter_reviews
                     resolved_encounters += 1
@@ -2265,8 +2292,17 @@ def _run_mobile_battles_impl(
                         _heal_to_full(c)
 
         total_reviews_processed -= len(current_turn_reviews)
-        if commit and current_enemy_pokemon is not None:
-            remember("escaped")
+        if current_enemy_pokemon is not None:
+            # The reviews ran out, or the player pressed Stop, before anyone
+            # fainted. As in a replay, nothing of this battle is saved and its
+            # reviews stay in the queue until there are enough to finish it.
+            unfinished_reviews = current_encounter_reviews
+            total_reviews_processed -= unfinished_reviews
+            encounters_fought -= 1
+            encounter_idx -= 1
+            move_uses = uses_before_battle
+            if commit:
+                gained_cash = terms.reward(total_reviews_processed)
     finally:
         utils.load_collected_pokemon_ids = orig_load_ids
 
@@ -2380,6 +2416,10 @@ def _run_mobile_battles_impl(
         res_ids = [r["id"] for r in reviews_list[:total_reviews_processed]]
         for rid in res_ids:
             db.mark_mobile_battle_resolved(rid)
+        if unfinished_reviews and not stopped:
+            _release_replay(
+                db._get_connection(), reviews_list[total_reviews_processed]["id"]
+            )
 
         if encounters_fought:
             _save_encounter_count(db._get_connection(), encounter_idx)
@@ -2401,6 +2441,7 @@ def _run_mobile_battles_impl(
             "trainer_xp_gained": total_trainer_xp,
             "caught_list": caught_pokemon_list,
             "reviews_processed": total_reviews_processed,
+            "unfinished_reviews": unfinished_reviews,
         }
     else:
         # Estimate extrapolation
@@ -2446,8 +2487,11 @@ def _run_mobile_battles_impl(
         else:
             encounters_count = resolved_encounters
 
-        # Show the same carried reviews, held item and daily cap as payment.
+        # Show the same carried reviews, held item and daily cap as payment. A
+        # battle that won't finish pays nothing yet.
         total_reviews_count = len(reviews_list)
+        if not extra_reviews:
+            total_reviews_count -= unfinished_reviews
         cash_gained = terms.reward(total_reviews_count)
 
         return {
@@ -2752,6 +2796,7 @@ def commit_replay_outcome(
             comp_name = outcome_data.get("companion_name")
             comp_level = outcome_data.get("companion_level")
             comp_shiny = outcome_data.get("companion_shiny", False)
+            comp_gift = outcome_data.get("companion_gift", False)
             if not comp_name:
                 comp_name = "Companion"
                 comp_level = 5
@@ -2759,6 +2804,7 @@ def commit_replay_outcome(
                     comp_name = getattr(main_pokemon, "display_name", "Companion")
                     comp_level = getattr(main_pokemon, "level", 5)
                     comp_shiny = getattr(main_pokemon, "shiny", False)
+                    comp_gift = getattr(main_pokemon, "gift_id", None)
 
             outcome_val = "caught" if choice == "catch" else "defeated"
             if outcome_data.get("companion_fainted", False):
@@ -2773,6 +2819,7 @@ def commit_replay_outcome(
                     "enemy_shiny": enemy_pokemon.shiny,
                     "companion_name": comp_name,
                     "companion_shiny": bool(comp_shiny),
+                    "companion_gift": bool(comp_gift),
                     "companion_level": comp_level,
                     "outcome": outcome_val,
                     "xp_gained": battle_xp if outcome_val == "defeated" else 0,

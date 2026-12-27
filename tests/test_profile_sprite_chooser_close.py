@@ -3,7 +3,7 @@
 When the Ankimon shell window closes (or is hidden programmatically), the
 profile web view stays alive in memory. If the trainer sprite chooser was
 open, reopening Profile without an explicit action would show the stale
-modal covering the screen.
+modal covering the screen. The pop-up for a gift code closes in the same place.
 """
 
 import importlib
@@ -25,6 +25,10 @@ _ROOT = Path(__file__).resolve().parent.parent
 _SRC = _ROOT / "src"
 _PROFILE_JS = _SRC / "Ankimon" / "ankimon_profile_web" / "profile.js"
 _NODE = shutil.which("node")
+CLOSE_BOTH = [
+    "window.closeChooser && window.closeChooser();"
+    "window.closeGift && window.closeGift();"
+]
 
 
 def _install_qt_stubs():
@@ -257,15 +261,15 @@ process.stdout.write(JSON.stringify({
     assert out["missingFocusTargetInert"] is False
 
 
-def test_close_profile_sprite_chooser_guards_missing_view_and_page(shop_obj):
+def test_close_profile_pop_ups_guards_missing_view_and_page(shop_obj):
     shell_no_view, _ = _make_shell_stub(shop_obj, has_profile_view=False)
-    shell_no_view._close_profile_sprite_chooser()
+    shell_no_view._close_profile_pop_ups()
 
     shell_no_page, _ = _make_shell_stub(shop_obj, profile_page=None, has_profile_view=True)
-    shell_no_page._close_profile_sprite_chooser()
+    shell_no_page._close_profile_pop_ups()
 
     delattr(shell_no_view, "webview_profile")
-    shell_no_view._close_profile_sprite_chooser()
+    shell_no_view._close_profile_pop_ups()
 
 
 def test_close_event_closes_profile_sprite_chooser(shop_obj):
@@ -278,7 +282,7 @@ def test_close_event_closes_profile_sprite_chooser(shop_obj):
     assert backup_page.scripts == [
         "if (window.retireBackupConfirmation) window.retireBackupConfirmation();"
     ]
-    assert profile_page.scripts == ["window.closeChooser && window.closeChooser();"]
+    assert profile_page.scripts == CLOSE_BOTH
     shell._save_geometry.assert_called_once_with()
     event.ignore.assert_not_called()
 
@@ -305,7 +309,7 @@ def test_hide_event_closes_chooser_only_when_not_spontaneous(shop_obj):
     non_spontaneous.spontaneous.return_value = False
     shop_obj.AnkimonItemsWeb.hideEvent(shell, non_spontaneous)
 
-    assert profile_page.scripts == ["window.closeChooser && window.closeChooser();"]
+    assert profile_page.scripts == CLOSE_BOTH
     assert len(backup_page.scripts) == 1
 
     profile_page.scripts.clear()
@@ -330,7 +334,7 @@ def test_load_screen_closes_profile_sprite_chooser_when_leaving_profile(shop_obj
 
     # Switching away from SCREEN_PROFILE closes the chooser.
     shop_obj.AnkimonItemsWeb.load_screen(shell, shop_obj.SCREEN_ITEMS)
-    assert profile_page.scripts == ["window.closeChooser && window.closeChooser();"]
+    assert profile_page.scripts == CLOSE_BOTH
     assert shell.current_screen == shop_obj.SCREEN_ITEMS
 
     profile_page.scripts.clear()
@@ -354,10 +358,11 @@ def test_closing_items_does_not_start_an_unused_profile_page(shop_obj):
     assert profile_page.scripts == []
 
 
+@pytest.mark.parametrize("asked_for", ["sprite", "gift"])
 @pytest.mark.parametrize("exit_kind", ["close", "hide", "switch", "minimize", "defer"])
-def test_sprite_request_during_initial_profile_load(shop_obj, exit_kind):
+def test_sprite_request_during_initial_profile_load(shop_obj, exit_kind, asked_for):
     shell, _ = _make_shell_stub(shop_obj, defer_close=exit_kind == "defer")
-    shell._pending_profile_action = "sprite"
+    shell._pending_profile_action = asked_for
     shell.loaded_screens = {shop_obj.SCREEN_PROFILE, shop_obj.SCREEN_ITEMS}
     shell.ready_screens = {shop_obj.SCREEN_ITEMS}
     event = MagicMock()
@@ -373,4 +378,4 @@ def test_sprite_request_during_initial_profile_load(shop_obj, exit_kind):
     # Simulate the initial WebChannel request arriving after the window event.
     shell.profile_data = SimpleNamespace(get_profile_data=lambda: {})
     action = shop_obj.TrainerBridge(shell).getProfile()["action"]
-    assert action == ("sprite" if exit_kind in ("minimize", "defer") else None)
+    assert action == (asked_for if exit_kind in ("minimize", "defer") else None)

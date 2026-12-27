@@ -133,4 +133,8 @@ def test_anki_still_asks_its_add_on_manager():
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.FunctionDef)
     }
-    assert "mgr.get_updated_addons(items)" in functions["handle_update_info"]
+    # The second is that of Anki 2.1.66.
+    assert any(
+        call in functions["handle_update_info"]
+        for call in ("mgr.get_updated_addons(items)", "mgr.updates_required(")
+    )
