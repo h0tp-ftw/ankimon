@@ -2053,6 +2053,8 @@ def _caught_hp(enemy_pokemon: PokemonObject, max_hp: int, ball: str) -> int:
         or not math.isfinite(hp)
     ):
         return max_hp
+    if hp <= 0:
+        return max_hp
     return max(1, min(max_hp, int(hp)))
 
 

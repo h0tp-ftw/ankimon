@@ -77,6 +77,8 @@ def chance_text(chance):
 
 def apply_friendship_bonus(gain: int, pokemon: dict) -> int:
     """Apply Soothe Bell and Luxury Ball bonuses to a friendship gain."""
+    if gain <= 0:
+        return gain
     if pokemon.get("held_item") == "soothe-bell":
         gain = int(gain * 1.5)
     if str(pokemon.get("pokeball") or "").strip().lower() == "luxury-ball":
