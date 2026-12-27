@@ -67,7 +67,9 @@ def _immediate_transaction(conn):
         conn.release_lease()
 
 
-def save_item_evolution(db, expected_pokemon, evolved_pokemon, item_name) -> bool:
+def save_item_evolution(
+    db, expected_pokemon, evolved_pokemon, item_name, *, register_prevo: bool = True
+) -> bool:
     """Atomically save the evolved Pokémon, charge one item, and record history.
 
     Return False for a stale/deleted expected_pokemon or missing item. Database
@@ -80,7 +82,11 @@ def save_item_evolution(db, expected_pokemon, evolved_pokemon, item_name) -> boo
         or not item_name
     ):
         return False
-    species_ids = (int(expected_pokemon["id"]), int(evolved_pokemon["id"]))
+    species_ids = (
+        (int(expected_pokemon["id"]), int(evolved_pokemon["id"]))
+        if register_prevo
+        else (int(evolved_pokemon["id"]),)
+    )
     evolved_pokemon = db._canonicalize_pokemon_hp(evolved_pokemon)
     evolved_data = db._obfuscate(evolved_pokemon)
 

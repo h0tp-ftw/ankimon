@@ -158,6 +158,13 @@ GROUPS = [
                     {"heading": "Day and night"},
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
+                    {"heading": "Pokédex"},
+                    {
+                        "key": "evolution.register_prevo_in_pokedex",
+                        "label": "Register Pre-Evolutions on Evolution",
+                        "description": "Mark the pre-evolution as caught in the Ankidex when a Pokémon evolves.",
+                        "type": "boolean",
+                    },
                 ],
             },
         ],

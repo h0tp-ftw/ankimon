@@ -34,6 +34,7 @@ DEFAULT_CONFIG = {
     "battle.auto_move_replacement": False,
     "evolution.friendship_time_enabled": True,
     "evolution.count_missed_move_uses": False,
+    "evolution.register_prevo_in_pokedex": True,
     "evolution.day_start_hour": 6,
     "evolution.night_start_hour": 18,
     "evolution.timezone_auto": True,

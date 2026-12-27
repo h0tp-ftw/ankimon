@@ -871,7 +871,12 @@ class EvoWindow(QWidget):
             expected_pokemon = deepcopy(pokemon) if item_name else None
 
             # Record the old species before replacing its only recoverable record.
-            if not item_name and hasattr(db, "mark_as_caught"):
+            register_prevo = (
+                services.settings is None
+                or services.settings.get("evolution.register_prevo_in_pokedex", True)
+                is not False
+            )
+            if not item_name and register_prevo and hasattr(db, "mark_as_caught"):
                 try:
                     db.mark_as_caught(int(prevo_id))
                 except Exception as e:
@@ -1054,7 +1059,11 @@ class EvoWindow(QWidget):
                         services.db is db
                         and db.db_path == source_db_path
                         and save_item_evolution(
-                            db, expected_pokemon, pokemon, item_name
+                            db,
+                            expected_pokemon,
+                            pokemon,
+                            item_name,
+                            register_prevo=register_prevo,
                         )
                     )
                 except Exception as e:

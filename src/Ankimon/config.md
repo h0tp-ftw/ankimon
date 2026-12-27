@@ -46,6 +46,10 @@ Ankimon compares the current moves with newly offered moves. It weighs what each
 
 Automatic choices never replace a locked move. You lock and unlock moves in the **Pokémon PC**, and a move you teach there yourself is locked right away. If all four moves are locked, nothing changes. Otherwise a message names the forgotten move, and the Pokémon PC lets you take back the last automatic change. To teach an available move yourself, open the Pokémon PC, select the Pokémon and click the move you want to replace. Turning the setting on also settles move choices from mobile reviews that were still waiting.
 
+### Evolution
+
+- **Register pre-evolutions** (`evolution.register_prevo_in_pokedex`, default: `true`) is under **Training → Evolution**. When enabled, evolving a Pokémon marks its pre-evolution as caught in the Ankidex before updating the record. When disabled, evolving skips marking the pre-evolution as caught.
+
 ### Level cap
 
 `misc.remove_level_cap` [true/false] (default: false): Allow Pokémon to level beyond 100.

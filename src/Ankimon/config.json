@@ -16,6 +16,8 @@
     "battle.daily_average": 100,
     "battle.auto_move_replacement": false,
 
+    "evolution.register_prevo_in_pokedex": true,
+
     "controls.pokemon_buttons": "on",
     "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
