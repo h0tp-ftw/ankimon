@@ -636,10 +636,17 @@ def on_review_card(*args):
                             else None,
                         )
                     if enemy_smart:
+                        preview_user_move = (
+                            user_attack
+                            if (lost_turn_to_swap or user_forced)
+                            else expected_attack(
+                                main_pokemon.attacks, fallback=user_attack
+                            )
+                        )
                         enemy_attack = choose_best_move(
                             main_pokemon,
                             enemy_pokemon,
-                            user_attack,
+                            preview_user_move,
                             live_state=s.new_state,
                             mutator_full_reset=s.mutator_full_reset,
                             fallback=enemy_attack,
