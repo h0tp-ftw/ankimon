@@ -118,7 +118,7 @@ class Popup:
         assert _wait_until(
             lambda: self.js(
                 "innerHeight >= Math.ceil("
-                "document.getElementById('page').getBoundingClientRect().height)"
+                "document.getElementById('page')?.getBoundingClientRect().height)"
             )
         ), "Window did not resize to fit the page"
         spot = self.js(script)

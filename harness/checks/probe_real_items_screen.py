@@ -161,7 +161,7 @@ def _run(directory):
                 none if kind == QEvent.Type.MouseButtonRelease else left,
                 Qt.KeyboardModifier.NoModifier,
             ))
-        QTest.qWait(60)
+            QTest.qWait(30)
 
     def press(key):
         QTest.keyClick(view.focusProxy(), key)
