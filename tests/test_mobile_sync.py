@@ -938,10 +938,11 @@ def friendship_companion(tmp_path, monkeypatch):
         db = database.AnkimonDB(_Logger(), db_path=str(tmp_path / "ankimon.db"))
         registry.populate(db=db, logger=_Logger(), settings=_Settings())
 
-        def create(individual_id="COMP", friendship=255, held_item=None, active=False, shiny=False):
+        def create(individual_id="COMP", friendship=255, held_item=None, active=False, shiny=False,
+                   gender="M"):
             pokemon = PokemonObject(
                 individual_id=individual_id, name="pikachu", id=25, level=50,
-                type=["Electric"], ability="static", shiny=shiny, gender="M",
+                type=["Electric"], ability="static", shiny=shiny, gender=gender,
                 growth_rate="medium-fast", tier="Normal", captured_date=None,
                 base_stats={"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90},
                 attacks=["thundershock"], friendship=friendship, held_item=held_item,
@@ -965,9 +966,10 @@ def friendship_companion(tmp_path, monkeypatch):
 @pytest.mark.parametrize("shiny", [False, True])
 def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny, gift, known):
     state = friendship_companion
-    main = state.create(active=True, shiny=not shiny)
+    # Three different genders, so that a symbol from the wrong Pokemon shows.
+    main = state.create(active=True, shiny=not shiny, gender="N")
     main.gift_id = None if gift else "two"
-    selected = state.create(individual_id="OTHER", shiny=shiny)
+    selected = state.create(individual_id="OTHER", shiny=shiny, gender="F")
     if gift:
         state.db.save_pokemon({**selected.to_dict(), "gift_id": "one"})
     state.db.save_team([{"individual_id": p.individual_id} for p in (main, selected)])
@@ -976,7 +978,7 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     host.mw = None
     monkeypatch.setitem(sys.modules, "aqt", host)
     encounter = main.to_dict()
-    encounter.update(base_experience=7, battle_status="fighting", ev_yield={}, gender="F")
+    encounter.update(base_experience=7, battle_status="fighting", ev_yield={}, gender="M")
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
     _bash_turns(monkeypatch, state, lambda turn: False, win_on=1)
     settings = _Settings({"battle.cards_per_round": 1})
@@ -986,8 +988,8 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     assert replay["result"]["companion_id"] == selected.individual_id
     assert replay["result"]["companion_shiny"] is shiny
     assert replay["result"]["companion_gift"] is gift
-    assert replay["result"]["companion_gender"] == "♂"
-    assert replay["result"]["enemy_gender"] == "♀"
+    assert replay["result"]["companion_gender"] == "♀"
+    assert replay["result"]["enemy_gender"] == "♂"
     if not known:  # The active Pokemon stands in for a companion without a name.
         replay["current_pending_outcome"]["companion_name"] = ""
     result = state.sync.commit_replay_outcome(
