@@ -274,7 +274,9 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
     return ease
 
 
-def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
+def _mobile_turn_moves(
+    companion, enemy, state, mutator_full_reset, multiplier, enemy_attacks=True
+):
     from ..move_names import normalize_move_id
     from ..poke_engine_hooks import locked_in_moves, pending_two_turn_moves
     from .pokedex_functions import _load_moves_cache
@@ -298,7 +300,10 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
     user_forced, enemy_forced = pending_two_turn_moves(
         state, companion, mutator_full_reset
     )
-    if state is not None and multiplier >= 1:
+    if not enemy_attacks and state is not None and enemy_forced:
+        state.opponent.active.volatile_status.discard(enemy_forced)
+        enemy_forced = None
+    if state is not None and (multiplier >= 1 or not enemy_attacks):
         # Desktop's wild Pokémon sits out a correct answer, which ends its Rollout.
         # Mobile's attacks every turn, so end the chain here and let it pick afresh.
         break_hit_streak(state.opponent)
@@ -307,7 +312,7 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
     )
     return (
         pick_move(companion, user_forced or user_locked),
-        pick_move(enemy, enemy_forced or enemy_locked),
+        pick_move(enemy, enemy_forced or enemy_locked) if enemy_attacks else "splash",
     )
 
 
@@ -1012,12 +1017,18 @@ def _seed_encounter(first_review):
 def _simulate_turn(companion, enemy, engine_state, reset, reviews, settings, tracker):
     """Use one engine path for previews and claims. A failed turn earns nothing."""
     from ..poke_engine_hooks import simulate_battle_with_poke_engine
+    from .battle_functions import enemy_attacks_enabled
     from .condition_evolutions import tracked_move
 
+    allow_enemy_attacks = enemy_attacks_enabled(settings)
+    if not allow_enemy_attacks and engine_state is not None:
+        engine_state.opponent.future_sight = (0, 0)
     multiplier = multiplier_from_reviews(reviews, settings)
     attack, counter = _mobile_turn_moves(
-        companion, enemy, engine_state, reset, multiplier
+        companion, enemy, engine_state, reset, multiplier, allow_enemy_attacks
     )
+    if not allow_enemy_attacks:
+        counter = "splash"
     has_tracker = tracker and hasattr(tracker, "multiplier")
     if has_tracker:
         original = tracker.multiplier
@@ -1720,11 +1731,16 @@ def _run_mobile_battles_impl(
             enemy_hp_after = max(0, enemy_hp_val)
 
             from ..move_names import format_move_name
+            from .battle_functions import enemy_attacks_enabled
 
             turns_log.append(
                 {
                     "user_attack": format_move_name(user_attack),
-                    "enemy_attack": format_move_name(enemy_attack),
+                    "enemy_attack": (
+                        format_move_name(enemy_attack)
+                        if enemy_attacks_enabled(settings_obj)
+                        else ""
+                    ),
                     "comp_hp": comp_hp_after,
                     "enemy_hp": enemy_hp_after,
                 }

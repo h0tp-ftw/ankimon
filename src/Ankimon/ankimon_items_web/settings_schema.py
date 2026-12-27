@@ -34,6 +34,7 @@ GROUPS = [
             {"heading": "Damage"},
             "Review Based Damage",
             "Ignore Learning Cards",
+            "Wild Pokémon Attacks",
             {"heading": "Healing"},
             "Heal on Swap",
             "HP Regeneration",

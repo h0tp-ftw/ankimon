@@ -8,6 +8,7 @@ For toggle settings, `true` enables the option and `false` disables it. Some cha
 
 - **XP Share** (`trainer.xp_share_mode`) is under **Training → XP and rewards**. In Classic mode (`classic`, the default), choose a holder in Team to split XP 50/50 with your active Pokémon. In ORAS mode (`oras`), every teammate gets full XP.
 - `battle.cards_per_round` [number or range]: Cards to review between battle rounds. Use a number such as `2`, or a range such as `"2-4"` for a random interval.
+- `battle.enemy_attacks` [true/false] (default: true): Let wild Pokémon attack back during battles. Turn it off under **Settings → Battle → Damage** so wild Pokémon skip their attacks even when you press Again.
 - `battle.automatic_battle` [0/1/2/3] (default: 0): Choose what happens when a wild Pokémon reaches 0 HP:
     - `0` (Manual) lets you choose **Defeat** or **Catch** on the card or in the Ankimon window. Pokémon on your auto-catch wishlist are still caught automatically.
     - `1`: Catch it automatically.

@@ -11,6 +11,22 @@ from ..move_names import format_move_name
 FAINTED = "fainted"
 FIGHTING = "fighting"
 
+
+def enemy_attacks_enabled(settings) -> bool:
+    """Whether wild Pokémon may attack back (``battle.enemy_attacks``).
+
+    On unless explicitly turned off. Accepts stored boolean strings defensively.
+    """
+    if settings is None:
+        return True
+    try:
+        value = settings.get("battle.enemy_attacks", True)
+    except Exception:
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() not in ("false", "0", "no", "off")
+    return value is not False
+
 # battle_info["move_outcomes"] (see poke_engine_hooks.MOVE_MISSED and
 # friends) to the game's own line for it. The line names the TARGET, which is the
 # wild Pokemon when the player attacked, so each has a plain and a "wild" form,
