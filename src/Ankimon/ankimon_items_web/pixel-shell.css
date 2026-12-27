@@ -73,6 +73,8 @@ input { user-select: text; -webkit-user-select: text; }
     cursor: text;
 }
 
+.search-label > svg { flex: none; }
+
 .search-container input { flex: 1; align-self: stretch; color: var(--text-bright); outline: none; }
 .search-container kbd {
     width: 18px;
