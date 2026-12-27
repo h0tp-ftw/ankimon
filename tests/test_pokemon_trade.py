@@ -4,6 +4,7 @@ These drive the real window, buttons and database. A second connection to the
 save makes the writes fail the way they do for players.
 """
 
+import hashlib
 import importlib
 import sqlite3
 import sys
@@ -20,9 +21,18 @@ NOT_SAVED = "The trade was not saved, so nothing changed."
 
 
 @pytest.fixture
-def trade(qtbot, anki_host, tmp_path, monkeypatch):
+def trade(open_window):
     """A trade window for Pikachu with Eevee's code and password filled in."""
-    from PyQt6.QtWidgets import QDialog, QMessageBox
+    trade = open_window()
+    trade.enter(THEIR_CODE)
+    trade.window.other_password_input.setText(trade.window._their_password_part)
+    return trade
+
+
+@pytest.fixture
+def open_window(qtbot, anki_host, tmp_path, monkeypatch):
+    """Opens the trade window for Pikachu, or for the Pokémon with other ``fields``."""
+    from PyQt6.QtWidgets import QDialog, QLineEdit, QMessageBox
 
     messages, refreshed = [], []
     anki_host.utils = types.ModuleType("aqt.utils")
@@ -48,34 +58,56 @@ def trade(qtbot, anki_host, tmp_path, monkeypatch):
         lambda parent=None, exception=None, message="": messages.append(message),
     )
     monkeypatch.setattr(QDialog, "exec", lambda self: self.show())
+    questions = []
     monkeypatch.setattr(
-        QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes
+        QMessageBox,
+        "exec",
+        lambda self: questions.append(self.text()) or QMessageBox.StandardButton.Yes,
     )
     parent = QDialog()
     qtbot.addWidget(parent)
-    window = module.PokemonTrade(
-        name="Pikachu",
-        id=25,
-        level=20,
-        ability="Static",
-        iv=dict.fromkeys(("hp", "atk", "def", "spa", "spd", "spe"), 31),
-        ev=dict.fromkeys(("hp", "atk", "def", "spa", "spd", "spe"), 0),
-        gender="M",
-        attacks=["tackle"],
-        individual_id="traded",
-        shiny=False,
-        logger=types.SimpleNamespace(
-            log_and_showinfo=lambda level, message: messages.append(message)
-        ),
-        refresh_callback=lambda: refreshed.append(True),
-        parent_window=parent,
-    )
-    window.trade_code_input.setText(THEIR_CODE)
-    window.trade_button.click()
-    window.other_password_input.setText(window._their_password_part)
-    yield types.SimpleNamespace(
-        db=db, window=window, config=config, messages=messages, refreshed=refreshed
-    )
+
+    def start(**fields):
+        window = module.PokemonTrade(
+            **{
+                "name": "Pikachu",
+                "id": 25,
+                "level": 20,
+                "ability": "Static",
+                "iv": dict.fromkeys(("hp", "atk", "def", "spa", "spd", "spe"), 31),
+                "ev": dict.fromkeys(("hp", "atk", "def", "spa", "spd", "spe"), 0),
+                "gender": "M",
+                "attacks": ["tackle"],
+                "individual_id": "traded",
+                "shiny": False,
+                **fields,
+            },
+            logger=types.SimpleNamespace(
+                log_and_showinfo=lambda level, message: messages.append(message)
+            ),
+            refresh_callback=lambda: refreshed.append(True),
+            parent_window=parent,
+        )
+
+        def enter(code):
+            """Paste the code of the other player. Returns the password for them."""
+            window.trade_code_input.setText(code)
+            window.trade_button.click()
+            if hasattr(window, "password_interface"):
+                return window.password_interface.findChild(QLineEdit).text()
+
+        return types.SimpleNamespace(
+            db=db,
+            window=window,
+            config=config,
+            messages=messages,
+            refreshed=refreshed,
+            questions=questions,
+            enter=enter,
+            code=window.trade_code_display.text,
+        )
+
+    yield start
     db.close()
 
 
@@ -408,3 +440,121 @@ def test_own_legacy_pokemon_with_iv_32_can_generate_password(trade):
     trade.window.generate_and_show_passwords(trade.window.trade_window)
     assert trade.messages == []
     assert hasattr(trade.window, "password_button")
+
+
+# ---------------- A gift that waits for a trainer level (#1435) ----------------
+MY_CODE = "-200,25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33"
+LOCKED_CODE = MY_CODE.replace("-200,", "-201,50,")
+
+
+@pytest.fixture
+def players(open_window):
+    """Two players: the first has a locked Pikachu, and the second an Eevee."""
+    db = open_window().db
+    db.save_pokemon({**db.get_pokemon("traded"), "unlock_level": 50})
+    db.save_pokemon({"individual_id": "eevee", "id": 133, "name": "Eevee", "level": 30})
+    attacks = ["tackle", "tailwhip", "growl", "swift"]
+    eevee = {"name": "Eevee", "id": 133, "level": 30, "individual_id": "eevee"}
+    return open_window(), open_window(**eevee, attacks=attacks)
+
+
+def finish(player, password):
+    player.window.other_password_input.setText(password)
+    player.window.password_button.click()
+    return player.messages.pop()
+
+
+def test_the_trade_window_opens_alone(open_window, qapp):
+    """The checkbox of Legacy Mode was shown before it was in the window."""
+    from PyQt6.QtCore import QEvent, QObject
+    from PyQt6.QtWidgets import QWidget
+
+    class Watch(QObject):
+        shown = []
+
+        def eventFilter(self, thing, event):
+            if event.type() == QEvent.Type.Show and isinstance(thing, QWidget):
+                if thing.isWindow():
+                    self.shown.append(thing.windowTitle())
+            return False
+
+    watch = Watch()
+    qapp.installEventFilter(watch)
+    try:
+        open_window()
+    finally:
+        qapp.removeEventFilter(watch)
+    assert watch.shown == ["Trade Pokémon: Pikachu"]
+
+
+def test_a_trade_without_a_lock_has_the_codes_and_passwords_it_always_had(open_window):
+    """Both of 2.9.0 and older, so that it can still trade with this version."""
+    trade = open_window()
+    assert trade.code() == MY_CODE and not trade.window.legacy_checkbox.isHidden()
+    assert trade.enter(THEIR_CODE) == "fb2ebf0cdc12891b7186457a16b2497102"
+    assert trade.window._their_password_part == "41da68396557ac3036cb6a24346382e502"
+
+
+@pytest.mark.parametrize("trainer_level", [3, 80])
+def test_the_lock_goes_to_the_new_owner(players, trainer_level):
+    """The window says what the Pokémon needs, which is true for both players."""
+    from PyQt6.QtWidgets import QLabel
+
+    mine, theirs = players
+    mine.db.set_config_value("trainer.level", trainer_level)
+    assert mine.code() == LOCKED_CODE and mine.window.legacy_checkbox.isHidden()
+    for_them, for_me = mine.enter(theirs.code()), theirs.enter(mine.code())
+    assert for_them[-2:] == for_me[-2:] == "03"
+    needs = "Pikachu\nIts owner needs trainer\nlevel 50 to use it."
+    assert theirs.window.other_pokemon_name_label.text() == needs
+    own = mine.window.trade_window.findChildren(QLabel)
+    assert needs in [label.text() for label in own]
+    assert mine.window.other_pokemon_name_label.text() == "Eevee"
+
+    assert finish(theirs, for_them) == "Successfully traded for Pikachu!"
+    question = "Are you sure you want to trade your Eevee for Pikachu?"
+    needs = f"To use Pikachu, you need trainer level 50. You are at {trainer_level}."
+    assert theirs.questions == [f"{question}\n\n{needs}"]
+    (pikachu,) = [mon for mon in theirs.db.get_all_pokemon() if mon["name"] == "Pikachu" and mon["individual_id"] != "traded"]
+    assert pikachu["unlock_level"] == 50 and "gift_id" not in pikachu
+    assert finish(mine, for_me) == "Successfully traded for Eevee!"
+    assert not any(mon.get("unlock_level") for mon in mine.db.get_all_pokemon() if mon["name"] == "Eevee")
+    # It can go on to a third player.
+    assert "unlock_level" in theirs.db.get_pokemon(pikachu["individual_id"])
+
+
+@pytest.mark.parametrize("edited", [MY_CODE, LOCKED_CODE.replace("50", "1", 1)])
+def test_a_lock_that_is_cut_out_of_the_code_stops_the_trade(players, edited):
+    mine, theirs = players
+    for_them = mine.enter(theirs.code())
+    theirs.enter(edited)
+    for password in (for_them, for_them[:-2] + theirs.window.trade_version):
+        assert finish(theirs, password).startswith(("Trade incompatible", "Incorrect password"))
+    assert sorted(names_on_disk(mine.db)) == ["Eevee", "Pikachu"]
+
+
+def test_an_older_ankimon_is_told_to_update(players):
+    """It takes the code of a locked one for one from before the versions."""
+    mine, theirs = players
+    for_them = mine.enter(theirs.code())
+    codes = sorted([mine.code(), theirs.code()])
+    digest = hashlib.sha256("|".join(codes).encode()).hexdigest()
+    for half in (digest[:32], digest[32:]):
+        assert "get the latest version" in finish(mine, f"{half}02")
+        assert half != for_them[:-2]  # And it can't fit there, either.
+    assert sorted(names_on_disk(mine.db)) == ["Eevee", "Pikachu"]
+
+
+def test_legacy_mode_of_the_other_player_does_not_matter(players):
+    mine, theirs = players
+    theirs.window.legacy_checkbox.setChecked(True)
+    for_them, for_me = mine.enter(theirs.code()), theirs.enter(mine.code())
+    assert finish(theirs, for_them) == "Successfully traded for Pikachu!"
+    assert finish(mine, for_me) == "Successfully traded for Eevee!"
+
+
+@pytest.mark.parametrize("level", ["0", "1000", "-5", "x", ""])
+def test_a_code_with_a_lock_that_cannot_be_is_refused(open_window, level):
+    trade = open_window(id=133, name="Eevee")
+    assert trade.enter(f"-201,{level},{MY_CODE[5:]}") is None
+    assert trade.messages == ["Invalid trade code format. Please check the code."]

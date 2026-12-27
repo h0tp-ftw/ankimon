@@ -165,3 +165,178 @@ def test_the_ankidex_learns_of_repaired_species(db):
     db.set_user_data("pokedex_caught", [])
     repair_collection()
     assert set(db.get_user_data("pokedex_caught")) == {150, 151, 152}
+
+
+def _fresh_row(individual_id, **overrides):
+    """A row whose CP and tier are already current, so only attacks can trigger."""
+    row = _complete_row(individual_id, tier="Normal", **overrides)
+    row["cp"] = calculate_cp_from_dict(row)
+    return row
+
+
+@pytest.mark.parametrize(
+    "individual_id, species_id, name, level, broken_attacks",
+    [
+        ("minior-empty", 774, "miniormeteor", 25, []),
+        ("minior-core-empty", 10136, "minior", 25, []),
+        ("minior-orange-empty", 10137, "miniororange", 25, []),
+        ("minior-struggle", 774, "miniormeteor", 25, ["Struggle"]),
+        ("minior-form-id-struggle", 10138, "minioryellow", 25, ["Struggle"]),
+        ("minior-red-alias-struggle", 10136, "miniorred", 25, ["Struggle"]),
+        ("maushold-empty", 925, "mausholdfour", 30, []),
+        ("maushold-base-empty", 10257, "maushold", 30, []),
+        ("maushold-struggle", 925, "mausholdfour", 30, ["Struggle"]),
+        ("maushold-three-alias-struggle", 10257, "mausholdthree", 30, ["Struggle"]),
+        ("maushold-missing-name-struggle", 925, "", 30, ["Struggle"]),
+        ("minior-none-attacks", 774, "miniormeteor", 25, None),
+        ("maushold-blank-attacks", 925, "mausholdfour", 30, "   "),
+    ],
+)
+def test_minior_and_maushold_moves_are_repaired(
+    db, individual_id, species_id, name, level, broken_attacks
+):
+    """Regression (#1321): Minior/Maushold caught before 2.5.2-E kept empty or Struggle moves."""
+    from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
+
+    db.save_pokemon(
+        _fresh_row(
+            individual_id,
+            id=species_id,
+            name=name,
+            level=level,
+            attacks=broken_attacks,
+        )
+    )
+    repair_collection()
+    saved = db.get_pokemon(individual_id)
+    assert isinstance(saved["attacks"], list)
+    assert 1 <= len(saved["attacks"]) <= 4
+    assert saved["attacks"] != ["Struggle"]
+    lookup = "minior" if "minior" in individual_id else "maushold"
+    valid_moves = set(get_all_pokemon_moves(lookup, level))
+    assert set(saved["attacks"]) <= valid_moves
+
+    # Idempotency: a second repair pass must be a no-op.
+    first_moves = list(saved["attacks"])
+    db.repaired.clear()
+    repair_collection()
+    assert db.repaired == []
+    assert db.get_pokemon(individual_id)["attacks"] == first_moves
+
+
+def test_generic_pokemon_with_empty_attacks_is_repaired(db):
+    from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
+
+    db.save_pokemon(
+        _fresh_row("pika-empty", id=25, name="pikachu", level=15, attacks=[])
+    )
+    repair_collection()
+    saved = db.get_pokemon("pika-empty")
+    assert 1 <= len(saved["attacks"]) <= 4
+    assert set(saved["attacks"]) <= set(get_all_pokemon_moves("pikachu", 15))
+
+    db.repaired.clear()
+    repair_collection()
+    assert db.repaired == []
+
+
+@pytest.mark.parametrize(
+    "individual_id, species_id, name",
+    [
+        ("pika-struggle", 25, "pikachu"),
+        ("ditto-struggle", 132, "ditto"),
+        ("unown-struggle", 201, "unown"),
+    ],
+)
+def test_other_species_with_struggle_are_not_overwritten(
+    db, individual_id, species_id, name
+):
+    db.save_pokemon(
+        _fresh_row(
+            individual_id,
+            id=species_id,
+            name=name,
+            level=15,
+            attacks=["Struggle"],
+        )
+    )
+    repair_collection()
+    assert db.repaired == []
+    assert db.get_pokemon(individual_id)["attacks"] == ["Struggle"]
+
+
+@pytest.mark.parametrize("broken_attacks", [[], ["Struggle"]])
+def test_active_main_pokemon_attacks_are_refreshed_in_memory(
+    db, monkeypatch, broken_attacks
+):
+    from types import SimpleNamespace
+
+    from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
+
+    row = _fresh_row(
+        "active-minior", id=774, name="miniormeteor", level=25, attacks=broken_attacks
+    )
+    db.save_main_pokemon(row)
+    main = SimpleNamespace(individual_id="active-minior", attacks=list(broken_attacks))
+    monkeypatch.setattr(services, "main_pokemon", main)
+
+    repair_collection()
+
+    saved = db.get_pokemon("active-minior")
+    assert saved["attacks"] == main.attacks
+    assert 1 <= len(main.attacks) <= 4
+    assert set(main.attacks) <= set(get_all_pokemon_moves("minior", 25))
+
+
+def test_repair_clears_stale_last_auto_moves_when_restoring_attacks(db):
+    row = _fresh_row(
+        "minior-auto",
+        id=774,
+        name="miniormeteor",
+        level=25,
+        attacks=["Struggle"],
+        last_auto_moves={"before": ["tackle"], "after": ["Struggle"]},
+    )
+    db.save_pokemon(row)
+    repair_collection()
+    saved = db.get_pokemon("minior-auto")
+    assert saved["attacks"] != ["Struggle"]
+    assert "last_auto_moves" not in saved
+
+
+def test_unknown_species_with_empty_attacks_does_not_write_or_crash(db):
+    db.save_pokemon(
+        _fresh_row("mystery", id=999999, name="notarealmon", level=10, attacks=[])
+    )
+    repair_collection()
+    assert db.repaired == []
+    assert db.get_pokemon("mystery")["attacks"] == []
+
+
+def test_unrepairable_empty_moves_do_not_trigger_full_cp_rescan(db, monkeypatch):
+    """Regression (#1321): an unrepairable empty-move row must short-circuit the
+    quick check so healthy rows are not rescanned on every startup."""
+    for i in range(10):
+        db.save_pokemon(_fresh_row(f"healthy-{i}", id=25, name="pikachu", level=15))
+    db.save_pokemon(
+        _fresh_row("mystery", id=999999, name="notarealmon", level=10, attacks=[])
+    )
+
+    real_calc = collection_repair.calculate_cp_from_dict
+    calls = []
+
+    def counting_calc(pokemon):
+        calls.append(pokemon.get("individual_id"))
+        return real_calc(pokemon)
+
+    monkeypatch.setattr(collection_repair, "calculate_cp_from_dict", counting_calc)
+
+    repair_collection()
+    assert db.repaired == []
+    assert calls == []
+
+    # Second boot must also short-circuit with zero full-sweep CP recalculations.
+    repair_collection()
+    assert db.repaired == []
+    assert calls == []
+    assert db.get_pokemon("mystery")["attacks"] == []

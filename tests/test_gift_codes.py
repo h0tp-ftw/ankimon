@@ -272,8 +272,10 @@ def server(monkeypatch):
 def test_a_gift_arrives(server):
     sent = dict(gift(), to="Bob", code=CODE)
     server.replies = [(200, {"gift": sent})]
-    assert request_gift(CODE, CLAIM) == {**gift(), "tradable": True}
-    assert server.requests == [("/claim", {"code": CODE, "claim_id": CLAIM})]
+    assert request_gift(CODE, CLAIM) == {**gift(), "tradable": True, "unlock_level": 0}
+    # The server gives a locked gift only to an Ankimon that says that it knows locks.
+    sent = {"code": CODE, "claim_id": CLAIM, "locks": True}
+    assert server.requests == [("/claim", sent)]
 
 
 @pytest.mark.parametrize(
@@ -328,7 +330,7 @@ def test_a_gift_can_come_without_a_giver(server):
     sent = gift()
     del sent["from"]
     server.replies = [(200, {"gift": sent})]
-    assert request_gift(CODE, CLAIM) == {**sent, "from": "", "tradable": True}
+    assert request_gift(CODE, CLAIM) == {**sent, "from": "", "tradable": True, "unlock_level": 0}
 
 
 def test_a_redirect_is_not_followed(server):
@@ -347,7 +349,7 @@ def test_a_lost_reply_can_be_asked_for_again(server):
 
     server.replies = [hang_up, (200, {"gift": gift()})]
     assert reason(request_gift, CODE, CLAIM) == "offline"
-    assert request_gift(CODE, CLAIM) == {**gift(), "tradable": True}
+    assert request_gift(CODE, CLAIM) == {**gift(), "tradable": True, "unlock_level": 0}
     assert server.requests[0] == server.requests[1]
 
 
@@ -684,7 +686,14 @@ def test_a_second_computer_with_the_same_save(open_save, tmp_path):
     peers = []
     for name in ("one", "two"):
         (tmp_path / name).mkdir()
-        peers.append(SyncStore(tmp_path / name / "ankimon.db", media, name))
+        peers.append(
+            SyncStore(
+                tmp_path / name / "ankimon.db",
+                media,
+                name,
+                pairing_seed=lambda *, create: bytes(32),
+            )
+        )
         db = open_save(peers[-1].target)
         db.save_main_pokemon(
             {"individual_id": "abc", "name": "eevee", "id": 133, "level": 5}

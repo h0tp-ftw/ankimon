@@ -67,6 +67,12 @@ from ..background_ops import call_when_anki_idle, run_in_background
 import os
 from ..functions.collection_repair import add_missing_fields
 from ..functions.gift_codes import why_not_traded
+from ..functions.gift_lock import (
+    UNLOCK_LEVEL,
+    is_unlock_level,
+    saved_trainer_level,
+    unlock_level,
+)
 from ..functions.gui_functions import set_window_icon
 from .animation import Animation
 from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
@@ -1809,6 +1815,27 @@ def _parse_trade_numbers(code_str):
         return None
 
 
+def split_lock(code):
+    """The normal code in that of a locked gift, and the trainer level it needs, or 0.
+
+    A locked one has "-201,<level>," in place of "-200,". Older versions of Ankimon can't
+    read that. They would not notice another number at the end, and lose the lock.
+    """
+    start, _, rest = str(code).strip().partition(",")
+    level, _, rest = rest.partition(",")
+    if start.strip() == "-201" and level.strip().isdecimal():
+        if is_unlock_level(int(level)):
+            return f"-200,{rest}", int(level)
+    return code, 0
+
+
+def _with_lock(name, level):
+    """A name, and the lock of a gift in words that are true for both players."""
+    if not level:
+        return name
+    return f"{name}\nIts owner needs trainer\nlevel {level} to use it."
+
+
 def _clamp_evs(evs):
     """Clamp legacy EVs to the per-stat and total caps (252 each, 510 total)."""
     clamped = [min(ev, EV_STAT_CAP) for ev in evs]
@@ -1911,6 +1938,13 @@ def validate_trade_numbers(numbers, *, remove_level_cap=None, is_own_pokemon=Fal
 
 
 def parse_to_canonical(code_str):
+    """The numbers of a code in one order, or None. The last one of a locked gift is its
+    trainer level, so that the passwords only fit if both players see the same lock."""
+    if not code_str:
+        return None
+    code_str, lock = split_lock(code_str)
+    if code_str.lstrip().startswith("-201"):  # With a level that can't be
+        return None
     numbers = _parse_trade_numbers(code_str)
     if numbers is None or validate_trade_numbers(numbers):
         return None
@@ -1929,13 +1963,18 @@ def parse_to_canonical(code_str):
 
     while len(attacks) < MAX_MOVES:
         attacks.append(33)
+    attacks = attacks[:MAX_MOVES]
 
     canonical = [species_id, level, gender, shiny] + evs + ivs + [nature] + attacks
+    if lock:
+        canonical.append(lock)
     return ",".join(map(str, canonical))
 
 
 class PokemonTrade:
     TRADE_VERSION = "02"
+    # With a locked gift. Older versions refuse it and ask for an update.
+    LOCKED_TRADE_VERSION = "03"
 
     def __init__(
         self,
@@ -1972,6 +2011,9 @@ class PokemonTrade:
         self.pokeapi_db_path = pokeapi_db_path
         self.moves_file_path = moves_file_path
         self.pokedex_path = pokedex_path
+        # The trainer level that this Pokémon needs. Also for who gets it.
+        self.unlock_level = unlock_level(services.db.get_pokemon(individual_id) or {})
+        self.trade_version = self.TRADE_VERSION
         self.check_and_trade()
 
     def _should_show_sprites(self) -> bool:
@@ -2102,7 +2144,9 @@ class PokemonTrade:
             transparent_pixmap.fill(Qt.GlobalColor.transparent)
             your_pokemon_sprite_label.setPixmap(transparent_pixmap)
 
-        your_pokemon_name_label = QLabel(f"{self.display_name}")
+        your_pokemon_name_label = QLabel(
+            _with_lock(self.display_name, self.unlock_level)
+        )
         your_pokemon_name_label.setFont(QFont("Arial", 12))
         your_pokemon_layout.addWidget(your_pokemon_sprite_label)
         your_pokemon_layout.addWidget(your_pokemon_name_label)
@@ -2157,6 +2201,10 @@ class PokemonTrade:
         )
         self.legacy_checkbox.setFont(QFont("Arial", 10))
         self.trade_code_layout.addWidget(self.legacy_checkbox)
+        # An older version can't know about the lock. Never show it here: it has no parent
+        # yet, and would be a window of its own.
+        if self.unlock_level:
+            self.legacy_checkbox.hide()
 
         self.your_code_label = QLabel("Your Trade Code:")
         self.your_code_label.setFont(QFont("Arial", 11, QFont.Weight.Bold))
@@ -2184,6 +2232,8 @@ class PokemonTrade:
                 code = f"{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.attack_ids()}"
             else:
                 code = f"-200,{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.format_nature()},{self.attack_ids()}"
+            if self.unlock_level:
+                code = code.replace("-200,", f"-201,{self.unlock_level},", 1)
             self.trade_code_display.setText(code)
 
         self.legacy_checkbox.stateChanged.connect(lambda _: update_my_trade_code())
@@ -2221,7 +2271,12 @@ class PokemonTrade:
             return
 
         for raw_code, is_own in ((code1, True), (code2, False)):
-            numbers = _parse_trade_numbers(raw_code)
+            normalized, _ = split_lock(raw_code)
+            numbers = (
+                None
+                if normalized.lstrip().startswith("-201")
+                else _parse_trade_numbers(normalized)
+            )
             if numbers is None:
                 showWarning(
                     _own_pokemon_format_error()
@@ -2260,8 +2315,12 @@ class PokemonTrade:
         self.trade_code_input.hide()
         self.trade_button.hide()
 
+        has_lock = bool(split_lock(code1)[1] or split_lock(code2)[1])
+        self.trade_version = (
+            self.LOCKED_TRADE_VERSION if has_lock else self.TRADE_VERSION
+        )
         # Check if we should use legacy hashing (checkbox checked OR either code is unversioned)
-        is_legacy = (
+        is_legacy = not has_lock and (
             self.legacy_checkbox.isChecked()
             or (not code1.startswith("-200"))
             or (not code2.startswith("-200"))
@@ -2294,8 +2353,8 @@ class PokemonTrade:
                 my_part = part2
                 self._their_password_part = part1
 
-        my_part += self.TRADE_VERSION
-        self._their_password_part += self.TRADE_VERSION
+        my_part += self.trade_version
+        self._their_password_part += self.trade_version
 
         self.password_interface = QFrame()
         self.password_layout = QVBoxLayout(self.password_interface)
@@ -2348,15 +2407,19 @@ class PokemonTrade:
             return
 
         their_version = their_part_entered[-2:]
-        if their_version != self.TRADE_VERSION:
+        if their_version != self.trade_version:
             showWarning(
-                f"Trade incompatible due to Ankimon trade versions. \n\nYour version: {self.TRADE_VERSION}, partner's version: {their_version}.\n\nPlease get the latest version of Ankimon for both users!"
+                f"Trade incompatible due to Ankimon trade versions. \n\nYour version: {self.trade_version}, partner's version: {their_version}.\n\nPlease get the latest version of Ankimon for both users!"
             )
             return
 
         if their_part_entered == self._their_password_part:
-            code = self.trade_code_input.text().strip()
-            numbers = _parse_trade_numbers(code)
+            code, _ = split_lock(self.trade_code_input.text().strip())
+            numbers = (
+                None
+                if code.lstrip().startswith("-201")
+                else _parse_trade_numbers(code)
+            )
             if numbers is None:
                 showWarning("Invalid trade code format. Please check the code.")
                 return
@@ -2378,6 +2441,9 @@ class PokemonTrade:
         clipboard = mw.app.clipboard()
         clipboard.setText(text)
         showInfo("Trade code copied to clipboard!")
+
+    def _name_with_lock(self, name, pokemon_id, code):
+        return _with_lock(_local_species_name(name, pokemon_id), split_lock(code)[1])
 
     def update_other_pokemon_sprite(self, code):
         from PyQt6.QtGui import QPixmap
@@ -2401,7 +2467,7 @@ class PokemonTrade:
                     pokemon_id = int(parts[0])
                     other_name = self.get_pokemon_name_by_id(pokemon_id)
                     self.other_pokemon_name_label.setText(
-                        _local_species_name(other_name, pokemon_id)
+                        self._name_with_lock(other_name, pokemon_id, code)
                     )
                 return
 
@@ -2421,7 +2487,7 @@ class PokemonTrade:
 
                 other_name = self.get_pokemon_name_by_id(pokemon_id)
                 self.other_pokemon_name_label.setText(
-                    _local_species_name(other_name, pokemon_id)
+                    self._name_with_lock(other_name, pokemon_id, code)
                 )
 
                 sprite_path = get_sprite_path(
@@ -2517,7 +2583,7 @@ class PokemonTrade:
     def confirm_trade(self, parent_window):
         from PyQt6.QtWidgets import QMessageBox
 
-        code = self.trade_code_input.text()
+        code, lock = split_lock(self.trade_code_input.text())
         name = "the other Pokémon"
         parts = [p.strip() for p in code.split(",")]
         if len(parts) > 0:
@@ -2535,18 +2601,27 @@ class PokemonTrade:
         msg = QMessageBox(parent_window)
         msg.setIcon(QMessageBox.Icon.Question)
         msg.setWindowTitle("Confirm Trade")
-        msg.setText(
+        question = (
             f"Are you sure you want to trade your {self.display_name} for {name}?"
         )
+        if lock:
+            level = saved_trainer_level(services.db)
+            question += (
+                f"\n\nTo use {name}, you need trainer level {lock}. You are at {level}."
+            )
+        msg.setText(question)
         msg.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         result = msg.exec()
         if result == QMessageBox.StandardButton.Yes:
-            self.trade_pokemon_in(code)
+            self.trade_pokemon_in(self.trade_code_input.text())
 
     def trade_pokemon_in(self, number_code):
-        numbers = _parse_trade_numbers(number_code)
+        code, lock = split_lock(number_code.strip())
+        numbers = (
+            None if code.lstrip().startswith("-201") else _parse_trade_numbers(code)
+        )
         if numbers is None:
             showWarning("Please enter a valid Pokémon Code!")
             return
@@ -2560,9 +2635,9 @@ class PokemonTrade:
                 "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
             )
             return
-        self.process_trade(numbers)
+        self.process_trade(numbers, lock)
 
-    def process_trade(self, numbers):
+    def process_trade(self, numbers, lock=0):
         from ..functions.pokedex_functions import search_pokedex, get_all_pokemon_moves
         import random
 
@@ -2676,6 +2751,8 @@ class PokemonTrade:
                 "captured_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "individual_id": str(uuid.uuid4()),
             }
+            if lock:
+                new_pokemon[UNLOCK_LEVEL] = lock
             new_pokemon["xp"] = 0
             # Without a held item of its own, it could get a copy of another one's.
             add_missing_fields(new_pokemon)

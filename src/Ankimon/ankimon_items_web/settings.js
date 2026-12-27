@@ -76,7 +76,7 @@
         'misc.ssh': 'Check for updates',
         'misc.ankiweb_updates': 'AnkiWeb updates',
         'misc.YouShallNotPass_Ankimon_News': 'Hide news at startup',
-        'misc.developer_mode': 'Developer mode',
+        'misc.developer_mode': 'Startup backups',
         'misc.discord_rich_presence': 'Discord activity',
         'misc.discord_rich_presence_text': 'Activity text',
         'trainer.xp_share_mode': 'XP Share',
@@ -152,7 +152,7 @@
         'misc.ssh': 'upgrade new version release internet online network connection',
         'misc.ankiweb_updates': 'upgrade release addon add-on',
         'misc.YouShallNotPass_Ankimon_News': 'announcements changelog launch open popup annoying',
-        'misc.developer_mode': 'debug backup save testing',
+        'misc.developer_mode': 'developer mode debug backup save retention testing',
         'misc.discord_rich_presence': 'status friends playing streaming privacy',
         'misc.discord_rich_presence_text': 'status quote message',
         'trainer.xp_share_mode': 'experience exp split team level up faster holder',
@@ -742,6 +742,12 @@
             if (current && !eventOnly) btn.classList.add('active');
             btn.textContent = chip.label;
             btn.setAttribute('aria-pressed', String(!!current && !eventOnly));
+            for (const type of ['pointerenter', 'focus']) {
+                btn.addEventListener(type, () => explainPart(chip.key));
+            }
+            for (const type of ['pointerleave', 'blur']) {
+                btn.addEventListener(type, () => explainPart(null));
+            }
             if (eventOnly) {
                 btn.setAttribute('aria-disabled', 'true');
                 btn.addEventListener('click', () => {
@@ -797,8 +803,6 @@
         }
         for (const [key, chip] of chips) {
             if (!chip.isConnected && !switches.contains(chip)) switches.firstChild.append(chip);
-            for (const type of ['pointerenter', 'focus']) chip.addEventListener(type, () => explainPart(key));
-            for (const type of ['pointerleave', 'blur']) chip.addEventListener(type, () => explainPart(null));
         }
         return wrap;
     }

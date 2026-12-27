@@ -6,6 +6,7 @@ Run standalone with a larger seed count for longer runs.
 """
 
 import random
+import secrets
 import sqlite3
 import sys
 import tempfile
@@ -25,6 +26,7 @@ def exercise(root, seed):
     rng = random.Random(seed)
     peers = []
     network = {}
+    collection_key = secrets.token_bytes(32)
 
     def exchange(peer, full=False):
         for path in peer.media.iterdir():
@@ -64,7 +66,12 @@ def exercise(root, seed):
         folder = root / str(n)
         media = folder / "collection.media"
         media.mkdir(parents=True)
-        peer = SyncStore(folder / "ankimon.db", media, str(n))
+        peer = SyncStore(
+            folder / "ankimon.db",
+            media,
+            str(n),
+            pairing_seed=lambda *, create: collection_key,
+        )
         db = AnkimonDB(db_path=peer.target)
         db.set_config_value("trainer.cash", 100 + n)
         db.save_main_pokemon(
@@ -136,10 +143,10 @@ def exercise(root, seed):
         assert not peer.publish()
         assert not peer.inspect().incoming
 
-    # An archive is local. Simulate another computer returning with every
-    # retired file and the first losing its entire *media* index and folder.
+    # Clear the old saves on one computer. Then simulate another one returning with
+    # every cleared file and the first losing its entire *media* index and folder.
     peer, other = rng.sample(peers, 2)
-    assert peer.archive_old(peer.inspect(history=True))
+    assert peer.clear_old(2)
     for path in peer.media.iterdir():
         path.unlink()
     assert not peer.inspect().heads and not peer.publish()

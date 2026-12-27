@@ -48,6 +48,7 @@
     --text-main: #c9d1d9;
     --text-muted: #a1aec0;
     --text-off: #9aa7b8;      /* A switch or choice that is off */
+    --text-done: #707d8e;     /* A requirement that is met, beside bright ones that aren't */
 
     /* Meaning */
     --value: #77baff;         /* Current values, headings and links */
@@ -111,6 +112,7 @@
     --text-main: #1f2328;
     --text-muted: #4b535d;
     --text-off: #525c68;
+    --text-done: #626c77;
     --text-active: #000000;   /* White on dark: the row or button in use */
     --text-nav: #3a424c;
     --text-detail: #45556a;
@@ -848,6 +850,9 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 /* The picture inside is a silhouette. One that the player has met is lighter. */
 .px-silhouette img { filter: brightness(0) invert(var(--silhouette, 1)); opacity: 0.13; -webkit-user-drag: none; }
 .px-silhouette.seen img { opacity: 0.38; }
+
+/* The chains over a locked Pokémon (pixel-chains.js), over the whole of the picture's place */
+.px-chains { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: none; image-rendering: pixelated; pointer-events: none; }
 
 /* A word that the player hasn't earned yet. pixel-dex.js draws the eight frames. */
 .px-unknown {
