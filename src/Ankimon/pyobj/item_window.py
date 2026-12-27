@@ -1005,23 +1005,23 @@ class ItemWindow(QWidget):
         try:
             if not isinstance(fossil_id, int):
                 raise ValueError(f"Invalid fossil id: {fossil_id}")
-            saved = save_fossil_pokemon(fossil_id)
+            if not save_fossil_pokemon(fossil_id):
+                return False
             self._pokemon_choices_cache = None
             self.delete_item(item_name)
             if other_half:
                 self.delete_item(other_half)
             # Award Badge 19 (Fossil) once revival has committed, before any
             # UI notifications that could fail and skip the achievement.
-            if saved:
-                try:
-                    if (
-                        self.achievements is not None
-                        and int(fossil_id) in POKEMON_TIERS.get("Fossil", [])
-                        and not check_for_badge(self.achievements, 19)
-                    ):
-                        receive_badge(19, self.achievements)
-                except Exception as e:
-                    self.logger.log("error", f"Error checking Badge 19 (Fossil): {e}")
+            try:
+                if (
+                    self.achievements is not None
+                    and int(fossil_id) in POKEMON_TIERS.get("Fossil", [])
+                    and not check_for_badge(self.achievements, 19)
+                ):
+                    receive_badge(19, self.achievements)
+            except Exception as e:
+                self.logger.log("error", f"Error checking Badge 19 (Fossil): {e}")
             # Re-fetch the starter window if its C++ side was deleted (mirrors the
             # evo_window guard in Check_Evo_Item); a cached-but-dead reference would
             # raise RuntimeError inside display_fossil_pokemon.
