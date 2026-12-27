@@ -2046,8 +2046,13 @@ class AnkimonDB:
         stored = self._deobfuscate(row["data"]) if row else None
         if not isinstance(stored, dict):
             return pokemon_data
-        marks = ("gift_id", "gift_from", UNLOCK_LEVEL, "captured_by")
+        marks = ("gift_id", "gift_from", UNLOCK_LEVEL)
         gift = {key: stored[key] for key in marks if stored.get(key)}
+        from .pokemon_obj import normalize_trainer_name
+
+        stored_ot = normalize_trainer_name(stored.get("captured_by"))
+        if stored_ot:
+            gift["captured_by"] = stored_ot
         return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(

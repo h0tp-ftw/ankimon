@@ -2105,6 +2105,14 @@ class PokemonTrade:
         if self.unlock_level:
             self.legacy_checkbox.hide()
 
+        self.include_ot_checkbox = QCheckBox(
+            "Include Original Trainer (newer Ankimon only)"
+        )
+        self.include_ot_checkbox.setFont(QFont("Arial", 10))
+        self.trade_code_layout.addWidget(self.include_ot_checkbox)
+        if not self.captured_by:
+            self.include_ot_checkbox.hide()
+
         self.your_code_label = QLabel("Your Trade Code:")
         self.your_code_label.setFont(QFont("Arial", 11, QFont.Weight.Bold))
         self.trade_code_layout.addWidget(self.your_code_label)
@@ -2127,17 +2135,21 @@ class PokemonTrade:
         self.trade_code_layout.addLayout(self.code_display_layout)
 
         def update_my_trade_code():
-            if self.legacy_checkbox.isChecked():
+            is_legacy = self.legacy_checkbox.isChecked()
+            if self.captured_by:
+                self.include_ot_checkbox.setVisible(not is_legacy)
+            if is_legacy:
                 code = f"{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.attack_ids()}"
             else:
                 code = f"-200,{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.format_nature()},{self.attack_ids()}"
                 if self.unlock_level:
                     code = code.replace("-200,", f"-201,{self.unlock_level},", 1)
-                if self.captured_by:
+                if self.captured_by and self.include_ot_checkbox.isChecked():
                     code = f"{code};ot={quote(self.captured_by, safe='')}"
             self.trade_code_display.setText(code)
 
         self.legacy_checkbox.stateChanged.connect(lambda _: update_my_trade_code())
+        self.include_ot_checkbox.stateChanged.connect(lambda _: update_my_trade_code())
         update_my_trade_code()
 
         main_layout.addLayout(self.trade_code_layout)

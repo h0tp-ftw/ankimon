@@ -36,7 +36,7 @@ def normalize_trainer_name(value) -> Optional[str]:
     name = " ".join(value.split())
     if not name:
         return None
-    return name[:64]
+    return name[:64].rstrip()
 
 
 def current_trainer_name() -> Optional[str]:
