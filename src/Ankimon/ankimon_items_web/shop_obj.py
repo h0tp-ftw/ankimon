@@ -3464,6 +3464,7 @@ class AnkimonItemsWeb(QDialog):
         from ..functions.item_wishlist import goals, is_wished
 
         goal = goals().get(item_name)
+        debited = False
         try:
             if (
                 self.shop_manager.set_callback("trainer.cash", int(cash - price))
@@ -3473,11 +3474,24 @@ class AnkimonItemsWeb(QDialog):
                     "ok": False,
                     "message": "Purchase failed: could not update money.",
                 }
+            debited = True
             if "left" in item:
                 self.shop_manager.count_purchase(item_name)
             give_item(item_name, item.get("item_type") if is_tm else None)
         except Exception as e:
-            self.shop_manager.set_callback("trainer.cash", cash)
+            refund_failed = False
+            if debited:
+                try:
+                    refund_failed = (
+                        self.shop_manager.set_callback("trainer.cash", cash) is False
+                    )
+                except Exception:
+                    refund_failed = True
+            if refund_failed:
+                return {
+                    "ok": False,
+                    "message": f"Purchase failed: {e} ({price:,}¥ could not be refunded.)",
+                }
             return {"ok": False, "message": f"Purchase failed: {e}"}
 
         message = f"Bought {ui_name} for {price:,}¥"
@@ -4219,27 +4233,28 @@ class AnkimonItemsWeb(QDialog):
                 if original_config.get(key) != val:
                     save_order.append(key)
 
-            # Only write to the live settings object after all validation has passed
             if save_order:
-                for key in save_order:
-                    if (
-                        settings_obj.set(key, working_config[key], explicit_overrides)
-                        is False
-                    ):
-                        return {
-                            "ok": False,
-                            "message": (
-                                "Save failed: the settings did not reach the disk."
-                            ),
-                        }
+                if "controls.pokemon_buttons" in save_order:
+                    from ..pyobj.settings import reviewer_button_mode
+
+                    working_config["controls.pokemon_buttons"] = reviewer_button_mode(
+                        working_config["controls.pokemon_buttons"]
+                    )
+                if "ankidex.spriteMode" in save_order:
+                    previous_gif_value = working_config.get(
+                        "gui.gif_in_collection", True
+                    )
+                    expected_mode = "animated" if previous_gif_value else "static"
+                    working_config["gui.gif_mode_override"] = (
+                        working_config["ankidex.spriteMode"] != expected_mode
+                    )
                 changed = True
 
             if changed:
-                # Persist the live settings object, not the original payload dict.
-                # The live object may have been updated by auto-sync logic in
-                # Settings.set() for dependent HUD toggles.
+                # Persist once via save_config() so a write failure rolls back
+                # atomically instead of committing earlier keys in a loop.
                 persisted = settings_obj.save_config(
-                    settings_obj.config, explicit_overrides
+                    working_config, explicit_overrides
                 )
                 # Reload the final config state from the live object
                 final_config = dict(settings_obj.config)

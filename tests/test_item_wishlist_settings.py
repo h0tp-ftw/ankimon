@@ -258,20 +258,65 @@ def test_handle_buy_aborts_without_stock_or_item_when_cash_write_fails(shop_obj,
     assert counted == []
 
 
-def test_handle_save_settings_reports_failure_when_set_returns_false(shop_obj):
+def test_handle_buy_reports_failed_refund_when_stock_write_raises(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    def _run(refund_mode):
+        host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+        item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+        calls = []
+
+        def set_cash(key, value):
+            calls.append(value)
+            if len(calls) == 1:
+                return True
+            if refund_mode == "false":
+                return False
+            raise RuntimeError("refund db locked")
+
+        def fail_stock(name):
+            raise RuntimeError("stock db locked")
+
+        monkeypatch.setattr(shop_obj, "give_item", lambda *a, **kw: None)
+        host.shop_manager = SimpleNamespace(
+            get_callback=lambda key: 9999,
+            set_callback=set_cash,
+            count_purchase=fail_stock,
+        )
+        host._find_serialized = lambda name: item
+        return host.handle_buy("antidote", False), calls
+
+    res_false, calls_false = _run("false")
+    assert res_false["ok"] is False
+    assert "could not be refunded" in res_false["message"]
+    assert "200¥" in res_false["message"]
+    assert calls_false == [9799, 9999]
+
+    res_exc, calls_exc = _run("raise")
+    assert res_exc["ok"] is False
+    assert "stock db locked" in res_exc["message"]
+    assert "could not be refunded" in res_exc["message"]
+    assert calls_exc == [9799, 9999]
+
+
+def test_handle_save_settings_commits_atomically_via_save_config(shop_obj):
     from types import SimpleNamespace
 
     host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
     saved_full = []
-    config = {"audio.volume": 50}
+    set_calls = []
+    config = {"audio.volume": 50, "battle.cards_per_round": 1}
     fake_settings = SimpleNamespace(
         config=config,
         load_config=lambda: dict(config),
-        set=lambda key, val, explicit_overrides=None: False,
-        save_config=lambda cfg, explicit_overrides=None: saved_full.append(cfg) or True,
+        set=lambda *args, **kwargs: set_calls.append(args),
+        save_config=lambda cfg, explicit_overrides=None: saved_full.append(dict(cfg)) or False,
     )
     host.shop_manager = SimpleNamespace(settings_obj=fake_settings)
 
-    res = host.handle_save_settings({"audio.volume": 75})
+    res = host.handle_save_settings({"audio.volume": 75, "battle.cards_per_round": 2})
     assert res["ok"] is False
-    assert saved_full == []
+    assert set_calls == []
+    assert len(saved_full) == 1
+    assert saved_full[0]["audio.volume"] == 75
+    assert saved_full[0]["battle.cards_per_round"] == 2
