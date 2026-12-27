@@ -406,7 +406,11 @@ def _check_settings_hud_picture(page):
             const chip = key => document.querySelector(`.setting-chip[data-key="gui.${key}"]`);
             const row = document.querySelector('.setting-row[data-key="gui.hud_status_style"]');
             const picture = document.querySelector('.hud-picture');
-            const image = () => getComputedStyle(picture).backgroundImage.match(/hud-preview[a-z-]*/)[0];
+            const image = () => getComputedStyle(picture).backgroundImage.match(/hud-preview[a-z-]*/)?.[0] || 'none';
+            const live = () => {
+                const display = picture.querySelector('.hud-live');
+                return Boolean(display) && getComputedStyle(display).display !== 'none';
+            };
             const shown = side => {
                 chip(`hud_${side}_status_badge`).focus();
                 const found = Array.from(picture.querySelectorAll('i.hot'))
@@ -425,12 +429,21 @@ def _check_settings_hud_picture(page):
             chip('hud_styling').click();
             next();
             row.querySelector('.setting-label').click();
-            const plain = [row.querySelector('select').value, image(), row.classList.contains('unavailable'), row.querySelector('.step-next').disabled];
+            const plain = [row.querySelector('select').value, image(), row.classList.contains('unavailable'), row.querySelector('.step-next').disabled, live()];
+            // The plain picture is a live display: the switch dims its own words.
+            const offParts = () => new Set(Array.from(
+                picture.querySelectorAll('.hud-live [data-part].off'),
+                mark => mark.dataset.part,
+            ));
+            const before = offParts();
+            chip('hud_hp_text').click();
+            const dimmed = [...offParts()].filter(key => !before.has(key));
+            chip('hud_hp_text').click();
             chip('hud_styling').click();
             next();
-            const back = [row.querySelector('select').value, row.classList.contains('unavailable')];
+            const back = [row.querySelector('select').value, row.classList.contains('unavailable'), live()];
             document.querySelector('#discard-btn').click();
-            return {box, minimal, off, plain, back};
+            return {box, minimal, off, plain, dimmed, back};
         })()
         """,
     )
@@ -439,13 +452,16 @@ def _check_settings_hud_picture(page):
         "minimal": ["minimal", "hud-preview-minimal", "minimal left", "minimal right"],
         # Enemy Type is off by default.
         "off": ["gui.hud_enemy_type", "gui.hud_enemy_status_badge"],
-        "plain": ["minimal", "hud-preview-plain", True, True],
-        "back": ["box", False],
+        # Styling off: no screenshot, the live plain text takes its place, and
+        # the status style row is unavailable.
+        "plain": ["minimal", "none", True, True, True],
+        "dimmed": ["gui.hud_hp_text"],
+        "back": ["box", False, False],
     }, result
     _run_javascript(
         page,
         """
-        window.hudImages = ['hud-preview.png', 'hud-preview-minimal.png', 'hud-preview-plain.png'].map(name => {
+        window.hudImages = ['hud-preview.png', 'hud-preview-minimal.png'].map(name => {
             const image = new Image();
             image.src = name;
             return image;

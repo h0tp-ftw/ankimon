@@ -79,8 +79,10 @@ own](screenshots/settings/shortcuts.png) that work at any time.
 
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
-`hud-preview-minimal.png` is the same with **Status style** on Minimal, and
-`hud-preview-plain.png` with **Styling** off. The page
+`hud-preview-minimal.png` is the same with **Status style** on Minimal. With
+**Styling** off, the picture becomes a live display instead: the plain HUD's
+own lines, with both Pokémon and the reviewer's default font, where every
+switch dims or highlights its own words. The page
 [fits the default window](screenshots/settings/elements.png) without scrolling.
 
 In **Training → XP and rewards**, compare
