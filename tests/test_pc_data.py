@@ -216,6 +216,30 @@ def test_sort_cp_lv100_and_legacy_stats(pc):
     )
 
 
+def test_sort_cp_lv100_updates_after_ev_gains(pc):
+    from Ankimon.services import services
+
+    pc.add("bulbasaur", "a", level=20, iv=dict.fromkeys(SIX, 10), ev=dict.fromkeys(SIX, 0))
+    pc.add("bulbasaur", "b", level=20, iv=dict.fromkeys(SIX, 10), ev=dict.fromkeys(SIX, 10))
+    assert pc.ids(sort="cp_lv100") == ["b", "a"]
+
+    # Update via recheck() (e.g. EV item used outside open box).
+    rec_a = saved("a")
+    rec_a["ev"] = dict.fromkeys(SIX, 80)
+    services.db.save_pokemon(rec_a)
+    pc.recheck()
+    assert pc.ids(sort="cp_lv100") == ["a", "b"]
+
+    # Update via open-box _box() re-read without recheck().
+    rec_b = saved("b")
+    rec_b["ev"] = dict.fromkeys(SIX, 85)
+    services.db.save_pokemon(rec_b)
+    page = pc.ask(sort="cp_lv100")
+    assert [mon["id"] for mon in page["pokemon"]] == ["b", "a"]
+    expected_b = calculate_cp_from_dict({**rec_b, "level": 100})
+    assert page["pokemon"][0]["v"] == f"{expected_b:,}"
+
+
 @pytest.mark.parametrize(
     "language, text, found",
     [

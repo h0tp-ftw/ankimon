@@ -275,9 +275,15 @@ _LEGACY_STAT_KEYS = {
 }
 
 
+_CP_STAT_KEYS = ("hp", "atk", "def", "spa", "spd")
+_ALL_STAT_KEYS = ("hp", "atk", "def", "spa", "spd", "spe")
+
+
 def normalize_stat_keys(stats):
-    """Return a copy of ``stats`` with legacy long stat keys mapped to short keys."""
+    """Map legacy long stat keys to short keys, returning ``stats`` unchanged when already short."""
     if not isinstance(stats, dict):
+        return stats
+    if not any(key in _LEGACY_STAT_KEYS for key in stats):
         return stats
     normalized = {}
     for key, value in stats.items():
@@ -287,10 +293,10 @@ def normalize_stat_keys(stats):
     return normalized
 
 
-def _has_valid_base_stats(stats) -> bool:
+def _has_valid_stats(stats, keys) -> bool:
     if not isinstance(stats, dict):
         return False
-    for key in ("hp", "atk", "def", "spa", "spd", "spe"):
+    for key in keys:
         value = stats.get(key)
         if (
             isinstance(value, bool)
@@ -302,36 +308,47 @@ def _has_valid_base_stats(stats) -> bool:
     return True
 
 
+def is_valid_base_stats(base_stats) -> bool:
+    """Return whether all six base stats are finite, non-negative numbers."""
+    return _has_valid_stats(base_stats, _ALL_STAT_KEYS)
+
+
+def _has_any_stat_key(stats) -> bool:
+    return isinstance(stats, dict) and any(key in _ALL_STAT_KEYS for key in stats)
+
+
 def _resolve_base_stats(pokemon_dict: dict):
     """Select base stats from ``base_stats`` or ``stats``, normalizing legacy keys.
 
-    Prefers valid ``base_stats`` over ``stats`` so level-scaled ``stats`` in
-    ``to_dict()`` payloads are never used as bases. Falls back to valid ``stats``
-    when ``base_stats`` is missing, ``None``, empty, or invalid (e.g. ``{"xp": 0}``),
-    while leaving non-dict malformed values untouched so repair callers still see
-    an error rather than silently clamping to minimum CP.
+    Prefers valid ``base_stats`` (6-stat or 5-CP-stat) over ``stats`` so
+    level-scaled ``stats`` in ``to_dict()`` payloads are never used as bases.
+    Falls back to valid ``stats`` when ``base_stats`` is missing, ``None``,
+    empty, or lacks stat keys (e.g. ``{"xp": 0}``), while leaving non-dict
+    malformed values untouched so repair callers still see an error rather than
+    silently clamping to minimum CP.
     """
     raw_base_stats = pokemon_dict.get("base_stats")
     raw_stats = pokemon_dict.get("stats")
 
+    if raw_base_stats is not None and not isinstance(raw_base_stats, dict):
+        return raw_base_stats
+
     norm_base = normalize_stat_keys(raw_base_stats)
     norm_stats = normalize_stat_keys(raw_stats)
 
-    if _has_valid_base_stats(norm_base):
+    if is_valid_base_stats(norm_base) or _has_valid_stats(norm_base, _CP_STAT_KEYS):
         return norm_base
-    if _has_valid_base_stats(norm_stats):
+    if raw_stats is not None and not isinstance(raw_stats, dict):
+        return raw_stats
+    if is_valid_base_stats(norm_stats) or _has_valid_stats(norm_stats, _CP_STAT_KEYS):
+        return norm_stats
+    if _has_any_stat_key(norm_base):
+        return norm_base
+    if _has_any_stat_key(norm_stats):
         return norm_stats
     if isinstance(norm_base, dict) and norm_base:
         return norm_base
     if isinstance(norm_stats, dict) and norm_stats:
-        return norm_stats
-    if raw_base_stats is not None and not isinstance(raw_base_stats, dict):
-        return norm_base
-    if raw_stats is not None and not isinstance(raw_stats, dict):
-        return norm_stats
-    if raw_base_stats is not None:
-        return norm_base
-    if raw_stats is not None:
         return norm_stats
     return {}
 

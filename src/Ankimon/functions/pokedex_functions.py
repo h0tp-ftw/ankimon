@@ -75,21 +75,7 @@ def safe_int(value, default=0):
         return default
 
 
-def is_valid_base_stats(base_stats) -> bool:
-    """Return whether all six base stats are finite, non-negative numbers."""
-    if not isinstance(base_stats, dict):
-        return False
-
-    for key in ("hp", "atk", "def", "spa", "spd", "spe"):
-        value = base_stats.get(key)
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            or value < 0
-        ):
-            return False
-    return True
+from ..business import is_valid_base_stats as is_valid_base_stats  # noqa: F401
 
 
 def _load_pokedex_cache():

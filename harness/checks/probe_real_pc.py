@@ -598,7 +598,7 @@ def sorting(pc):
         "Name": (None, letters),
         "Number": (None, lambda p: (number(p), p["id"])),
         "Date caught": (None, lambda p: p["captured_date"]),
-        "CP (Lv. 100)": ("CP ", lambda p: cp({**p, "level": 100})),
+        "CP (Lv. 100)": ("CP100 ", lambda p: cp({**p, "level": 100})),
         "CP": ("CP ", cp),
     }
     words = {"Name": ("Z to A", "A to Z"), "Date caught": ("Newest first", "Oldest first")}

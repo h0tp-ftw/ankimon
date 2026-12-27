@@ -399,3 +399,46 @@ class TestLevelCoercion:
         # migration pass would overwrite good CP with the minimum clamp.
         with pytest.raises(Exception):
             calculate_cp_from_dict({**self._ROW, "level": 50, "stats": "corrupt"})
+
+    def test_resolve_base_stats_edge_cases(self):
+        from Ankimon.business import is_valid_base_stats, normalize_stat_keys
+
+        short = {"hp": 106, "atk": 110, "def": 90, "spa": 154, "spd": 90, "spe": 130}
+        assert normalize_stat_keys(short) is short
+        assert normalize_stat_keys({"special-attack": 154, "attack": 110}) == {
+            "spa": 154,
+            "atk": 110,
+        }
+        assert is_valid_base_stats(short) is True
+        assert is_valid_base_stats({**short, "hp": True}) is False
+        assert is_valid_base_stats({**short, "hp": -1}) is False
+        assert is_valid_base_stats({**short, "hp": float("nan")}) is False
+
+        # Stat-less base_stats must not hide corrupt stats.
+        with pytest.raises(Exception):
+            calculate_cp_from_dict(
+                {"base_stats": {"xp": 0}, "stats": "corrupt", "level": 100}
+            )
+        # Malformed non-dict base_stats must still raise.
+        with pytest.raises(Exception):
+            calculate_cp_from_dict(
+                {"base_stats": "corrupt", "stats": short, "level": 100}
+            )
+        # Partial 5-CP-stat base_stats wins over level-scaled stats.
+        five = {k: short[k] for k in ("hp", "atk", "def", "spa", "spd")}
+        inflated = {k: 999 for k in short}
+        assert calculate_cp_from_dict(
+            {"base_stats": five, "stats": inflated, "level": 100}
+        ) == calculate_cp_from_dict({"base_stats": short, "level": 100})
+        # None base_stats falls back to legacy long-key stats.
+        legacy = {
+            "hp": 106,
+            "attack": 110,
+            "defense": 90,
+            "special-attack": 154,
+            "special-defense": 90,
+            "speed": 130,
+        }
+        assert calculate_cp_from_dict(
+            {"base_stats": None, "stats": legacy, "level": 100}
+        ) == calculate_cp_from_dict({"base_stats": short, "level": 100})
