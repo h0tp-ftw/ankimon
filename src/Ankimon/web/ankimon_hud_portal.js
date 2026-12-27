@@ -107,6 +107,7 @@
     let lastAvoid = -1;
     let lastActive = null;
     let avoidRaf = 0;
+    let avoidTimer = 0;
 
     const computeAvoidBottom = () => {
       const rootEl = document.documentElement;
@@ -123,8 +124,7 @@
         const style = getComputedStyle(el);
         if (style.display === "none" || parseFloat(style.opacity) <= 0.01) continue;
         const pos = style.position;
-        const isCandidatePos =
-          pos === "fixed" || pos === "sticky" || (inTransparentFixed && pos === "absolute");
+        const isCandidatePos = pos === "fixed" || inTransparentFixed;
         if (
           isCandidatePos &&
           style.pointerEvents !== "none" &&
@@ -173,11 +173,14 @@
     };
 
     const scheduleAvoidUpdate = () => {
-      if (avoidRaf) return;
-      avoidRaf = requestAnimationFrame(() => {
-        avoidRaf = 0;
-        applyAvoidance(false);
-      });
+      if (avoidTimer || avoidRaf) return;
+      avoidTimer = setTimeout(() => {
+        avoidTimer = 0;
+        avoidRaf = requestAnimationFrame(() => {
+          avoidRaf = 0;
+          applyAvoidance(false);
+        });
+      }, 100);
     };
 
     const isOnlyHostMutation = (records) =>
@@ -238,7 +241,15 @@
               attributeFilter: ["style", "class", "hidden"],
             });
             window.addEventListener("resize", scheduleAvoidUpdate, { passive: true });
-            window.addEventListener("scroll", scheduleAvoidUpdate, { passive: true });
+            document.addEventListener(
+              "transitionend",
+              (e) => {
+                if (e.propertyName === "opacity" || e.propertyName === "visibility") {
+                  scheduleAvoidUpdate();
+                }
+              },
+              { capture: true, passive: true }
+            );
           }
         } catch (e) {
           try { console.error("Ankimon HUD update failed:", e); } catch (_) {}
