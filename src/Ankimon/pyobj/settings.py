@@ -1,8 +1,9 @@
 import json
+import math
 import os
 import shutil
 from pathlib import Path
-from ..resources import user_path
+from ..resources import addon_dir, user_path
 from ..services import services
 from ..functions.hp_recovery import regenerates
 
@@ -57,9 +58,13 @@ DEFAULT_CONFIG = {
     "gui.show_sprites_across_ankimon": True,
     "gui.hud_styling": True,
     "gui.web_theme": "auto",
+    # Item identifiers. A wishlisted item in the daily shop gets a pop-up.
+    "gui.item_wishlist": ["linking-cord"],
     "gui.pop_up_dialog_message_on_defeat": False,
     "gui.pop_up_dialog_message_on_encounter": False,
     "gui.pop_up_dialog_message_on_item": True,
+    # Still pop up for a wishlisted item while the item pop-up is off.
+    "gui.pop_up_dialog_message_wishlist_override": True,
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
     "gui.show_reviewer_popups": True,
@@ -218,7 +223,48 @@ def _stored_config(config):
     }
 
 
+# Defaults of 1.41-E and older that are different today. Anki stored them as well, so
+# such a value is not a choice of the player, and today's default applies.
+_DEFAULTS_BEFORE_CONFIG_OBF = {
+    "controls.key_for_opening_closing_ankimon": "Ctrl+N",
+    "gui.reviewer_image_gif": False,
+    "misc.gen7": False,
+    "misc.gen8": False,
+}
+
+
+def _settings_from_meta_json():
+    """The settings of 1.41-E and older, which Anki kept in ``meta.json``, or ``{}``.
+
+    Anki never removes them, so only a save that still has to be migrated gets them.
+    Otherwise they would come back when a player starts over with a newer version.
+    """
+    if not (user_path / "mypokemon.json").is_file():
+        return {}
+    try:
+        meta = json.loads((addon_dir / "meta.json").read_text(encoding="utf-8"))
+        stored = meta["config"].items()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    return {
+        k: v
+        for k, v in stored
+        if (k in DEFAULT_CONFIG or k in RENAMED_KEYS)
+        # Those versions had no lists here. A shortcut that is one stops the start.
+        and not isinstance(v, (dict, list))
+        and not (isinstance(v, float) and not math.isfinite(v))
+        and not (
+            k in _DEFAULTS_BEFORE_CONFIG_OBF and v == _DEFAULTS_BEFORE_CONFIG_OBF[k]
+        )
+    }
+
+
 class Settings:
+    # Why the saved settings could not be read. Nothing is saved then until Anki is
+    # restarted: the defaults in use would replace the player's cash and trainer level.
+    load_error = None
+    _loaded_from = None
+
     def __init__(self):
         self.config = self.load_config()
         self.compute_gui_config()
@@ -229,8 +275,14 @@ class Settings:
     def load_config(self):
         config = {}
         repaired = False
+        source = getattr(services.db, "db_path", None)
+        if self.load_error is not None and self._loaded_from == source:
+            # The trainer card and others hold the defaults since the start. If saving
+            # began again now, a level-up would write their level over the real one.
+            return self.config
 
         # First, try to load from database
+        load_error = None
         if services.db is not None:
             try:
                 if services.db.has_config():
@@ -238,9 +290,17 @@ class Settings:
                     repaired = self._apply_type_coercion(config)
             except Exception as e:
                 print(f"Ankimon: Error loading config from database: {e}")
+                if getattr(self, "config", None) and self._loaded_from == source:
+                    # What was read earlier is still right. After a switch to
+                    # another save it isn't.
+                    return self.config
+                config = {}
+                load_error = e
+        self.load_error = load_error
+        self._loaded_from = source
 
         # If no config in database, fall back to config.obf for migration
-        if not config:
+        if not config and load_error is None:
             obfuscated_config_path = user_path / "config.obf"
             if obfuscated_config_path.is_file():
                 try:
@@ -286,6 +346,9 @@ class Settings:
                         f"Ankimon: Error loading config from config.obf: {e}. Falling back to default config."
                     )
                     config = {}
+            else:
+                config = _settings_from_meta_json()
+                self._apply_type_coercion(config)
 
         # Normalize a DB scalar-encoding artifact: the config table stores
         # plain scalars via str(), so a persisted Python None comes back as
@@ -553,7 +616,10 @@ class Settings:
 
     def save_config(
         self, config, explicit_overrides=None, apply_visibility_autosync=True
-    ):
+    ) -> bool:
+        """Apply and persist ``config``. Returns whether a store took the
+        write — the database, or the legacy file on a pre-migration profile —
+        so a caller can tell a durable save from an in-memory one."""
         previous_value = None
         previous_gif_value = None
         was_regenerating = None
@@ -569,9 +635,11 @@ class Settings:
             )
 
         # 1. Always save to database if available
-        if services.db is not None:
+        persisted = False
+        if services.db is not None and self.load_error is None:
             try:
                 services.db.save_all_config(_stored_config(config))
+                persisted = True
             except Exception as e:
                 print(f"Ankimon: Failed to save config to database: {e}")
 
@@ -583,11 +651,12 @@ class Settings:
         if self.config is not config:
             self.config.clear()
             self.config.update(config)
-        self._save_legacy_obf_if_present()
+        persisted = self._save_legacy_obf_if_present() or persisted
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
             self._settle_waiting_moves()
+        return persisted
 
     def _settle_waiting_moves(self):
         """Let Auto Move Replacement decide about mobile offers that still wait.
@@ -601,13 +670,14 @@ class Settings:
 
         schedule_mobile_moves(services.db)
 
-    def _save_legacy_obf_if_present(self):
+    def _save_legacy_obf_if_present(self) -> bool:
         """Mirror self.config into a legacy config.obf, only if one still exists
         (pre-migration profiles). Migrated profiles archived it, so this is a no-op.
-        Note: once moved to the archive folder this file is no longer found here."""
+        Note: once moved to the archive folder this file is no longer found here.
+        Returns whether the file was actually written."""
         obfuscated_config_path = user_path / "config.obf"
-        if not obfuscated_config_path.is_file():
-            return
+        if self.load_error is not None or not obfuscated_config_path.is_file():
+            return False
         try:
             # Imported lazily, and only when a legacy config.obf is present, so this
             # module never drags in ankimon_sync (and thus aqt) at import time.
@@ -621,6 +691,8 @@ class Settings:
                 f.write(file_content)
         except Exception as e:
             print(f"Ankimon: Could not save obfuscated config: {e}")
+            return False
+        return True
 
     def get(self, key, default=None):
         # Resolve a None (unset) value to the caller default, then to the schema
@@ -636,7 +708,9 @@ class Settings:
             return default
         return DEFAULT_CONFIG.get(key)
 
-    def set(self, key, value, explicit_overrides=None):
+    def set(self, key, value, explicit_overrides=None) -> bool:
+        """Set ``key`` and persist it. Returns whether a store took the write,
+        like :meth:`save_config`."""
         if key == "controls.pokemon_buttons":
             value = reviewer_button_mode(value)
         previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
@@ -665,7 +739,8 @@ class Settings:
         # Persist ONLY the changed key. The previous implementation re-saved the
         # entire config (~60 rows + a commit) on every set; the battle loop awards
         # cash per review, so a single battle rewrote all of config dozens of times.
-        if services.db is not None:
+        persisted = False
+        if services.db is not None and self.load_error is None:
             try:
                 if key == "controls.pokemon_buttons":
                     # Upsert both parts of the choice in one transaction.
@@ -674,15 +749,17 @@ class Settings:
                     services.db.set_config_value(key, value)
                 for changed_key in changed_keys:
                     services.db.set_config_value(changed_key, self.config[changed_key])
+                persisted = True
             except Exception as e:
                 print(f"Ankimon: Failed to save config key '{key}': {e}")
         else:
-            # No DB yet (very early boot / legacy) — fall back to the full save.
-            self.save_config(self.config, explicit_overrides)
-            return
-        self._save_legacy_obf_if_present()
+            # No DB yet (very early boot / legacy), or its settings could not be
+            # read — fall back to the full save, which then only changes the memory.
+            return self.save_config(self.config, explicit_overrides)
+        persisted = self._save_legacy_obf_if_present() or persisted
         self.compute_gui_config()
         self._restart_rest_clocks_if_toggled(was_regenerating)
+        return persisted
 
     def compute_gui_config(self):
         # Manage conditional GUI settings

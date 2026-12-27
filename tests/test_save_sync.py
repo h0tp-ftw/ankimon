@@ -14,9 +14,12 @@ from pathlib import Path
 import pytest
 
 from Ankimon import save_import, save_sync
+from Ankimon.functions.badges_functions import SECRET_BADGES
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.save_sync import SyncStore
 from Ankimon.sync_code import format_pairing_code, parse_pairing_code
+
+TEST_SEED = bytes(range(32))
 
 
 def make_peer(folder, cash, name="ankimon.db", media=None, wal=False):
@@ -24,7 +27,9 @@ def make_peer(folder, cash, name="ankimon.db", media=None, wal=False):
     if media is None:
         media = folder / "collection.media"
         media.mkdir()
-    peer = SyncStore(folder / name, media, folder.name)
+    peer = SyncStore(
+        folder / name, media, folder.name, pairing_seed=lambda *, create: TEST_SEED
+    )
     db = AnkimonDB(db_path=peer.target, wal=wal)
     db.save_main_pokemon(
         {"individual_id": "abc", "name": "eevee", "id": 133, "level": 5}
@@ -58,42 +63,79 @@ def peers(tmp_path):
     "hex_byte, repeated, last",
     [("00", "abandon", "about"), ("ff", "zoo", "wrong")],
 )
-def test_pairing_words_match_bip39_vectors(hex_byte, repeated, last):
+def test_legacy_pairing_words_match_bip39_vectors(hex_byte, repeated, last):
     raw = hex_byte * 16
     words = [repeated] * 11 + [last]
-    code = format_pairing_code(raw)
-    assert [group.split("-") for group in code.splitlines()] == [
-        words[i : i + 3] for i in range(0, 12, 3)
-    ]
+    code = "\n".join("-".join(words[i : i + 3]) for i in range(0, 12, 3))
+    assert format_pairing_code(raw).split() == words
     assert parse_pairing_code(code) == raw
     assert parse_pairing_code(" ".join(words)) == raw
     assert parse_pairing_code("\r\n".join(words).upper()) == raw
     assert parse_pairing_code("-".join(words)) == raw
 
 
-def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path):
+@pytest.mark.parametrize(
+    "raw, code",
+    [
+        ("00" * 8, "abandon abandon abandon\nabandon abandon able"),
+        ("ff" * 8, "zoo zoo zoo\nzoo zoo zebra"),
+        ("0ab75a47cde2bf32", "apple river music\norange cloud october"),
+    ],
+)
+def test_six_word_pairing_format(raw, code):
+    assert format_pairing_code(raw) == code
+    assert parse_pairing_code(code) == raw
+    assert parse_pairing_code(" - ".join(code.upper().split())) == raw
+    assert parse_pairing_code("\r\n".join(code.split())) == raw
+
+
+def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path, monkeypatch):
     original = make_peer(tmp_path / "original", 42)
+    monkeypatch.setattr(save_sync.secrets, "token_hex", lambda size: "00" * size)
     code = original.create()
     raw = json.loads(original.state.read_bytes())["code"]
-    assert code == original.pairing_code() == format_pairing_code(raw)
-    assert len(raw) == 32
+    assert code == original.pairing_code() == format_pairing_code("00" * 8)
+    assert len(raw) == 32 and len(code.split()) == 6
     for name, entry in (
         ("words", code.upper().replace("\n", "\r\n")),
+        ("bip39", format_pairing_code(raw)),
         ("old", raw),
         ("grouped", raw[:16].upper() + "-" + raw[16:]),
     ):
         peer = make_peer(tmp_path / name, 0, media=original.media)
+        if name != "words":
+            peer.pairing_seed = None  # legacy keys predate the collection setting
         peer.join(entry)
-        assert peer.pairing_code() == code
+        assert peer.pairing_code() == (
+            code if name == "words" else format_pairing_code(raw)
+        )
         assert peer.key == original.key
         assert peer.inspect().heads[0].cash == 42
         assert json.loads(peer.state.read_bytes())["code"] == raw
 
 
+def test_malformed_pairing_seed_falls_back_to_standalone_code(tmp_path, monkeypatch):
+    original = make_peer(tmp_path / "original", 42)
+    monkeypatch.setattr(save_sync.secrets, "token_hex", lambda size: "00" * size)
+    original.create()
+    raw = json.loads(original.state.read_bytes())["code"]
+
+    def damaged(*, create):
+        raise ValueError("Invalid AnkiSync pairing data.")
+
+    original.pairing_seed = damaged
+    assert original.pairing_code() == format_pairing_code(raw)
+
+
 @pytest.mark.parametrize(
     "entry, error",
     [
-        ("abandon-abandon-about", "12 pairing words"),
+        ("abandon-abandon-about", "all six words"),
+        ("abandon " * 5, "all six words"),
+        ("apple river typo orange cloud october", "word 3"),
+        ("abandon " * 5 + "typo", "word 6"),
+        ("abandon " * 6, "spelling and order"),
+        ("abandon " * 5 + "able", "No matching save"),
         ("abandon " * 11 + "typo", "word 12"),
         ("abandon " * 12, "spelling and order"),
         ("abandon " * 11 + "about", "No matching save"),
@@ -374,39 +416,185 @@ def test_no_use_of_mtimes_or_counter_order(peers):
     assert [r.cash for r in b.inspect().heads] == [1]
 
 
-def test_archive_keeps_current_and_two_parents_and_never_votes(peers):
+def test_clearing_deletes_all_but_the_newest_and_never_votes(peers):
     a, b = peers
     old = next(a.media.iterdir())
-    backup = old.read_bytes()
     for i in range(5):
         change(a, 300 + i)
         a.publish()
+    # An older Ankimon moved this one off sync.
+    a.archive.mkdir()
+    old.rename(a.archive / old.name)
     history = a.inspect(history=True)
-    assert a.archive_old(history) == 3
-    assert len(list(a.media.iterdir())) == 3
-    assert a.inspect(history=True).heads == history.heads
-    assert len(a.inspect(history=True).older) == 5
-    assert not a.inspect().incoming
-    assert not a.publish()
-    old.write_bytes(backup)
-    assert a.archive_old(a.inspect(history=True)) == 1
-    earlier = a.inspect(history=True)
-    chosen = next(h for h in earlier.older if h.cash == 200)
-    a.choose(earlier, chosen.id)
+    assert [r.cash for r in history.older] == [303, 302, 301, 300, 200]
+    assert a.clear_old(5) == 0 and a.inspect(history=True) == history
+    assert a.clear_old(2, history) == 3
+    left = a.inspect(history=True)
+    assert left.heads == history.heads and left.older == history.older[:2]
+    assert len(list(a.media.iterdir())) == 3 and not list(a.archive.iterdir())
+    assert not left.incoming and not a.publish()
+    with pytest.raises(ValueError, match="changed"):
+        a.clear_old(1, history)  # The player agreed to another list.
+    a.choose(left, left.older[-1].id)
     boot(a)
-    assert a.inspect().local.cash == 200
+    assert a.inspect().local.cash == 302
     assert a.publish()
-    assert b.inspect().heads[0].cash == 200
+    assert b.inspect().heads[0].cash == 302
 
 
-def test_ambiguous_history_cannot_be_pruned_and_links_are_refused(peers):
+def test_earlier_saves_go_by_time_after_a_conflict(peers):
     a, b = peers
-    v = b.inspect(history=True)
+    b.choose(b.inspect(), b.inspect().heads[0].id)
+    boot(b)
+
+    def play(peer, day):
+        db = AnkimonDB(db_path=peer.target)
+        db.record_desktop_processed_review(day * 86_400_000, 1)
+        db.close()
+        change(peer, day)
+        assert peer.publish()
+
+    # Both play on without the other one, each on every other day.
+    for day in range(1000, 1008):
+        play(b if day % 2 else a, day)
+    a.choose(a.inspect(), None)
+    history = a.inspect(history=True)
+    assert [r.cash for r in history.older] == [*range(1007, 999, -1), 200]
+    assert a.clear_old(4, history) == 5
+    assert [r.cash for r in a.inspect(history=True).older] == [1007, 1006, 1005, 1004]
+
+
+def test_clearing_refuses_open_choices_links_and_replaced_files(peers):
+    a, b = peers
     with pytest.raises(ValueError):
-        b.archive_old(v)
+        b.clear_old(0)
+    for cash in (300, 301):
+        change(a, cash)
+        a.publish()
+    oldest = a._media_path(a.inspect(history=True).older[-1])
+    copy = oldest.with_name("copy")
+    oldest.rename(copy)
+    oldest.symlink_to(copy)
+    with pytest.raises(ValueError):
+        a.clear_old(0)
+    assert copy.exists() and oldest.is_symlink()
+    oldest.unlink()
+    packet = copy.read_bytes()
+    copy.rename(oldest)
+    revision = oldest.name[len(a.prefix) : -4]
+    oldest.write_bytes(b"another file")
+    with pytest.raises(ValueError, match="changed"):
+        a._delete(oldest, revision)
+    assert oldest.read_bytes() == b"another file"
+    oldest.write_bytes(packet)
+
+    def replaced(operation):
+        other = oldest.with_name("other")
+        other.write_bytes(packet)
+        other.replace(oldest)
+        return operation()
+
+    a.guard, guard = replaced, a.guard
+    with pytest.raises(ValueError, match="changed"):
+        a._delete(oldest, revision)
+    a.guard = guard
+    assert oldest.read_bytes() == packet
     a.archive.symlink_to(a.target.parent, target_is_directory=True)
     with pytest.raises((OSError, ValueError, RuntimeError)):
-        a.archive_old(a.inspect(history=True))
+        a.clear_old(0)
+
+
+@pytest.mark.parametrize("played_on", [False, True])
+def test_a_save_that_the_other_computer_picked_is_recognized(peers, played_on):
+    a, b = peers
+    view = b.inspect()
+    b.choose(view, view.heads[0].id)
+    boot(b)
+    change(a, 300)
+    a.publish()
+    change(b, 400)
+    b.publish()
+    view = a.inspect()
+    assert len(view.heads) == 2 and not a.recognize(view)
+    a.choose(view, next(r.id for r in view.heads if r.cash == 400))
+    boot(a)
+    assert a.publish()
+    if played_on:
+        change(a, 500)
+        assert a.publish()
+    # It has another name now, but it is what b has.
+    view = b.inspect()
+    assert view.elsewhere and not view.can_receive
+    if played_on:
+        assert b.receive_at_startup().cash == 500
+        assert b.inspect().local.cash == 500
+    else:
+        assert b.recognize(view)
+        change(b, 401)
+        assert b.publish()
+        assert a.inspect().can_receive and a.inspect().heads[0].cash == 401
+    assert not b.inspect().incoming
+
+
+def test_going_back_to_a_save_is_never_undone(peers):
+    """Also when that save came back under another name in the meantime."""
+    a, b = peers
+    view = b.inspect()
+    b.choose(view, view.heads[0].id)
+    boot(b)
+    change(a, 300)
+    a.publish()
+    change(b, 400)
+    b.publish()
+    view = a.inspect()
+    a.choose(view, next(r.id for r in view.heads if r.cash == 400))
+    boot(a)
+    assert a.publish()  # The same game, with a new name
+    change(a, 500)
+    assert a.publish()
+    view = a.inspect(history=True)
+    first = next(r for r in reversed(view.older) if r.cash == 400)
+    a.choose(view, first.id)
+    boot(a)
+    assert not a.recognize(a.inspect()) and a.receive_at_startup() is None
+    assert a.inspect().local.cash == 400
+    assert a.publish() and a.inspect().heads[0].cash == 400
+
+
+def test_a_different_save_is_never_recognized(peers):
+    a, b = peers
+    b.choose(b.inspect(), None)  # Keeps 100 and replaces the 200 of a.
+    view, before = a.inspect(), a.state.read_bytes()
+    assert view.elsewhere and not a.recognize(view)
+    assert a.receive_at_startup() is None and a.state.read_bytes() == before
+
+
+def test_secret_badges_are_not_counted(peers):
+    a, _b = peers
+    before = a.local()
+    with sqlite3.connect(a.target) as db:
+        rows = [("1", 1), ("2", 1), ("3", 0), *((str(n), 1) for n in SECRET_BADGES)]
+        db.executemany("INSERT INTO badges VALUES (?, ?)", rows)
+    after = a.local()
+    assert after.badges == before.badges + 2 == after.card()["badges"]
+    assert after.digest != before.digest  # They still travel with the save.
+
+
+def test_a_save_knows_when_its_last_card_was_answered(peers):
+    a, _b = peers
+    assert a.local().played == 201 and a.inspect().heads[0].card()["played"] == 201
+    db = AnkimonDB(db_path=a.target)
+    db.record_desktop_processed_review(5000, 1)
+    assert a.local().played == 5000
+    db.queue_mobile_battles(
+        [{"id": 4000, "cid": 1, "ease": 3, "time": 9, "type": 1}]
+    )
+    with sqlite3.connect(a.target) as raw:
+        raw.execute("UPDATE pending_mobile_battles SET resolved=1, resolved_at=5500")
+    assert a.local().played == 5500
+    db.set_mobile_watermark(6000)  # This prunes the answers before it.
+    db.close()
+    assert a.local().played == 6000
 
 
 def test_second_cancel_retains_installed_cursor(peers):
@@ -512,7 +700,7 @@ def test_schema_drift_cannot_drop_unknown_columns(peers):
         )
 
 
-def test_more_than_one_ancestry_block_and_archive(peers, monkeypatch):
+def test_more_than_one_ancestry_block_and_clearing(peers, monkeypatch):
     a, b = peers
     monkeypatch.setattr(save_sync, "_MAX_HISTORY", 4)
     for i in range(19):
@@ -524,9 +712,9 @@ def test_more_than_one_ancestry_block_and_archive(peers, monkeypatch):
         assert peer.inspect(history=True).heads == view.heads
     history = a.inspect(history=True)
     assert [rev.cash for rev in history.older[:3]] == [917, 916, 915]
-    assert a.archive_old(history) == 17
+    assert a.clear_old(2, history) == 17
     assert len(list(a.media.iterdir())) == 3
-    assert len(a.inspect(history=True).older) == 19
+    assert a.inspect(history=True).older == history.older[:2]
     assert b.inspect().heads == history.heads
 
 

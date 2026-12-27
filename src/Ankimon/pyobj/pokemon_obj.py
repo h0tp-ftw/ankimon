@@ -275,6 +275,8 @@ class PokemonObject:
         is_favorite=False,
         held_item: Union[str, None] = None,
         evo_condition=None,
+        gift_id=None,
+        gift_from=None,
         **kwargs,
     ):
         # Unique identifier
@@ -291,6 +293,9 @@ class PokemonObject:
         self.everstone = everstone
         self.evolution_rejected = evolution_rejected
         self.evo_condition = self._normalize_evo_condition(evo_condition)
+        # The gift that it came from, and who gave it. AnkimonDB keeps both in the save.
+        self.gift_id = gift_id
+        self.gift_from = gift_from
         self.pokemon_defeated = pokemon_defeated
 
         if not ability or str(ability).strip().lower() in ("none", "no ability", ""):
@@ -340,6 +345,11 @@ class PokemonObject:
 
         # Battle and status
         self.battle_status = self._normalize_battle_status(battle_status)
+        self.battle_rounds = 0  # Rounds fought against this wild Pokémon
+        self.already_caught = False  # Saved, but not replaced by a new one yet
+        # A throw takes this turn. The next wild Pokémon inherits it, or catching
+        # one after another would need no reviews. Only a battle turn clears it.
+        self.ball_thrown = False
         self.position = (
             tuple(position) if isinstance(position, (list, tuple)) else (0, 0)
         )
@@ -751,6 +761,9 @@ class PokemonObject:
             "captured_date",
             "mega",
             "special_form",
+            "battle_rounds",
+            "already_caught",
+            "ball_thrown",
         }
     )
 
@@ -815,6 +828,10 @@ class PokemonObject:
         # condition or stat stages, so without this the incoming Pokémon would
         # take over the outgoing one's poison, confusion or boosts.
         outgoing_id = getattr(self, "individual_id", None)
+        # to_dict() has neither. For the same Pokémon, that takes nothing away.
+        if "gift_id" in kwargs or kwargs.get("individual_id", outgoing_id) != outgoing_id:
+            self.gift_id = kwargs.get("gift_id")
+            self.gift_from = kwargs.get("gift_from")
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
             if bench:
                 bench_outgoing(self)

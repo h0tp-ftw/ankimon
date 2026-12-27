@@ -82,21 +82,23 @@ def test_cures_can_be_bought_and_found(monkeypatch, tmp_path):
     assert STATUS_CURE_ITEMS.keys() <= set(utils._random_item_cache)
 
 
-def test_the_shop_has_a_few_cures_for_each_lasting_condition_every_day(monkeypatch):
+def test_the_shop_has_balls_and_a_cure_for_each_lasting_condition_every_day(monkeypatch):
     from Ankimon.pyobj import ankimon_shop
 
     saved, today = {}, ["2026-12-26"]
     db = SimpleNamespace(get_user_data=saved.get, set_user_data=saved.__setitem__)
     monkeypatch.setattr(services, "db", db)
     monkeypatch.setattr(ankimon_shop, "study_day_key", lambda: today[0])
-    cures = list(ankimon_shop.DAILY_LIMITS)
-    pool = [{"name": name} for name in [*cures, "full-heal", "potion", "leftovers"]]
+    limits = ankimon_shop.DAILY_LIMITS
+    cures = [name for name in limits if name != "poke-ball"]
+    pool = [{"name": name} for name in [*limits, "full-heal", "potion", "leftovers"]]
     monkeypatch.setattr(ankimon_shop, "daily_item_list", lambda: pool)
     monkeypatch.setattr(ankimon_shop, "_DAILY_ITEMS_POOL", None)
     settings = SimpleNamespace(get=lambda key, default=None: 1)
     shop = ankimon_shop.PokemonShopManager(None, settings, None, None)
 
     lasting = {"psn", "brn", "frz", "slp", "par"}
+    assert limits == {"poke-ball": 10, **dict.fromkeys(cures, 3)}
     assert lasting <= set().union(*(STATUS_CURE_ITEMS[name] for name in cures))
     # They don't take up the random stock as well.
     stock = shop.get_daily_items()
@@ -104,7 +106,7 @@ def test_the_shop_has_a_few_cures_for_each_lasting_condition_every_day(monkeypat
 
     for left in (2, 1, 0, 0):
         shop.count_purchase("antidote")
-        assert shop.stock_left(today[0]) == {**dict.fromkeys(cures, 3), "antidote": left}
+        assert shop.stock_left(today[0]) == {**limits, "antidote": left}
     # Buying one leaves the stock of the day alone, also after a reroll.
     assert shop.get_daily_items() == stock
     saved["todays_shop"]["items"] = [{"name": "potion"}]
@@ -112,12 +114,12 @@ def test_the_shop_has_a_few_cures_for_each_lasting_condition_every_day(monkeypat
     assert shop.get_daily_items() == [{"name": "potion"}]
 
     today[0] = "2026-12-27"
-    assert shop.stock_left(today[0]) == dict.fromkeys(cures, 3)
+    assert shop.stock_left(today[0]) == limits
     shop.count_purchase("awakening")
     assert saved["todays_shop"] == {"date": today[0], "bought": {"awakening": 1}}
     for damaged in ("x", 5, [1], {"awakening": "2"}, {"awakening": None}, {"awakening": -5}):
         saved["todays_shop"]["bought"] = damaged
-        assert shop.stock_left(today[0]) == dict.fromkeys(cures, 3)
+        assert shop.stock_left(today[0]) == limits
 
 
 def test_cures_work_from_the_bag_and_other_berries_stay_unavailable():

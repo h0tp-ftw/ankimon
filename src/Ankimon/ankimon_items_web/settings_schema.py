@@ -20,7 +20,7 @@ GROUPS = [
             "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
             {"heading": "Advanced"},
-            "Developer Mode",
+            "Startup Backups",
         ],
     },
     {
@@ -145,6 +145,8 @@ GROUPS = [
                     {"heading": "Cash"},
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
+                    {"heading": "Items"},
+                    "Item Wishlist",
                 ],
             },
             {
@@ -221,6 +223,7 @@ GROUPS = [
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
                     "Pop-Up on Item Receive",
+                    "Pop-Up on Wishlist Item Receive",
                 ],
             },
         ],

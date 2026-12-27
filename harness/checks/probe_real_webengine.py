@@ -17,6 +17,7 @@ import os
 import pathlib
 import sys
 import time
+from unittest.mock import patch
 
 # WebEngine must be configured and imported before QApplication is constructed.
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -36,14 +37,18 @@ from harness.real_env import start_real_session
 
 
 def _wait_until(predicate, timeout_seconds=15.0):
+    """Run the event loop until something is true.
+
+    ``processEvents`` in between sleeps isn't enough for the browser of Qt 6.5 (Anki
+    2.1.66): pages that load in half a second don't get done in 15.
+    """
     deadline = time.monotonic() + timeout_seconds
-    app = QApplication.instance()
     while time.monotonic() < deadline:
         if predicate():
             return True
-        if app is not None:
-            app.processEvents()
-        time.sleep(0.02)
+        loop = QEventLoop()
+        QTimer.singleShot(20, loop.quit)
+        loop.exec()
     return bool(predicate())
 
 
@@ -199,9 +204,14 @@ def _check_settings_menu(page, settings):
     assert config["audio.volume"] == 0.45, config["audio.volume"]
     assert config["gui.show_mainpkmn_in_reviewer"] == 0
     # A sprite removes itself, and the picker puts it back from a search.
-    wishlist = """
-        Array.from(document.querySelectorAll('.wishlist-item'), tile => tile.title || tile.textContent)
-    """
+    # The queries stay inside the catch wishlist's row: the Item Wishlist row
+    # keeps tiles of the same class, and only this row's own ones count here.
+    row = '.setting-row[data-key="battle.auto_catch_wishlist"] '
+    wishlist = (
+        "Array.from(document.querySelectorAll('"
+        + row
+        + ".wishlist-item'), tile => tile.title || tile.textContent)"
+    )
     assert _run_javascript(page, wishlist) == [
         "Remove Pikachu (#25)",
         "Remove Eevee (#133)",
@@ -209,12 +219,12 @@ def _check_settings_menu(page, settings):
     ]
     _run_javascript(
         page,
-        """
-        document.querySelector('.wishlist-item').click();
-        document.querySelector('.wishlist-add').click();
+        f"""
+        document.querySelector('{row}.wishlist-item').click();
+        document.querySelector('{row}.wishlist-add').click();
         const search = document.querySelector('.wishlist-modal-content input');
         search.value = 'pikachu';
-        search.dispatchEvent(new Event('input', {bubbles: true}));
+        search.dispatchEvent(new Event('input', {{bubbles: true}}));
         """,
     )
     assert _run_javascript(page, wishlist) == ["Remove Eevee (#133)", "Add"]
@@ -909,7 +919,9 @@ def _check_ankidex(window, settings):
     )
     assert panel["open"][0] < panel["before"][0], panel
     assert abs(panel["open"][1] - panel["before"][1]) <= 2, panel
-    assert panel["after"] == panel["before"] and panel["focus"] == "31", panel
+    # Older Qt versions scroll by whole pixels only.
+    assert abs(panel["after"][1] - panel["before"][1]) <= 1, panel
+    assert panel["after"][0] == panel["before"][0] and panel["focus"] == "31", panel
 
     details = run(
         """
@@ -1050,13 +1062,9 @@ def _check_ankidex(window, settings):
         assert _wait_until(lambda: run("window.newBadges") is not None), kind
         return run("window.newBadges")
 
-    assert [record(kind) for kind in ("mew", "hooh", "hooh", "ditto", "1")] == [
-        1,
-        1,
-        0,
-        1,
-        0,
-    ]
+    # The first visitor also gives the badge that they share.
+    kinds = ("mew", "hooh", "hooh", "rapidash", "ditto", "1")
+    assert [record(kind) for kind in kinds] == [2, 1, 0, 1, 1, 0]
 
     run(
         """
@@ -1109,7 +1117,8 @@ def _check_menu_navigation(window):
     assert _wait_until(
         lambda: _run_javascript(
             page,
-            """document.getElementById('reroll-btn').dispatchEvent(new MouseEvent('click'));
+            """document.getElementById('reroll-btn').disabled = false;
+            document.getElementById('reroll-btn').click();
             document.getElementById('confirm-modal').open""",
         )
     )
@@ -1120,6 +1129,81 @@ def _check_menu_navigation(window):
         active
         + " === 'owned' && !document.getElementById('confirm-modal').open",
     )
+
+
+def _check_item_wishlist_popup(services):
+    """The shop's notice in its real window: it opens at its page's height,
+    stays away after "Remind me later" and never opens over a card."""
+    from aqt import gui_hooks, mw
+    from Ankimon.dialog_boxes.item_wishlist import wishlist_popup
+    from Ankimon.functions import item_wishlist
+
+    class Shop:
+        def get_daily_items(self):
+            return [{"name": "linking-cord"}]
+
+        def get_daily_tms(self):
+            return []
+
+    def forget_today():
+        item_wishlist.on_profile_close()
+        services.db.set_user_data("wishlist_shop_checked_day", None)
+
+    def popup_visible():
+        popup = wishlist_popup._popup
+        # While its page loads, the window is laid out but not drawn.
+        hidden = Qt.WidgetAttribute.WA_DontShowOnScreen
+        return popup is not None and popup.isVisible() and not popup.testAttribute(hidden)
+
+    def stays_hidden():
+        return not _wait_until(popup_visible, timeout_seconds=1.0)
+
+    services.settings.set("gui.item_wishlist", ["linking-cord"])
+    forget_today()
+    state = getattr(mw, "state", None)
+    with (
+        patch.object(item_wishlist, "_shop_manager", Shop),
+        patch.object(item_wishlist, "item_sprites_installed", lambda: True),
+    ):
+        try:
+            # A review begins while the first notice's page is still loading.
+            item_wishlist._check_shop()
+            mw.state = "review"
+            assert _wait_until(lambda: wishlist_popup._popup._ready)
+            assert stays_hidden(), "the shop's notice opened over a card"
+            item_wishlist._check_shop()
+            assert stays_hidden(), "the shop's notice opened over a card"
+
+            # It ends, and the notice opens.
+            mw.state = "overview"
+            gui_hooks.state_did_change("overview", "review")
+            assert _wait_until(popup_visible), "the review's end brought no notice"
+            forget_today()
+            wishlist_popup._popup.close()
+
+            # The first notice of a session, in a window that was never shown.
+            wishlist_popup._popup = None
+            item_wishlist._check_shop()
+            assert _wait_until(popup_visible)
+            popup = wishlist_popup._popup
+            page = popup.view.page()
+            height = "document.getElementById('wishlist-popup').getBoundingClientRect().height"
+            assert _wait_until(
+                lambda: abs(popup.height() - _run_javascript(page, height)) <= 1
+            ), (popup.height(), _run_javascript(page, height))
+
+            # "Remind me later" holds when the retry armed before it comes due.
+            assert _run_javascript(
+                page,
+                "(() => { const later = document.getElementById('wishlist-close');"
+                " later.click(); return later.textContent; })()",
+            ) == "Remind me later"
+            assert _wait_until(lambda: not popup.isVisible())
+            item_wishlist._check_shop()
+            assert stays_hidden(), "the notice came back after Remind me later"
+        finally:
+            mw.state = state
+            forget_today()
 
 
 def main() -> int:
@@ -1311,6 +1395,7 @@ def main() -> int:
     _check_mobile_companion_names(window, session.services.db)
     _check_menu_navigation(window)
     _check_ankidex(window, session.services.settings)
+    _check_item_wishlist_popup(session.services)
     print(
         "probe_real_webengine: OK "
         f"({page_state['rowCount']} settings rows, real QWebEngine, "

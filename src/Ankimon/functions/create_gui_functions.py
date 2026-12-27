@@ -93,6 +93,10 @@ def _facts(battler, settings):
         "shiny": bool(pokemon.shiny) and _shown(settings, shiny),
         "gen": _shown(settings, "pokemon_gen") and getattr(pokemon, "generation", 1),
         "level": _shown(settings, "pokemon_lvl") and pokemon.level,
+        # A name in foil says it, and nothing does while names are hidden.
+        "gift": name
+        and _shown(settings, shiny)
+        and bool(getattr(pokemon, "gift_id", None)),
     }
     return {
         key: escape(str(value))
@@ -170,10 +174,13 @@ def _stats(battler, settings):
         "gen": '<span class="fact">Gen {}</span>',
         "level": "<span>Lv {}</span>",
     }
-    if facts.keys() >= {"name", "shiny"}:
-        del facts["shiny"]
+    looks = [look for look in ("shiny", "gift") if look in facts]
+    if looks and "name" in facts:
+        for look in looks:
+            del facts[look]
+        looks = " ".join(looks)
         formats["name"] = (
-            '<b class="shiny"><span class="sr-only">Shiny </span>'
+            f'<b class="{looks}"><span class="sr-only">{looks.title()} </span>'
             '<span class="foil">{}</span></b>'
         )
     parts = [formats[key].format(text) for key, text in facts.items()]
@@ -289,6 +296,7 @@ def _plain_state(battler, settings):
 def _plain_side(battler, settings):
     pokemon, hp = battler.pokemon, battler.hp
     facts = _facts(battler, settings)
+    facts.pop("gift", None)
     formats = {"id": "[#{}]", "shiny": "⭐", "gen": "(Gen {})", "level": "Lv {}"}
     parts = [formats.get(key, "{}").format(text) for key, text in facts.items()]
     types = "/".join(escape(name) for _, name in _types(battler, settings))

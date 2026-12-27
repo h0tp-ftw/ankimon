@@ -401,6 +401,6 @@ def test_coauthors_earn_half_per_included_pr(tmp_path, monkeypatch):
     assert "[@Amy](https://github.com/Amy) (Amelia)" in thank_you
     assert "[@Cal](https://github.com/Cal) (Calvin)" in thank_you
     assert "new-agent[bot]" not in text
-    assert "3 merged pull requests with 1 enhancements and 1 bug fixes" in text
+    assert "3 merged pull requests with 1 enhancement and 1 bug fix!" in text
     assert text.count("](https://github.com/h0tp-ftw/ankimon/pull/") == 3
     assert "[@Eve]" not in text.split("Full changelog")[1]

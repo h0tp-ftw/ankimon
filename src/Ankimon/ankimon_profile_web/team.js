@@ -18,6 +18,7 @@
         team: [],              // One Pokémon or null for each slot
         xpShare: null,         // The holder, who may be outside the team
         saved: { team: [], xpShare: null },
+        savedIds: null,        // The saved team as the shell sent it, or null if it could not be read
         activeId: null,        // The Pokémon in battle
         wholeTeamXp: false,    // ORAS mode: everyone gets XP, so the holder is ignored
         rotation: 3,           // The rotation key steps through this many members
@@ -89,13 +90,18 @@
     // The name is always beside the picture, so the picture needs no text.
     const sprite = (m) => `<img class="sprite" src="${esc(spriteUrl(m))}" alt="" loading="lazy" ${spriteFallback(m)}>`;
     const itemIcon = (name) => `<img class="item" src="../user_files/sprites/items/${name}.png" alt="">`;
-    const nameOf = (m) => (m.s ? `<span class="px-shiny" data-tip="Shiny"><span class="sr-only">Shiny </span>${esc(m.n)}</span>` : esc(m.n));
-    // A sentence can have a name in it. The mark on both sides of a shiny one says what goes in foil.
-    const MARK = '\uE000';
-    const nameIn = (m) => (m.s ? MARK + m.n + MARK : m.n);
+    const nameOf = ({ n, s, g }) => {
+        const words = [s && 'Shiny', g && 'Gift'].filter(Boolean);
+        const look = words.map((word) => `px-${word.toLowerCase()}`).join(' ');
+        return look ? `<span class="${look}" data-tip="${words.join(' ')}"><span class="sr-only">${words.join(' ')} </span>${esc(n)}</span>` : esc(n);
+    };
+    // A sentence can have a name in it. The marks on both sides of a shiny one or a gift say what goes in foil.
+    const SHINY = '\uE000';
+    const GIFT = '\uE001';
+    const nameIn = ({ n, s, g }) => [s && SHINY, g && GIFT, n, s && SHINY, g && GIFT].filter(Boolean).join('');
     function say(box, text) {
-        const [before, name, after] = text.split(MARK);
-        const html = name ? esc(before) + nameOf({ n: name, s: 1 }) + esc(after) : esc(text);
+        const [before, name, after] = text.split(/[\uE000\uE001]+/);
+        const html = name ? esc(before) + nameOf({ n: name, s: text.includes(SHINY), g: text.includes(GIFT) }) + esc(after) : esc(text);
         if (box.said !== html) box.innerHTML = box.said = html;  // The same text again would start its glint over.
     }
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
@@ -214,9 +220,11 @@
         const members = team.filter(Boolean);
         const result = bridge?.saveTeam
             // The third argument is for a future picker of the active Pokémon.
-            ? await bridge.saveTeam(JSON.stringify(members.map((m) => String(m.id))), String(xpShare?.id ?? ''), '')
+            ? await bridge.saveTeam(JSON.stringify(members.map((m) => String(m.id))), String(xpShare?.id ?? ''), '', JSON.stringify(state.savedIds))
             : { ok: true };
         if (!result?.ok) {
+            // The page doesn't show the saved team, so show that first.
+            if (result?.outdated) window.initializeTeam(await bridge.getTeam());
             toast(result?.message || 'Your team was not saved.', true);
             return false;
         }
@@ -225,6 +233,7 @@
         const stored = team.map((_, slot) => members[slot] || null);
         if (state.team === team) state.team = stored;
         state.saved = { team: stored, xpShare };
+        state.savedIds = result.saved_ids;
         render();
         if (!changeCount()) $('save-btn').textContent = 'Saved';
         return true;
@@ -563,6 +572,7 @@
 
     // Why a Pokémon cannot be picked, or '' if it can.
     function refusal(m) {
+        if (m.unusable) return `${m.n}: ${m.unusable}`;
         const slot = state.picker?.xpShare ? -1 : state.team.findIndex((other) => other && sameId(other, m));
         return slot < 0 ? '' : slot === state.picker.slot
             ? `${m.n} is already in this slot.`
@@ -593,16 +603,17 @@
             const refused = refusal(m);
             const chosen = state.picker.xpShare && sameId(m, state.xpShare);
             const slot = state.team.findIndex((other) => other && sameId(other, m));
-            const tag = chosen ? 'Now' : slot >= 0 ? `Slot ${slot + 1}` : '';
+            const tag = m.unusable ? 'Locked' : chosen ? 'Now' : slot >= 0 ? `Slot ${slot + 1}` : '';
             return `
                 <button class="pick px-tile${chosen ? ' chosen' : ''}" data-act="choose" data-id="${esc(m.id)}" aria-disabled="${!!refused}"
                     data-pick="${esc(refused || (state.picker.xpShare ? `Give ${nameIn(m)} half of the XP from each battle.` : `Put ${nameIn(m)} in slot ${state.picker.slot + 1}.`))}">
-                    ${sprite(m)}<b>${nameOf(m)}</b>
+                    ${m.unusable ? `<span class="chained">${sprite(m)}<canvas class="px-chains" width="96" height="96" aria-hidden="true"></canvas></span>` : sprite(m)}<b>${nameOf(m)}</b>
                     ${numbers(m)}
                     <span class="types">${typeLabels(m)}</span>
                     ${tag ? `<span class="px-tag">${tag}</span>` : ''}
                 </button>`;
         }).join('') + (found.length > PICKER_LIMIT ? `<p class="note">The first ${PICKER_LIMIT} of ${num(found.length)}. Search or pick a type to see the rest.</p>` : '');
+        for (const chains of $('roster').querySelectorAll('.px-chains')) pixelChains.hold(chains);
         $('picker-empty').classList.toggle('hidden', found.length > 0);
         $('roster').parentElement.scrollTop = 0;
     }
@@ -842,6 +853,7 @@
         // A holder that cannot be looked up right now must not get lost in the next save.
         state.xpShare = data?.xp_share_info || (data?.xp_share ? { id: data.xp_share, n: 'Unknown Pokémon' } : null);
         state.saved = { team: state.team, xpShare: state.xpShare };
+        state.savedIds = data?.saved_ids ?? null;
         state.activeId = data?.companion ?? null;
         state.foe = null;
         state.wholeTeamXp = data?.xp_share_mode === 'oras';
@@ -850,6 +862,7 @@
         state.spriteMode = data?.sprite_mode || 'static';
         state.roster = null;  // Pokémon may have been caught or released since.
         render();
+        if (!state.savedIds) toast('Your team could not be read. Close this window and open it again.', true);
     };
 
     // Animations were painted, so load them where the static sprite stood in. Only the

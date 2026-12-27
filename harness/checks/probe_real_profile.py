@@ -6,9 +6,15 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * Enter saves a new name, Escape cancels, and a hostile name stays plain text;
 * the sprite chooser searches, filters through the pixel menu, cancels and saves;
 * both changes are still there after the page is loaded again;
-* a catch, XP, cash and a badge reach the open page, even during a rename;
+* a catch, XP, cash and badges reach the open page, even during a rename;
+* a badge of Ankimon's own shows the picture that ships with the add-on;
+* a secret badge shows up once it is earned, and no count includes it;
 * the name of a shiny Pokémon is in foil, in its tile and in the dialogue box;
 * Export card copies and saves a picture and awards its badge once;
+* the desktop menu opens a gift code: a copied code is filled in and not sent, each box
+  takes one character, a pasted message fills them all, a problem keeps the code, Enter
+  opens the present, its note stays plain text and fits, and it closes with the window
+  unless the server still has to answer;
 * long names never push a panel or a name past its edge, at five window widths;
 * Manage opens Team, and the arrow keys reach every part at three window sizes;
 * the desktop menu opens the trainer card, the sprite chooser and the badges.
@@ -32,8 +38,10 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtTest import QTest
+from PyQt6.QtWebEngineCore import qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 from PyQt6.QtWidgets import QApplication
 
@@ -43,8 +51,11 @@ from harness.checks.probe_real_webengine import _run_javascript, _wait_until
 from harness.real_env import start_real_session
 
 # Window sizes, and the tabs that replace the single page when it can't fit.
+# At 720, the page has 11px to spare, less than one more line in a badge. On Linux, the
+# older browsers already show tabs there.
+OLDER_BROWSER = int(qWebEngineChromiumVersion().split(".")[0]) < 120  # Before Anki 25.09
 SIZES = {
-    (1180, 720): [],
+    (1180, 760 if OLDER_BROWSER else 720): [],
     (840, 590): ["Overview", "Badges"],
     (420, 640): ["Stats", "Team", "Catches", "Badges"],
 }
@@ -100,6 +111,18 @@ class ProfilePage:
         # The page gets the keys a moment later, so wait() for what they do.
         self.js("0")
 
+    def paste(self, text):
+        QApplication.clipboard().setText(text)
+        self.page.triggerAction(self.page.WebAction.Paste)
+        self.js("0")
+
+    def hold_enter(self):
+        """One of the repeats that the system sends while Enter is held."""
+        nothing = Qt.KeyboardModifier.NoModifier
+        event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, nothing, "\r", True)
+        QCoreApplication.sendEvent(self.view.focusProxy(), event)
+        self.js("0")
+
     def open(self):
         """Load the page from scratch, as after a restart."""
         from Ankimon.ankimon_items_web.shop_obj import SCREEN_PROFILE
@@ -119,10 +142,10 @@ def _check_new_profile(profile):
     profile.wait_for_text("[data-stat=caught]", "0")
     profile.wait_for_text("[data-stat=rate]", "—")
     profile.wait_for_text("[data-part=team-count]", "0/6")
-    profile.wait_for_text("#badge-summary", "0/21 earned")
+    profile.wait_for_text("#badge-summary", "0/19 earned")
     assert (
         profile.js("document.querySelectorAll('[data-part=unearned] .badge').length")
-        == 21
+        == 19
     )
 
 
@@ -222,7 +245,7 @@ def _check_sprite_chooser(profile, settings):
 
 def _check_live_updates(profile, session):
     """Change the save the way gameplay does while the page is open."""
-    from Ankimon.functions.badges_functions import receive_badge
+    from Ankimon.functions.badges_functions import MEW_BADGE, receive_badge
     from Ankimon.singletons import notify_stats_changed
 
     services = session.services
@@ -237,6 +260,7 @@ def _check_live_updates(profile, session):
     services.settings.set("trainer.cash", 4860)
     services.settings.set("trainer.level", 3)
     receive_badge(7, services.achievements)
+    receive_badge(MEW_BADGE, services.achievements)
     services.trainer_card.refresh()
     services.trainer_card.gain_xp("legendary")
     notify_stats_changed()
@@ -249,7 +273,12 @@ def _check_live_updates(profile, session):
     profile.wait_for_text("[data-stat=total]", "120")
     profile.wait_for_text("[data-part=level]", "Lv 3")
     profile.wait_for_text("[data-part=team-count]", "1/6")
-    profile.wait_for_text("#badge-summary", "1/21 earned")
+    # The Mew badge is a secret one.
+    profile.wait_for_text("#badge-summary", "1/19 earned")
+    profile.wait(
+        f"document.querySelector('[data-key=\"badge:{MEW_BADGE}\"] img').naturalWidth === 144",
+        "the picture of the Mew badge is missing",
+    )
     assert profile.js("document.activeElement.value") == "Half-typed", (
         "a live update interrupted the rename"
     )
@@ -265,6 +294,12 @@ def _check_live_updates(profile, session):
     profile.js("document.querySelectorAll('[data-part=recent] .mon')[1].focus()")
     profile.wait_for_text("#help-text", "Shiny Charmander, Lv 9.")
     profile.wait_for_text("#help-text .px-shiny", "Shiny Charmander")
+    for badge, detail in (
+        (7, "You earned this badge."),
+        (MEW_BADGE, "A secret badge. It doesn't count towards the total."),
+    ):
+        profile.js(f"document.querySelector('[data-key=\"badge:{badge}\"]').focus()")
+        profile.wait_for_text("#help-detail", detail)
 
 
 def _check_export(profile, session):
@@ -280,6 +315,14 @@ def _check_export(profile, session):
     detail = "document.getElementById('help-detail').textContent"
 
     assert SHOW_OFF_BADGE not in get_achieved_badges()
+    profile.js(
+        """
+        const draw = window.drawTrainerCard;
+        window.drawTrainerCard = (card, images) => { window.drawnCard = card; return draw(card, images); };
+        """
+    )
+    # A real click also moves the focus, and the new badge redraws the one that has it.
+    profile.js("document.getElementById('export-card').focus()")
     for count in (1, 2):
         clipboard.clear()
         profile.click("#export-card")
@@ -294,10 +337,179 @@ def _check_export(profile, session):
             image.pixel(x, y) for x in range(0, 1920, 8) for y in range(0, 1200, 8)
         }
         assert len(colors) > 12, f"the card is almost empty: {len(colors)} colors"
-        assert ("New badge" in profile.js(detail)) == (count == 1)
+        assert ("New secret badge" in profile.js(detail)) == (count == 1)
         assert get_achieved_badges().count(SHOW_OFF_BADGE) == 1
         profile.js(f"{message[:-12]}.textContent = ''")
-    profile.wait_for_text("#badge-summary", "2/21 earned")
+    profile.wait(
+        f"Boolean(document.querySelector('[data-key=\"badge:{SHOW_OFF_BADGE}\"]'))",
+        "the new badge did not show up",
+    )
+    profile.wait_for_text("#badge-summary", "1/19 earned")
+    # The card shows the pictures of the secret badges, but doesn't count them either.
+    assert profile.js("drawnCard.badgeCount") == "1/19 badges"
+    assert profile.js("drawnCard.badges.length") == 3
+
+
+def _check_gift_code(profile, session):
+    """Open a gift with the keyboard alone. The harness is offline, so ask no server."""
+    from unittest.mock import patch
+
+    from Ankimon import menu_buttons
+    from Ankimon.ankimon_profile_web import gift_bridge
+    from Ankimon.functions.gift_codes import PROBLEMS
+
+    gift = {
+        "id": "probe",
+        "pokemon": {"id": 172, "level": 50, "shiny": True},
+        "note": HOSTILE,
+        "from": "<b>Oura",
+        "unlock_level": 50,
+    }
+    menu = {action.text(): action for action in menu_buttons.profile_menu.actions()}
+    status = "document.getElementById('gift-status').textContent"
+    step = "document.getElementById('gift-dialog').dataset.step"
+    is_open = "document.getElementById('gift-dialog').open"
+    boxes = "[...document.querySelectorAll('#gift-code input')]"
+    value = f"{boxes}.map(box => box.value || '_').join('')"
+    at = f"{boxes}.indexOf(document.activeElement)"
+    before = session.services.db.get_pokemon_count()
+
+    QApplication.clipboard().setText("Your gift code is `K7QM-2XPD-9RTA`.")
+    with patch.object(gift_bridge, "request_gift") as request:
+        menu["Use a Gift Code"].trigger()
+        profile.wait(f"{is_open} && {at} === 0", "the pop-up did not open")
+        profile.wait(f"{value} === 'K7QM2XPD9RTA'", "the copied code is not there")
+        # Typing goes over what is there. A dash is no character of a code, nor is a U.
+        profile.press("bu-b")
+        profile.wait(f"{value} === 'BBQM2XPD9RTA' && {at} === 2", "typing failed")
+        # Backspace empties a box, and from an empty one it goes back.
+        profile.press(Qt.Key.Key_Backspace)
+        profile.wait(f"{value} === 'BB_M2XPD9RTA' && {at} === 2", "nothing erased")
+        profile.press(Qt.Key.Key_Backspace, Qt.Key.Key_Left)
+        profile.wait(f"{value} === 'B__M2XPD9RTA' && {at} === 0", "did not go back")
+        profile.press(Qt.Key.Key_Return)
+        profile.wait(f"{at} === 1", "Enter did not go to the first empty box")
+        assert profile.js(f"{step} === 'closed' && {status} === ''"), "half a code was sent"
+        # Down goes to the buttons, and Up back to the first empty box.
+        profile.press(Qt.Key.Key_Right, Qt.Key.Key_Down)
+        profile.wait("document.activeElement.textContent === 'Open'", "no way to Open")
+        profile.press(Qt.Key.Key_Up, Qt.Key.Key_Left, Qt.Key.Key_Delete)
+        profile.wait(f"{value} === '___M2XPD9RTA' && {at} === 0", "Delete failed")
+        # A part of a code, and Undo, which must not put two characters in a box
+        profile.paste("K7QM-2XPD-9RT")
+        profile.wait(f"{value} === 'K7QM2XPD9RTA' && {at} === 11", "no part of a code")
+        profile.press("z")
+        profile.page.triggerAction(profile.page.WebAction.Undo)
+        profile.press("bb", Qt.Key.Key_Backspace)
+        profile.wait(f"{value} === 'K7QM2XPD9RT_'", "a box has two characters")
+        # What is typed right after a paste stays, although the code is found later.
+        profile.js(
+            "['Code: BBBB-1111-AAAA', 'z'].forEach(data => document.activeElement.dispatchEvent("
+            "new InputEvent('beforeinput', {data, bubbles: true, cancelable: true})))"
+        )
+        profile.press(Qt.Key.Key_Left)
+        assert profile.js(value) == "K7QM2XPD9RTZ", "the paste undid a newer change"
+        profile.press(Qt.Key.Key_Right, Qt.Key.Key_Backspace)
+        profile.paste("Thanks for all your help!")
+        profile.wait(f"{status}.startsWith('There is no gift code')", "no problem")
+        assert profile.js(value) == "K7QM2XPD9RT_"
+        request.assert_not_called()
+
+    # Without a connection. The code stays for the next try.
+    profile.paste("Hi @bob,\nyour gift code is\n`K7QM-2XPD-9RTA`.\nHave fun!")
+    profile.wait(f"{value} === 'K7QM2XPD9RTA' && {at} === 11", "the message is not read")
+    assert profile.js(status) == ""
+    profile.press(Qt.Key.Key_Return)
+    profile.wait(f"{status} === {json.dumps(PROBLEMS['offline'])}", "not offline")
+    # A show plays, and the first key only ends it. probe_real_gift_shows has all of them.
+    with patch.object(gift_bridge, "request_gift", return_value=gift):
+        profile.press(Qt.Key.Key_Return)
+        profile.wait("GiftShow.running && GiftShow.state?.phase === 'open'", "no show")
+        profile.press(Qt.Key.Key_Return)
+        profile.wait(f"{step} === 'open' && !GiftShow.running", "the present did not open")
+    # Its name is purple, here and in the tile, and only screen readers get the words.
+    profile.wait_for_text("#gift-opened h3 .px-shiny.px-gift", "Shiny Gift Pichu")
+    profile.wait_for_text("[data-part=recent] .px-shiny.px-gift", "Shiny Gift Pichu")
+    # The words for screen readers don't make a short name long.
+    assert profile.js("document.querySelector('[data-part=recent] b.short .px-gift') !== null")
+    profile.wait_for_text("#gift-level", "Lv 50")
+    profile.wait_for_text("#gift-from", "From <b>Oura")
+    profile.wait_for_text(
+        "#gift-lock",
+        "Locked until your trainer level is 50. You are at %d."
+        % session.services.settings.get("trainer.level"),
+    )
+    if folder := os.environ.get("ANKIMON_PROOF_SCREENSHOTS"):
+        QTest.qWait(1500)  # Its words appear one after the other.
+        profile.window.grab().save(os.path.join(folder, "gift-opened-lock.png"))
+    profile.wait_for_text("#gift-note", HOSTILE)
+    assert profile.js("!document.querySelector('img[src=x]') && !window.a")
+    assert session.services.db.get_pokemon_count() == before + 1
+    profile.hold_enter()
+    assert profile.js(is_open), "holding Enter closed the gift"
+
+    profile.press(Qt.Key.Key_Right, Qt.Key.Key_Return)
+    profile.wait(f"{step} === 'closed' && {at} === 0", "no place for another code")
+    # While the server answers, Escape neither closes the pop-up nor the window, and the
+    # pop-up is still there after somebody closed the window.
+    with patch.object(gift_bridge, "run_query") as query:
+        profile.press("K7QM-2XPD-9RTA", Qt.Key.Key_Return, Qt.Key.Key_Return)
+        profile.wait(f"{step} === 'busy'", "nothing says that it asks the server")
+        profile.press(Qt.Key.Key_Escape)
+        assert profile.js(is_open) and profile.window.isVisible()
+        profile.window.close()
+        profile.window.show()
+        assert profile.js(is_open), "the pop-up did not wait for the server"
+        assert _wait_until(lambda: query.called), "the server was not asked"
+        query.assert_called_once()
+        refuse = query.call_args.args[2]
+        refuse(gift_bridge.GiftProblem("choose"))
+    profile.wait(f"{status} === {json.dumps(PROBLEMS['choose'])}", "no answer")
+    assert profile.js(value) == "K7QM2XPD9RTA" and not profile.js("GiftShow.running")
+    # The page to choose on is one press away, and then the next press opens the gift.
+    with patch.object(gift_bridge.QDesktopServices, "openUrl", return_value=True) as browser:
+        profile.press(Qt.Key.Key_Return)
+        profile.wait("document.activeElement.textContent === 'Open'", "did not go on to Open")
+    assert browser.call_args.args[0].toString().endswith("/choose#K7QM2XPD9RTA")
+    profile.press(Qt.Key.Key_Up, "a")
+    profile.wait("document.getElementById('gift-choose').hidden", "still for the old code")
+    profile.press(Qt.Key.Key_Escape)
+    profile.wait(f"!{is_open}", "Escape did not close the pop-up")
+    assert profile.window.isVisible(), "Escape closed the window"
+
+    # The code that failed is still there, but the player has copied another one.
+    QApplication.clipboard().setText("Your gift code is `BBBB-1111-AAAA`.")
+    menu["Use a Gift Code"].trigger()
+    profile.wait(f"{is_open} && {value} === 'BBBB1111AAAA'", "the old code is there")
+    assert profile.js(status) == ""
+    profile.window.close()
+    profile.window.show()
+    profile.wait(f"!{is_open}", "the pop-up survived closing the window")
+    menu["Use a Gift Code"].trigger()
+    profile.wait(is_open, "the pop-up did not open again")
+
+    # The longest note fits in wide letters, and the form does not keep its height.
+    box = "document.querySelector('#gift-dialog > .px-box')"
+    size = profile.window.size()
+    profile.window.resize(840, 590)
+    profile.wait("innerWidth === 840", "the window has another size")
+    height = profile.js(f"{box}.offsetHeight")
+    answer = {"name": "Pichu", "level": 5, "shiny": False, "note": "漢" * 200, "from": "漢" * 32}
+    profile.js(f"window.showGift({json.dumps(answer)})")
+    profile.wait(f"{step} === 'open'", "the present did not open")
+    assert profile.js(f"{box}.scrollHeight <= {box}.clientHeight"), "the note is cut off"
+    note_style = "getComputedStyle(document.getElementById('gift-note')).fontStyle"
+    assert profile.js(note_style) == "normal", "Chinese is slanted"
+    profile.press(Qt.Key.Key_Escape)
+    profile.wait(f"!{is_open}", "Escape did not close the present")
+    menu["Use a Gift Code"].trigger()
+    profile.wait(f"{is_open} && {step} === 'closed'", "no place for another code")
+    assert profile.js(f"{box}.offsetHeight") == height
+    profile.press(Qt.Key.Key_Escape)
+    profile.wait(f"!{is_open}", "Escape did not close the pop-up")
+    profile.window.resize(size)
+    errors = [event for event in session.events.drain() if event["type"] == "error"]
+    assert not errors, errors
 
 
 def _check_arrow_keys(profile, window):
@@ -344,14 +556,29 @@ def _check_arrow_keys(profile, window):
             };
         })()
     """
+    seen = """
+        (() => {
+            const tabs = Array.from(document.querySelectorAll('.px-tab')).filter(e => e.getClientRects().length);
+            return [tabs.length, innerWidth, innerHeight];
+        })()
+    """
+    room = """
+        (() => {
+            const modes = document.body.classList, tabbed = modes.contains('tabbed');
+            modes.remove('tabbed');
+            const boxes = ['.content-scroll', '.pokemon'].map(name => {
+                const box = document.querySelector(name);
+                return `${name} has ${box.clientWidth} x ${box.clientHeight} and needs ${box.scrollWidth} x ${box.scrollHeight}`;
+            });
+            modes.toggle('tabbed', tabbed);
+            return boxes.join(', ');
+        })()
+    """
     for (width, height), tabs in SIZES.items():
         window.resize(width, height)
-        profile.wait(f"innerWidth === {width}", f"the page is not {width} px wide")
-        profile.wait(
-            f"Array.from(document.querySelectorAll('.px-tab'))"
-            f".filter(e => e.getClientRects().length).length === {len(tabs)}",
-            f"tabs did not settle for width {width}",
-        )
+        assert _wait_until(
+            lambda: profile.js(seen) == [len(tabs), width, height], 8
+        ), f"tabs did not settle for {width} x {height}: {profile.js(seen)}, {profile.js(room)}"
         result = profile.js(walk)
         expected = {"tabs": tabs, "covered": [], "missed": [], "wide": False}
         assert result == expected, (width, result)
@@ -431,6 +658,7 @@ def main() -> int:
 
     _check_live_updates(profile, session)
     _check_export(profile, session)
+    _check_gift_code(profile, session)
     _check_long_names(profile, window)
     _check_arrow_keys(profile, window)
     if len(sys.argv) > 1:

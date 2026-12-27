@@ -5,11 +5,16 @@ import sys
 from .services import services
 
 
+def reviewing():
+    """Whether a card is on the screen. False outside Anki."""
+    mw = getattr(sys.modules.get("aqt"), "mw", None)
+    return getattr(mw, "state", None) == "review"
+
+
 def reviewer_popups_muted():
     """Apply the preference only while Anki is in a review session."""
-    mw = getattr(sys.modules.get("aqt"), "mw", None)
     return (
-        getattr(mw, "state", None) == "review"
+        reviewing()
         and services.settings is not None
         and not services.settings.get("gui.show_reviewer_popups", True)
     )

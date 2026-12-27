@@ -206,19 +206,23 @@ function renderUndo(status) {
         undo.dataset.help = `Take back the rewards of the last ${reviews} and queue them again.`
             + `|This works while the rewards are unchanged.${sync}`;
     }
-    let asking = false;
     undo.onclick = () => {
-        if (asking) return;
-        asking = true;
+        if (_undoing) return;
+        _undoing = true;
         _replayReport = '';
-        mobileBridge.undoMobileAction(action.id, result => {
-            asking = false;
-            Menu.forget();
-            if (result.error) Menu.alert('Undo didn’t go through', result.error);
-            if (!result.cancelled) loadStatus();
-        });
+        mobileBridge.undoMobileAction(action.id);
     };
 }
+
+// Python calls this once the player has answered.
+let _undoing = false;
+window.mobileUndone = function(result) {
+    _undoing = false;
+    Menu.forget();
+    const problem = result.error || result.message;
+    if (problem) Menu.alert('Undo didn’t go through', problem);
+    if (!result.cancelled) loadStatus();
+};
 
 // The shell calls this when the screen opens, perhaps on another profile.
 window.initializeMobile = function(status) {
@@ -483,7 +487,7 @@ function memberTile(prefix, member, line) {
     const image = tile.appendChild(make('img', `${prefix}-sprite`));
     image.alt = '';
     setSprite(image, member.sprite_path);
-    setPokemonName(tile.appendChild(make('span', `${prefix}-name`)), member.name, member.shiny);
+    setPokemonName(tile.appendChild(make('span', `${prefix}-name`)), member.name, member.shiny, member.gift);
     tile.appendChild(make('small', `${prefix}-line`, line));
     return tile;
 }
@@ -509,7 +513,7 @@ function renderTeam(team, onHold) {
         const tile = grid.children[i];
         tile.disabled = onHold;
         tile.setAttribute('aria-pressed', !member.inactive);
-        tile.sentence = [pokemonName(member.name, member.shiny), member.inactive ? ' will sit out.' : ' will battle.'];
+        tile.sentence = [pokemonName(member.name, member.shiny, member.gift), member.inactive ? ' will sit out.' : ' will battle.'];
         tile.dataset.help = !member.inactive ? '|Press to let it sit out.'
             : nobody ? '|With nobody picked, your main Pokémon battles alone.' : '|Press to bring it back.';
     });
@@ -588,7 +592,7 @@ function stopResolve() {
     if (!mobileBridge) return;
     _closeStopConfirm = Menu.confirm({
         title: 'Stop auto-resolving?',
-        text: 'Everything earned so far is saved. The wild Pokémon in the current battle gets away, and unused reviews stay in the queue.',
+        text: 'Everything earned so far is saved. The current battle isn’t, so its reviews stay in the queue with the unused ones.',
         action: 'Stop',
         // The worker stops by itself, and the poller below picks up the result.
         onConfirm: () => mobileBridge.stopBulkResolve(function() {}),
@@ -649,7 +653,11 @@ function setLevel(meter, value, max = 100) {
 
 function showSummaryModal(result) {
     const battles = result.resolved || 0;
-    byId('summary-text').textContent = battles || result.processed ? 'These rewards are now in your game.' : 'It stopped before the first battle, so nothing changed.';
+    const kept = result.unfinished_reviews || 0;
+    byId('summary-text').textContent = !kept
+        ? (battles ? 'These rewards are now in your game.' : 'It stopped before the first battle, so nothing changed.')
+        : (battles ? 'These rewards are now in your game. The last battle isn’t over' : 'The first battle isn’t over')
+            + `, so its ${count(kept, 'review')} ${kept === 1 ? 'stays' : 'stay'} in the queue.`;
     byId('modal-summary-xp').textContent = gain(result.xp_gained);
     byId('modal-summary-encounters').textContent = battles.toLocaleString();
     byId('modal-summary-catches').textContent = Number(result.catches || 0).toLocaleString();
@@ -779,18 +787,18 @@ function loadNextBattle() {
     });
 }
 
-// A shiny Pokémon's name is in foil. Only screen readers get the word.
-const strong = (name, shiny) => (shiny ? `<strong class="px-shiny"><span class="sr-only">Shiny </span>${escapeHtml(name)}</strong>` : `<strong>${escapeHtml(name)}</strong>`);
-
-function pokemonName(name, shiny) {
-    if (!shiny) return name || '';
-    const foil = make('span', 'px-shiny');
-    foil.append(make('span', 'sr-only', 'Shiny '), name);
+// The name of a shiny Pokémon or a gift is in foil. Only screen readers get the words.
+function pokemonName(name, shiny, gift, tag = 'span') {
+    if (!shiny && !gift) return name || '';
+    const foil = make(tag, [shiny && 'px-shiny', gift && 'px-gift'].filter(Boolean).join(' '));
+    foil.append(make('span', 'sr-only', `${shiny ? 'Shiny ' : ''}${gift ? 'Gift ' : ''}`), name);
     return foil;
 }
 
-function setPokemonName(label, name, shiny) {
-    label.replaceChildren(pokemonName(name, shiny));
+const strong = (name, shiny, gift) => pokemonName(name, shiny, gift, 'strong').outerHTML || `<strong>${escapeHtml(name)}</strong>`;
+
+function setPokemonName(label, name, shiny, gift) {
+    label.replaceChildren(pokemonName(name, shiny, gift));
 }
 
 // The colors, their limits and the mirrored number are those of the reviewer's HUD.
@@ -835,7 +843,7 @@ function renderReplayBattle(result) {
     document.getElementById('replay-enemy-level').textContent = `Lv ${result.enemy_level}`;
 
     setPokemonName(
-        document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny
+        document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny, result.companion_gift
     );
     document.getElementById('replay-player-level').textContent = `Lv ${result.companion_level}`;
 
@@ -893,7 +901,7 @@ function renderReplayBattle(result) {
                     }
                 }
                 Menu.narrate(
-                    mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy: strong(result.enemy_name, result.enemy_shiny) }),
+                    mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny, result.companion_gift), enemy: strong(result.enemy_name, result.enemy_shiny) }),
                     mt(others ? 'lost_switch' : 'lost_help')
                 );
                 Menu.follow(defeatBtn);
@@ -923,7 +931,7 @@ function renderReplayBattle(result) {
         
         // 1. Player Attack
         playerCard.classList.add('attack-dash');
-        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny), move: strong(turn.user_attack) }));
+        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny, result.companion_gift), move: strong(turn.user_attack) }));
 
         const tPlayer = setTimeout(() => {
             playerCard.classList.remove('attack-dash');
@@ -1089,7 +1097,7 @@ function animateResolution(outcome, xp_gained, remaining) {
         enemySprite.classList.add('caught-fade');
     } else if (replayCompanionFainted(result)) {
         // The companion fainted — this encounter was lost, not a victory.
-        Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy }) + cash, mt('saved'));
+        Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny, result.companion_gift), enemy }) + cash, mt('saved'));
         const playerSprite = document.getElementById('replay-player-sprite');
         if (playerSprite) playerSprite.classList.add('fainted-fade');
     } else {
