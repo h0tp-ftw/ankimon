@@ -308,6 +308,45 @@ def test_the_item_that_an_evolution_uses_up(game):
     assert eevee.pop("flareon") == "fire-stone" and set(eevee.values()) == {None}
 
 
+def test_the_note_says_what_it_uses_or_what_is_missing(game):
+    """The button in the PC has room for one sentence."""
+
+    def notes(species, **changes):
+        rows = evolution_routes(_pokemon(species, **changes))["routes"]
+        return {pf.search_pokedex_by_id(row["id"]): row["note"] for row in rows}
+
+    game.bag = ["star-sweet", "love-sweet", "fire-stone"]
+    assert notes("milcery") == {"alcremie": "Uses your Star Sweet"}
+    assert notes("feebas") == {"milotic": "You have no Prism Scale"}
+    eevee = notes("eevee", friendship=160, attacks=["moonblast"])
+    assert eevee["sylveon"] == "Ready to evolve"
+    assert eevee["flareon"] == "Uses your Fire Stone"
+    assert eevee["espeon"] == "Only without a Fairy-type move"
+    assert eevee["jolteon"] == "You have no Thunder Stone"
+    assert notes("eevee")["umbreon"] == "Needs 160 friendship"
+    assert notes("riolu", friendship=160) == {"lucario": "Ready to evolve"}
+    game.now = NIGHT
+    assert notes("riolu", friendship=160) == {"lucario": "Only during the day"}
+    assert notes("charmander") == {"charmeleon": "Needs Lv 16"}
+    held = notes("charmander", level=16, everstone=True)
+    assert held == {"charmeleon": "It holds an Everstone"}
+    assert notes("mantyke") == {"mantine": "Needs a Remoraid on your team"}
+    stantler = notes("stantler", evo_condition=20)
+    assert stantler == {"wyrdeer": "Switch Active region to Hisui"}
+    assert notes("stantler") == {"wyrdeer": "Psyshield Bash hits: 0/20"}
+    tyrogue = notes("tyrogue", level=20)
+    assert tyrogue["hitmontop"] == "Ready to evolve"
+    assert tyrogue["hitmonlee"] == "Its Attack must be above its Defense"
+    # What rules it out comes first: neither the stone nor the level would help.
+    snorunt = notes("snorunt", level=42, gender="F")
+    assert snorunt["froslass"] == "You have no Dawn Stone"
+    assert notes("snorunt", level=42)["froslass"] == "Only for females"
+    assert notes("combee", level=5) == {"vespiquen": "Only for females"}
+    eevee = notes("eevee", attacks=["moonblast"])
+    assert eevee["espeon"] == "Only without a Fairy-type move"
+    assert eevee["sylveon"] == "Needs 160 friendship"
+
+
 def test_every_item_evolution_happens_with_its_item(game):
     """The PC evolves with what a row names, without asking the Bag."""
     checked = 0
@@ -523,6 +562,7 @@ def test_a_row_is_true_exactly_when_the_game_agrees(game):
             readiness = fe.evolution_readiness(pokemon, game.now)
             result = evolution_routes(pokemon, readiness)
             assert result["routes"] and readiness["evolvable"], pokemon
+            assert all(row["note"] for row in result["routes"])
             ids = [row["id"] for row in result["routes"]]
             assert len(ids) == len(set(ids)), pokemon
 

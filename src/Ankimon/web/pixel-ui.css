@@ -48,6 +48,7 @@
     --text-main: #c9d1d9;
     --text-muted: #a1aec0;
     --text-off: #9aa7b8;      /* A switch or choice that is off */
+    --text-done: #707d8e;     /* A requirement that is met, beside bright ones that aren't */
 
     /* Meaning */
     --value: #77baff;         /* Current values, headings and links */
@@ -111,6 +112,7 @@
     --text-main: #1f2328;
     --text-muted: #4b535d;
     --text-off: #525c68;
+    --text-done: #626c77;
     --text-active: #000000;   /* White on dark: the row or button in use */
     --text-nav: #3a424c;
     --text-detail: #45556a;

@@ -64,6 +64,7 @@
         details: null,    // The chosen Pokémon
         tab: 'moves',
         chart: 0,         // What the chart on the Stats tab shows, in CHARTS
+        picked: null,     // The evolution that the player picked in the tree, by species
         moves: null,      // While the move picker is open: {mon, slot, old, level, tms, source, sort, up}
         items: null,      // While the item picker is open: {mon, list}
         busy: false,      // An action is waiting for Python
@@ -446,6 +447,7 @@
         const other = details.id !== state.details?.id;
         // A pop-up is about the last one. Without one, it came from a right click.
         if (other && state.details) closePopUps();
+        if (other) state.picked = null;
         state.details = details;
         if (!hasTab(details, state.tab)) state.tab = 'moves';
         paintPanel();
@@ -603,15 +605,12 @@
         }
         $('panel-tabs').querySelector('.px-alert').hidden = !evolution?.ready_id;
         $('panel-body').replaceChildren(...{moves: movesTab, stats: statsTab, evolution: evolutionTab, about: aboutTab, note: noteTab}[state.tab](mon));
+        $('make-active').textContent = mon.main ? 'In battle' : 'Make active';
+        $('make-active').disabled = mon.main;
+        paintEvolve();  // It takes some of the room that the tab has.
         fitChart();
         fitEntry();
         fitEvolutions();
-
-        // Evolve can be the main button instead, while it is on screen.
-        const evolving = $('panel-body').querySelector('.px-button.primary');
-        $('make-active').textContent = mon.main ? 'In battle' : 'Make active';
-        $('make-active').disabled = mon.main;
-        $('make-active').classList.toggle('primary', !evolving);
         const {held} = mon;
         $('held-item').replaceChildren(el('span', {text: held ? held.n : 'Give an item'}));
         $('held-item').setAttribute('aria-label', held ? `Held item: ${held.n}` : 'Give an item');
@@ -634,7 +633,7 @@
         if (focused) $('panel').querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
         // The button that had the focus can be gone or off now. The open tab takes over.
         const active = document.activeElement;
-        if (inside && (!$('panel').contains(active) || active.disabled)) $('panel-tabs').querySelector('[aria-current="true"]').focus({preventScroll: true});
+        if (inside && (!$('panel').contains(active) || active.disabled || !isVisible(active))) $('panel-tabs').querySelector('[aria-current="true"]').focus({preventScroll: true});
         tipFor(null);
     }
 
@@ -731,11 +730,12 @@
         fitChart();
     }
 
+    // Once it is full, the tick in the tree says so.
     function friendshipBar({friendship: {now, goal}}) {
-        if (!goal) return null;
+        if (!goal || now >= goal) return null;
         return el('div', {class: 'friendship'},
-            el('p', {}, 'Friendship', el('b', {text: now >= goal ? number(now) : `${number(now)}/${number(goal)}`})),
-            el('i', {class: 'px-meter', style: `--level: ${Math.min(100, (now / goal) * 100)}%`}));
+            el('p', {}, 'Friendship', el('b', {text: `${number(now)}/${number(goal)}`})),
+            el('i', {class: 'px-meter', style: `--level: ${(now / goal) * 100}%`}));
     }
 
     const evolutions = window.evolutionTree({el, setSprite, typeColor, nameNodes});
@@ -748,6 +748,56 @@
             status && el('p', {class: 'note', text: status}),
             routes.length && evolutions.draw(mon),
         ].filter(Boolean);
+    }
+
+    // What Evolve is about: the one that the player picked, or the only one that it can be.
+    function evolutionInMind() {
+        const {routes} = state.details.evolution;
+        const possible = routes.filter((route) => route.now);
+        const [only] = routes.length === 1 ? routes : possible.length === 1 ? possible : [];
+        return routes.find((route) => route.id === state.picked) || only;
+    }
+
+    function paintEvolve() {
+        const button = $('evolve');
+        const {evolution} = state.details;
+        const isShown = state.tab === 'evolution' && evolution.routes.length > 0;
+        const route = isShown && evolutionInMind();
+        const possible = isShown ? evolution.routes.filter(({now}) => now).length : 0;
+        const canEvolve = route ? route.now : possible > 0;
+        const name = route?.set_region ? 'Switch region' : route?.dex ? `Evolve into ${route.n}` : 'Evolve';
+        button.classList.toggle('hidden', !isShown);
+        button.classList.toggle('primary', canEvolve);
+        button.setAttribute('aria-disabled', String(!canEvolve && !route?.set_region));
+        button.firstElementChild.textContent = name;
+        button.lastElementChild.textContent = route ? route.note : possible ? `${possible} are possible now` : 'None is possible yet';
+        for (const row of document.querySelectorAll('[data-act="pick"]')) {
+            const isPicked = Number(row.dataset.species) === route?.id;
+            row.classList.toggle('chosen', isPicked);
+            row.setAttribute('aria-pressed', String(isPicked));
+        }
+        // One main button at a time
+        $('make-active').classList.toggle('primary', !canEvolve);
+    }
+
+    function pick(species) {
+        state.picked = species === state.picked ? null : species;
+        paintEvolve();
+    }
+
+    const evolveInto = (species) => act(state.details, 'evolve', species);
+
+    function evolve() {
+        const mon = state.details;
+        const route = evolutionInMind();
+        if (route?.set_region) call('openActiveRegion');
+        else if (route?.now) evolveInto(route.id);
+        else if (!route && mon.evolution.routes.some(({now}) => now)) {
+            $('evolution-title').replaceChildren('What should ', ...nameNodes(mon.name, mon.shiny, mon.gift), ' become?');
+            $('evolution-list').replaceChildren(...evolutions.choices(mon));
+            $('evolution-picker').style.setProperty('--count', Math.min(4, mon.evolution.routes.length));
+            openPopUp($('evolution-picker'), $('evolution-list').firstElementChild);
+        }
     }
 
     function aboutTab(mon) {
@@ -1054,8 +1104,7 @@
             act(state.details, 'lockMove', move.m, !move.locked);
         },
         'take-back': () => act(state.details, 'takeBack', expected(state.details)),
-        evolve: ({species}) => act(state.details, 'evolve', Number(species)),
-        region: () => call('openActiveRegion'),
+        pick: ({species}) => pick(Number(species)),
         'copy-gift-id': () => act(state.details, 'copyGiftId'),
         chart: (_, target) => turnChart(target.closest('.previous') ? -1 : 1),
     };
@@ -1373,6 +1422,7 @@
             const target = e.target.closest('[data-act]');
             if (target) ACTIONS[target.dataset.act](target.dataset, e.target);
         });
+        onClick('evolve', evolve);
         onClick('make-active', () => act(state.details, 'makeActive').then(refresh));
         onClick('held-item', () => openItems());
         onClick('rename', openRename);
@@ -1448,6 +1498,14 @@
         $('item-list').addEventListener('click', (e) => {
             const tile = e.target.closest('[data-item]');
             if (tile) give(tile.dataset.item);
+        });
+        $('evolution-list').addEventListener('click', (e) => {
+            const tile = e.target.closest('[data-choice]');
+            if (!tile || tile.getAttribute('aria-disabled')) return;
+            $('evolution-picker').close();
+            state.picked = Number(tile.dataset.choice);
+            paintEvolve();
+            evolveInto(state.picked);
         });
         onClick('take-item', () => {
             const {mon} = state.items;

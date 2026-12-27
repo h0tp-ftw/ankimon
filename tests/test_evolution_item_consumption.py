@@ -225,7 +225,10 @@ def _apply_common_patches():
         "badge": patch(p + "check_for_badge").start(),
         "is_alive": patch(p + "is_alive", return_value=False).start(),
         "atomic": patch(p + "save_item_evolution", return_value=True).start(),
+        # The item data is a stand-in here, so nothing can be looked up in it.
+        "gives": patch(p + "check_evolution_by_item").start(),
     }
+    handles["gives"].side_effect = lambda species, *_: {133: 136, 440: 113}[species]
     handles["moves"].return_value = []
     handles["hp"].return_value = 100
     handles["growth"].return_value = "medium"
@@ -731,12 +734,51 @@ def test_cancelling_an_evolution_drops_the_lock_of_a_move_given_up(monkeypatch):
     sys.modules["Ankimon.singletons"].notify_stats_changed.assert_called_once_with()
 
 
+def test_an_item_is_kept_when_it_gives_another_form_by_now():
+    """The active region can change while the window asks about an Alolan Raichu."""
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    # A new record each time: an evolution changes the one that it gets.
+    mock_db.get_pokemon.side_effect = lambda _: {
+        "individual_id": "pikachu",
+        "id": 25,
+        "name": "Pikachu",
+        "level": 20,
+        "gender": "F",
+        "attacks": [],
+        "iv": {},
+        "ev": {},
+    }
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Electric"],
+            "baseStats": {"hp": 60},
+            "abilities": {},
+        }.get(key)
+        handles["gives"].side_effect = None
+        for gives, charged in ((26, False), (None, False), (10100, True)):
+            handles["gives"].return_value = gives
+            win = _make_evo_window(evo_mod)
+            win.evolve_pokemon(
+                "pikachu", 25, "pikachu", 10100, "raichualola", None, "thunder-stone"
+            )
+            assert handles["atomic"].called is charged, gives
+            told = [call.args[1] for call in win.logger.log_and_showinfo.mock_calls]
+            assert charged or "Nothing was used" in told[0], told
+        assert handles["gives"].call_args.args[0] == 25
+        assert handles["gives"].call_args.args[2] == "F"
+    finally:
+        patch.stopall()
+
+
 @pytest.mark.parametrize("item, rejected", [(None, True), ("dawn-stone", False)])
 def test_a_no_to_an_item_keeps_the_other_evolutions(monkeypatch, item, rejected):
     """A Kirlia that didn't become a Gallade is still asked about Gardevoir at level 30."""
     evo_mod, _ = _load_evo_window()
     monkeypatch.setattr(evo_mod.services, "settings", {})
-    monkeypatch.setattr(evo_mod, "get_levelup_move_for_pokemon", lambda *_: [])
+    monkeypatch.setattr(evo_mod, "get_levelup_move_for_pokemon", lambda *_: ["wish"])
     mock_db = MagicMock()
     mock_db.get_pokemon.return_value = {
         "id": 281,
@@ -747,9 +789,13 @@ def test_a_no_to_an_item_keeps_the_other_evolutions(monkeypatch, item, rejected)
     evo_mod.services.db = mock_db
     window = _make_evo_window(evo_mod)
     window.main_pokemon = None
+    window.close = MagicMock()
     window.cancel_evolution("some-uuid", "kirlia", item)
-    saved = mock_db.save_pokemon.call_args.args[0]
-    assert saved.get("evolution_rejected", False) is rejected
+    # Nor does it learn a move from its level.
+    assert mock_db.save_pokemon.called is rejected
+    if rejected:
+        assert mock_db.save_pokemon.call_args.args[0]["evolution_rejected"] is True
+    window.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize("auto", [False, True])

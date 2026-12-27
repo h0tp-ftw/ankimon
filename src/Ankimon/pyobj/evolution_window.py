@@ -48,10 +48,12 @@ from ..functions.trainer_functions import (
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
     add_form_to_name,
+    check_evolution_by_item,
     evolution_required_time,
     evolution_time_allows,
     get_base_experience,
     get_growth_rate,
+    return_id_for_item_name,
     return_name_for_id,
     search_pokedex,
     search_pokedex_by_id,
@@ -1020,6 +1022,17 @@ class EvoWindow(QWidget):
                         f"{required_time}. Nothing was used; try again then.",
                     )
                     return
+                # The active region can have changed since the window opened. The same
+                # item gives another form then.
+                item_id = return_id_for_item_name(item_name)
+                gives = check_evolution_by_item(prevo_id, item_id, pokemon.get("gender"))
+                if gives != int(evo_id):
+                    self.logger.log_and_showinfo(
+                        "info",
+                        "This Pokemon doesn't evolve into that with this item anymore. "
+                        "Nothing was used.",
+                    )
+                    return
                 try:
                     committed = (
                         services.db is db
@@ -1176,6 +1189,16 @@ class EvoWindow(QWidget):
                 )
                 return
 
+            # A no to an item changes nothing. Its evolutions by level and friendship are
+            # still offered, and the moves below belong to a level-up.
+            if item_name:
+                name = _shown_name(pokemon_to_update.get("id"), prevo_name)
+                self.logger.log_and_showinfo(
+                    "info", f"{name} didn't evolve. You still have the item."
+                )
+                self.close()
+                return
+
             # Add logic to learn new moves
             attacks = saved_moves(pokemon_to_update)
             level = pokemon_to_update.get("level", 1)
@@ -1243,10 +1266,7 @@ class EvoWindow(QWidget):
 
             if attacks is not None:
                 change_moves(pokemon_to_update, attacks)
-            # A no to an item says nothing about evolving by level or friendship, which
-            # this would stop from being offered.
-            if not item_name:
-                pokemon_to_update["evolution_rejected"] = True
+            pokemon_to_update["evolution_rejected"] = True
 
             # Save to database
             db.save_pokemon(pokemon_to_update)

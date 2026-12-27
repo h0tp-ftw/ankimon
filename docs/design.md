@@ -437,15 +437,20 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   scrambled names of the Discovery Map. A link is dashed until that step can happen, and
   then solid with sparks. **Map links by type** in Settings colors these links, too.
 - The tree fills its place. Tiles grow up to the size of their sprites, then the links get
-  longer. In a low window, the earlier stages make room. Eevee has more evolutions than fit
-  side by side, so it gets a list with the same links.
-- Each thing that an evolution needs has its own line, and what is done gets a tick. For a
+  longer. In a low window, the earlier stages make room, and then the Pokémon itself, as its
+  large picture is right above. Eevee has more evolutions than fit side by side, so it gets
+  a list with the same links.
+- Each thing that an evolution needs has its own line. What is done gets a tick and steps
+  back, and what is missing is bright and bold, so that the two can't be mixed up. For a
   regional form, the line names the **Active region** setting: "in Hisui" sounded like a
-  place to travel to. A Stantler that only waits for that gets **Switch region**, which
-  opens the setting. The others can still become something else.
-- What can happen now comes first and has **Evolve**, also when it takes an item from the
-  bag. The button is blue on the evolution that needs no item, or on the only one, and plain
-  on the others.
+  place to travel to.
+- One wide **Evolve** button is with the other buttons, because a button in each row was too
+  cramped. It is about the evolution that the player clicked, which has the blue fill of a
+  picked tile, or about the only one that is possible. Below its name it says what will be
+  used up. If it can't happen, the button is grey and says why. For a Stantler that only
+  waits for its region, it is **Switch region** and opens the setting.
+- If several are possible and none is picked, the button opens a pop-up with all of them.
+  What can happen now comes first, there and in the tree.
 - The clock at the foot of the sidebar is a disc, one part day and the other night, that
   turns behind the hills once a day (`sky.js`). What is under the arrow is now, and what
   comes next is on the left. It has the hours from Settings that decide evolutions. The

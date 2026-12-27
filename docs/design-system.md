@@ -251,6 +251,7 @@ none of these has the right meaning.
 | --- | --- |
 | `--bg-dark`, `--bg-side`, `--bg-card`, `--bg-darker` | Page, sidebar, raised parts, inside of fields |
 | `--text-bright`, `--text-main`, `--text-muted`, `--text-off` | Names, body text, captions, anything switched off |
+| `--text-done` | A requirement that is met. One that is missing is `--text-bright` and bold, so that the two can't be mixed up |
 | `--value` | Values the player can change, headings over a group, and links. Never a price, stat or count |
 | `--accent-blue` | On, selected, and the one main button |
 | `--selection`, `--selection-line` | Highlight of a tile or the current section |
