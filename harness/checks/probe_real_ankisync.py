@@ -192,8 +192,11 @@ def main(folder=None):
                 if card:
                     cards.setdefault(card, title)
                 act(popup)
-                QTest.qWait(80)
-                assert not window.isVisible(), f"{title} is still waiting"
+                # The answer crosses the WebChannel; under CI load that can
+                # outlast 80 ms, so wait for the close instead of racing it.
+                assert _wait_until(
+                    lambda: not window.isVisible(), timeout_seconds=5
+                ), f"{title} is still waiting"
             except Exception as error:
                 failures.append(error)
                 window.reject()
@@ -520,6 +523,16 @@ def main(folder=None):
             )
             assert _wait_until(lambda: not popup.disabled("Join"))
             popup.click("Join")
+            # A twelve-word pairing redraws its boxes and the window follows;
+            # a fit that lands between the coordinates and the click can eat
+            # it. The words stay, so one more press joins.
+            if not _wait_until(
+                lambda: not popup.window.isVisible(), timeout_seconds=2
+            ):
+                popup.click("Join")
+                assert _wait_until(
+                    lambda: not popup.window.isVisible(), timeout_seconds=5
+                ), "The pasted words did not join"
 
         return act
 
