@@ -87,6 +87,8 @@ class FakeLogger:
 
 
 class FakeSettings:
+    load_error = None
+
     def __init__(self, config=None):
         self.config = dict(config or {})
         self.set_calls = []
@@ -263,6 +265,14 @@ def startup_env(monkeypatch, tmp_path):
     )
     monkeypatch.setitem(
         sys.modules,
+        "Ankimon.functions.learnset_retrieval",
+        _stub_module(
+            "Ankimon.functions.learnset_retrieval",
+            warm_learnset_cache=rec("warm_learnset_cache", 1200),
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
         "Ankimon.functions.tm_learnset",
         _stub_module(
             "Ankimon.functions.tm_learnset",
@@ -429,6 +439,7 @@ def test_background_checks_do_no_ui_work_and_return_contract(startup_env):
     assert _called(env, "count_items_and_rewrite")
     assert _called(env, "warm_evolution_caches")
     assert _called(env, "warm_tm_learnset_cache")
+    assert _called(env, "warm_learnset_cache")
 
 
 def test_background_checks_warm_the_evolution_table(startup_env):
@@ -454,6 +465,14 @@ def test_background_checks_warm_the_tm_learnset_table(startup_env):
     env.mod.run_startup_background_checks()
 
     assert len(_called(env, "warm_tm_learnset_cache")) == 1
+
+
+def test_background_checks_warm_the_learnset_table(startup_env):
+    """Level-up learnset JSON is bundled static data and must warm off the GUI path."""
+    env = startup_env
+    env.mod.run_startup_background_checks()
+
+    assert len(_called(env, "warm_learnset_cache")) == 1
 
 
 def test_evolution_table_is_warmed_even_when_assets_are_missing(startup_env):
@@ -507,6 +526,26 @@ def test_a_failing_tm_warm_cannot_fail_the_boot(startup_env, monkeypatch):
     assert _called(env, "count_items_and_rewrite")
     assert any(
         call[0] == "log" and call[1] == "error" and "TM data unreadable" in call[2]
+        for call in env.calls
+    )
+
+
+def test_a_failing_learnset_warm_cannot_fail_the_boot(startup_env, monkeypatch):
+    env = startup_env
+
+    def boom():
+        raise OSError("learnset data unreadable")
+
+    monkeypatch.setattr(env.mod, "warm_learnset_cache", boom)
+
+    results = env.mod.run_startup_background_checks()
+
+    assert results["database_complete"] is True
+    assert _called(env, "count_items_and_rewrite")
+    assert any(
+        call[0] == "log"
+        and call[1] == "error"
+        and "learnset data unreadable" in call[2]
         for call in env.calls
     )
 
@@ -662,6 +701,34 @@ def test_backup_error_is_reported_on_the_ui_side(startup_env):
     warn_calls = _called(env, "show_warning_with_traceback")
     assert len(warn_calls) == 1
     assert warn_calls[0][2]["exception"] is boom
+
+
+def test_unreadable_settings_are_reported_on_the_ui_side(startup_env, monkeypatch):
+    """The player sees 0 cash then, and has to know that it is not gone."""
+    env = startup_env
+    boom = RuntimeError("database is locked")
+    monkeypatch.setattr(env.mod.settings_obj, "load_error", boom)
+
+    env.mod.run_startup_ui_callbacks(env.mod.run_startup_background_checks())
+
+    (warning,) = _called(env, "show_warning_with_traceback")
+    assert warning[2]["exception"] is boom
+    assert "still in your save" in warning[2]["message"]
+
+
+def test_unreadable_settings_hold_the_migration_back(startup_env, monkeypatch):
+    """It puts config.obf and mypokemon.json away, and the next start needs them to
+    find the old settings."""
+    env = startup_env
+    env.db.migrated = False
+    monkeypatch.setattr(env.mod.settings_obj, "load_error", RuntimeError("locked"))
+
+    results = env.mod.run_startup_background_checks()
+    assert env.mod.run_startup_ui_callbacks(results) is None
+
+    assert _called(env, "show_migration_dialog_if_needed") == []
+    (warning,) = _called(env, "show_warning_with_traceback")
+    assert "did not import your old save yet" in warning[2]["message"]
 
 
 def test_migration_dialog_shown_only_when_not_migrated(startup_env):

@@ -365,7 +365,7 @@ class SettingsWindow(QMainWindow):
                             "Allow Background Checks",
                             "Allow AnkiWeb Updates",
                             "Prevent Ankimon News on Startup",
-                            "Developer Mode",
+                            "Startup Backups",
                         ]
                     },
                     "Discord Integration": {

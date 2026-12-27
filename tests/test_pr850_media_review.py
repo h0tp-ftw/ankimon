@@ -1,6 +1,6 @@
 """Regression coverage for PR #850's recovery scheduling and menu failures."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import os
 from pathlib import Path
 import sqlite3
@@ -709,7 +709,7 @@ def test_a_retry_that_cannot_run_still_lets_another_be_scheduled(
 def test_reopening_a_profile_captured_earlier_this_session_resumes_media_sync(
     transfer, media_host,
 ):
-    """guard_media_saves_now only stats files, so a reopen re-arms the guard.
+    """A reopen must neither pause media sync again nor leave it paused.
 
     The scan that follows finds the folder already settled and returns early.
     Nothing after that return lifted the guard, and while it is up no media-sync
@@ -725,7 +725,7 @@ def test_reopening_a_profile_captured_earlier_this_session_resumes_media_sync(
 
     # File > Switch Profile, and back to this one.
     st.guard_media_saves_now(log)
-    assert media_host.pm.media_syncing_enabled() is False
+    assert media_host.pm.media_syncing_enabled() is True
     st.start_media_migration(None, log)
 
     assert media_host.pm.media_syncing_enabled() is True
@@ -735,6 +735,228 @@ def test_reopening_a_profile_captured_earlier_this_session_resumes_media_sync(
     media_host.finish()
     assert media_host.queued == []
     assert media_host.pm.media_syncing_enabled() is True
+
+
+def _restart(host, monkeypatch):
+    """Only the profile and the files outlive Anki."""
+    monkeypatch.setattr(st, "_MIGRATION_SCAN_STATE", {"running": False, "rerun": False})
+    vars(host.pm).pop("_ankimon_media_protection_guard", None)
+    host.pm.media_syncing_enabled = lambda: host.preference[0]
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_an_old_save_with_a_copy_does_not_pause_media_sync_at_every_start(
+    transfer, media_host, media_syncer, monkeypatch, readable,
+):
+    """The old AnkiWeb Sync left it there for good, and AnkiSync took the pause for
+    media sync that is switched off."""
+    source = media_host.media / "ankimon.db"
+    if readable:
+        _make_save(source, pokemon=5)
+    else:
+        source.write_bytes(b"unreadable database" * 100)
+    st.guard_media_saves_now(_Logger())
+    assert media_host.pm.media_syncing_enabled() is False
+    st.start_media_migration(None, _Logger())
+    media_host.finish()
+    media_syncer.clear()
+
+    for _ in range(2):
+        _restart(media_host, monkeypatch)
+        st.guard_media_saves_now(_Logger())
+        assert media_host.pm.media_syncing_enabled() is True
+        st.start_media_migration(None, _Logger())
+        assert media_host.pm.media_syncing_enabled() is True
+        # The bytes are still checked, only nobody waits for it.
+        assert len(media_host.queued) == 1
+        media_host.finish()
+        assert media_host.pm.media_syncing_enabled() is True
+    assert media_syncer == []
+    assert len(list(st._recovery_store(media_host.media).iterdir())) == 1
+
+
+@pytest.mark.parametrize("change", [
+    "save", "journal", "second_save", "no_copy", "short_copy", "linked_copy",
+    "linked_folder", "no_record", "damaged_record",
+])
+def test_anything_new_pauses_media_sync_again_after_a_restart(
+    transfer, media_host, monkeypatch, tmp_path, change,
+):
+    source = _make_save(media_host.media / "ankimon.db", pokemon=5)
+    st.start_media_migration(None, _Logger())
+    media_host.finish()
+    recovery = st._recovery_store(media_host.media)
+    (copy,) = recovery.iterdir()
+    if change == "save":
+        source.unlink()
+        _make_save(source, pokemon=6)
+    elif change == "journal":
+        Path(f"{source}-journal").write_bytes(b"new")
+    elif change == "second_save":
+        _make_save(media_host.media / "ankimonDEV.db", pokemon=1, name="ankimonDEV.db")
+    elif change == "no_copy":
+        copy.unlink()
+    elif change == "short_copy":
+        copy.write_bytes(copy.read_bytes()[:-1])
+    elif change == "linked_copy":
+        copy.symlink_to(copy.rename(tmp_path / "elsewhere.db"))
+    elif change == "linked_folder":
+        recovery.symlink_to(recovery.rename(tmp_path / "elsewhere"))
+    elif change == "no_record":
+        del media_host.pm.profile[st._CAPTURED_FLAG]
+    else:
+        media_host.pm.profile[st._CAPTURED_FLAG] = "[1"
+
+    _restart(media_host, monkeypatch)
+    st.guard_media_saves_now(_Logger())
+    assert media_host.pm.media_syncing_enabled() is False
+    st.start_media_migration(None, _Logger())
+    assert media_host.pm.media_syncing_enabled() is False
+
+
+def test_a_damaged_copy_is_replaced_and_a_failed_replacement_pauses(
+    transfer, media_host, monkeypatch,
+):
+    """Same size, other bytes: only the scan can tell. It runs in a settled profile too."""
+    _make_save(media_host.media / "ankimon.db", pokemon=1)
+    st.start_media_migration(None, _Logger())
+    media_host.finish()
+    assert st._migration_done()
+    recovery = st._recovery_store(media_host.media)
+    (copy,) = recovery.iterdir()
+    copy.write_bytes(b"x" * copy.stat().st_size)
+
+    _restart(media_host, monkeypatch)
+    st.start_media_migration(None, _Logger())
+    media_host.finish()
+    assert any(st.get_db_stats(path) for path in recovery.iterdir())
+    assert media_host.pm.media_syncing_enabled() is True
+
+    # Nothing can be copied now, so what was remembered no longer counts.
+    _restart(media_host, monkeypatch)
+    monkeypatch.setattr(st, "_protect_bare_saves", lambda media: {
+        "protected": {}, "unprotected": [media / "ankimon.db"], "archives": [],
+        "archived_sources": [], "log": [], "store_error": "refused",
+    })
+    monkeypatch.setattr(st.mw.progress, "single_shot", lambda *a: None)
+    st.start_media_migration(None, _Logger())
+    media_host.finish()
+    assert media_host.pm.media_syncing_enabled() is False
+    _restart(media_host, monkeypatch)
+    st.guard_media_saves_now(_Logger())
+    assert media_host.pm.media_syncing_enabled() is False
+
+
+def test_one_copy_does_not_speak_for_both_old_saves(transfer, media_host, monkeypatch):
+    protect = st._protect_bare_saves
+    other = media_host.media / "ankimonDEV.db"
+
+    def one_is_locked(media):
+        result = protect(media)
+        del result["protected"][other]
+        result["unprotected"].append(other)
+        return result
+
+    monkeypatch.setattr(st, "_protect_bare_saves", one_is_locked)
+    monkeypatch.setattr(st.mw.progress, "single_shot", lambda *a: None)
+    _make_save(media_host.media / "ankimon.db", pokemon=5)
+    _make_save(other, pokemon=5, name=other.name)
+    st.start_media_migration(None, _Logger())
+    media_host.finish()
+    _restart(media_host, monkeypatch)
+    st.guard_media_saves_now(_Logger())
+    assert media_host.pm.media_syncing_enabled() is False
+
+
+@pytest.mark.parametrize("remembered", [True, False])
+@pytest.mark.parametrize("failure", ["scan", "dispatch"])
+def test_a_failed_check_reports_no_missing_copy_when_there_is_one(
+    transfer, media_host, monkeypatch, failure, remembered,
+):
+    _make_save(media_host.media / "ankimon.db", pokemon=5)
+    if remembered:
+        st.start_media_migration(None, _Logger())
+        media_host.finish()
+        _restart(media_host, monkeypatch)
+    reports = []
+    monkeypatch.setattr(st, "_report_protection", lambda *a: reports.append(a))
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("broken")
+
+    if failure == "dispatch":
+        monkeypatch.setattr(st.mw.taskman, "run_in_background", broken)
+        st.start_media_migration(None, _Logger())
+    else:
+        st.start_media_migration(None, _Logger())
+        failed = Future()
+        failed.set_exception(RuntimeError("broken"))
+        media_host.queued.pop(0)[1](failed)
+    assert len(reports) == (not remembered)
+    assert media_host.pm.media_syncing_enabled() is remembered
+
+
+@pytest.mark.parametrize("reaches_the_disk", [True, False])
+def test_only_a_copy_that_reached_the_disk_is_remembered(
+    transfer, media_host, monkeypatch, reaches_the_disk,
+):
+    """The record outlives a power cut, so the copy has to as well."""
+    from Ankimon import save_import
+
+    synced = []
+
+    def fsync(path):
+        synced.append(path)
+        if not reaches_the_disk:
+            raise OSError("no space")
+
+    monkeypatch.setattr(save_import, "_fsync_file", fsync)
+    _make_save(media_host.media / "ankimon.db", pokemon=5)
+    st.start_media_migration(None, _Logger())
+    assert not media_host.pm.profile.get(st._CAPTURED_FLAG)
+    media_host.finish()
+    # This session has seen the copy, so nothing waits any longer.
+    assert media_host.pm.media_syncing_enabled() is True
+    assert synced == list(st._recovery_store(media_host.media).iterdir())
+    _restart(media_host, monkeypatch)
+    st.guard_media_saves_now(_Logger())
+    assert media_host.pm.media_syncing_enabled() is reaches_the_disk
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_the_end_of_a_pause_starts_the_ankisync_check_once(
+    transfer, media_host, media_syncer, monkeypatch, asked,
+):
+    from Ankimon.services import services
+
+    scans = []
+    session = SimpleNamespace(scan=lambda: scans.append(1))
+    monkeypatch.setattr(services, "_save_sync", session, raising=False)
+    _make_save(media_host.media / "ankimon.db", pokemon=5)
+    st.start_media_migration(None, _Logger())
+    if asked:
+        media_host.pm.media_syncing_enabled()
+    assert st.media_sync_paused(media_host.pm)
+    media_host.finish()
+    assert not st.media_sync_paused(media_host.pm)
+    # The end of a resumed media sync starts it as well.
+    assert (len(media_syncer), len(scans)) == ((1, 0) if asked else (0, 1))
+    st.start_media_migration(None, _Logger())
+    assert len(scans) == (not asked)
+
+
+def test_a_pause_does_not_hide_the_players_own_setting(transfer, media_host, media_syncer):
+    pm = media_host.pm
+    assert st.media_sync_wanted(pm) and not st.media_sync_paused(pm)
+    _make_save(media_host.media / "ankimon.db", pokemon=5)
+    st.start_media_migration(None, _Logger())
+    assert st.media_sync_wanted(pm) and st.media_sync_paused(pm)
+    media_host.preference[0] = False
+    assert not st.media_sync_wanted(pm)
+    media_host.preference[0] = True
+    media_host.finish()
+    # Asking about the setting isn't a request for a sync.
+    assert media_syncer == []
 
 
 def test_arming_the_guard_on_profile_open_lists_no_directory(transfer, media_host, monkeypatch):
