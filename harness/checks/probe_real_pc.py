@@ -2003,6 +2003,89 @@ def trade(pc):
     assert main.gift_id is main.gift_from is None and "gift_id" not in pc.saved("active")
 
 
+def level_lock(pc):
+    """A gift that waits for a trainer level can be traded, but not made active (#1435)."""
+    why = "Locked until your trainer level is 50. You are at 49."
+    lines = why.replace(". ", ".\n")  # A line for each sentence
+    pc.save("mew", is_favorite=True, gift_id="locked", gift_from="Oura", unlock_level=50)
+    settings, level = pc.services.settings, pc.services.settings.get("trainer.level")
+    settings.set("trainer.level", 49)
+    off = "['ariaDisabled', 'className'].map(key => document.querySelector('#make-active')[key])"
+    try:
+        pc.load()
+        pc.open("mew")
+        pc.until(lambda: pc.read(off), ["true", "px-button"], "Make active")
+        assert pc.tile("mew")["marks"] == [why], pc.tile("mew")["marks"]
+        assert pc.read("document.querySelector('.mon[data-id=mew]').dataset.tip").startswith(lines)
+        assert pc.read("document.querySelector('#trade').ariaDisabled") == "false"
+        # Chains over both pictures, and the trainer level in the place of the XP
+        chained = "[...document.querySelectorAll('.px-chains')].filter(e => e.checkVisibility()).map(e => e.closest('.mon')?.dataset.id ?? 'details')"
+        assert pc.read(chained) == ["mew", "details"], pc.read(chained)
+        assert [*pc.all("#pc-lock span"), pc.text("#lock-now")] == ["Lv 1", "Your trainer level", "Lv 50", "You are at 49"], pc.all("#pc-lock p")
+        assert pc.read("document.querySelector('#pc-lock').style.getPropertyValue('--level')").startswith("97.9")
+        assert not pc.visible("#pc-xp") and pc.text("#pc-level") == "50"
+        # Pointing at it says nothing. A click does at once, and so does Enter.
+        pc.point("#make-active")
+        QTest.qWait(1300)
+        pc.shows("#tip", False)
+        pc.click("#make-active")
+        assert pc.text("#tip") == lines, pc.text("#tip")
+        pc.picture("level-lock")
+        pc.point("#pc-name")
+        pc.shows("#tip", False)
+        pc.point("#make-active")
+        QTest.qWait(1300)
+        pc.shows("#tip", False)
+        pc.read("document.querySelector('#rename').focus()")
+        pc.read("document.querySelector('#make-active').focus()")
+        pc.shows("#tip", False)
+        pc.press(Key.Key_Return)
+        pc.says("#tip", lines)
+        assert pc.read("document.querySelector('#make-active').ariaDescription ?? document.querySelector('#make-active').getAttribute('aria-description')") == why
+        # Nothing sticks out of its tile, or the box could scroll with it in the last column.
+        assert pc.read("(tile => tile.scrollWidth - tile.clientWidth)(document.querySelector('.mon[data-id=mew]'))") == 0
+        for size in (*SIZES[1:], SIZES[0]):
+            pc.window.resize(*size)
+            pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+            if not pc.visible("#panel"):  # A narrow window goes back to the box.
+                pc.click('.mon[data-id="mew"]')
+                pc.shows("#panel")
+            for tab in ("Stats", "Moves"):
+                pc.click("#panel-tabs .px-tab", tab)
+                pc.says('#panel-tabs [aria-current="true"]', tab)
+                assert not pc.problems(), (size, tab, pc.problems())
+        # None of that makes it active, and neither does the menu.
+        pc.click('.mon[data-id="mew"]', button=RIGHT)
+        pc.shows("#menu")
+        assert pc.all("#menu button")[0] == "Remove from favorites", pc.all("#menu button")
+        pc.press(Key.Key_Escape)
+        assert str(pc.db.get_main_pokemon()["individual_id"]) == "active"
+
+        # It stops shaking when the player opens another one.
+        pc.click("#make-active")
+        moved = "document.querySelector('#pc-sprite').style.translate"
+        pc.until(lambda: bool(pc.read(moved)), True, "the chains shake")
+        pc.js("""document.querySelector('.mon[data-id="mewtwo"]').click()""")
+        pc.says("#pc-name", pc.name("mewtwo"))
+        late = [pc.read(moved) for _ in range(12) if QTest.qWait(40) is None]
+        assert not any(late), late
+        pc.click('.mon[data-id="mew"]')
+        pc.says("#pc-name", pc.name("mew"))
+
+        # A new trainer level shows in the open window.
+        settings.set("trainer.level", 50)
+        pc.window.refresh_live_screen()
+        pc.until(lambda: pc.read(off), ["false", "px-button primary"], "Make active")
+        assert not pc.read(chained) and not pc.visible("#pc-lock")
+        assert " XP to Lv " in pc.text("#pc-xp p"), pc.text("#pc-xp p")
+        assert pc.tile("mew")["marks"] == [], pc.tile("mew")["marks"]
+        pc.activate("mew")
+        assert pc.saved("mew")["unlock_level"] == 50
+        pc.activate("active")
+    finally:
+        settings.set("trainer.level", level)
+
+
 # The name of each evolution, what it needs with a "+" for what is met, and its button
 ROUTES = """[...document.querySelectorAll('.evo')].map(row => [
     row.querySelector('.px-unknown')?.ariaLabel || row.querySelector('b').textContent,
@@ -2845,7 +2928,7 @@ def filters_pop_up(pc, look):
 PARTS = (
     boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, slid_by_hand, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
-    items, favorite_cards, favorite_and_name, make_active, release, trade, evolution, day_and_night,
+    items, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
     coming_back, another_save, from_narrow_to_wide, odd_sizes, large_windows, sizes_dark, sizes_light, sizes_no_sprites,
 )  # fmt: skip

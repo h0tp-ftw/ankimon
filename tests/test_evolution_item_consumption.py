@@ -1551,6 +1551,34 @@ def test_shedinja_cannot_take_back_what_nincada_learned_earlier(monkeypatch):
     assert "last_auto_moves" not in shedinja and "last_auto_moves" in ninjask
 
 
+@pytest.mark.parametrize("trainer_level", [49, 50])
+def test_the_shedinja_of_a_locked_gift_is_locked_too(monkeypatch, trainer_level):
+    """It is as strong as the Nincada, so it would be a way around the lock (#1435)."""
+    evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(evo_mod.services, "trainer_card", None)
+    monkeypatch.setattr(evo_mod, "search_pokedex_by_id", lambda _: "shedinja")
+    db = MagicMock()
+    db.get_team.return_value = []
+    db.get_config_value.return_value = trainer_level
+    window = _make_evo_window(evo_mod)
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {"abilities": {"0": "x"}}.get(key)
+        window._leave_shedinja(db, {"id": 291, "gift_id": "one", "unlock_level": 50}, [])
+    finally:
+        patch.stopall()
+    shedinja = db.save_pokemon.call_args.args[0]
+    assert shedinja["unlock_level"] == 50 and "gift_id" not in shedinja
+    said = window.logger.log_and_showinfo.call_args.args[1]
+    if trainer_level < 50:
+        db.save_team.assert_not_called()
+        why = "Locked until your trainer level is 50. You are at 49."
+        assert said == f"A Shedinja appeared in your PC too! {why}"
+    else:
+        db.save_team.assert_called_once()
+        assert said == "A Shedinja appeared on your team too!"
+
+
 @pytest.mark.parametrize(
     "refused, message", [("team", "from your PC"), ("pokemon", "could not be saved")]
 )

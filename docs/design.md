@@ -123,9 +123,16 @@ sprites](screenshots/profile/no-sprites.png).
   wherever that of a shiny one is gold. It can be traded unless the giver said no, which is
   in the row of `pokemon_history` that says that the gift was opened. Only `why_not_traded`
   in `gift_codes.py` decides it. A trade code has no place for the mark, so the other player
-  gets a Pokémon like any other. The pop-up closes with the window like the sprite chooser, but
-  not while the server answers. If the player may choose the Pokémon and hasn't yet, the
-  answer brings a **Choose your Pokémon** button for the page in the browser.
+  gets a Pokémon like any other.
+  The giver can also lock a gift until the player has a certain trainer level. The lock
+  doesn't stop a trade, but until then the Pokémon can't be used: it can't be active, in the
+  team, in a phone battle or the holder of XP Share. The pop-up says so. The level is in the
+  record for good (`unlock_level`) and in the code of a trade, so the next owner needs it,
+  too, and both need an Ankimon that knows locks. The trade window tells both players which
+  level it needs. Ask `why_locked` in `gift_lock.py` each time, and never save the answer.
+  The pop-up closes with the window like the sprite chooser, but not while the server
+  answers. If the player may choose the Pokémon and hasn't yet, the answer brings a **Choose
+  your Pokémon** button for the page in the browser.
 - A show plays over the whole window when a gift opens (`gift_shows`). The first gift always
   has [the giant](screenshots/profile/gift-giant.png), then come [the
   courier](screenshots/profile/gift-moose.png), [the paper](screenshots/profile/gift-unwrap.png),
@@ -462,6 +469,13 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   (`get_gift_note`), so it needs nothing from the code that saves a Pokémon.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
   **Trade** for a gift that the giver wants the player to keep.
+- A gift that waits for a trainer level is in the chains of the Ankidex (`px-chains`), on
+  its tile and in the details. They shake under the mouse. It earns no XP, so in place of
+  that a bar goes from Lv 1 to the level that it waits for, with the Ankidex's ball where
+  the player is, and the Pokémon's own level is under it. The words always say "your trainer
+  level" and where the player is, or it could be taken for the level of the Pokémon. **Make
+  active** is off, and a click on it opens the tip that says why (`tipNow`). Pointing at it
+  doesn't.
 
 The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
 moves goes through `change_moves` there. See also the

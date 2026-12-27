@@ -157,6 +157,7 @@ def test_a_gift_is_asked_for_once_and_shown(gifts):
         "shiny": True,
         "note": "<b>Thanks</b>",
         "from": "Oura",
+        "unusable": "",
     }
     assert [mon["id"] for mon in gifts.db.get_all_pokemon()] == [172]
     gifts.notice.assert_not_called()
@@ -209,6 +210,19 @@ def test_a_window_out_of_sight_does_not_lose_the_gift(gifts, unseen):
     gifts.bridge.openGift(MESSAGE)
     gifts.finish()
     assert gift_codes.PROBLEMS["opened"] in gifts.notice.call_args.args[0]
+
+
+WHY = "Locked until your trainer level is 50. You are at 0."
+
+
+def test_the_player_learns_that_a_gift_is_locked(gifts):
+    gifts.server.reply = (200, {"gift": {**GIFT, "unlock_level": 50}})
+    gifts.bridge.openGift(MESSAGE)
+    gifts.window.isMinimized = lambda: True  # So that Anki says it, too
+    assert gifts.finish()["unusable"] == WHY
+    gifts.notice.assert_called_once_with(
+        f"Your gift is open. Pichu is in your Pokémon PC. {WHY}"
+    )
 
 
 def test_a_deleted_window_does_not_lose_the_gift(gifts, monkeypatch):

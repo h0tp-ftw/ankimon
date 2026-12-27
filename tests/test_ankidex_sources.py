@@ -168,7 +168,7 @@ const js = require('fs').readFileSync(process.argv[1], 'utf8');
 const part = (from, to) => js.slice(js.indexOf(from), js.indexOf(to));
 const state = { ui: {}, today: '' };
 const days = JSON.parse(process.argv[2]);
-eval(part('const FOSSIL_SCENES', 'const SEAL_SIZE') + part('function getFossilScene', 'const getScene') + `
+eval(part('const FOSSIL_SCENES', 'const REST') + part('function getFossilScene', 'const getScene') + `
   const seen = days.map(day => {
     state.today = day;
     const scene = getFossilScene();

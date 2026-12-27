@@ -285,18 +285,34 @@
         tile.classList.toggle('gift', Boolean(mon?.g));
         tile.disabled = !mon;
         tile.dataset.id = mon?.id || '';
+        picture.querySelector('.px-chains')?.remove();
         if (!mon) return;
         setSprite(picture.firstElementChild, mon.sprite);
+        if (mon.unusable) {
+            const chains = el('canvas', {class: 'px-chains', width: '96', height: '96', 'aria-hidden': 'true'});
+            picture.append(chains);
+            pixelChains.hold(chains, picture.firstElementChild);
+        }
         marks.replaceChildren(...[
             mon.bff && el('span', {class: 'sr-only', text: 'Best friend'}),
             mon.fav && el('span', {class: 'sr-only', text: 'Favorite'}),
-            mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'),
+            mon.unusable ? el('span', {class: 'wait locked', role: 'img', 'aria-label': mon.unusable}, icon('lock'))
+                : mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'),
         ].filter(Boolean));
         name.replaceChildren(...nameNodes(mon.n, mon.s, mon.g));
         // The number that the boxes are sorted by. A name or a date leaves room for the level.
         const {short = ''} = SORTS[state.query.sort];
         const level = el('span', {class: 'level'}, 'Lv ', el('b', {text: String(mon.l)}));
         numbers.replaceChildren(level, ...(mon.v != null ? [el('span', {}, short && `${short} `, el('b', {text: mon.v}))] : []));
+    }
+
+    // Each sentence on its own line
+    const inLines = (text) => text.replaceAll('. ', '.\n');
+
+    // A gift that waits for a trainer level shakes its chains, but it can't get out.
+    function rattle(place) {
+        const chains = place?.querySelector('.px-chains:not(.hidden)');
+        if (chains && !document.body.classList.contains('still')) pixelChains.rattle(chains, place.querySelector('img'));
     }
 
     const giftFrom = (gift) => (gift.from ? `A gift from ${gift.from}.` : 'A gift.');
@@ -313,6 +329,7 @@
             const mon = state.page.pokemon[slot];
             tile.dataset.tip = [
                 name.scrollWidth > name.clientWidth && mon?.n,
+                mon?.unusable && inLines(mon.unusable),
                 ...(mon?.g ? [giftFrom(mon.g), mon.g.note && `“${mon.g.note}”`] : []),
                 mon?.bff && 'Your best friend: nobody has more friendship.',
             ].filter(Boolean).join('\n');
@@ -592,6 +609,7 @@
         $('pc-cp-part').dataset.tip = `Its battle strength, from its stats and level. At level 100 it would be ${number(mon.cp100)}.`;
         $('pc-picture').style.setProperty('--ground', typeColor(mon.types[0]?.t));
         setSprite($('pc-sprite'), mon.sprite);
+        paintLock(mon);
         const {now, need} = mon.xp;  // Nothing is needed at the highest level.
         $('pc-xp').firstElementChild.style.setProperty('--level', `${need ? Math.min(100, (now / need) * 100) : 100}%`);
         $('pc-xp').lastElementChild.textContent = need ? `${number(Math.max(0, need - now))} XP to Lv ${mon.level + 1}` : 'Highest level';
@@ -611,7 +629,11 @@
         const evolving = state.tab === 'evolution' && evolution?.ready_id;
         $('make-active').textContent = mon.main ? 'In battle' : 'Make active';
         $('make-active').disabled = mon.main;
-        $('make-active').classList.toggle('primary', !evolving);
+        // A click says why it is off. The keyboard can still reach it.
+        const unusable = mon.main ? '' : mon.unusable;
+        $('make-active').setAttribute('aria-disabled', Boolean(unusable));
+        $('make-active').setAttribute('aria-description', unusable);
+        $('make-active').classList.toggle('primary', !evolving && !unusable);
         const {held} = mon;
         $('held-item').replaceChildren(el('span', {text: held ? held.n : 'Give an item'}));
         $('held-item').setAttribute('aria-label', held ? `Held item: ${held.n}` : 'Give an item');
@@ -638,6 +660,24 @@
         tipFor(null);
     }
 
+    // A gift that waits for a trainer level is in chains. It earns no XP, so in place of that a
+    // bar goes from Lv 1 to the level that the player needs, and shows where they are.
+    const waits = (mon) => !mon.main && Boolean(mon.unusable);
+
+    function paintLock(mon) {
+        const chains = $('pc-picture').querySelector('.px-chains');
+        chains.classList.toggle('hidden', !waits(mon));
+        $('pc-lock').classList.toggle('hidden', !waits(mon));
+        $('pc-xp').classList.toggle('hidden', waits(mon));
+        pixelChains.hold(chains, $('pc-sprite'));  // Also when the last one was still shaking
+        if (!waits(mon)) return;
+        const {now, need} = mon.trainer;
+        $('pc-lock').style.setProperty('--level', `${Math.max(0, (now - 1) / (need - 1)) * 100}%`);
+        $('lock-need').textContent = need;
+        $('lock-now').textContent = `You are at ${now}`;
+        $('lock-now').style.setProperty('--digits', String(now).length);  // For its width
+    }
+
     // Whole sizes keep the pixels square: twice as large, or as it is. The Pokémon
     // stands on the ground, wherever it is in its picture.
     function fitPortrait() {
@@ -646,8 +686,11 @@
         const room = $('pc-picture').clientHeight;
         if (!width || !room || !state.details) return;
         const [x, y, w, h] = state.details.art || [0, 0, width, height];
-        const scale = 2 * h <= room ? 2 : Math.min(1, room / h);
-        const feet = Math.max(0, Math.min(16, room - h * scale));  // A tall one stands lower.
+        // Where chains are not twice as large, one in them isn't, either.
+        const isLarge = 2 * h <= room && !(waits(state.details) && room < 192);
+        const scale = isLarge ? 2 : Math.min(1, room / h);
+        // One in chains hangs in the middle of them. A tall one stands lower.
+        const feet = Math.max(0, waits(state.details) ? (room - h * scale) / 2 : Math.min(16, room - h * scale));
         image.style.width = `${width * scale}px`;
         image.style.marginLeft = `${(width / 2 - x - w / 2) * scale}px`;
         image.style.marginBottom = `${feet - (height - y - h) * scale}px`;
@@ -1016,7 +1059,7 @@
             tile,
             id: mon.id,
             list: [
-                !mon.main && ['Make active', () => act(mon, 'makeActive').then(refresh)],
+                !mon.main && !mon.unusable && ['Make active', () => act(mon, 'makeActive').then(refresh)],
                 [mon.favorite ? 'Remove from favorites' : 'Add to favorites', () => toggleFavorite(mon)],
                 [mon.held ? 'Change item' : 'Give an item', () => openItems(mon)],
                 mon.held && [`Take back ${mon.held.n}`, () => act(mon, 'takeItem').then(refresh)],
@@ -1069,9 +1112,21 @@
         if (!part?.dataset.tip) part = null;
         if (part === tipped) return;
         clearTimeout(tipTimer);
+        if (tipped?.dataset.tipOnce) {
+            delete tipped.dataset.tip;
+            delete tipped.dataset.tipOnce;
+        }
         tipped = part;
         $('tip').classList.add('hidden');
         if (part) tipTimer = setTimeout(openTip, TIP_DELAY);
+    }
+
+    // For a part that has no tip until it is clicked. It stays while the mouse or the focus does.
+    function tipNow(part, text) {
+        tipFor(null);
+        Object.assign(part.dataset, {tip: text, tipOnce: 'true'});
+        tipped = part;
+        openTip();
     }
 
     // As wide as its longest line, so that both sides have the same space.
@@ -1373,7 +1428,13 @@
             const target = e.target.closest('[data-act]');
             if (target) ACTIONS[target.dataset.act](target.dataset, e.target);
         });
-        onClick('make-active', () => act(state.details, 'makeActive').then(refresh));
+        onClick('make-active', ({currentTarget: button}) => {
+            const {unusable} = state.details;
+            if (unusable) {
+                tipNow(button, inLines(unusable));
+                rattle($('pc-picture'));
+            } else act(state.details, 'makeActive').then(refresh);
+        });
         onClick('held-item', () => openItems());
         onClick('rename', openRename);
         onClick('trade', () => state.details.kept || act(state.details, 'trade'));
@@ -1456,7 +1517,10 @@
         });
 
         // One cursor for the mouse and the keyboard
+        let inPlace = null;  // The tile or the large picture under them
         const point = (e) => {
+            const place = e.target.closest?.('.mon, #pc-picture');
+            if (place !== inPlace) rattle(inPlace = place);
             const row = e.target.closest?.('.move, .item, [data-move]');
             for (const other of document.querySelectorAll('.move.current')) other.classList.toggle('current', other === row);
             if (row?.matches('.move')) row.classList.add('current');
