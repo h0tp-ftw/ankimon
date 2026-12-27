@@ -147,7 +147,7 @@ too, with the same guards/coalescing. No write-site changes needed.
 
 ## Add a new gameplay trigger
 
-If a new event changes stats (e.g. selling an item, hatching an egg), drop this
+If a new event changes stats (e.g. hatching an egg), drop this
 at that write site (after the value is persisted):
 
 ```python
@@ -164,7 +164,7 @@ Pokémon (`MainPokemon`), a canceled evolution, a monthly or gift Pokémon
 (`pyobj/pokemon_trade.py`), items that are given, used or turned into a Pokémon
 (`pyobj/item_window.py`), Burmy's new cloak (`functions/burmy.py`), and moves that change
 after a level-up (`encounter_functions.py`, `trainer_functions.py`, `mobile_moves.py`). Stat changes that happen *inside* a shell screen (shop
-purchases, team edits) don't need a trigger — you navigate to see them, which reloads
+purchases, sales, team edits) don't need a trigger — you navigate to see them, which reloads
 that screen.
 
 After an evolution, call `singletons.show_in_pc(individual_id)` instead. It does the same,
