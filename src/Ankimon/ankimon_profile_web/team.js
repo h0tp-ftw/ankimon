@@ -26,6 +26,7 @@
         spriteMode: 'static',
         roster: null,          // null until it is loaded
         tab: 'party',
+        matchupOrder: 'favorability',
         foe: null,             // The type to meet in Matchups, or null for the team's best
         picker: null,          // { slot } or { xpShare: true } while the picker is open
         type: 'all',
@@ -157,13 +158,17 @@
         return { strong, takes, height: takes > 2 ? 0 : takes > 1 ? 1 : 2 + strong + (takes < 1) };
     }
 
-    // The arenas, from the one where the team stands highest to the one where it sinks
-    // deepest. Equal ones keep the order of the type chart.
+    // Favorability keeps chart order for ties; alphabetical is useful when looking for a type.
     function arenas() {
+        if (state.matchupOrder === 'alphabetical') return [...TYPES].sort();
         const score = (type) => fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
         return [...TYPES].sort((a, b) => score(b) - score(a));
     }
     const currentFoe = () => state.foe || arenas()[0];
+    function setMatchupOrder(order) {
+        if (!state.foe) state.foe = currentFoe();
+        state.matchupOrder = order;
+    }
 
     // ---------------- What each slot is doing ----------------
     // Saving closes gaps, so the rotation counts members and not slots.
@@ -725,8 +730,8 @@
             const cost = ahead + aside * 4 + center / 20;
             if (!best || cost < best.cost) best = { control, cost };
         }
-        // Above the arenas is the tab they belong to.
-        if (dy < 0 && from.matches('.foe') && !best?.control.matches('.foe')) return document.querySelector('.px-tab[aria-current="true"]');
+        // Above the arenas are their order control and then the open tab.
+        if (dy < 0 && from.matches('.foe') && !best) return document.querySelector('.px-tab[aria-current="true"]');
         return best?.control;
     }
 
@@ -831,6 +836,10 @@
         });
 
         $('rotation').addEventListener('change', (event) => setRotation(Number(event.target.value)));
+        $('matchup-order').addEventListener('change', (event) => {
+            setMatchupOrder(event.target.value);
+            renderMatchups();
+        });
         $('picker-search').addEventListener('input', renderRoster);
         $('picker-type').addEventListener('change', (event) => { state.type = event.target.value; renderRoster(); });
 

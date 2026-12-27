@@ -70,7 +70,16 @@
                     <div class="wild" id="wild"></div>
                     <ol class="fighters" id="fighters"></ol>
                 </div>
-                <div class="foes" id="foes" role="radiogroup" aria-label="Type of the wild Pokémon, your best arena first"></div>
+                <div class="matchup-tools">
+                    <label class="dropdown px-notch" for="matchup-order">
+                        <span>Order</span>
+                        <select class="px-field" id="matchup-order" aria-label="Order of types">
+                            <option value="favorability">Favorability</option>
+                            <option value="alphabetical">Alphabetical</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="foes" id="foes" role="radiogroup" aria-label="Type of the wild Pokémon"></div>
             </section>
         </main>
     </div>

@@ -86,6 +86,21 @@ def test_type_chart_covers_every_type_and_has_a_label_color():
     assert {t.lower() for t in types} == colors
 
 
+def test_matchups_has_a_type_order_dropdown():
+    page = (TEAM / "team.html").read_text(encoding="utf-8")
+    assert re.search(
+        r'<label class="dropdown px-notch" for="matchup-order">\s*<span>Order</span>',
+        page,
+    )
+    assert re.search(
+        r'<select[^>]*id="matchup-order"[^>]*>.*?'
+        r'<option value="favorability">Favorability</option>.*?'
+        r'<option value="alphabetical">Alphabetical</option>',
+        page,
+        re.DOTALL,
+    )
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js runs the page's code")
 def test_arena_places_the_team_and_sorts_the_types():
     """Runs the shipped chart for Charizard, Wartortle, Pikachu and an empty slot."""
@@ -98,8 +113,13 @@ def test_arena_places_the_team_and_sorts_the_types():
     )
     code = f"""
         const state = {{team: {team}, foe: null}};{chart}
-        const rows = arenas().map((type) => [type, fighters().map((m) => matchup(m, type))]);
-        console.log(JSON.stringify({{rows, open: currentFoe()}}));
+        const favored = arenas();
+        const rows = favored.map((type) => [type, fighters().map((m) => matchup(m, type))]);
+        const open = currentFoe();
+        setMatchupOrder('alphabetical');
+        const alphabetical = arenas();
+        const retained = currentFoe();
+        console.log(JSON.stringify({{rows, open, favored, alphabetical, retained}}));
     """
     result = subprocess.run(
         ["node", "-e", code], capture_output=True, text=True, check=True
@@ -119,6 +139,9 @@ def test_arena_places_the_team_and_sorts_the_types():
     worth = [sum(m["height"] - 2 for m in team) for _type, team in answer["rows"]]
     assert len(worth) == 18 and worth == sorted(worth, reverse=True)
     assert worth[0] > 0 > worth[-1] and answer["open"] == answer["rows"][0][0]
+    assert answer["favored"] == [type for type, _team in answer["rows"]]
+    assert answer["alphabetical"] == sorted(answer["alphabetical"])
+    assert answer["retained"] == answer["open"]
 
 
 def test_guides_name_the_controls_as_the_page_does():
