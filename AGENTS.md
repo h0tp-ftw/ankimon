@@ -30,6 +30,9 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   business.py             # CP calculation, experience formulas
   functions/              # Game logic functions (encounters, battles, badges, etc.)
   pyobj/                  # Qt dialog classes (battle window, bag, evolution, trade, etc.)
+  other_windows/          # Standalone pixel-UI web windows outside the shell
+    monthly_challenge/    # Monthly Challenge window: monthly_challenge.py (mechanism moved
+                          #   from pyobj/pokemon_trade.py), bridge + .html/.css/.js page
   gui_classes/            # More UI classes (team overview, file check, etc.)
   classes/                # Additional domain classes
   web/                    # Shared web assets; pixel-ui.css is the UI design system

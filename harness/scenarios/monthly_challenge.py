@@ -2,8 +2,9 @@
 
 Run ``python -m harness.scenarios.monthly_challenge`` in the Tier-2 environment.
 Audio is substituted: these tests exercise dialogs, not native audio devices.
-The Pokémon PC is the real web shell with an empty page. Its bridge is called as the
-page does, with what the player still sees.
+The Pokémon PC and the manual Monthly Challenge window are real web views with
+an empty page. Their bridges are called as the pages do, with what the player
+still sees.
 Set ANKIMON_MONTHLY_SCREENSHOTS to an output directory for sprite screenshots.
 """
 
@@ -117,7 +118,7 @@ def run(scenario):
             },
         )
     QDialog.exec = lambda self: native_exec(self)
-    import Ankimon.pyobj.pokemon_trade as trade
+    import Ankimon.other_windows.monthly_challenge.monthly_challenge as monthly
     import Ankimon.profile_hooks as profiles
 
     db = d.services.db
@@ -189,12 +190,23 @@ def run(scenario):
         assert button is not None, (dialog.windowTitle(), text)
         button.click()
 
-    def schedule_manual_acceptance():
-        def accept():
-            later(lambda: press_text("Let's go!"))
-            press("acceptBtn")
+    def manual_window():
+        """The open Monthly Challenge window; its bridge is called as the page does."""
+        dialog = QApplication.activeModalWidget()
+        assert dialog is not None and hasattr(dialog, "bridge"), dialog
+        return dialog
 
-        later(accept)
+    def decide_manually(choice):
+        """Answer the open Monthly Challenge window as its page does after its pop-up."""
+
+        def answer():
+            window = manual_window()
+            if choice == "close":
+                window.bridge.close()  # The Close button: leave without a decision.
+            else:
+                window.bridge.decide(choice)
+
+        later(answer)
 
     def finish():
         task, done = queued.pop(0)
@@ -237,7 +249,7 @@ def run(scenario):
 
         return wrapped
 
-    native_decision = trade.show_monthly_challenge_dialog
+    native_decision = monthly.show_monthly_challenge_dialog
 
     def decision(*args, **kwargs):
         seen.append("decision")
@@ -245,17 +257,17 @@ def run(scenario):
         return native_decision(*args, **kwargs)
 
     with (
-        patch.object(trade.requests, "get", return_value=response),
-        patch.object(trade, "show_monthly_challenge_dialog", side_effect=decision),
+        patch.object(monthly.requests, "get", return_value=response),
+        patch.object(monthly, "show_monthly_challenge_dialog", side_effect=decision),
         patch.object(
-            trade,
+            monthly,
             "show_monthly_acceptance_dialog",
-            side_effect=close_notice(trade.show_monthly_acceptance_dialog),
+            side_effect=close_notice(monthly.show_monthly_acceptance_dialog),
         ),
         patch.object(
-            trade,
+            monthly,
             "show_monthly_rejection_dialog",
-            side_effect=close_notice(trade.show_monthly_rejection_dialog),
+            side_effect=close_notice(monthly.show_monthly_rejection_dialog),
         ),
     ):
         if scenario == "overlap":
@@ -264,16 +276,16 @@ def run(scenario):
                 seen.append("decision")
 
                 def request_again():
-                    trade.check_and_award_monthly_pokemon(logger)
+                    monthly.check_and_award_monthly_pokemon(logger)
                     assert not queued, "nested dialog started another request"
                     press("acceptBtn")
 
                 later(request_again)
                 return native_decision(*args, **kwargs)
 
-            trade.show_monthly_challenge_dialog.side_effect = nested
-            trade.check_and_award_monthly_pokemon(logger)
-            trade.check_and_award_monthly_pokemon(logger)
+            monthly.show_monthly_challenge_dialog.side_effect = nested
+            monthly.check_and_award_monthly_pokemon(logger)
+            monthly.check_and_award_monthly_pokemon(logger)
             assert len(queued) == 1
             finish()
             assert seen == ["decision"]
@@ -323,17 +335,17 @@ def run(scenario):
                 patch.object(singletons, "notify_stats_changed", side_effect=refresh),
                 patch.object(trade, "show_warning_with_traceback") as warning,
             ):
-                trade.check_and_award_monthly_pokemon(logger)
+                monthly.check_and_award_monthly_pokemon(logger)
                 finish()
             assert refreshed == [True]
             warning.assert_not_called()
             if scenario == "refresh":
-                trade.show_monthly_acceptance_dialog.assert_called_once()
+                monthly.show_monthly_acceptance_dialog.assert_called_once()
             else:
                 assert db.get_user_data("monthly_challenge_id") == "keep-B"
                 assert db.get_user_data("monthly_challenge") == 2
                 assert db.get_pokemon(iid) is None
-                trade.show_monthly_acceptance_dialog.assert_not_called()
+                monthly.show_monthly_acceptance_dialog.assert_not_called()
                 db.switch_database(original)
             assert db.get_pokemon(iid) is not None
             assert db.get_user_data("monthly_challenge") == 1
@@ -344,43 +356,40 @@ def run(scenario):
                 later(lambda: press("rejectBtn"))
                 return native_decision(*args, **kwargs)
 
-            trade.show_monthly_challenge_dialog.side_effect = reject
-            trade.check_and_award_monthly_pokemon(logger)
+            monthly.show_monthly_challenge_dialog.side_effect = reject
+            monthly.check_and_award_monthly_pokemon(logger)
             finish()
             assert db.get_user_data("monthly_challenge") == 2
-            trade.show_monthly_challenge_dialog.reset_mock()
-            trade.check_and_award_monthly_pokemon(logger)
+            monthly.show_monthly_challenge_dialog.reset_mock()
+            monthly.check_and_award_monthly_pokemon(logger)
             finish()
-            trade.show_monthly_challenge_dialog.assert_not_called()
-            trade.show_monthly_challenge_dialog.side_effect = decision
+            monthly.show_monthly_challenge_dialog.assert_not_called()
+            monthly.show_monthly_challenge_dialog.side_effect = decision
             action = monthly_action()
-            trade.check_and_award_monthly_pokemon(logger)
-            schedule_manual_acceptance()
+            monthly.check_and_award_monthly_pokemon(logger)
+            decide_manually("accept")
             action.trigger()
             assert len(queued) == 1
             finish()
             assert db.get_pokemon(iid) is not None
             assert db.get_user_data("monthly_challenge") == 1
             # Reopening an owned challenge reports progress without a new award.
-            trade.show_monthly_challenge_dialog.reset_mock()
-            trade.check_and_award_monthly_pokemon(logger)
+            monthly.show_monthly_challenge_dialog.reset_mock()
+            monthly.check_and_award_monthly_pokemon(logger)
             action.trigger()
             assert len(queued) == 1
 
             def close_owned_progress():
-                dialog = QApplication.activeModalWidget()
-                assert dialog is not None
-                details = dialog.findChild(QLabel, "descLabel")
-                assert details is not None and "Pokémon Defeated:" in details.text()
-                accept_button = dialog.findChild(QPushButton, "acceptBtn")
-                reject_button = dialog.findChild(QPushButton, "rejectBtn")
-                assert accept_button is not None and not accept_button.isEnabled()
-                assert reject_button is not None and reject_button.isEnabled()
-                press_text("Close")
+                """The owned challenge shows its progress, and Accept is off."""
+                payload = manual_window().payload
+                assert payload["owned"] and not payload["accept_enabled"]
+                assert payload["reject_enabled"]
+                assert "defeated" in payload["owned_details"]
+                manual_window().bridge.close()
 
             later(close_owned_progress)
             finish()
-            trade.show_monthly_challenge_dialog.assert_not_called()
+            monthly.show_monthly_challenge_dialog.assert_not_called()
             assert db.get_pokemon(iid) is not None
             assert db.get_user_data("monthly_challenge") == 1
 
@@ -391,7 +400,7 @@ def run(scenario):
                             WHEN NEW.key = 'monthly_challenge' AND NEW.value = '1'
                             BEGIN SELECT RAISE(ABORT, 'injected monthly state failure'); END""").close()
             conn.commit()
-            native_warning = trade.show_warning_with_traceback
+            native_warning = monthly.show_warning_with_traceback
             warnings = []
 
             def warning(*args, **kwargs):
@@ -418,19 +427,19 @@ def run(scenario):
                 patch.object(trade, "_refresh_collection") as refresh,
             ):
                 action.trigger()
-                schedule_manual_acceptance()
+                decide_manually("accept")
                 finish()
                 assert warnings == ["error"]
                 refresh.assert_not_called()
-                trade.show_monthly_acceptance_dialog.assert_not_called()
+                monthly.show_monthly_acceptance_dialog.assert_not_called()
                 assert d.services._monthly_challenge_request is None
                 conn.execute("DROP TRIGGER fail_monthly_accept").close()
                 conn.commit()
                 action.trigger()
-                schedule_manual_acceptance()
+                decide_manually("accept")
                 finish()
                 refresh.assert_called_once()
-                trade.show_monthly_acceptance_dialog.assert_not_called()
+                monthly.show_monthly_acceptance_dialog.assert_not_called()
             assert db.get_pokemon(iid) is not None
             assert db.get_user_data("monthly_challenge") == 1
 
@@ -438,7 +447,7 @@ def run(scenario):
 
             def external_award(*args, **kwargs):
                 def change_and_reject():
-                    owned = trade.create_monthly_challenge_pokemon(payload["pokemon"])
+                    owned = monthly.create_monthly_challenge_pokemon(payload["pokemon"])
                     owned["level"] = 70
                     db.save_pokemon(owned)
                     db.set_monthly_challenge_state(iid, 1)
@@ -447,8 +456,8 @@ def run(scenario):
                 later(change_and_reject)
                 return native_decision(*args, **kwargs)
 
-            trade.show_monthly_challenge_dialog.side_effect = external_award
-            trade.check_and_award_monthly_pokemon(logger)
+            monthly.show_monthly_challenge_dialog.side_effect = external_award
+            monthly.check_and_award_monthly_pokemon(logger)
             finish()
             assert db.get_pokemon(iid)["level"] == 70
             assert db.get_user_data("monthly_challenge") == 1
@@ -573,14 +582,10 @@ def run(scenario):
                 move = new_move("tms" if is_tm else "level")
                 slot = -1 if is_tm and not replacement else 0
 
-                def reject_monthly():
-                    later(lambda: press_text("Yes"))
-                    press("rejectBtn")
-
                 # The challenge arrives while the player chooses a move.
                 monthly_action().trigger()
                 assert len(queued) == 1
-                later(reject_monthly if rejecting else lambda: press_text("Close"))
+                decide_manually("reject" if rejecting else "close")
                 refresh = MagicMock()
                 with patch.dict(window._live_refreshers, {"pc": refresh}):
                     finish()
@@ -618,10 +623,10 @@ def run(scenario):
             path.write_bytes(wide_gif())
             for container, size in ((160, 120), (80, 64)):
                 with patch.object(sprites, "get_sprite_path", return_value=str(path)):
-                    box = trade._build_sprite_box(
+                    box = monthly._build_sprite_box(
                         container, size, payload["pokemon"], True
                     )
-                    hidden = trade._build_sprite_box(
+                    hidden = monthly._build_sprite_box(
                         container, size, payload["pokemon"], False
                     )
                 box.show()

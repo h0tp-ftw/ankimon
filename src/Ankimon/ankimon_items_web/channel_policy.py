@@ -29,6 +29,8 @@ SCREEN_BRIDGE_NAMES = {
     "anki_update": ("anki",),
     # Nor is the AnkiSync window, which only answers the question that it shows.
     "ankisync": ("sync",),
+    # Nor the Monthly Challenge window, which answers with one decision.
+    "monthly_challenge": ("monthly",),
 }
 
 

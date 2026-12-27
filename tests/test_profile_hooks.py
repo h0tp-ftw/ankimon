@@ -127,9 +127,9 @@ def _exec_profile_hooks(monkeypatch, gui_hooks):
     )
     monkeypatch.setitem(
         sys.modules,
-        "Ankimon.pyobj.pokemon_trade",
+        "Ankimon.other_windows.monthly_challenge.monthly_challenge",
         _stub_module(
-            "Ankimon.pyobj.pokemon_trade",
+            "Ankimon.other_windows.monthly_challenge.monthly_challenge",
             check_and_award_monthly_pokemon=MagicMock(),
         ),
     )

@@ -74,6 +74,13 @@ SCREENS = {
             "ankisync.css",
         ),
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
+        (
+            "monthly_challenge",
+            "other_windows/monthly_challenge",
+            "monthly_challenge.html",
+            "monthly_challenge.js",
+            "monthly_challenge.css",
+        ),
         ("pc", "ankimon_pc_web", "pc.html", "pc.js evolution.js", "pc.css"),
         (
             "mobile",
