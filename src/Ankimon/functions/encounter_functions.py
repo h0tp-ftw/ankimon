@@ -1589,7 +1589,11 @@ def _refresh_live_progress(main_pokemon, record, levels_gained):
     main_pokemon.pokemon_defeated = int(record.get("pokemon_defeated") or 0)
     raw_attacks = record.get("attacks")
     parsed_attacks = parse_moves(raw_attacks)
-    if isinstance(raw_attacks, list) or parsed_attacks:
+    if (
+        isinstance(raw_attacks, list)
+        or (isinstance(raw_attacks, str) and raw_attacks.strip() == "[]")
+        or parsed_attacks
+    ):
         # Moves learned on this level-up are usable right away.
         main_pokemon.attacks = parsed_attacks
     main_pokemon.invalidate_cp_cache()
