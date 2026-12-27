@@ -1097,6 +1097,65 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
         self.db._apply_owned_id_change(None, 25, committed=True)
         self.assertEqual(self.db.get_all_pokemon_ids(), {1})
 
+    def test_write_batch_clears_once_and_skips_nested_outer_tx(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("bulba-1", 1, "Bulbasaur")))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1})
+        calls = []
+        orig_clear = self.db._clear_reviewer_ownership_cache
+
+        def tracked_clear(*args, **kwargs):
+            calls.append(1)
+            return orig_clear(*args, **kwargs)
+
+        self.db._clear_reviewer_ownership_cache = tracked_clear
+        with self.db.write_batch():
+            self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+        self.assertEqual(len(calls), 1)
+
+        calls.clear()
+        conn = self.db._get_connection()
+        with conn:
+            with self.db.write_batch():
+                self.assertTrue(
+                    self.db.save_pokemon(_make_pokemon("squirtle-1", 7, "Squirtle"))
+                )
+            # Outer transaction has not committed yet; cache must not clear early.
+            self.assertEqual(len(calls), 0)
+        self.assertEqual(len(calls), 1)
+
+    def test_save_pokemon_spend_item_failure_rolls_back_savepoint_in_write_batch(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("existing-1", 1, "Bulbasaur")))
+        with self.db.write_batch():
+            self.assertTrue(self.db.save_pokemon(_make_pokemon("paid-1", 4, "Charmander")))
+            with self.assertRaises(RuntimeError):
+                self.db.save_pokemon(
+                    _make_pokemon("unpaid-1", 25, "Pikachu"),
+                    spend_item="missing-stone",
+                )
+        self.assertIsNotNone(self.db.get_pokemon("paid-1"))
+        self.assertIsNone(self.db.get_pokemon("unpaid-1"))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1, 4})
+
+    def test_replace_pokemon_early_false_and_save_main_in_write_batch(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("src-1", 1, "Bulbasaur")))
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("dup-1", 25, "Pikachu")))
+
+        self.assertFalse(
+            self.db.replace_pokemon(_make_pokemon("new-1", 4, "Charmander"), "missing-1")
+        )
+        self.assertFalse(
+            self.db.replace_pokemon(_make_pokemon("dup-1", 4, "Charmander"), "src-1")
+        )
+        self.assertIsNotNone(self.db.get_pokemon("src-1"))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1, 25})
+
+        with self.db.write_batch():
+            self.assertTrue(
+                self.db.save_main_pokemon(_make_pokemon("main-2", 7, "Squirtle"))
+            )
+        self.assertEqual(self.db.get_main_pokemon()["individual_id"], "main-2")
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1, 7, 25})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2112,8 +2112,15 @@ class AnkimonDB:
 
         conn = self._get_connection()
         cursor = conn.cursor()
+        savepoint = "ankimon_save_pokemon"
+        had_transaction = (
+            conn._in_transaction()
+            if hasattr(conn, "_in_transaction")
+            else conn.in_transaction
+        )
         owns_tx = not self._is_in_uncommitted_tx(conn)
         began_tx = False
+        savepoint_active = False
 
         try:
             if owns_tx:
@@ -2121,6 +2128,8 @@ class AnkimonDB:
                 began_tx = True
             else:
                 cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
+            cursor.execute(f"SAVEPOINT {savepoint}")
+            savepoint_active = True
             pokemon_data = self._carry_locks_and_gift(cursor, pokemon_data)
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
@@ -2154,11 +2163,30 @@ class AnkimonDB:
                 self._write_user_data(cursor, key, value)
             if spend_item is not None and not self._spend_item(cursor, spend_item):
                 raise RuntimeError(f"No {spend_item} left to pay with")
+            cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+            savepoint_active = False
             pre_pop_seq = self._current_owned_ids_populate_seq()
             conn.commit()
+            began_tx = False
             committed = not self._is_in_uncommitted_tx(conn)
         except Exception:
-            if began_tx:
+            if savepoint_active:
+                try:
+                    cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                    cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+                except Exception:
+                    if (began_tx or not had_transaction) and not conn._disable_commit:
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+                else:
+                    if began_tx and not conn._disable_commit:
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+            elif began_tx:
                 try:
                     conn.rollback()
                 except Exception:
@@ -2289,13 +2317,20 @@ class AnkimonDB:
         """
         conn = self._get_connection()
         previous = conn._disable_commit
+        entered = False
         try:
             with conn:
+                entered = True
                 conn._disable_commit = True
                 yield
         finally:
             conn._disable_commit = previous
-            if not previous:
+            if (
+                entered
+                and not previous
+                and getattr(conn, "_txn_depth", 0) == 0
+                and not getattr(conn, "_ownership_cache_cleared", False)
+            ):
                 self._clear_reviewer_ownership_cache()
 
     @contextlib.contextmanager
@@ -2851,8 +2886,15 @@ class AnkimonDB:
         active_conn = None
         with self.lease_connection() as conn:
             active_conn = conn
+            savepoint = "ankimon_replace_pokemon"
+            had_transaction = (
+                conn._in_transaction()
+                if hasattr(conn, "_in_transaction")
+                else conn.in_transaction
+            )
             owns_tx = not self._is_in_uncommitted_tx(conn)
             began_tx = False
+            savepoint_active = False
             try:
                 with conn.cursor() as cursor:
                     if owns_tx:
@@ -2904,7 +2946,9 @@ class AnkimonDB:
                         return False
 
                     # You passed all the checks. Full steam ahead!
-                    # Replace the row in-place
+                    # Replace the row in-place inside a savepoint so caller tx survives errors.
+                    cursor.execute(f"SAVEPOINT {savepoint}")
+                    savepoint_active = True
                     cursor.execute(
                         """
                         UPDATE captured_pokemon
@@ -2915,11 +2959,30 @@ class AnkimonDB:
                     )
                     replaced = cursor.rowcount > 0
                     self._note_level_lock(cursor, pokemon_data)
+                    cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+                    savepoint_active = False
                     pre_pop_seq = self._current_owned_ids_populate_seq()
                     conn.commit()
                     began_tx = False
             except Exception:
-                if began_tx:
+                if savepoint_active:
+                    try:
+                        with conn.cursor() as rb_cursor:
+                            rb_cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                            rb_cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+                    except Exception:
+                        if (began_tx or not had_transaction) and not conn._disable_commit:
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                pass
+                    else:
+                        if began_tx and not conn._disable_commit:
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                pass
+                elif began_tx:
                     try:
                         conn.rollback()
                     except Exception:
@@ -3119,7 +3182,14 @@ class AnkimonDB:
                 else:
                     if began_tx and not conn._disable_commit:
                         conn.rollback()
-            elif (began_tx or conn.in_transaction) and not conn._disable_commit:
+            elif (
+                began_tx
+                or (
+                    conn._in_transaction()
+                    if hasattr(conn, "_in_transaction")
+                    else conn.in_transaction
+                )
+            ) and not conn._disable_commit:
                 conn.rollback()
             raise
         finally:
