@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import random
 from dataclasses import dataclass, field
@@ -506,20 +507,36 @@ def on_review_card(*args):
             if cash_earned_today < 400:
                 allowed_amount = min(cash_amount, 400 - cash_earned_today)
                 if allowed_amount > 0:
-                    settings_obj.set(
-                        "trainer.cash_earned_today", cash_earned_today + allowed_amount
+                    old_cash = settings_obj.get("trainer.cash")
+                    new_cash = old_cash + allowed_amount
+                    new_earned = cash_earned_today + allowed_amount
+                    batch = (
+                        getattr(services.db, "write_batch", None)
+                        if services.db is not None
+                        else None
                     )
-                    settings_obj.set(
-                        "trainer.cash",
-                        settings_obj.get("trainer.cash") + allowed_amount,
-                    )
-                    trainer_card.cash = settings_obj.get("trainer.cash")
-                    try:
-                        from .singletons import notify_stats_changed
+                    # Commit balance before and alongside the daily cap so a failed
+                    # cash write never burns daily allowance without crediting cash.
+                    reward_saved = False
+                    with batch() if callable(batch) else contextlib.nullcontext():
+                        if settings_obj.set("trainer.cash", new_cash) is not False:
+                            if (
+                                settings_obj.set(
+                                    "trainer.cash_earned_today", new_earned
+                                )
+                                is not False
+                            ):
+                                reward_saved = True
+                            else:
+                                settings_obj.set("trainer.cash", old_cash)
+                    if reward_saved:
+                        trainer_card.cash = settings_obj.get("trainer.cash")
+                        try:
+                            from .singletons import notify_stats_changed
 
-                        notify_stats_changed()
-                    except Exception:
-                        pass
+                            notify_stats_changed()
+                        except Exception:
+                            pass
 
         if (
             battle_sounds == True

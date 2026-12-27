@@ -6,6 +6,7 @@ window close/open flicker; the dropdown switcher in either screen calls back
 through QWebChannel to swap content in place.
 """
 
+import contextlib
 import json
 import random
 import math
@@ -3460,24 +3461,32 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": f"{ui_name} is sold out until tomorrow."}
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
+        settings_obj = getattr(self.shop_manager, "settings_obj", None)
+        if getattr(settings_obj, "load_error", None) is not None:
+            return {
+                "ok": False,
+                "message": "Your settings could not be read. Restart Anki to buy items.",
+            }
 
         from ..functions.item_wishlist import goals, is_wished
 
         goal = goals().get(item_name)
+        db = getattr(services, "db", None)
+        batch = getattr(db, "write_batch", None) if db is not None else None
         debited = False
         try:
-            if (
-                self.shop_manager.set_callback("trainer.cash", int(cash - price))
-                is False
-            ):
-                return {
-                    "ok": False,
-                    "message": "Purchase failed: could not update money.",
-                }
-            debited = True
-            if "left" in item:
-                self.shop_manager.count_purchase(item_name)
-            give_item(item_name, item.get("item_type") if is_tm else None)
+            with batch() if callable(batch) else contextlib.nullcontext():
+                # Record stock before debiting and commit stock, cash, and item
+                # together so an interruption never charges without delivering.
+                if "left" in item:
+                    self.shop_manager.count_purchase(item_name)
+                if (
+                    self.shop_manager.set_callback("trainer.cash", int(cash - price))
+                    is False
+                ):
+                    raise RuntimeError("could not update money.")
+                debited = True
+                give_item(item_name, item.get("item_type") if is_tm else None)
         except Exception as e:
             refund_failed = False
             if debited:

@@ -244,7 +244,23 @@ def test_handle_buy_aborts_without_stock_or_item_when_cash_write_fails(shop_obj,
     item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
     given = []
     counted = []
+    batch_events = []
+
+    class _FakeBatch:
+        def __enter__(self):
+            batch_events.append("enter")
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            batch_events.append("rollback" if exc_type else "commit")
+            return False
+
     monkeypatch.setattr(shop_obj, "give_item", lambda name, item_type=None: given.append(name))
+    monkeypatch.setattr(
+        shop_obj.services,
+        "db",
+        SimpleNamespace(write_batch=lambda: _FakeBatch(), get_user_data=lambda key: None),
+    )
     host.shop_manager = SimpleNamespace(
         get_callback=lambda key: 9999,
         set_callback=lambda key, value: False,
@@ -255,18 +271,46 @@ def test_handle_buy_aborts_without_stock_or_item_when_cash_write_fails(shop_obj,
     res = host.handle_buy("antidote", False)
     assert res["ok"] is False
     assert given == []
-    assert counted == []
+    assert batch_events == ["enter", "rollback"]
 
 
-def test_handle_buy_reports_failed_refund_when_stock_write_raises(shop_obj, monkeypatch):
+def test_handle_buy_refuses_when_settings_have_load_error(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+    calls = []
+    monkeypatch.setattr(shop_obj, "give_item", lambda *a, **kw: calls.append("give"))
+    host.shop_manager = SimpleNamespace(
+        settings_obj=SimpleNamespace(load_error=OSError("database is locked")),
+        get_callback=lambda key: 9999,
+        set_callback=lambda key, value: calls.append("cash") or False,
+        count_purchase=lambda name: calls.append("stock"),
+    )
+    host._find_serialized = lambda name: item
+
+    res = host.handle_buy("antidote", False)
+    assert res["ok"] is False
+    assert "Restart Anki" in res["message"]
+    assert calls == []
+
+
+def test_handle_buy_debits_after_stock_and_reports_failed_refund_when_give_item_raises(
+    shop_obj, monkeypatch
+):
     from types import SimpleNamespace
 
     def _run(refund_mode):
         host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
         item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+        order = []
         calls = []
 
+        def count_stock(name):
+            order.append("stock")
+
         def set_cash(key, value):
+            order.append("cash")
             calls.append(value)
             if len(calls) == 1:
                 return True
@@ -274,29 +318,46 @@ def test_handle_buy_reports_failed_refund_when_stock_write_raises(shop_obj, monk
                 return False
             raise RuntimeError("refund db locked")
 
-        def fail_stock(name):
-            raise RuntimeError("stock db locked")
+        def fail_give(*a, **kw):
+            order.append("give")
+            raise RuntimeError("items db locked")
 
-        monkeypatch.setattr(shop_obj, "give_item", lambda *a, **kw: None)
+        monkeypatch.setattr(shop_obj, "give_item", fail_give)
         host.shop_manager = SimpleNamespace(
             get_callback=lambda key: 9999,
             set_callback=set_cash,
-            count_purchase=fail_stock,
+            count_purchase=count_stock,
         )
         host._find_serialized = lambda name: item
-        return host.handle_buy("antidote", False), calls
+        return host.handle_buy("antidote", False), calls, order
 
-    res_false, calls_false = _run("false")
+    res_false, calls_false, order_false = _run("false")
     assert res_false["ok"] is False
+    assert order_false[:3] == ["stock", "cash", "give"]
     assert "could not be refunded" in res_false["message"]
     assert "200¥" in res_false["message"]
     assert calls_false == [9799, 9999]
 
-    res_exc, calls_exc = _run("raise")
+    res_exc, calls_exc, order_exc = _run("raise")
     assert res_exc["ok"] is False
-    assert "stock db locked" in res_exc["message"]
+    assert order_exc[:3] == ["stock", "cash", "give"]
+    assert "items db locked" in res_exc["message"]
     assert "could not be refunded" in res_exc["message"]
     assert calls_exc == [9799, 9999]
+
+
+def test_battle_loop_cash_reward_writes_cash_before_daily_cap():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parent.parent / "src/Ankimon/battle_loop.py"
+    text = src.read_text(encoding="utf-8")
+    reward_block = text.split("if allowed_amount > 0:", 1)[1].split(
+        "if (\n            battle_sounds == True", 1
+    )[0]
+    cash_pos = reward_block.index('"trainer.cash"')
+    earned_pos = reward_block.index('"trainer.cash_earned_today"')
+    assert "write_batch" in reward_block
+    assert cash_pos < earned_pos
 
 
 def test_handle_save_settings_commits_atomically_via_save_config(shop_obj):
