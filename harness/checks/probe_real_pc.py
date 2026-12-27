@@ -562,7 +562,7 @@ def animations(pc):
         assert (gifs(), pc.read(sparks)) == (0, 0)
 
         # With the keyboard, below the filters
-        pc.js("document.querySelector('[data-filter=\"holding\"]').focus()")
+        pc.js("document.querySelector('[data-filter=\"monthly\"]').focus()")
         pc.press(Key.Key_Down)
         pc.focused("still")
         pc.press(Key.Key_Space)
@@ -647,7 +647,7 @@ def filters(pc):
         assert not pc.visible("#clear-filters") and not pc.visible("#clear-search")
         chosen = "[...document.querySelectorAll('#type, #gen, #tier')].map(e => e.selectedIndex)"
         assert pc.read(chosen) == [0, 0, 0]
-        assert pc.all("[data-filter]", "aria-pressed") == ["false"] * 4
+        assert pc.all("[data-filter]", "aria-pressed") == ["false"] * 5
 
     pc.click("#previous-box")  # A filter starts at the first box.
     pc.says("#box-number", str(-(-len(records) // pc.room())))
