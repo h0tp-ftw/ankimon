@@ -311,6 +311,11 @@ def save_fossil_pokemon(pokemon_id):
         "held_item": None,
         "is_favorite": False,
     }
+    from ..pyobj.pokemon_obj import current_trainer_name
+
+    trainer = current_trainer_name()
+    if trainer:
+        caught_pokemon["captured_by"] = trainer
     # Save to database
     db = services.db
     if db.save_pokemon(caught_pokemon):

@@ -29,6 +29,31 @@ _LASTING_STATUSES = frozenset({"brn", "frz", "par", "psn", "tox", "slp"})
 _benched_statuses = {}
 
 
+def normalize_trainer_name(value) -> Optional[str]:
+    """Return a trimmed, length-bounded trainer name, or None when empty/unusable."""
+    if not isinstance(value, str):
+        return None
+    name = " ".join(value.split())
+    if not name:
+        return None
+    return name[:64]
+
+
+def current_trainer_name() -> Optional[str]:
+    """Return the active trainer's name from settings or trainer_card, or None."""
+    settings = services.settings
+    if settings is not None:
+        name = normalize_trainer_name(settings.get("trainer.name"))
+        if name:
+            return name
+    trainer_card = services.trainer_card
+    if trainer_card is not None:
+        name = normalize_trainer_name(getattr(trainer_card, "trainer_name", None))
+        if name:
+            return name
+    return None
+
+
 def is_lasting_status(status):
     """Whether ``status`` stays with a Pokémon through a switch."""
     return str(status or "").strip().lower() in _LASTING_STATUSES
@@ -277,6 +302,7 @@ class PokemonObject:
         evo_condition=None,
         gift_id=None,
         gift_from=None,
+        captured_by: Optional[str] = None,
         **kwargs,
     ):
         # Unique identifier
@@ -390,6 +416,7 @@ class PokemonObject:
 
         self.is_favorite = is_favorite
         self.captured_date = captured_date
+        self.captured_by = normalize_trainer_name(captured_by)
 
     @property
     def display_name(self) -> str:
@@ -711,6 +738,9 @@ class PokemonObject:
         # Only Pokémon working toward a move-use evolution carry a count.
         if getattr(self, "evo_condition", None) is not None:
             data["evo_condition"] = self.evo_condition
+        captured_by = normalize_trainer_name(getattr(self, "captured_by", None))
+        if captured_by:
+            data["captured_by"] = captured_by
         return data
 
     @classmethod
@@ -832,6 +862,8 @@ class PokemonObject:
         if "gift_id" in kwargs or kwargs.get("individual_id", outgoing_id) != outgoing_id:
             self.gift_id = kwargs.get("gift_id")
             self.gift_from = kwargs.get("gift_from")
+        if "captured_by" in kwargs or kwargs.get("individual_id", outgoing_id) != outgoing_id:
+            self.captured_by = normalize_trainer_name(kwargs.get("captured_by"))
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
             if bench:
                 bench_outgoing(self)

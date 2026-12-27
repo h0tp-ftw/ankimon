@@ -77,7 +77,7 @@ from ..localized_text import (
     type_name,
 )
 from ..move_names import format_move_description, format_move_name
-from ..pyobj.pokemon_obj import PokemonObject
+from ..pyobj.pokemon_obj import PokemonObject, normalize_trainer_name
 from ..resources import addon_dir
 from ..services import services
 from ..utils import get_item_sprite_path, get_tier_by_id, give_item, split_tiers
@@ -646,6 +646,7 @@ class PcData:
             },
             "nature": {"n": nature_name(entry.nature)},
             "caught": entry.caught or None,
+            "captured_by": normalize_trainer_name(record.get("captured_by")),
             "defeated": _int(record.get("pokemon_defeated")),
             "held": {
                 "n": _item_name(entry.held),

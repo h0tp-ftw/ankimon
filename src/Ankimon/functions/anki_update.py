@@ -284,7 +284,11 @@ def open_reward(*, expected_db_identity=None):
             trainer_level = max(1, safe_int(services.settings.get("trainer.level"), 1))
             species = draw_species(trainer_level, level, db.get_caught_ids())
             # Without the marks of a gift, so it can be traded and its name isn't purple.
-            pokemon = build_pokemon(species, level, shiny_chance())
+            from ..pyobj.pokemon_obj import current_trainer_name
+
+            pokemon = build_pokemon(
+                species, level, shiny_chance(), captured_by=current_trainer_name()
+            )
             if not db.save_reward_pokemon(pokemon, REWARD):
                 raise RewardProblem("You have already opened this reward.")
     except MobileSyncBusy:

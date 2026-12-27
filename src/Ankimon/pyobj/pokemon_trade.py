@@ -1,6 +1,7 @@
 import json
 import hashlib
 from html import escape
+from urllib.parse import quote, unquote
 import requests
 from PyQt6.QtWidgets import (
     QDialog,
@@ -62,7 +63,8 @@ from ..events import events
 from ..background_ops import call_when_anki_idle, run_in_background
 import os
 from ..functions.collection_repair import add_missing_fields
-from ..functions.gift_codes import why_not_traded
+from ..functions.gift_codes import giver_name, why_not_traded
+from .pokemon_obj import current_trainer_name, normalize_trainer_name
 from ..functions.gift_lock import (
     UNLOCK_LEVEL,
     is_unlock_level,
@@ -217,7 +219,7 @@ def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
         )
         or 1
     )
-    return {
+    record = {
         "name": pokemon_data["name"],
         "nickname": pokemon_data.get("nickname", ""),
         "id": pokemon_data["id"],
@@ -246,6 +248,13 @@ def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
         "is_favorite": pokemon_data.get("is_favorite", False),
         "held_item": pokemon_data.get("held_item", None),
     }
+    captured_by = (
+        normalize_trainer_name(pokemon_data.get("captured_by"))
+        or current_trainer_name()
+    )
+    if captured_by:
+        record["captured_by"] = captured_by
+    return record
 
 
 def _refresh_collection(refresh_callback=None, parent_window=None):
@@ -1751,6 +1760,30 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
         logger.log("error", f"Error starting monthly check: {e}")
 
 
+def split_ot(code):
+    """Split an optional ``;ot=<percent-encoded trainer>`` suffix from a trade code.
+
+    Returns ``(code_without_ot, original_trainer_or_none)``. Malformed suffixes are
+    left attached so numeric parsing rejects the code cleanly.
+    """
+    text = str(code).strip()
+    base, sep, suffix = text.partition(";")
+    if not sep:
+        return text, None
+    key, eq, raw = suffix.partition("=")
+    raw = raw.strip()
+    if key.strip().lower() != "ot" or not eq or not raw or ";" in raw:
+        return text, None
+    try:
+        decoded = unquote(raw, errors="strict")
+    except UnicodeDecodeError:
+        return text, None
+    ot = normalize_trainer_name(decoded)
+    if not ot:
+        return text, None
+    return base.strip(), ot
+
+
 def split_lock(code):
     """The normal code in that of a locked gift, and the trainer level it needs, or 0.
 
@@ -1774,9 +1807,12 @@ def _with_lock(name, level):
 
 def parse_to_canonical(code_str):
     """The numbers of a code in one order, or None. The last one of a locked gift is its
-    trainer level, so that the passwords only fit if both players see the same lock."""
+    trainer level, so that the passwords only fit if both players see the same lock.
+    Any original trainer suffix (``;ot=...``) is normalized and preserved so tampering
+    also breaks the trade password."""
     if not code_str:
         return None
+    code_str, ot = split_ot(code_str)
     code_str, lock = split_lock(code_str)
     parts = [p.strip() for p in code_str.strip().split(",") if p.strip()]
     if not parts:
@@ -1814,7 +1850,10 @@ def parse_to_canonical(code_str):
         canonical = [species_id, level, gender, shiny] + evs + ivs + [nature] + attacks
         if lock:
             canonical.append(lock)
-        return ",".join(map(str, canonical))
+        result = ",".join(map(str, canonical))
+        if ot:
+            result = f"{result};ot={quote(ot, safe='')}"
+        return result
     except Exception:
         return None
 
@@ -1860,9 +1899,21 @@ class PokemonTrade:
         self.moves_file_path = moves_file_path
         self.pokedex_path = pokedex_path
         # The trainer level that this Pokémon needs. Also for who gets it.
-        self.unlock_level = unlock_level(services.db.get_pokemon(individual_id) or {})
+        stored = services.db.get_pokemon(individual_id) or {}
+        self.unlock_level = unlock_level(stored)
+        self.captured_by = self._resolve_original_trainer(stored)
         self.trade_version = self.TRADE_VERSION
         self.check_and_trade()
+
+    @staticmethod
+    def _resolve_original_trainer(stored):
+        """Preserve an existing Original Trainer, falling back to giver or exporter."""
+        ot = normalize_trainer_name(stored.get("captured_by"))
+        if ot:
+            return ot
+        if stored.get("gift_id"):
+            return normalize_trainer_name(giver_name(stored.get("gift_from")))
+        return current_trainer_name()
 
     def _should_show_sprites(self) -> bool:
         """Check if sprites should be shown based on the setting."""
@@ -2080,8 +2131,10 @@ class PokemonTrade:
                 code = f"{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.attack_ids()}"
             else:
                 code = f"-200,{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.format_nature()},{self.attack_ids()}"
-            if self.unlock_level:
-                code = code.replace("-200,", f"-201,{self.unlock_level},", 1)
+                if self.unlock_level:
+                    code = code.replace("-200,", f"-201,{self.unlock_level},", 1)
+                if self.captured_by:
+                    code = f"{code};ot={quote(self.captured_by, safe='')}"
             self.trade_code_display.setText(code)
 
         self.legacy_checkbox.stateChanged.connect(lambda _: update_my_trade_code())
@@ -2138,7 +2191,9 @@ class PokemonTrade:
         self.trade_code_input.hide()
         self.trade_button.hide()
 
-        has_lock = bool(split_lock(code1)[1] or split_lock(code2)[1])
+        has_lock = bool(
+            split_lock(split_ot(code1)[0])[1] or split_lock(split_ot(code2)[0])[1]
+        )
         self.trade_version = (
             self.LOCKED_TRADE_VERSION if has_lock else self.TRADE_VERSION
         )
@@ -2256,7 +2311,9 @@ class PokemonTrade:
         showInfo("Trade code copied to clipboard!")
 
     def _name_with_lock(self, name, pokemon_id, code):
-        return _with_lock(_local_species_name(name, pokemon_id), split_lock(code)[1])
+        return _with_lock(
+            _local_species_name(name, pokemon_id), split_lock(split_ot(code)[0])[1]
+        )
 
     def update_other_pokemon_sprite(self, code):
         from PyQt6.QtGui import QPixmap
@@ -2276,7 +2333,7 @@ class PokemonTrade:
                 # Still attempt to parse and display the Pokémon name even without sprites
                 canonical = parse_to_canonical(code)
                 if canonical:
-                    parts = canonical.split(",")
+                    parts = split_ot(canonical)[0].split(",")
                     pokemon_id = int(parts[0])
                     other_name = self.get_pokemon_name_by_id(pokemon_id)
                     self.other_pokemon_name_label.setText(
@@ -2289,7 +2346,7 @@ class PokemonTrade:
 
             canonical = parse_to_canonical(code)
             if canonical:
-                parts = canonical.split(",")
+                parts = split_ot(canonical)[0].split(",")
                 pokemon_id = int(parts[0])
                 gender_id = parts[2]
                 shiny_val = int(parts[3])
@@ -2396,7 +2453,8 @@ class PokemonTrade:
     def confirm_trade(self, parent_window):
         from PyQt6.QtWidgets import QMessageBox
 
-        code, lock = split_lock(self.trade_code_input.text())
+        code, _ot = split_ot(self.trade_code_input.text())
+        code, lock = split_lock(code)
         name = "the other Pokémon"
         parts = [p.strip() for p in code.split(",")]
         if len(parts) > 0:
@@ -2431,7 +2489,8 @@ class PokemonTrade:
             self.trade_pokemon_in(self.trade_code_input.text())
 
     def trade_pokemon_in(self, number_code):
-        code, lock = split_lock(number_code.strip())
+        code, ot = split_ot(number_code.strip())
+        code, lock = split_lock(code)
         try:
             numbers = [int(num) for num in code.split(",")]
             if len(numbers) < 16:
@@ -2448,11 +2507,11 @@ class PokemonTrade:
                     "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
                 )
                 return
-            self.process_trade(numbers, lock)
+            self.process_trade(numbers, lock, captured_by=ot)
         except ValueError:
             showWarning("Please enter a valid Pokémon Code!")
 
-    def process_trade(self, numbers, lock=0):
+    def process_trade(self, numbers, lock=0, captured_by=None):
         from ..functions.pokedex_functions import search_pokedex, get_all_pokemon_moves
         import random
 
@@ -2550,6 +2609,8 @@ class PokemonTrade:
                 "captured_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "individual_id": str(uuid.uuid4()),
             }
+            if captured_by:
+                new_pokemon["captured_by"] = captured_by
             if lock:
                 new_pokemon[UNLOCK_LEVEL] = lock
             new_pokemon["xp"] = 0

@@ -854,7 +854,8 @@
             ['Defeated', number(mon.defeated)],
             gift ? [gift.from ? 'Gift from' : 'Gift', gift.from || ago(mon.caught), date && `Opened on ${date}.`]
                 : ['Caught', ago(mon.caught), date && `Caught on ${date}.`],
-        ];
+            !gift && mon.captured_by && ['Captured by', mon.captured_by],
+        ].filter(Boolean);
         return [
             el('dl', {class: 'facts'}, ...facts.map(([name, value, tip]) => el('div', {'data-tip': tip || undefined},
                 el('dt', {text: name}),

@@ -332,7 +332,7 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .evo-list .words { flex: 1; min-width: 0; }
 .evo-list .words > span { display: inline-block; margin-right: 10px; }  /* Side by side if they fit */
 
-.facts div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; min-height: 28px; font-size: 0.94rem; }
+.facts div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; min-height: 28px; font-size: 0.94rem; line-height: 1.35; }
 .facts dd { min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; color: var(--text-bright); }
 .facts dt { flex: none; }
 .facts button { display: block; cursor: default; text-align: inherit; }  /* Level with its label, also in two lines */
@@ -342,7 +342,7 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 #panel-body:has(.entry) { display: flex; flex-direction: column; }
 .entry { margin-block: auto; padding-top: 12px; overflow-wrap: anywhere; }
 .entry small { display: block; margin-top: 8px; font: 0.85rem/1.3 "Pixel UI", sans-serif; color: var(--text-muted); }  /* Who wrote it */
-#panel .entry.long { font-size: 0.92rem; line-height: 17px; }  /* It would not fit (pc.js). */
+#panel .entry.long { padding-top: 6px; font-size: 0.88rem; line-height: 16px; }  /* It would not fit (pc.js). */
 
 /* Commands for one Pokémon, and tips */
 #menu, #tip { position: fixed; }
@@ -452,7 +452,7 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 }
 
 @media (max-height: 839px) {
-    .facts div { min-height: 22px; }
+    .facts div { min-height: 20px; }
     .entry { padding-top: 7px; font-size: 1rem; line-height: 19px; }  /* Room for five lines */
 }
 @media (max-height: 755px) {

@@ -2077,6 +2077,13 @@ def save_caught_pokemon(
             "current_hp": _max_hp,
         }
     )
+    from ..pyobj.pokemon_obj import current_trainer_name
+
+    trainer = current_trainer_name()
+    if trainer:
+        caught_pokemon["captured_by"] = trainer
+    else:
+        caught_pokemon.pop("captured_by", None)
     # Recompute CP against the overridden (zeroed) EVs.
     caught_pokemon["cp"] = calculate_cp_from_dict(caught_pokemon)
 

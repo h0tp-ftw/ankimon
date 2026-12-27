@@ -216,6 +216,7 @@ def MainPokemon(
         special_form=pokemon_data.get("special_form", None),
         tier=pokemon_data.get("tier", None),
         captured_date=pokemon_data.get("captured_date", None),
+        captured_by=pokemon_data.get("captured_by", None),
         is_favorite=pokemon_data.get("is_favorite", False),
         held_item=pokemon_data.get("held_item"),
     )

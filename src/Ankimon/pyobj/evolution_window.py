@@ -800,6 +800,12 @@ class EvoWindow(QWidget):
             is_favorite=False,
             captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         )
+        if not shedinja.get("captured_by"):
+            from .pokemon_obj import current_trainer_name
+
+            trainer = current_trainer_name()
+            if trainer:
+                shedinja["captured_by"] = trainer
         shedinja["cp"] = calculate_cp_from_dict(shedinja)
         if not db.save_pokemon(shedinja):
             raise RuntimeError("the save refused it")

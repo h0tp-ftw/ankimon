@@ -2046,7 +2046,7 @@ class AnkimonDB:
         stored = self._deobfuscate(row["data"]) if row else None
         if not isinstance(stored, dict):
             return pokemon_data
-        marks = ("gift_id", "gift_from", UNLOCK_LEVEL)
+        marks = ("gift_id", "gift_from", UNLOCK_LEVEL, "captured_by")
         gift = {key: stored[key] for key in marks if stored.get(key)}
         return carry(stored, {**pokemon_data, **gift})
 

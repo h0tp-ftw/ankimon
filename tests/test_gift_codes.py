@@ -420,8 +420,8 @@ def test_a_gift_has_the_fields_of_a_caught_pokemon(db):
     saved = db.get_pokemon(opened["individual_id"])
     assert saved == opened and saved["individual_id"] != caught["individual_id"]
     assert saved.keys() - caught.keys() == {"gift_id", "gift_from"}
-    assert not caught.keys() - saved.keys()
-    for key in caught:
+    assert caught.keys() - saved.keys() <= {"captured_by"}
+    for key in caught.keys() & saved.keys():
         assert type(saved[key]) is type(caught[key]), key
 
 

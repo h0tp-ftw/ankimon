@@ -277,7 +277,7 @@ def build_gift_pokemon(gift):
     return {**pokemon, **marks}
 
 
-def build_pokemon(species, level, shiny):
+def build_pokemon(species, level, shiny, *, captured_by=None):
     """A new record like that of a caught Pokémon. The rest is rolled as for a wild one."""
     name = search_pokedex_by_id(species)
     base_stats = search_pokedex(name, "baseStats")
@@ -300,6 +300,7 @@ def build_pokemon(species, level, shiny):
         base_experience=get_base_experience(species),
         tier="Gmax" if species in GMAX else get_tier_by_id(species) or "Normal",
         captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        captured_by=captured_by,
     )
     return pokemon.to_dict()
 

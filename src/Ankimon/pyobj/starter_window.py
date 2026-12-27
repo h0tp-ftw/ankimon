@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
 from ..functions import starters
 
 from ..business import resize_pixmap_img
-from ..pyobj.pokemon_obj import PokemonObject
+from ..pyobj.pokemon_obj import PokemonObject, current_trainer_name
 from ..pyobj.settings import Settings
 from ..pyobj.InfoLogger import ShowInfoLogger
 from ..functions.badges_functions import check_for_badge, receive_badge
@@ -184,6 +184,7 @@ class StarterWindow(QWidget):
             growth_rate=growth_rate,
             individual_id=str(uuid.uuid4()),
             captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            captured_by=current_trainer_name(),
             shiny=False,
             tier="Starter",
         )
