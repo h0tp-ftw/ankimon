@@ -2108,6 +2108,20 @@ def evolution(pc):
 
     db, window = pc.services.db, get_evo_window()
 
+    def close_panel():
+        """Close the details side panel if it is up.
+
+        The Escape that closes a pop-up closes the panel a moment later, so the
+        panel can be gone again between seeing it and clicking it. That is the
+        wanted state, not a failure.
+        """
+        if not pc.visible("#close-panel"):
+            return
+        try:
+            pc.click("#close-panel")
+        except AssertionError:
+            assert not pc.visible("#close-panel"), "#close-panel neither clicked nor gone"
+
     def look(key, mark, routes, button, ready=False):
         pc.open(key, "Evolution")
         marks = [words for words in pc.tile(key)["marks"] if "evolve" in words]
@@ -2238,8 +2252,7 @@ def evolution(pc):
         for size in sizes:
             pc.window.resize(*size)
             for key in keys:
-                if pc.visible("#close-panel"):
-                    pc.click("#close-panel")
+                close_panel()
                 pc.open(key, "Evolution")
                 pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
                 pc.picture(f"{size[0]}x{size[1]}-evolve-{key}")
@@ -2256,8 +2269,7 @@ def evolution(pc):
     for size in SIZES:
         pc.window.resize(*size)
         for key in ("applin", "eevee"):
-            if pc.visible("#close-panel"):
-                pc.click("#close-panel")
+            close_panel()
             pc.open(key, "Evolution")
             pc.click("#evolve")
             pc.shows("#evolution-picker")

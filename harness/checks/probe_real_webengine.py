@@ -449,11 +449,33 @@ def _check_settings_hud_picture(page):
             chip('hud_hp_text').click();
             const dimmed = [...offParts()].filter(key => !before.has(key));
             chip('hud_hp_text').click();
+            // A marker's square hugs only its words: the pipes and dashes dim
+            // beside them, without a square of their own.
+            const seps = Array.from(picture.querySelectorAll('.hud-live [data-sep-for]'))
+                .map(sep => [sep.dataset.sepFor, sep.textContent].join('='));
+            const sepOff = picture.querySelectorAll('.hud-live [data-sep-for].off').length;
+            chip('hud_enemy_status_badge').focus();
+            const hotWords = Array.from(picture.querySelectorAll('.hud-live .hot')).map(mark => mark.textContent);
+            chip('hud_enemy_status_badge').blur();
+            // A sprite switch takes its whole picture away, so the two sprite
+            // toggles make four different pictures.
+            const shown = () => Array.from(picture.querySelectorAll('.hud-live .live-sprite'))
+                .filter(sprite => !sprite.classList.contains('gone')).length;
+            const states = [shown()];
+            chip('hud_enemy_sprite').click();
+            const goneEnemy = getComputedStyle(picture.querySelector('.hud-live [data-part="gui.hud_enemy_sprite"]')).display;
+            states.push(shown());  // Only the player's sprite.
+            chip('hud_player_sprite').click();
+            states.push(shown());  // None.
+            chip('hud_enemy_sprite').click();
+            states.push(shown());  // Only the enemy's sprite.
+            chip('hud_player_sprite').click();
+            states.push(shown());  // Both again.
             chip('hud_styling').click();
             next();
             const back = [row.querySelector('select').value, row.classList.contains('unavailable'), live()];
             document.querySelector('#discard-btn').click();
-            return {box, minimal, off, plain, dimmed, back};
+            return {box, minimal, off, plain, dimmed, seps, sepOff, hotWords, states, goneEnemy, back};
         })()
         """,
     )
@@ -466,6 +488,17 @@ def _check_settings_hud_picture(page):
         # the status style row is unavailable.
         "plain": ["minimal", "none", True, True, True],
         "dimmed": ["gui.hud_hp_text"],
+        "seps": [
+            "gui.hud_enemy_type= - ",
+            "gui.hud_owned_indicator= - ",
+            "gui.hud_enemy_status_badge= | ",
+            "gui.hud_player_status_badge= | ",
+        ],
+        # The type and the toggled-off enemy condition dim their separators.
+        "sepOff": 2,
+        "hotWords": ["*BURNED"],
+        "states": [2, 1, 0, 1, 2],
+        "goneEnemy": "none",
         "back": ["box", False, False],
     }, result
     _run_javascript(

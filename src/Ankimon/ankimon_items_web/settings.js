@@ -830,6 +830,10 @@
     // own, so the picture above the switches becomes a live display of those
     // lines instead of a screenshot: the same battle, both Pokémon, the page's
     // default font, and every switch dimming or highlighting its own words.
+    // The sprites are the exception: a switch that is off takes its picture
+    // away, so the two sprite toggles make four different pictures. A mark's
+    // square hugs its words, so the dashes and pipes around them dim beside
+    // them without a square of their own.
     function buildPlainHud() {
         const live = node('div', 'hud-live');
         const words = (parent, key, text) => {
@@ -837,9 +841,14 @@
             span.dataset.part = key;
             span.textContent = text;
         };
+        const apart = (parent, key, text) => {
+            const span = node('span', 'sep', parent);
+            span.dataset.sepFor = key;
+            span.textContent = text;
+        };
         // The paths the reviewer would try, one after another, then no picture.
         const sprite = (parent, key, files) => {
-            const img = node('img', '', parent);
+            const img = node('img', 'live-sprite', parent);
             img.alt = '';
             img.dataset.part = key;
             let attempt = 0;
@@ -858,9 +867,16 @@
             words(line, shinyKey, '⭐ ');
             words(line, 'gui.hud_pokemon_gen', '(Gen 1) ');
             words(line, 'gui.hud_pokemon_lvl', `Lv ${level}`);
-            if (type) words(line, 'gui.hud_enemy_type', ` - ${type}`);
-            if (captured) words(line, 'gui.hud_owned_indicator', ' - [CAPTURED]');
-            words(line, statusKey, ` | *${status}`);
+            if (type) {
+                apart(line, 'gui.hud_enemy_type', ' - ');
+                words(line, 'gui.hud_enemy_type', type);
+            }
+            if (captured) {
+                apart(line, 'gui.hud_owned_indicator', ' - ');
+                words(line, 'gui.hud_owned_indicator', '[CAPTURED]');
+            }
+            apart(line, statusKey, ' | ');
+            words(line, statusKey, `*${status}`);
         };
         words(live, 'gui.hud_xp_values', 'XP: 2398/3997');
         // The wild Pokémon first, then the player's, as the reviewer stacks them.
@@ -901,9 +917,16 @@
             mark.classList.toggle('off', off && !gold);
             mark.style.backdropFilter = off && gold ? 'grayscale(1) contrast(1.06) brightness(1.14)' : '';
         }
-        // The plain text dims its own words where the reviewer would drop them.
+        // The plain text dims its own words where the reviewer would drop
+        // them, and a sprite switch takes its whole picture away.
         for (const part of picture.querySelectorAll('.hud-live [data-part]')) {
-            part.classList.toggle('off', !getSettingValue(part.dataset.part));
+            const off = !getSettingValue(part.dataset.part);
+            if (part.classList.contains('live-sprite')) part.classList.toggle('gone', off);
+            else part.classList.toggle('off', off);
+        }
+        // The dashes and pipes dim with the words they lead into.
+        for (const sep of picture.querySelectorAll('.hud-live [data-sep-for]')) {
+            sep.classList.toggle('off', !getSettingValue(sep.dataset.sepFor));
         }
     }
 

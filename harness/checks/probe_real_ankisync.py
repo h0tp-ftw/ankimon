@@ -519,7 +519,10 @@ def main(folder=None):
                 " {clipboardData: data, bubbles: true, cancelable: true})); })()"
             )
             assert _wait_until(lambda: not popup.disabled("Join"))
-            popup.click("Join")
+            # Twelve words redraw the boxes and grow the window, so a click at
+            # yesterday's coordinates can land beside the button it means. The
+            # form itself takes Enter, and that finds the button where it is.
+            popup.press(Key.Key_Return)
 
         return act
 

@@ -82,7 +82,8 @@ the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
 `hud-preview-minimal.png` is the same with **Status style** on Minimal. With
 **Styling** off, the picture becomes a live display instead: the plain HUD's
 own lines, with both Pokémon and the reviewer's default font, where every
-switch dims or highlights its own words. The page
+switch dims or highlights its own words. A sprite switch takes its whole
+picture away, so the two sprite toggles make four different pictures. The page
 [fits the default window](screenshots/settings/elements.png) without scrolling.
 
 In **Training → XP and rewards**, compare

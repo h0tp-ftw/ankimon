@@ -209,7 +209,8 @@
     color: #f1f5fb;
     text-shadow: 0 0 1px #000, 0 0 2px #000, 0 0 3px #000;
 }
-.hud-live img { display: block; max-width: 100%; }
+.hud-live img { display: block; max-width: 100%; height: 56px; image-rendering: pixelated; }
+.hud-live .gone { display: none; }
 .hud-live .off { opacity: 0.25; }
 .hud-live .hot { outline: 3px solid var(--cursor); outline-offset: 2px; }
 .hud-switches { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); align-items: start; margin-left: 0; }
