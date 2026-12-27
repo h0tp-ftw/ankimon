@@ -798,14 +798,12 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-menu button:focus::before { left: 6px; top: 10px; }
 
 /* Menu: a panel in the large frame, over an evenly dimmed page. The current place
-   is the only thing in it with a fill. Both gradients stay subtle: they give depth
-   and never fade out. */
+   is the only thing in it with a fill and uses the same outline as px-nav. */
 .px-places { padding: 12px; }
 .px-places::before, .px-places::after { content: ""; position: fixed; inset: 0; z-index: -1; }
 .px-places::before { background: var(--menu-dim, rgba(11, 25, 46, 0.72)); }
 .px-places::after { --frame: var(--menu-frame); position: absolute; }
-.px-places .px-nav, .px-places .px-nav:hover { background: none; }
-.px-places .px-nav[aria-current="true"] { background: linear-gradient(to right, var(--menu-current-from, #1d4676), var(--menu-current-to, #17385f)); }
+.px-places .px-nav:not([aria-current="true"]), .px-places .px-nav:not([aria-current="true"]):hover { background: none; }
 
 .px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
 .px-tab:hover { color: var(--text-bright); }
