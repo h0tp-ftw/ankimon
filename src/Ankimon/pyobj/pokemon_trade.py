@@ -1397,7 +1397,10 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
             monthly_status = 0
 
         def _ensure_monthly_tag():
-            from ..functions.monthly_challenges import normalize_monthly_challenge
+            from ..functions.monthly_challenges import (
+                monthly_challenge_tag,
+                normalize_monthly_challenge,
+            )
 
             if not hasattr(db, "pokemon_reward_transaction"):
                 return
@@ -1409,7 +1412,13 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
                         stored.get("monthly_challenge")
                     )
                     if not isinstance(current, str):
-                        stored["monthly_challenge"] = current_month_str
+                        tag = monthly_challenge_tag(
+                            challenge_individual_id,
+                            stored.get("monthly_challenge"),
+                            fallback_month=current_month_str,
+                        )
+                        if tag is not None and tag != current:
+                            stored["monthly_challenge"] = tag
             except Exception as exc:
                 logger.log(
                     "warning",
