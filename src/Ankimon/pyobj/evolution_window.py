@@ -49,10 +49,12 @@ from ..functions.trainer_functions import (
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
     add_form_to_name,
+    check_evolution_by_item,
     evolution_required_time,
     evolution_time_allows,
     get_base_experience,
     get_growth_rate,
+    return_id_for_item_name,
     return_name_for_id,
     search_pokedex,
     search_pokedex_by_id,
@@ -701,7 +703,8 @@ class EvoWindow(QWidget):
         qconnect(
             dont_evolve_button.clicked,
             lambda: self._run_display_action(
-                request, lambda: self.cancel_evolution(individual_id, prevo_name)
+                request,
+                lambda: self.cancel_evolution(individual_id, prevo_name, item_name),
             ),
         )
 
@@ -1035,6 +1038,17 @@ class EvoWindow(QWidget):
                         f"{required_time}. Nothing was used; try again then.",
                     )
                     return
+                # The active region can have changed since the window opened. The same
+                # item gives another form then.
+                item_id = return_id_for_item_name(item_name)
+                gives = check_evolution_by_item(prevo_id, item_id, pokemon.get("gender"))
+                if gives != int(evo_id):
+                    self.logger.log_and_showinfo(
+                        "info",
+                        "This Pokemon doesn't evolve into that with this item anymore. "
+                        "Nothing was used.",
+                    )
+                    return
                 try:
                     committed = (
                         services.db is db
@@ -1178,7 +1192,7 @@ class EvoWindow(QWidget):
         except Exception as e:
             self.logger.log("warning", f"Could not show the evolution in the PC: {e}")
 
-    def cancel_evolution(self, individual_id, prevo_name):
+    def cancel_evolution(self, individual_id, prevo_name, item_name=None):
         """Cancel evolution and save changes to database."""
         db = services.db
 
@@ -1189,6 +1203,16 @@ class EvoWindow(QWidget):
                     "error",
                     f"Could not find pokemon with individual_id {individual_id} to cancel evolution.",
                 )
+                return
+
+            # A no to an item changes nothing. Its evolutions by level and friendship are
+            # still offered, and the moves below belong to a level-up.
+            if item_name:
+                name = _shown_name(pokemon_to_update.get("id"), prevo_name)
+                self.logger.log_and_showinfo(
+                    "info", f"{name} didn't evolve. You still have the item."
+                )
+                self.close()
                 return
 
             # Add logic to learn new moves

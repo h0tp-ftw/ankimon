@@ -965,15 +965,19 @@ class PcData:
         row = next(self._rows([individual_id]))[0]
         return record, row
 
-    def ready_evolution(self, individual_id):
-        """The species of a Pokémon, and the one it can evolve into right now."""
+    def possible_evolution(self, individual_id, target):
+        """The species of a Pokémon that can evolve into ``target`` right now, and the
+        item from the bag that this uses up, if any."""
         record, entry = self._record(individual_id)
-        routes = evolution_routes(
+        found = evolution_routes(
             record, friendship_time_enabled=self._friendship_and_time()
         )
-        if routes["ready_id"] is None:
-            raise Refused(routes["status"] or f"{entry.shown} can't evolve right now.")
-        return record["id"], routes["ready_id"]
+        for route in found["routes"]:
+            if route["id"] == target and route["now"]:
+                return record["id"], route["item"]
+        # With another one ready, the status is not about what was asked.
+        why = found["status"] if found["ready_id"] is None else ""
+        raise Refused(why or f"{entry.shown} can't evolve right now.")
 
     def _not_in_battle(self, individual_id, action):
         record, entry = self._record(individual_id)
