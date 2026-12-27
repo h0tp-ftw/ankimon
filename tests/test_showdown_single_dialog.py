@@ -198,6 +198,35 @@ def test_export_to_pkmn_showdown_does_not_mutate_zero_evs(showdown_env):
     )
 
 
+def test_export_to_pkmn_showdown_adds_one_hp_ev_when_total_is_zero(showdown_env):
+    mod = showdown_env.module
+    app = showdown_env.app
+    main_pokemon = sys.modules["Ankimon.singletons"].main_pokemon
+    main_pokemon.ev = {
+        "hp": 0,
+        "atk": 0,
+        "def": 0,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0,
+    }
+    invalidated = []
+    main_pokemon.invalidate_cp_cache = lambda: invalidated.append(True)
+
+    mod.export_to_pkmn_showdown()
+
+    assert main_pokemon.ev == {
+        "hp": 0,
+        "atk": 0,
+        "def": 0,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0,
+    }
+    assert invalidated == []
+    assert "EVs: 1 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe" in app.clipboard().text()
+
+
 def test_export_main_and_collection_use_same_format_constant(showdown_env, monkeypatch):
     qt_widgets = pytest.importorskip("PyQt6.QtWidgets")
     mod = showdown_env.module
@@ -275,7 +304,23 @@ def test_export_main_and_collection_use_same_format_constant(showdown_env, monke
         assert "Sparky (Pikachu) (M)" in clipboard_text
         assert "EVs: 252 HP / 0 Atk / 4 Def / 0 SpA / 0 SpD / 252 Spe" in clipboard_text
         assert "Bulbasaur" in clipboard_text
-        assert "EVs: 0 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe" in clipboard_text
+        assert "EVs: 1 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe" in clipboard_text
+        assert pokemon_rows[0]["ev"] == {
+            "hp": 252,
+            "atk": 0,
+            "def": 4,
+            "spa": 0,
+            "spd": 0,
+            "spe": 252,
+        }
+        assert pokemon_rows[1]["ev"] == {
+            "hp": 0,
+            "atk": 0,
+            "def": 0,
+            "spa": 0,
+            "spd": 0,
+            "spe": 0,
+        }
     finally:
         for dlg in captured:
             dlg.close()
