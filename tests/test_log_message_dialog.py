@@ -533,16 +533,18 @@ orig_exec = QMessageBox.exec
 
 def spy_exec(self):
     def inspect_and_close():
-        ok = self.button(QMessageBox.StandardButton.Ok)
-        assert ok is not None, "expected OK button on shown QMessageBox"
-        captured.append({{
-            "is_modal": self.isModal(),
-            "frame_h": self.frameGeometry().height(),
-            "ok_tl": ok.mapToGlobal(ok.rect().topLeft()),
-            "ok_br": ok.mapToGlobal(ok.rect().bottomRight()),
-            "avail": (owner.screen() or app.primaryScreen()).availableGeometry(),
-        }})
-        self.accept()
+        try:
+            ok = self.button(QMessageBox.StandardButton.Ok)
+            assert ok is not None, "expected OK button on shown QMessageBox"
+            captured.append({{
+                "is_modal": self.isModal(),
+                "frame_h": self.frameGeometry().height(),
+                "ok_tl": ok.mapToGlobal(ok.rect().topLeft()),
+                "ok_br": ok.mapToGlobal(ok.rect().bottomRight()),
+                "avail": (owner.screen() or app.primaryScreen()).availableGeometry(),
+            }})
+        finally:
+            self.accept()
 
     QTimer.singleShot(0, inspect_and_close)
     return orig_exec(self)
