@@ -159,6 +159,16 @@ Without `webengine=True` the web shell opens with an empty page: no HTML or Java
 runs, but the window, its data and its bridges are real. So a scenario can call what a
 page would call, e.g. `get_items_window().pc_bridge.getBox("")`.
 
+The trade page can also be checked without Anki, in a plain browser. A stand-in bridge
+answers sample data, so the page's real code runs end to end:
+
+```bash
+python harness/dev/trading_preview.py      # then open the printed ?preview address
+```
+
+The same address without `?preview` shows the shipped page as a player without a bridge
+would see it: quiet and unusable.
+
 `harness/screenshot.py` (`grab(widget, path)`) renders any real widget to a PNG via
 `widget.grab()` — offscreen Qt still paints to a buffer, so you get the genuine UI
 (real sprites + layout) with no display.

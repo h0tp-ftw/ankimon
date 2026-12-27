@@ -26,17 +26,20 @@ except ImportError:
 THEIR_CODE = "-200,133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98"
 
 
-def _screenshot(window, path):
-    """The trade window with both stages filled."""
+def _screenshot(window, path, sent_name, received_name):
+    """The trade window with both stages filled by the real bridge."""
     from PyQt6.QtTest import QTest
 
     view = window._view
-    name = "document.getElementById('your-name').textContent"
-    assert _wait_until(lambda: _run_javascript(view.page(), name)), (
-        "the trade page did not show the Pokemon"
+    read = (
+        "[document.getElementById('your-name').textContent,"
+        " document.getElementById('their-name').textContent]"
     )
+    assert _wait_until(
+        lambda: _run_javascript(view.page(), read) == [sent_name, received_name]
+    ), "the trade page did not show both Pokemon"
     QTest.qWait(300)  # Chromium paints a moment later.
-    return screenshot.grab(window.trade_window, path)
+    return screenshot.grab(window, path)
 
 
 def run(verbose: bool = True, shots_dir=None):
@@ -69,7 +72,11 @@ def run(verbose: bool = True, shots_dir=None):
     from Ankimon.dialog_boxes.trading import trading, trading_bridge
 
     # The window opens modally; the scenario plays it like a page instead.
+    # open_trade_window frees the dialog once its exec returns, which would
+    # end it right after construction, so the scenario holds onto it here and
+    # closes it at the end.
     trading_bridge.TradeWindow.exec = lambda self: self.show()
+    trading_bridge.TradeWindow.deleteLater = lambda self: None
     trade = trading.PokemonTrade(
         record["name"],
         record["id"],
@@ -89,9 +96,15 @@ def run(verbose: bool = True, shots_dir=None):
     assert isinstance(window, trading_bridge.TradeWindow)
     bridge = window._bridge
 
-    assert bridge.getTrade()["name"], "the page did not get its Pokemon"
+    got = bridge.getTrade()
+    assert got["name"] == trade.display_name, "the page did not get its Pokemon"
     preview = bridge.previewTheirCode(THEIR_CODE)
     assert preview["ok"] and preview["display_name"] == "Eevee", preview
+
+    shot = None
+    if _run_javascript:
+        shot = _screenshot(window, shots / "trading.png", trade.display_name, "Eevee")
+
     passwords = bridge.generatePasswords(THEIR_CODE, False)
     assert passwords["ok"], passwords
     confirm = bridge.performTrade(trade._their_password_part)
@@ -102,7 +115,6 @@ def run(verbose: bool = True, shots_dir=None):
     assert "Eevee" in saved and record["name"] not in saved, saved
     assert not [e for e in d.drain_events() if e["type"] == "error"]
 
-    shot = _screenshot(window, shots / "trading.png") if _run_javascript else None
     window.close()
     if verbose:
         print(f"traded: {record['name']} ({iid[:8]}) for Eevee")

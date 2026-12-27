@@ -164,6 +164,10 @@ class PokemonTrade:
 
         self.trade_window = TradeWindow(self, parent_window=self.parent_window)
         self.trade_window.exec()
+        # The dialog is done: free its web view and profile once the event
+        # loop spins again, so repeated trades don't pile up hidden windows
+        # inside the parent.
+        self.trade_window.deleteLater()
 
     # --- the code this window offers --------------------------------------
 
@@ -320,6 +324,11 @@ class PokemonTrade:
                     "ok": False,
                     "message": "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!",
                 }
+
+        # The question the page is about to ask names this exact offer, and
+        # only this offer may be committed: do_trade trades this string, not
+        # whatever the page shows or sends later.
+        self._approved_offer = code
         return {"ok": True, "confirm": self._confirm_message()}
 
     def _confirm_message(self):
@@ -342,35 +351,47 @@ class PokemonTrade:
         return f"Are you sure you want to trade your {self.display_name} for {name}?"
 
     def do_trade(self):
-        """Perform the trade the player just confirmed."""
-        self.trade_pokemon_in(self.their_code)
-        return {"ok": True}
+        """Perform the trade the player confirmed, and only that trade.
+
+        The approval is the exact offer the confirm question showed: a call
+        without one, or after the offer changed, commits nothing. The
+        approval is spent by the attempt, so every commit needs its own
+        confirmation.
+        """
+        code = getattr(self, "_approved_offer", None)
+        if not code:
+            return {"ok": False, "message": "The trade has not been confirmed."}
+        self._approved_offer = None
+        return {"ok": bool(self.trade_pokemon_in(code))}
 
     # --- performing the trade ----------------------------------------------
 
     def trade_pokemon_in(self, number_code):
+        """Trade in a code. Returns whether the replacement was saved."""
         code = number_code.strip()
         try:
             numbers = [int(num) for num in code.split(",")]
             if len(numbers) < 16:
                 services.ui.warn("Code is incomplete.")
-                return
+                return False
             incoming_id = numbers[0]
             if incoming_id == -200:
                 if len(numbers) < 18:
                     services.ui.warn("Code is incomplete.")
-                    return
+                    return False
                 incoming_id = numbers[1]
             if incoming_id == self.id:
                 services.ui.warn(
                     "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
                 )
-                return
-            self.process_trade(numbers)
+                return False
+            return bool(self.process_trade(numbers))
         except ValueError:
             services.ui.warn("Please enter a valid Pokémon Code!")
+            return False
 
     def process_trade(self, numbers):
+        """Build the incoming Pokémon and save the swap. Returns the outcome."""
         from ...functions.pokedex_functions import search_pokedex, get_all_pokemon_moves
         import random
 
@@ -471,13 +492,14 @@ class PokemonTrade:
             new_pokemon["xp"] = 0
             # Without a held item of its own, it could get a copy of another one's.
             add_missing_fields(new_pokemon)
-            self.replace_pokemon(new_pokemon)
+            return self.replace_pokemon(new_pokemon)
         except Exception as e:
             show_warning_with_traceback(
                 parent=self.parent_window,
                 exception=e,
                 message="An error occurred while processing the trade.",
             )
+            return False
 
     def calculate_max_hp(
         self, base_hp, level, ev, iv, pokemon_id=None, pokemon_name=None
@@ -576,31 +598,32 @@ class PokemonTrade:
     def replace_pokemon(self, new_pokemon):
         """Swap the traded Pokémon for the new one, then close the trade window.
 
-        If the trade was not saved, say so and leave everything as it was.
+        Returns whether the trade was saved. If it was not, say so and leave
+        everything as it was, so the player can try again.
         """
         # It can have become the main Pokémon while this window was open.
         if self._refuse_main_pokemon():
-            return
+            return False
         try:
             with mobile_sync_guard():
                 saved = services.db.replace_pokemon(new_pokemon, self.individual_id)
         except MobileSyncBusy as busy:
             self.logger.log_and_showinfo("info", str(busy))
-            return
+            return False
         except Exception as e:
             show_warning_with_traceback(
                 parent=self.parent_window,
                 exception=e,
                 message="The trade was not saved, so nothing changed.",
             )
-            return
+            return False
         if not saved:
             self.logger.log_and_showinfo(
                 "warning",
                 "The trade was not saved, so nothing changed.\n\n"
                 f"Check that {self.display_name} is still in your PC.",
             )
-            return
+            return False
 
         try:
             # The traded-away Pokémon's individual_id is now gone from the DB
@@ -628,6 +651,7 @@ class PokemonTrade:
             )
         # The Pokémon this window trades away is gone, so it cannot trade again.
         self.trade_window.accept()
+        return True
 
     # --- the code's fields --------------------------------------------------
 

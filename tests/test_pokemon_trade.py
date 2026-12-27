@@ -92,7 +92,7 @@ def confirm(trade):
     """The password step as the page plays it: check, confirm, perform."""
     answer = trade.window.perform_trade(trade.window._their_password_part)
     assert answer["ok"] is True and answer["confirm"].startswith("Are you sure")
-    trade.window.do_trade()
+    return trade.window.do_trade()
 
 
 def names_on_disk(db):
@@ -107,7 +107,7 @@ def assert_nothing_changed(trade):
 
 
 def test_a_saved_trade_says_so_once_and_closes_the_window(trade):
-    confirm(trade)
+    assert confirm(trade)["ok"] is True
 
     assert trade.messages == [SAVED]
     assert names_on_disk(trade.db) == ["Eevee"]
@@ -163,6 +163,31 @@ def test_an_error_after_the_save_still_closes_the_window(trade):
     ]
     assert names_on_disk(trade.db) == ["Eevee"]
     assert not trade.window.trade_window.isVisible()
+
+
+def test_an_unconfirmed_trade_cannot_be_committed(trade):
+    """A commit without a confirmation trades nothing."""
+    answer = trade.window.do_trade()
+
+    assert answer["ok"] is False and answer["message"]
+    assert_nothing_changed(trade)
+
+
+def test_only_the_confirmed_offer_can_be_committed(trade):
+    """The save commits the offer the confirm question showed, exactly."""
+    answer = trade.window.perform_trade(trade.window._their_password_part)
+    assert answer["ok"] is True
+
+    # Whatever the page holds afterwards, the commit uses the approved offer.
+    trade.window.their_code = (
+        "-200,7,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98"
+    )
+    assert trade.window.do_trade()["ok"] is True
+    assert names_on_disk(trade.db) == ["Eevee"]
+
+    # The approval is spent: committing again needs its own confirmation.
+    assert trade.window.do_trade()["ok"] is False
+    assert [p["name"] for p in trade.db.get_all_pokemon()] == ["Eevee"]
 
 
 def test_the_main_pokemon_cannot_be_traded_after_a_battle_changed_it(

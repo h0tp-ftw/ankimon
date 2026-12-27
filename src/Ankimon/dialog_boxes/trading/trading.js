@@ -59,7 +59,12 @@
         placeSprite(image, art);
     }
 
-    const showBall = (visible) => { $('their-ball').hidden = !visible; };
+    const showBall = (visible) => {
+        // An SVG element has no `hidden` property: set the attribute itself,
+        // so the stylesheet's svg[hidden] rule applies.
+        if (visible) $('their-ball').removeAttribute('hidden');
+        else $('their-ball').setAttribute('hidden', '');
+    };
 
     function paintName(nameElement, shinyElement, name, shiny) {
         nameElement.textContent = name || '';
@@ -146,6 +151,11 @@
     }
 
     function wire() {
+        // Nothing is usable until a bridge has answered: a page without one
+        // stays quiet and empty rather than showing a plausible trade.
+        for (const control of document.querySelectorAll('button, input')) {
+            control.disabled = true;
+        }
         $('close').addEventListener('click', () => call('closeWindow'));
         // A click anywhere on the row works the switch; the event reaches the
         // row once, however the click got there.
@@ -163,9 +173,14 @@
     }
 
     async function initialize() {
-        wire();
         const answer = await call('getTrade');
-        if (!answer.ok) return;
+        if (!answer.ok) {
+            say(answer.message || 'The trade window could not be opened.');
+            return;
+        }
+        for (const control of document.querySelectorAll('button, input')) {
+            control.disabled = false;
+        }
         showSprites = answer.show_sprites !== false;
         paintName($('your-name'), $('your-shiny'), answer.name, answer.shiny);
         $('your-code').value = answer.code || '';
@@ -174,26 +189,16 @@
         await setSprite($('your-sprite'), answer.sprite, answer.art);
     }
 
-    // In a plain browser (outside Anki) the page shows itself on sample data,
-    // so the look can be checked without running the add-on.
-    function preview() {
-        wire();
-        legacy = false;
-        $('your-name').textContent = 'Pikachu';
-        $('your-stage').style.setProperty('--ground', typeColor('Electric'));
-        $('your-code').value = '-200,25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98';
-        $('their-code').value = '-200,133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98';
-        $('their-name').textContent = 'Eevee';
-        $('their-stage').style.setProperty('--ground', typeColor('Normal'));
-        showBall(false);
-    }
-
-    if (typeof qt === 'undefined' || !qt.webChannelTransport) {
-        preview();
-        return;
-    }
-    new QWebChannel(qt.webChannelTransport, (channel) => {
-        bridge = channel.objects.trade;
+    wire();
+    // Without the WebChannel transport there is no bridge, and the page says
+    // so instead of trading anything. The stand-in bridge for checking the
+    // look in a plain browser is harness/dev/trading_preview.py.
+    if (typeof qt !== 'undefined' && qt.webChannelTransport) {
+        new QWebChannel(qt.webChannelTransport, (channel) => {
+            bridge = channel.objects.trade;
+            initialize();
+        });
+    } else {
         initialize();
-    });
+    }
 })();
