@@ -614,6 +614,9 @@ def _check_poke_balls(driver, bag, db):
     assert db.get_badge("17")["achieved"] and services.achievements["17"]
     (new,) = [r for r in db.get_all_pokemon() if r["individual_id"] not in before]
     assert (new["id"], new["level"], new["current_hp"]) == (143, 9, 3)
+    assert isinstance(new.get("hp_regen_at"), (int, float)) and not isinstance(
+        new["hp_regen_at"], bool
+    )
     assert wild._ankimon_encounter_token is not token and wild.hp == wild.max_hp
     assert caught == [1] and services.tracker.caught == 0
     assert services.main_pokemon.stat_stages["atk"] == 0

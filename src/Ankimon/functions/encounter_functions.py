@@ -2095,6 +2095,7 @@ def save_caught_pokemon(
             "current_hp": _caught_hp(enemy_pokemon, _max_hp, ball),
         }
     )
+    keep_rest_clock(caught_pokemon, _max_hp)
     if ball:
         caught_pokemon["pokeball"] = ball
     # Recompute CP against the overridden (zeroed) EVs.
