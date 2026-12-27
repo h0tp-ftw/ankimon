@@ -1010,8 +1010,12 @@ def battle_lines(
                 if ability in _NO_RESIDUAL_DAMAGE.get(status, ()):
                     return
                 end_of_turn_lines.append(
-                    translator.translate(
-                        _RESIDUAL_STATUSES[status], pokemon_name=pokemon.display_name
+                    BattleLine(
+                        translator.translate(
+                            _RESIDUAL_STATUSES[status],
+                            pokemon_name=pokemon.display_name,
+                        ),
+                        side,
                     )
                 )
             stated_status_sides.add(side)

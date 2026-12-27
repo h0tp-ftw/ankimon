@@ -285,6 +285,9 @@ def _all_state_instructions(mutator, user_move_string, opponent_move_string, use
     suppressed = _recharging_sides_for_turn(
         mutator.state, user_move_string, opponent_move_string
     )
+    recharging_sides = _recharging_side_names(
+        mutator.state, user_move_string, opponent_move_string
+    )
     switch_prefix = constants.SWITCH_STRING + " "
     user_is_switch = user_move_string.startswith(switch_prefix)
     user_move_string, opponent_move_string = _substitute_recharge_moves(
@@ -329,7 +332,11 @@ def _all_state_instructions(mutator, user_move_string, opponent_move_string, use
                 mutator, instruction_set, user_move, opponent_move, bot_moves_first
             )
         ]
-    return engine.remove_duplicate_instructions(all_instructions)
+    return _strip_recharge_disable_instructions(
+        engine.remove_duplicate_instructions(all_instructions),
+        recharging_sides,
+        engine.remove_duplicate_instructions,
+    )
 
 
 def _stages_power(
@@ -829,6 +836,40 @@ def _recharging_sides_for_turn(state, user_move_string, opponent_move_string):
     return suppressed
 
 
+def _recharging_side_names(state, user_move_string, opponent_move_string):
+    """Return side constants whose move was substituted for a recharge turn."""
+    switch_prefix = constants.SWITCH_STRING + " "
+    sides = set()
+    if not user_move_string.startswith(switch_prefix) and _is_live_recharging(
+        state.user.active
+    ):
+        sides.add(constants.USER)
+    if not opponent_move_string.startswith(switch_prefix) and _is_live_recharging(
+        state.opponent.active
+    ):
+        sides.add(constants.OPPONENT)
+    return sides
+
+
+def _strip_recharge_disable_instructions(outcomes, recharging_sides, dedupe):
+    """Drop MUTATOR_DISABLE_MOVE emitted for recharging sides whose move became splash."""
+    if not recharging_sides:
+        return outcomes
+    filtered = []
+    for outcome in outcomes:
+        kept = [
+            ins
+            for ins in outcome.instructions
+            if not (
+                ins[0] == constants.MUTATOR_DISABLE_MOVE and ins[1] in recharging_sides
+            )
+        ]
+        if len(kept) != len(outcome.instructions):
+            outcome.instructions = kept
+        filtered.append(outcome)
+    return dedupe(filtered)
+
+
 def _substitute_recharge_moves(state, user_move_string, opponent_move_string):
     """Replace a live recharging side's move with DO_NOTHING_MOVE (preserving switches)."""
     switch_prefix = constants.SWITCH_STRING + " "
@@ -1018,6 +1059,9 @@ def _install_recharge_moves():
             suppressed = _recharging_sides_for_turn(
                 mutator.state, user_move_string, opponent_move_string
             )
+            recharging_sides = _recharging_side_names(
+                mutator.state, user_move_string, opponent_move_string
+            )
             user_move_string, opponent_move_string = _substitute_recharge_moves(
                 mutator.state, user_move_string, opponent_move_string
             )
@@ -1026,9 +1070,14 @@ def _install_recharge_moves():
             prev = getattr(_RECHARGE_PRIORITY_SUPPRESS, "active_ids", None)
             _RECHARGE_PRIORITY_SUPPRESS.active_ids = suppressed
             try:
-                return get_all(mutator, user_move_string, opponent_move_string)
+                outcomes = get_all(mutator, user_move_string, opponent_move_string)
             finally:
                 _RECHARGE_PRIORITY_SUPPRESS.active_ids = prev
+            return _strip_recharge_disable_instructions(
+                outcomes,
+                recharging_sides,
+                find_state_instructions.remove_duplicate_instructions,
+            )
 
         get_all_with_recharge._ankimon_recharge_moves = True
         find_state_instructions.get_all_state_instructions = get_all_with_recharge

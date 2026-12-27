@@ -1663,6 +1663,123 @@ console.log('OK');
         with patch.dict(sys.modules, {"Ankimon.poke_engine.data": stub_data}):
             self.assertEqual(move_patches._build_recharge_move_ids(), frozenset())
 
+    def test_recharge_residual_status_lines_are_battle_lines_for_both_sides(self):
+        en_text = json.loads(
+            (_lang_dir / "en_text.json").read_text(encoding="utf-8")
+        )
+        translator = _DictTranslator(en_text)
+        for side_label, user_vol, opp_vol, expected_side in (
+            ("user", {"gigaimpact"}, set(), constants.USER),
+            ("opponent", set(), {"gigaimpact"}, constants.OPPONENT),
+        ):
+            with self.subTest(side=side_label):
+                player = _DummyPokemon(
+                    "Snorlax",
+                    max_hp=1000,
+                    hp=1000,
+                    attacks=["gigaimpact"],
+                    ability="immunity",
+                )
+                enemy = _DummyPokemon(
+                    "Blissey",
+                    max_hp=1000,
+                    hp=1000,
+                    attacks=["gigaimpact"],
+                    ability="immunity",
+                )
+                if side_label == "user":
+                    player.battle_status = constants.BURN
+                    user_status, opp_status = constants.BURN, None
+                    battle_status = constants.BURN
+                else:
+                    enemy.battle_status = constants.BURN
+                    user_status, opp_status = None, constants.BURN
+                    battle_status = "fighting"
+                state = _make_state(
+                    _make_engine_pokemon(
+                        "snorlax",
+                        maxhp=1000,
+                        hp=1000,
+                        ability="immunity",
+                        status=user_status,
+                        volatile_status=user_vol,
+                    ),
+                    _make_engine_pokemon(
+                        "blissey",
+                        maxhp=1000,
+                        hp=1000,
+                        ability="immunity",
+                        status=opp_status,
+                        volatile_status=opp_vol,
+                    ),
+                )
+                state._ankimon_main_individual_id = 1
+                state._ankimon_enemy_key = (enemy.name, enemy.individual_id)
+                state._ankimon_main_stats = dict(player.stats)
+                state._ankimon_equipped_item = player.held_item
+                state._ankimon_bench_items = {}
+                state._ankimon_booster_sides = set()
+                res = hook.simulate_battle_with_poke_engine(
+                    player, enemy, "gigaimpact", "gigaimpact", 0, state
+                )
+                self.assertIsNotNone(res)
+                info, state_after, dmg_to_player, dmg_to_enemy, _, changes = res
+                lines = battle_functions.battle_lines(
+                    battle_info=info,
+                    multiplier=1.0,
+                    main_pokemon=player,
+                    enemy_pokemon=enemy,
+                    user_attack="gigaimpact",
+                    enemy_attack="gigaimpact",
+                    dmg_from_user_move=dmg_to_enemy,
+                    dmg_from_enemy_move=dmg_to_player,
+                    user_hp_after=state_after.user.active.hp,
+                    opponent_hp_after=state_after.opponent.active.hp,
+                    battle_status=battle_status,
+                    pokemon_encounter=1,
+                    translator=translator,
+                    changes=changes,
+                    review_based_damage=False,
+                )
+                self.assertTrue(lines)
+                self.assertTrue(
+                    all(isinstance(line, battle_functions.BattleLine) for line in lines),
+                    f"Expected BattleLine objects, got: {lines!r}",
+                )
+                burn_lines = [
+                    line for line in lines if "hurt by its burn" in line.lower()
+                ]
+                self.assertEqual(len(burn_lines), 1)
+                self.assertEqual(burn_lines[0].side, expected_side)
+
+    def test_choice_band_recharge_turn_does_not_disable_moves(self):
+        user = _make_engine_pokemon(
+            "snorlax",
+            maxhp=1000,
+            hp=1000,
+            item="choiceband",
+            volatile_status={"gigaimpact"},
+        )
+        user.moves = [
+            {"id": "gigaimpact", "disabled": False},
+            {"id": "tackle", "disabled": False},
+        ]
+        opp = _make_engine_pokemon("blissey", maxhp=1000, hp=1000)
+        opp.moves = [{"id": "splash", "disabled": False}]
+        outcomes = find_state_instructions.get_all_state_instructions(
+            StateMutator(_make_state(user, opp)),
+            "gigaimpact",
+            "splash",
+        )
+        self.assertTrue(outcomes)
+        disabled_user = [
+            ins
+            for o in outcomes
+            for ins in o.instructions
+            if ins[0] == constants.MUTATOR_DISABLE_MOVE and ins[1] == constants.USER
+        ]
+        self.assertEqual(disabled_user, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -934,8 +934,8 @@ function renderReplayBattle(result) {
         }
 
         const turn = turns[idx];
-        const userRecharging = Boolean(turn.user_recharging) || !turn.user_attack;
-        const enemyRecharging = Boolean(turn.enemy_recharging) || !turn.enemy_attack;
+        const userRecharging = turn.user_recharging !== undefined ? Boolean(turn.user_recharging) : !turn.user_attack;
+        const enemyRecharging = turn.enemy_recharging !== undefined ? Boolean(turn.enemy_recharging) : !turn.enemy_attack;
         
         // 1. Player Attack
         if (!userRecharging) {
