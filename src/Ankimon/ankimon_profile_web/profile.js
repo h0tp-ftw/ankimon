@@ -260,8 +260,9 @@
         const build = badge => {
             const src = badge.sprite;
             const element = tile('badge', `badge:${badge.id}`, {src, name: badge.name});
-            const description = (!badge.secret || badge.unlocked) ? badge.description : '';
-            return describe(element, description || badge.name, aboutBadge(badge), src);
+            const isHidden = badge.secret && !badge.unlocked;
+            const text = isHidden ? '' : (badge.description || badge.name);
+            return describe(element, text, aboutBadge(badge), src);
         };
         fill(part('badge-count'), `${badgeCount(badges)} earned`);
         const cursor = state.cursor?.matches('.badge') ? state.cursor : null;
