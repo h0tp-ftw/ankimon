@@ -1025,6 +1025,11 @@ def _install_recharge_moves():
                     ]
                 if not hit or apply_recharge in outcome.instructions:
                     continue
+                if any(
+                    instr[0] == constants.MUTATOR_SWITCH and instr[1] == attacker
+                    for instr in outcome.instructions[before_len:]
+                ):
+                    continue
                 mutator.apply(outcome.instructions)
                 try:
                     still_alive = mutator.get_side(attacker).active.hp > 0
