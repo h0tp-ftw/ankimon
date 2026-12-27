@@ -235,3 +235,43 @@ def test_the_bridge_exposes_exactly_the_two_picker_calls():
     settings_bridge = bridge.split("class SettingsBridge(QObject):", 1)[1].split("\nclass ", 1)[0]
     assert "def getWishlistItems(self):" in settings_bridge
     assert "def searchWishlistItems(self, query):" in settings_bridge
+
+
+def test_handle_buy_aborts_without_stock_or_item_when_cash_write_fails(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+    given = []
+    counted = []
+    monkeypatch.setattr(shop_obj, "give_item", lambda name, item_type=None: given.append(name))
+    host.shop_manager = SimpleNamespace(
+        get_callback=lambda key: 9999,
+        set_callback=lambda key, value: False,
+        count_purchase=counted.append,
+    )
+    host._find_serialized = lambda name: item
+
+    res = host.handle_buy("antidote", False)
+    assert res["ok"] is False
+    assert given == []
+    assert counted == []
+
+
+def test_handle_save_settings_reports_failure_when_set_returns_false(shop_obj):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    saved_full = []
+    config = {"audio.volume": 50}
+    fake_settings = SimpleNamespace(
+        config=config,
+        load_config=lambda: dict(config),
+        set=lambda key, val, explicit_overrides=None: False,
+        save_config=lambda cfg, explicit_overrides=None: saved_full.append(cfg) or True,
+    )
+    host.shop_manager = SimpleNamespace(settings_obj=fake_settings)
+
+    res = host.handle_save_settings({"audio.volume": 75})
+    assert res["ok"] is False
+    assert saved_full == []

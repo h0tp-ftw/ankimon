@@ -3465,9 +3465,16 @@ class AnkimonItemsWeb(QDialog):
 
         goal = goals().get(item_name)
         try:
+            if (
+                self.shop_manager.set_callback("trainer.cash", int(cash - price))
+                is False
+            ):
+                return {
+                    "ok": False,
+                    "message": "Purchase failed: could not update money.",
+                }
             if "left" in item:
                 self.shop_manager.count_purchase(item_name)
-            self.shop_manager.set_callback("trainer.cash", int(cash - price))
             give_item(item_name, item.get("item_type") if is_tm else None)
         except Exception as e:
             self.shop_manager.set_callback("trainer.cash", cash)
@@ -4215,7 +4222,16 @@ class AnkimonItemsWeb(QDialog):
             # Only write to the live settings object after all validation has passed
             if save_order:
                 for key in save_order:
-                    settings_obj.set(key, working_config[key], explicit_overrides)
+                    if (
+                        settings_obj.set(key, working_config[key], explicit_overrides)
+                        is False
+                    ):
+                        return {
+                            "ok": False,
+                            "message": (
+                                "Save failed: the settings did not reach the disk."
+                            ),
+                        }
                 changed = True
 
             if changed:
