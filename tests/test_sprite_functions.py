@@ -261,10 +261,21 @@ def test_get_relative_sprite_path_web_relative(fake_logger, monkeypatch):
     assert result == "../user_files/sprites/front_default/25.png"
 
 
+def test_get_relative_sprite_path_uses_file_uri_for_external_user_path(
+    fake_logger, monkeypatch, tmp_path
+):
+    sprites = tmp_path / "Anki dev" / "ankimon-user" / "sprites"
+    sprite = sprites / "front_default" / "725.png"
+    sprite.parent.mkdir(parents=True)
+    sprite.touch()
+    monkeypatch.setattr(sf, "pkmnimgfolder", sprites)
+
+    assert sf.get_relative_sprite_path(725, shiny=False) == sprite.as_uri()
+
+
 def test_get_relative_sprite_path_default_on_error(fake_logger, monkeypatch):
-    # If get_sprite_path returns a path without the marker (or raises), the
-    # helper returns the default "0.png".
-    monkeypatch.setattr(sf, "get_sprite_path", lambda *a, **k: "/no/marker/here.png")
+    # A relative path has no usable page-relative location or file URI.
+    monkeypatch.setattr(sf, "get_sprite_path", lambda *a, **k: "no/marker/here.png")
     assert sf.get_relative_sprite_path(25, shiny=False) == (
         "../user_files/sprites/front_default/0.png"
     )
