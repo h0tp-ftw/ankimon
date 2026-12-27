@@ -19,6 +19,12 @@ FONT_STACK = (
     f'"{FONT}", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'
 )
 
+TYPES = (
+    *("normal", "fire", "water", "electric", "grass", "ice", "fighting", "poison"),
+    *("ground", "flying", "psychic", "bug", "rock", "ghost", "dragon", "dark"),
+    *("steel", "fairy"),
+)
+
 # The stepped corners of ``px-notch``. Set --step for larger steps.
 NOTCH = (
     "polygon(0 var(--step), var(--step) var(--step), var(--step) 0,"
@@ -28,6 +34,12 @@ NOTCH = (
     " calc(100% - var(--step)) 100%, var(--step) 100%,"
     " var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step)))"
 )
+
+
+def _mix(color, other, share):
+    """``color`` with a ``share`` of ``other`` in it."""
+    pairs = ((int(c[i : i + 2], 16) for c in (color, other)) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(a + (b - a) * share):02x}" for a, b in pairs)
 
 
 @lru_cache(maxsize=1)
@@ -41,7 +53,15 @@ def _palettes():
     # Some parts write their dark value in place, as var(--name, <dark value>).
     dark = dict(re.findall(rf"var\(--([\w-]+),\s*({_COLOR})\)", text))
     dark.update(block(":root"))
-    return {True: dark, False: {**dark, **block(':root[data-theme="light"]')}}
+    light = {**dark, **block(':root[data-theme="light"]')}
+    # A type's name as plain text, --word-fire. The shade that a px-type has in the other
+    # theme stands out from this one. Anki's cards are gray, so it needs a little more.
+    pale = {**light, **block(':root[data-theme="light"] .px-type')}
+    deep = {**dark, **block(':root:not([data-theme="light"]) .px-type')}
+    for name in TYPES:
+        dark[f"word-{name}"] = _mix(pale[f"type-{name}"], "#ffffff", 0.15)
+        light[f"word-{name}"] = _mix(deep[f"type-{name}"], "#000000", 0.05)
+    return {True: dark, False: light}
 
 
 def colors(dark):

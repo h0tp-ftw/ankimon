@@ -101,6 +101,7 @@ def isolated_env(tmp_path, monkeypatch):
     # Stub Ankimon.resources with a user_path pointing at our tmp dir.
     resources_stub = types.ModuleType("Ankimon.resources")
     resources_stub.user_path = user_path
+    resources_stub.addon_dir = tmp_path
     resources_stub.csv_file_items_cost = tmp_path / "items.csv"
     resources_stub.mypokemon_path = tmp_path / "mypokemon.json"
     resources_stub.mainpokemon_path = tmp_path / "mainpokemon.json"
@@ -276,6 +277,47 @@ def test_legacy_boolean_settings_load_as_booleans(isolated_env, stored, expected
         assert db.get_all_config()[key] is expected
         env["services"].db = db
         assert env["settings_mod"].Settings().get(key) is expected
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    "stored, number",
+    [
+        *((bad, None) for bad in ("", "lots", "None", "null", "[]", "NaN", "Infinity")),
+        ("12.0", 12),
+        ("012", 12),
+        ("true", 1),
+    ],
+)
+def test_start_up_numbers_are_repaired_in_the_save(isolated_env, stored, number):
+    """Start-up reads these with int(), and phone rewards read the rows that way."""
+    env = isolated_env
+    db = env["db_mod"].AnkimonDB()
+    env["services"].db = db
+    defaults = {
+        "misc.language": 9,
+        "trainer.cash": 0,
+        "trainer.level": 0,
+        "trainer.total_xp": 0,
+        "trainer.xp": 0,
+    }
+    try:
+        # A complete save, so that nothing else makes load_config write.
+        settings = env["settings_mod"].Settings()
+        with db._get_connection() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                [(key, stored) for key in defaults],
+            )
+
+        config = settings.load_config()
+
+        rows = dict(db.execute("SELECT key, value FROM config").fetchall())
+        for key, default in defaults.items():
+            expected = default if number is None else number
+            assert type(config[key]) is int and config[key] == expected, key
+            assert rows[key] == str(expected), key
     finally:
         db.close()
 

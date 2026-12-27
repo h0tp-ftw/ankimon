@@ -239,9 +239,9 @@ def test_multiplier_window_uses_good_but_tallies_keep_again(monkeypatch):
         raising=False,
     )
     tracker = AnkimonTracker(trainer_card=None)
-    tracker.cards_until_calc_multiplier = 2
     tracker.review("again", multiplier_grade="good")
     tracker.review("easy")
+    tracker.calc_multiply_card_rating()
 
     assert tracker.card_ratings_count["again"] == 1
     assert tracker.card_ratings_count["easy"] == 1

@@ -20,7 +20,7 @@ GROUPS = [
             "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
             {"heading": "Advanced"},
-            "Developer Mode",
+            "Startup Backups",
         ],
     },
     {
@@ -145,6 +145,8 @@ GROUPS = [
                     {"heading": "Cash"},
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
+                    {"heading": "Items"},
+                    "Item Wishlist",
                 ],
             },
             {
@@ -182,6 +184,7 @@ GROUPS = [
                                 ("gui.hud_pokemon_gender", "Pokémon Gender"),
                                 ("gui.hud_pokemon_lvl", "Pokémon Level"),
                                 ("gui.hud_pokemon_name", "Pokémon Name"),
+                                ("gui.hud_enemy_type", "Enemy Type"),
                                 ("gui.hud_player_status_badge", "Player Status"),
                                 ("gui.hud_enemy_status_badge", "Enemy Status"),
                                 ("gui.hud_owned_indicator", "Pokéball Icon"),
@@ -220,6 +223,7 @@ GROUPS = [
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
                     "Pop-Up on Item Receive",
+                    "Pop-Up on Wishlist Item Receive",
                 ],
             },
         ],

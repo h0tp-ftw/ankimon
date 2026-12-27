@@ -19,11 +19,13 @@ Checks, for --tag X:
   1. manifest.json at the tag's tree has version X
   2. assets/changelogs/X.md exists at the tag's tree (changelog.py fetches it)
   3. every --addon package's manifest.json has version X
+  4. packages include the battle engine specified by the tag, when available
 
 Stdlib only, so it runs on a bare runner before any pip install.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -31,6 +33,7 @@ import sys
 import zipfile
 
 MANIFEST_PATH = "src/Ankimon/manifest.json"
+ENGINE_MANIFEST = "data_files/poke_engine_manifest.json"
 
 # Same shape as prepare_release.py's _VERSION_RE (kept in sync by hand; that
 # module imports `requests`, which this script deliberately avoids).
@@ -104,13 +107,23 @@ def check_tag_tree(tag: str, ref: str, require_changelog: bool) -> list:
     return problems
 
 
-def check_addon(tag: str, path: str) -> list:
+def check_addon(tag: str, path: str, engine_manifest=None) -> list:
     version = tag.lstrip("v")
     try:
         with zipfile.ZipFile(path) as zf:
             found = _manifest_version(zf.read("manifest.json").decode("utf-8"))
-    except (OSError, KeyError, zipfile.BadZipFile) as e:
-        return [f"could not read manifest.json from {path}: {e}"]
+            if engine_manifest is not None:
+                # A source archive leaves the submodule empty. Check what the
+                # build actually injected against the tag, including its data.
+                pin = json.loads(engine_manifest)
+                if json.loads(zf.read(ENGINE_MANIFEST)) != pin:
+                    return [f"{path} has the wrong battle engine manifest."]
+                for name, digest in pin["files"].items():
+                    member = f"poke_engine/{name}"
+                    if hashlib.sha256(zf.read(member)).hexdigest() != digest:
+                        return [f"{path} has the wrong contents for {member}."]
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+        return [f"could not verify {path}: {e}"]
     if (found or "").lstrip("v") != version:
         return [f"{path} manifest says version {found!r}, but the tag is {tag!r}."]
     print(f"OK: {path} manifest is {version}")
@@ -152,8 +165,10 @@ def main(argv=None) -> int:
 
     ref = args.ref or f"refs/tags/{tag}"
     problems = check_tag_tree(tag, ref, args.require_changelog)
+    # Older tags predate the file manifest.
+    engine = _git_show(ref, "src/Ankimon/" + ENGINE_MANIFEST) if args.addon else None
     for addon in args.addon:
-        problems += check_addon(tag, addon)
+        problems += check_addon(tag, addon, engine)
 
     for p in problems:
         _error(p)

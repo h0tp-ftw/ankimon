@@ -12,6 +12,7 @@ three window sizes that docs/design-system.md asks for.
 import json
 import os
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -115,6 +116,10 @@ def main():
             target.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true }}));
             target.click();
         }})()""")
+
+    def point(selector):
+        js(f"""document.querySelector({json.dumps(selector)}).dispatchEvent(
+            new PointerEvent('pointermove', {{ pointerType: 'mouse', bubbles: true }}))""")
 
     def wait(condition):
         assert _wait_until(lambda: js(condition)), (
@@ -228,7 +233,7 @@ def main():
         patch.object(updater, "_download_branch_zip", return_value=None) as branch,
         patch.object(updater, "_fetch_gitignore_patterns", return_value=[]),
         patch.object(updater, "_fetch_submodule_sha", return_value=None),
-        patch.object(updater, "_download_and_extract_submodule"),
+        patch.object(updater, "_engine_files", return_value=nullcontext({})),
         patch.object(updater, "stamp_addon_mod"),
         patch.object(
             sprite_updater, "update_sprites_with_version", return_value=True
@@ -322,7 +327,13 @@ def main():
         expect_result()
         click("#modal-confirm")
         assert result() == "Update complete"
-        assert "Restart Anki" in text("#update-detail")
+        restart = "Restart Anki to use the new version."
+        assert text("#update-detail") == restart
+        # Wherever the mouse goes from here, the box doesn't explain that row instead.
+        for row in ("#channel-row", "#branch-snooze-row"):
+            point(row)
+            assert js(f"document.querySelector('{row}').matches('.current')"), row
+            assert text("#update-detail") == restart, row
         # Only the version that did install brought new sprites along.
         assert new_sprites.call_count == 1
         wait(

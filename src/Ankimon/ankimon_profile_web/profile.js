@@ -55,16 +55,16 @@
     function fill(element, text) {
         if (element.textContent !== text) element.textContent = text;
     }
-    // A text can have a Pokémon's name in it. The mark on both sides of a shiny one says
-    // what goes in foil. Only screen readers get the word.
+    // A text can have a Pokémon's name in it. The marks around that of a shiny one or a
+    // gift say what goes in foil, after the words that only screen readers get.
     const MARK = '\uE000';
-    const nameOf = pokemon => (pokemon.s ? MARK + pokemon.n + MARK : pokemon.n);
+    const nameOf = ({n, s, g}) => (s || g ? ['', `${s ? 'Shiny ' : ''}${g ? 'Gift ' : ''}`, n, ''].join(MARK) : n);
     function fillName(element, text) {
-        const [before, name, after] = text.split(MARK);
+        const [before, words, name, after] = text.split(MARK);
         if (!name) return fill(element, text);
-        if (element.textContent === `${before}Shiny ${name}${after}`) return;
-        const foil = node('span', 'px-shiny');
-        node('span', 'sr-only', foil, 'Shiny ');
+        if (element.textContent === before + words + name + after) return;
+        const foil = node('span', words.trim().toLowerCase().replace(/\w+/g, 'px-$&'));
+        node('span', 'sr-only', foil, words);
         foil.append(name);
         element.replaceChildren(before, foil, after);
     }
@@ -177,12 +177,12 @@
         const text = node('span', 'label', element);
         const label = node('b', '', text);
         fillName(label, name);
-        label.classList.toggle('short', name.replaceAll(MARK, '').length <= 10);  // "Nidoran-F" stays on one line.
+        const [plain, , inFoil] = name.split(MARK);
+        label.classList.toggle('short', (inFoil || plain).length <= 10);  // "Nidoran-F" stays on one line.
         if (note) node('small', '', text, note);
         return element;
     }
     const spriteOf = pokemon => pokemon.sprite || `${SPRITES}/front_default/0.png`;
-    const badgeSprite = badge => `${SPRITES}/badges/${Number(badge.id)}.png`;
     const levelOf = pokemon => `Lv ${pokemon.l}`;
 
     function pokemonTile(pokemon, key, action = false) {
@@ -217,7 +217,8 @@
             return element;
         });
         const [latest] = recent;
-        if (latest && isNew(latest) && !state.renaming) {
+        // An opened gift is not a catch, and its own pop-up shows it.
+        if (latest && isNew(latest) && !state.renaming && !$('dialog[open]')) {
             notice(`You caught ${nameOf(latest)}!`, `It is ${levelOf(latest)}.`, spriteOf(latest));
         }
         state.recent = new Set(recent.map(pokemon => pokemon.id));
@@ -241,16 +242,27 @@
         }
     }
 
+    // Secret badges don't count, or the total would show that there are more.
+    function badgeCount(badges) {
+        const counted = badges.filter(badge => !badge.secret);
+        return `${counted.filter(badge => badge.unlocked).length}/${counted.length}`;
+    }
+
+    function aboutBadge(badge) {
+        if (badge.secret) return 'A secret badge. It doesn\'t count towards the total.';
+        return badge.unlocked ? 'You earned this badge.' : 'You have not earned this badge yet.';
+    }
+
     function renderBadges(data) {
         const badges = data.badge_grid || [];
         const earned = badges.filter(badge => badge.unlocked);
         const others = badges.filter(badge => !badge.unlocked);
         const build = badge => {
-            const src = badgeSprite(badge);
+            const src = badge.sprite;
             const element = tile('badge', `badge:${badge.id}`, {src, name: badge.name});
-            return describe(element, badge.name, badge.unlocked ? 'You earned this badge.' : 'You have not earned this badge yet.', src);
+            return describe(element, badge.name, aboutBadge(badge), src);
         };
-        fill(part('badge-count'), `${earned.length}/${badges.length} earned`);
+        fill(part('badge-count'), `${badgeCount(badges)} earned`);
         const cursor = state.cursor?.matches('.badge') ? state.cursor : null;
         const focused = cursor === document.activeElement;
         for (const [name, group] of [['earned', earned], ['unearned', others]]) {
@@ -478,10 +490,10 @@
         // Say only what worked.
         const done = result.copied ? 'Copied to your clipboard.' : 'Saved to your Pictures.';
         let detail = 'It is also in your Pictures, in the Ankimon folder.';
-        if (result.new_badge) detail = `New badge: ${result.new_badge}!`;
+        if (result.new_badge) detail = `New secret badge: ${result.new_badge}!`;
         if (!result.saved) detail = 'It could not be saved to your Pictures.';
         if (!result.copied) detail = 'It could not be copied. Look in the Ankimon folder.';
-        notice(`${done} ${GLOATS[gloat]}`, detail, badgeSprite({id: SHOW_OFF_BADGE}), {time: 7000});
+        notice(`${done} ${GLOATS[gloat]}`, detail, `${SPRITES}/badges/${SHOW_OFF_BADGE}.png`, {time: 7000});
     }
 
     // Gives up if Anki does not answer, so that the button never stays busy.
@@ -506,11 +518,12 @@
             team: (data.team || []).slice(0, TEAM_SIZE).map(pokemon => ({
                 name: pokemon.n,
                 shiny: !!pokemon.s,
+                gift: !!pokemon.g,
                 note: levelOf(pokemon),
                 src: spriteOf(pokemon),
             })),
-            badges: earned.map(badgeSprite),
-            badgeCount: `${earned.length}/${badges.length} badges`,
+            badges: earned.map(badge => badge.sprite),
+            badgeCount: `${badgeCount(badges)} badges`,
         };
     }
 
@@ -535,10 +548,12 @@
 
     function closeChooser() {
         if (!chooserIsOpen()) return;
-        $('#sprite-modal').classList.add('hidden');
+        const modal = $('#sprite-modal');
+        window.closePixelMenuIn?.(modal);
+        modal.classList.add('hidden');
         $('.app-container').inert = false;
         // A live update can replace what opened the chooser.
-        (opener?.isConnected ? opener : $('[data-action="sprite"]')).focus({preventScroll: true});
+        (opener?.isConnected ? opener : $('[data-action="sprite"]'))?.focus({preventScroll: true});
     }
 
     function buildChooser({sprites = [], categories = [], generations = [], genders = []}) {
@@ -665,7 +680,7 @@
 
     function onKeyDown(event) {
         if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey
-            || !$('#nav-menu').classList.contains('hidden')) return;
+            || !$('#nav-menu').classList.contains('hidden') || $('dialog[open]')) return;
         const target = document.activeElement;
         const isArrow = event.key.startsWith('Arrow');
         if (event.repeat && target.matches('#export-card') && !isArrow) {
@@ -692,12 +707,18 @@
     // ---------------- Start ----------------
     const openTeam = () => nav?.openTeam?.();
 
+    window.closeChooser = closeChooser;
+
     window.initializeProfile = function (data) {
         state.data = data || {};
         render();
         // The desktop menu can ask for a part of the page, even while the chooser
         // is open. A normal refresh has no action and leaves the view alone.
         const {action} = state.data;
+        if (action === 'gift') {
+            closeChooser();
+            window.openGift();
+        } else if (action) window.closeGift();
         if (action === 'sprite') openChooser();
         if (action !== 'badges' && action !== 'card') return;
         closeChooser();
@@ -772,6 +793,7 @@
             trainer = channel.objects?.trainer;
             nav = channel.objects?.nav;
             window.trainer = trainer;
+            window.connectGift(channel.objects?.gift);
             window.nav = nav;
             // The menu shares this channel. See ankimon_items_web/nav-switcher.js.
             window.wireNavSwitcher?.(nav);

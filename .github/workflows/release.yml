@@ -280,13 +280,12 @@ jobs:
           echo "release_tag=${VERSION}" >> $GITHUB_OUTPUT
           echo "version_no_prefix=${VERSION#v}" >> $GITHUB_OUTPUT
 
+      # Ask the script, so the "Full Changelog" link covers the same changes as
+      # the changelog above it.
       - name: Get previous tag
         id: previoustag
         run: |
-          PREV_TAG=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' refs/tags | \
-                     grep -E '^[0-9]+(\.[0-9]+)*(-[A-Z])?$' | \
-                     grep -v "^${VERSION}$" | \
-                     head -1)
+          PREV_TAG=$(python scripts/prepare_release.py --version "$VERSION" --print-previous-tag)
           if [ -z "$PREV_TAG" ]; then
             PREV_TAG="0.0.0"
           fi

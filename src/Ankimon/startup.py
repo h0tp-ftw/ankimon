@@ -35,6 +35,7 @@ from .functions.encounter_persistence import (
     save_current_encounter,
 )
 from .functions.hp_recovery import regenerates
+from .functions.learnset_retrieval import warm_learnset_cache
 from .functions.pokedex_functions import warm_evolution_caches
 from .functions.tm_learnset import warm_tm_learnset_cache
 from .functions.badges_functions import get_achieved_badges
@@ -146,6 +147,12 @@ def run_startup_background_checks(backup_manager=None):
     except Exception as e:
         logger.log("error", f"Error warming TM learnset cache: {e}")
 
+    # Level-up learnsets back startup attack repair and review-time lookups.
+    try:
+        warm_learnset_cache()
+    except Exception as e:
+        logger.log("error", f"Error warming learnset cache: {e}")
+
     # 6. First enemy + starter/rating preconditions (DB/CPU); the Qt side of
     #    each (stat application, starter window, rate dialog) runs in
     #    run_startup_ui_callbacks.
@@ -156,7 +163,8 @@ def run_startup_background_checks(backup_manager=None):
     if database_complete:
         enemy_info = _generate_first_enemy_background()
 
-        if ankimon_db.get_pokemon_count() == 0:
+        # Not "has no Pokémon": a caught one does not become the main one.
+        if not ankimon_db.get_main_pokemon():
             needs_starter = True
 
         badge_list = get_achieved_badges()
@@ -209,6 +217,23 @@ def run_startup_ui_callbacks(results):
         if _main_window_deleted():
             return None
 
+    if settings_obj.load_error is not None:
+        migrated = results["is_migrated"]
+        show_warning_with_traceback(
+            parent=mw,
+            exception=settings_obj.load_error,
+            message="Ankimon could not read your settings and uses the defaults for now. "
+            "Your cash, trainer level and settings are still in your save. "
+            "Restart Anki to get them back. Until then, changes to them are not saved."
+            if migrated
+            else "Ankimon could not read your settings, so it did not import your old "
+            "save yet. Nothing was changed. Restart Anki to try again.",
+        )
+        # The migration puts the old files away, also those with the old settings.
+        # The next start still needs them.
+        if not migrated or _main_window_deleted():
+            return None
+
     # Database migration dialog.
     if not results["is_migrated"]:
         from .pyobj.migration_dialog import show_migration_dialog_if_needed
@@ -259,7 +284,7 @@ def run_startup_ui_callbacks(results):
         # collection reads as un-owned for the session (collected set left empty).
         results["collected_pokemon_ids"] = load_collected_pokemon_ids()
         if results["database_complete"]:
-            results["needs_starter"] = ankimon_db.get_pokemon_count() == 0
+            results["needs_starter"] = not ankimon_db.get_main_pokemon()
 
     # Missing assets: sprite download agreement + file checker.
     if not results["database_complete"]:
@@ -275,7 +300,7 @@ def run_startup_ui_callbacks(results):
     if results["database_complete"] and results["enemy_info"] is not None:
         _apply_first_enemy(results["enemy_info"])
 
-    # Starter selection for a blank profile.
+    # Starter selection while there is no main Pokémon.
     if results["database_complete"] and results["needs_starter"]:
         from .singletons import get_starter_window
 
@@ -300,8 +325,12 @@ def run_startup_ui_callbacks(results):
     except Exception as e:
         logger.log("error", f"Error repairing saved Pokémon: {e}")
 
-    # Reset the encounter counter for the new session.
+    # Reset the encounter counter for the new session, and the answers given
+    # while it was starting: the battle loop skipped those cards.
     ankimon_tracker_obj.pokemon_encounter = 0
+    ankimon_tracker_obj.multiplier_card_ratings_count = dict.fromkeys(
+        ("again", "hard", "good", "easy"), 0
+    )
 
     return results["database_complete"]
 
@@ -431,6 +460,9 @@ def _apply_first_enemy(enemy_info):
         gender=gender,
         nature=nature,
         battle_status=battle_status,
+        battle_rounds=0,
+        already_caught=False,
+        ball_thrown=False,
         battle_stats=battle_stats,
         tier=tier,
         ev_yield=ev_yield,

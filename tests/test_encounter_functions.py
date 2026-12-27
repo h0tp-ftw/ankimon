@@ -1,3 +1,4 @@
+import sqlite3
 import sys
 import unittest.mock as mock
 from pathlib import Path
@@ -1096,3 +1097,28 @@ def test_auto_catch_refreshes_history_once(
     new.assert_called_once()
     assert tracker.faint_processed is True
     refresh.assert_called_once_with()
+
+
+def test_a_catch_that_could_not_be_saved_can_be_tried_again(monkeypatch):
+    refused = sqlite3.OperationalError("attempt to write a readonly database")
+    save = mock.Mock(side_effect=[refused, None])
+    monkeypatch.setattr(ef, "save_caught_pokemon", save)
+    monkeypatch.setattr(ef, "translator", mock.Mock())
+    tracker = types.SimpleNamespace(caught=0)
+    enemy = types.SimpleNamespace(id=25, name="pikachu", tier="Normal", shiny=False)
+    collected_ids = set()
+
+    def press_catch():
+        ef.catch_pokemon(enemy, tracker, None, "", collected_ids, {})
+
+    with pytest.raises(sqlite3.OperationalError):
+        press_catch()
+    assert tracker.caught == 0
+    assert collected_ids == set()
+
+    press_catch()
+    assert save.call_count == 2
+    assert collected_ids == {25}
+
+    press_catch()
+    assert save.call_count == 2, "a saved catch must not be saved again"

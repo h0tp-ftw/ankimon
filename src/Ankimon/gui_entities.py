@@ -148,7 +148,12 @@ class Version_Dialog(QDialog):
                 self.loaded = True
             else:
                 # Retry on the next open if the background fetch was still running.
-                self.text_browser.setPlainText(f"Ankimon {addon_ver}")
+                self.text_browser.setHtml(
+                    f"<p>Ankimon {addon_ver}</p>"
+                    "<p>No release notes downloaded yet. "
+                    '<a href="https://github.com/h0tp-ftw/ankimon/releases">'
+                    "Read them on GitHub</a></p>"
+                )
         self.exec()
 
 

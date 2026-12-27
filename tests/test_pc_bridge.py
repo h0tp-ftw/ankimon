@@ -99,7 +99,7 @@ def test_every_slot_answers_even_without_a_save(pc, monkeypatch):
         bridge.makeActive("active"),
         bridge.release("active"),
         bridge.trade("active"),
-        bridge.evolve("active"),
+        bridge.evolve("active", 26),
     ):
         assert answer["ok"] is False and answer["message"]
     assert bridge.getClock()["time"]
@@ -112,6 +112,25 @@ def test_slots_reach_the_save(pc):
     pc.bridge.lockMove("riolu", "tackle", True)
     saved = pc.db.get_pokemon("riolu")
     assert saved["is_favorite"] is True and saved["locked_moves"] == ["tackle"]
+
+
+def test_the_page_can_open_the_discord(pc, monkeypatch):
+    browser = MagicMock(side_effect=[True, False])
+    monkeypatch.setattr(pc_bridge.QDesktopServices, "openUrl", browser)
+    assert pc.bridge.openDiscord() == {"ok": True}
+    assert browser.call_args.args[0].toString() == "https://discord.gg/p7hNh2YjUt"
+    answer = pc.bridge.openDiscord()
+    assert not answer["ok"] and "discord.gg/p7hNh2YjUt" in answer["message"]
+
+
+def test_the_page_can_save_its_switch(pc, monkeypatch):
+    saved = {}
+    settings = SimpleNamespace(get=saved.get, set=saved.__setitem__)
+    monkeypatch.setattr(services, "settings", settings)
+    assert pc.bridge.getBox("{}")["still"] is False
+    assert pc.bridge.disableAnimations(True) == {"ok": True}
+    assert saved == {"gui.pc_disable_animations": True}
+    assert pc.bridge.getBox("{}")["still"] is True
 
 
 @pytest.mark.parametrize("ok", [True, False])
@@ -158,11 +177,24 @@ def test_evolve_asks_only_when_it_is_ready(pc, monkeypatch):
     )
     window = MagicMock()
     _module(monkeypatch, "Ankimon.singletons", get_evo_window=lambda: window)
-    assert "can't evolve" in pc.bridge.evolve("active")["message"]
-    assert pc.bridge.evolve("riolu")["ok"] is True
+    assert "can't evolve" in pc.bridge.evolve("active", 26)["message"]
+    assert pc.bridge.evolve("riolu", 448)["ok"] is True
     window.ask_pokemon_evo.assert_not_called()
     pc.wait(20)
-    window.ask_pokemon_evo.assert_called_once_with("riolu", 447, 448)
+    window.ask_pokemon_evo.assert_called_once_with("riolu", 447, 448, item_name=None)
+
+
+def test_evolve_names_the_item_that_it_uses_up(pc, monkeypatch):
+    window = MagicMock()
+    _module(monkeypatch, "Ankimon.singletons", get_evo_window=lambda: window)
+    pc.db.add_item("thunder-stone", 1)
+    assert pc.bridge.evolve("active", 26)["ok"] is True
+    pc.wait(20)
+    window.ask_pokemon_evo.assert_called_once_with(
+        "active", 25, 26, item_name="thunder-stone"
+    )
+    # Only a yes in that window takes it away.
+    assert pc.db.get_item("thunder-stone")["quantity"] == 1
 
 
 def test_a_window_that_fails_to_open_is_reported(pc, monkeypatch):

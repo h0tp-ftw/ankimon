@@ -84,7 +84,7 @@ def run_probe():
     driver.set_setting("misc.active_region", "Kanto")
     assert check_evolution_by_item(123, 10001) == 900
 
-    # The first tracker window must read the setting saved in the prior run.
+    # The first round must read the setting saved in the prior run.
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     with tempfile.TemporaryDirectory(prefix="ankimon_round_setting_") as profile:
         init = (
@@ -95,7 +95,9 @@ def run_probe():
         check = (
             "from harness.driver import Driver; import sys; "
             "d=Driver(user_path=sys.argv[1],first_encounter=False); "
-            "assert d.services.tracker.cards_until_calc_multiplier == 5"
+            "rounds=[[e['multiplier'] for e in d.answer(g) if e['type']=='battle'] "
+            "for g in ['again']*4+['good']]; "
+            "assert rounds == [[],[],[],[],[0.2]], rounds"
         )
         subprocess.run([sys.executable, "-c", init, profile], check=True, env=env)
         subprocess.run([sys.executable, "-c", check, profile], check=True, env=env)

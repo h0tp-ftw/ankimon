@@ -213,8 +213,8 @@
 
 	// The question with each row's help lies unseen behind the text, so the box is
 	// always as high as the longest one and no row moves away from the mouse.
-	function keepRoomForHelp(question, showBar) {
-		byId('dialogue-room').replaceChildren(...(showBar || !updateData ? []
+	function keepRoomForHelp(question, task) {
+		byId('dialogue-room').replaceChildren(...(task || !updateData ? []
 			: Object.keys(ROW_HELP).filter((id) => isShown(byId(id)))).map((id) => {
 			const room = document.createElement('div');
 			[question, ROW_HELP[id]()].forEach((text) => {
@@ -269,12 +269,20 @@
 		const { name, section, play } = animation;
 		const open = ANIMATED[state.view] === section;
 		const home = Object.keys(ANIMATED).find((view) => name.startsWith(`${ANIMATED[view]}-`));
-		play({ ...state, section, view: name.startsWith(`${section}-`) ? state.view : open ? home : '' });
+		try {
+			play({ ...state, section, view: name.startsWith(`${section}-`) ? state.view : open ? home : '' });
+		} catch (error) {
+			// An animation never gets in the way of an update. The page stays still from here on.
+			animation.play = null;
+			console.error(error);
+			return;
+		}
 		// It has its turn when the player sees an install end well. After a failure, or when they were
 		// somewhere else, it is still new.
 		if (!operation) return;
 		if (operation.watched && open && state.phase === 'done') bridge.animationPlayed(name);
 		operation.watched = open && state.phase === 'installing';
+		operation.begun ||= operation.watched;
 	}
 
 	function animate(state) {
@@ -294,7 +302,10 @@
 				if (animation !== mine || !sheet) return;
 				sheet.disabled = false;
 				Object.assign(mine, { sheet, play: window.updateAnimations[name] });
-				playAnimation(JSON.parse(animatedState));
+				// An install that a pop-up started is quicker than these files. It has a beginning too.
+				const now = JSON.parse(animatedState);
+				if (now.phase === 'installing' && !operation.begun) playAnimation({ ...now, phase: 'idle', percent: null, detail: '' });
+				playAnimation(now);
 			});
 			return;
 		}
@@ -344,8 +355,9 @@
 		byId('update-dialogue').classList.toggle('working', showBar);
 		setText('update-question', text);
 		byId('update-question').classList.toggle('is-error', error || failed);
-		setText('update-detail', (!showBar && ROW_HELP[currentRow?.id]?.()) || detail || '');
-		keepRoomForHelp(text, showBar);
+		// A result stays, wherever the mouse is: it says that Anki has to restart.
+		setText('update-detail', (!task && ROW_HELP[currentRow?.id]?.()) || detail || '');
+		keepRoomForHelp(text, task);
 		byId('update-detail').title = showBar ? detail || '' : '';
 		setVisible(byId('update-progress'), showBar);
 		if (showBar) {
@@ -426,7 +438,8 @@
 	}
 
 	// ---------- Rows ----------
-	// The dialogue box explains the row with the cursor on its second line.
+	// The dialogue box explains the row with the cursor on its second line, unless
+	// something runs or has just ended.
 	const ROW_HELP = {
 		'channel-row': () => {
 			const { channel, state } = updateData;
@@ -1544,6 +1557,29 @@
 		});
 	}
 
+	// "Update Now" in a pop-up outside this page was the question, so nothing is asked again.
+	// Python keeps it until the page is free, and forgets it when the window is closed.
+	function askForPrompted() {
+		if (bridge && updateData && !busyOperations.size) bridge.takePrompted(installPrompted);
+	}
+
+	function installPrompted(prompted) {
+		if (!prompted) return;
+		const { source_type: type, source_name: name } = prompted;
+		modalSession?.close();
+		const preRelease = type === 'branch' && name === 'main';
+		section = type === 'release' || preRelease ? 'releases' : 'developer';
+		if (section === 'developer') selectedDeveloperView = updateData.show_branch_views ? 'current' : 'source';
+		else selectedReleaseView = preRelease ? 'pre-release' : updateData.releases.find((entry) => entry.name === name).channel;
+		selectedRelease = type === 'release' ? name : '';
+		switchView();
+		if (section === 'developer' && !developerData && !developerLoading) loadDeveloperData();
+		// A Git checkout has to be clean first, so there the player goes on from here.
+		if (updateData.git_clone) return;
+		// By its name, so that it is what the pop-up said.
+		startInstall(type, name, type === 'release' ? `Installing ${name}` : `Updating ${preRelease ? 'the pre-release' : `branch ${name}`}`);
+	}
+
 	function installedExternalSource() {
 		if (!updateData) return null;
 		const source = sourceLinkTarget('installed');
@@ -1732,6 +1768,7 @@
 		if (!data.show_branch_views) selectedDeveloperView = 'source';
 		renderGit(data);
 		renderPage();
+		askForPrompted();
 	};
 
 	// Python looks for updates by itself. New sprites it found need no second check.
@@ -1798,6 +1835,7 @@
 		}
 		if (data.busy && data.kind === 'sprites-install') setOperation({ view: 'sprites', text: 'Updating sprites', percent: 0, installing: true });
 		renderDialogue();
+		askForPrompted();
 	};
 
 	window.onUpdateInstallStarted = () => {
@@ -1808,18 +1846,18 @@
 	window.onUpdateStatus = (data) => setOperation({ detail: data.message });
 
 	window.onUpdateFinished = (data) => {
-		const status = (data.status || data.message || '').replace(/^Update complete[.!]?\s*/i, '');
 		if (data.sprites) spritesAreNew();
 		else if (data.success && data.sprites === null) spriteCheck = { status: '' };
 		const missing = data.sprites === false ? ' The sprites could not be updated. You can try again under Sprites.' : '';
-		finishOperation(data.success, data.message || 'The update failed.', (status || 'Restart Anki to use the new version.') + missing);
+		const restart = `Restart Anki to use the new version.${missing}`;
+		finishOperation(data.success, data.message || 'The update failed.', restart);
 		// Where the install began the dialogue box says it, and a pop-up would
 		// cover the end of the animation. Anywhere else only a pop-up can tell.
 		if (operation.view === currentView()) return;
 		if (data.success) {
 			showModal(
 				'Update complete',
-				`Restart Anki to use the new version.${missing}`,
+				restart,
 				'Close',
 				null,
 				{ showCancel: false },

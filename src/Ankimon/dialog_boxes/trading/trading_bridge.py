@@ -1,10 +1,12 @@
-"""The trade window: one web page in its own small window.
+"""The trade window: one web page in the Ankimon pixel window.
 
 Opened by the Pokémon PC's Trade button (``pc_bridge.py`` → ``PokemonTrade``).
-Independent of the web shell — it holds one ``QDialog``, one
-``QWebEngineView``, one ``QWebChannel`` and one bridge, and it registers no
-screen anywhere. The trade's mechanism lives in ``trading.py``; this file
-presents it and passes the page's calls on.
+Independent of the web shell — one ``QDialog``, one ``QWebEngineView``, one
+``QWebChannel`` and one bridge, registered in ``channel_policy`` like the other
+small windows (the Item Wishlist's pop-up, the Anki updater). Like them it has
+no system frame: only the page's stepped box shows, and the page reports its
+height so the window fits it. The trade's mechanism lives in ``trading.py``;
+this file presents it and passes the page's calls on.
 
 The page gets the palette that Settings → Color theme chooses: the theme
 script runs before the first paint, and again whenever Anki's theme changes.
@@ -22,10 +24,16 @@ from PyQt6.QtGui import QBitmap, QColor, QImage, QRegion
 from PyQt6.QtWebChannel import QWebChannel
 
 from ...ankimon_items_web import web_theme
+from ...ankimon_items_web.channel_policy import register_screen_bridges
 from ...functions.gui_functions import set_window_icon
 from ...functions.sprite_functions import get_sprite_path
 from ...resources import addon_dir
 from ...services import services
+
+SCREEN = "trading"
+PAGE = addon_dir / "dialog_boxes" / "trading" / "trading.html"
+# The page's box is 460 wide (trading.css) and fills the window.
+_TRADE_WIDTH = 460
 
 
 @lru_cache(maxsize=4096)
@@ -133,9 +141,10 @@ class TradingBridge(QObject):
             name=trade.name,
             individual=trade,
         )
+        pending = trade.pending_trade()
         return {
             "ok": True,
-            "name": trade.display_name,
+            "name": trade.own_name(),
             "shiny": bool(trade.shiny),
             "level": trade.level,
             "code": trade.trade_code(False),
@@ -143,6 +152,15 @@ class TradingBridge(QObject):
             "art": art,
             "ground": self._ground_type(trade.id),
             "show_sprites": _should_show_sprites(),
+            "locked": bool(trade.unlock_level),
+            "pending": (
+                {
+                    "partner_name": pending.get("partner_name"),
+                    "partner_password": pending.get("partner_password") or "",
+                }
+                if pending
+                else None
+            ),
         }
 
     @pyqtSlot(bool, result="QVariant")
@@ -187,14 +205,36 @@ class TradingBridge(QObject):
 
     @pyqtSlot(str, result="QVariant")
     @_answer
+    def saveTrade(self, partner_password):
+        return self._trade.save_trade(partner_password)
+
+    @pyqtSlot(result="QVariant")
+    @_answer
+    def resumeTrade(self):
+        return self._trade.resume_trade()
+
+    @pyqtSlot(result="QVariant")
+    @_answer
+    def forgetTrade(self):
+        services.db.delete_pending_trade(self._trade.individual_id)
+        return {"ok": True}
+
+    @pyqtSlot(str, result="QVariant")
+    @_answer
     def copyToClipboard(self, text):
         mw.app.clipboard().setText(text)
         return {"ok": True}
 
     @pyqtSlot(result="QVariant")
-    @_answer
     def closeWindow(self):
         self._w.close()
+        return {"ok": True}
+
+    @pyqtSlot(int, result="QVariant")
+    def fit(self, height):
+        """The page reports the height of its box, so the window fits it."""
+        if isinstance(height, (int, float)) and height > 0:
+            self._w.setFixedHeight(max(200, int(height)))
         return {"ok": True}
 
     def _sprite_of(self, id, shiny, gender, name, individual):
@@ -230,7 +270,11 @@ class TradingBridge(QObject):
 
 
 class TradeWindow(QDialog):
-    """The trade, shown as a web page in its own small window."""
+    """The trade, shown as a stepped pixel box in its own small window.
+
+    Like the Item Wishlist's pop-up it has no system frame, so only the box
+    shows. The page reports its height (``fit``), and the window follows.
+    """
 
     def __init__(self, trade, parent_window=None):
         parent = parent_window if parent_window is not None else mw
@@ -238,19 +282,28 @@ class TradeWindow(QDialog):
         set_window_icon(self)
         self._trade = trade
         self.setWindowTitle(f"Trade Pokémon: {trade.display_name}")
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint  # Or its corners look square.
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setMinimumSize(440, 640)
+        self.setFixedSize(_TRADE_WIDTH, 320)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.profile = QWebEngineProfile(self)
         self._view = QWebEngineView(self)
         self._view.setPage(TradePage(self.profile, services.logger, self._view))
+        # The corners of the box stay see-through.
+        self._view.page().setBackgroundColor(QColor(0, 0, 0, 0))
+        self._view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         layout.addWidget(self._view)
 
         self._bridge = TradingBridge(trade, self)
         self._channel = QWebChannel(self._view)
-        self._channel.registerObject("trade", self._bridge)
+        register_screen_bridges(self._channel, SCREEN, {"trade": self._bridge})
         self._view.page().setWebChannel(self._channel)
 
         self._loaded = False
@@ -258,11 +311,7 @@ class TradeWindow(QDialog):
         self.apply_theme()
         gui_hooks.theme_did_change.append(self.apply_theme)
 
-        self._view.setUrl(
-            QUrl.fromLocalFile(
-                (addon_dir / "dialog_boxes" / "trading" / "trading.html").as_posix()
-            )
-        )
+        self._view.setUrl(QUrl.fromLocalFile(PAGE.as_posix()))
 
     def apply_theme(self, *_args):
         """Show the page in the theme chosen under Settings → Color theme."""
@@ -274,7 +323,8 @@ class TradeWindow(QDialog):
         except Exception:
             pass
         theme = web_theme.resolve_theme(choice, theme_manager.night_mode)
-        self._view.page().setBackgroundColor(QColor(web_theme.WINDOW_BACKGROUND[theme]))
+        # The window is translucent: only the page's box paints, in both themes.
+        self._view.page().setBackgroundColor(QColor(0, 0, 0, 0))
         # The page loads once, but the theme may change before it does: keep
         # the script that runs at document creation carrying the current
         # palette, and move an already-loaded page over right away.

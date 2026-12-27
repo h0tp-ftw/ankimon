@@ -157,6 +157,33 @@ def check_and_show_changelog(online_connectivity: bool, ssh: bool, no_more_news:
     run_query(download_changelog, done, done)
 
 
+# How long an update pop-up waits for Ankimon to start.
+_START_WAIT_SECONDS = 60
+
+
+def _offer_update(show, reason: str) -> None:
+    """Open an update pop-up as soon as Ankimon can also install the update.
+
+    Start-up builds the window that installs it. If that fails or never ends, the
+    pop-up comes anyway, because the update may be what repairs it.
+    """
+    started = time.monotonic()
+
+    def check():
+        ready = getattr(services, "startup_finished", False)
+        if not (
+            ready
+            or getattr(services, "_start_failed", False)
+            or time.monotonic() - started >= _START_WAIT_SECONDS
+        ):
+            call_when_anki_idle(check, reason=reason, delay_ms=250)
+        # It may have been installed in the Update Manager by now.
+        elif update_notice.waiting().get("version"):
+            show()
+
+    call_when_anki_idle(check, reason=reason)
+
+
 def _is_snoozed(state: dict) -> bool:
     """True while a weekly ``skip_until`` snooze (set from either the branch or
     release update prompt) is still active. ``skip_until`` lives in the
@@ -166,11 +193,11 @@ def _is_snoozed(state: dict) -> bool:
     return isinstance(skip_until, (int, float)) and time.time() < skip_until
 
 
-def open_help_window(online_connectivity):
+def open_help_window():
     try:
         from .pyobj.help_window import HelpWindow
 
-        help_dialog = HelpWindow(online_connectivity)
+        help_dialog = HelpWindow()
         help_dialog.exec()
     except Exception as e:
         show_warning_with_traceback(
@@ -301,7 +328,7 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
         if local_sha != remote_sha:
             from .pyobj.update_dialog import show_branch_update_prompt
 
-            call_when_anki_idle(
+            _offer_update(
                 lambda: show_branch_update_prompt(source_name, remote_sha, commits),
                 reason="branch update notification",
             )
@@ -380,7 +407,7 @@ def _poll_release_channel(channel: str):
         if is_newer:
             from .pyobj.update_dialog import show_release_update_prompt
 
-            call_when_anki_idle(
+            _offer_update(
                 lambda: show_release_update_prompt(channel, release),
                 reason="release update notification",
             )

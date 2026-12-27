@@ -18,6 +18,8 @@
 
 /* Before and after, somebody looks over the edge of the panel. */
 .lineup > .lineup-peek { right: calc((100% - var(--page-width)) / 2 + 74px); bottom: calc(-1 * var(--gap)); width: 48px; height: 46px; overflow: hidden; }
+/* Without tabs the edge is right under the button for GitHub, so there it is beside that. */
+.section-tabs.hidden + .lineup > .lineup-peek { right: calc((100% - var(--page-width)) / 2 + 156px); }
 .lineup:not([data-act="peek"]) > .lineup-peek, .scrolled:not(.dozes) > .lineup-peek { visibility: hidden; }
 .scrolled.dozes > .lineup-peek { bottom: 0; }
 
@@ -104,8 +106,8 @@ body:has(.culprit) #update-dialogue img { visibility: hidden; }
 	[data-act="rest"] > .lineup-view { display: none; }
 	.lineup[data-act="rest"] > .lineup-peek { visibility: visible; }
 }
-.ankimon-sprites-hidden .lineup { display: none; }
-@media (max-width: 535px) { body:has(.culprit) .dialogue-text { padding-left: 90px; } }
+/* Without a picture in the dialogue box, the text makes room for the orb. */
+.ankimon-sprites-hidden:has(.culprit) .dialogue-text, body:has(.culprit.alone) .dialogue-text { padding-left: 90px; }
 
 .quiet, .quiet * { transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .lineup, .lineup * { animation: none !important; transition: none !important; } }

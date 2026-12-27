@@ -25,6 +25,7 @@ os.environ.setdefault(
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
+from PyQt6.QtWebEngineCore import qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
@@ -45,7 +46,8 @@ def main() -> int:
     ids = {}
     for species, level in TEAM + BOX:
         pokemon = build_pokemon({"species": species, "level": level})
-        db.save_pokemon(pokemon.to_dict())
+        gift = {"gift_id": "probe"} if species == "snorlax" else {}
+        db.save_pokemon({**pokemon.to_dict(), **gift})
         ids[species] = str(pokemon.individual_id)
     db.set_main_pokemon(ids["eevee"])
     db.save_team([{"individual_id": ids[species]} for species, _ in TEAM])
@@ -132,10 +134,12 @@ def main() -> int:
     # Switch a slot, fill an empty one and give XP Share to a team member.
     command(0, "Switch")
     # The hint can be read, and an arrow with the focus gets a gold line.
-    hint = "getComputedStyle(document.getElementById('picker-search'), '::placeholder').color"
-    assert js(f"return {hint}") == {"dark": "rgb(148, 161, 179)", "light": "rgb(79, 90, 102)"}[
-        js("return document.documentElement.dataset.theme") or "dark"
-    ]
+    # Chromium 122 (Anki 25.09) and older give the color of the field for its hint.
+    if int(qWebEngineChromiumVersion().split(".")[0]) > 122:
+        hint = "getComputedStyle(document.getElementById('picker-search'), '::placeholder').color"
+        assert js(f"return {hint}") == {"dark": "rgb(148, 161, 179)", "light": "rgb(79, 90, 102)"}[
+            js("return document.documentElement.dataset.theme") or "dark"
+        ]
     outline, line = tab_to("#picker .px-arrow")
     gold = js(
         "const probe = document.body.appendChild(document.createElement('i'));"
@@ -189,14 +193,79 @@ def main() -> int:
     assert _wait_until(lambda: text("#team-count") == "4/6"), text("#team-count")
     names = [text(f"#slot-{slot} .px-name") for slot in range(6)]
     assert names == [
-        "Snorlax",
+        "Gift Snorlax",  # Only for screen readers. The name is purple.
         "Eevee",
         "Charizard",
         "Lapras",
         "Add Pokémon",
         "Add Pokémon",
     ], names
+    assert js("return document.querySelector('#slot-0 .px-gift').dataset.tip") == "Gift"
     assert "Pikachu" in text("#xp-share")
+
+    # The team changes behind the open page, as when a Shedinja joins. Save Team must
+    # not undo that. It shows the saved team, and then the player can save again.
+    changed = ["snorlax", "eevee", "charizard", "lapras", "pikachu"]
+    db.save_team([{"individual_id": ids[species]} for species in changed])
+    command(1, "Remove")
+    click("#save-btn")
+    assert _wait_until(lambda: text("#team-count") == "5/6"), text("#team-count")
+    assert "Nothing was saved" in text("#toast") and text("#save-status") == "All saved"
+    assert stored() == (changed, "pikachu"), stored()
+    command(4, "Remove")
+    click("#save-btn")
+    assert _wait_until(lambda: stored() == (changed[:4], "pikachu")), stored()
+    assert _wait_until(lambda: text("#save-status") == "All saved")
+
+    # More saves work without opening the page again.
+    command(3, "Remove")
+    click("#save-btn")
+    assert _wait_until(lambda: stored() == (changed[:3], "pikachu")), stored()
+    assert _wait_until(lambda: text("#save-status") == "All saved")
+    click("#slot-3")
+    pick("Lapras")
+    click("#save-btn")
+    assert _wait_until(lambda: stored() == (changed[:4], "pikachu")), stored()
+    assert _wait_until(lambda: text("#save-status") == "All saved")
+
+    # A team that can't be read looks empty, but is never saved as an empty one.
+    read, db.get_team = db.get_team, lambda: 1 / 0
+    window.push_screen_data()
+    assert _wait_until(lambda: text("#team-count") == "0/6"), text("#team-count")
+    assert "could not be read" in text("#toast")
+    db.get_team = read
+    click("#slot-0")
+    pick("Lapras")
+    click("#save-btn")
+    assert _wait_until(lambda: text("#team-count") == "4/6"), text("#team-count")
+    assert "Nothing was saved" in text("#toast")
+    assert stored() == (changed[:4], "pikachu"), stored()
+
+    # A gift that waits for a trainer level is in the list, but can't be chosen (#1435).
+    pikachu, before = db.get_pokemon(ids["pikachu"]), stored()
+    db.save_pokemon({**pikachu, "unlock_level": 50})
+    db.save_team([{"individual_id": ids[species]} for species in changed[:4]])
+    window.push_screen_data()
+    assert _wait_until(lambda: text("#xp-share") == "Nobody"), text("#xp-share")
+    click("#slot-4")
+    pick("Pikachu")
+    locked = "document.querySelector('.pick[data-id=\"%s\"]')" % ids["pikachu"]
+    assert js(f"return {locked}.ariaDisabled") == "true"
+    assert js(f"return {locked}.querySelector('.px-tag').textContent") == "Locked"
+    why = "Pikachu: Locked until your trainer level is 50. You are at %d." % (settings.get("trainer.level") or 0)
+    assert js(f"return {locked}.dataset.pick") == why
+    if folder := os.environ.get("ANKIMON_PROOF_SCREENSHOTS"):
+        js(f"{locked}.focus()")
+        QTest.qWait(400)
+        pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
+        assert window.grab().save(str(pathlib.Path(folder) / "team-picker-lock.png"))
+    assert text("#team-count") == "4/6", "a locked gift joined the team"
+    db.replace_pokemon({**pikachu, "individual_id": "open"}, ids["pikachu"])
+    ids["pikachu"] = "open"
+    settings.set("trainer.xp_share", "open")
+    window.push_screen_data()
+    assert _wait_until(lambda: "Pikachu" in text("#xp-share")), text("#xp-share")
+    assert stored() == before, stored()
 
     # A refresh while a menu and the picker are open closes both.
     click("#slot-1")
@@ -218,6 +287,8 @@ def main() -> int:
         " [...fighter.querySelectorAll('.signs span')].map((s) => s.textContent).join())"
     )
     assert signs == ["", "", "Takes 4x", "Hits hard,Takes double"], signs
+    # Snorlax is a gift. The ground is darker then, because its name is purple.
+    assert js("return getComputedStyle(document.getElementById('stage')).getPropertyValue('--deep').trim()") == "10%"
 
     # With sprites hidden, a Poké Ball stands in for each of the four.
     balls = (

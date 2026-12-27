@@ -26,6 +26,7 @@ House pattern: mock aqt + the collaborating Ankimon modules in
 """
 
 import importlib.util
+import logging
 import sys
 import types
 from pathlib import Path
@@ -86,6 +87,8 @@ class FakeLogger:
 
 
 class FakeSettings:
+    load_error = None
+
     def __init__(self, config=None):
         self.config = dict(config or {})
         self.set_calls = []
@@ -105,6 +108,7 @@ class FakeDB:
     def __init__(self, migrated=True, pokemon_count=3, user_data=None):
         self.migrated = migrated
         self.pokemon_count = pokemon_count
+        self.main_pokemon = {"name": "Pikachu"} if pokemon_count else None
         self.user_data = dict(user_data or {})
 
     def is_migrated(self):
@@ -112,6 +116,9 @@ class FakeDB:
 
     def get_pokemon_count(self):
         return self.pokemon_count
+
+    def get_main_pokemon(self):
+        return self.main_pokemon
 
     def get_user_data(self, key, default=None):
         return self.user_data.get(key, default)
@@ -140,6 +147,13 @@ class FakeTracker:
     def __init__(self, calls):
         self.calls = calls
         self.pokemon_encounter = 99
+        # Answered while the add-on was still starting.
+        self.multiplier_card_ratings_count = {
+            "again": 1,
+            "hard": 0,
+            "good": 0,
+            "easy": 0,
+        }
 
     def randomize_battle_scene(self):
         self.calls.append(("randomize_battle_scene",))
@@ -247,6 +261,14 @@ def startup_env(monkeypatch, tmp_path):
             pokemon_history_path="history",
             user_path_credentials="credentials",
             rate_path="rate",
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.learnset_retrieval",
+        _stub_module(
+            "Ankimon.functions.learnset_retrieval",
+            warm_learnset_cache=rec("warm_learnset_cache", 1200),
         ),
     )
     monkeypatch.setitem(
@@ -402,7 +424,7 @@ def test_background_checks_do_no_ui_work_and_return_contract(startup_env):
     assert results["collected_pokemon_ids"] == {1, 4, 7}
     assert results["database_complete"] is True
     assert results["enemy_info"] == ENEMY_INFO
-    assert results["needs_starter"] is False  # pokemon_count > 0
+    assert results["needs_starter"] is False  # there is a main Pokemon
     assert results["needs_rating"] is False  # no badges
 
     # The aqt-free half must not have touched any UI collaborator.
@@ -417,6 +439,7 @@ def test_background_checks_do_no_ui_work_and_return_contract(startup_env):
     assert _called(env, "count_items_and_rewrite")
     assert _called(env, "warm_evolution_caches")
     assert _called(env, "warm_tm_learnset_cache")
+    assert _called(env, "warm_learnset_cache")
 
 
 def test_background_checks_warm_the_evolution_table(startup_env):
@@ -442,6 +465,14 @@ def test_background_checks_warm_the_tm_learnset_table(startup_env):
     env.mod.run_startup_background_checks()
 
     assert len(_called(env, "warm_tm_learnset_cache")) == 1
+
+
+def test_background_checks_warm_the_learnset_table(startup_env):
+    """Level-up learnset JSON is bundled static data and must warm off the GUI path."""
+    env = startup_env
+    env.mod.run_startup_background_checks()
+
+    assert len(_called(env, "warm_learnset_cache")) == 1
 
 
 def test_evolution_table_is_warmed_even_when_assets_are_missing(startup_env):
@@ -499,9 +530,33 @@ def test_a_failing_tm_warm_cannot_fail_the_boot(startup_env, monkeypatch):
     )
 
 
-def test_background_checks_flag_starter_and_rating(startup_env):
+def test_a_failing_learnset_warm_cannot_fail_the_boot(startup_env, monkeypatch):
     env = startup_env
-    env.db.pokemon_count = 0
+
+    def boom():
+        raise OSError("learnset data unreadable")
+
+    monkeypatch.setattr(env.mod, "warm_learnset_cache", boom)
+
+    results = env.mod.run_startup_background_checks()
+
+    assert results["database_complete"] is True
+    assert _called(env, "count_items_and_rewrite")
+    assert any(
+        call[0] == "log"
+        and call[1] == "error"
+        and "learnset data unreadable" in call[2]
+        for call in env.calls
+    )
+
+
+# A caught Pokemon does not become the main one, so a player who closed the
+# starter window can own some and still have nobody to battle with (#1316).
+@pytest.mark.parametrize("pokemon_count", [0, 3])
+def test_background_checks_flag_starter_and_rating(startup_env, pokemon_count):
+    env = startup_env
+    env.db.pokemon_count = pokemon_count
+    env.db.main_pokemon = None
     env.badges = ["boulder", "cascade"]
 
     results = env.mod.run_startup_background_checks()
@@ -535,6 +590,7 @@ def test_ui_callbacks_apply_first_enemy_and_reset_tracker(startup_env):
     assert env.enemy.current_hp == env.enemy.hp == env.enemy.max_hp == 42
     assert _called(env, "randomize_battle_scene")
     assert env.tracker.pokemon_encounter == 0
+    assert not any(env.tracker.multiplier_card_ratings_count.values())
 
 
 SAVED_ENCOUNTER = {
@@ -576,6 +632,13 @@ def test_saved_encounter_is_resumed_instead_of_rerolled(startup_env):
     assert env.enemy.update_kwargs["current_hp"] == 77
     assert env.enemy.update_kwargs["volatile_status"] == set()
     assert _called(env, "randomize_battle_scene")
+    # A card answered before the boot finished is not part of the first round.
+    assert env.tracker.multiplier_card_ratings_count == {
+        "again": 0,
+        "hard": 0,
+        "good": 0,
+        "easy": 0,
+    }
 
 
 def test_saved_encounter_from_disabled_generation_is_rerolled(startup_env):
@@ -640,6 +703,34 @@ def test_backup_error_is_reported_on_the_ui_side(startup_env):
     assert warn_calls[0][2]["exception"] is boom
 
 
+def test_unreadable_settings_are_reported_on_the_ui_side(startup_env, monkeypatch):
+    """The player sees 0 cash then, and has to know that it is not gone."""
+    env = startup_env
+    boom = RuntimeError("database is locked")
+    monkeypatch.setattr(env.mod.settings_obj, "load_error", boom)
+
+    env.mod.run_startup_ui_callbacks(env.mod.run_startup_background_checks())
+
+    (warning,) = _called(env, "show_warning_with_traceback")
+    assert warning[2]["exception"] is boom
+    assert "still in your save" in warning[2]["message"]
+
+
+def test_unreadable_settings_hold_the_migration_back(startup_env, monkeypatch):
+    """It puts config.obf and mypokemon.json away, and the next start needs them to
+    find the old settings."""
+    env = startup_env
+    env.db.migrated = False
+    monkeypatch.setattr(env.mod.settings_obj, "load_error", RuntimeError("locked"))
+
+    results = env.mod.run_startup_background_checks()
+    assert env.mod.run_startup_ui_callbacks(results) is None
+
+    assert _called(env, "show_migration_dialog_if_needed") == []
+    (warning,) = _called(env, "show_warning_with_traceback")
+    assert "did not import your old save yet" in warning[2]["message"]
+
+
 def test_migration_dialog_shown_only_when_not_migrated(startup_env):
     env = startup_env
     env.db.migrated = False
@@ -656,9 +747,16 @@ def test_successful_migration_refreshes_the_shared_main(
 ):
     env = startup_env
     env.db.migrated = False
+    env.db.pokemon_count, env.db.main_pokemon = 0, None
     results = env.mod.run_startup_background_checks()
+
+    def migrate(*args):
+        env.db.pokemon_count = 3
+        env.db.main_pokemon = None if released else {"name": "Pikachu"}
+        return True
+
     dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
-    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: True)
+    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", migrate)
     refreshed = []
     placeholder = SimpleNamespace(to_dict=lambda: {"level": 5})
     env.main_pokemon.update_stats = lambda **fields: vars(env.main_pokemon).update(
@@ -680,6 +778,7 @@ def test_successful_migration_refreshes_the_shared_main(
     env.mod.run_startup_ui_callbacks(results)
     assert refreshed == [env.main_pokemon]
     assert env.main_pokemon.level == (5 if released else 32)
+    assert bool(env.starter_window.calls) is released
 
 
 @pytest.mark.parametrize("problem", [None, OSError("disk full")])
@@ -724,6 +823,7 @@ def test_cancelled_migration_does_not_start_a_new_save(startup_env, monkeypatch)
     env = startup_env
     env.db.migrated = False
     env.db.pokemon_count = 0
+    env.db.main_pokemon = None
     results = env.mod.run_startup_background_checks()
     dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
     monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: False)
@@ -961,6 +1061,10 @@ def boot_env(monkeypatch):
         reviewer=SimpleNamespace(Reviewer=type("Reviewer", (), {})),
     )
     monkeypatch.setitem(sys.modules, "aqt", aqt_stub)
+    # Whatever Anki is installed. What older ones need is in test_older_anki.py.
+    monkeypatch.setitem(
+        sys.modules, "anki.buildinfo", _stub_module("anki.buildinfo", version="26.11")
+    )
     monkeypatch.setitem(
         sys.modules,
         "aqt.qt",
@@ -1042,7 +1146,7 @@ def boot_env(monkeypatch):
             "Ankimon.resources",
             ensure_ankimon_infrastructure=rec("ensure_ankimon_infrastructure"),
             user_path="user_path",
-            addon_dir="addon_dir",
+            addon_dir=_src / "Ankimon",
         ),
         "Ankimon.singletons": singletons,
         "Ankimon.functions.url_functions": _stub_module(
@@ -1186,6 +1290,18 @@ def _first(env, name):
         if c[0] == name:
             return c
     raise AssertionError(f"{name} was never called")
+
+
+def test_boot_fills_the_gaps_of_an_older_anki_first(boot_env, monkeypatch):
+    """Without them, the boot ends at its first QueryOp in Anki 2.1.66."""
+    version = _stub_module("anki.buildinfo", version="2.1.66")
+    monkeypatch.setitem(sys.modules, "anki.buildinfo", version)
+    monkeypatch.delattr(SyncQueryOp, "without_collection")
+    log = logging.getLogger("Ankimon")
+    monkeypatch.setattr(log, "handlers", log.handlers[:])
+    monkeypatch.setattr(log, "propagate", log.propagate)
+    boot_env.exec_init()
+    assert "create_menu_actions" in _names(boot_env)
 
 
 def test_boot_ordering_background_then_ui_then_menu(boot_env):
@@ -1383,13 +1499,12 @@ def test_menu_gets_base_call_shape_no_none_placeholders(boot_env):
 
     menu = _first(boot_env, "create_menu_actions")
     args = menu[1]
-    assert len(args) == 30
+    assert len(args) == 29
     # exp passed 11 None placeholders; the port passes base's real objects.
     assert not any(arg is None for arg in args)
     assert args[0] is True  # database_complete
-    assert args[1] is True  # online_connectivity (real result)
-    assert args[2] is boot_env.singletons.item_window
-    assert args[3] is boot_env.singletons.test_window
+    assert args[1] is boot_env.singletons.item_window
+    assert args[2] is boot_env.singletons.test_window
     assert args[-1] is mod.backup_manager
 
 
@@ -1575,4 +1690,40 @@ def test_anki_still_offers_a_fix_when_a_delayed_start_cannot_open_the_save(
     assert offered("ankimon") == []
     start(profile_open=True)
     assert _names(boot_env).count("anki_checks_again") == 1
+    assert offered("ankimon") == ["ankimon"]
+
+
+@pytest.mark.parametrize("delayed", [False, True])
+def test_missing_engine_offers_repair_before_game_initialization(
+    boot_env, tmp_path, monkeypatch, delayed
+):
+    class AbortAddonImport(Exception):
+        pass
+
+    warnings = []
+    monkeypatch.setattr(sys.modules["Ankimon.resources"], "addon_dir", tmp_path)
+    monkeypatch.setitem(
+        sys.modules,
+        "aqt.addons",
+        _stub_module("aqt.addons", AbortAddonImport=AbortAddonImport),
+    )
+    monkeypatch.setattr(
+        sys.modules["aqt"],
+        "utils",
+        SimpleNamespace(showWarning=warnings.append),
+        raising=False,
+    )
+    offered = _anki_offers(boot_env)
+    if delayed:
+        start = _delayed_boot(boot_env, monkeypatch)
+        start(profile_open=True)
+    else:
+        with pytest.raises(AbortAddonImport):
+            boot_env.exec_init()
+    while boot_env.timers:
+        boot_env.timers.pop(0)()
+    assert len(warnings) == 1
+    assert "Ankimon.ankiaddon" in warnings[0] and "Install from file" in warnings[0]
+    assert "register_card_hooks" not in _names(boot_env)
+    assert "run_startup_background_checks" not in _names(boot_env)
     assert offered("ankimon") == ["ankimon"]

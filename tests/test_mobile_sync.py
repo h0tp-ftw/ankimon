@@ -210,6 +210,23 @@ def test_history_add_get_clear_and_none_safety(mobile_db):
     assert db.get_mobile_history() == []
 
 
+def test_history_knows_a_gift_without_a_new_column(mobile_db):
+    """AnkiSync refuses a save with a column that the other computer doesn't have."""
+    from Ankimon.save_sync import _TABLES
+
+    db, _ = mobile_db
+    looks = [(False, False), (True, False), (False, True), (True, True)]
+    for time, (shiny, gift) in enumerate(looks):
+        db.add_mobile_history_entry({
+            "timestamp": -time, "outcome": "caught",
+            "companion_shiny": shiny, "companion_gift": gift,
+        })
+    rows = db.get_mobile_history()
+    assert [(r["companion_shiny"], r["companion_gift"]) for r in rows] == looks
+    columns = db.execute("PRAGMA table_info(mobile_battle_history)").fetchall()
+    assert [c[1] for c in columns] == _TABLES["mobile_battle_history"].split(",")
+
+
 def test_legacy_mobile_history_keeps_rows_after_upgrade(tmp_path):
     import sqlite3
 
@@ -281,43 +298,43 @@ def test_record_desktop_review_durably_records_without_advancing_watermark(mobil
         ms.clear_desktop_session()
 
 
-def test_record_desktop_review_durable_write_follows_mobile_enabled(mobile_db):
+@pytest.mark.parametrize("enabled", [True, False])
+def test_record_desktop_review_is_durable_whether_mobile_is_on_or_off(mobile_db, enabled):
     db, _ = mobile_db
     prev_settings = services.settings
-    # Detection runs whenever mobile.enabled — it is driven by Anki's native
-    # AnkiWeb sync and is DECOUPLED from the legacy misc.ankiweb_sync file-sync
-    # toggle — so the durable de-dupe record must be written in that same config.
-    # Gating it on misc.ankiweb_sync (off by default) while detection ignored the
-    # flag meant a restart lost the in-memory set and re-queued already-battled
-    # desktop reviews as phantom mobile battles (double XP).
-    services.settings = _Settings({"mobile.enabled": True})
+    # The setting can be switched on later, so it must not decide what is saved.
+    services.settings = _Settings({"mobile.enabled": enabled})
     try:
         ms.record_desktop_review(2000)
-        assert 2000 in ms.get_desktop_session_revlog_ids()
-        # Durable write happens even with misc.ankiweb_sync off (the fix):
         assert db.get_desktop_processed_revlog_ids() == {2000}
         # It survives an in-memory clear (a mid-session restart):
         ms.clear_desktop_session()
         assert 2000 in ms.get_desktop_session_revlog_ids()
     finally:
         services.settings = prev_settings
-        db.clear_desktop_processed_reviews()
-        ms.clear_desktop_session()
 
 
-def test_record_desktop_review_skips_durable_write_when_mobile_disabled(mobile_db):
+def test_desktop_reviews_stay_out_of_the_queue_after_mobile_is_switched_on(mobile_db):
     db, _ = mobile_db
     prev_settings = services.settings
-    # With mobile disabled, detection never runs, so the durable record (an fsync)
-    # is pointless and skipped; the in-memory session set still de-dupes.
-    services.settings = _Settings({"mobile.enabled": False})
+    settings = services.settings = _Settings({"mobile.enabled": False})
+    db.set_mobile_watermark(10)
+    # 20 and 40 are answered on this computer, 30 on the phone.
+    col = _FakeCol([(20, 1, 3, 100, 1), (30, 2, 3, 100, 1), (40, 3, 3, 100, 1)])
     try:
-        ms.record_desktop_review(2000)
-        assert 2000 in ms.get_desktop_session_revlog_ids()
+        ms.record_desktop_review(20, card_id=1)
+        ms.record_desktop_review(40, card_id=3)
+        assert ms.process_mobile_reviews_after_sync(col, db, settings, _Logger()) == 0
+        ms.clear_desktop_session()  # Anki is restarted
+
+        settings.set("mobile.enabled", True)
+        ms.process_mobile_reviews_after_sync(col, db, settings, _Logger())
+        batch = db.get_next_pending_mobile_batch(limit=10)
+        assert [r["revlog_id"] for r in batch] == [30]
+        # The list is no longer needed and is emptied.
         assert db.get_desktop_processed_revlog_ids() == set()
     finally:
         services.settings = prev_settings
-        ms.clear_desktop_session()
 
 
 def test_get_desktop_session_resolves_card_ids_via_col(mobile_db):
@@ -943,11 +960,16 @@ def friendship_companion(tmp_path, monkeypatch):
             db.close()
 
 
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("gift", [False, True])
 @pytest.mark.parametrize("shiny", [False, True])
-def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny):
+def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny, gift, known):
     state = friendship_companion
     main = state.create(active=True, shiny=not shiny)
+    main.gift_id = None if gift else "two"
     selected = state.create(individual_id="OTHER", shiny=shiny)
+    if gift:
+        state.db.save_pokemon({**selected.to_dict(), "gift_id": "one"})
     state.db.save_team([{"individual_id": p.individual_id} for p in (main, selected)])
     state.db.queue_mobile_battles([{"id": 100, "cid": 10, "ease": 3, "time": 5000, "type": 1}])
     host = types.ModuleType("aqt")
@@ -963,13 +985,36 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     )
     assert replay["result"]["companion_id"] == selected.individual_id
     assert replay["result"]["companion_shiny"] is shiny
+    assert replay["result"]["companion_gift"] is gift
+    if not known:  # The active Pokemon stands in for a companion without a name.
+        replay["current_pending_outcome"]["companion_name"] = ""
     result = state.sync.commit_replay_outcome(
         "defeat", replay["current_pending_outcome"], state.db, settings, None, main,
     )
     assert result.get("success"), result
     row, = state.db.get_mobile_history()
-    assert row["companion_shiny"] is shiny
+    look = (shiny, gift) if known else (not shiny, not gift)
+    assert (row["companion_shiny"], row["companion_gift"]) == look
+    assert ("gift_id" in state.db.get_pokemon("OTHER")) is gift
     assert state.db.get_pending_mobile_count() == 0
+
+
+@pytest.mark.parametrize("trainer_level", [49, 50])
+@pytest.mark.parametrize("chosen", ["LOCKED", ""])
+def test_a_locked_gift_fights_no_phone_battle(friendship_companion, monkeypatch, chosen, trainer_level):
+    """Not from the team, and not when the page names it (#1435)."""
+    state = friendship_companion
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    locked = state.create(individual_id="LOCKED")
+    state.db.save_pokemon({**locked.to_dict(), "unlock_level": 50})
+    state.db.save_team([{"individual_id": "LOCKED"}])
+    state.db.set_config_value("trainer.level", trainer_level)
+    _queue(state.db, 1)
+    _encounter(monkeypatch, state, main)
+    _bash_turns(monkeypatch, state, lambda turn: False, win_on=1)
+    shown = _preview(state, chosen, main, _Settings({"battle.cards_per_round": 1}))
+    assert shown["companion_id"] == ("MAIN" if trainer_level < 50 else "LOCKED")
 
 
 # --- Move-use evolutions (Stantler -> Wyrdeer) on mobile ----------------------

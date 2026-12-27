@@ -60,6 +60,7 @@ from .functions.condition_evolutions import (
     record_move_use,
     tracked_move,
 )
+from .functions.item_wishlist import received_detail, received_message, wished_items
 from .pyobj.error_handler import show_warning_with_traceback
 
 # Shared game state used as bare module globals below. core.bind_runtime_globals()
@@ -365,8 +366,6 @@ def init_battle_state(collected_pokemon_ids: set):
 
 
 def _get_cards_per_round() -> int:
-    # The tracker calls this while build_core is still running. Its registry
-    # settings are ready then, but this module's globals are bound only later.
     current_settings = services.settings or settings_obj
     if current_settings is None:
         return 2
@@ -380,6 +379,23 @@ def _get_cards_per_round() -> int:
         except (ValueError, IndexError):
             return 2
     return 2
+
+
+def _settle_enemy_faint(s, window):
+    """Catch or defeat the fainted wild Pokemon, or ask. True if a new one came."""
+    evo = services.evo_window
+    replaced = handle_enemy_faint(
+        main_pokemon,
+        enemy_pokemon,
+        s.collected_pokemon_ids,
+        window if is_alive(window) else None,
+        evo if is_alive(evo) else None,
+        reviewer_obj,
+        logger,
+        achievements,
+    )
+    s.mutator_full_reset = 1
+    return bool(replaced)
 
 
 @changes_encounter
@@ -414,29 +430,55 @@ def on_review_card(*args):
         s.item_receive_value -= 1
         if s.item_receive_value <= 0:
             s.item_receive_value = random.randint(3, 385)
-            # Reward the item every time this trigger fires (main granted it
-            # unconditionally). display_item() both rolls+grants the reward (via
-            # random_item -> give_item) AND paints the popup; the grant is the
-            # actual reward, the QDialog is only the visual. Two reasons we may
-            # skip the popup: the user turned it off (it interrupts reviews), or
-            # the liveness guard (F24) found the seam window dead — it may have
-            # been closed (its C++ object deleted) since boot. In both cases we
-            # still roll+grant the reward directly via random_item() so it is
-            # never silently dropped; only the popup is skipped.
+            # Reward the item every time this trigger fires. The reward is
+            # rolled and granted here, so it is never dropped: display_item()
+            # only paints it. Two reasons the pop-up may be skipped: the user
+            # turned it off (it interrupts reviews), or the liveness guard
+            # (F24) found the seam window dead — it may have been closed (its
+            # C++ object deleted) since boot. With the pop-up turned off, an
+            # item on the Item Wishlist still gets a pop-up of its own.
             item_window = services.test_window
-            show_item_popup = settings_obj.get(
-                "gui.show_reviewer_popups", True
-            ) and settings_obj.get("gui.pop_up_dialog_message_on_item", True)
-            if show_item_popup and is_alive(item_window):
+            reviewer_popups = settings_obj.get("gui.show_reviewer_popups", True)
+            show_item_popup = reviewer_popups and settings_obj.get(
+                "gui.pop_up_dialog_message_on_item", True
+            )
+            wishes = wished_items()  # An item that reaches its goal leaves the list.
+            try:
+                item_name = random_item()
+            except Exception as exc:
+                item_name = None
+                if services.logger is not None:
+                    services.logger.log("error", f"Could not grant the item reward: {exc}")
+            if show_item_popup and item_name is not None and is_alive(item_window):
                 try:
-                    item_window.display_item()
-                except RuntimeError:
-                    pass
-            else:
+                    item_window.display_item(item_name)
+                except RuntimeError as exc:
+                    if services.logger is not None:
+                        services.logger.log(
+                            "error", f"Failed to display item reward popup: {exc}"
+                        )
+            elif (
+                reviewer_popups
+                and not show_item_popup
+                and settings_obj.get(
+                    "gui.pop_up_dialog_message_wishlist_override", True
+                )
+                and item_name in wishes
+            ):
+                # Presentation only: the reward is already granted, and the
+                # rest of the review (badge, cash) is still due whether the
+                # pop-up succeeds or not. A failure here is logged, not retried.
                 try:
-                    random_item()
-                except Exception:
-                    pass
+                    services.ui.show_wishlist_popup(
+                        received_message(item_name),
+                        detail=received_detail(item_name),
+                        items=[item_name],
+                    )
+                except Exception as exc:
+                    if services.logger is not None:
+                        services.logger.log(
+                            "error", f"Failed to show the wishlist item popup: {exc}"
+                        )
             if not check_for_badge(achievements, 6):
                 receive_badge(6, achievements)
 
@@ -495,21 +537,35 @@ def on_review_card(*args):
         true_dmg_from_user_move = 0
         true_dmg_from_enemy_move = 0
 
-        if ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round():
+        round_due = ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round()
+        if round_due:
+            enemy_pokemon.ball_thrown = False
+        if round_due and getattr(enemy_pokemon, "already_caught", False) is True:
+            # It was caught, but the next wild Pokemon could not be made then.
+            # Try again instead of fighting one that is in the collection.
+            ankimon_tracker_obj.cards_battle_round = 0
+            _next_wild_pokemon()
+            encounter_replaced = True
+        elif round_due and enemy_pokemon.hp < 1:
+            # The wild Pokemon waits for Catch or Defeat. No round is fought until
+            # then, or poison and burns would go on hurting the player's Pokemon.
+            # A queued flee does nothing here: the choice ends this battle.
+            ankimon_tracker_obj.cards_battle_round = 0
+            encounter_replaced = _settle_enemy_faint(s, services.test_window)
+        elif round_due:
             ankimon_tracker_obj.cards_battle_round = 0
             ankimon_tracker_obj.attack_counter = 0
             # A flee queued from the Ankimon > Game menu takes this turn: the
             # battle ends with no exp and no capture, and a new wild Pokemon
-            # appears. Not once the enemy has fainted: then the catch/defeat
-            # decision is pending, and resolving it rolls the next encounter.
+            # appears.
             if (
                 getattr(ankimon_tracker_obj, "flee_requested", False)
-                and enemy_pokemon.hp > 0
                 and not _trapped_from_fleeing()
             ):
                 _flee_from_battle()
                 return
             ankimon_tracker_obj.pokemon_encounter += 1
+            ankimon_tracker_obj.calc_multiply_card_rating()
             multiplier = ankimon_tracker_obj.multiplier
             review_grade = ankimon_tracker_obj.last_review_grade
             is_review_based_damage_enabled = settings_obj.get(
@@ -610,6 +666,8 @@ def on_review_card(*args):
                 # The engine failed and has already shown its own error window.
                 return
 
+            # Unlike pokemon_encounter, this is kept when the window repaints.
+            enemy_pokemon.battle_rounds = getattr(enemy_pokemon, "battle_rounds", 0) + 1
             battle_info = results[0]
             s.new_state = copy.deepcopy(results[1])
             s.dmg_from_enemy_move = results[2]
@@ -773,11 +831,6 @@ def on_review_card(*args):
                 faint_window = services.test_window
                 live_faint_window = faint_window if is_alive(faint_window) else None
                 # Only when the window is actually showing the battle view.
-                # Manual mode (the shipped default) never sets
-                # faint_processed, so while the catch/defeat screen is up this
-                # block is re-entered on every completed round — and with
-                # paint_now that would flash the battle scene over the death
-                # screen each time before handle_enemy_faint() restored it.
                 if (
                     live_faint_window is not None
                     and getattr(live_faint_window, "current_view", None) == "battle"
@@ -803,7 +856,6 @@ def on_review_card(*args):
                         )
                     except RuntimeError:
                         live_faint_window = None
-                evo = services.evo_window
                 # handle_enemy_faint() returns True when it replaced
                 # enemy_pokemon with a fresh wild encounter (auto-catch/
                 # auto-defeat/override/wishlist all do, via new_pokemon(),
@@ -814,19 +866,7 @@ def on_review_card(*args):
                 # Manual mode (False) shows the death/catch screen instead,
                 # already excluded from that repaint via the enemy_pokemon.hp
                 # > 0 check further down.
-                encounter_replaced = bool(
-                    handle_enemy_faint(
-                        main_pokemon,
-                        enemy_pokemon,
-                        s.collected_pokemon_ids,
-                        live_faint_window,
-                        evo if is_alive(evo) else None,
-                        reviewer_obj,
-                        logger,
-                        achievements,
-                    )
-                )
-                s.mutator_full_reset = 1
+                encounter_replaced = _settle_enemy_faint(s, live_faint_window)
         else:
             encounter_replaced = False
 
@@ -979,14 +1019,7 @@ def _trapped_from_fleeing():
     return True
 
 
-def _flee_from_battle():
-    """End the wild battle without exp or capture and roll a new encounter."""
-    fled_from = enemy_pokemon.name
-    name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
-    ankimon_tracker_obj.general_card_count_for_battle = 0
-    events.emit(
-        "flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level
-    )
+def _next_wild_pokemon():
     test_window = services.test_window
     new_pokemon(
         enemy_pokemon,
@@ -995,6 +1028,17 @@ def _flee_from_battle():
         reviewer_obj,
         update_hud=True,
     )
+
+
+def _flee_from_battle():
+    """End the wild battle without exp or capture and roll a new encounter."""
+    fled_from = enemy_pokemon.name
+    name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
+    ankimon_tracker_obj.general_card_count_for_battle = 0
+    events.emit(
+        "flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level
+    )
+    _next_wild_pokemon()
     show_message(
         services.translator.translate("flee_success", pokemon_name=name), "#5DADE2"
     )

@@ -146,6 +146,7 @@ def isolated_env(tmp_path):
 
     resources_stub = types.ModuleType("Ankimon.resources")
     resources_stub.user_path = user_path
+    resources_stub.addon_dir = tmp_path
     resources_stub.csv_file_items_cost = tmp_path / "items.csv"
     resources_stub.mypokemon_path = tmp_path / "mypokemon.json"
     resources_stub.mainpokemon_path = tmp_path / "mainpokemon.json"
@@ -222,6 +223,24 @@ def test_new_default_config_keys_present(isolated_env):
     assert cfg["misc.active_region"] is None
     assert cfg["controls.team_cycle_key"] == "9"
     assert cfg["controls.team_cycle_count"] == 3
+
+
+def test_the_pc_animation_switch_outlives_restarts_and_updates(isolated_env):
+    """It is off for a save from before it, and later defaults never replace a choice."""
+    key = "gui.pc_disable_animations"
+    settings_mod = isolated_env["settings_mod"]
+    settings, db = _settings_with_real_db(isolated_env)
+    db.delete_config_value(key)  # As an older version left it
+    assert settings_mod.Settings().get(key) is False
+
+    for choice in (True, False, True):
+        settings_mod.Settings().set(key, choice)
+        db = isolated_env["db_mod"].AnkimonDB()  # Anki starts again.
+        isolated_env["services"].db = db
+        # An update brings other new settings, so the whole config is saved again.
+        db.delete_config_value("gui.web_theme")
+        assert settings_mod.Settings().get(key) is choice
+        assert settings_mod.Settings().get(key) is choice
 
 
 def test_main_economy_schema_preserved(isolated_env):
@@ -332,6 +351,30 @@ def test_save_config_preserves_dict_identity(isolated_env):
     settings.save_config(new_cfg)
     assert settings.config is original_ref, "config dict identity was not preserved"
     assert settings.config["battle.auto_catch_legendary"] is False
+
+
+def test_a_save_that_reaches_no_store_says_so(isolated_env):
+    """A failing database write with no legacy config.obf to fall back on
+    persists nothing: save_config and set report it, so a caller (the web
+    settings save) can keep the edit up for a retry instead of acking only an
+    in-memory change."""
+    env = isolated_env
+    settings, db = _settings_with_real_db(env)
+
+    def refusing(rows):
+        raise RuntimeError("the database is busy")
+
+    db.save_all_config = refusing
+    db.set_config_value = refusing
+    assert (
+        settings.save_config({**settings.config, "trainer.name": "Misty"}) is False
+    ), "a save that reached no store reported success"
+    assert settings.set("trainer.name", "Brock") is False
+
+    # A working store persists again, and says so.
+    del db.save_all_config
+    del db.set_config_value
+    assert settings.set("trainer.name", "Ash") is True
 
 
 def test_new_keys_roundtrip_through_db(isolated_env):

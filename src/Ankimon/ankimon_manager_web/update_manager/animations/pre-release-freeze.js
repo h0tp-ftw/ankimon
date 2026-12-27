@@ -1,6 +1,7 @@
 // Pre-release: the feature freeze. The window freezes over from its corners, exactly as
 // far as the install is, and next to it a Lickitung is less and less able not to lick it. In the end
 // it thaws back into its corners, and Lickitung sits in a puddle with the last piece of ice.
+// Without its picture a frog does all of that.
 (() => {
 	'use strict';
 	const PACE = 70;  // Milliseconds from one picture to the next
@@ -25,6 +26,25 @@
 		sad: [12, 6, '_12a4 _12a4 aa_10c__c _c_10gc _13g'],
 		cap: [14, 0, '_5n7 _3n11 _n15 n4mn5mn6 nnm__mn3m__mn4 m_5mnm_4mnm'],
 	};
+	// The frog is painted in the same way. Its letters are a color, and how much of another is over it.
+	const INKS = { g: ['grass'], d: ['grass', 'black', 0.25], o: ['grass', 'black', 0.5], k: ['grass', 'black', 0.8], l: ['grass', 'white', 0.75], w: ['white'], i: ['ice'], t: ['psychic'], r: ['fighting', 'black', 0.35] };
+	const FROG = {
+		frog: [10, 18, '_15k5 _14kg5k _13kgw3g3k _12kgw5g3k _12kgkkw3g3k _12kgkkw3g3k _10kkg3w3g4k _7k3g12k _5kkg15k _4kg18k _3kg20k __kg22kk _kggog22k3 _kg28k3 _kg16kg14k'
+			+ ' _kg14kkg16kk _kgk13g20k __kl19g15k _3kl18g9o3g4kk _4kl16g8oog8k _5kl15g6oog11k _5kl15g5og14k _6kl14g4og16k _6kl14g4og17k _6kl5og3ol3g4og18k'
+			+ ' _7kl4og3ol3g4og17dk _8kl3og3ol3g4og15d3k _9kllog3ol3g4og13d5k _10klog3ol3g4og11d7k _11kog3ollg6og8d9k _12og3ollg5dog6d10k _12og3ok4d5og3d11k'
+			+ ' _11kg4o_4k21 _7k4g4dk_4kg19k _6kg7ddk_3kg5d15k _6k10_4k21'],
+		hang: [13, 32, '_15k _k14 _kr10k __kkt5k3 _3kttrttk _3kttrttk _3kttrttk _3kttrttk _3kttrttk _3kttrttk _3kttrttk _3kttrttk _3kt5k _4k5'],
+		full: [11, 33, '_15k k15 _3kl8k _kkl10k kl13k kllwl10k kl14k kl14k kl14k kl13k _kl12k __kl10k _3k10'],
+		open: [12, 30, '_13k3 _5k8rrk __k3r10kg _kr12kg _kr11k __kr9k __k3r5kk _5k5'],
+		frown: [13, 32, '_15g _k11g3 kg11kk _14k'],
+		wide: [23, 19, '__w5 _w7 w9 wkkw6 wkkw6 _w7'],
+		happy: [24, 20, 'g5 gk5 kg5k kg5k g5'],
+		tight: [24, 20, 'kkg3 ggkkg g4kk ggkkg kkg3'],
+		sad: [24, 20, 'kkg3 wwkkg kkwwkk kkw3 gw3g'],
+		cap: [13, 16, '_12w5 _10w9 _9w11 _9w12 _9wwii_w3iwwi _9wi_4ii_ii _9i _ _ _5w3 __w5i _w4ii wwii ii'],
+	};
+	// How high the mouth is, and where a drip lands: from the left and from its feet
+	const BODIES = { lickitung: { mouth: 36, drip: [9, 24] }, frog: { mouth: 16, drip: [16, 28] } };
 	// What it does while the ice comes closer: mouth, eyes and how far the tongue is out
 	const TEMPTED = [
 		[['shut'], ['shut'], ['shut'], ['shut'], ['shut', 'happy']],
@@ -40,12 +60,14 @@
 	let phase = '', ending = '', level = 0, goal = 0, frame = 0;
 	const mix = (from, to, part) => from + (to - from) * part;
 	const luck = (n) => Math.abs(Math.sin(n * 12.9898) * 43758.5) % 1;
-	const here = () => sprite.naturalWidth === 96 && !document.body.classList.contains('ankimon-sprites-hidden');
+	// Who sits there. Until the picture has loaded, nobody does.
+	const who = () => (document.body.classList.contains('ankimon-sprites-hidden') ? 'frog' : !sprite.complete ? '' : sprite.naturalWidth === 96 ? 'lickitung' : 'frog');
 	const pen = (width, height, options) => Object.assign(document.createElement('canvas'), { width, height }).getContext('2d', options);
 	const dab = (paper, color, x, y, wide = 1, high = 1) => {
 		paper.fillStyle = scene.tints[color] || color;
 		paper.fillRect(Math.round(x), Math.round(y), wide, high);
 	};
+	const mouth = (x, feet, lean = 0, up = BODIES[who()]?.mouth) => [Math.round(x + 18 + up * lean), feet - up - 1];
 
 	// The frost of the whole window: when each square freezes, in percent, and its color.
 	function grow(w, h, ice, water, white) {
@@ -183,14 +205,29 @@
 			}
 			return row;
 		});
-		// It stands on the panels, beside the tabs. Without its picture there is only a very long tongue from outside.
-		const ledge = Math.max(sides[0].top, top), pixel = github.left - tabs.right >= 114 && ledge >= 104 ? 2 : 1;
+		// It stands on the panels, beside the tabs and the title.
+		const ledge = Math.max(sides[0].top, top), beside = Math.max(tabs.right, title.right), pixel = github.left - beside >= 114 && ledge >= 104 ? 2 : 1;
 		const seat = Math.round((pixel > 1 ? github.left : sides[1].right - 4) / pixel) - 58, width = Math.ceil(innerWidth / pixel);
 		Object.assign(stage.canvas, { width, height: Math.ceil(innerHeight / pixel) });
 		ice.canvas.style.width = `${w * CELL}px`;
 		stage.canvas.style.width = `${width * pixel}px`;
-		Object.assign(scene, { pixel, width, wet: seat + 30, home: here() ? seat : width - 12, feet: Math.round(ledge / pixel), drawn: -1, gone: sides[0].top < top - 24,
+		Object.assign(scene, { pixel, width, wet: seat + 30, home: seat, shelf: beside / pixel + 2, feet: Math.round(ledge / pixel), drawn: -1, gone: sides[0].top < top - 24,
 			pin: [(title.left + title.width * 0.7) / innerWidth, (title.top + title.height * 0.55) / innerHeight] });
+		// While it is only tempted, its tongue ends before the next word or button.
+		const [x, y] = mouth(seat, scene.feet), slope = (scene.pin[1] * innerHeight / pixel - y) / (seat - scene.pin[0] * innerWidth / pixel);
+		const letters = words().filter(({ element }) => element.closest('.px-tab, .top-bar')).map(({ rect: { left, right, bottom, height } }) => ({ left, right, bottom, top: bottom - height * 0.8 }));
+		const taken = [...letters, ...rects('.px-tab img, #section-select, #github-link')]
+			.map((rect) => [rect.left, rect.top, rect.right, rect.bottom].map((side) => side / pixel));
+		const touches = (far) => taken.some(([left, above, right, below]) => {
+			for (let step = Math.max(0, x - right - 3); step < Math.min(far + 18, x - left); step += 3) {
+				const part = Math.min(1, step / (far + 6)), middle = y + part * (5 + far * slope) + 4 * far / 9 * part * (1 - part);
+				const half = thick(part, far + 6) + 1 + 3 * part;  // It wriggles.
+				if (middle + half > above && middle - half < below) return true;
+			}
+			return false;
+		});
+		Object.assign(scene, { slope, far: 192 / pixel });
+		while (scene.far > 0 && touches(scene.far)) scene.far -= 4;
 		draw();
 	}
 
@@ -224,18 +261,25 @@
 		holes.forEach(([left, top, right, bottom]) => ice.clearRect(left, top, right - left, bottom - top));
 	}
 
-	// One look of Lickitung, painted once. It only copies the sprite, as a page from a file may not read it.
+	// One look of Lickitung or the frog, painted once. It only copies the sprite, as a page from a file may not read it.
 	function look(parts) {
-		const name = parts.join();
+		const frog = who() === 'frog', name = who() + parts, book = frog ? FROG : PARTS;
 		if (looks.has(name)) return looks.get(name);
 		const paper = pen(58, 56);
 		paper.imageSmoothingEnabled = false;
-		paper.drawImage(sprite, -20, -22);
-		parts.filter((part) => PARTS[part]).forEach((part) => PARTS[part][2].split(' ').forEach((row, line) => {
-			let [x, y] = PARTS[part];
+		if (!frog) paper.drawImage(sprite, -20, -22);
+		// The sprite has its tongue out, unless a body is painted over that. So does the frog.
+		[...(frog ? ['frog', parts[0] !== 'body' && 'hang'] : []), ...parts].filter((part) => book[part]).forEach((part) => book[part][2].split(' ').forEach((row, line) => {
+			let [x, y] = book[part];
 			for (const [, letter, count = 1] of row.matchAll(/(\D)(\d+)?/g)) {
 				if (letter !== '_') paper.clearRect(x, y + line, count, 1);
-				if (COLORS[letter]) paper.drawImage(sprite, ...COLORS[letter], 1, 1, x, y + line, count, 1);
+				if (frog && INKS[letter]) {
+					const [color, over, share] = INKS[letter];
+					dab(paper, color, x, y + line, count);
+					paper.globalAlpha = share || 0;
+					dab(paper, over, x, y + line, count);
+					paper.globalAlpha = 1;
+				} else if (COLORS[letter] && !frog) paper.drawImage(sprite, ...COLORS[letter], 1, 1, x, y + line, count, 1);
 				x += Number(count);
 			}
 		}));
@@ -248,21 +292,22 @@
 		stage.save();
 		stage.translate(Math.round(x) + (flip ? 58 : 0), feet - 54);
 		if (flip) stage.scale(-1, 1);
-		for (let row = 0; here() && row < 56 - Math.max(0, feet - scene.feet); row += 1) stage.drawImage(look(parts), 0, row, 58, 1, Math.round((54 - row) * lean), row, 58, 1);
+		for (let row = 0; row < 56 - Math.max(0, feet - scene.feet); row += 1) stage.drawImage(look(parts), 0, row, 58, 1, Math.round((54 - row) * lean), row, 58, 1);
 		stage.restore();
-		return [Math.round(x + 18 + 36 * lean), feet - 37];
+		return mouth(x, feet, lean);
 	}
+	const thick = (part, long) => mix(5, 7, part ** 3) - Math.min(2.6, long / 150) * Math.sin(Math.PI * part) ** 0.5;
 	// The tongue is a row of upright strips, thinner in the middle when it is pulled long.
 	function tongue([x, y], [toX, toY], sag) {
 		const { stage } = scene, long = Math.round(x - toX);
 		stage.imageSmoothingEnabled = false;
-		[['c', 1, 'black'], ['h', 0, 'fire'], ['d', -1.6, 'psychic'], ['h', -9, 'fire']].forEach(([letter, more, instead]) => {
+		[['c', 1, 'black'], ['h', 0, 'fighting'], ['d', -1.6, 'psychic'], ['h', -9, 'fighting']].forEach(([letter, more, instead]) => {
 			for (let step = letter === 'c' ? 4 : 0; step <= long + 6 + more; step += 1) {
 				const part = Math.min(1, step / long), end = Math.max(0, step + 1 - long - more) / 7;
-				const wide = mix(5, 7, part ** 3) - Math.min(2.6, long / 150) * Math.sin(Math.PI * part) ** 0.5 + more;
+				const wide = thick(part, long) + more;
 				const half = Math.max(0.5, wide * Math.sqrt(Math.max(0, 1 - end * end)));
 				const top = Math.round(mix(y, toY, part) + 4 * sag * part * (1 - part) - half - (more < 0 ? 0.6 : 0));
-				if (here()) stage.drawImage(sprite, ...COLORS[letter], 1, 1, x - step, top, 1, Math.round(2 * half));
+				if (who() === 'lickitung') stage.drawImage(sprite, ...COLORS[letter], 1, 1, x - step, top, 1, Math.round(2 * half));
 				else dab(stage, instead, x - step, top, 1, Math.round(2 * half));
 			}
 		});
@@ -326,12 +371,11 @@
 
 	// It keeps its tongue in its mouth, more or less.
 	function tempted() {
-		const { pixel, pin, home, feet } = scene;
-		const [mouth, eyes = '', out = 0] = TEMPTED[Math.min(3, Math.floor(level / 25))][still.matches ? 0 : Math.floor(beat / 5) % 5];
-		reach = Math.round(mix(reach, out * 2 / pixel, 0.5));
+		const { home, feet, far, slope } = scene;
+		const [lips, eyes = '', out = 0] = TEMPTED[Math.min(3, Math.floor(level / 25))][still.matches ? 0 : Math.floor(beat / 5) % 5];
+		reach = Math.round(mix(reach, Math.min(far, out * 2 / scene.pixel), 0.5));
 		const licks = reach > 3, shake = level > 75 && !licks ? beat % 2 : 0;
-		const from = lickitung(home + shake, feet, ['body', licks ? 'open' : mouth, level > 60 ? 'cap' : '', eyes]);
-		const slope = (pin[1] * innerHeight / pixel - from[1]) / (home - pin[0] * innerWidth / pixel);
+		const from = lickitung(home + shake, feet, ['body', licks ? 'open' : lips, level > 60 ? 'cap' : '', eyes]);
 		if (licks) tongue(from, [from[0] - 6 - reach, from[1] + 5 + reach * slope + 3 * Math.sin(beat)], reach / 9);
 	}
 
@@ -346,15 +390,15 @@
 		// The sheet hangs by the title, so its middle comes to be under the tongue.
 		const { width: wide, height: high } = scene.small;
 		const hang = Math.PI / 2 - Math.atan2(high * (0.5 - pin[1]), wide * (0.5 - pin[0]));
-		const size = here() ? mix(1, LOLLY / high, Math.max(0, Math.min(1, Math.floor((n - 30) / 2) / 12))) : 1;
+		const size = mix(1, LOLLY / high, Math.max(0, Math.min(1, Math.floor((n - 30) / 2) / 12)));
 		const room = (wide * (1 - pin[0]) * Math.cos(hang) + high * pin[1] * Math.sin(hang)) * size + 6;
-		// Three tugs, each to a new place and a little back, and then it hops home. A tongue alone just goes.
+		// Three tugs, each to a new place and a little back, and then it hops home.
 		const tug = Math.floor((n - 8) / 4), strain = (n - 8) % 4, hop = Math.max(0, n - 33), edge = Math.max(home, width - 62);
-		const x = n < 8 ? home : n < 20 ? mix(home, edge, Math.min(1, (tug + [0.3, 1.1, 1.2, 1][strain]) / 3)) : here() ? mix(edge, home, Math.min(1, hop / 9)) : edge + hop * (room + wide + 20) / 11;
+		const x = n < 8 ? home : n < 20 ? mix(home, edge, Math.min(1, (tug + [0.3, 1.1, 1.2, 1][strain]) / 3)) : mix(edge, home, Math.min(1, hop / 9));
 		if (n > 54) return resting(n === 60 || n === 61 ? 'wide' : 'happy');
 		const lean = n < 8 || n > 23 ? 0 : n < 20 ? [0.06, 0.3, 0.36, 0.2][strain] : 0.42 - (n - 20) * 0.1;
 		const eyes = n < 4 || n === 7 || (n > 19 && n < 25) ? 'wide' : n < 7 || n > 24 ? 'happy' : strain === 3 ? 'wide' : 'tight';
-		const floor = feet - (hop < 9 && hop % 2 * 4) + Math.max(0, Math.min(SEAT, n - 44)), from = [Math.round(x + 18 + 36 * lean), floor - 37];
+		const floor = feet - (hop < 9 && hop % 2 * 4) + Math.max(0, Math.min(SEAT, n - 44)), from = mouth(x, floor, lean);
 		const out = Math.min(1, (n + 1) / 4), way = Math.max(0, Math.min(1, (n - 20) / 7));
 		let tip = [mix(from[0], title[0], out), mix(from[1], title[1], out)];
 		if (n < 20) cracks(title, (n - 8) / 11);
@@ -368,15 +412,19 @@
 		lickitung(x, floor, ['body', 'open', eyes], lean);
 		tongue(from, tip, n < 8 ? 12 : n < 20 ? [6, 0, 0, 3][strain] + (n % 2 ? 2 : -2) : way < 1 ? 4 : 6 * size);
 		if (n === 3 || n === 4) chips(...title, n - 2, 0, 0);
-		if (here() && n > 32 && n % 3) drop(tip[0] + n * 7 % 9 - 4, Math.min(feet - 4, tip[1] + 30 * size + n % 3 * 12));
+		if (n > 32 && n % 3) drop(tip[0] + n * 7 % 9 - 4, Math.min(feet - 4, tip[1] + 30 * size + n % 3 * 12));
 		puddle(n - 36);
 	}
 	// It sits in what is left of the ice, with one piece to lick.
 	function resting(eyes) {
-		const { home, feet, pixel } = scene;
-		scene.small ||= castSheet(tiny() / pixel);
-		lickitung(home, feet + SEAT, [eyes]);
-		if (here()) drawSheet(scene.small, [home + 8, feet - 9], 0.2, LOLLY / scene.small.height, [0.5, 0.5]);
+		const { home, feet, pixel, shelf } = scene, frog = who() === 'frog';
+		const { width, height } = scene.small ||= castSheet(tiny() / pixel);
+		// The piece keeps clear of the tabs. Lickitung holds it, and the frog leans over it with its tongue.
+		const piece = () => drawSheet(scene.small, [Math.max(home + (frog ? -1 : 8), Math.ceil(shelf + LOLLY * width / height / 2 + 2)), feet - 9], 0.2, LOLLY / height, [0.5, 0.5]);
+		if (frog) piece();
+		const from = lickitung(home, feet + SEAT, frog ? ['body', 'open', eyes] : [eyes]);
+		if (frog) tongue(from, [Math.max(home + 6, Math.ceil(shelf) + 9), feet - 11], 2);
+		else piece();
 		puddle(99);
 	}
 
@@ -386,17 +434,16 @@
 	}
 	// Failed: a thaw. One drip lands on the tongue that was out already, and it stays there, sadly.
 	function thaw() {
-		const { home, feet, wet } = scene, n = frame;
+		const { home, feet } = scene, n = frame, [across, high] = BODIES[who()].drip;
 		lickitung(home, feet + Math.max(0, Math.min(SEAT, n - 28)), n < 16 ? [] : ['body', n > 22 ? 'frown' : n % 4 < 2 ? 'full' : 'shut', n > 22 && (n < 38 || n > 40) ? 'sad' : 'happy']);
 		puddle(n);
-		if (here() && n > 8 && n < 16) drop(wet - 21, mix(-6, feet - 26, (n - 8) / 7));
-		if (here() && n === 16) [[-6, -4], [4, -5], [-1, -8]].forEach(([right, up]) => drop(wet - 21 + right, feet - 24 + up));
+		if (n > 8 && n < 16) drop(home + across, mix(-6, feet - high - 2, (n - 8) / 7));
+		if (n === 16) [[-6, -4], [4, -5], [-1, -8]].forEach(([right, up]) => drop(home + across + right, feet - high + up));
 	}
-	// It lies on the edge of the panel, behind Lickitung and in front of it. Without Lickitung an ice cube melts in it.
+	// It lies on the edge of the panel, behind Lickitung and in front of it.
 	function puddle(n) {
-		const { stage, wet, feet } = scene, wide = 38 * Math.min(1, n / 18), y = feet - 12 - 8 * Math.max(0, 18 - n);
+		const { stage, wet, feet } = scene, wide = 38 * Math.min(1, n / 18);
 		if (n < 1) return;
-		if (!here()) [['water', 0, 15], ['ice', 1, 13], ['white', 2, 4]].forEach(([color, edge, size]) => dab(stage, color, wet - 8 + edge, y + edge, size, size));
 		const line = (color, x, row, long, alpha = 1) => {
 			Object.assign(stage, { globalAlpha: alpha, globalCompositeOperation: row < 1 ? 'destination-over' : 'source-over' });
 			dab(stage, color, wet + x, feet + row, long);
@@ -423,7 +470,7 @@
 			ice.canvas.style.opacity = melted ? 1 - 0.55 * melted : '';
 			scene.root.classList.toggle('solid', cold > 70 && !melted);
 		}
-		if (over && scene.gone) return;  // The panel is scrolled away, and so is what sits on it.
+		if (!who() || (over && scene.gone)) return;  // The panel is scrolled away, and so is what sits on it.
 		if (over) {
 			if (ending === 'done') resting('happy');
 			else {
@@ -468,11 +515,11 @@
 		const ice = pen(1, 1, { willReadFrequently: true }), stage = pen(1, 1), quit = new AbortController(), { signal } = quit;
 		root.append(ice.canvas, stage.canvas);
 		document.body.append(root);
-		const tints = Object.fromEntries(['ice', 'water', 'fire', 'psychic'].map((name) => [name, getComputedStyle(root).getPropertyValue(`--type-${name}`)]));
+		const tints = Object.fromEntries(['ice', 'water', 'grass', 'fighting', 'psychic'].map((name) => [name, getComputedStyle(root).getPropertyValue(`--type-${name}`)]));
 		scene = { root, ice, stage, tints, quit };
 		['focusin', 'focusout', 'scroll'].forEach((name) => document.addEventListener(name, again, { capture: true, passive: true, signal }));
 		addEventListener('resize', again, { signal });
-		sprite.addEventListener('load', again, { signal });
+		['load', 'error'].forEach((name) => sprite.addEventListener(name, again, { signal }));
 		sprite.src = '../../user_files/sprites/front_default/108.png';
 		document.querySelectorAll('.pair, #update-dialogue').forEach((part) => resized.observe(part));
 		watched.observe(modal, { attributeFilter: ['class'] });

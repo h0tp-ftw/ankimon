@@ -1,6 +1,7 @@
 import os
 import json
 import subprocess
+import sys
 import argparse
 import requests
 import re
@@ -124,6 +125,12 @@ def run_command(command: List[str], check: bool = True) -> str:
 
 
 def get_previous_tag(current_version: str) -> Optional[str]:
+    """Return the tag that the changelog of ``current_version`` starts from.
+
+    A stable release starts from the last stable one: its players never got the
+    experimental (-E) releases in between, so those changes are new to them. An
+    experimental release starts from the newest release of either channel.
+    """
     try:
         # Find all tags, sort by creation date
         tags = run_command(
@@ -138,15 +145,18 @@ def get_previous_tag(current_version: str) -> Optional[str]:
         # Standard version tags only, excluding the current version. Tolerate a 'v'
         # prefix on either side (tags or the passed-in version) so the exclusion stays
         # accurate regardless of which one carries it.
-        current_clean = current_version.lstrip("v")
+        current_clean = current_version.strip().lstrip("v")
+        stable = "-" not in current_clean
         version_tags = [
             t.strip()
             for t in tags
-            if _VERSION_RE.match(t.strip()) and t.strip().lstrip("v") != current_clean
+            if _VERSION_RE.match(t.strip())
+            and t.strip().lstrip("v") != current_clean
+            and not (stable and "-" in t)
         ]
         return version_tags[0] if version_tags else None
     except Exception as e:
-        print(f"Error finding previous tag: {e}")
+        print(f"Error finding previous tag: {e}", file=sys.stderr)
         return None
 
 
@@ -361,6 +371,26 @@ def update_contributors(logins):
             f.write("\n")
 
 
+def format_release_summary(total_prs: int, num_enhancements: int, num_bugs: int) -> str:
+    """Describe included PR counts with proper plurals and no zero clauses."""
+    if total_prs == 0:
+        return ""
+    pr_word = "pull request" if total_prs == 1 else "pull requests"
+    parts = []
+    if num_enhancements:
+        word = "enhancement" if num_enhancements == 1 else "enhancements"
+        parts.append(f"{num_enhancements} {word}")
+    if num_bugs:
+        word = "bug fix" if num_bugs == 1 else "bug fixes"
+        parts.append(f"{num_bugs} {word}")
+    if parts:
+        return (
+            f"This release includes {total_prs} merged {pr_word} "
+            f"with {' and '.join(parts)}!"
+        )
+    return f"This release includes {total_prs} merged {pr_word}!"
+
+
 def generate_changelogs(
     version: str,
     pull_requests: List[Dict],
@@ -454,9 +484,9 @@ def generate_changelogs(
         num_bugs = len(categories["bug"])
         # Count only PRs actually included in the changelog (excluding filtered ones)
         total_included_prs = sum(len(prs) for prs in categories.values())
-        f.write(
-            f"This release includes {total_included_prs} merged pull requests with {num_enhancements} enhancements and {num_bugs} bug fixes!\n\n"
-        )
+        summary = format_release_summary(total_included_prs, num_enhancements, num_bugs)
+        if summary:
+            f.write(f"{summary}\n\n")
 
         if highlights:
             f.write(f"{highlights}\n\n")
@@ -495,6 +525,11 @@ def main():
     parser.add_argument("--highlights", default="")
     parser.add_argument("--psa", default="")
     parser.add_argument("--repo", default="h0tp-ftw/ankimon")
+    parser.add_argument(
+        "--print-previous-tag",
+        action="store_true",
+        help="only print the tag the changelog starts from, and change nothing",
+    )
     args = parser.parse_args()
 
     # Validate the version before it's ever used to build a file path (defensive,
@@ -505,6 +540,9 @@ def main():
         )
 
     prev_tag = get_previous_tag(args.version)
+    if args.print_previous_tag:
+        print(prev_tag or "")
+        return
     print(f"Previous tag: {prev_tag}")
 
     prs = []

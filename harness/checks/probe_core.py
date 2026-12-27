@@ -10,7 +10,7 @@ import pathlib
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from harness.bootstrap import bootstrap
+from harness.bootstrap import bootstrap, quiet
 
 # Fresh, isolated profile dir so the DB/migrations start clean.
 _tmp = tempfile.mkdtemp(prefix="ankimon_core_probe_")
@@ -56,7 +56,37 @@ def main() -> int:
     print(f"  enemy_pokemon = {core.enemy_pokemon.name} (Lv {core.enemy_pokemon.level})")
     print(f"  trainer = {core.trainer_card.trainer_name} (Lv {core.trainer_card.level})")
     print(f"  cards_per_round setting = {settings_default}")
+
+    check_unusable_values()
     return 0
+
+
+def check_unusable_values() -> None:
+    """A save whose start-up values can't be used still loads (#1329)."""
+    from Ankimon.pyobj.database_manager import reset_db
+
+    for value in ("", "lots", "[]", "NaN", "5"):
+        with services.db._get_connection() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                [
+                    (key, value)
+                    for key in (
+                        "misc.language",
+                        "trainer.cash",
+                        "trainer.level",
+                        "trainer.sprite",
+                        "trainer.total_xp",
+                        "trainer.xp",
+                    )
+                ],
+            )
+        reset_db()
+        services.reset()
+        with quiet():
+            card = build_core().trainer_card
+        assert card.level == card.cash == (5 if value == "5" else 0), value
+    print("  unusable start-up values: loads with the defaults")
 
 
 if __name__ == "__main__":

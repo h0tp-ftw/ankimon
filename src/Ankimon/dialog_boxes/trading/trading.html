@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <title>Trade Pokémon</title>
-    <!-- The first paint already has the page color. -->
-    <style>html { background: var(--bg-dark, #0d1117); }</style>
-    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.1">
-    <link rel="stylesheet" href="trading.css?v=20261225.1">
+    <!-- The window is translucent: only this page's box paints. -->
+    <style>html { background: transparent; }</style>
+    <link rel="stylesheet" href="../../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261227.2">
+    <link rel="stylesheet" href="trading.css?v=20261227.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="pixel-ui">
@@ -15,11 +16,20 @@
         <symbol id="icon-close" viewBox="0 0 7 7"><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h3v1h-3zM4 1h3v1h-3zM1 2h5v1h-5zM2 3h3v1h-3zM1 4h5v1h-5zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h2v1h-2zM5 6h2v1h-2z"/></symbol>
     </svg>
 
-    <main class="trade">
+    <main id="trade-box" class="px-box trade">
         <header class="trade-head">
             <h1 class="trade-title">Trade Pokémon</h1>
             <button id="close" class="icon-button px-notch" type="button" aria-label="Close"><svg><use href="#icon-close"/></svg></button>
         </header>
+
+        <!-- A trade that stopped halfway waits above the stages. -->
+        <div id="resume" class="px-box resume" hidden role="status">
+            <p id="resume-text"></p>
+            <div class="button-row">
+                <button id="resume-no" class="px-button" type="button"></button>
+                <button id="resume-yes" class="px-button primary" type="button"></button>
+            </div>
+        </div>
 
         <!-- Each Pokémon stands on its own stage, as in the Pokémon PC. -->
         <div class="trade-stages">
@@ -56,16 +66,19 @@
             </div>
         </div>
 
-        <!-- One explanation, and the line the page answers on (role=status). -->
-        <div class="px-box px-dialogue" role="status">
-            <img src="../../addon_files/pokeball.png" alt="">
-            <div><p id="dialogue-main">Swap this Pokémon with one from another player.</p><p id="dialogue-detail">Codes and passwords go through your own chat.</p></div>
+        <!-- The same words for every player, hardcoded in the page. -->
+        <div class="trade-know px-panel">
+            <p class="know-title">Know before you trade:</p>
+            <ol>
+                <li>Always check your trade partner's Ankimon version before trading. If your partner is on Ankimon 1.52-E through 2.03, check Legacy mode. Please tell partners on 1.51-E or older to update, as Legacy mode cannot reach them and one of you might lose a Pokémon in the trade.</li>
+                <li>Anyone with your code and password can get your same Pokémon! Remember to send codes and passwords by DM.</li>
+            </ol>
         </div>
 
         <section id="code-step">
             <div class="px-row" id="legacy-row">
                 <button id="legacy-name" class="px-name" type="button">Legacy mode</button>
-                <button id="legacy" class="px-switch" type="button" role="switch" aria-checked="false" aria-labelledby="legacy-name"><span>Off</span></button>
+                <button id="legacy" class="wish-check px-notch" type="button" role="checkbox" aria-checked="false" aria-labelledby="legacy-name"></button>
             </div>
             <h2 class="px-heading" id="your-code-label">Your trade code</h2>
             <div class="copy-row">
@@ -88,10 +101,14 @@
             <h2 class="px-heading" id="their-password-label"><label for="their-password">Their password</label></h2>
             <input id="their-password" class="px-field" type="text" placeholder="Enter the other person's password part" autocomplete="off" spellcheck="false" aria-labelledby="their-password-label">
             <div class="button-row">
+                <button id="save-trade" class="px-button" type="button">Save Trade</button>
                 <button id="perform" class="px-button primary" type="button">Perform trade</button>
             </div>
         </section>
     </main>
+
+    <!-- What the page answers, at the top like in the Pokémon PC. -->
+    <div id="toast" class="shop-toast px-notch" role="status"></div>
 
     <!-- Before something that can't be taken back -->
     <dialog id="confirm" class="pop-up" aria-labelledby="confirm-title">
@@ -105,6 +122,6 @@
         </div>
     </dialog>
 
-    <script src="trading.js?v=20261225.1"></script>
+    <script src="trading.js?v=20261227.1"></script>
 </body>
 </html>

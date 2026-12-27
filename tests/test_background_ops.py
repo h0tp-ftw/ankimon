@@ -187,6 +187,17 @@ def test_idle_gate_waits_for_collection_and_other_modal(env):
     assert calls == ["dialog"]
 
 
+def test_idle_gate_never_covers_an_update_that_installs_on_screen(env):
+    calls, installing = [], [True]
+    env.services._update_on_screen = lambda: installing[0]
+    env.mod.call_when_anki_idle(lambda: calls.append("notes"), "changelog")
+    env.timers.pop(0)()
+    assert calls == [] and len(env.timers) == 1
+    installing[0] = False
+    env.timers.pop(0)()
+    assert calls == ["notes"]
+
+
 @pytest.mark.parametrize("change", ["close", "switch", "reload", "cancel"])
 def test_stale_idle_callback_is_cancelled_once(env, change):
     calls = []

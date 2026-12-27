@@ -57,7 +57,7 @@ class Driver:
         else:
             self.events.emit(
                 "notify", level="info",
-                message="You only catch a pokemon once it's fainted!",
+                message="Throw a ball from Items, or catch it once it faints.",
             )
         return self.drain_events()
 

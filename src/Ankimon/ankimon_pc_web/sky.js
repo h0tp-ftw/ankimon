@@ -141,9 +141,10 @@
         ARROW.forEach((wide, y) => pen.fillRect(radius - (wide >> 1), y + 1, wide, 1));
     }
 
-    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const isStill = () => calm.matches || document.body.classList.contains('still');
     setInterval(() => {
-        if (document.hidden || still.matches) return;
+        if (document.hidden || isStill()) return;
         for (const [canvas, sky] of skies) {
             if (!canvas.isConnected || !canvas.offsetWidth) continue;
             sky.step += 1;
@@ -152,7 +153,7 @@
             const dark = [-5, 0, 5].every((away) => partAt(now(sky.clock) + away, sky.clock) === 'night');
             if (!dark || sky.step % 20 !== 6) continue;
             const fly = setInterval(() => {
-                sky.flash = (sky.flash + 1) % 14;
+                sky.flash = isStill() ? 0 : (sky.flash + 1) % 14;
                 paint(canvas);
                 if (!sky.flash) clearInterval(fly);
             }, 60);

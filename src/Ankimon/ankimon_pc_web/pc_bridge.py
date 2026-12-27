@@ -2,9 +2,11 @@
 
 from functools import lru_cache
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSlot
-from PyQt6.QtGui import QBitmap, QImage, QRegion
+from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtSlot
+from PyQt6.QtGui import QBitmap, QDesktopServices, QImage, QRegion
+from PyQt6.QtWidgets import QApplication
 
+from ..functions.gift_codes import GIFT_DISCORD_URL
 from ..services import services
 from .pc_data import Refused
 
@@ -54,6 +56,10 @@ class PcBridge(QObject):
     def getClock(self):
         return self._data.clock()
 
+    @pyqtSlot(bool, result="QVariant")
+    def disableAnimations(self, disabled):
+        return self._data.disable_animations(disabled)
+
     @pyqtSlot(str, int, str, str, result="QVariant")
     def teachMove(self, individual_id, slot, move, expected_json):
         return self._data.teach_move(individual_id, slot, move, expected_json)
@@ -98,14 +104,26 @@ class PcBridge(QObject):
     def trade(self, individual_id):
         return self._data.act(self._trade, individual_id)
 
+    @pyqtSlot(str, result="QVariant")
+    def copyGiftId(self, individual_id):
+        return self._data.answer(self._copy_gift_id, individual_id)
+
+    @pyqtSlot(result="QVariant")
+    def openDiscord(self):
+        """Where gifts are given away. The page only says when, not which address."""
+        if QDesktopServices.openUrl(QUrl(GIFT_DISCORD_URL)):
+            return {"ok": True}
+        address = GIFT_DISCORD_URL.removeprefix("https://")
+        return {"ok": False, "message": f"Your browser didn't open. Go to {address}"}
+
     @pyqtSlot(result="QVariant")
     def openActiveRegion(self):
         self._w.open_setting("misc.active_region")
         return {"ok": True}
 
-    @pyqtSlot(str, result="QVariant")
-    def evolve(self, individual_id):
-        return self._data.act(self._evolve, individual_id)
+    @pyqtSlot(str, int, result="QVariant")
+    def evolve(self, individual_id, target):
+        return self._data.act(self._evolve, individual_id, target)
 
     def _make_active(self, individual_id):
         from ..pyobj.collection_dialog import MainPokemon
@@ -123,6 +141,11 @@ class PcBridge(QObject):
         if not result["ok"]:
             raise Refused(result["message"])
         return result["message"]
+
+    def _copy_gift_id(self, individual_id):
+        gift_id = self._data.record(individual_id)["gift_id"]
+        QApplication.clipboard().setText(str(gift_id))
+        return {"message": "The gift ID is copied."}
 
     def _trade(self, individual_id):
         record, row = self._data.tradable(individual_id)
@@ -155,14 +178,14 @@ class PcBridge(QObject):
         self._w.pending_pc_pokemon = self._data.traded(record, row)
         self._w.push_screen_data()
 
-    def _evolve(self, individual_id):
-        species, target = self._data.ready_evolution(individual_id)
+    def _evolve(self, individual_id, target):
+        species, item = self._data.possible_evolution(individual_id, target)
 
         def open_window():
             from ..singletons import get_evo_window
 
             prompt = get_evo_window()
-            prompt.ask_pokemon_evo(individual_id, species, target)
+            prompt.ask_pokemon_evo(individual_id, species, target, item_name=item)
             # It can still be open behind this window from the last evolution.
             if prompt.isMinimized():
                 prompt.showNormal()

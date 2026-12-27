@@ -34,11 +34,9 @@
         'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
     const TIERS = ['Normal', 'Legendary', 'Mythical', 'Baby', 'Ultra', 'Paradox', 'Fossil', 'Starter', 'Mega', 'Gmax'];
-    const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, shiny: false, holding: false};
+    const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, gift: false, shiny: false, holding: false};
 
     const MARKS = {
-        fav: ['favorite', 'One of your favorites.'],
-        bff: ['heart', 'Your best friend: nobody has more friendship.'],
         ready: ['ready', 'Ready to evolve.'],
         day: ['day', 'Ready to evolve during the day.'],
         evening: ['evening', 'Ready to evolve in the evening.'],
@@ -66,6 +64,7 @@
         details: null,    // The chosen Pokémon
         tab: 'moves',
         chart: 0,         // What the chart on the Stats tab shows, in CHARTS
+        picked: null,     // The evolution that the player picked in the tree, by species
         moves: null,      // While the move picker is open: {mon, slot, old, level, tms, source, sort, up}
         items: null,      // While the item picker is open: {mon, list}
         busy: false,      // An action is waiting for Python
@@ -103,25 +102,28 @@
         return svg;
     }
 
-    function nameNodes(name, shiny) {
-        return shiny ? [el('span', {class: 'px-shiny'}, el('span', {class: 'sr-only', text: 'Shiny '}), name)] : [name];
+    // In foil if it is shiny or a gift
+    function nameNodes(name, shiny, gift) {
+        const words = [shiny && 'Shiny', gift && 'Gift'].filter(Boolean);
+        if (!words.length) return [name];
+        return [el('span', {class: words.map((word) => `px-${word.toLowerCase()}`).join(' ')}, el('span', {class: 'sr-only', text: `${words.join(' ')} `}), name)];
     }
 
-    // A sentence from Python in which `mon` has its gold name, and at the end the new one
+    // A sentence from Python in which `mon` has its name in foil, and at the end the new one
     // if it was renamed. A name can be a part of another word, which stays as it is.
     function sentence(text, mon, newName) {
-        if (!mon?.shiny) return [text];
+        if (!mon?.shiny && !mon?.gift) return [text];
         const nodes = [];
         const letter = /[\p{L}\p{N}]/u;
         let at = -1;
         do at = text.indexOf(mon.name, at + 1);
         while (at >= 0 && (letter.test(text[at - 1] || '') || letter.test(text[at + mon.name.length] || '')));
         if (at >= 0) {
-            nodes.push(text.slice(0, at), ...nameNodes(mon.name, true));
+            nodes.push(text.slice(0, at), ...nameNodes(mon.name, mon.shiny, mon.gift));
             text = text.slice(at + mon.name.length);
         }
         if (!newName || newName === mon.name || !text.endsWith(` ${newName}.`)) return [...nodes, text];
-        return [...nodes, text.slice(0, -newName.length - 1), ...nameNodes(newName, true), '.'];
+        return [...nodes, text.slice(0, -newName.length - 1), ...nameNodes(newName, mon.shiny, mon.gift), '.'];
     }
 
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
@@ -191,6 +193,7 @@
         if (resized) Object.assign(query, {size: room, box: Math.floor(middle / room)});
         Object.assign(query, changes);
         if (asks) middle = middleOf(query.box, query.size);
+        if (asks || resized) slidByHand = false;
         paintFilters();
         const request = ++asked;
         const page = await call('getBox', JSON.stringify({...state.query, show: showing}));
@@ -219,7 +222,7 @@
         $('search').value = '';
         await filter({...NO_FILTERS});
         // The button is gone now.
-        if (hadFocus) focusOn(button.id ? $('sort') : tiles()[0]);
+        if (hadFocus) focusOn(button.id ? $('sort') : tiles()[0]) || focusOn($('sort')) || focusOn($('open-filters'));
     }
 
     function flip(offset) {
@@ -245,6 +248,24 @@
         $('open-filters').textContent = count ? `Filters (${count})` : 'Filters';
     }
 
+    // Sprites come from Python as still pictures then, and pc.css and sky.js stop the rest.
+    function paintStill(still) {
+        document.body.classList.toggle('still', still);
+        $('still').setAttribute('aria-pressed', String(still));
+    }
+
+    async function toggleStill() {
+        const still = !document.body.classList.contains('still');
+        paintStill(still);
+        const saving = call('disableAnimations', still);
+        // Calls keep their order, so these already get the other pictures. The box also
+        // says what is saved, in case this was not.
+        loadBox();
+        if (wanted) select(wanted, true);
+        const {ok, message} = await saving;
+        if (!ok && message) toast(message, true);
+    }
+
     function mark(kind, className) {
         const [name, tip] = MARKS[kind];
         return el('span', {class: className, role: 'img', 'aria-label': tip, 'data-tip': tip}, icon(name));
@@ -253,35 +274,69 @@
     function buildTile(slot) {
         const image = el('img', {alt: '', decoding: 'sync'});
         return el('button', {class: 'mon px-tile', 'data-slot': String(slot), tabindex: '-1'},
-            el('span', {class: 'marks'}), el('span', {class: 'picture'}, image), el('span', {class: 'marks'}),
-            el('span', {class: 'name'}), el('span', {class: 'numbers'}));
+            el('span', {class: 'picture'}, image), el('span', {class: 'marks'}),
+            el('span', {class: 'name'}), el('span', {class: 'numbers'}), el('span', {class: 'card'}));
     }
 
     function paintTile(tile, mon) {
-        const [left, picture, right, name, numbers] = tile.children;
+        const [picture, marks, name, numbers] = tile.children;
         tile.classList.toggle('vacant', !mon);
+        tile.classList.toggle('favorite', Boolean(mon?.fav));
+        tile.classList.toggle('friend', Boolean(mon?.bff));
+        tile.classList.toggle('gift', Boolean(mon?.g));
         tile.disabled = !mon;
         tile.dataset.id = mon?.id || '';
+        picture.querySelector('.px-chains')?.remove();
         if (!mon) return;
         setSprite(picture.firstElementChild, mon.sprite);
-        left.replaceChildren(...[mon.bff && mark('bff', 'bff'), mon.fav && mark('fav', 'fav')].filter(Boolean));
-        right.replaceChildren(...[mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait')].filter(Boolean));
-        name.replaceChildren(...nameNodes(mon.n, mon.s));
+        if (mon.unusable) {
+            const chains = el('canvas', {class: 'px-chains', width: '96', height: '96', 'aria-hidden': 'true'});
+            picture.append(chains);
+            pixelChains.hold(chains, picture.firstElementChild);
+        }
+        marks.replaceChildren(...[
+            mon.bff && el('span', {class: 'sr-only', text: 'Best friend'}),
+            mon.fav && el('span', {class: 'sr-only', text: 'Favorite'}),
+            mon.unusable ? el('span', {class: 'wait locked', role: 'img', 'aria-label': mon.unusable}, icon('lock'))
+                : mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'),
+        ].filter(Boolean));
+        name.replaceChildren(...nameNodes(mon.n, mon.s, mon.g));
         // The number that the boxes are sorted by. A name or a date leaves room for the level.
         const {short = ''} = SORTS[state.query.sort];
         const level = el('span', {class: 'level'}, 'Lv ', el('b', {text: String(mon.l)}));
         numbers.replaceChildren(level, ...(mon.v != null ? [el('span', {}, short && `${short} `, el('b', {text: mon.v}))] : []));
     }
 
+    // Each sentence on its own line
+    const inLines = (text) => text.replaceAll('. ', '.\n');
+
+    // A gift that waits for a trainer level shakes its chains, but it can't get out.
+    function rattle(place) {
+        const chains = place?.querySelector('.px-chains:not(.hidden)');
+        if (chains && !document.body.classList.contains('still')) pixelChains.rattle(chains, place.querySelector('img'));
+    }
+
+    const giftFrom = (gift) => (gift.from ? `A gift from ${gift.from}.` : 'A gift.');
+
     // Center what the eye sees. Sprites have an empty edge, and `art` says where the
     // Pokémon is in its picture. One that is too large for its tile is made smaller.
     function fitTiles() {
+        const columns = getComputedStyle($('box')).getPropertyValue('--columns');
         for (const tile of tiles()) {
+            // The light on the cards passes over the box from its upper left corner.
+            const {slot} = tile.dataset;
+            tile.style.setProperty('--wave', (slot % columns) + Math.floor(slot / columns));
             const [name, picture] = [tile.querySelector('.name'), tile.querySelector('.picture')];
-            tile.dataset.tip = name.scrollWidth > name.clientWidth ? state.page.pokemon[tile.dataset.slot]?.n || '' : '';
+            const mon = state.page.pokemon[slot];
+            tile.dataset.tip = [
+                name.scrollWidth > name.clientWidth && mon?.n,
+                mon?.unusable && inLines(mon.unusable),
+                ...(mon?.g ? [giftFrom(mon.g), mon.g.note && `“${mon.g.note}”`] : []),
+                mon?.bff && 'Your best friend: nobody has more friendship.',
+            ].filter(Boolean).join('\n');
             const {clientWidth: width, clientHeight: height} = picture;
             if (!height) continue;  // Sprites are hidden.
-            const [x, y, w, h, fullWidth, fullHeight] = state.page.pokemon[tile.dataset.slot]?.art || [0, 0, 96, 96, 96, 96];
+            const [x, y, w, h, fullWidth, fullHeight] = mon?.art || [0, 0, 96, 96, 96, 96];
             const scale = Math.min(1, (width - 8) / w, height / h);
             const {style} = tile.querySelector('img');
             style.width = `${fullWidth * scale}px`;
@@ -295,6 +350,7 @@
 
     function paintBox() {
         const {page} = state;
+        paintStill(page.still);
         const grid = $('box');
         while (grid.childElementCount > page.size) grid.lastElementChild.remove();
         while (grid.childElementCount < page.size) grid.append(buildTile(grid.childElementCount));
@@ -320,19 +376,39 @@
         grid.classList.toggle('hidden', !page.shown);
         $('empty').classList.toggle('hidden', page.shown > 0);  // It takes half of the room.
         fitTiles();
-        $('empty').firstElementChild.textContent = page.total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
-        $('empty').lastElementChild.classList.toggle('hidden', !page.total);
+        // One clock for all, also for a Pokémon that has just become a favorite.
+        for (const light of grid.getAnimations({subtree: true})) {
+            if (light.animationName === 'card-light') light.startTime = 0;
+        }
+        paintEmpty(page);
         // The focus was on a slot that is empty now.
         if (document.activeElement === document.body && grid.dataset.focus) focusOn(tileFor(state.details?.id) || tiles[0]);
         delete grid.dataset.focus;
     }
 
+    // Why there is nothing in the box. Who looks for gifts and has none learns where they are.
+    function paintEmpty({shown, total, gifts}) {
+        const wantsGift = !shown && state.query.gift && !gifts;
+        const [picture, words, clear] = $('empty').children;
+        $('empty').classList.toggle('no-gifts', wantsGift);
+        picture.onerror = () => { picture.hidden = true; };
+        if (wantsGift) picture.src = '../user_files/sprites/front_default/113.png';  // Chansey
+        words.textContent = wantsGift ? 'No gifts yet, we give them away on Discord for bug reports and events.'
+            : total ? 'No Pokémon match.' : 'Your PC is empty. Catch a Pokémon while you review.';
+        clear.classList.toggle('hidden', !total && !wantsGift);
+    }
+
+    async function joinDiscord() {
+        const {ok, message} = await call('openDiscord');
+        if (!ok && message) toast(message, true);
+    }
+
     function paintClock(clock = state.clock) {
         state.clock = clock;
         // The filters come first where there is little room.
-        const isLow = innerHeight < 665;
+        const isLow = innerHeight < (isNarrow() ? 750 : 719);
         $('sky').classList.toggle('low', isLow);
-        $('sky').classList.toggle('timeless', isNarrow() && innerHeight < 620);
+        $('sky').classList.toggle('timeless', innerHeight < (isNarrow() ? 640 : 590));
         if (!clock?.time) return;
         $('clock').firstElementChild.textContent = `${PERIODS[clock.period]}, `;
         $('clock').lastElementChild.textContent = [clock.time, clock.zone].filter(Boolean).join(' ');
@@ -378,14 +454,22 @@
         if (wanted === id) setDetails(details);
     }
 
+    // Not all have an evolution, or a note from who gave them.
+    function hasTab(mon, tab) {
+        if (tab === 'evolution') return Boolean(mon.evolution);
+        return tab !== 'note' || Boolean(mon.gift?.note);
+    }
+
     function setDetails(details) {
         const other = details.id !== state.details?.id;
         // A pop-up is about the last one. Without one, it came from a right click.
         if (other && state.details) closePopUps();
+        if (other) state.picked = null;
         state.details = details;
-        if (state.tab === 'evolution' && !details.evolution) state.tab = 'moves';
+        if (!hasTab(details, state.tab)) state.tab = 'moves';
         paintPanel();
         if (other) $('panel-body').scrollTop = 0;
+        if (other) slidByHand = false;
         showPanel(true);
     }
 
@@ -395,26 +479,89 @@
         $('search').placeholder = isShort ? 'Search' : 'Name or number';
     }
 
-    // The details cover the last columns of the box. It slides just far enough to show the
-    // tile that matters, and back if there is none. It always stops at a whole column.
-    function uncover(tile = null) {
+    // The details cover the last columns of the box, so it can slide. Where the player has
+    // slid it, it stays until they choose another Pokémon or box.
+    let slidByHand = false;
+    let at = 0;         // The first column in sight, for a window that gets wider columns
+    let swiped = null;  // The timer that waits for the end of a swipe
+    let glide = null;
+
+    // `width` is that of a column with its gap. The box has `all`, and `shown` of them are in
+    // sight, from `first` on.
+    function measureColumns() {
+        const list = $('box').parentElement;
+        const [left, next] = [...$('box').children].map((tile) => tile.getBoundingClientRect().left);
+        const width = next - left;
+        const all = Number(getComputedStyle($('box')).getPropertyValue('--columns'));
+        return {width, all, shown: Math.round(list.clientWidth / width), first: list.scrollLeft / width || 0};
+    }
+
+    // It is there at once, and only looks as if it glides: Qt has no smooth scrolling.
+    function slideTo(column, gently = false) {
+        const list = $('box').parentElement;
+        at = column;
+        const before = list.scrollLeft;
+        const left = column * measureColumns().width;
+        if (Math.abs(left - before) < 1) return;  // Or already on its way there
+        glide?.cancel();
+        list.scrollLeft = left;
+        const still = document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!gently || still) return;
+        const way = list.scrollLeft - before;
+        glide = $('box').animate([{transform: `translateX(${way}px)`}, {transform: 'none'}], {duration: 220, easing: 'ease-out'});
+    }
+
+    // The player takes over from a glide.
+    function swipe() {
+        glide?.cancel();
+        slidByHand = true;
+    }
+
+    function slideByHand(side) {
+        const {all, shown} = measureColumns();
+        // The last box can have empty columns, which nobody has to see.
+        const end = Math.max(...tiles().map((tile) => tile.dataset.slot % all)) + 1;
+        slideTo(side === 'left' ? 0 : Math.max(0, end - shown), true);
+        slidByHand = true;
+    }
+
+    // An arrow on each side that has Pokémon out of sight
+    function paintSlides() {
+        const {all, shown, first} = measureColumns();
+        const columns = state.details && !isNarrow() ? tiles().map((tile) => tile.dataset.slot % all) : [];
+        const covered = {
+            left: columns.filter((column) => column < Math.round(first)).length,
+            right: columns.filter((column) => column >= Math.round(first) + shown).length,
+        };
+        for (const [side, count] of Object.entries(covered)) {
+            const arrow = $(`slide-${side}`);
+            arrow.classList.toggle('hidden', !count);
+            arrow.dataset.tip = `${count} more in this box`;
+        }
+    }
+
+    // The box slides just far enough to show the tile that matters, and back if there is
+    // none. It always stops at a whole column.
+    function uncover(tile = null, gently = false) {
         const list = $('box').parentElement;
         const active = document.activeElement;
         const wantedTile = tile || tileFor(state.details?.id) || (active.matches('.mon') ? active : null);
-        if (isNarrow() || list.scrollWidth <= list.clientWidth) return;
-        const [left, next] = [...$('box').children].map((other) => other.getBoundingClientRect().left);
-        const place = list.getBoundingClientRect();
-        const columns = list.scrollLeft / (next - left);
-        const box = wantedTile?.getBoundingClientRect();
-        if (box && Math.abs(columns - Math.round(columns)) < 0.02 && box.left >= place.left - 1 && box.right <= place.right + 1) return;
-        list.scrollLeft = 0;
-        wantedTile?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        if (tile) slidByHand = false;
+        if (!isNarrow() && list.scrollWidth > list.clientWidth) {
+            const {all, shown, first} = measureColumns();
+            const column = wantedTile ? wantedTile.dataset.slot % all : 0;
+            const inSight = wantedTile && column >= Math.round(first) && column < Math.round(first) + shown;
+            if (slidByHand || inSight) slideTo(Math.round(first));
+            else slideTo(Math.max(0, column + 1 - shown), gently);
+        }
+        paintSlides();
     }
 
     function showPanel(open) {
         const changed = $('panel').classList.contains('blank') === open;
         $('panel').classList.toggle('blank', !open);
         document.body.classList.toggle('panel-open', open);
+        if (changed) glide?.cancel();
         fitSearch();
         markChosen();
         fitPortrait();
@@ -423,7 +570,9 @@
             fitEntry();
             fitEvolutions();
         }
-        if (changed && open) uncover(tileFor(state.details.id));
+        // The player sees where the others go.
+        if (changed && open) uncover(tileFor(state.details.id), true);
+        paintSlides();
         coverBox();
     }
 
@@ -450,7 +599,8 @@
             mon.nickname && el('span', {text: mon.species}),
             el('span', {text: `No. ${mon.number}`}),
         ].filter(Boolean));
-        $('pc-name').replaceChildren(...nameNodes(mon.name, mon.shiny), ...(gender ? [el('span', {class: 'gender', role: 'img', 'aria-label': gender}, icon(gender.toLowerCase()))] : []));
+        $('pc-name').replaceChildren(...nameNodes(mon.name, mon.shiny, mon.gift), ...(gender ? [el('span', {class: 'gender', role: 'img', 'aria-label': gender}, icon(gender.toLowerCase()))] : []));
+        if (mon.gift) $('pc-name').firstElementChild.dataset.tip = giftFrom(mon.gift);
         $('pc-types').replaceChildren(...mon.types.map(({t, n}) => typeLabel(t, n)));
         $('favorite').setAttribute('aria-pressed', String(mon.favorite));
         $('favorite').dataset.tip = mon.favorite ? 'One of your favorites.' : 'Add it to your favorites.';
@@ -461,6 +611,7 @@
         $('pc-cp-part').dataset.tip = `Its battle strength, from its stats and level. At level 100 it would be ${number(mon.cp100)}.`;
         $('pc-picture').style.setProperty('--ground', typeColor(mon.types[0]?.t));
         setSprite($('pc-sprite'), mon.sprite);
+        paintLock(mon);
         const {now, need} = mon.xp;  // Nothing is needed at the highest level.
         $('pc-xp').firstElementChild.style.setProperty('--level', `${need ? Math.min(100, (now / need) * 100) : 100}%`);
         $('pc-xp').lastElementChild.textContent = need ? `${number(Math.max(0, need - now))} XP to Lv ${mon.level + 1}` : 'Highest level';
@@ -468,20 +619,20 @@
         const {evolution} = mon;
         for (const tab of document.querySelectorAll('[data-tab]')) {
             tab.setAttribute('aria-current', String(tab.dataset.tab === state.tab));
-            if (tab.dataset.tab !== 'evolution') continue;
-            tab.classList.toggle('hidden', !evolution);
-            tab.querySelector('.px-alert').hidden = !evolution?.ready_id;
+            tab.classList.toggle('hidden', !hasTab(mon, tab.dataset.tab));
         }
-        $('panel-body').replaceChildren(...{moves: movesTab, stats: statsTab, evolution: evolutionTab, about: aboutTab}[state.tab](mon));
+        $('panel-tabs').querySelector('.px-alert').hidden = !evolution?.ready_id;
+        $('panel-body').replaceChildren(...{moves: movesTab, stats: statsTab, evolution: evolutionTab, about: aboutTab, note: noteTab}[state.tab](mon));
+        $('make-active').textContent = mon.main ? 'In battle' : 'Make active';
+        $('make-active').disabled = mon.main;
+        // A click says why it is off. The keyboard can still reach it.
+        const unusable = mon.main ? '' : mon.unusable;
+        $('make-active').setAttribute('aria-disabled', Boolean(unusable));
+        $('make-active').setAttribute('aria-description', unusable);
+        paintEvolve();  // It takes some of the room that the tab has.
         fitChart();
         fitEntry();
         fitEvolutions();
-
-        // Evolve is the main button while it is on screen.
-        const evolving = state.tab === 'evolution' && evolution?.ready_id;
-        $('make-active').textContent = mon.main ? 'In battle' : 'Make active';
-        $('make-active').disabled = mon.main;
-        $('make-active').classList.toggle('primary', !evolving);
         const {held} = mon;
         $('held-item').replaceChildren(el('span', {text: held ? held.n : 'Give an item'}));
         $('held-item').setAttribute('aria-label', held ? `Held item: ${held.n}` : 'Give an item');
@@ -495,11 +646,35 @@
             button.disabled = mon.main;
             button.dataset.tip = mon.main ? 'It is in battle. Make another Pokémon active first.' : '';
         }
+        // The keyboard can still reach this one, and its tip.
+        $('trade').setAttribute('aria-disabled', Boolean(mon.kept));
+        if (mon.kept) {
+            $('trade').disabled = false;
+            $('trade').dataset.tip = mon.kept;
+        }
         if (focused) $('panel').querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
         // The button that had the focus can be gone or off now. The open tab takes over.
         const active = document.activeElement;
-        if (inside && (!$('panel').contains(active) || active.disabled)) $('panel-tabs').querySelector('[aria-current="true"]').focus({preventScroll: true});
+        if (inside && (!$('panel').contains(active) || active.disabled || !isVisible(active))) $('panel-tabs').querySelector('[aria-current="true"]').focus({preventScroll: true});
         tipFor(null);
+    }
+
+    // A gift that waits for a trainer level is in chains. It earns no XP, so in place of that a
+    // bar goes from Lv 1 to the level that the player needs, and shows where they are.
+    const waits = (mon) => !mon.main && Boolean(mon.unusable);
+
+    function paintLock(mon) {
+        const chains = $('pc-picture').querySelector('.px-chains');
+        chains.classList.toggle('hidden', !waits(mon));
+        $('pc-lock').classList.toggle('hidden', !waits(mon));
+        $('pc-xp').classList.toggle('hidden', waits(mon));
+        pixelChains.hold(chains, $('pc-sprite'));  // Also when the last one was still shaking
+        if (!waits(mon)) return;
+        const {now, need} = mon.trainer;
+        $('pc-lock').style.setProperty('--level', `${Math.max(0, (now - 1) / (need - 1)) * 100}%`);
+        $('lock-need').textContent = need;
+        $('lock-now').textContent = `You are at ${now}`;
+        $('lock-now').style.setProperty('--digits', String(now).length);  // For its width
     }
 
     // Whole sizes keep the pixels square: twice as large, or as it is. The Pokémon
@@ -510,8 +685,11 @@
         const room = $('pc-picture').clientHeight;
         if (!width || !room || !state.details) return;
         const [x, y, w, h] = state.details.art || [0, 0, width, height];
-        const scale = 2 * h <= room ? 2 : Math.min(1, room / h);
-        const feet = Math.max(0, Math.min(16, room - h * scale));  // A tall one stands lower.
+        // Where chains are not twice as large, one in them isn't, either.
+        const isLarge = 2 * h <= room && !(waits(state.details) && room < 192);
+        const scale = isLarge ? 2 : Math.min(1, room / h);
+        // One in chains hangs in the middle of them. A tall one stands lower.
+        const feet = Math.max(0, waits(state.details) ? (room - h * scale) / 2 : Math.min(16, room - h * scale));
         image.style.width = `${width * scale}px`;
         image.style.marginLeft = `${(width / 2 - x - w / 2) * scale}px`;
         image.style.marginBottom = `${feet - (height - y - h) * scale}px`;
@@ -595,11 +773,12 @@
         fitChart();
     }
 
+    // Once it is full, the tick in the tree says so.
     function friendshipBar({friendship: {now, goal}}) {
-        if (!goal) return null;
+        if (!goal || now >= goal) return null;
         return el('div', {class: 'friendship'},
-            el('p', {}, 'Friendship', el('b', {text: now >= goal ? number(now) : `${number(now)}/${number(goal)}`})),
-            el('i', {class: 'px-meter', style: `--level: ${Math.min(100, (now / goal) * 100)}%`}));
+            el('p', {}, 'Friendship', el('b', {text: `${number(now)}/${number(goal)}`})),
+            el('i', {class: 'px-meter', style: `--level: ${(now / goal) * 100}%`}));
     }
 
     const evolutions = window.evolutionTree({el, setSprite, typeColor, nameNodes});
@@ -614,23 +793,85 @@
         ].filter(Boolean);
     }
 
+    // What Evolve is about: the one that the player picked, or the only one that it can be.
+    function evolutionInMind() {
+        const {routes} = state.details.evolution;
+        const possible = routes.filter((route) => route.now);
+        const [only] = routes.length === 1 ? routes : possible.length === 1 ? possible : [];
+        return routes.find((route) => route.id === state.picked) || only;
+    }
+
+    function paintEvolve() {
+        const button = $('evolve');
+        const {evolution, main, unusable} = state.details;
+        const isShown = state.tab === 'evolution' && evolution.routes.length > 0;
+        const route = isShown && evolutionInMind();
+        const possible = isShown ? evolution.routes.filter(({now}) => now).length : 0;
+        const canEvolve = route ? route.now : possible > 0;
+        const name = route?.set_region ? 'Switch region' : route?.dex ? `Evolve into ${route.n}` : 'Evolve';
+        button.classList.toggle('hidden', !isShown);
+        button.classList.toggle('primary', canEvolve);
+        button.setAttribute('aria-disabled', String(!canEvolve && !route?.set_region));
+        button.firstElementChild.textContent = name;
+        button.lastElementChild.textContent = route ? route.note : possible ? `${possible} are possible now` : 'None is possible yet';
+        for (const row of document.querySelectorAll('[data-act="pick"]')) {
+            const isPicked = Number(row.dataset.species) === route?.id;
+            row.classList.toggle('chosen', isPicked);
+            row.setAttribute('aria-pressed', String(isPicked));
+        }
+        // One main button at a time
+        $('make-active').classList.toggle('primary', !canEvolve && (main || !unusable));
+    }
+
+    function pick(species) {
+        state.picked = species === state.picked ? null : species;
+        paintEvolve();
+    }
+
+    const evolveInto = (species) => act(state.details, 'evolve', species);
+
+    function evolve() {
+        const mon = state.details;
+        const route = evolutionInMind();
+        if (route?.set_region) call('openActiveRegion');
+        else if (route?.now) evolveInto(route.id);
+        else if (!route && mon.evolution.routes.some(({now}) => now)) {
+            $('evolution-title').replaceChildren('What should ', ...nameNodes(mon.name, mon.shiny, mon.gift), ' become?');
+            $('evolution-list').replaceChildren(...evolutions.choices(mon));
+            $('evolution-picker').style.setProperty('--count', Math.min(4, mon.evolution.routes.length));
+            openPopUp($('evolution-picker'), $('evolution-list').firstElementChild);
+        }
+    }
+
     function aboutTab(mon) {
-        const {ability, nature} = mon;
+        const {ability, nature, gift} = mon;
+        const date = mon.caught && !Number.isNaN(+dateOf(mon.caught)) && dateOf(mon.caught).toLocaleDateString('en-US', {dateStyle: 'long'});
         // A value with a tip is a button, so that the keyboard can reach it.
         const facts = [
             ['Nature', nature.n],
             ['Ability', ability.n, ability.text],
             ['Friendship', number(mon.friendship.now)],
             ['Defeated', number(mon.defeated)],
-            ['Caught', ago(mon.caught), mon.caught && !Number.isNaN(+dateOf(mon.caught)) && `Caught on ${dateOf(mon.caught).toLocaleDateString('en-US', {dateStyle: 'long'})}.`],
+            gift ? [gift.from ? 'Gift from' : 'Gift', gift.from || ago(mon.caught), date && `Opened on ${date}.`]
+                : ['Caught', ago(mon.caught), date && `Caught on ${date}.`],
         ];
         return [
             el('dl', {class: 'facts'}, ...facts.map(([name, value, tip]) => el('div', {'data-tip': tip || undefined},
                 el('dt', {text: name}),
-                el('dd', {}, tip ? el('button', {'data-key': `fact-${name}`, 'aria-label': `${value}. ${tip}`, text: value}) : value)))),
-            mon.text && el('p', {class: `entry px-book${/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(mon.text) ? ' upright' : ''}`, text: mon.text}),
+                el('dd', {}, tip ? el('button', {'data-key': `fact-${name}`, 'aria-label': `${value}. ${tip}`, text: value}) : value))),
+            // In small print, right under who gave it
+            gift && el('div', {class: 'gift-id', 'data-tip': 'The ID of this gift. Copy it to show that the gift is real.'},
+                el('dt', {class: 'sr-only', text: 'Gift ID'}),
+                el('dd', {}, el('button', {'data-act': 'copy-gift-id', 'data-key': 'gift-id', text: gift.id})))),
+            mon.text && entry(mon.text),
         ].filter(Boolean);
     }
+
+    // Set like a line from a book. Its font has no Chinese, Japanese or Korean.
+    const entry = (text, ...more) => el('p', {class: `entry px-book${/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(text) ? ' upright' : ''}`}, text, ...more);
+
+    // What the giver wrote. The present shows it only once.
+    const noteTab = ({gift}) => [entry(gift.note, gift.from ? el('small', {text: `From ${gift.from}`}) : '')];
 
     const dateOf = (saved) => new Date(saved.replace(' ', 'T'));
 
@@ -665,7 +906,7 @@
     async function release() {
         const mon = state.details;
         const text = mon.held ? `It leaves for good. Your bag gets its ${mon.held.n} back.` : 'It leaves for good.';
-        if (!await confirm(['Release ', ...nameNodes(mon.name, mon.shiny), '?'], [text], 'Release')) return;
+        if (!await confirm(['Release ', ...nameNodes(mon.name, mon.shiny, mon.gift), '?'], [text], 'Release')) return;
         const answer = await act(mon, 'release');
         if (!answer?.ok) return;
         select(null);
@@ -686,8 +927,8 @@
 
     function openRename() {
         renamed = state.details;
-        const {species, nickname, shiny} = renamed;
-        $('rename-title').replaceChildren('Rename ', ...nameNodes(species, shiny));
+        const {species, nickname, shiny, gift} = renamed;
+        $('rename-title').replaceChildren('Rename ', ...nameNodes(species, shiny, gift));
         $('nickname').value = nickname;
         $('nickname').placeholder = species;
         openPopUp($('rename-dialog'), $('nickname'));
@@ -737,7 +978,7 @@
         }
         const old = mon.moves[slot];
         state.moves = {mon, slot, old, ...choices, source: 'level', sort: 'n', up: true};
-        $('move-title').replaceChildren(...(old ? [`Replace ${old.n}`] : ['Teach ', ...nameNodes(mon.name, mon.shiny), ' a move']));
+        $('move-title').replaceChildren(...(old ? [`Replace ${old.n}`] : ['Teach ', ...nameNodes(mon.name, mon.shiny, mon.gift), ' a move']));
         $('move-search').value = '';
         $('forget-move').classList.toggle('hidden', !old);
         $('forget-move').disabled = mon.moves.length < 2;
@@ -783,7 +1024,7 @@
     // The player can put most moves back from this list. Ask before one is lost for good.
     async function mayForget({mon, old, again}, action) {
         if (!old || again.includes(old.id)) return true;
-        return confirm([`Forget ${old.n}?`], [...nameNodes(mon.name, mon.shiny), ` can't learn ${old.n} again.`], action);
+        return confirm([`Forget ${old.n}?`], [...nameNodes(mon.name, mon.shiny, mon.gift), ` can't learn ${old.n} again.`], action);
     }
 
     async function teach(id) {
@@ -809,7 +1050,7 @@
             return;
         }
         state.items = {mon, list: answer.items};
-        $('item-title').replaceChildren('Give ', ...nameNodes(mon.name, mon.shiny), ' an item');
+        $('item-title').replaceChildren('Give ', ...nameNodes(mon.name, mon.shiny, mon.gift), ' an item');
         $('item-search').value = '';
         $('take-item').classList.toggle('hidden', !mon.held);
         $('take-item').textContent = mon.held ? `Take back ${mon.held.n}` : '';
@@ -868,7 +1109,7 @@
             tile,
             id: mon.id,
             list: [
-                !mon.main && ['Make active', () => act(mon, 'makeActive').then(refresh)],
+                !mon.main && !mon.unusable && ['Make active', () => act(mon, 'makeActive').then(refresh)],
                 [mon.favorite ? 'Remove from favorites' : 'Add to favorites', () => toggleFavorite(mon)],
                 [mon.held ? 'Change item' : 'Give an item', () => openItems(mon)],
                 mon.held && [`Take back ${mon.held.n}`, () => act(mon, 'takeItem').then(refresh)],
@@ -906,8 +1147,8 @@
             act(state.details, 'lockMove', move.m, !move.locked);
         },
         'take-back': () => act(state.details, 'takeBack', expected(state.details)),
-        evolve: () => act(state.details, 'evolve'),
-        region: () => call('openActiveRegion'),
+        pick: ({species}) => pick(Number(species)),
+        'copy-gift-id': () => act(state.details, 'copyGiftId'),
         chart: (_, target) => turnChart(target.closest('.previous') ? -1 : 1),
     };
 
@@ -920,9 +1161,21 @@
         if (!part?.dataset.tip) part = null;
         if (part === tipped) return;
         clearTimeout(tipTimer);
+        if (tipped?.dataset.tipOnce) {
+            delete tipped.dataset.tip;
+            delete tipped.dataset.tipOnce;
+        }
         tipped = part;
         $('tip').classList.add('hidden');
         if (part) tipTimer = setTimeout(openTip, TIP_DELAY);
+    }
+
+    // For a part that has no tip until it is clicked. It stays while the mouse or the focus does.
+    function tipNow(part, text) {
+        tipFor(null);
+        Object.assign(part.dataset, {tip: text, tipOnce: 'true'});
+        tipped = part;
+        openTip();
     }
 
     // As wide as its longest line, so that both sides have the same space.
@@ -938,8 +1191,10 @@
     function openTip() {
         if (!tipped?.isConnected) return tipFor(null);
         const box = $('tip');
-        // The tip of a tile is the name that it has no room for.
-        box.replaceChildren(...nameNodes(tipped.dataset.tip, Boolean(tipped.querySelector('.name .px-shiny'))));
+        // The tip of a tile starts with the name if it has no room for that.
+        const foil = tipped.querySelector('.name :is(.px-shiny, .px-gift)');
+        const [first, ...rest] = tipped.dataset.tip.split('\n');
+        box.replaceChildren(first === foil?.lastChild.textContent ? foil.cloneNode(true) : first, ...rest.map((line) => `\n${line}`));
         box.classList.remove('hidden');
         fitTip(box);
         const part = tipped.getBoundingClientRect();
@@ -952,8 +1207,16 @@
     }
 
     // ---------------- Keyboard ----------------
+    // The gold frame of a tile waits for an arrow key or Tab, and goes with the next click.
+    const showGoldFrame = (shown) => document.documentElement.toggleAttribute('data-mouse', !shown);
+
+    function onAnyKey({key, metaKey, ctrlKey, altKey}) {
+        if (!metaKey && !ctrlKey && !altKey && (key === 'Tab' || key.startsWith('Arrow'))) showGoldFrame(true);
+    }
+
     function focusOn(target) {
         if (!target?.getClientRects().length) return false;
+        glide?.cancel();  // Or it is measured on its way.
         target.focus({preventScroll: true});
         target.scrollIntoView({block: 'nearest', inline: 'nearest'});
         return true;
@@ -996,7 +1259,7 @@
             if (near && (dy || !near.aside)) return near.control;
         }
         const controls = [...scope.querySelectorAll('button:not(:disabled), select, input')].filter((control) => (
-            isVisible(control) && !control.closest('[inert]')
+            isVisible(control) && !control.closest('[inert]') && !control.matches('.slide')
             // One way into the box, the lists and the tabs: the current one.
             && (control.tabIndex >= 0 || !control.matches('.mon, #move-list .px-name, .item'))
             && (from.matches('.px-tab') || !control.matches('.px-tab[aria-current="false"]'))
@@ -1062,6 +1325,7 @@
             onArrow(event);
         } else if (key === 'Enter' && popUp && target.matches('#move-search, #item-search')) {
             event.preventDefault();
+            showGoldFrame(true);  // Or nothing shows which item the next Enter gives.
             focusOn(popUp.querySelector('#move-list .px-name, .item'));
         } else if (!popUp && key === '/' && target !== $('search')) {
             event.preventDefault();
@@ -1136,7 +1400,9 @@
             button.addEventListener('click', () => filter({[button.dataset.filter]: !state.query[button.dataset.filter]}));
         }
         onClick('clear-filters', clearFilters);
-        $('empty').lastElementChild.addEventListener('click', clearFilters);
+        $('empty').querySelector('button').addEventListener('click', clearFilters);
+        onClick('join-discord', joinDiscord);
+        onClick('still', toggleStill);
         onClick('open-filters', () => toggleFilters(!document.body.classList.contains('filters-open')));
 
         let searchTimer = null;
@@ -1147,6 +1413,21 @@
         onClick('clear-search', () => { setSearch(''); $('search').focus(); });
         onClick('previous-box', () => flip(-1));
         onClick('next-box', () => flip(1));
+        for (const side of ['left', 'right']) {
+            onClick(`slide-${side}`, () => slideByHand(side));
+            // The keyboard stays where it is, because the arrow can be gone after the click.
+            $(`slide-${side}`).addEventListener('mousedown', (e) => e.preventDefault());
+        }
+        // A swipe can end between two columns.
+        $('box').parentElement.addEventListener('scroll', () => {
+            paintSlides();
+            clearTimeout(swiped);
+            swiped = setTimeout(() => {
+                swiped = null;
+                slideTo(Math.round(measureColumns().first), true);
+            }, 150);
+        }, {passive: true});
+        $('box').parentElement.addEventListener('touchmove', swipe, {passive: true});
 
         // One turn of the wheel or one swipe is one box. A trackpad goes on after the
         // fingers have left it, always slower. So the next box needs a pause, the other
@@ -1155,6 +1436,7 @@
         let turned = 0;
         $('box').parentElement.addEventListener('wheel', (e) => {
             const list = e.currentTarget;
+            if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) swipe();
             if (list.scrollHeight > list.clientHeight + 2 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
             const now = performance.now();
             const [size, before] = [Math.abs(e.deltaY), Math.abs(last.delta)];
@@ -1195,10 +1477,17 @@
             const target = e.target.closest('[data-act]');
             if (target) ACTIONS[target.dataset.act](target.dataset, e.target);
         });
-        onClick('make-active', () => act(state.details, 'makeActive').then(refresh));
+        onClick('evolve', evolve);
+        onClick('make-active', ({currentTarget: button}) => {
+            const {unusable} = state.details;
+            if (unusable) {
+                tipNow(button, inLines(unusable));
+                rattle($('pc-picture'));
+            } else act(state.details, 'makeActive').then(refresh);
+        });
         onClick('held-item', () => openItems());
         onClick('rename', openRename);
-        onClick('trade', () => act(state.details, 'trade'));
+        onClick('trade', () => state.details.kept || act(state.details, 'trade'));
         onClick('release', release);
         $('pc-sprite').addEventListener('load', fitPortrait);
         addEventListener('resize', () => {
@@ -1210,7 +1499,10 @@
             fitSearch();
             paintClock();
             if (state.page && roomInBox() !== state.query.size) loadBox();
-            else uncover();
+            else {
+                if (!swiped) slideTo(at);
+                uncover();
+            }
         });
         matchMedia('(max-width: 760px)').addEventListener('change', (e) => {
             if (document.body.classList.contains('filters-open')) toggleFilters(false);
@@ -1268,6 +1560,14 @@
             const tile = e.target.closest('[data-item]');
             if (tile) give(tile.dataset.item);
         });
+        $('evolution-list').addEventListener('click', (e) => {
+            const tile = e.target.closest('[data-choice]');
+            if (!tile || tile.getAttribute('aria-disabled')) return;
+            $('evolution-picker').close();
+            state.picked = Number(tile.dataset.choice);
+            paintEvolve();
+            evolveInto(state.picked);
+        });
         onClick('take-item', () => {
             const {mon} = state.items;
             $('item-picker').close();
@@ -1275,7 +1575,10 @@
         });
 
         // One cursor for the mouse and the keyboard
+        let inPlace = null;  // The tile or the large picture under them
         const point = (e) => {
+            const place = e.target.closest?.('.mon, #pc-picture');
+            if (place !== inPlace) rattle(inPlace = place);
             const row = e.target.closest?.('.move, .item, [data-move]');
             for (const other of document.querySelectorAll('.move.current')) other.classList.toggle('current', other === row);
             if (row?.matches('.move')) row.classList.add('current');
@@ -1297,8 +1600,16 @@
         });
         addEventListener('resize', closeMenu);
         // The shell keeps this page while the player is on another one.
-        document.addEventListener('visibilitychange', () => { if (document.hidden) closeMenu(); });
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) return;
+            closeMenu();
+            showGoldFrame(false);
+        });
         document.addEventListener('keydown', onKeyDown);
+        // An open dropdown keeps its arrow keys to itself (pixel-menu.js).
+        showGoldFrame(false);
+        document.addEventListener('keydown', onAnyKey, true);
+        document.addEventListener('mousedown', () => showGoldFrame(false), true);
 
         // The day goes on while the page is open.
         setInterval(async () => {

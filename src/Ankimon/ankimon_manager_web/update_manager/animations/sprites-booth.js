@@ -7,6 +7,10 @@
 	const HUES = ['flying', 'grass', 'fire', 'water', 'fairy', 'steel', 'ghost'];
 	const FOLDS = [36, 28, 20, 12, 8];  // Width of half the curtain, from closed to open.
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
+	// Where the panels are so narrow that the date needs the booth's place, it stands under the rows.
+	const narrow = matchMedia('(min-width: 536px) and (max-width: 629px), (min-width: 761px) and (max-width: 839px)');
+	const place = ({ element }) => (narrow.matches ? document.querySelector('.update-content') : document.getElementById('new-sprites-title').parentElement).append(element);
+	narrow.addEventListener('change', () => { if (room) place(room); });
 	let room = null;
 	let files = [];
 
@@ -22,7 +26,7 @@
 			<svg class="fitting-shirt" viewBox="0 0 36 17" shape-rendering="crispEdges">${RAIL}${shirt('fairy', 12)}</svg>
 			<img alt=""><i class="fitting-curtain"></i><i class="fitting-curtain"></i></div>
 			${'<i class="fitting-bulb"></i>'.repeat(10)}`;
-		document.getElementById('new-sprites-title').parentElement.append(element);
+		place({ element });
 		const all = (selector) => [...element.querySelectorAll(selector)];
 		all('.fitting-bulb').forEach((bulb, n) => { bulb.style.cssText = `--n: ${n}; --row: ${n >> 1}`; });
 		return { element, curtains: all('.fitting-curtain'), bulbs: all('.fitting-bulb'), open: false, asked: '', next: null };

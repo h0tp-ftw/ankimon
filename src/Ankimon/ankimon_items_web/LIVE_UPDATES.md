@@ -9,7 +9,10 @@ This document is the contract for that mechanism so it can be reused (a future
 
 The screens with live updates are **Profile**, **Pokémon PC**, **Mobile & Web
 Reviews** and its **History** (`AnkimonItemsWeb._live_refreshers`). The others load
-their data again each time they are opened.
+their data again each time they are opened. Items also keeps its Poké Balls right during
+a battle: `Reviewer_Manager.refresh_hud()` calls `singletons.show_ball_odds()`, which sends
+only `ItemWindow.throw_state()`, the quantities and the Item Wishlist to
+`window.refreshBalls`.
 
 ---
 

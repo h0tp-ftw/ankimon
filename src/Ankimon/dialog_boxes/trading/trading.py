@@ -10,15 +10,44 @@ now. What is left here decides what a trade does, and nothing imports Qt or
 import hashlib
 import json
 from datetime import datetime
+from html import escape
 import uuid
 
 from ...services import services
 from ...resources import pokeapi_db_path, moves_file_path, pokedex_path
 from ...functions.collection_repair import add_missing_fields
+from ...functions.gift_codes import why_not_traded
+from ...functions.gift_lock import (
+    UNLOCK_LEVEL,
+    is_unlock_level,
+    saved_trainer_level,
+    unlock_level,
+)
 from ...functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
 from ...functions.pokedex_functions import get_base_experience, get_growth_rate
 from ...pyobj.error_handler import show_warning_with_traceback
 from ...utils import get_tier_by_id
+
+
+def split_lock(code):
+    """The normal code in that of a locked gift, and the trainer level it needs, or 0.
+
+    A locked one has "-201,<level>," in place of "-200,". Older versions of Ankimon can't
+    read that. They would not notice another number at the end, and lose the lock.
+    """
+    start, _, rest = str(code).strip().partition(",")
+    level, _, rest = rest.partition(",")
+    if start.strip() == "-201" and level.strip().isdecimal():
+        if is_unlock_level(int(level)):
+            return f"-200,{rest}", int(level)
+    return code, 0
+
+
+def _with_lock(name, level):
+    """A name, and the lock of a gift in words that are true for both players."""
+    if not level:
+        return name
+    return f"{name}\nIts owner needs trainer\nlevel {level} to use it."
 
 
 def _local_species_name(internal_name, pokedex_id):
@@ -41,12 +70,17 @@ def _local_species_name(internal_name, pokedex_id):
 
 
 def parse_to_canonical(code_str):
+    """The numbers of a code in one order, or None. The last one of a locked gift is its
+    trainer level, so that the passwords only fit if both players see the same lock."""
     if not code_str:
         return None
+    code_str, lock = split_lock(code_str)
     parts = [p.strip() for p in code_str.strip().split(",") if p.strip()]
     if not parts:
         return None
     try:
+        if parts[0] == "-201":  # With a level that can't be
+            return None
         if parts[0] == "-200":
             if len(parts) < 18:
                 return None
@@ -75,6 +109,8 @@ def parse_to_canonical(code_str):
         attacks = attacks[:4]
 
         canonical = [species_id, level, gender, shiny] + evs + ivs + [nature] + attacks
+        if lock:
+            canonical.append(lock)
         return ",".join(map(str, canonical))
     except Exception:
         return None
@@ -89,6 +125,8 @@ class PokemonTrade:
     """
 
     TRADE_VERSION = "02"
+    # With a locked gift. Older versions refuse it and ask for an update.
+    LOCKED_TRADE_VERSION = "03"
 
     def __init__(
         self,
@@ -125,6 +163,9 @@ class PokemonTrade:
         self.pokeapi_db_path = pokeapi_db_path
         self.moves_file_path = moves_file_path
         self.pokedex_path = pokedex_path
+        # The trainer level that this Pokémon needs. Also for who gets it.
+        self.unlock_level = unlock_level(services.db.get_pokemon(individual_id) or {})
+        self.trade_version = self.TRADE_VERSION
         self.check_and_trade()
 
     def load_pokemon_data(self):
@@ -142,17 +183,22 @@ class PokemonTrade:
             return []
 
     def check_and_trade(self):
-        if not self._refuse_main_pokemon():
+        if not self._refuse_main_or_gift():
             self.open_trade_window()
 
-    def _refuse_main_pokemon(self):
-        if not any(map(self._match_main_pokemon, self.load_pokemon_data())):
-            return False
-        self.logger.log_and_showinfo(
-            "warning",
-            "You can't trade your Main Pokémon!\nPlease pick a different Main Pokémon.",
-        )
-        return True
+    def _refuse_main_or_gift(self):
+        if any(map(self._match_main_pokemon, self.load_pokemon_data())):
+            reason = (
+                "You can't trade your Main Pokémon!\n"
+                "Please pick a different Main Pokémon."
+            )
+        else:
+            reason = why_not_traded(services.db.get_pokemon(self.individual_id) or {})
+            if "<" in reason or "&" in reason:  # The message box could show it as HTML.
+                reason = f"<p>{escape(reason, quote=False)}</p>"
+        if reason:
+            self.logger.log_and_showinfo("warning", reason)
+        return bool(reason)
 
     def _match_main_pokemon(self, pokemon):
         # Not by level, EVs or moves: a battle changes them while the PC is open.
@@ -177,7 +223,16 @@ class PokemonTrade:
             code = f"{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.attack_ids()}"
         else:
             code = f"-200,{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.format_nature()},{self.attack_ids()}"
+        if self.unlock_level:
+            code = code.replace("-200,", f"-201,{self.unlock_level},", 1)
         return code
+
+    def own_name(self):
+        """The name with its lock, in words that are true for both players."""
+        return _with_lock(self.display_name, self.unlock_level)
+
+    def _name_with_lock(self, name, pokemon_id, code):
+        return _with_lock(_local_species_name(name, pokemon_id), split_lock(code)[1])
 
     def preview_other(self, code):
         """Describe the Pokémon in a trade code, for the page's preview.
@@ -200,7 +255,7 @@ class PokemonTrade:
             "gender": other_gender,
             "shiny": int(parts[3]) == 1,
             "name": other_name,
-            "display_name": _local_species_name(other_name, pokemon_id),
+            "display_name": self._name_with_lock(other_name, pokemon_id, code),
             "iv": dict(zip(("hp", "atk", "def", "spa", "spd", "spe"), parts[10:16])),
             "nature": self.nature_from_id(int(parts[16])),
         }
@@ -243,8 +298,12 @@ class PokemonTrade:
         self.their_code = code2
         self.legacy = legacy
 
+        has_lock = bool(split_lock(code1)[1] or split_lock(code2)[1])
+        self.trade_version = (
+            self.LOCKED_TRADE_VERSION if has_lock else self.TRADE_VERSION
+        )
         # Check if we should use legacy hashing (checkbox checked OR either code is unversioned)
-        is_legacy = (
+        is_legacy = not has_lock and (
             legacy
             or (not code1.startswith("-200"))
             or (not code2.startswith("-200"))
@@ -277,8 +336,13 @@ class PokemonTrade:
                 my_part = part2
                 self._their_password_part = part1
 
-        my_part += self.TRADE_VERSION
-        self._their_password_part += self.TRADE_VERSION
+        my_part += self.trade_version
+        self._their_password_part += self.trade_version
+        # The exchange is under way: remember it, so it survives a restart.
+        try:
+            services.db.save_pending_trade(self.individual_id, code2)
+        except Exception:
+            pass
         return {"ok": True, "my_part": my_part}
 
     def perform_trade(self, their_password_part):
@@ -298,12 +362,12 @@ class PokemonTrade:
             return {"ok": False, "message": "Incorrect password format."}
 
         their_version = their_part_entered[-2:]
-        if their_version != self.TRADE_VERSION:
+        if their_version != self.trade_version:
             return {
                 "ok": False,
                 "message": (
                     "Trade incompatible due to Ankimon trade versions. "
-                    f"Your version: {self.TRADE_VERSION}, partner's version: "
+                    f"Your version: {self.trade_version}, partner's version: "
                     f"{their_version}. Please get the latest version of "
                     "Ankimon for both users!"
                 ),
@@ -333,7 +397,7 @@ class PokemonTrade:
 
     def _confirm_message(self):
         """The question the player answers before the trade is performed."""
-        code = self.their_code
+        code, lock = split_lock(self.their_code)
         name = "the other Pokémon"
         parts = [p.strip() for p in code.split(",")]
         if len(parts) > 0:
@@ -348,7 +412,15 @@ class PokemonTrade:
                 name = _local_species_name(
                     self.get_pokemon_name_by_id(pokemon_id), pokemon_id
                 )
-        return f"Are you sure you want to trade your {self.display_name} for {name}?"
+        question = (
+            f"Are you sure you want to trade your {self.display_name} for {name}?"
+        )
+        if lock:
+            level = saved_trainer_level(services.db)
+            question += (
+                f"\n\nTo use {name}, you need trainer level {lock}. You are at {level}."
+            )
+        return question
 
     def do_trade(self):
         """Perform the trade the player confirmed, and only that trade.
@@ -364,11 +436,73 @@ class PokemonTrade:
         self._approved_offer = None
         return {"ok": bool(self.trade_pokemon_in(code))}
 
+    # --- the exchange the save remembers ------------------------------------
+
+    def pending_trade(self):
+        """The exchange this Pokémon has waiting, or None. Never raises."""
+        try:
+            pending = services.db.get_pending_trade(self.individual_id)
+        except Exception:
+            return None
+        if not pending:
+            return None
+        code, _lock = split_lock(pending.get("to_receive", ""))
+        parts = [p.strip() for p in code.split(",")]
+        name = None
+        if parts and parts[0] == "-200" and len(parts) > 1 and parts[1].isdigit():
+            pokemon_id = int(parts[1])
+            name = _local_species_name(
+                self.get_pokemon_name_by_id(pokemon_id), pokemon_id
+            )
+        return {**pending, "partner_name": name or "a Pokémon"}
+
+    def save_trade(self, partner_password=""):
+        """Remember this exchange for later, with a half-typed password if one is there.
+
+        Without a password, what the save holds stays as it is.
+        """
+        db = services.db
+        try:
+            if partner_password:
+                db.save_pending_trade(
+                    self.individual_id, self.their_code, partner_password
+                )
+            elif db.get_pending_trade(self.individual_id) is None:
+                db.save_pending_trade(self.individual_id, self.their_code)
+        except Exception as e:
+            show_warning_with_traceback(
+                parent=self.parent_window,
+                exception=e,
+                message="The trade could not be saved for later.",
+            )
+            return {"ok": False}
+        return {"ok": True}
+
+    def resume_trade(self):
+        """Pick the saved exchange back up, with fresh passwords for both sides.
+
+        The partner's saved half comes back in the answer, for the page to put
+        in its field without performing anything.
+        """
+        pending = self.pending_trade()
+        if not pending:
+            return {"ok": False, "message": "The saved trade is gone."}
+        answer = self.generate_passwords(pending["to_receive"], legacy=False)
+        if not answer.get("ok"):
+            return answer
+        password = pending.get("partner_password") or ""
+        if password:
+            try:
+                services.db.set_pending_trade_password(self.individual_id, password)
+            except Exception:
+                pass
+        return {**answer, "their_code": self.their_code, "partner_password": password}
+
     # --- performing the trade ----------------------------------------------
 
     def trade_pokemon_in(self, number_code):
         """Trade in a code. Returns whether the replacement was saved."""
-        code = number_code.strip()
+        code, lock = split_lock(number_code.strip())
         try:
             numbers = [int(num) for num in code.split(",")]
             if len(numbers) < 16:
@@ -385,12 +519,12 @@ class PokemonTrade:
                     "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
                 )
                 return False
-            return bool(self.process_trade(numbers))
+            return bool(self.process_trade(numbers, lock))
         except ValueError:
             services.ui.warn("Please enter a valid Pokémon Code!")
             return False
 
-    def process_trade(self, numbers):
+    def process_trade(self, numbers, lock=0):
         """Build the incoming Pokémon and save the swap. Returns the outcome."""
         from ...functions.pokedex_functions import search_pokedex, get_all_pokemon_moves
         import random
@@ -489,6 +623,8 @@ class PokemonTrade:
                 "captured_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "individual_id": str(uuid.uuid4()),
             }
+            if lock:
+                new_pokemon[UNLOCK_LEVEL] = lock
             new_pokemon["xp"] = 0
             # Without a held item of its own, it could get a copy of another one's.
             add_missing_fields(new_pokemon)
@@ -601,8 +737,8 @@ class PokemonTrade:
         Returns whether the trade was saved. If it was not, say so and leave
         everything as it was, so the player can try again.
         """
-        # It can have become the main Pokémon while this window was open.
-        if self._refuse_main_pokemon():
+        # It can have become the main Pokémon, or an untradable gift, while this window was open.
+        if self._refuse_main_or_gift():
             return False
         try:
             with mobile_sync_guard():
@@ -624,6 +760,12 @@ class PokemonTrade:
                 f"Check that {self.display_name} is still in your PC.",
             )
             return False
+
+        # The exchange is done: what the save remembered about it can go.
+        try:
+            services.db.delete_pending_trade(self.individual_id)
+        except Exception:
+            pass
 
         try:
             # The traded-away Pokémon's individual_id is now gone from the DB

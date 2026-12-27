@@ -153,6 +153,7 @@
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const pair = document.querySelector('.pair');
 	const page = document.querySelector('.app-container');
+	const icon = document.querySelector('#update-dialogue img');
 	let later = 0;
 	// It hangs up the wallpaper again once the window has its new size.
 	const resized = new ResizeObserver(() => {
@@ -160,13 +161,17 @@
 		if (scene.size !== windowed()) later = setTimeout(rest, 150);
 	});
 	const themed = new MutationObserver(() => rest());
+	// Without its icon the dialogue box has no room, so it hangs in the new version's panel. The icon goes in a
+	// narrow window and with the sprites, and that can be long before there is a next percentage.
+	const move = () => scene?.stage.classList.toggle('moved', !icon.offsetWidth);
+	const iconed = new ResizeObserver(move);
 	const windowed = () => `${innerWidth} ${innerHeight} ${document.documentElement.dataset.theme}`;
 	let last = '';
 	let scene = null;  // { stage, fresh, strokes, watch, show, night, size, aside }
 	const clear = () => {
 		clearTimeout(later);
 		scene?.watch?.disconnect();
-		[resized, themed].forEach((observer) => observer.disconnect());
+		[resized, themed, iconed].forEach((observer) => observer.disconnect());
 		[scene?.show, scene?.night, scene?.stage].forEach((part) => part?.remove());
 		scene = null;
 	};
@@ -213,10 +218,10 @@
 		place(scene.stage, { x: `${Math.min(30, Math.max(22, 4 + x - side * 12))}px`, y: `${Math.max(20, y)}px`, reach: `${Math.min(0, y - 20)}px`, side });
 	}
 
-	// Without its icon the dialogue box has no room, so it hangs in the new version's panel.
 	function hang() {
 		pair.append(scene.stage);
-		scene.stage.classList.toggle('moved', !document.querySelector('#update-dialogue img').offsetWidth);
+		move();
+		iconed.observe(icon);
 	}
 
 	// The result pop-up opens first, so the ending waits until the player has closed it.

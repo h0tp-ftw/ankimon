@@ -9,6 +9,7 @@ from aqt import mw
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QMenu
 
+from .functions import gift_codes
 from .functions.url_functions import browse_issues
 from .gui_classes.check_files import FileCheckerApp
 from .pyobj.download_sprites import show_agreement_and_download_dialog
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 _MENU_RECORD = "_ankimon_menubar_menu"
 _mobile_battles_action: Optional[QAction] = None
 _update_actions: tuple = ()  # The Help menu and its Check for Updates
+_open_shell: Optional[Callable] = None  # Opens Ankimon's window at a screen
 
 
 def _menu_text(key: str) -> str:
@@ -76,7 +78,6 @@ def _action(
 
 def create_menu_actions(
     database_complete: bool,
-    online_connectivity: bool,
     item_window: ItemWindow,
     test_window: TestWindow,
     achievement_bag: AchievementWindow,
@@ -111,7 +112,7 @@ def create_menu_actions(
     from .singletons import get_items_window, get_nature_chart, swap_ankimon_account
 
     # Keep the two live submenu handles used by the battle and challenge harnesses.
-    global game_menu, profile_menu, _mobile_battles_action, _update_actions
+    global game_menu, profile_menu, _mobile_battles_action, _update_actions, _open_shell
     root = QMenu("&" + _menu_text("ankimon_button_title"), mw)
     root.menuAction().setMenuRole(QAction.MenuRole.NoRole)
 
@@ -120,8 +121,8 @@ def create_menu_actions(
         # Mobile) lives in the one unified shell window, resolved through the
         # singletons factory (never raw mw). `view` (Items only) forces the Mart
         # vs Bag filter; `action` (Profile only) selects the trainer card, sprite
-        # picker or badge case even if Profile is already open. Both are consumed
-        # by the next push. Only touch the profile action when actually opening
+        # picker, gift code or badge case even if Profile is already open. Both are
+        # consumed by the next push. Only touch the profile action when actually opening
         # Profile, so opening another screen can't clobber a queued action (or
         # leave a stale one behind).
         w = get_items_window(backup_manager=backup_manager)
@@ -144,6 +145,8 @@ def create_menu_actions(
         w.raise_()
         w.activateWindow()
         return w
+
+    _open_shell = _open_shell_at
 
     # Play. Keep the shop available even if the resource download is incomplete.
     game_menu = _submenu(root, "ankimon_game_button_title")
@@ -195,6 +198,12 @@ def create_menu_actions(
         "choose_trainer_sprite_button",
         lambda: _open_shell_at("profile", action="sprite"),
     )
+    if gift_codes.GIFT_SERVER_URL:
+        _action(
+            profile_menu,
+            "gift_code_button",
+            lambda: _open_shell_at("profile", action="gift"),
+        )
     if database_complete:
 
         def _open_monthly_challenge():
@@ -333,11 +342,7 @@ def create_menu_actions(
     _action(root, "ankimon_settings_button", lambda: _open_shell_at("settings"))
 
     help_menu = _submenu(root, "ankimon_help_button_title")
-    _action(
-        help_menu,
-        "open_help_guide_button",
-        lambda: open_help_window(online_connectivity),
-    )
+    _action(help_menu, "open_help_guide_button", open_help_window)
     _action(help_menu, "report_bug_button", report_bug)
     _action(help_menu, "browse_issues_button", browse_issues)
     help_menu.addSeparator()

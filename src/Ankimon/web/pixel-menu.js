@@ -95,6 +95,11 @@
         if (refocus) dropdown.focus({preventScroll: true});
     }
 
+    // An unfocused WebEngine page can hide a dialog without a focusout.
+    window.closePixelMenuIn = container => {
+        if (menu && container.contains(menu)) close();
+    };
+
     function choose(choice) {
         if (!choice || choice.getAttribute('aria-disabled') === 'true') return;
         const dropdown = select;

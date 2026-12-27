@@ -128,10 +128,12 @@ python -m harness.checks.probe_real_items_screen  # buy, reroll, give, take back
 python -m harness.checks.probe_real_item_picker_names  # nicknames + localized/English species search
 python -m harness.checks.probe_real_hud_css    # reviewer styles in the real closed shadow root
 python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on every web screen
-python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, live updates and arrow keys
+python -m harness.checks.probe_real_ankisync   # every AnkiSync step by mouse and keyboard + the strip in the reviewer
+python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, gift codes, live updates and arrow keys
 python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
 python -m harness.checks.probe_real_pc         # Pokémon PC: boxes, details, moves, locks, items, release
 python -m harness.checks.probe_real_menu_selector  # title menu with real keys on every web screen
+python -m harness.checks.probe_real_help_guide  # Help Guide: slow, missing or late download, and every way to close it
 python -m harness.checks.probe_real_mobile_replay  # mobile replay Defeat clicks: commit once, stale refusal
 ```
 
@@ -400,13 +402,15 @@ for _ in range(50):
 | `catch` / `defeat` | resolution | pokemon, id, tier (catch also: shiny, nickname) |
 | `release` | a Pokémon is released in the PC | pokemon, id, individual_id |
 | `levelup` | the main levels up | pokemon, level |
+| `gift` | a gift code is opened | pokemon, id, level, shiny, individual_id |
+| `reward` | the reward for a new Anki is opened | pokemon, id, level, shiny, individual_id |
 | `regen` | the main regenerates HP between rounds | pokemon, gained, hp |
 | `evolution_offered` | evolution eligible | pokemon, trigger (`level`/`friendship`), evo_id |
 | `tooltip` | on-screen battle/level text | message, color |
 | `sound` | a cry/effect would play | kind, sound / pokemon_id |
 | `hud` | HUD repaint | action |
 | `log` / `notify` | log line / would-be popup | level, message |
-| `dialog` | a move/attack/evolution choice point | dialog, options, chosen |
+| `dialog` | a move/attack/evolution choice point, or a pop-up | dialog, options, chosen, or what the pop-up shows |
 | `error` | an exception in the game loop (= Anki's error dialog) | message, exception, traceback |
 | `buy` | shop purchase | item, ok, price/reason |
 | `badge` | the hidden Settings badge is earned | badge |

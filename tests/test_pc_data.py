@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -15,6 +16,7 @@ from Ankimon.functions.pokedex_functions import search_pokedex
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.services import services
 
+NO_ANIMATIONS = "gui.pc_disable_animations"
 SIX = ("hp", "atk", "def", "spa", "spd", "spe")
 EMBER = ["flamethrower", "airslash", "slash", "dragonbreath"]
 
@@ -219,6 +221,52 @@ def test_the_other_filters(pc):
     assert pc.ids(type="Flying") == ["charizard", "pidgey"]
     assert pc.ids(type="Flying", holding=True) == ["pidgey"]
     assert pc.ids(favorite=True) == pc.ids(shiny=True) == ["charizard"]
+    assert pc.ids(gift=True) == [] and pc.ask()["gifts"] is False
+    pc.add("eevee", gift_id="one", is_favorite=True)
+    assert pc.ids(gift=True) == pc.ids(gift=True, favorite=True) == ["eevee"]
+    # Another filter can hide a gift that the player has.
+    answer = pc.ask(gift=True, shiny=True)
+    assert (answer["shown"], answer["gifts"]) == (0, True)
+
+
+def test_a_gift_is_marked_and_kept(pc):
+    pc.add("pikachu", gift_id="one", gift_from="Oura")
+    for claim in (
+        {"individual_id": "gift-claim:one", "gift_note": "<b>Thanks</b>"},
+        {"individual_id": "gift-claim:two", "gift_tradable": False},
+    ):
+        services.db.execute(
+            "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+            (claim["individual_id"], services.db._obfuscate(claim)),
+        )
+    pc.add("eevee", gift_id="two", shiny=True)
+    pc.add("snorlax")
+    marks = {mon["id"]: (mon.get("s"), mon.get("g")) for mon in pc.ask()["pokemon"]}
+    assert marks == {
+        "pikachu": (None, {"from": "Oura", "note": "<b>Thanks</b>"}),
+        "eevee": (1, {"from": "", "note": ""}),
+        "snorlax": (None, None),
+    }
+    pikachu, eevee = pc.details("pikachu"), pc.details("eevee")
+    assert pikachu["gift"] == {"id": "one", "from": "Oura", "note": "<b>Thanks</b>"}
+    assert eevee["gift"] == {"id": "two", "from": "", "note": ""}
+    # Only the giver of Eevee said no to trading it.
+    assert pikachu["kept"] == "" and pc.tradable("pikachu") and pc.tradable("snorlax")
+    assert eevee["kept"] == "You got this gift to keep, so it can't be traded."
+    with pytest.raises(pc_data.Refused, match=eevee["kept"]):
+        pc.tradable("eevee")
+    assert pc.rename("pikachu", "Buzz")["ok"] and pc.release("pikachu")["ok"]
+
+
+def test_a_note_that_cannot_be_read_does_not_keep_the_box_shut(pc, monkeypatch):
+    pc.add("pikachu", gift_id="one", gift_from="Oura")
+    pc.add("snorlax")
+    broken = MagicMock(side_effect=ValueError)
+    monkeypatch.setattr(services.db, "get_gift_note", broken)
+    monkeypatch.setattr(services, "logger", MagicMock())
+    assert pc.tile("pikachu")["g"] == {"from": "Oura", "note": ""}
+    assert pc.details("pikachu")["gift"]["from"] == "Oura"
+    assert broken.call_count == 2 and len(pc.ids()) == 2
 
 
 def test_marks_on_a_tile(pc):
@@ -345,6 +393,17 @@ def test_a_paused_replay_is_not_waited_for(pc):
     assert pc.set_favorite("snorlax", True)["ok"]
 
 
+def test_the_switch_for_animations_is_refused_while_it_can_not_be_saved(pc, settings):
+    from Ankimon.functions.mobile_sync import _mobile_sync_lock
+
+    with _mobile_sync_lock:
+        answer = pc.disable_animations(True)
+    assert not answer["ok"] and "Mobile battles" in answer["message"]
+    assert NO_ANIMATIONS not in settings and pc.ask()["still"] is False
+    assert pc.disable_animations(True) == {"ok": True}
+    assert settings[NO_ANIMATIONS] is True and pc.ask()["still"] is True
+
+
 # ---------------- Details ----------------
 def test_details(pc, settings, at):
     at(12)
@@ -376,6 +435,8 @@ def test_details(pc, settings, at):
         "species": "Charizard",
         "number": "006",
         "shiny": True,
+        "gift": None,
+        "kept": "",
         "gender": "M",
         "types": [{"t": "Fire", "n": "Fire"}, {"t": "Flying", "n": "Flying"}],
         "level": 38,
@@ -460,9 +521,11 @@ def test_details_show_the_evolutions(pc, settings, at):
     assert [need["met"] for need in route["needs"]] == [True, True]
     assert golbat["evolution"]["ready_id"] is None
     assert "Everstone" in golbat["evolution"]["status"]
-    assert pc.ready_evolution("riolu") == (447, 448)
+    assert pc.possible_evolution("riolu", 448) == (447, None)
+    with pytest.raises(pc_data.Refused, match="can't evolve right now"):
+        pc.possible_evolution("riolu", 169)
     with pytest.raises(pc_data.Refused, match="Everstone"):
-        pc.ready_evolution("golbat")
+        pc.possible_evolution("golbat", 169)
     settings["evolution.friendship_time_enabled"] = False
     assert pc.details("riolu")["friendship"]["goal"] is None
 
@@ -512,7 +575,36 @@ def test_the_evolution_that_is_shown_is_the_one_that_happens(pc, nature):
     shown = pc.details("toxel")["evolution"]
     ready = next(route for route in shown["routes"] if route["ready"])
     assert ready["n"].startswith("Toxtricity") and ready["id"] == shown["ready_id"]
-    assert pc.ready_evolution("toxel") == (848, ready["id"])
+    assert pc.possible_evolution("toxel", ready["id"]) == (848, None)
+
+
+def test_an_item_in_the_bag_makes_its_evolution_possible(pc, at):
+    at(23)
+    pc.add("eevee", friendship=160)
+    pc.add("feebas")
+
+    def possible(key):
+        routes = pc.details(key)["evolution"]["routes"]
+        return {route["id"]: route["item"] for route in routes if route["now"]}
+
+    def refused(key, target):
+        with pytest.raises(pc_data.Refused) as reason:
+            pc.possible_evolution(key, target)
+        return str(reason.value)
+
+    assert possible("eevee") == {197: None} and possible("feebas") == {}
+    assert refused("feebas", 350) == "Feebas can't evolve right now."
+    for item in ("prism-scale", "fire-stone"):
+        services.db.add_item(item, 1)
+    assert possible("eevee") == {197: None, 136: "fire-stone"}
+    assert possible("feebas") == {350: "prism-scale"}
+    assert pc.possible_evolution("eevee", 136) == (133, "fire-stone")
+    assert pc.possible_evolution("feebas", 350) == (349, "prism-scale")
+    # The one that was clicked, or none: at noon this Umbreon is an Espeon.
+    at(12)
+    assert refused("eevee", 197) == "Eevee can't evolve right now."
+    services.db.update_item_quantity("prism-scale", -1)
+    assert refused("feebas", 350) == "Feebas can't evolve right now."
 
 
 def test_a_sprite_is_drawn_from_the_whole_record(pc, monkeypatch):
@@ -528,6 +620,31 @@ def test_a_sprite_is_drawn_from_the_whole_record(pc, monkeypatch):
     pc.ask()
     pc.details("spinda")
     assert drawn == [saved("spinda")] * 2
+
+
+@pytest.mark.parametrize(
+    "everywhere, still, kind",
+    [(True, None, "gif"), (True, False, "gif"), (True, True, "png"), (False, None, "png")],
+)  # fmt: skip
+def test_disabled_animations_leave_only_still_sprites(
+    pc, settings, monkeypatch, everywhere, still, kind
+):
+    """In the box, the details and the evolution tree. Other windows keep theirs."""
+    settings["gui.gif_in_collection"] = everywhere
+    if still is not None:
+        settings[NO_ANIMATIONS] = still
+    drawn = []
+
+    def sprite(_side, kind, species, *_rest):
+        drawn.append((kind, species))
+        return "user_files/sprites/any"
+
+    monkeypatch.setattr(pc_data, "get_sprite_path", sprite)
+    pc.add("ivysaur")
+    pc.ask()
+    pc.details("ivysaur")
+    assert drawn == [(kind, 2), (kind, 2), (kind, 3), (kind, 1)]
+    assert settings["gui.gif_in_collection"] is everywhere
 
 
 def test_shedinja_has_one_hp(pc):
@@ -787,6 +904,17 @@ def test_release(pc, settings):
     pc.add("eevee")
     settings["trainer.xp_share"] = "pikachu"
     assert pc.release("eevee")["ok"] and settings["trainer.xp_share"] == "pikachu"
+
+
+def test_a_release_can_reach_the_goal_of_a_wish(pc, settings):
+    from Ankimon.functions import item_wishlist
+
+    settings["gui.item_wishlist"] = ["leftovers", "potion"]
+    services.db.add_item("leftovers", 1)
+    item_wishlist.set_goal("leftovers", 2)
+    pc.add("snorlax", held_item="leftovers")
+    assert pc.release("snorlax")["ok"]
+    assert settings["gui.item_wishlist"] == ["potion"] and item_wishlist.goals() == {}
 
 
 def test_a_release_that_fails_halfway_changes_nothing(pc, settings, monkeypatch):

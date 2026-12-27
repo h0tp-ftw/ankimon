@@ -36,7 +36,6 @@
         box-sizing: border-box !important;
         animation: none !important;
         transition: none !important;
-        filter: none !important;
       }
     `;
     const hudStyle = document.createElement("style");
@@ -101,7 +100,7 @@
       battleLogPlace: (width, height) => {
         const left = (innerWidth - width) / 2;
         const range = document.createRange();
-        const parts = [...hudRoot.querySelectorAll(".stats, .status, .boost, .sprite, .xp, .Ankimon")]
+        const parts = [...hudRoot.querySelectorAll(".stats, .types, .status, .boost, .sprite, .xp, .Ankimon")]
           .map((part) => {
             if (!part.matches(".Ankimon")) return part.getBoundingClientRect();
             // A line of plain text is as wide as the card, so measure its words.
@@ -127,7 +126,7 @@
           themeIsDark = Boolean(hudRoot.firstElementChild?.matches(".night_mode"));
           matchCard();
           showChanges();
-          // The glint on a gold name goes on where it was before this card.
+          // The glint on a name in foil goes on where it was before this card.
           for (const name of hudRoot.querySelectorAll(".foil")) {
             for (const glint of name.getAnimations()) glint.startTime = 0;
           }

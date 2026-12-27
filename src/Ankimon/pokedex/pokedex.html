@@ -540,9 +540,11 @@
                 const normalPath = `../user_files/sprites/${spriteFolder}/${i}.${useGif ? 'gif' : 'png'}`;
                 this.src = normalPath;
                 this.onerror = function() {
+                  this.onerror = null;  // The placeholder can be missing too.
                   this.src = placeholderPath;
                 };
               } else {
+                this.onerror = null;  // The placeholder can be missing too.
                 this.src = placeholderPath;
               }
             };
@@ -556,6 +558,7 @@
             baseImg.classList.add("base");
             baseImg.loading = "lazy"; // Enable lazy loading
             baseImg.onerror = function() {
+              this.onerror = null;  // The placeholder can be missing too.
               this.src = placeholderPath;
             };
 
@@ -570,9 +573,11 @@
                 const normalPath = `../user_files/sprites/${spriteFolder}/${i}.${useGif ? 'gif' : 'png'}`;
                 this.src = normalPath;
                 this.onerror = function() {
+                  this.onerror = null;  // The placeholder can be missing too.
                   this.src = placeholderPath;
                 };
               } else {
+                this.onerror = null;  // The placeholder can be missing too.
                 this.src = placeholderPath;
               }
             };

@@ -1,0 +1,134 @@
+/* What only older Anki versions need. older_anki.py adds it to their pages, after the page's
+   own styles. Anki 26.05 and later never loads this file, so it can't change anything there. */
+
+/* ---------------- Up to Chromium 130 (Anki 25.09) ---------------- */
+/* A button lines up what is in it at the top and doesn't stretch it. The pictures in the PC
+   had no height. */
+:where(.pixel-ui button) { align-items: normal; }
+/* The Ankidex kept more room for the search field than it is wide. */
+@media (min-width: 951px) { .search-container.collection-only { flex: 0 1 auto; width: 208px; } }
+
+/* ---------------- Up to Chromium 119 (Anki 25.02) ---------------- */
+@supports not (mask-image: none) {
+    /* `mask` needs its prefix. */
+    .px-link.out::after { -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 5' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h4v1h-4zM3 1h2v1h-2zM2 2h1v1h-1zM4 2h1v1h-1zM1 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1z'/%3E%3C/svg%3E") center/100% no-repeat; }
+    .lift-spot > [data-who="stunky"]::after { -webkit-mask: linear-gradient(90deg, black calc(var(--u) * 2), transparent 0 calc(var(--u) * 5), black 0); }
+    /* A nested rule needs an `&`. */
+    @media (max-width: 760px) {
+        .shove:is([data-phase="sitting"], [data-phase="seated"]) .shove-ring { --dot: 1px; inset: 0 0 auto; height: 55px; translate: 0; overflow: clip; visibility: hidden; }
+        .shove:is([data-phase="sitting"], [data-phase="seated"]) .shove-man { inset: auto 34px -20px auto; transform: none; visibility: visible; }
+    }
+}
+
+/* ---------------- Up to Chromium 111 (Anki 23.10): no nested rules ---------------- */
+@supports not selector(&) {
+    @media (max-width: 535px) {
+        .explain-start .beside { display: none; }
+        .explain-start .under { display: inline; }
+    }
+    .porygon.disk.loose b { clip-path: polygon(0 0, var(--side) 0, var(--side) var(--h), calc(100% - var(--side)) var(--h), calc(100% - var(--side)) 0, 100% 0, 100% 100%, 0 100%); }
+    .porygon.disk.loose .head { clip-path: inset(0 var(--side) calc(100% - var(--h)) var(--side)); transform-origin: 50% calc(17.5 * var(--px)); }
+    body:has(> .update-modal.hidden) .porygon.failed i::before { visibility: visible; transition: none; filter: hue-rotate(var(--old-hue)); }
+    body:has(> .update-modal.hidden) .porygon.failed .new::after { translate: 0 calc((6 - var(--y)) * 8 * var(--px)); animation: porygon-fall 0.4s steps(4); }
+    body:has(> .update-modal.hidden) .porygon.failed .new:nth-child(even)::after { rotate: 90deg; }
+    body:has(> .update-modal.hidden) .porygon:is(.look, .dizzy) b:last-child { animation: porygon-look 0.7s step-end; }
+    body:has(> .update-modal.hidden) .porygon.dizzy b.head { animation: porygon-dizzy 1.5s step-end; }
+    .pair:has(> .stalls.up) :is(.side-name, .side-head, .custom-select) { max-width: calc(50% - 6px); }
+    .pair:has(> .stalls.up) #release-notes:focus-visible { position: relative; z-index: 3; background: var(--bg-card); }
+    @media (min-width: 761px) and (max-width: 950px) {
+        .pair:has(> .stalls.up.guest) .custom-select-trigger { gap: 0; padding-right: 0; }
+        .pair:has(> .stalls.up.guest) .custom-select-trigger::after { display: none; }
+    }
+    @media (max-width: 535px) {
+        .pair:has(> .stalls.up) :is(.side-name, .side-head, .custom-select) { max-width: calc(50vw - 35px); }
+        .pair:has(> .stalls.up) #installed-from { visibility: hidden; }
+    }
+}
+
+/* ---------------- Up to Chromium 110 (Anki 23.10): no color-mix() ---------------- */
+@supports not (color: color-mix(in srgb, red, red)) {
+    .px-meter.hp { position: relative; background: none; }
+    .px-meter.hp::after { content: ""; position: absolute; inset: 0; background: currentColor; opacity: 0.25; }
+
+    /* The ground under a Pokémon, in the PC and on Team */
+    #pc-picture::before, .slot::after { background: var(--ground, transparent); opacity: 0.34; }
+
+    :is(.stage, .app-container) { --page: 13, 17, 23; }  /* --bg-dark */
+    :root[data-theme="light"] :is(.stage, .app-container) { --page: 246, 248, 250; }
+
+    /* The arena on Team. All of it has the color of the type, under a thin layer of one of these. */
+    .stage {
+        --ink: 12, 17, 24;  /* --type-ink */
+        --light: 255, 255, 255;
+        background:
+            linear-gradient(rgba(var(--page), 0.86) 0 18%, rgba(var(--page), 0.79) 0 34%, rgba(var(--page), 0.72) 0) 0 0 / 100% var(--row, 100%),
+            var(--type);
+    }
+    /* How much of the page's color is over the names. In team.css, --deep is what is left of the type's. */
+    :root[data-theme="light"] .stage { --cover: 0.8; }
+    #stage:has(.px-gift) { --cover: 0.9; }
+    .stage::before { background: linear-gradient(rgba(var(--page), 0.6) 0 0), var(--type); }
+    .stage::after {
+        --crest: repeating-linear-gradient(90deg, rgba(var(--light), 0.4) 0 16px, transparent 0 32px);
+        --waves: repeating-linear-gradient(90deg, var(--type) 0 16px, transparent 0 32px);
+        --lower-row: 0 calc(100% - var(--caption) - var(--flood) + 4px) / 100% 4px no-repeat;
+        --upper-row: 0 var(--upper, -4px) / 100% 4px no-repeat;
+        background:
+            var(--crest) var(--lower-row), var(--waves) var(--lower-row),
+            var(--crest) var(--upper-row), var(--waves) var(--upper-row),
+            linear-gradient(transparent var(--below), var(--bg-side) 0) 0 0 / 100% var(--row, 100%),
+            linear-gradient(transparent calc(var(--top) + 4px), rgba(var(--light), 0.4) 0 calc(var(--top) + 8px), transparent 0 calc(var(--top) + 16px), rgba(var(--page), 0.36) 0 calc(var(--below) - var(--name)), rgba(var(--page), var(--cover, 0.6)) 0) 0 0 / 100% var(--row, 100%),
+            linear-gradient(transparent calc(var(--top) + 4px), var(--type) 0) 0 0 / 100% var(--row, 100%);
+    }
+    .rock {
+        background:
+            linear-gradient(rgba(var(--ink), 0.22) 0 var(--depth), rgba(var(--ink), 0.64) 0 calc(var(--depth) + 4px), rgba(var(--ink), 0.5) 0),
+            var(--type);
+    }
+
+    /* Animations in Updates: plain colors, or the same ones darker */
+    .komala { --fur: var(--type-water); }
+    .komala .d { fill: var(--fur); filter: brightness(0.76); }
+    .komala .o { fill: var(--type-water); filter: brightness(0.45); }
+    .komala .e { fill: var(--type-ground); }
+    .komala .n { fill: black; }
+    .komala .h { fill: var(--type-dark); }
+    .komala .t { fill: var(--type-dark); filter: brightness(0.8); }
+    .komala .l { fill: var(--wood); filter: brightness(0.82); }
+    .komala .m { fill: var(--wood); filter: brightness(0.62); }
+    .komala .c { fill: var(--wood); }
+    .komala .a { fill: white; }
+    .komala .G { fill: var(--accent-green); filter: brightness(0.45); }
+    .sprout-worm { fill: var(--type-fire); }
+    .ditto-paper { fill: white; }
+    .ditto-dark { fill: var(--line-hover); }
+    .dig[data-section="developer"] { --gem: var(--type-poison); }
+    .app-container:has(> .page-swings) { box-shadow: inset 0 0 0 100vmax rgba(var(--page), calc(var(--dusk, 0) * 0.8)); }
+    [data-toast~="bread"]:not([data-toast~="burnt"]) .side { --ink: var(--type-ink); }
+    .light-kept:not(.light-low) #recent-changes:is(:hover, :focus-within) { --veil: black; }
+    [data-studio]:not([data-studio="rest"]) #recent-changes { --veil: var(--bg-dark); }
+    .grotto-word.pearly { --one: var(--type-ice); --two: var(--type-fairy); --three: var(--type-flying); }
+    .grotto-word.pearly > :is(b, u) {
+        background: linear-gradient(90deg, var(--type-fairy) 0 4px, var(--type-ice) 4px 8px, var(--type-flying) 8px) -12px 0/12px 100% no-repeat,
+            linear-gradient(var(--text-bright) 0 0) 0 0/0 100% no-repeat,
+            linear-gradient(to top, var(--three) 0 0.4em, var(--two) 0.4em 0.53em, var(--one) 0.53em 0.66em, var(--top) 0.66em);
+        -webkit-background-clip: text;
+        background-clip: text;
+    }
+    :root[data-theme="light"] .grotto-word.pearly { --top: var(--type-ghost); --one: var(--type-ghost); --two: var(--type-ghost); --three: var(--type-ghost); }
+    /* In the light theme, the words in the barn are white from dusk to dawn. Night can fall slowly in
+       an old browser, so the panels are dark blue at once: white words on a white panel can't be read.
+       From dawn on, the words are dark, and all of them lie on the barn itself.
+       The lighthouse has words with the same class. */
+    :root[data-theme="light"]:has(.barn) .after-dark > .side-frame { --plate: #27295d; }
+    :root[data-theme="light"]:has(.barn) .after-dark.at-dawn > .side-frame { --plate: transparent; }
+    :root[data-theme="light"]:has(.barn) :is(.after-dark:not(.sidebar, .side), .side.after-dark > :not(.custom-select), .side.after-dark .custom-select-trigger) {
+        --line: transparent; --line-soft: transparent; --bg-card: transparent; --bg-darker: transparent; --disabled: transparent; --nav-current: transparent; --stepper-hover: transparent;
+        --value: var(--text-bright); --text-muted: var(--text-bright); --text-nav: var(--text-bright); --text-off: var(--text-bright); --switch-off: var(--text-bright);
+    }
+    :root[data-theme="light"]:has(.barn) .after-dark:is(.px-name, #section-select):not(.at-dawn) { color: white; }
+    :root[data-theme="light"]:has(.barn) :is(.after-dark:not(.sidebar, .side, .at-dawn), .side.after-dark:not(.at-dawn) > :not(.custom-select), .side.after-dark:not(.at-dawn) .custom-select-trigger) {
+        --text-bright: white; --text-main: white; --text-nav: white; --text-active: white; --value-hover: white;
+        --value: var(--type-ice); --text-muted: var(--type-steel); --text-off: var(--type-steel); --text-disabled: var(--type-steel); --switch-off: var(--type-steel);
+    }
+}

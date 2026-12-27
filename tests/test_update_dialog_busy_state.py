@@ -1263,6 +1263,8 @@ def test_release_prompt_snoozes_only_when_dismissed(
     monkeypatch.setattr(update_dialog, "QIcon", icon)
 
     release = {"name": "2.4-E", "zipball_url": "https://example.org/archive.zip"}
+    install = Mock()
+    monkeypatch.setattr(update_dialog, "_install_in_update_manager", install)
     update_dialog.show_release_update_prompt("Experimental", release)
 
     assert len(dialogs) == 1
@@ -1277,9 +1279,44 @@ def test_release_prompt_snoozes_only_when_dismissed(
 
         skip_until = manager.set_update_skip_until.call_args.args[0]
         assert abs(skip_until - (time.time() + 604800)) < 5
-    assert progress.call_count == (action == "update")
+    assert install.call_count == (action == "update")
+    if action == "update":
+        install.assert_called_once_with("release", "2.4-E", "2.4-E", release)
+    progress.assert_not_called()
     assert messages.information.call_count == (action == "later")
     icon.assert_not_called()
+
+
+@pytest.mark.parametrize("opens", [True, False])
+def test_update_now_installs_in_the_update_manager(monkeypatch, opens):
+    """Every update has the same screen. The plain window is only for when that
+    screen can't open, because this update may be what repairs it."""
+    from unittest.mock import Mock
+
+    menu = types.ModuleType("Ankimon.menu_buttons")
+    menu._open_shell = Mock(side_effect=None if opens else RuntimeError("no web view"))
+    plain = Mock()
+    monkeypatch.setitem(sys.modules, menu.__name__, menu)
+    monkeypatch.setattr(sys.modules["Ankimon"], "menu_buttons", menu, raising=False)
+    monkeypatch.setattr(update_dialog, "BranchUpdateProgressDialog", plain)
+    accepted = types.SimpleNamespace(DialogCode=types.SimpleNamespace(Accepted=1))
+    monkeypatch.setattr(update_dialog, "QDialog", accepted)
+    prompt = Mock()
+    prompt.return_value.exec.return_value = 1
+    monkeypatch.setattr(update_dialog, "BranchUpdatePromptDialog", prompt)
+
+    update_dialog.show_branch_update_prompt("main", "b" * 40, [])
+
+    menu._open_shell.assert_called_once_with("update_manager")
+    start = menu._open_shell.return_value.update_bridge.install_from_prompt
+    if opens:
+        plain.assert_not_called()
+        assert start.call_args.args[:3] == ("branch", "main", None)
+        start.call_args.args[3]()
+    else:
+        start.assert_not_called()
+    plain.assert_called_once_with("main", "b" * 40, update_dialog.mw, release=None)
+    plain.return_value.exec.assert_called_once_with()
 
 
 def test_release_prompt_rejects_incomplete_release(monkeypatch):

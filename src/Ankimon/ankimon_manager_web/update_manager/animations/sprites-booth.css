@@ -76,10 +76,10 @@
 .fitting[data-phase="done"] .fitting-bulb { animation: fitting-cheer 0.4s calc(var(--n) * 0.06s) steps(1) 2; }
 @keyframes fitting-cheer { 50% { background: var(--text-bright); } }
 
-/* The booth is what moves here, so the arrow keeps still. Between these widths
-   the date needs the booth's place, and the arrow moves as in every section. */
-@media (max-width: 535px), (min-width: 840px) { .pair:has(.fitting) .pair-arrow.moving { background: var(--value); animation: none; } }
-@media (min-width: 536px) and (max-width: 839px) { .fitting { display: none; } }
+/* The booth is what moves here, so the arrow keeps still. */
+.update-content:has(.fitting) .pair-arrow.moving { background: var(--value); animation: none; }
 @media (max-width: 950px) { .fitting { right: 8px; width: 88px; } .fitting-booth { inset: 0 6px; } }
 @media (max-width: 535px) { .fitting { top: 5px; } }
+/* Under the rows, where the panel has no room for it. */
+.update-content > .fitting { position: relative; inset: auto; margin: 22px 0 0 auto; }
 @media (prefers-reduced-motion: reduce) { .fitting, .fitting * { animation: none !important; transition: none !important; } }

@@ -14,6 +14,7 @@ import urllib.request
 import zipfile
 from email.message import Message
 from email.utils import formatdate
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -528,8 +529,8 @@ def install(github, tmp_path, monkeypatch):
     (addon / "old.py").write_text("old")
     monkeypatch.setattr(updater, "addon_dir", addon)
     monkeypatch.setattr(updater, "_get_gitignore_patterns", lambda: ["user_files"])
-    engine = Mock()
-    monkeypatch.setattr(updater, "_download_and_extract_submodule", engine)
+    engine = Mock(return_value=nullcontext({}))
+    monkeypatch.setattr(updater, "_engine_files", engine)
 
     def run(source_type="branch", name="main", sha=None, comment=NEW, pin=ENGINE):
         archive = tmp_path / "update.zip"

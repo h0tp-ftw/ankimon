@@ -16,7 +16,12 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
-from .functions.item_usage import KUBFU_SCROLLS, ONE_TIME_ITEMS, is_berry_or_gem
+from .functions.item_usage import (
+    KUBFU_SCROLLS,
+    ONE_TIME_ITEMS,
+    is_unavailable_berry_or_gem,
+)
+from .functions.poke_balls import POKE_BALLS
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -247,13 +252,14 @@ def read_local_file(file_path):
     try:
         with open(file_path, "r", encoding="utf-8") as file:
             return file.read()
-    except FileNotFoundError:
+    except (FileNotFoundError, UnicodeDecodeError):
+        # A copy that was cut off while it was saved is as good as none.
         return None
 
 
 # Function to check if the file exists on GitHub and read its content
 def read_github_file(url):
-    response = requests.get(url)
+    response = requests.get(url, timeout=(5, 10))
 
     if response.status_code == 200:
         # File exists, parse the Markdown content
@@ -379,16 +385,6 @@ USELESS_ITEMS = {
     "heart-scale",
     "shoal-salt",
     "shoal-shell",
-    # Non-heal status items that only work out of battle
-    "antidote",
-    "awakening",
-    "burn-heal",
-    "full-heal",
-    "ice-heal",
-    "lava-cookie",
-    "old-gateau",
-    "heal-powder",
-    "paralyze-heal",
     # Rare candy and PP / elixirs
     "rare-candy",
     "pp-max",
@@ -404,8 +400,8 @@ USELESS_ITEMS = {
 
 # Both review rewards and the daily shop can use bundled sprites. The scrolls
 # have a zero price in items.csv, so they only drop during reviews. The evolution
-# items and fossils are the ones the downloaded sprite pack lacks: without a
-# picture, they could be neither found nor bought.
+# items, fossils and treats are the ones the downloaded sprite pack lacks: without
+# a picture, they could be neither found nor bought.
 _BUNDLED_EVOLUTION_ITEMS = (
     "linking-cord",
     "sachet",
@@ -434,11 +430,19 @@ _BUNDLED_FOSSILS = (
     "fossilized-drake",
     "fossilized-dino",
 )
+_BUNDLED_TREATS = (
+    "rage-candy-bar",
+    "lumiose-galette",
+    "shalour-sable",
+    "big-malasada",
+    "pewter-crunchies",
+)
 _BUNDLED_ITEM_SPRITES = {
     name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
     for name in (
         *_BUNDLED_EVOLUTION_ITEMS,
         *_BUNDLED_FOSSILS,
+        *_BUNDLED_TREATS,
         *ONE_TIME_ITEMS,
         *KUBFU_SCROLLS,
     )
@@ -472,12 +476,15 @@ def clear_utils_caches():
     _random_item_cache = None
 
     from .functions.pokemon_functions import invalidate_shiny_charm_cache
+    from .pyobj.ankimon_shop import invalidate_daily_items_pool
 
     invalidate_shiny_charm_cache()
+    # The shop's stock is built from the item sprites, which may have changed.
+    invalidate_daily_items_pool()
 
 
-def random_item() -> Optional[str]:
-    """Grant and return a random item with an available sprite.
+def get_review_item_pool() -> list[str]:
+    """Return item identifiers eligible to be granted as review rewards.
 
     The downloaded item directory is scanned once and cached. When downloaded
     item sprites are absent, rewards are limited to available bundled items.
@@ -495,7 +502,10 @@ def random_item() -> Optional[str]:
             # The EV reset is sold through the rotating Mart.
             if name == "fresh-start-mochi" or name in ONE_TIME_ITEMS | USELESS_ITEMS:
                 return
-            if name.endswith(
+            # A Master Ball never drops. Balls that catch nothing, such as Light
+            # Ball, are held items.
+            catches = name in POKE_BALLS and name != "master-ball"
+            if not catches and name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
             ):
                 return
@@ -515,8 +525,12 @@ def random_item() -> Optional[str]:
                 add_item(name)
 
         _random_item_cache = item_names
-    else:
-        item_names = _random_item_cache
+    return list(_random_item_cache)
+
+
+def random_item() -> Optional[str]:
+    """Grant and return a random item with an available sprite."""
+    item_names = get_review_item_pool()
 
     if not item_names:
         return None
@@ -595,7 +609,7 @@ def daily_item_list():
         if (
             get_item_price(item_name) == 0
             or item_name in USELESS_ITEMS
-            or is_berry_or_gem(item_name)
+            or is_unavailable_berry_or_gem(item_name)
             or any(item_name.endswith(suffix) for suffix in excluded_suffixes)
         ):
             continue
@@ -629,10 +643,14 @@ def give_item(item_name: str, item_type: Optional[str] = None):
     existing = db.get_item(item_name)
     if existing:
         db.update_item_quantity(item_name, 1)
-        return
+    else:
+        extra_data = {"type": item_type} if item_type else None
+        db.add_item(item_name, 1, extra_data)
 
-    extra_data = {"type": item_type} if item_type else None
-    db.add_item(item_name, 1, extra_data)
+    # Lazy import: utils <-> item_wishlist import cycle.
+    from .functions.item_wishlist import drop_reached_goal
+
+    drop_reached_goal(item_name)
 
 
 # Function to return a cost of an item

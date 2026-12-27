@@ -21,8 +21,10 @@ from aqt import gui_hooks, mw
 from aqt.gui_hooks import webview_will_set_content
 from aqt.webview import WebContent
 
+from . import older_anki
 from .resources import ensure_ankimon_infrastructure, user_path, addon_dir
 
+older_anki.prepare()
 ensure_ankimon_infrastructure(addon_dir, user_path)
 
 
@@ -38,9 +40,11 @@ def _start_ankimon(*, profile_open=False):
     # (test_window, item_window, …) are F31 lazy factories: importing their names
     # constructs them, so those imports are deferred into the async-boot success
     # callback below and the boot never builds a window before Anki is up.
+    from .engine_install import MissingEngineError, ensure_engine
     from .save_import import ImportUnsafeToOpenError
 
     try:
+        ensure_engine(addon_dir)
         from .singletons import (
             settings_obj,
             logger,
@@ -49,7 +53,7 @@ def _start_ankimon(*, profile_open=False):
             shop_manager,
             trainer_card,
         )
-    except ImportUnsafeToOpenError as error:
+    except (ImportUnsafeToOpenError, MissingEngineError) as error:
         from aqt.addons import AbortAddonImport
         from aqt.qt import QTimer
 
@@ -273,7 +277,6 @@ def _start_ankimon(*, profile_open=False):
 
             create_menu_actions(
                 database_complete,
-                online_connectivity,
                 item_window,
                 test_window,
                 achievement_bag,
@@ -385,7 +388,7 @@ def _start_ankimon(*, profile_open=False):
         def on_startup_failed(exc):
             # QueryOp offers no automatic recovery: if the background half raises
             # (e.g. a locked/corrupt ankimon.db in one of the unguarded is_migrated /
-            # load_collected_pokemon_ids / get_pokemon_count reads), on_startup_complete
+            # load_collected_pokemon_ids / get_main_pokemon reads), on_startup_complete
             # never runs, so services.startup_finished stays False — every answered
             # card is silently dropped and the Ankimon menu is never built. Without a
             # .failure() handler that state is invisible to the user. Surface it.
@@ -436,6 +439,7 @@ def _start_ankimon(*, profile_open=False):
 
 
 from .ankiweb_updates import (
+    close_files_while_anki_installs,
     leave_out_of_anki_updates,
     repeat_skipped_check,
     start_failed,
@@ -451,5 +455,8 @@ def _start(**kwargs):
         raise
 
 
+_package = mw.addonManager.addonFromModule(__name__)
+# Before the start, so that Anki can install a repaired version if it fails.
+close_files_while_anki_installs(mw, _package)
 start_after_sync(mw, gui_hooks, user_path, _start)
-leave_out_of_anki_updates(mw.addonManager, mw.addonManager.addonFromModule(__name__))
+leave_out_of_anki_updates(mw.addonManager, _package)

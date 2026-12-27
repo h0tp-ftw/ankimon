@@ -32,6 +32,8 @@ window.QWebChannel = function (transport, ready) {
             ok: true, name: 'Pikachu', shiny: false, level: 20,
             code: '-200,25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98',
             sprite: null, art: null, ground: 'Electric', show_sprites: true,
+            locked: false,
+            pending: { partner_name: 'Eevee', partner_password: '' },
         }),
         getTradeCode: (legacy, done) => done({
             ok: true,
@@ -59,8 +61,17 @@ window.QWebChannel = function (transport, ready) {
             message: 'Incorrect password part. Please check with the other user.',
         }),
         doTrade: (done) => done({ ok: true }),
+        saveTrade: (password, done) => done({ ok: true }),
+        resumeTrade: (done) => done({
+            ok: true,
+            my_part: '4f1c9a2e7b8d6f03a5c1e9d7b2f48016a3c5e8d102',
+            their_code: '-200,133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98',
+            partner_password: '',
+        }),
+        forgetTrade: (done) => done({ ok: true }),
         copyToClipboard: (text, done) => done({ ok: true }),
         closeWindow: (done) => done({ ok: true }),
+        fit: (height, done) => done({ ok: true }),
     };
     ready({ objects: { trade } });
 };

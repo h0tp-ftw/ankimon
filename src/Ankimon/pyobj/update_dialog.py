@@ -2210,20 +2210,42 @@ class BranchUpdateProgressDialog(QDialog):
             self.progress_bar.setValue(scaled_percent)
 
 
+def _install_in_update_manager(source_type, source_name, commit_sha, release=None):
+    """Install what a pop-up offered in the Update Manager, like any other version.
+
+    So there is one place that shows an update, with the same animations. The plain
+    window is only for when that place can't open, as this update may repair it.
+    """
+
+    def without_page():
+        BranchUpdateProgressDialog(source_name, commit_sha, mw, release=release).exec()
+
+    try:
+        from .. import menu_buttons
+
+        window = menu_buttons._open_shell("update_manager")
+        window.update_bridge.install_from_prompt(
+            source_type, source_name, release, without_page
+        )
+    except Exception as error:
+        if services.logger is not None:
+            services.logger.log("error", f"Could not open the Update Manager: {error}")
+        without_page()
+
+
 def show_branch_update_prompt(
     branch_name: str, remote_sha: str, commits: list[dict] = None
 ):
     dialog = BranchUpdatePromptDialog(branch_name, remote_sha, commits, mw)
     if dialog.exec() == QDialog.DialogCode.Accepted:
-        progress_dialog = BranchUpdateProgressDialog(branch_name, remote_sha, mw)
-        progress_dialog.exec()
+        _install_in_update_manager("branch", branch_name, remote_sha)
 
 
 def show_release_update_prompt(channel: str, release: dict):
     """Auto-update nudge for the stable / experimental release channels.
 
     Shows the new version with a scrollable release notes area and, on accept,
-    installs it through the shared progress dialog. "Later" plus the snooze
+    installs it in the Update Manager. "Later" plus the snooze
     checkbox defers for a week — mirroring the branch prompt's behaviour.
     """
 
@@ -2430,7 +2452,7 @@ def show_release_update_prompt(channel: str, release: dict):
 
     def on_update():
         dialog.accept()
-        BranchUpdateProgressDialog(tag, tag, mw, release=release).exec()
+        _install_in_update_manager("release", tag, tag, release)
 
     def on_later():
         dialog.reject()

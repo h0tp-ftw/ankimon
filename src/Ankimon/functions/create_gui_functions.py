@@ -38,7 +38,10 @@ _MULTIPLIERS = (
 
 
 class Battler(NamedTuple):
-    """One side of the battle. ``sprite`` is the picture, or "" when it's hidden."""
+    """One side of the battle. ``sprite`` is the picture, or "" when it's hidden.
+
+    ``types`` are the ones it has now, as (key, name to show). Only the wild Pokémon's
+    are shown."""
 
     pokemon: Any
     hp: int
@@ -46,6 +49,7 @@ class Battler(NamedTuple):
     sprite: str
     wild: bool
     owned: bool = False
+    types: tuple = ()
 
 
 def sprite_html(url, attributes):
@@ -89,12 +93,20 @@ def _facts(battler, settings):
         "shiny": bool(pokemon.shiny) and _shown(settings, shiny),
         "gen": _shown(settings, "pokemon_gen") and getattr(pokemon, "generation", 1),
         "level": _shown(settings, "pokemon_lvl") and pokemon.level,
+        # A name in foil says it, and nothing does while names are hidden.
+        "gift": name
+        and _shown(settings, shiny)
+        and bool(getattr(pokemon, "gift_id", None)),
     }
     return {
         key: escape(str(value))
         for key, value in facts.items()
         if value not in (False, None, "")
     }
+
+
+def _types(battler, settings):
+    return battler.types if battler.wild and _shown(settings, "enemy_type") else ()
 
 
 def _boosts(pokemon):
@@ -162,10 +174,13 @@ def _stats(battler, settings):
         "gen": '<span class="fact">Gen {}</span>',
         "level": "<span>Lv {}</span>",
     }
-    if facts.keys() >= {"name", "shiny"}:
-        del facts["shiny"]
+    looks = [look for look in ("shiny", "gift") if look in facts]
+    if looks and "name" in facts:
+        for look in looks:
+            del facts[look]
+        looks = " ".join(looks)
         formats["name"] = (
-            '<b class="shiny"><span class="sr-only">Shiny </span>'
+            f'<b class="{looks}"><span class="sr-only">{looks.title()} </span>'
             '<span class="foil">{}</span></b>'
         )
     parts = [formats[key].format(text) for key, text in facts.items()]
@@ -198,8 +213,16 @@ def _condition(battler, settings):
     return f'<span id="{my}pokestatus" {look}>{status_names[status]}</span> '
 
 
+def _type_names(battler, settings):
+    names = " ".join(
+        f'<span style="--type: var(--word-{key})">{escape(name)}</span>'
+        for key, name in _types(battler, settings)
+    )
+    return f'<span class="types">{names}</span> ' if names else ""
+
+
 def _side(battler, settings):
-    """One Pokémon's corner: its sprite, its status and boosts, its name and HP."""
+    """One Pokémon's corner: its sprite, its types, status and boosts, its name and HP."""
     sprite_id, side_id, side = (
         ("PokeImage", "enemy-details", "wild")
         if battler.wild
@@ -208,7 +231,7 @@ def _side(battler, settings):
     field = ""
     if battler.sprite:
         field += f'<div id="{sprite_id}" class="sprite">{battler.sprite}</div>'
-    state = _condition(battler, settings)
+    state = _type_names(battler, settings) + _condition(battler, settings)
     # The boosts belong to the name line: without it there are none.
     boosts = _boosts(battler.pokemon) if _facts(battler, settings) else ()
     for name, _, stage in boosts:
@@ -273,8 +296,12 @@ def _plain_state(battler, settings):
 def _plain_side(battler, settings):
     pokemon, hp = battler.pokemon, battler.hp
     facts = _facts(battler, settings)
+    facts.pop("gift", None)
     formats = {"id": "[#{}]", "shiny": "⭐", "gen": "(Gen {})", "level": "Lv {}"}
-    line = " ".join(formats.get(key, "{}").format(text) for key, text in facts.items())
+    parts = [formats.get(key, "{}").format(text) for key, text in facts.items()]
+    types = "/".join(escape(name) for _, name in _types(battler, settings))
+    # Dashes set the types apart from what is beside them.
+    line = " - ".join(filter(None, (" ".join(parts), types)))
 
     condition = captured = ""
     show_status = _status_shown(battler, settings)
@@ -286,13 +313,14 @@ def _plain_side(battler, settings):
         and battler.owned
         and _shown(settings, "owned_indicator")
     ):
-        captured = " " + _CAPTURED.format("")
+        captured = (" - " if types else " ") + _CAPTURED.format("")
 
     if line:
         line += captured
         if show_status:
             line += " "
-            for _, name, stage in _boosts(pokemon):
+            # As in the styled HUD, there are no boosts without a name line.
+            for _, name, stage in _boosts(pokemon) if facts else ():
                 line += f" | {name} x{_MULTIPLIERS[stage + 6]} | "
         line += condition
     elif battler.wild:
