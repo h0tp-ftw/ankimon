@@ -686,22 +686,30 @@ def _grant_xp_to_pokemon(
         if services.db is not db or db.identity_token() != db_identity:
             return True
 
-        if deferred_prompts is not None:
+        def _load_matching_pokemon(expected_id, expected_name):
             from ..pyobj.database_manager import canonical_pokemon_name
 
             fresh = db.get_pokemon(individual_id)
             if not isinstance(fresh, dict):
-                return False
+                return None
             if (
                 str(fresh.get("individual_id")) != str(individual_id)
-                or fresh.get("id") != pokemon.get("id")
+                or fresh.get("id") != expected_id
                 or canonical_pokemon_name(fresh.get("name"))
-                != canonical_pokemon_name(pokemon.get("name"))
+                != canonical_pokemon_name(expected_name)
             ):
+                return None
+            return fresh
+
+        expected_id = pokemon.get("id")
+        expected_name = pokemon.get("name")
+        if deferred_prompts is not None:
+            fresh = _load_matching_pokemon(expected_id, expected_name)
+            if fresh is None:
                 return False
             pokemon = fresh
 
-        if levels_gained > 0:
+        if levels_gained > 0 and pokemon.get("level") == current_level:
             try:
                 _learn_levelup_moves(
                     logger, pokemon, current_level - levels_gained, current_level
@@ -713,7 +721,7 @@ def _grant_xp_to_pokemon(
                 )
             if services.db is not db or db.identity_token() != db_identity:
                 return True
-            pokemon = db.get_pokemon(individual_id)
+            pokemon = _load_matching_pokemon(expected_id, expected_name)
             if pokemon is None:
                 return False
 
