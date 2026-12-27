@@ -2253,6 +2253,7 @@ def evolution(pc):
                 pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
                 pc.picture(f"{size[0]}x{size[1]}-evolve-{key}")
         pc.window.resize(*SIZES[0])
+        pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size")
 
     fits(((1180, 820), (1180, 1000), (840, 900)), "applin", "tyrogue")
     for item in ("tart-apple", "sweet-apple", "syrupy-apple"):
@@ -2277,6 +2278,7 @@ def evolution(pc):
             pc.press(Key.Key_Escape)
             pc.gone()
     pc.window.resize(*SIZES[0])
+    pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size")
     for item in ("tart-apple", "sweet-apple", "syrupy-apple"):
         db.update_item_quantity(item, -1)
     pc.load()

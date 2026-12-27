@@ -148,6 +148,22 @@ def create_menu_actions(
 
     _open_shell = _open_shell_at
 
+    def _open_settings_from_addons():
+        # Tools -> Add-ons -> Config can be clicked with no profile open.
+        if getattr(mw, "col", None) is None or services.settings is None:
+            return
+        _open_shell_at("settings")
+
+    addon_manager = getattr(mw, "addonManager", None)
+    if (
+        addon_manager is not None
+        and callable(getattr(addon_manager, "addonFromModule", None))
+        and callable(getattr(addon_manager, "setConfigAction", None))
+    ):
+        addon_package = addon_manager.addonFromModule(__name__.split(".")[0])
+        if addon_package:
+            addon_manager.setConfigAction(addon_package, _open_settings_from_addons)
+
     # Play. Keep the shop available even if the resource download is incomplete.
     game_menu = _submenu(root, "ankimon_game_button_title")
     if database_complete:
