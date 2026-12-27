@@ -1099,12 +1099,11 @@ def _load_pending_encounter(
         return None
     if not isinstance(data, dict):
         return None
-    if "first_review_id" in data:
-        saved_review_id = data.get("first_review_id")
-        if not _is_plain_int(saved_review_id):
-            return None
-        if _is_plain_int(first_review_id) and saved_review_id != first_review_id:
-            return None
+    saved_review_id = data.get("first_review_id")
+    if saved_review_id is not None and not _is_plain_int(saved_review_id):
+        return None
+    if saved_review_id != first_review_id:
+        return None
     name = data.get("name")
     pkmn_id = data.get("id")
     level = data.get("level")
