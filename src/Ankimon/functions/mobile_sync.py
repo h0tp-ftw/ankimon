@@ -1233,7 +1233,9 @@ def refresh_trainer(db, settings, card, keys):
             setattr(card, key.split(".")[1], settings.get(key, 0))
 
 
-def _record_mobile_lifetime_stats(db, card, encounters, defeated, after_commit):
+def _record_mobile_lifetime_stats(
+    db, card, encounters, defeated, after_commit, *, conn=None
+):
     """Increment lifetime counters inside the active mobile transaction."""
     if (
         db is None
@@ -1244,7 +1246,7 @@ def _record_mobile_lifetime_stats(db, card, encounters, defeated, after_commit):
     db.increment_metadata_counters(
         encounters=encounters,
         defeated=defeated,
-        conn=db._get_connection(),
+        conn=db._get_connection() if conn is None else conn,
     )
     identity = db.identity_token()
 
@@ -2854,14 +2856,6 @@ def commit_replay_outcome(
             if outcome_data.get("companion_fainted", False):
                 outcome_val = "lost"
 
-            _record_mobile_lifetime_stats(
-                db,
-                trainer_card,
-                1,
-                1 if outcome_val == "defeated" else 0,
-                trainer_refresh,
-            )
-
             if not db.add_mobile_history_entry(
                 {
                     "timestamp": now_ms,
@@ -2882,6 +2876,14 @@ def commit_replay_outcome(
                 }
             ):
                 raise RuntimeError("Could not save mobile battle history.")
+            _record_mobile_lifetime_stats(
+                db,
+                trainer_card,
+                1,
+                1 if outcome_val == "defeated" else 0,
+                trainer_refresh,
+                conn=conn,
+            )
 
         def do_db_work():
             # A bulk run can start before the GUI callback arrives. Calculate

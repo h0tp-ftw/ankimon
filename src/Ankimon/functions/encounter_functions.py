@@ -1671,7 +1671,7 @@ def save_main_pokemon_progress(
     record = moves_before = None
     try:
         reward_kwargs = {"expected_db_identity": db.identity_token()}
-        if hasattr(db, "increment_metadata_counters"):
+        if hasattr(db, "increment_metadata_counters") and not _in_bulk_resolve():
             reward_kwargs["defeated_count"] = len(rewards)
         with db.pokemon_reward_transaction(individual_id, **reward_kwargs) as stored:
             if stored is not None:
