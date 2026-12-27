@@ -2237,6 +2237,11 @@ def evolution(pc):
         """Tiles grow with the window, but never into each other."""
         for size in sizes:
             pc.window.resize(*size)
+            if size[0] <= 760:
+                # Crossing into a narrow window, the page closes a details
+                # panel the player didn't ask for; let that land before
+                # looking at the close button.
+                pc.shows("#panel", False)
             for key in keys:
                 if pc.visible("#close-panel"):
                     pc.click("#close-panel")
@@ -2255,6 +2260,8 @@ def evolution(pc):
     # The pop-up is as wide as it needs to be, and fits in a small window.
     for size in SIZES:
         pc.window.resize(*size)
+        if size[0] <= 760:
+            pc.shows("#panel", False)
         for key in ("applin", "eevee"):
             if pc.visible("#close-panel"):
                 pc.click("#close-panel")
