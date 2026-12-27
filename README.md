@@ -4,7 +4,9 @@
 
 # Ankimon
 
-Pokémon battles inside Anki. Review flashcards to deal damage, catch wild Pokémon across Generations I through IX, and train your team without leaving your study deck.
+Ankimon is an Anki addon designed to gamify your learning experience by allowing you to catch, collect, train, and fight with Pokémon within the Anki environment. With Ankimon, learning becomes an adventure where you can enhance your knowledge while having fun.
+
+This repository contains the stable and the <b>experimental </b>branches of [Ankimon](https://github.com/Unlucky-life/Ankimon), it has new features and community-driven development. You can try out the latest features, but beware, you may also have bugs and issues!
 
 <p>
   <a href="https://github.com/h0tp-ftw/ankimon/releases/latest"><img src="https://img.shields.io/github/v/release/h0tp-ftw/ankimon?label=Release&color=3b82f6" alt="Latest Release" /></a>
@@ -48,8 +50,6 @@ Pokémon battles inside Anki. Review flashcards to deal damage, catch wild Poké
 ---
 
 ## Screenshots
-
-Every window supports dark and light mode. Switch your GitHub appearance to compare both.
 
 <div align="center">
   <picture>
@@ -119,7 +119,7 @@ Every window supports dark and light mode. Switch your GitHub appearance to comp
 
 ## Installation
 
-If you are updating from an older version, back up your save first under **Ankimon → Saves & Backups**.
+If you are updating from an older version, make sure to **BACKUP** before updating!
 
 <p>
   <a href="https://github.com/h0tp-ftw/ankimon/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/buttons/download-release-dark.png" /><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/readme/buttons/download-release-light.png" /><img src="docs/screenshots/readme/buttons/download-release-dark.png" alt="Download Latest Release" height="38" /></picture></a>
@@ -130,6 +130,8 @@ If you are updating from an older version, back up your save first under **Ankim
 3. On first launch, download the sprite pack when prompted and restart Anki. Pick your starter Pokémon, close the starter window, restart Anki again, and start reviewing cards.
 
 For a walkthrough of your first battle, read [Your First Battle in Ankimon](docs/HowToStart.md). To update Ankimon or sprites inside Anki later, open **Ankimon → Help → Check for Updates** (you can stay on Stable or switch to Experimental; see the [Update Manager guide](docs/update_manager.md)).
+
+You can also download the source code directly, but this is NOT RECOMMENDED. If there is a specific fix or change you are looking for, you can download the individual files that are changed and replace those files.
 
 ---
 
@@ -143,29 +145,6 @@ For a walkthrough of your first battle, read [Your First Battle in Ankimon](docs
 | [Gameplay and System Notes](docs/gameplay-notes.md) | Ankidex catch rules, XP Share movesets, EV training, evolutions, and backups |
 | [Update Manager](docs/update_manager.md) | Switching between Stable, Experimental, and Pre-release channels |
 | [Settings Reference](src/Ankimon/config.md) | Full reference of Ankimon configuration options |
-
-<details>
-<summary><b>Desktop Menu Reference</b></summary>
-
-<br />
-
-Open **Ankimon** in Anki's menu bar on Windows, Linux, or macOS:
-
-| To do this | Open |
-| --- | --- |
-| Watch or flee a battle, use an item, or visit the shop | **Game** |
-| Manage your Pokémon, change your team, or view the Ankidex | **Collection** |
-| Change your trainer sprite, see badges, or check the monthly challenge | **Profile** |
-| Resolve reviews from other devices | **Mobile & Web Reviews** |
-| Look up type matchups, natures, or generations | **Charts** |
-| Copy Pokémon for Showdown or PokéPaste | **Share Pokémon** |
-| View the leaderboard, join Discord, or rate the add-on | **Community** |
-| Sync, back up, transfer, or recover a save | **Saves & Backups** |
-| Download resources, check files, repair the database, or view logs | **Tools** |
-| Configure the add-on | **Settings…** |
-| Read the guide, report a bug, check for updates, or see your version | **Help** |
-
-</details>
 
 ---
 
@@ -184,7 +163,7 @@ Ankimon is maintained by volunteers, and you do not need prior coding experience
 
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup (`python setup.py`), branch rules, and running tests.
 - Join the [Ankimon Discord](https://discord.gg/eY8jPHZw4z) and pick up the New Contributors role if you want a hand getting started.
-- Create your own branch (`yourname/feature-name`) and open a Pull Request into `main` rather than committing to `main` directly.
+- Create your own fork (`yourname/feature-name`) and open a Pull Request into `main`
 
 ---
 
@@ -295,6 +274,8 @@ Ankimon (`h0tp-ftw/ankimon`) continues the original [Unlucky-Life/Ankimon](https
 
 <br /><br />
 
+[![Star History Chart](https://api.star-history.com/svg?repos=h0tp-ftw/ankimon,unlucky-life/ankimon&type=Date)](https://www.star-history.com/#h0tp-ftw/ankimon&unlucky-life/ankimon&Date)
+
 Support [@Unlucky-Life](https://github.com/Unlucky-Life) on Ko-fi:
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/A0A7SGLI8)
@@ -302,19 +283,6 @@ Support [@Unlucky-Life](https://github.com/Unlucky-Life) on Ko-fi:
 </div>
 
 <br />
-
-<details>
-<summary><b>Star History</b></summary>
-
-<br />
-
-<div align="center">
-
-[![Star History Chart](https://api.star-history.com/svg?repos=h0tp-ftw/ankimon,unlucky-life/ankimon&type=Date)](https://www.star-history.com/#h0tp-ftw/ankimon&unlucky-life/ankimon&Date)
-
-</div>
-
-</details>
 
 <details>
 <summary><b>Original README by Unlucky-Life (Archive)</b></summary>
