@@ -304,6 +304,20 @@ def main() -> int:
             assert drawn("♂") == [["Male", 11, 11, True]] * 2, drawn("♂")
             assert drawn("♀") == [["Female", 11, 7, True]] * 2, drawn("♀")
             assert [side[:2] for side in drawn("")] == [["", 0]] * 2, drawn("")
+
+            # Each side of a replay shows its own gender.
+            shown = js(
+                """(() => {
+                    const result = _currentReplayResult;
+                    renderReplayBattle({...result, enemy_gender: '♂', companion_gender: '♀'});
+                    const labels = ['enemy', 'player'].map(side => document.querySelector(
+                        `#replay-${side}-gender svg`)?.getAttribute('aria-label') || '');
+                    renderReplayBattle(result);
+                    return labels;
+                })()"""
+            )
+            wait_for_choices()
+            assert shown == ["Male", "Female"], shown
             print("PASS: the gender symbol follows each name")
 
         def check_committed(before, outcome):
