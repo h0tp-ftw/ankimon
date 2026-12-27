@@ -23,6 +23,19 @@ reviews:
     enabled: true
     min_blocking_severity: major
     allow_author_approval: false
+  # Guides the Merge Risk rating in the walkthrough. The rating is for people to read:
+  # it doesn't change the verdict.
+  merge_risk_instructions: |
+    Ankimon is an Anki add-on that keeps each player's progress in one local SQLite
+    database. Players can't easily undo a bad update.
+    High risk: changes to how saves are written, migrated, synced, restored or deleted
+    (pyobj/database_manager.py, pyobj/migration_dialog.py, pyobj/ankimon_sync.py,
+    pyobj/ankiweb_sync.py), and to the release workflow or the updater
+    (.github/workflows/release.yml, changelog.py, ankiweb_updates.py).
+    Moderate risk: changes to startup, profile switching or hook registration
+    (__init__.py, startup.py, singletons.py, profile_hooks.py), to code that runs on
+    every card review, or to support for older Anki versions (older_anki.py).
+    Low risk: changes only to documentation, tests, the harness, text or styling.
   # No skipped / paused / rate-limit status messages in the walkthrough.
   review_status: false
 
