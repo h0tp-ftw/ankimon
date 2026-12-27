@@ -174,7 +174,6 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .mon[aria-expanded="true"] { background: var(--plate); }  /* Its commands are open. */
 .mon:is(.favorite, .friend, .gift):where(:hover) { --line: var(--value); }
 .mon:is(.favorite, .friend, .gift):where([aria-current="true"], [aria-expanded="true"]) { --line: var(--accent-blue); }
-.mon:is(.favorite, .friend, .gift):where([aria-current="true"], [aria-expanded="true"]) .card, .mon:is(.favorite, .friend, .gift):where([aria-current="true"], [aria-expanded="true"])::after, .mon.gift.friend.favorite:where([aria-current="true"], [aria-expanded="true"])::before { inset: 4px; }  /* A thick frame */
 .mon.vacant { visibility: hidden; }
 .mon.vacant img { display: none; }
 .mon .picture { position: relative; min-height: 0; overflow: hidden; }  /* Only the empty edge of a sprite is outside. */

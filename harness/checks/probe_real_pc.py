@@ -1670,7 +1670,7 @@ def favorite_cards(pc):
 
     assert inside("::before") == cards
     assert inside("::after") == {"eevee"}
-    # A card stays a card while it is open, and has a blue frame.
+    # A card stays a card while it is open, and only its line turns blue.
     card, plain = look("ember"), look("mewtwo")
     assert card != plain and card == look("mew")
     assert look("eevee") not in (card, plain)
@@ -1686,7 +1686,7 @@ def favorite_cards(pc):
     pc.until(pc.chosen, "ember", "chosen")
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
-    assert frame("ember") == [blue, "4px"], frame("ember")
+    assert frame("ember") == [blue, "2px"], frame("ember")
     assert inside("::before") == cards and look("ember", "::after") == "visible"
     # A new one joins in, and other boxes and a new page keep the step.
     pc.click('.mon[data-id="mega"]')
@@ -1770,7 +1770,7 @@ def favorite_cards(pc):
     pc.point("#pc-name")
     pc.js("document.activeElement.blur()")
     assert words("lapras") == resting and [seen for *_, seen in light("lapras")] == ["visible", "visible"]
-    assert frame("lapras") == [blue, "4px"] and "lapras" in inside("::before")
+    assert frame("lapras") == [blue, "2px"] and "lapras" in inside("::before")
     pc.click("#close-panel")
     pc.point("#count")
     pc.js("document.activeElement.blur()")

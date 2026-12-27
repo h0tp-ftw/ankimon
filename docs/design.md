@@ -400,7 +400,7 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   tile and from gold. Every 7 seconds a light crosses the cards, as on a foil card, and passes over the
   box from its upper left corner. All cards share one clock (`paintBox` in `pc.js`), so a
   new favorite joins in. Under the mouse and while it is open, a card stays as it is, or
-  the click would hide what makes it special. A thick blue frame says that it is open.
+  the click would hide what makes it special. A blue line says that it is open.
 - The one Pokémon with the most friendship, the best friend, is on a pink card with small
   hearts. If it is a favorite as well, the light on the pink is teal. A card that was half
   pink and half teal split its name. Without animations the teal light stands still in the
