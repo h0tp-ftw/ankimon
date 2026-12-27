@@ -622,14 +622,14 @@ def _entry_imposter_moves(state, side, pokemon, opponent_pokemon, mutator_full_r
         # On a fresh encounter, opponent wins speed ties and enters first in
         # _apply_switch_in_effects, blocking the slower side's Imposter.
         user_spe = int(
-            (getattr(pokemon, "stats", None) or {}).get("spe", 0)
+            (getattr(pokemon, "stats", None) or {}).get("spe") or 0
             if side == constants.USER
-            else (getattr(opponent_pokemon, "stats", None) or {}).get("spe", 0)
+            else (getattr(opponent_pokemon, "stats", None) or {}).get("spe") or 0
         )
         opp_spe = int(
-            (getattr(opponent_pokemon, "stats", None) or {}).get("spe", 0)
+            (getattr(opponent_pokemon, "stats", None) or {}).get("spe") or 0
             if side == constants.USER
-            else (getattr(pokemon, "stats", None) or {}).get("spe", 0)
+            else (getattr(pokemon, "stats", None) or {}).get("spe") or 0
         )
         opp_first = opp_spe >= user_spe
         if (side == constants.USER and opp_first) or (

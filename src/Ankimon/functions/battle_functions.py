@@ -338,7 +338,11 @@ def _process_battle_effects(
         except (KeyError, AttributeError, Exception) as e:
             print(f"Translation error for key '{key}': {e}")
 
-        if "pokemon_name" in kwargs and "target_name" in kwargs:
+        if (
+            key == "battle_effect_transformed"
+            and "pokemon_name" in kwargs
+            and "target_name" in kwargs
+        ):
             return f"{kwargs['pokemon_name']} transformed into {kwargs['target_name']}!"
         if "pokemon_name" in kwargs and "item" in kwargs:
             return f"{kwargs['pokemon_name']} used up its {kwargs['item']}!"
