@@ -476,27 +476,50 @@ def _install_sleep_talk():
 
         mutator.apply(instruction.instructions)
         try:
-            attacker_status = instruction_generator.get_side_from_state(
+            attacker_active = instruction_generator.get_side_from_state(
                 mutator.state, attacker
-            ).active.status
+            ).active
+            attacker_status = attacker_active.status
             defender_active = instruction_generator.get_side_from_state(
                 mutator.state, defender
             ).active
-            blocked_by_immunity = (
-                constants.POWDER in move.get(constants.FLAGS, {})
-                and (
-                    "grass" in defender_active.types
-                    or defender_active.ability == "overcoat"
+            move_target = move.get(constants.TARGET)
+            targets_foe = move_target not in constants.MOVE_TARGET_SELF and (
+                move_target not in ("all", "allySide", "allyTeam")
+            )
+            blocked_by_immunity = targets_foe and (
+                (
+                    constants.POWDER in move.get(constants.FLAGS, {})
+                    and (
+                        "grass" in defender_active.types
+                        or defender_active.ability == "overcoat"
+                    )
                 )
-            ) or (
-                move.get(constants.TYPE) == "electric"
-                and "ground" in defender_active.types
+                or (
+                    move.get(constants.TYPE) == "electric"
+                    and "ground" in defender_active.types
+                )
+            )
+            from ..ability_rules.sleep import asleep
+
+            still_asleep = attacker_status == constants.SLEEP or asleep(
+                attacker_active, defender_active
             )
         finally:
             mutator.reverse(instruction.instructions)
 
         outcomes = freeze(mutator, attacker, defender, move, opponent_move, instruction)
+        tracking_outcomes = _tracks_move_outcomes(mutator)
+        used_marker = _MOVE_MARKERS[attacker][0]
         if attacker_status != constants.SLEEP:
+            if still_asleep:
+                return outcomes
+            for outcome in outcomes:
+                outcome.frozen = True
+                if used_marker in outcome.instructions:
+                    outcome.instructions.remove(used_marker)
+                if tracking_outcomes:
+                    outcome.add_instruction((_SLEEP_TALK_WOKE, attacker))
             return outcomes
 
         remove_sleep = (
@@ -504,11 +527,9 @@ def _install_sleep_talk():
             attacker,
             constants.SLEEP,
         )
-        tracking_outcomes = _tracks_move_outcomes(mutator)
         tracked_move = _is_tracked_move(mutator, attacker, move) and not _charging_turn(
             move
         )
-        used_marker = _MOVE_MARKERS[attacker][0]
         for outcome in outcomes:
             if remove_sleep in outcome.instructions:
                 # Woke up this turn: Sleep Talk fails when the user is no longer asleep.
