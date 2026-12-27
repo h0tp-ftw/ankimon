@@ -1,5 +1,6 @@
 import json
 import hashlib
+import weakref
 from html import escape
 import requests
 from PyQt6.QtWidgets import (
@@ -14,7 +15,8 @@ from PyQt6.QtWidgets import (
     QTextBrowser,
     QSizePolicy,
 )
-from PyQt6.QtGui import QPixmap, QFont, QIcon, QColor
+from PyQt6 import sip
+from PyQt6.QtGui import QPixmap, QFont, QIcon, QImage, QMovie, QPainter
 from PyQt6.QtCore import QSize, Qt
 from aqt.utils import showWarning, showInfo
 from aqt import mw, utils
@@ -22,7 +24,11 @@ from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_pat
 from ..functions.sprite_functions import get_sprite_path
 from datetime import datetime
 import uuid
-from ..functions.pokedex_functions import get_base_experience, get_growth_rate, maybe_grant_shiny_charm
+from ..functions.pokedex_functions import (
+    get_base_experience,
+    get_growth_rate,
+    maybe_grant_shiny_charm,
+)
 from ..utils import get_tier_by_id
 from .error_handler import show_warning_with_traceback
 
@@ -125,6 +131,113 @@ def _challenge_palette():
             "btn_primary_hover": "#2ea043",
             "update_btn_text": "#e6ffea",
         }
+
+
+_MAX_CACHED_MOVIE_FRAMES = 256
+
+
+def _stop_movie(movie, label=None):
+    """Stop a QMovie, disconnect its signals, detach from its label, and schedule deletion."""
+    if label is not None and not sip.isdeleted(label):
+        try:
+            if label.movie() is movie:
+                label.setMovie(None)
+        except RuntimeError:
+            pass
+    if movie is None or sip.isdeleted(movie):
+        return
+    try:
+        movie.stop()
+    except RuntimeError:
+        pass
+    try:
+        movie.frameChanged.disconnect()
+    except (TypeError, RuntimeError):
+        pass
+    try:
+        movie.deleteLater()
+    except RuntimeError:
+        pass
+
+
+def _cleanup_dialog_movies(dialog):
+    """Stop and release all QMovie children owned by a finished dialog."""
+    if dialog is None or sip.isdeleted(dialog):
+        return
+    movies = dialog.findChildren(QMovie)
+    if not movies:
+        return
+    for label in dialog.findChildren(QLabel):
+        if sip.isdeleted(label):
+            continue
+        try:
+            if label.movie() is not None:
+                label.setMovie(None)
+        except RuntimeError:
+            pass
+    for movie in movies:
+        _stop_movie(movie)
+
+
+def _bind_dialog_movie_cleanup(dialog):
+    """Ensure animated sprites created inside a dialog stop when it finishes."""
+    dialog_ref = weakref.ref(dialog)
+    dialog.finished.connect(
+        lambda _result, ref=dialog_ref: _cleanup_dialog_movies(ref())
+    )
+
+
+def _to_grayscale_pixmap(frame, sprite_size):
+    """Convert a QImage frame to grayscale with alpha preserved, then scale."""
+    src = (
+        frame
+        if frame.format() in (QImage.Format.Format_ARGB32, QImage.Format.Format_RGB32)
+        else frame.convertToFormat(QImage.Format.Format_ARGB32)
+    )
+    gray = src.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(
+        QImage.Format.Format_ARGB32_Premultiplied
+    )
+    if src.hasAlphaChannel():
+        painter = QPainter(gray)
+        painter.setCompositionMode(
+            QPainter.CompositionMode.CompositionMode_DestinationIn
+        )
+        painter.drawImage(0, 0, src)
+        painter.end()
+    return QPixmap.fromImage(gray).scaled(
+        sprite_size,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+
+
+def _render_cached_movie_frame(
+    movie, label, cache, sprite_size, frame_number=None, grayscale=False
+):
+    """Render a QMovie frame into a QLabel using a per-frame scaled QPixmap cache."""
+    if movie is None or sip.isdeleted(movie) or label is None or sip.isdeleted(label):
+        return
+    idx = movie.currentFrameNumber() if frame_number is None else frame_number
+    if idx >= 0:
+        cached = cache.get(idx)
+        if cached is not None:
+            label.setPixmap(cached)
+            return
+    frame = movie.currentImage()
+    if frame.isNull():
+        return
+    pixmap = (
+        _to_grayscale_pixmap(frame, sprite_size)
+        if grayscale
+        else QPixmap.fromImage(frame).scaled(
+            sprite_size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    )
+    if idx >= 0 and len(cache) < _MAX_CACHED_MOVIE_FRAMES:
+        cache[idx] = pixmap
+    label.setPixmap(pixmap)
 
 
 def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprites):
@@ -300,7 +413,7 @@ def add_pokemon_to_collection(
             message="Error adding Pokemon to collection",
         )
         return False
-    
+
     # add shiny charm if trade completed pokedex.
     maybe_grant_shiny_charm(db)
 
@@ -357,6 +470,7 @@ def show_monthly_challenge_dialog(challenge_pokemon, description, parent_window=
     parent = parent_window if parent_window is not None else mw
     window = MonthlyChallengeDialog(parent)
     window.setWindowTitle("Monthly Challenge Begins!")
+    _bind_dialog_movie_cleanup(window)
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
     window.setMinimumWidth(620)
@@ -579,6 +693,7 @@ def show_monthly_acceptance_dialog(parent_window=None, challenge_pokemon=None):
     parent = parent_window if parent_window is not None else mw
     window = QDialog(parent)
     window.setWindowTitle("Monthly Challenge Accepted!")
+    _bind_dialog_movie_cleanup(window)
     window.setWindowIcon(QIcon(str(icon_path)))
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setMinimumWidth(520)
@@ -710,6 +825,7 @@ def show_monthly_rejection_dialog(parent_window=None, challenge_pokemon=None):
     parent = parent_window if parent_window is not None else mw
     window = QDialog(parent)
     window.setWindowTitle("Monthly Challenge Rejected!")
+    _bind_dialog_movie_cleanup(window)
     window.setWindowIcon(QIcon(str(icon_path)))
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setMinimumWidth(520)
@@ -837,6 +953,7 @@ def _confirm_monthly_accept(species_name, parent_window=None):
     parent = parent_window if parent_window is not None else mw
     window = QDialog(parent)
     window.setWindowTitle("Monthly Challenge")
+    _bind_dialog_movie_cleanup(window)
     window.setWindowIcon(QIcon(str(icon_path)))
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setMinimumWidth(480)
@@ -900,6 +1017,7 @@ def _confirm_monthly_reject(species_name, parent_window=None):
     parent = parent_window if parent_window is not None else mw
     window = QDialog(parent)
     window.setWindowTitle("Monthly Challenge")
+    _bind_dialog_movie_cleanup(window)
     window.setWindowIcon(QIcon(str(icon_path)))
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setMinimumWidth(520)
@@ -984,6 +1102,7 @@ def _monthly_challenge_info_window(
     parent = parent_window if parent_window is not None else mw
     window = QDialog(parent)
     window.setWindowTitle("Monthly Challenge")
+    _bind_dialog_movie_cleanup(window)
     window.setWindowIcon(QIcon(str(icon_path)))
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setMinimumWidth(620)
@@ -1910,13 +2029,58 @@ class PokemonTrade:
         # Not by level, EVs or moves: a battle changes them while the PC is open.
         return str(pokemon.get("individual_id")) == str(self.individual_id)
 
+    def _stop_your_movie(self):
+        movie = getattr(self, "_your_pokemon_movie", None)
+        label = getattr(self, "_your_pokemon_sprite_label", None)
+        self._your_pokemon_movie = None
+        cache = getattr(self, "_your_frame_cache", None)
+        if cache is not None:
+            cache.clear()
+        _stop_movie(movie, label)
+
+    def _stop_other_movie(self):
+        movie = getattr(self, "_other_pokemon_movie", None)
+        label = getattr(self, "other_pokemon_sprite_label", None)
+        self._other_pokemon_movie = None
+        self._other_sprite_path = None
+        cache = getattr(self, "_other_frame_cache", None)
+        if cache is not None:
+            cache.clear()
+        _stop_movie(movie, label)
+
+    def _cleanup_movies(self):
+        self._stop_your_movie()
+        self._stop_other_movie()
+
+    def _get_pokeball_pixmap(self, sprite_size):
+        pixmap = getattr(self, "_pokeball_pixmap", None)
+        if pixmap is None:
+            raw = QPixmap(":/icons/pokeball.png")
+            pixmap = (
+                raw.scaled(
+                    sprite_size,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                if not raw.isNull()
+                else QPixmap()
+            )
+            self._pokeball_pixmap = pixmap
+        return pixmap
+
     def open_trade_window(self):
+        self._cleanup_movies()
+        self._your_frame_cache = {}
+        self._other_frame_cache = {}
+        self._other_sprite_path = None
+
         parent = self.parent_window if self.parent_window is not None else mw
         window = self.trade_window = QDialog(parent)
         window.setWindowTitle(f"Trade Pokémon: {self.display_name}")
         set_window_icon(window)
         window.setWindowModality(Qt.WindowModality.ApplicationModal)
         window.setMinimumSize(380, 450)
+        window.finished.connect(lambda _result: self._cleanup_movies())
 
         main_layout = QVBoxLayout(window)
         main_layout.setContentsMargins(20, 20, 20, 20)
@@ -1932,9 +2096,9 @@ class PokemonTrade:
 
         your_pokemon_layout = QVBoxLayout()
         your_pokemon_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        from PyQt6.QtGui import QImage, QPixmap
 
         your_pokemon_sprite_label = QLabel()
+        self._your_pokemon_sprite_label = your_pokemon_sprite_label
         sprite_size = QSize(64, 64)
         your_pokemon_sprite_label.setMaximumSize(sprite_size)
         your_pokemon_sprite_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1957,35 +2121,33 @@ class PokemonTrade:
                 wait=True,
             )
 
-            your_pokemon_movie = Animation(your_pokemon_gif_path)
+            your_pokemon_movie = Animation(your_pokemon_gif_path, window)
+            self._your_pokemon_movie = your_pokemon_movie
+            your_frame_cache = self._your_frame_cache
 
-            def set_bw_frame():
-                frame = your_pokemon_movie.currentImage()
-                if not frame.isNull():
-                    gray = QImage(frame.size(), QImage.Format.Format_ARGB32)
-                    for y in range(frame.height()):
-                        for x in range(frame.width()):
-                            color = frame.pixelColor(x, y)
-                            alpha = color.alpha()
-                            gray_value = int(
-                                0.299 * color.red()
-                                + 0.587 * color.green()
-                                + 0.114 * color.blue()
-                            )
-                            gray.setPixelColor(
-                                x, y, QColor(gray_value, gray_value, gray_value, alpha)
-                            )
-                    scaled = QPixmap.fromImage(gray).scaled(
+            your_pokemon_movie.frameChanged.connect(
+                lambda frame_number,
+                m=your_pokemon_movie,
+                lbl=your_pokemon_sprite_label,
+                c=your_frame_cache: (
+                    _render_cached_movie_frame(
+                        m,
+                        lbl,
+                        c,
                         sprite_size,
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
+                        frame_number=frame_number,
+                        grayscale=True,
                     )
-                    your_pokemon_sprite_label.setPixmap(scaled)
-
-            your_pokemon_movie.frameChanged.connect(lambda _: set_bw_frame())
-            your_pokemon_sprite_label.setMovie(your_pokemon_movie)
+                )
+            )
             your_pokemon_movie.start()
-            set_bw_frame()
+            _render_cached_movie_frame(
+                your_pokemon_movie,
+                your_pokemon_sprite_label,
+                your_frame_cache,
+                sprite_size,
+                grayscale=True,
+            )
         else:
             # Display a transparent placeholder when sprites are hidden to preserve layout geometry
             transparent_pixmap = QPixmap(64, 64)
@@ -2016,11 +2178,7 @@ class PokemonTrade:
 
         if show_sprites:
             self.other_pokemon_sprite_label.setPixmap(
-                QPixmap(":/icons/pokeball.png").scaled(
-                    sprite_size,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
+                self._get_pokeball_pixmap(sprite_size)
             )
         else:
             # Use transparent 64x64 placeholder to preserve layout geometry
@@ -2259,15 +2417,13 @@ class PokemonTrade:
         return _with_lock(_local_species_name(name, pokemon_id), split_lock(code)[1])
 
     def update_other_pokemon_sprite(self, code):
-        from PyQt6.QtGui import QPixmap
-
         try:
             sprite_size = QSize(64, 64)
-            self.other_pokemon_sprite_label.clear()
 
             # Only show sprites if the setting allows
             show_sprites = self._should_show_sprites()
             if not show_sprites:
+                self._stop_other_movie()
                 # Use transparent placeholder to preserve layout
                 transparent_pixmap = QPixmap(64, 64)
                 transparent_pixmap.fill(Qt.GlobalColor.transparent)
@@ -2283,9 +2439,6 @@ class PokemonTrade:
                         self._name_with_lock(other_name, pokemon_id, code)
                     )
                 return
-
-            self.other_pokemon_sprite_label.setPixmap(QPixmap())
-            self.other_pokemon_name_label.setText("")
 
             canonical = parse_to_canonical(code)
             if canonical:
@@ -2320,47 +2473,54 @@ class PokemonTrade:
                     wait=True,
                 )
 
+                existing_movie = getattr(self, "_other_pokemon_movie", None)
                 if (
-                    hasattr(self, "_other_pokemon_movie")
-                    and self._other_pokemon_movie is not None
+                    sprite_path == getattr(self, "_other_sprite_path", None)
+                    and existing_movie is not None
+                    and not sip.isdeleted(existing_movie)
+                    and existing_movie.state() == QMovie.MovieState.Running
                 ):
-                    self._other_pokemon_movie.stop()
-                    self._other_pokemon_movie.deleteLater()
-                    self._other_pokemon_movie = None
-                other_pokemon_movie = Animation(sprite_path)
+                    return
+
+                self._stop_other_movie()
+                self.other_pokemon_sprite_label.clear()
+                self._other_frame_cache = {}
+                other_frame_cache = self._other_frame_cache
+                parent_dialog = getattr(self, "trade_window", None)
+                if parent_dialog is not None and sip.isdeleted(parent_dialog):
+                    parent_dialog = None
+                other_pokemon_movie = Animation(sprite_path, parent_dialog)
                 self._other_pokemon_movie = other_pokemon_movie
+                self._other_sprite_path = sprite_path
 
-                def set_other_frame():
-                    frame = other_pokemon_movie.currentImage()
-                    if not frame.isNull():
-                        scaled = QPixmap.fromImage(frame).scaled(
-                            sprite_size,
-                            Qt.AspectRatioMode.KeepAspectRatio,
-                            Qt.TransformationMode.SmoothTransformation,
+                other_pokemon_movie.frameChanged.connect(
+                    lambda frame_number,
+                    m=other_pokemon_movie,
+                    lbl=self.other_pokemon_sprite_label,
+                    c=other_frame_cache: (
+                        _render_cached_movie_frame(
+                            m, lbl, c, sprite_size, frame_number=frame_number
                         )
-                        self.other_pokemon_sprite_label.setPixmap(scaled)
-
-                other_pokemon_movie.frameChanged.connect(lambda _: set_other_frame())
-                self.other_pokemon_sprite_label.setMovie(other_pokemon_movie)
-                other_pokemon_movie.start()
-                set_other_frame()
-            else:
-                self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
                     )
+                )
+                other_pokemon_movie.start()
+                _render_cached_movie_frame(
+                    other_pokemon_movie,
+                    self.other_pokemon_sprite_label,
+                    other_frame_cache,
+                    sprite_size,
+                )
+            else:
+                self._stop_other_movie()
+                self.other_pokemon_sprite_label.setPixmap(
+                    self._get_pokeball_pixmap(sprite_size)
                 )
                 self.other_pokemon_name_label.setText("")
         except Exception:
+            self._stop_other_movie()
             if self._should_show_sprites():
                 self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
-                    )
+                    self._get_pokeball_pixmap(QSize(64, 64))
                 )
             else:
                 # Use transparent 64x64 placeholder
@@ -2574,34 +2734,36 @@ class PokemonTrade:
         iv_value = iv["hp"]
         return int((((2 * base_hp + iv_value + ev_value) * level) / 100) + level + 10)
 
+    def _get_moves_data(self):
+        moves_data = getattr(self, "_moves_data", None)
+        if moves_data is None:
+            with open(self.moves_file_path, "r", encoding="utf-8") as file:
+                moves_data = json.load(file)
+            self._moves_data = moves_data
+        return moves_data
+
     def find_move_by_num(self, move_num):
-        with open(self.moves_file_path, "r", encoding="utf-8") as file:
-            moves_data = json.load(file)
-            return next(
-                (move for move in moves_data.values() if move.get("num") == move_num),
-                {"name": "Unknown Move"},
-            )
+        moves_data = self._get_moves_data()
+        return next(
+            (move for move in moves_data.values() if move.get("num") == move_num),
+            {"name": "Unknown Move"},
+        )
 
     def find_move_by_name(self, move_name):
-        with open(self.moves_file_path, "r", encoding="utf-8") as file:
-            moves_data = json.load(file)
-            name = move_name.lower()
-            move = moves_data.get(name)
-            if move:
-                return move["num"]
-            # Older trades may carry punctuated display names such as King's Shield.
-            move = next(
-                (
-                    move
-                    for move in moves_data.values()
-                    if move.get("name").lower() == name
-                ),
-                None,
-            )
-            if move:
-                return move["num"]
-            else:
-                return 33
+        moves_data = self._get_moves_data()
+        name = move_name.lower()
+        move = moves_data.get(name)
+        if move:
+            return move["num"]
+        # Older trades may carry punctuated display names such as King's Shield.
+        move = next(
+            (move for move in moves_data.values() if move.get("name").lower() == name),
+            None,
+        )
+        if move:
+            return move["num"]
+        else:
+            return 33
 
     def find_pokemon_by_id(self, pokemon_id):
         from ..functions.pokedex_functions import _load_pokedex_cache
