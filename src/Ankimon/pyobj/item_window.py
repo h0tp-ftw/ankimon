@@ -478,7 +478,8 @@ class ItemWindow(QWidget):
                 lambda: self._prompt_and_check_evo_item(item_name)
             )
         elif item_key(name) in self.ev_items:
-            if name == FRESH_START_MOCHI:
+            key = item_key(name)
+            if key == FRESH_START_MOCHI:
                 label = "Reset EVs"
             elif is_ev_reducing_berry(name):
                 label = "Lower EV & Raise Friendship"
@@ -722,10 +723,11 @@ class ItemWindow(QWidget):
                 self._prompt_and_check_evo_item(item_name)
                 return {"ok": True, "message": ""}
             if item_key(name) in self.ev_items:
+                key = item_key(name)
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to train."}
                 spent, granted = self._use_ev_item(item_name)
-                if name == FRESH_START_MOCHI:
+                if key == FRESH_START_MOCHI:
                     # The shared action shows the result. Cancelling is silent.
                     return {"ok": spent, "message": ""}
                 if is_ev_reducing_berry(name):
