@@ -1380,7 +1380,13 @@ def _run_after_commit(callbacks, logger=None):
                 # A later reward of the same batch has the same moves before it.
                 changes[change[0]] = change[1:]
         # One tooltip for the whole batch, or each would cover the last.
-        show_learned_moves(*(learned_moves_message(*c) for c in changes.values()))
+        try:
+            show_learned_moves(*(learned_moves_message(*c) for c in changes.values()))
+        except Exception as error:
+            if logger:
+                logger.log(
+                    "warning", f"Could not show learned moves tooltip: {error}"
+                )
         for check in evo_checks.values():
             try:
                 _check_committed_evolution(
