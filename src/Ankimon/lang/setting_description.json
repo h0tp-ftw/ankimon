@@ -1,7 +1,7 @@
 {
     "battle.automatic_battle": "Choose whether to catch or defeat wild Pokémon at 0 HP.",
     "battle.auto_catch_scope": "Current collection (Living Dex) checks what you own. Ankidex history counts every form you’ve caught.",
-    "battle.smart_battle": "Pick the best matchup and strongest move automatically.\nHalves Pokémon and Trainer XP. Choosing moves won’t halve it again.",
+    "battle.smart_battle": "Pick the best matchup and strongest move automatically.\nWild Pokémon also use their strongest moves.",
     "battle.team_level_gap": "Limit Smart Battle to this many levels above your lowest healthy teammate.\nSet 0 for no limit.",
     "battle.auto_catch_wishlist": "Catch these Pokémon even in Manual mode.\nChoosing Defeat overrides the wishlist unless a selected tier protects them.",
     "battle.auto_catch_legendary": "Always catch Legendary Pokémon when encountered.",
@@ -31,7 +31,7 @@
     "controls.catch_only_key": "Catch this Pokémon at 0 HP, even if you already have one.\nIn an automatic battle, press it at any time. Press again to cancel.",
     "controls.team_cycle_key": "Switch to the next Pokémon in your rotation. Choose at least two in Team.",
     "controls.key_for_opening_closing_ankimon": "Enter the full shortcut, like Ctrl+Shift+P (⇧⌘P on Mac). Restart Anki to apply.",
-    "controls.allow_to_choose_moves": "Click a move or press 1–4.\nHalves Pokémon and Trainer XP. Smart Battle won’t halve it again.",
+    "controls.allow_to_choose_moves": "Click a move or press 1–4.\nHalves Pokémon and Trainer XP.",
     "gui.animate_time": "Animate Pokémon when they take damage.",
     "gui.ankidex_type_colors": "Color the links on the Discovery Map by Pokémon type.\nWhen off, they are all blue.",
     "gui.gif_in_collection": "Use GIFs in the Pokémon PC, reviews and other windows.",

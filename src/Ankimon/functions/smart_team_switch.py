@@ -8,8 +8,7 @@ until the next wild Pokémon appears.
 
 Each healthy team member is scored on this matchup:
     offense = share of the enemy's HP its best move takes per turn (max 1)
-    danger  = share of its own HP the enemy takes per turn (the enemy picks
-              moves at random, so this is the enemy's average move)
+    danger  = share of its own HP the enemy's best move takes per turn
     score   = offense / danger
 The current Pokémon is kept unless another one scores clearly better, so
 close calls don't cause pointless swaps.
@@ -44,14 +43,13 @@ def matchup_score(candidate, enemy):
     mine = [s for _, s, status in score_moves(candidate, enemy) if not status]
     best_damage = max(mine) if mine else 0.0
 
-    theirs = score_moves(enemy, candidate)
-    if theirs:
-        avg_enemy_damage = sum(max(s, 0.0) for _, s, _ in theirs) / len(theirs)
-    else:
-        avg_enemy_damage = 0.0
+    theirs = [
+        max(s, 0.0) for _, s, status in score_moves(enemy, candidate) if not status
+    ]
+    best_enemy_damage = max(theirs) if theirs else 0.0
 
     offense = min(best_damage / enemy_hp, 1.0)
-    danger = max(avg_enemy_damage / my_hp, 0.01)
+    danger = max(best_enemy_damage / my_hp, 0.01)
     return offense / danger
 
 

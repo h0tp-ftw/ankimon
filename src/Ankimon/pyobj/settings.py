@@ -10,8 +10,7 @@ from ..functions.hp_recovery import regenerates
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
     "battle.auto_catch_scope": "collection",
-    # Smart Battle: strongest move + best team member per new wild Pokémon.
-    # Applies the same 50% XP penalty as Allow Choosing Moves.
+    # Smart Battle: strongest move for both sides + best team member per new wild Pokémon.
     "battle.smart_battle": False,
     # Smart Battle level balancing: only send out team members within this
     # many levels of the lowest one. 0 = off.

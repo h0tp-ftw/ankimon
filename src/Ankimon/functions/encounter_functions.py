@@ -1959,7 +1959,7 @@ def kill_pokemon(
         level=enemy_pokemon.level,
         tier=enemy_pokemon.tier,
     )
-    # Choosing moves by hand and Smart Battle both halve XP (not stacked).
+    # Choosing moves by hand halves Pokémon and Trainer XP.
     from .smart_battle import reduced_xp
 
     half_xp = reduced_xp(settings_obj)
