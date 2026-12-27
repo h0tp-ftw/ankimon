@@ -85,9 +85,10 @@ class _FakeItemDB:
 
 
 class _FakePokemon:
-    def __init__(self, name="mewtwo", ev=None):
+    def __init__(self, name="mewtwo", ev=None, friendship=0):
         self.name = name
         self.ev = ev or {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+        self.friendship = friendship
         self.individual_id = "test-main"
         self.max_hp = self.calculate_max_hp()
         self.hp = self.current_hp = self.max_hp
@@ -105,6 +106,7 @@ class _FakePokemon:
     def update_stats(self, **data):
         for key in (
             "ev",
+            "friendship",
             "hp",
             "current_hp",
             "battle_status",
@@ -120,6 +122,7 @@ class _FakePokemon:
         return {
             "individual_id": self.individual_id,
             "ev": self.ev,
+            "friendship": self.friendship,
             "hp": self.hp,
             "current_hp": self.current_hp,
         }
@@ -216,7 +219,11 @@ def _make_window(mod, db, main_pokemon=None):
     win.poke_balls = {}
     win.evolution_items = {}
     win.ev_items = (
-        set(mod.VITAMINS) | set(mod.WINGS) | set(mod.MOCHI) | set(mod.CANDIES)
+        set(mod.VITAMINS)
+        | set(mod.WINGS)
+        | set(mod.MOCHI)
+        | set(mod.CANDIES)
+        | set(mod.EV_REDUCING_BERRIES)
         | {mod.FRESH_START_MOCHI}
     )
     win._item_action_in_progress = False
@@ -254,13 +261,20 @@ def test_ev_item_is_refused_when_the_bag_is_empty(item_window_mod):
     assert db.quantity_calls == [("protein", -1)]
 
 
-@pytest.mark.parametrize("outcome", ["cancel", "zero", "new_evs", "new_main", "new_save", "save_error", "reset"])
-def test_fresh_start_mochi_only_spends_for_the_confirmed_spread(item_window_mod, outcome):
+@pytest.mark.parametrize(
+    "outcome",
+    ["cancel", "zero", "new_evs", "new_main", "new_save", "save_error", "reset"],
+)
+def test_fresh_start_mochi_only_spends_for_the_confirmed_spread(
+    item_window_mod, outcome
+):
     item = item_window_mod.FRESH_START_MOCHI
     db = _FakeItemDB({item: 2})
     pokemon = _FakePokemon()
     if outcome != "zero":
-        pokemon.ev.update({"hp": 100, "atk": 200, "def": 40, "spa": 70, "spd": 10, "spe": 90})
+        pokemon.ev.update(
+            {"hp": 100, "atk": 200, "def": 40, "spa": 70, "spd": 10, "spe": 90}
+        )
     original = pokemon.ev.copy()
     win = _make_window(item_window_mod, db, pokemon)
     ui = MagicMock()
@@ -513,3 +527,152 @@ def test_rare_candy_is_untouched_by_the_ev_item_branch(item_window_mod):
     win = _make_window(item_window_mod, _FakeItemDB({}), _FakePokemon())
 
     assert "rare-candy" not in win.ev_items
+
+
+@pytest.mark.parametrize(
+    "berry, stat",
+    [
+        ("pomeg-berry", "hp"),
+        ("kelpsy-berry", "atk"),
+        ("qualot-berry", "def"),
+        ("hondew-berry", "spa"),
+        ("grepa-berry", "spd"),
+        ("tamato-berry", "spe"),
+    ],
+)
+def test_ev_reducing_berry_lowers_matching_stat_by_10_and_clamps_at_zero(
+    item_window_mod, berry, stat
+):
+    ev_items = item_window_mod._ev_items_mod
+    base_ev = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+
+    full_ev = {**base_ev, stat: 25}
+    new_ev, ev_change, new_friendship, friendship_gain = (
+        ev_items.apply_ev_reducing_berry(full_ev, 50, berry)
+    )
+    assert new_ev[stat] == 15
+    assert ev_change == -10
+    assert (new_friendship, friendship_gain) == (60, 10)
+
+    low_ev = {**base_ev, stat: 6}
+    new_ev, ev_change, new_friendship, friendship_gain = (
+        ev_items.apply_ev_reducing_berry(low_ev, 50, berry)
+    )
+    assert new_ev[stat] == 0
+    assert ev_change == -6
+    assert (new_friendship, friendship_gain) == (60, 10)
+
+
+def test_ev_reducing_berry_consumes_one_and_saves_ev_and_friendship(item_window_mod):
+    db = _FakeItemDB({"Pomeg Berry": 2})
+    pokemon = _FakePokemon(
+        ev={"hp": 25, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        friendship=50,
+    )
+    win = _make_window(item_window_mod, db, pokemon)
+
+    result = win.dispatch_use("Pomeg Berry")
+
+    assert result["ok"] is True
+    assert "hp ev fell by 10" in result["message"].lower()
+    assert "friendship rose by 10" in result["message"].lower()
+    assert pokemon.ev["hp"] == db.saved_pokemon[0]["ev"]["hp"] == 15
+    assert pokemon.friendship == db.saved_pokemon[0]["friendship"] == 60
+    assert db.quantity_calls == [("Pomeg Berry", -1)]
+    assert db.inventory["Pomeg Berry"] == 1
+    assert pokemon.invalidate_cp_cache_calls == 1
+    win._refresh_ev_training_state.assert_called_once_with(pokemon, "Pomeg Berry", -10)
+
+
+@pytest.mark.parametrize(
+    "start, expected_friendship, expected_gain",
+    [
+        (0, 10, 10),
+        (99, 109, 10),
+        (100, 105, 5),
+        (199, 204, 5),
+        (200, 202, 2),
+        (253, 255, 2),
+        (254, 255, 1),
+        (255, 255, 0),
+        (300, 300, 0),
+    ],
+)
+def test_ev_reducing_berry_friendship_tiers_and_cap(
+    item_window_mod, start, expected_friendship, expected_gain
+):
+    ev_items = item_window_mod._ev_items_mod
+    ev = {"hp": 20, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+
+    new_ev, ev_change, new_friendship, friendship_gain = (
+        ev_items.apply_ev_reducing_berry(ev, start, "pomeg-berry")
+    )
+
+    assert new_ev["hp"] == 10
+    assert ev_change == -10
+    assert new_friendship == expected_friendship
+    assert friendship_gain == expected_gain
+
+
+@pytest.mark.parametrize("friendship", [255, 300])
+def test_ev_reducing_berry_still_lowers_ev_without_lowering_high_friendship(
+    item_window_mod, friendship
+):
+    db = _FakeItemDB({"kelpsy-berry": 1})
+    pokemon = _FakePokemon(
+        ev={"hp": 0, "atk": 6, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        friendship=friendship,
+    )
+    win = _make_window(item_window_mod, db, pokemon)
+
+    result = win.dispatch_use("kelpsy-berry")
+
+    assert result["ok"] is True
+    assert "attack ev fell by 6" in result["message"].lower()
+    assert "friendship" not in result["message"].lower()
+    assert pokemon.ev["atk"] == db.saved_pokemon[0]["ev"]["atk"] == 0
+    assert pokemon.friendship == db.saved_pokemon[0]["friendship"] == friendship
+    assert db.quantity_calls == [("kelpsy-berry", -1)]
+
+
+@pytest.mark.parametrize("friendship", [255, 300])
+def test_ev_reducing_berry_is_refused_when_ev_is_zero_and_friendship_is_capped(
+    item_window_mod, friendship
+):
+    db = _FakeItemDB({"pomeg-berry": 1})
+    pokemon = _FakePokemon(
+        ev={"hp": 0, "atk": 20, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        friendship=friendship,
+    )
+    win = _make_window(item_window_mod, db, pokemon)
+    lock = sys.modules["Ankimon.functions.mobile_sync"]._mobile_sync_lock
+
+    result = win.dispatch_use("pomeg-berry")
+
+    assert result["ok"] is False
+    assert "won't have any effect" in result["message"].lower()
+    assert pokemon.ev == {"hp": 0, "atk": 20, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+    assert pokemon.friendship == friendship
+    assert db.inventory == {"pomeg-berry": 1}
+    assert db.quantity_calls == []
+    assert db.saved_pokemon == []
+    assert not lock.locked()
+    win._refresh_ev_training_state.assert_not_called()
+
+
+def test_ev_reducing_berry_still_raises_friendship_when_ev_is_zero(item_window_mod):
+    db = _FakeItemDB({"pomeg-berry": 1})
+    pokemon = _FakePokemon(
+        ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        friendship=150,
+    )
+    win = _make_window(item_window_mod, db, pokemon)
+
+    result = win.dispatch_use("pomeg-berry")
+
+    assert result["ok"] is True
+    assert "ev fell" not in result["message"].lower()
+    assert "friendship rose by 5" in result["message"].lower()
+    assert pokemon.ev["hp"] == 0
+    assert pokemon.friendship == db.saved_pokemon[0]["friendship"] == 155
+    assert db.quantity_calls == [("pomeg-berry", -1)]

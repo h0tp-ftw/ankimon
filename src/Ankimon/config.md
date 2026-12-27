@@ -94,7 +94,7 @@ Open **Items** during a fight. Using an item closes the picker and returns to th
 - **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.
 - **`Esc`**, or a click outside the box, goes back to the card without using anything.
 
-Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Gems, and berries that don’t cure a status condition, are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
+Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Gems, and berries other than status-curing berries and the six EV-reducing berries (Pomeg, Kelpsy, Qualot, Hondew, Grepa and Tamato), are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
 
 ### How suggestions work
 
