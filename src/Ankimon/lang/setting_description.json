@@ -89,6 +89,7 @@
     "misc.gen7": "Include Pokémon from Generation 7.",
     "misc.gen8": "Include Pokémon from Generation 8.",
     "misc.gen9": "Include Pokémon from Generation 9.",
+    "misc.smart_gen_filtering": "Skip wild encounters from generations whose Pokédex is complete.\nIf every enabled generation is complete, all of them stay active.",
     "misc.remove_level_cap": "Your team and wild Pokémon can go past level 100.",
     "misc.language": "Select language ID for Pokémon names and descriptions. [1: Japanese (Hir & Kata), 2: Japanese (Roomaji), 3: Korean, 4: Chinese (Traditional), 5: French, 6: German, 7: Spanish, 8: Italian, 9: English, 10: Czech, 11: Japanese, 12: Chinese (Simplified), 13: Portuguese (Brazil), 14: Spanish (Latin America)]",
     "misc.ssh": "Check for updates and news at startup. Restart Anki to apply.",

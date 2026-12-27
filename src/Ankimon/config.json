@@ -83,6 +83,7 @@
     "misc.gen7": false,
     "misc.gen8": false,
     "misc.gen9": false,
+    "misc.smart_gen_filtering": false,
     "misc.active_region": null,
     "misc.remove_level_cap": false,
     "misc.leaderboard": false,

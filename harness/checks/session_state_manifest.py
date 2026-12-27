@@ -37,6 +37,7 @@ STATE = {
     # --- Per-profile caches, cleared by profile_hooks._on_profile_close (F20) ---
     "Ankimon.functions.pokedex_functions:_pokedex_cache": (PROFILE, "clear_pokedex_caches"),
     "Ankimon.functions.pokedex_functions:_poke_species_cache": (PROFILE, "clear_pokedex_caches"),
+    "Ankimon.functions.pokedex_functions:_gen_species_cache": (PROFILE, "clear_pokedex_caches"),
     "Ankimon.functions.pokedex_functions:_pokemon_csv_cache": (PROFILE, "clear_pokedex_caches"),
     "Ankimon.functions.pokedex_functions:_stats_csv_cache": (PROFILE, "clear_pokedex_caches"),
     "Ankimon.functions.pokedex_functions:_moves_cache": (PROFILE, "clear_pokedex_caches"),

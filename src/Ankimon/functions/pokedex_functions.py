@@ -57,6 +57,7 @@ STATS = {
 # === PERFORMANCE FIX: Cache pokedex data ===
 _pokedex_cache = None
 _poke_species_cache = None
+_gen_species_cache = None
 
 
 def safe_int(value, default=0):
@@ -473,6 +474,7 @@ def clear_pokedex_caches(*, preserve_evolution=False):
     global \
         _pokedex_cache, \
         _poke_species_cache, \
+        _gen_species_cache, \
         _pokemon_csv_cache, \
         _stats_csv_cache, \
         _poke_evo_cache, \
@@ -483,6 +485,7 @@ def clear_pokedex_caches(*, preserve_evolution=False):
         _pokemon_descriptions_cache
     _pokedex_cache = None
     _poke_species_cache = None
+    _gen_species_cache = None
     _pokemon_csv_cache = None
     _stats_csv_cache = None
     if not preserve_evolution:
@@ -2264,6 +2267,78 @@ def return_id_for_item_name(item_name):
         )
         return None
 
+def _caught_base_species(caught_ids) -> set[int]:
+    """Resolve caught Pokémon IDs (including forms >= 10000) to base species IDs."""
+    caught_species: set[int] = set()
+    for pid in caught_ids:
+        pid_int = safe_int(pid)
+        if not pid_int:
+            continue
+        if pid_int >= 10000:
+            name = search_pokedex_by_id(pid_int)
+            if name and name != "Pokémon not found":
+                base_id = safe_int(search_pokedex(name, "species_id"))
+                if base_id:
+                    caught_species.add(base_id)
+        else:
+            caught_species.add(pid_int)
+    return caught_species
+
+
+def get_generation_species_sets() -> dict[int, frozenset[int]]:
+    """Return ``{gen_number: frozenset(base_species_ids)}`` from the cached Pokédex."""
+    global _gen_species_cache
+    if _gen_species_cache is None:
+        from ..const import gen_ids
+
+        pokedex_data = _load_pokedex_cache()
+        if not pokedex_data or not isinstance(gen_ids, dict) or not gen_ids:
+            return {}
+
+        ordered = sorted(
+            (int(key.split("_")[1]), max_id) for key, max_id in gen_ids.items()
+        )
+        buckets: dict[int, set[int]] = {gen_num: set() for gen_num, _ in ordered}
+        for entry in pokedex_data.values():
+            sid = safe_int(entry.get("species_id"))
+            if not sid:
+                continue
+            for gen_num, max_id in ordered:
+                if sid <= max_id:
+                    buckets[gen_num].add(sid)
+                    break
+        _gen_species_cache = {
+            gen_num: frozenset(sids) for gen_num, sids in buckets.items()
+        }
+    return _gen_species_cache
+
+
+def get_completed_generations(caught_ids=None, db=None) -> set[int]:
+    """Return generation numbers whose base Pokédex species are all caught.
+
+    Matches Ankidex and ``get_pokedex_completion()``: any caught form
+    (including ``id >= 10000``) credits its base ``species_id``.
+    """
+    if caught_ids is None:
+        db = db or services.db
+        if db is None:
+            return set()
+        caught_ids = db.get_caught_ids()
+    if not caught_ids:
+        return set()
+
+    gen_species = get_generation_species_sets()
+    if not gen_species:
+        return set()
+
+    caught_species = _caught_base_species(caught_ids)
+    return {
+        gen_num
+        for gen_num, species_set in gen_species.items()
+        if species_set and species_set.issubset(caught_species)
+    }
+
+
 def get_pokedex_completion(db=None) -> tuple[int, int]:
     """Return (caught_species_count, total_species_count) from historical catches."""
     db = db or services.db
@@ -2271,16 +2346,7 @@ def get_pokedex_completion(db=None) -> tuple[int, int]:
     if db is None or not pokedex_data:
         return (0, 0)
 
-    caught_species = set()
-    for pid in db.get_caught_ids():
-        if pid >= 10000:
-            name = search_pokedex_by_id(pid)
-            if name and name != "Pokémon not found":
-                base_id = safe_int(search_pokedex(name, "species_id"))
-                if base_id:
-                    caught_species.add(base_id)
-        else:
-            caught_species.add(pid)
+    caught_species = _caught_base_species(db.get_caught_ids())
 
     unique_species = {
         safe_int(v.get("species_id"))

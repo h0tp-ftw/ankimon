@@ -105,6 +105,7 @@ GROUPS = [
                             ],
                         }
                     },
+                    "Smart Generation Filtering",
                 ],
             },
         ],

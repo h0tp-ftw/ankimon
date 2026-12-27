@@ -6,6 +6,8 @@ import os
 import random
 import sqlite3
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional, Union
 
@@ -26,6 +28,7 @@ from ..functions.pokedex_functions import (
     check_evolution_for_pokemon,
     get_all_pokemon_moves,
     get_base_experience,
+    get_completed_generations,
     get_effort_values,
     get_growth_rate,
     get_pokemon_diff_lang_name,
@@ -815,6 +818,67 @@ def check_min_generate_level(name):
     return min_level
 
 
+_scoped_gen_config: ContextVar[Optional[list[bool]]] = ContextVar(
+    "_ankimon_scoped_gen_config", default=None
+)
+
+
+def _smart_gen_filtering_enabled() -> bool:
+    if settings_obj is None:
+        return False
+    try:
+        value = settings_obj.get("misc.smart_gen_filtering", False)
+    except Exception:
+        return False
+    return value is True or str(value).strip().lower() in ("true", "1")
+
+
+def get_effective_gen_config(collected_ids=None) -> list[bool]:
+    """Return enabled flags for Gen 1–9, applying Smart Generation Filtering.
+
+    When ``misc.smart_gen_filtering`` is enabled, generations whose base
+    Pokédex species are all caught are filtered out. If every enabled
+    generation is complete, falls back to the raw enabled generations so wild
+    encounters never run dry.
+    """
+    raw = [
+        bool(settings_obj.get(f"misc.gen{i}")) if settings_obj is not None else False
+        for i in range(1, 10)
+    ]
+    if not _smart_gen_filtering_enabled() or not any(raw):
+        return raw
+
+    if collected_ids is None:
+        collected_ids = load_collected_pokemon_ids()
+
+    completed = get_completed_generations(caught_ids=collected_ids)
+    if not completed:
+        return raw
+
+    filtered = [
+        enabled and (gen_num not in completed)
+        for gen_num, enabled in enumerate(raw, 1)
+    ]
+    return filtered if any(filtered) else raw
+
+
+@contextmanager
+def effective_gen_config_scope(collected_ids=None):
+    """Cache the effective generation flags across a batch of ``check_id_ok`` calls."""
+    token = _scoped_gen_config.set(get_effective_gen_config(collected_ids))
+    try:
+        yield
+    finally:
+        _scoped_gen_config.reset(token)
+
+
+def _current_gen_config() -> list[bool]:
+    scoped = _scoped_gen_config.get()
+    if scoped is not None:
+        return scoped
+    return get_effective_gen_config()
+
+
 def check_id_ok(id_num: Union[int, list[int]]):
     if isinstance(id_num, list):
         if len(id_num) > 0:
@@ -833,7 +897,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
             return True  # fallback
 
         species_id = safe_int(search_pokedex(name, "species_id"))
-        gen_config = [settings_obj.get(f"misc.gen{i}") for i in range(1, 10)]
+        gen_config = _current_gen_config()
 
         # Check base species generation
         base_gen = 0
@@ -865,7 +929,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
         if id_num <= max_id:
             generation = int(gen.split("_")[1])
 
-            gen_config = [settings_obj.get(f"misc.gen{i}") for i in range(1, 10)]
+            gen_config = _current_gen_config()
             return gen_config[generation - 1]
 
     return False
@@ -918,9 +982,9 @@ def _has_regional_wild_form(species_id: int, region: str) -> bool:
         form_id in encounter_data.FORM_REGIONS
         for form_id in get_wild_forms(species_id, region)
     ) and bool(
-        settings_obj.get(
-            f"misc.gen{encounter_data.REGIONAL_FORME_GEN[region.capitalize()]}"
-        )
+        _current_gen_config()[
+            encounter_data.REGIONAL_FORME_GEN[region.capitalize()] - 1
+        ]
     )
 
 
@@ -1094,123 +1158,124 @@ def generate_random_pokemon(
     if rolled_tier != "Normal":
         fallback_tiers.append("Normal")
 
-    for current_tier in fallback_tiers:
-        tier_ids = get_all_pokemon_in_tier(current_tier)
-        full_pool = []
-        for pokemon_id in tier_ids:
-            name = search_pokedex_by_id(pokemon_id)
-            if not name or name == "Pokémon not found":
-                continue
+    with effective_gen_config_scope(collected_ids):
+        for current_tier in fallback_tiers:
+            tier_ids = get_all_pokemon_in_tier(current_tier)
+            full_pool = []
+            for pokemon_id in tier_ids:
+                name = search_pokedex_by_id(pokemon_id)
+                if not name or name == "Pokémon not found":
+                    continue
 
-            # Guard 1: Generation check
-            if not check_id_ok(pokemon_id):
-                continue
+                # Guard 1: Generation check
+                if not check_id_ok(pokemon_id):
+                    continue
 
-            # Guard 2: Level check
-            min_allowed_pokemon_lvl = check_min_generate_level(str(name.lower()))
-            if wild_pokemon_lvl < min_allowed_pokemon_lvl:
-                continue
+                # Guard 2: Level check
+                min_allowed_pokemon_lvl = check_min_generate_level(str(name.lower()))
+                if wild_pokemon_lvl < min_allowed_pokemon_lvl:
+                    continue
 
-            # Guard 3: Mega/Gmax base ownership
-            if current_tier in ("Mega", "Gmax") and not _player_owns_base_form(
-                pokemon_id, collected_ids
-            ):
-                continue
-
-            # Guard 4: Prerequisite check
-            if not _meets_prerequisites(pokemon_id, collected_ids):
-                continue
-
-            full_pool.append(pokemon_id)
-
-        if not full_pool:
-            continue
-
-        boosted_pool = []
-
-        if active_region:
-            boosted_gens = get_boosted_gens_for_region(active_region)
-
-            for pid in full_pool:
-                # A species with a form of this region counts as one of its own.
-                if get_base_species_gen(pid) in boosted_gens or (
-                    _has_regional_wild_form(pid, active_region)
+                # Guard 3: Mega/Gmax base ownership
+                if current_tier in ("Mega", "Gmax") and not _player_owns_base_form(
+                    pokemon_id, collected_ids
                 ):
-                    if pid not in boosted_pool:
-                        boosted_pool.append(pid)
+                    continue
 
-                # Add eligible regional variants for the active region
-                options = (
-                    _get_regional_form_lookup().get(pid, {}).get(active_region, [])
-                )
-                for opt in options:
-                    if _variant_eligible(opt) and opt not in boosted_pool:
-                        boosted_pool.append(opt)
+                # Guard 4: Prerequisite check
+                if not _meets_prerequisites(pokemon_id, collected_ids):
+                    continue
 
-        if active_region and boosted_pool:
-            chance = get_boosted_pool_chance(active_region)
-            if random.random() < chance:
-                selected_pokemon_id = random.choice(boosted_pool)
+                full_pool.append(pokemon_id)
+
+            if not full_pool:
+                continue
+
+            boosted_pool = []
+
+            if active_region:
+                boosted_gens = get_boosted_gens_for_region(active_region)
+
+                for pid in full_pool:
+                    # A species with a form of this region counts as one of its own.
+                    if get_base_species_gen(pid) in boosted_gens or (
+                        _has_regional_wild_form(pid, active_region)
+                    ):
+                        if pid not in boosted_pool:
+                            boosted_pool.append(pid)
+
+                    # Add eligible regional variants for the active region
+                    options = (
+                        _get_regional_form_lookup().get(pid, {}).get(active_region, [])
+                    )
+                    for opt in options:
+                        if _variant_eligible(opt) and opt not in boosted_pool:
+                            boosted_pool.append(opt)
+
+            if active_region and boosted_pool:
+                chance = get_boosted_pool_chance(active_region)
+                if random.random() < chance:
+                    selected_pokemon_id = random.choice(boosted_pool)
+                else:
+                    selected_pokemon_id = random.choice(full_pool)
             else:
                 selected_pokemon_id = random.choice(full_pool)
-        else:
-            selected_pokemon_id = random.choice(full_pool)
 
-        selected_tier = current_tier
-        break
+            selected_tier = current_tier
+            break
 
-    # Final fallback if somehow everything failed (e.g. settings restrict all IDs)
-    if not selected_pokemon_id:
-        selected_pokemon_id = 19  # Rattata
-        selected_tier = "Normal"
-        warn_msg = (
-            "Failed to generate a valid Pokémon. Please ensure at least one "
-            "generation is enabled in the settings. Defaulting to Rattata."
-        )
-        if not check_id_ok(selected_pokemon_id):
+        # Final fallback if somehow everything failed (e.g. settings restrict all IDs)
+        if not selected_pokemon_id:
+            selected_pokemon_id = 19  # Rattata
+            selected_tier = "Normal"
             warn_msg = (
-                "Failed to generate a valid Pokémon and the default (Rattata) is "
-                "also restricted by the current settings. Please enable at least "
-                "one generation."
+                "Failed to generate a valid Pokémon. Please ensure at least one "
+                "generation is enabled in the settings. Defaulting to Rattata."
             )
-        try:
-            services.ui.warn(warn_msg)
-        except Exception:
-            pass
+            if not check_id_ok(selected_pokemon_id):
+                warn_msg = (
+                    "Failed to generate a valid Pokémon and the default (Rattata) is "
+                    "also restricted by the current settings. Please enable at least "
+                    "one generation."
+                )
+            try:
+                services.ui.warn(warn_msg)
+            except Exception:
+                pass
 
-    # --- Regional form resolution ---
-    # Apply 7%-per-variant resolution for base species.
-    if selected_pokemon_id < 10000:
-        region_forms = _get_regional_form_lookup().get(selected_pokemon_id, {})
-        eligible_variants = []
-        if active_region and active_region not in ("no region", ""):
-            variants = region_forms.get(active_region, [])
-            for v in variants:
-                if _variant_eligible(v):
-                    eligible_variants.append(v)
-        else:
-            for variants in region_forms.values():
+        # --- Regional form resolution ---
+        # Apply 7%-per-variant resolution for base species.
+        if selected_pokemon_id < 10000:
+            region_forms = _get_regional_form_lookup().get(selected_pokemon_id, {})
+            eligible_variants = []
+            if active_region and active_region not in ("no region", ""):
+                variants = region_forms.get(active_region, [])
                 for v in variants:
                     if _variant_eligible(v):
                         eligible_variants.append(v)
+            else:
+                for variants in region_forms.values():
+                    for v in variants:
+                        if _variant_eligible(v):
+                            eligible_variants.append(v)
 
-        num_eligible = len(eligible_variants)
-        if num_eligible > 0:
-            if random.random() < 0.07 * num_eligible:
-                selected_pokemon_id = random.choice(eligible_variants)
-    # Cloaks, sizes and the like (still the species' own roll, not extra odds).
-    wild_forms = {
-        form_id: weight
-        for form_id, weight in get_wild_forms(
-            selected_pokemon_id, active_region
-        ).items()
-        if form_id == selected_pokemon_id or _variant_eligible(form_id)
-    }
-    if len(wild_forms) > 1:
-        selected_pokemon_id = random.choices(
-            list(wild_forms), list(wild_forms.values())
-        )[0]
-    # --- End form resolution ---
+            num_eligible = len(eligible_variants)
+            if num_eligible > 0:
+                if random.random() < 0.07 * num_eligible:
+                    selected_pokemon_id = random.choice(eligible_variants)
+        # Cloaks, sizes and the like (still the species' own roll, not extra odds).
+        wild_forms = {
+            form_id: weight
+            for form_id, weight in get_wild_forms(
+                selected_pokemon_id, active_region
+            ).items()
+            if form_id == selected_pokemon_id or _variant_eligible(form_id)
+        }
+        if len(wild_forms) > 1:
+            selected_pokemon_id = random.choices(
+                list(wild_forms), list(wild_forms.values())
+            )[0]
+        # --- End form resolution ---
 
     pokemon_id = selected_pokemon_id
     tier = selected_tier

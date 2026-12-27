@@ -498,6 +498,7 @@ class SettingsWindow(QMainWindow):
             "Generations": {
                 "settings": [
                     "Active Region",
+                    "Smart Generation Filtering",
                     "Generation 1",
                     "Generation 2",
                     "Generation 3",

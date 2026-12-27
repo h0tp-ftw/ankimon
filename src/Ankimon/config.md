@@ -37,6 +37,7 @@ Enable each generation you want to encounter:
 - `misc.gen7` [true/false]
 - `misc.gen8` [true/false]
 - `misc.gen9` [true/false]
+- `misc.smart_gen_filtering` [true/false] (default: false): Automatically skip wild encounters from generations whose Pokédex is complete. If every enabled generation is complete, all enabled generations remain active.
 
 ### Learning moves
 

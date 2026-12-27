@@ -7,6 +7,8 @@ here; the heavy ``encounter_functions`` import is done lazily so this module
 stays cheap to import and easy to stub in tests.
 """
 
+from contextlib import nullcontext
+
 from ..functions import encounter_data, rotom
 from ..study_day import study_day_key
 
@@ -114,35 +116,40 @@ def build_encounterable_ids(settings):
     default, every generation whose ``misc.genN`` toggle is off (Gen 9 defaults
     off), e.g. Koraidon / Miraidon / Terapagos.
     """
-    from ..functions.encounter_functions import (
-        check_id_ok,
-        get_all_pokemon_in_tier,
-        get_wild_forms,
-    )
+    from ..functions import encounter_functions as ef
 
-    ids = set()
-    for tier in _ENCOUNTER_TIERS:
-        for pid in get_all_pokemon_in_tier(tier):
-            if check_id_ok(pid):
-                ids.add(pid)
+    check_id_ok = ef.check_id_ok
+    get_all_pokemon_in_tier = ef.get_all_pokemon_in_tier
+    get_wild_forms = ef.get_wild_forms
+    scope_fn = getattr(ef, "effective_gen_config_scope", None)
+    scope = scope_fn() if callable(scope_fn) else nullcontext()
 
-    # Explicit exclusions: never spawnable regardless of tier / generation.
-    for uid in getattr(encounter_data, "UNAVAILABLE", []):
-        ids.discard(uid)
+    with scope:
+        ids = set()
+        for tier in _ENCOUNTER_TIERS:
+            for pid in get_all_pokemon_in_tier(tier):
+                if check_id_ok(pid):
+                    ids.add(pid)
 
-    # Regional forms for the active region — same generation gate as the roll.
-    active_region = settings.get("misc.active_region") if settings is not None else None
-    regional = getattr(encounter_data, "REGIONAL_FORMS", {})
-    if active_region and active_region in regional:
-        for pid in regional[active_region]:
-            if check_id_ok(pid):
-                ids.add(pid)
+        # Explicit exclusions: never spawnable regardless of tier / generation.
+        for uid in getattr(encounter_data, "UNAVAILABLE", []):
+            ids.discard(uid)
 
-    # The other cloaks, sizes and so on that share a species' encounters.
-    region = str(active_region or "").strip().lower()
-    for species_id in encounter_data.FORM_WEIGHTS:
-        if species_id in ids:
-            ids.update(filter(check_id_ok, get_wild_forms(species_id, region)))
+        # Regional forms for the active region — same generation gate as the roll.
+        active_region = (
+            settings.get("misc.active_region") if settings is not None else None
+        )
+        regional = getattr(encounter_data, "REGIONAL_FORMS", {})
+        if active_region and active_region in regional:
+            for pid in regional[active_region]:
+                if check_id_ok(pid):
+                    ids.add(pid)
+
+        # The other cloaks, sizes and so on that share a species' encounters.
+        region = str(active_region or "").strip().lower()
+        for species_id in encounter_data.FORM_WEIGHTS:
+            if species_id in ids:
+                ids.update(filter(check_id_ok, get_wild_forms(species_id, region)))
 
     return ids
 
