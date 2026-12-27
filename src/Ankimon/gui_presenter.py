@@ -163,7 +163,12 @@ class QtPresenter:
                 dialog.raise_()
                 dialog.activateWindow()
                 return
-            if sip.isdeleted(dialog) or not dialog.isVisible():
+            try:
+                if sip.isdeleted(dialog):
+                    return
+            except TypeError:
+                pass
+            if not dialog.isVisible():
                 return
             dialog.raise_()
             dialog.activateWindow()
