@@ -688,14 +688,14 @@ class Settings:
         if self.config is not config:
             self.config.clear()
             self.config.update(config)
-        persisted = self._save_legacy_obf_if_present() or persisted
-        if db_error is not None and not persisted:
+        if db_error is not None:
             if had_config:
                 self.config.clear()
                 self.config.update(previous_config)
             self.compute_gui_config()
             self._report_save_failure(db_error, "save settings")
             return False
+        persisted = self._save_legacy_obf_if_present() or persisted
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
@@ -803,13 +803,13 @@ class Settings:
             # No DB yet (very early boot / legacy), or its settings could not be
             # read — fall back to the full save, which then only changes the memory.
             return self.save_config(self.config, explicit_overrides)
-        persisted = self._save_legacy_obf_if_present() or persisted
-        if db_error is not None and not persisted:
+        if db_error is not None:
             self.config.clear()
             self.config.update(previous_config)
             self.compute_gui_config()
             self._report_save_failure(db_error, f"save setting '{key}'")
             return False
+        persisted = self._save_legacy_obf_if_present() or persisted
         self.compute_gui_config()
         self._restart_rest_clocks_if_toggled(was_regenerating)
         return persisted

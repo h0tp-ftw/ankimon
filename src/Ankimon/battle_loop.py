@@ -517,18 +517,32 @@ def on_review_card(*args):
                     )
                     # Commit balance before and alongside the daily cap so a failed
                     # cash write never burns daily allowance without crediting cash.
+                    class _RewardRollback(Exception):
+                        pass
+
                     reward_saved = False
-                    with batch() if callable(batch) else contextlib.nullcontext():
-                        if settings_obj.set("trainer.cash", new_cash) is not False:
-                            if (
-                                settings_obj.set(
-                                    "trainer.cash_earned_today", new_earned
-                                )
-                                is not False
-                            ):
-                                reward_saved = True
-                            else:
-                                settings_obj.set("trainer.cash", old_cash)
+                    use_batch = callable(batch)
+                    try:
+                        with batch() if use_batch else contextlib.nullcontext():
+                            if settings_obj.set("trainer.cash", new_cash) is not False:
+                                if (
+                                    settings_obj.set(
+                                        "trainer.cash_earned_today", new_earned
+                                    )
+                                    is not False
+                                ):
+                                    reward_saved = True
+                                elif use_batch:
+                                    raise _RewardRollback()
+                                else:
+                                    settings_obj.set("trainer.cash", old_cash)
+                    except _RewardRollback:
+                        settings_obj.config["trainer.cash"] = old_cash
+                        settings_obj.config["trainer.cash_earned_today"] = (
+                            cash_earned_today
+                        )
+                        if hasattr(settings_obj, "compute_gui_config"):
+                            settings_obj.compute_gui_config()
                     if reward_saved:
                         trainer_card.cash = settings_obj.get("trainer.cash")
                         try:
