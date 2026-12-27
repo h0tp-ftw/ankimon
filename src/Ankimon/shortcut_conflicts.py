@@ -28,32 +28,31 @@ def _shortcut_owned_by_mw(shortcut, mw, QWidget) -> bool:
     return False
 
 
-def _collect_excluded_action_ids(exclude_owners: Iterable, QAction) -> set[int]:
-    ids: set[int] = set()
+def _collect_excluded_actions(exclude_owners: Iterable, QAction) -> list:
+    refs: list = []
     for owner in exclude_owners:
         if owner is None:
             continue
         if isinstance(owner, QAction):
-            ids.add(id(owner))
+            refs.append(owner)
             continue
         if hasattr(owner, "actions"):
             try:
-                for act in owner.actions():
-                    ids.add(id(act))
+                refs.extend(owner.actions())
             except Exception:
                 pass
         if hasattr(owner, "findChildren"):
             try:
-                for act in owner.findChildren(QAction):
-                    ids.add(id(act))
+                refs.extend(owner.findChildren(QAction))
             except Exception:
                 pass
-    return ids
+    return refs
 
 
 def _iter_mw_actions(mw, excluded_owner_ids: set[int]):
     """Yield enabled QActions registered on ``mw`` or its menubar menus."""
     seen_menus: set[int] = set()
+    seen_menu_refs: list = []
     stack = []
 
     if hasattr(mw, "actions"):
@@ -89,6 +88,7 @@ def _iter_mw_actions(mw, excluded_owner_ids: set[int]):
         yield act
         menu = act.menu() if hasattr(act, "menu") else None
         if menu is not None and id(menu) not in seen_menus:
+            seen_menu_refs.append(menu)
             seen_menus.add(id(menu))
             if id(menu) in excluded_owner_ids:
                 continue
@@ -124,7 +124,8 @@ def find_shortcut_conflict(
         return False
 
     excluded_owner_ids = {id(o) for o in exclude_owners if o is not None}
-    excluded_action_ids = _collect_excluded_action_ids(exclude_owners, QAction)
+    excluded_actions = _collect_excluded_actions(exclude_owners, QAction)
+    excluded_action_ids = {id(act) for act in excluded_actions}
     excluded_shortcut_ids = {id(s) for s in exclude_shortcuts if s is not None}
 
     for act in _iter_mw_actions(mw, excluded_owner_ids):
@@ -152,7 +153,8 @@ def find_shortcut_conflict(
                     continue
                 if not _shortcut_owned_by_mw(sc, mw, QWidget):
                     continue
-                if _normalize_key(sc.key(), QKeySequence) == target:
+                seqs = sc.keys() if hasattr(sc, "keys") else [sc.key()]
+                if any(_normalize_key(seq, QKeySequence) == target for seq in seqs):
                     return True
             except Exception:
                 continue
