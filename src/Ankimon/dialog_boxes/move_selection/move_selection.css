@@ -1,4 +1,4 @@
-/* The move-selection window's layout: one pop-up with the question, its rows
+/* The move-selection page's layout: one pop-up with the question, its rows
  * and its answer. Colors and parts come from pixel-ui.css; this file only
  * lays them out. Guide: docs/design-system.md
  */
@@ -15,6 +15,22 @@ body {
     padding: 12px;
     background: var(--bg-dark);
     overflow: hidden; /* The rows scroll, not the window. */
+}
+
+/* The checklist floats as a bare pop-up: no window behind it, only the box
+ * (the Item Wishlist pop-up does the same). The window is exactly the size
+ * of the body, which Python asks the page for, so the body keeps the height
+ * of its content here rather than the window's. */
+body.moveset {
+    height: auto;
+    background: none;
+    padding: 16px;
+}
+
+body.moveset #picker {
+    width: 100%;
+    height: auto;
+    max-height: none;
 }
 
 #picker {
@@ -61,14 +77,22 @@ body {
     display: none;
 }
 
-/* One grid for the labels and every row, so the columns line up. */
+/* One grid for the labels and every row, so each column is one straight
+ * line. Every column is fixed except the move's name, so nothing wobbles
+ * with the content. The checklist's checkbox stands before the table. */
 .head,
 .moverow {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto 52px 62px 40px 34px;
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) 86px 80px 52px 64px 40px;
+    gap: 10px;
     align-items: center;
     padding-inline: 28px 8px;
+}
+
+body.moveset .head,
+body.moveset .moverow {
+    grid-template-columns: 30px minmax(0, 1fr) 86px 80px 52px 64px 40px;
+    padding-inline: 12px 8px;
 }
 
 .head {
@@ -87,8 +111,8 @@ body {
     text-align: right;
 }
 
-/* A row: its number and name, then the facts about the move. A row gets the
-   gold cursor, never a fill; pointing at one moves the cursor onto it. */
+/* A row: the move's name, then the facts about it. A row gets the gold
+ * cursor while it is pointed at or chosen with the keyboard, never a fill. */
 .moverow {
     position: relative;
     min-height: 46px;
@@ -96,21 +120,11 @@ body {
     color: var(--text-main);
 }
 
-.moverow .key {
-    flex: none;
-    margin-right: 10px;
-    font-size: 0.85rem;
-    font-weight: 450;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-}
-
-/* The name never hides the cursor that hangs beside it: the label, inside,
- * is what gets cut off. */
 .moverow .px-name {
     min-width: 0;
     font-size: 1rem;
     font-weight: 500;
+    color: var(--text-bright);
 }
 
 .moverow .label {
@@ -130,19 +144,70 @@ body {
     color: var(--text-bright);
 }
 
+/* The checklist is a list of choices, not a battle command: its current row
+ * takes a quiet fill, and no cursor hangs before the checkbox. */
+body.moveset .moverow.current {
+    background: var(--selection);
+}
+
+body.moveset .moverow.current .px-name::before {
+    content: none;
+}
+
 /* Fleeing isn't a move; it keeps only its row, a little below the last one. */
 .moverow.extra {
     margin-top: 10px;
 }
 
-/* The checklist: a row toggles its switch, whatever is under the pointer.
-   The switch span is a grid item here, so it needs the flex its usual row
-   gives it for the track inside to draw. */
-.moverow .px-switch {
-    display: flex;
-    flex: none;
+/* The checkbox. Its box is a px-notch (stepped corners, frame, plate); the
+ * tick is the pixel check of the Add to item wishlist button (#1277), and it
+ * lands on the box the same way, in whole pixel steps. */
+.px-check {
+    position: relative;
+    width: 24px;
+    height: 20px;
+    justify-self: start;
+    background: var(--box);
 }
 
+.moverow:is(:hover, :focus-visible) .px-check {
+    --line: var(--line-hover);
+}
+
+.px-check::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 3px;
+    width: 18px;
+    height: 14px;
+    opacity: 0;
+    background: var(--accent-blue);
+    clip-path: polygon(14px 0, 18px 0, 18px 4px, 16px 4px, 16px 6px, 14px 6px, 14px 8px, 12px 8px, 12px 10px, 10px 10px, 10px 12px, 8px 12px, 8px 14px, 6px 14px, 6px 12px, 4px 12px, 4px 10px, 2px 10px, 2px 8px, 0 8px, 0 4px, 4px 4px, 4px 6px, 6px 6px, 6px 8px, 8px 8px, 8px 6px, 10px 6px, 10px 4px, 12px 4px, 12px 2px, 14px 2px);
+}
+
+.moverow[aria-pressed="true"] .px-check::before {
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .moverow[aria-pressed="true"] .px-check::before {
+        animation: check-stamp 0.2s steps(4) backwards;
+    }
+}
+
+@keyframes check-stamp {
+    from {
+        transform: translateY(-6px) scale(3);
+        opacity: 0.2;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+/* An unchecked move keeps its name quiet, so the kept set reads at a glance. */
 .moverow[aria-pressed="false"] .px-name,
 .moverow[aria-pressed="false"] .number {
     color: var(--text-main);
@@ -199,12 +264,11 @@ footer {
 @media (max-width: 560px) {
     .head,
     .moverow {
-        grid-template-columns: minmax(0, 1fr) auto 44px 52px 34px;
         gap: 8px;
         padding-inline: 20px 4px;
     }
 
-    .head :is(:nth-child(3), :nth-child(6)),
+    .head :is(.cat, .pp),
     .moverow :is(.cat, .pp) {
         display: none;
     }

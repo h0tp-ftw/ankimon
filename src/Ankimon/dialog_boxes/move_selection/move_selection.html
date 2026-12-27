@@ -7,11 +7,11 @@
     <!-- The first paint already has the page color. -->
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261225.3">
-    <link rel="stylesheet" href="move_selection.css?v=20261225">
+    <link rel="stylesheet" href="move_selection.css?v=20261227">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="pixel-ui">
-    <!-- The one pop-up of this window: the question, its rows, and its answer. -->
+    <!-- The one pop-up of this page: the question, its rows, and its answer. -->
     <main id="picker" class="px-box">
         <header>
             <h3 id="title"></h3>
@@ -19,15 +19,7 @@
         </header>
         <p id="lead" class="hidden"></p>
         <div id="content">
-            <div class="head" aria-hidden="true">
-                <span>Move</span>
-                <span>Type</span>
-                <span>Class</span>
-                <span class="number">Power</span>
-                <span class="number">Accuracy</span>
-                <span class="number pp">PP</span>
-                <span class="switch"></span>
-            </div>
+            <div id="head-row"></div>
             <div id="list" role="list" aria-label="Current moves"></div>
             <h4 id="new-heading" class="px-heading hidden"></h4>
             <div id="new-list" role="list"></div>
@@ -43,6 +35,6 @@
         </footer>
     </main>
 
-    <script src="move_selection.js?v=20261225"></script>
+    <script src="move_selection.js?v=20261227"></script>
 </body>
 </html>

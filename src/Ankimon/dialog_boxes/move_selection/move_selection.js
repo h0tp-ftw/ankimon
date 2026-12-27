@@ -13,6 +13,8 @@
         'steel', 'fairy',
     ];
 
+    const HEADINGS = ['Move', 'Type', 'Class', 'Power', 'Accuracy', 'PP'];
+
     const $ = (id) => document.getElementById(id);
 
     function el(name, attrs = {}, ...children) {
@@ -42,39 +44,52 @@
         text: move.tn || move.t,
     }) : el('span', {text: '—'}));
 
-    function moveRow(move, number, pressed) {
-        const name = el('span', {class: 'px-name'},
-            el('span', {class: 'key', text: number}),
-            el('span', {class: 'label', text: move.n}));
+    function moveRow(move, pressed, isNew) {
         const row = el('button', {
             class: 'moverow',
             type: 'button',
             tabindex: '-1',
             'data-id': move.id,
-            'aria-label': `${number}. ${move.n}, ${move.tn}, ${move.cat}, `
+            'data-new': isNew ? '1' : '0',
+            'aria-label': `${move.n}, ${move.tn}, ${move.cat}, `
                 + `Power ${move.power ?? '—'}, Accuracy ${move.acc ?? '—'}, PP ${move.pp ?? '—'}`,
-        }, name, typeLabel(move), el('span', {class: 'cat', text: move.cat}),
+        });
+        if (pressed !== undefined) {
+            row.setAttribute('aria-pressed', String(pressed));
+            row.append(el('span', {class: 'px-notch px-check', 'aria-checked': String(pressed), 'aria-hidden': 'true'}));
+        }
+        row.append(el('span', {class: 'px-name'}, el('span', {class: 'label', text: move.n})),
+            typeLabel(move), el('span', {class: 'cat', text: move.cat}),
             el('span', {class: 'number', text: move.power ?? '—'}),
             el('span', {class: 'number', text: move.acc ?? '—'}),
             el('span', {class: 'number pp', text: move.pp ?? '—'}));
-        if (pressed !== undefined) {
-            row.setAttribute('aria-pressed', String(pressed));
-            row.append(el('span', {class: 'px-switch', 'aria-checked': String(pressed), 'aria-hidden': 'true'}));
-        }
         return row;
     }
 
     // Fleeing isn't a move; it keeps only its row, a little below the last one.
-    function fleeRow(flee, number) {
+    function fleeRow(flee) {
         return el('button', {
             class: 'moverow extra',
             type: 'button',
             tabindex: '-1',
             'data-id': flee.id,
-            'aria-label': `${number}. ${flee.n}`,
-        }, el('span', {class: 'px-name'},
-            el('span', {class: 'key', text: number}),
-            el('span', {class: 'label', text: flee.n})));
+            'aria-label': flee.n,
+        }, el('span', {class: 'px-name'}, el('span', {class: 'label', text: flee.n})));
+    }
+
+    // The column labels share the rows' grid, so each fact keeps its line.
+    // The checklist's checkbox stands before the table, not in it.
+    function buildHead(isMoveset) {
+        const head = el('div', {class: 'head', 'aria-hidden': 'true'});
+        if (isMoveset) head.append(el('span', {class: 'check-slot'}));
+        for (const [index, name] of HEADINGS.entries()) {
+            const cell = el('span', {text: name});
+            if (index >= 3) cell.classList.add('number');
+            if (index === 2) cell.classList.add('cat');
+            if (index === 5) cell.classList.add('pp');
+            head.append(cell);
+        }
+        return head;
     }
 
     // ---------------- painting ----------------
@@ -89,11 +104,14 @@
             rows: [],
             data: [],
             chosen: new Set(),
-            current: -1,
+            newCount: 0,
+            current: 0,
+            painted: false,
             done: false,
         };
 
         document.title = payload.title || 'Ankimon';
+        document.body.classList.toggle('moveset', isMoveset);
         $('title').textContent = payload.title || '';
         $('close').textContent = labels.close || 'Close';
         // The checklist asks a question, so its answers stand at the bottom;
@@ -101,25 +119,25 @@
         $('close').classList.toggle('hidden', isMoveset);
         $('lead').textContent = payload.lead || '';
         $('lead').classList.toggle('hidden', !payload.lead);
+        $('head-row').replaceChildren(buildHead(isMoveset));
 
         const current = [];
         const offered = [];
-        let number = 1;
         for (const move of payload.moves || []) {
-            const row = moveRow(move, number++, isMoveset ? true : undefined);
+            const row = moveRow(move, isMoveset ? true : undefined, false);
             current.push(row);
             state.rows.push(row);
             state.data.push(move);
             if (isMoveset) state.chosen.add(normalize(move.id));
         }
         if (payload.flee) {
-            const row = fleeRow(payload.flee, number++);
+            const row = fleeRow(payload.flee);
             current.push(row);
             state.rows.push(row);
             state.data.push(payload.flee);
         }
         for (const move of payload.new_moves || []) {
-            const row = moveRow(move, number++, false);
+            const row = moveRow(move, false, true);
             offered.push(row);
             state.rows.push(row);
             state.data.push(move);
@@ -139,20 +157,26 @@
             $('confirm').textContent = labels.confirm || 'Confirm';
             refreshCount();
         }
-        setCurrent(state.rows.length ? 0 : -1);
+        // The cursor waits for the player: it shows where they point or steer,
+        // and never sits on a row nobody has touched yet.
+        setCurrent(0);
+        if (state.rows.length) {
+            $('help').textContent = state.data[0].desc || state.data[0].n;
+        }
     }
 
     function setCurrent(index) {
-        if (index === state.current) return;
         state.current = index;
+        paint();
+    }
+
+    function paint() {
         for (const row of state.rows) row.classList.remove('current');
-        if (index >= 0 && index < state.rows.length) {
-            const row = state.rows[index];
+        if (state.painted && state.current >= 0 && state.current < state.rows.length) {
+            const row = state.rows[state.current];
             row.classList.add('current');
             row.scrollIntoView({block: 'nearest'});
-            $('help').textContent = state.data[index].desc || state.data[index].n;
-        } else {
-            $('help').textContent = '';
+            $('help').textContent = state.data[state.current].desc || state.data[state.current].n;
         }
     }
 
@@ -160,9 +184,10 @@
         const count = state.chosen.size;
         $('counter').textContent =
             `${count}/${state.max} ${state.labels.counter || 'moves selected'}`;
-        // Exactly four, like the games: the page only opens on a full set,
-        // so confirming can never keep fewer moves than the Pokémon had.
-        $('confirm').disabled = count !== state.max;
+        // Exactly four, like the games, and at least one of the new moves:
+        // keeping only the old set is what "Keep current moves" is for.
+        const complete = count === state.max;
+        $('confirm').disabled = !(complete && state.newCount > 0);
     }
 
     // ---------------- answers ----------------
@@ -177,10 +202,16 @@
         if (state.mode === 'moveset') {
             const pressed = row.getAttribute('aria-pressed') !== 'true';
             row.setAttribute('aria-pressed', String(pressed));
-            row.querySelector('.px-switch').setAttribute('aria-checked', String(pressed));
+            const check = row.querySelector('.px-check');
+            if (check) check.setAttribute('aria-checked', String(pressed));
             const id = normalize(row.dataset.id);
-            if (pressed) state.chosen.add(id);
-            else state.chosen.delete(id);
+            if (pressed) {
+                state.chosen.add(id);
+                if (row.dataset.new === '1') state.newCount += 1;
+            } else {
+                state.chosen.delete(id);
+                if (row.dataset.new === '1') state.newCount -= 1;
+            }
             refreshCount();
             return;
         }
@@ -219,22 +250,23 @@
                 cancel();
                 break;
             case 'ArrowUp':
+                state.painted = true;
                 setCurrent((state.current - 1 + state.rows.length) % state.rows.length);
                 break;
             case 'ArrowDown':
+                state.painted = true;
                 setCurrent((state.current + 1) % state.rows.length);
                 break;
             case 'Enter':
             case ' ':
+                state.painted = true;
+                paint();
                 activate(state.current);
                 break;
             default:
                 if (digit) {
                     const index = Number(digit[1]) - 1;
-                    if (index < state.rows.length) {
-                        setCurrent(index);
-                        activate(index);
-                    }
+                    if (index < state.rows.length) activate(index);
                 } else {
                     handled = false;
                 }
@@ -242,11 +274,19 @@
         if (handled) event.preventDefault();
     });
 
-    // Pointing at a row explains it without choosing it; only a click answers.
+    // Pointing at a row explains it and puts the cursor on it while the
+    // pointer stays; leaving the rows takes the cursor back off again.
     $('content').addEventListener('mouseover', (event) => {
         const row = event.target.closest?.('.moverow');
         if (!row || state.done) return;
+        state.painted = true;
         setCurrent(state.rows.indexOf(row));
+    });
+
+    $('content').addEventListener('mouseleave', () => {
+        if (!state || state.done) return;
+        state.painted = false;
+        setCurrent(0);
     });
 
     $('content').addEventListener('click', (event) => {
