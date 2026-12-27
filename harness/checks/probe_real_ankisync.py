@@ -192,8 +192,9 @@ def main(folder=None):
                 if card:
                     cards.setdefault(card, title)
                 act(popup)
-                QTest.qWait(80)
-                assert not window.isVisible(), f"{title} is still waiting"
+                assert _wait_until(lambda: not window.isVisible()), (
+                    f"{title} is still waiting"
+                )
             except Exception as error:
                 failures.append(error)
                 window.reject()
