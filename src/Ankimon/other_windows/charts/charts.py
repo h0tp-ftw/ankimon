@@ -22,7 +22,7 @@ import os
 from aqt import QDialog, QWebEnginePage, QWebEngineView, gui_hooks
 from aqt.qt import QFrame, QUrl, Qt, QWebEngineProfile, QWebEngineScript
 from aqt.theme import theme_manager
-from PyQt6.QtGui import QColor, QIcon
+from PyQt6.QtGui import QColor, QDesktopServices, QIcon
 from PyQt6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ...ankimon_items_web import web_theme
@@ -222,7 +222,11 @@ def build_charts_data():
 
 
 class ChartsWebEnginePage(QWebEnginePage):
-    """A page that forwards the Charts page's console messages to the logger."""
+    """A page that logs console messages and opens outside links in the browser.
+
+    The Charts page is a local file; a clicked credit link (Bulbapedia,
+    Wikipedia) must open the user's browser, never navigate this view away.
+    """
 
     def __init__(self, profile, logger, parent=None):
         super().__init__(profile, parent)
@@ -239,6 +243,14 @@ class ChartsWebEnginePage(QWebEnginePage):
         except Exception:
             pass  # A logging hiccup must never break the window.
 
+    def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
+        # The page itself is local; any attempt to take the main frame onto
+        # the web (the credit links) goes to the user's browser instead.
+        if is_main_frame and url.scheme() in ("http", "https"):
+            QDesktopServices.openUrl(url)
+            return False
+        return super().acceptNavigationRequest(url, navigation_type, is_main_frame)
+
 
 class ChartsWindow(QDialog):
     """One window for all three charts, switched by the page's dropdown.
@@ -253,6 +265,9 @@ class ChartsWindow(QDialog):
         super().__init__()
         set_window_icon(self)
         self.setWindowTitle("Ankimon Charts")
+        # The chart the next push should show ('matchups'/'natures'/
+        # 'generations'), set before or after the page has loaded.
+        self.pending_chart = None
         self._theme = None
         self._page_loaded = False
 
@@ -359,11 +374,54 @@ class ChartsWindow(QDialog):
         self.push_chart_data()
 
     def push_chart_data(self):
-        """(Re)send the chart data to the page."""
+        """(Re)send the chart data and the sprite setting; consumes a pending
+        chart choice, so a menu entry can open the window at one chart."""
+        chart, self.pending_chart = self.pending_chart, None
         data_js = json.dumps(build_charts_data())
-        self.webview.page().runJavaScript(
-            f"if (window.initializeCharts) window.initializeCharts({data_js});"
+        js = f"if (window.initializeCharts) window.initializeCharts({data_js}"
+        if chart:
+            js += f", {json.dumps(chart)}"
+        js += ");"
+        self.webview.page().runJavaScript(js)
+        self.apply_sprite_visibility()
+
+    def open_chart(self, chart):
+        """Show one chart ('matchups'/'natures'/'generations') on the next push."""
+        self.pending_chart = chart
+        if self._page_loaded:
+            self.push_chart_data()
+
+    def apply_sprite_visibility(self):
+        """Apply Show Sprites (``gui.show_sprites_across_ankimon``) to the page.
+
+        Same mechanism as the web shell: the body class hides the window's own
+        pixel icons, and a style tag hides raster images without collapsing
+        their layout (the Charts page itself draws none, but stay consistent).
+        """
+        settings_obj = services.settings
+        show_sprites = (
+            settings_obj.get("gui.show_sprites_across_ankimon", True)
+            if settings_obj is not None
+            else True
         )
+        enabled = "true" if show_sprites else "false"
+        source = f"""
+            (() => {{
+                const show = {enabled};
+                document.body.classList.toggle('ankimon-sprites-hidden', !show);
+                let style = document.getElementById('ankimon-sprite-visibility');
+                if (!style) {{
+                    style = document.createElement('style');
+                    style.id = 'ankimon-sprite-visibility';
+                    document.head.appendChild(style);
+                }}
+                style.textContent = show ? '' : `
+                    img[src*=".png"], img[src*=".gif"] {{ visibility: hidden !important; }}
+                    [style*=".png"], [style*=".gif"] {{ background-image: none !important; }}
+                `;
+            }})()
+        """
+        self.webview.page().runJavaScript(source)
 
     def showEvent(self, event):
         # Refresh the push when the window becomes visible again.

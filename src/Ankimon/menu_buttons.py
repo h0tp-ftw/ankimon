@@ -74,8 +74,10 @@ def _action(
     return action
 
 
-def _open_charts_window(window) -> None:
-    """Bring the Charts window up, restoring it first when minimized."""
+def _open_charts_window(window, chart=None) -> None:
+    """Bring the Charts window up at ``chart``, restoring it when minimized."""
+    if chart:
+        window.open_chart(chart)
     if window.isMinimized():
         window.showNormal()
     window.show()
@@ -239,8 +241,24 @@ def create_menu_actions(
         pass
 
     root.addSeparator()
-    # One window for all three charts; its dropdown switches between them.
-    _action(root, "charts_button", lambda: _open_charts_window(charts_window))
+    # One window for all three charts; each entry opens it at its chart, and
+    # the window's own dropdown switches between them from there.
+    charts_menu = _submenu(root, "ankimon_charts_button_title")
+    _action(
+        charts_menu,
+        "eff_chart_button",
+        lambda: _open_charts_window(charts_window, "matchups"),
+    )
+    _action(
+        charts_menu,
+        "nature_chart_button",
+        lambda: _open_charts_window(charts_window, "natures"),
+    )
+    _action(
+        charts_menu,
+        "gen_chart_button",
+        lambda: _open_charts_window(charts_window, "generations"),
+    )
 
     if database_complete:
         export_menu = _submenu(root, "ankimon_export_button_title")

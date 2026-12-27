@@ -13,6 +13,7 @@
     const trigger = document.getElementById('nav-trigger');
     if (!switcher || !trigger) return;
     const menu = document.getElementById('nav-menu');
+    const title = document.getElementById('nav-title');
     const items = Array.from(menu.querySelectorAll('.nav-menu-item'));
 
     let current = 'matchups';
@@ -81,7 +82,7 @@
         });
     });
 
-    // ---- Switching charts ----
+    // ---- Switching charts: the title names the chart that is showing ----
 
     function showChart(id) {
         if (!CHARTS.includes(id)) return;
@@ -92,9 +93,15 @@
         items.forEach(item => {
             const here = item.dataset.chart === id;
             item.classList.toggle('current', here);
-            if (here) item.setAttribute('aria-current', 'true');
-            else item.removeAttribute('aria-current');
+            if (here) {
+                item.setAttribute('aria-current', 'true');
+                if (title) title.textContent = item.querySelector('span')?.textContent || id;
+            } else {
+                item.removeAttribute('aria-current');
+            }
         });
+        // The section just became measurable (a hidden one measures zero).
+        if (id === 'natures') centerNeutrals();
     }
     window.showChart = showChart;
 
@@ -155,32 +162,71 @@
         document.getElementById('matchups-count').textContent = `${grid.types.length} types`;
     }
 
-    // Pick a type with the mouse or the keyboard: its row and column stay up.
+    // The grid's spotlight. Everything that is not part of what the cursor is
+    // on steps back (.pick dims; .hot stays up):
+    //   - on a type chip: its whole row and column;
+    //   - on a cell: only the two type chips that cell belongs to.
     const matchupsTable = document.getElementById('matchups-table');
-    function pick(row, col) {
+
+    function beginHighlight() {
         matchupsTable.classList.add('pick');
-        matchupsTable.querySelectorAll('[data-row],[data-col]').forEach(cell => {
-            cell.classList.toggle('hot',
-                cell.dataset.row === row || cell.dataset.col === col);
-        });
     }
-    function unpick() {
+
+    function endHighlight() {
         matchupsTable.classList.remove('pick');
         matchupsTable.querySelectorAll('.hot').forEach(cell => cell.classList.remove('hot'));
     }
+
+    function highlight(hot) {
+        beginHighlight();
+        const up = new Set(hot);
+        matchupsTable.querySelectorAll('td, th').forEach(cell => {
+            cell.classList.toggle('hot', up.has(cell));
+        });
+    }
+
+    function pickHeader(row, col) {
+        const hot = [];
+        matchupsTable.querySelectorAll('th[data-type]').forEach(chip => {
+            if ((row !== undefined && chip.dataset.row === row)
+                || (col !== undefined && chip.dataset.col === col)) {
+                hot.push(chip);
+            }
+        });
+        if (col !== undefined) {
+            matchupsTable.querySelectorAll(`td[data-col="${col}"]`).forEach(cell => hot.push(cell));
+        }
+        if (row !== undefined) {
+            matchupsTable.querySelectorAll(`td[data-row="${row}"]`).forEach(cell => hot.push(cell));
+        }
+        highlight(hot);
+    }
+
+    function pickCell(row, col) {
+        highlight([
+            matchupsTable.querySelector(`th[data-type][data-row="${row}"]`),
+            matchupsTable.querySelector(`th[data-type][data-col="${col}"]`),
+        ].filter(Boolean));
+    }
+
     matchupsTable.addEventListener('pointerover', event => {
-        const th = event.target.closest('th[data-type]');
-        if (th) pick(th.dataset.row, th.dataset.col);
-    });
-    matchupsTable.addEventListener('pointerout', event => {
-        if (event.target.closest('th[data-type]')) unpick();
+        const chip = event.target.closest('th[data-type]');
+        if (chip) {
+            pickHeader(chip.dataset.row, chip.dataset.col);
+            return;
+        }
+        const cell = event.target.closest('td[data-row]');
+        if (cell) pickCell(cell.dataset.row, cell.dataset.col);
     });
     matchupsTable.addEventListener('focusin', event => {
-        const th = event.target.closest('th[data-type]');
-        if (th) pick(th.dataset.row, th.dataset.col);
+        const chip = event.target.closest('th[data-type]');
+        if (chip) pickHeader(chip.dataset.row, chip.dataset.col);
+    });
+    matchupsTable.addEventListener('pointerout', event => {
+        if (!matchupsTable.contains(event.relatedTarget)) endHighlight();
     });
     matchupsTable.addEventListener('focusout', event => {
-        if (event.target.closest('th[data-type]')) unpick();
+        if (!matchupsTable.contains(event.relatedTarget)) endHighlight();
     });
 
     // ---- Natures ----
@@ -208,22 +254,75 @@
                 const neutral = document.createElement('td');
                 neutral.colSpan = 2;
                 neutral.className = 'neutral';
-                neutral.textContent = 'Neutral';
+                const label = document.createElement('span');
+                label.className = 'neutral-label';
+                label.textContent = 'Neutral';
+                neutral.appendChild(label);
                 tr.appendChild(neutral);
             }
             tbody.appendChild(tr);
         });
         document.getElementById('natures-count').textContent = `${natures.length} natures`;
+        centerNeutrals();
     }
+
+    // "Neutral" spans the two stat columns, so centering it there sits it
+    // right of the row's true middle. Shift the label left by half the name
+    // column it does not cover, measured from the rendered table. (The shift
+    // goes on an inline-block: a table cell itself can't take a transform.)
+    function centerNeutrals() {
+        const table = document.getElementById('natures-table');
+        const nameColumn = table.querySelector('tbody .nature');
+        if (!nameColumn) return;
+        const offset = -nameColumn.getBoundingClientRect().width / 2;
+        table.querySelectorAll('.neutral-label').forEach(label => {
+            label.style.transform = `translateX(${offset}px)`;
+        });
+    }
+    window.addEventListener('resize', centerNeutrals);
+
+    // Row spotlight: hovering a nature, or either of its stats, keeps that
+    // row up and steps the other rows back. Headers never trigger it.
+    const naturesTable = document.getElementById('natures-table');
+
+    function clearRows(table) {
+        table.classList.remove('pick');
+        table.querySelectorAll('tr.lit').forEach(tr => tr.classList.remove('lit'));
+    }
+
+    function lightRows(table, from, to) {
+        table.classList.add('pick');
+        table.querySelectorAll('tbody tr').forEach((tr, i) => {
+            tr.classList.toggle('lit', i >= from && i <= to);
+        });
+    }
+
+    naturesTable.addEventListener('pointerover', event => {
+        const tr = event.target.closest('tbody tr');
+        if (!tr) {
+            clearRows(naturesTable);
+            return;
+        }
+        const index = Array.prototype.indexOf.call(tr.parentNode.children, tr);
+        lightRows(naturesTable, index, index);
+    });
+    naturesTable.addEventListener('pointerout', event => {
+        if (!naturesTable.contains(event.relatedTarget)) clearRows(naturesTable);
+    });
 
     // ---- Generations ----
 
     function renderGenerations(generations) {
         const tbody = document.querySelector('#generations-table tbody');
         tbody.replaceChildren();
-        generations.forEach(gen => {
-            // Consecutive entries from one region share its cell, as the old
-            // table's row spans did. 0 marks a continuation row.
+        let row = 0;
+        generations.forEach((gen, genIndex) => {
+            // Consecutive entries from one region share its cell, and the gen
+            // and its years span the whole block; a cell remembers which rows
+            // it covers (data-r / data-span) so hovering lights exactly them.
+            // Whole generations take the band, alternating like the rows of
+            // the other tables.
+            const genStart = row;
             gen.entries.forEach((entry, i) => {
                 let span = 0;
                 if (i === 0 || gen.entries[i - 1].region !== entry.region) {
@@ -237,13 +336,19 @@
             });
             gen.entries.forEach((entry, i) => {
                 const tr = document.createElement('tr');
+                if (genIndex % 2 === 1) tr.classList.add('band');
+                const at = row + i;
                 if (i === 0) {
                     const genCell = document.createElement('td');
                     genCell.rowSpan = gen.entries.length;
                     genCell.className = 'gen';
+                    genCell.dataset.r = genStart;
+                    genCell.dataset.span = gen.entries.length;
                     genCell.textContent = gen.gen;
                     const years = document.createElement('td');
                     years.rowSpan = gen.entries.length;
+                    years.dataset.r = genStart;
+                    years.dataset.span = gen.entries.length;
                     years.textContent = gen.years;
                     tr.appendChild(genCell);
                     tr.appendChild(years);
@@ -251,28 +356,62 @@
                 if (entry._span > 0) {
                     const regionCell = document.createElement('td');
                     regionCell.rowSpan = entry._span;
+                    regionCell.dataset.r = at;
+                    regionCell.dataset.span = entry._span;
                     regionCell.textContent = entry.region;
                     tr.appendChild(regionCell);
                 }
                 const titles = document.createElement('td');
+                titles.dataset.r = at;
                 titles.textContent = entry.titles;
                 const total = document.createElement('td');
                 total.className = 'number';
+                total.dataset.r = at;
                 total.textContent = entry.total;
                 tr.appendChild(titles);
                 tr.appendChild(total);
                 tbody.appendChild(tr);
             });
+            row += gen.entries.length;
         });
         document.getElementById('generations-count').textContent =
             `${generations.length} generations`;
     }
+
+    const generationsTable = document.getElementById('generations-table');
+
+    generationsTable.addEventListener('pointerover', event => {
+        const cell = event.target.closest('tbody td, tbody th');
+        if (!cell || cell.dataset.r === undefined) {
+            clearRows(generationsTable);
+            return;
+        }
+        const start = Number(cell.dataset.r);
+        const span = Number(cell.dataset.span || 1);
+        // A game lights its own row; a region or a gen lights every row it
+        // spans — Sun and Moon alone, both Alola games, or all of VII.
+        lightRows(generationsTable, start, start + span - 1);
+    });
+    generationsTable.addEventListener('pointerout', event => {
+        if (!generationsTable.contains(event.relatedTarget)) clearRows(generationsTable);
+    });
+
+    // ---- The credit links hand their URL to the window, which opens it in
+    // the user's browser (charts.py intercepts the navigation). ----
+
+    document.querySelectorAll('a[data-url]').forEach(anchor => {
+        anchor.addEventListener('click', event => {
+            event.preventDefault();
+            window.location.href = anchor.dataset.url;
+        });
+    });
 
     // ---- Data from the window ----
 
     window.initializeCharts = function (data, chart) {
         if (!data) return;
         renderMatchups(data.matchups);
+        endHighlight();
         renderNatures(data.natures);
         renderGenerations(data.generations);
         if (chart) showChart(chart);
