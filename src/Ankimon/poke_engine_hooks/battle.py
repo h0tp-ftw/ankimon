@@ -17,6 +17,7 @@ from ..functions import ramping_moves
 from .patches.moves import (
     ME_FIRST,
     _all_state_instructions,
+    _is_live_recharging,
     _resolve_me_first_move,
     review_blocks_ohko,
 )
@@ -29,6 +30,7 @@ from .move_tracking import (
     _ALL_MOVE_MARKERS,
     _MOVE_MARKERS,
     _MOVE_OUTCOME,
+    _RECHARGE_HIT,
     _move_landed,
     _move_outcomes,
     _track_move,
@@ -147,18 +149,34 @@ def simulate_battle_with_poke_engine(
             main_move_normalized = normalize_name(main_move)
             enemy_move_normalized = normalize_name(enemy_move)
 
+        user_recharging = _is_live_recharging(state.user.active)
+        opponent_recharging = _is_live_recharging(state.opponent.active)
+        recharging = {
+            constants.USER: user_recharging,
+            constants.OPPONENT: opponent_recharging,
+        }
+        battle_header["recharging"] = dict(recharging)
+
         # Get all possible outcomes
         mutator.block_player_ohko = review_blocks_ohko(review_grade)
         # After the Splash override above: a move swapped out is never used.
         tracking = (
             track_move is not None
+            and not user_recharging
             and normalize_name(track_move) == main_move_normalized
         )
         if tracking:
             _track_user_move(mutator, main_move_normalized)
         _track_move_outcomes(mutator)
-        me_first_copy = _resolve_me_first_move(
-            state, main_move_normalized, enemy_move_normalized, me_first_copy_source
+        me_first_copy = (
+            None
+            if user_recharging
+            else _resolve_me_first_move(
+                state,
+                main_move_normalized,
+                enemy_move_normalized,
+                me_first_copy_source,
+            )
         )
         # Record the attack that ran for successive-hit power and lock-in.
         # Keep the selection separate for announcements and evolution counters.
@@ -169,7 +187,7 @@ def simulate_battle_with_poke_engine(
             constants.OPPONENT: enemy_move_normalized,
         }
         for side, move_id in turn_moves.items():
-            if move_id in ramping_moves.RAMPING_MOVES:
+            if move_id in ramping_moves.RAMPING_MOVES and not recharging[side]:
                 _track_move(mutator, side, move_id)
         if me_first_copy is None:
             from . import get_all_state_instructions
@@ -208,7 +226,7 @@ def simulate_battle_with_poke_engine(
             for instr in chosen_outcome.instructions
             if instr not in _ALL_MOVE_MARKERS
             and instr not in _ACTED.values()
-            and instr[0] != _MOVE_OUTCOME
+            and instr[0] not in (_MOVE_OUTCOME, _RECHARGE_HIT)
         ]
 
         instrs = chosen_outcome.instructions
@@ -308,6 +326,7 @@ def simulate_battle_with_poke_engine(
 
         battle_info = {
             "battle_header": battle_header,
+            "recharging": dict(recharging),
             "instructions": battle_effects,
             # The player's move as actually resolved (Splash when the target was
             # already down), and, when it was tracked, whether it was used this
