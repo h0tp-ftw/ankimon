@@ -46,7 +46,8 @@ def presenter_module(monkeypatch):
     monkeypatch.setitem(sys.modules, "aqt", aqt)
 
     aqt_qt = types.ModuleType("aqt.qt")
-    aqt_qt.QDialog = _QDialog
+    # The presenter keeps a sync window warm for its next step with a timer.
+    aqt_qt.QTimer = MagicMock()
     monkeypatch.setitem(sys.modules, "aqt.qt", aqt_qt)
 
     aqt_utils = types.ModuleType("aqt.utils")

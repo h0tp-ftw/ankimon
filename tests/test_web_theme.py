@@ -37,6 +37,7 @@ PIXEL_FILES = (
     "backup_manager.",
     "wishlist_popup.",
     "anki_update.",
+    "move_selection.",
     "team.",
     "pc.",
     "mobile.",

@@ -204,6 +204,12 @@ class Player:
         self.js("window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));")
         self.until(lambda: self.read("window.frames_passed"), 2, "frames")
 
+    def settle_narrow(self):
+        """Wait for what the page does after the window got narrower than 760px:
+        it closes the details a moment after the window already has its new size."""
+        if self.read("matchMedia('(max-width: 760px)').matches"):
+            self.shows("#panel", False)
+
     def problems(self):
         """What doesn't fit. The box can still get its Pokémon, so it has a second for that."""
         _wait_until(lambda: not self.js(PROBLEMS), 1)
@@ -2051,6 +2057,7 @@ def level_lock(pc):
         for size in (*SIZES[1:], SIZES[0]):
             pc.window.resize(*size)
             pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+            pc.settle_narrow()
             if not pc.visible("#panel"):  # A narrow window goes back to the box.
                 pc.click('.mon[data-id="mew"]')
                 pc.shows("#panel")
@@ -2237,6 +2244,8 @@ def evolution(pc):
         """Tiles grow with the window, but never into each other."""
         for size in sizes:
             pc.window.resize(*size)
+            pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+            pc.settle_narrow()
             for key in keys:
                 if pc.visible("#close-panel"):
                     pc.click("#close-panel")
@@ -2255,6 +2264,8 @@ def evolution(pc):
     # The pop-up is as wide as it needs to be, and fits in a small window.
     for size in SIZES:
         pc.window.resize(*size)
+        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.settle_narrow()
         for key in ("applin", "eevee"):
             if pc.visible("#close-panel"):
                 pc.click("#close-panel")
@@ -3102,6 +3113,7 @@ def play(directory, names):
             pc.picture(f"failed-{part.__name__}")
             window.show()
         print(f"  {part.__name__}: {time.monotonic() - started:.1f} s", file=sys.stderr)
+    services.db.close()  # Windows cannot delete the database while it is open.
     return failures
 
 

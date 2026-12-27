@@ -16,7 +16,7 @@ See :mod:`Ankimon.ui_port` for the contract.
 from __future__ import annotations
 
 from aqt import gui_hooks, mw
-from aqt.qt import QDialog
+from aqt.qt import QTimer
 from aqt.utils import showInfo, showWarning
 
 from .pyobj.error_handler import show_warning_with_traceback
