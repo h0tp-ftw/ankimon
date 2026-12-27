@@ -284,7 +284,6 @@ import json  # noqa: E402
 import re  # noqa: E402
 
 
-
 def _last_hud_html(reviewer):
     """The HUD markup of the most recent repaint, decoded from the portal call.
 
@@ -775,3 +774,97 @@ def test_a_new_look_from_settings_repaints_the_hud(key, value):
     before = _painted(mgr)
     mgr.settings.values[key] = value
     assert _painted(mgr) != before
+
+
+# ---------------------------------------------------------------------------
+# Sprite facing & shake timers (#1201)
+# ---------------------------------------------------------------------------
+
+
+def _sprite_img(html, container_id):
+    match = re.search(rf'<div id="{container_id}"[^>]*>(<img [^>]+>)</div>', html)
+    assert match, f"#{container_id} <img> missing from HUD markup"
+    return match.group(1)
+
+
+def _sprite_manager(tmp_path, monkeypatch, *, has_back_png):
+    _, mgr, _, fake_services = _manager()
+    fake_services.logger = MagicMock()
+    mgr.settings.values["gui.show_mainpkmn_in_reviewer"] = 1
+    mgr.settings.values["gui.hud_player_sprite"] = True
+    mgr.settings.values["gui.hud_enemy_sprite"] = True
+    mgr.settings.values["gui.reviewer_image_gif"] = False
+
+    sprite_root = tmp_path / "user_files" / "sprites"
+    (sprite_root / "front_default").mkdir(parents=True)
+    (sprite_root / "front_default" / "25.png").write_bytes(b"png")
+    if has_back_png:
+        (sprite_root / "back_default").mkdir(parents=True)
+        (sprite_root / "back_default" / "25.png").write_bytes(b"png")
+
+    sys.modules.pop("Ankimon.functions.sprite_functions", None)
+    spec = importlib.util.spec_from_file_location(
+        "Ankimon.functions.sprite_functions",
+        _src / "Ankimon" / "functions" / "sprite_functions.py",
+    )
+    sf = importlib.util.module_from_spec(spec)
+    sys.modules["Ankimon.functions.sprite_functions"] = sf
+    spec.loader.exec_module(sf)
+    monkeypatch.setattr(sf, "pkmnimgfolder", str(sprite_root))
+    sf._clear_sprite_cache()
+
+    mgr.main_pokemon.id = 25
+    mgr.main_pokemon.get_sprite_path = lambda side, fmt: sf.get_sprite_path(
+        side, fmt, 25, False, "M"
+    )
+    mgr.enemy_pokemon.id = 25
+    mgr.enemy_pokemon.get_sprite_path = lambda side, fmt: sf.get_sprite_path(
+        side, fmt, 25, False, "M"
+    )
+    return mgr
+
+
+@pytest.mark.parametrize(
+    "has_back_png,expected_dir,flipped,expected_anim",
+    [
+        (True, "/back_default/25.png", False, "ankimon-shake-normal"),
+        (False, "/front_default/25.png", True, "ankimon-shake-flipped"),
+    ],
+)
+def test_player_sprite_flips_only_for_front_fallback(
+    tmp_path, monkeypatch, has_back_png, expected_dir, flipped, expected_anim
+):
+    mgr = _sprite_manager(tmp_path, monkeypatch, has_back_png=has_back_png)
+
+    idle_img = _sprite_img(_painted(mgr), "MyPokeImage")
+    assert expected_dir in idle_img
+    assert ('class="force-flip"' in idle_img) is flipped
+    assert "ankimon-shake" not in idle_img
+
+    mgr.myseconds = 0.5
+    mgr._last_state = None
+    hit_img = _sprite_img(_painted(mgr), "MyPokeImage")
+    assert ('class="force-flip"' in hit_img) is flipped
+    assert f"animation: {expected_anim} 0.5s ease;" in hit_img
+
+
+def test_invalidate_hud_cache_and_reset_clear_shake_timers(tmp_path, monkeypatch):
+    mgr = _sprite_manager(tmp_path, monkeypatch, has_back_png=True)
+    mgr.seconds = 0.5
+    mgr.myseconds = 0.5
+    first_html = _painted(mgr)
+    assert "ankimon-shake-normal 0.5s ease;" in _sprite_img(first_html, "PokeImage")
+    assert "ankimon-shake-normal 0.5s ease;" in _sprite_img(first_html, "MyPokeImage")
+
+    mgr.invalidate_hud_cache()
+    assert mgr.seconds == 0
+    assert mgr.myseconds == 0
+    next_html = _painted(mgr)
+    assert "ankimon-shake" not in _sprite_img(next_html, "PokeImage")
+    assert "ankimon-shake" not in _sprite_img(next_html, "MyPokeImage")
+
+    mgr.seconds = 0.5
+    mgr.myseconds = 0.5
+    mgr.reviewer_reset_life_bar_inject()
+    assert mgr.seconds == 0
+    assert mgr.myseconds == 0

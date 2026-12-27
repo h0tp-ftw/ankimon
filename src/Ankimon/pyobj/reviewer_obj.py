@@ -155,6 +155,8 @@ class Reviewer_Manager:
         self._ownership_cache.clear()
         self._last_state = None
         self._hp_sync_key = None
+        self.seconds = 0
+        self.myseconds = 0
 
         # The Ankimon Window popup keeps showing its last battle line (e.g.
         # "Oshawott used Tackle!") after the deck runs out and the review
@@ -185,6 +187,8 @@ class Reviewer_Manager:
         """
         self._last_state = None
         self._hp_sync_key = None
+        self.seconds = 0
+        self.myseconds = 0
         if isinstance(self._ownership_cache, dict):
             self._ownership_cache.clear()
         messages = getattr(self, "_battle_messages", None)
@@ -623,9 +627,14 @@ class Reviewer_Manager:
         # flipped to face the enemy.
         enemy_sprite = main_sprite = ""
         if self.settings.get("gui.hud_enemy_sprite"):
+            enemy_attrs = (
+                f'style="animation: ankimon-shake-normal {self.seconds}s ease;"'
+                if self.seconds
+                else ""
+            )
             enemy_sprite = sprite_html(
                 get_sprite_url(self.enemy_pokemon, "front"),
-                f'style="animation: ankimon-shake-normal {self.seconds}s ease;"',
+                enemy_attrs,
             )
         layout = int(self.settings.get("gui.show_mainpkmn_in_reviewer"))
         if layout > 0 and self.settings.get("gui.hud_player_sprite"):
@@ -648,6 +657,8 @@ class Reviewer_Manager:
             else:
                 main_attrs = (
                     f'style="animation: ankimon-shake-normal {self.myseconds}s ease;"'
+                    if self.myseconds
+                    else ""
                 )
             main_sprite = sprite_html(main_url, main_attrs)
 

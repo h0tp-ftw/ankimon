@@ -228,6 +228,9 @@ _STYLED = f"""
     10%, 30%, 50%, 70%, 90% {{ transform: scaleX(-1) translateY(-2px); }}
     20%, 40%, 60%, 80% {{ transform: scaleX(-1) translateY(2px); }}
 }}
+@media (prefers-reduced-motion: reduce) {{
+    #ankimon-hud .sprite img {{ animation: none !important; }}
+}}
 
 /* XP */
 #ankimon-hud .xp {{ display: flex; align-items: center; align-self: center; gap: 8px; max-width: 100%; line-height: 14px; }}
