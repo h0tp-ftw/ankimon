@@ -113,6 +113,14 @@ class Popup:
 
     def click_at(self, script):
         """A real click on the point that ``script`` returns."""
+        # Expanding the join form from 6 to 12 inputs triggers an async fit() resize.
+        # Wait until the viewport matches the page height before reading coordinates.
+        assert _wait_until(
+            lambda: self.js(
+                "innerHeight >= Math.ceil("
+                "document.getElementById('page').getBoundingClientRect().height)"
+            )
+        ), "Window did not resize to fit the page"
         spot = self.js(script)
         assert spot, f"Nothing to click: {script}"
         QTest.mouseClick(
