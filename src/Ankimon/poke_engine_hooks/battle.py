@@ -239,7 +239,7 @@ def simulate_battle_with_poke_engine(
         update_choice_lock(
             mutator.state,
             main_pokemon,
-            main_move_normalized,
+            ME_FIRST if me_first_copy else main_move_normalized,
             acted=acted[constants.USER],
         )
 
