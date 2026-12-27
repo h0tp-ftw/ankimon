@@ -1291,12 +1291,20 @@ def dismiss_mobile_reviews(db):
                     "SELECT revlog_id FROM pending_mobile_battles WHERE resolved=0"
                 ).fetchall()
             ]
-            count = conn.execute(
-                "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0",
-                (now_ms,),
-            ).rowcount
+            count = 0
+            for i in range(0, len(revlog_ids), 500):
+                chunk = revlog_ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                count += conn.execute(
+                    f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? "
+                    f"WHERE resolved=0 AND revlog_id IN ({placeholders})",
+                    (now_ms, *chunk),
+                ).rowcount
         if revlog_ids:
-            db.sync_resolutions_to_other_db(revlog_ids, now_ms)
+            try:
+                db.sync_resolutions_to_other_db(revlog_ids, now_ms)
+            except Exception:
+                pass
     return count
 
 
