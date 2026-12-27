@@ -69,8 +69,9 @@ def test_the_page_finds_its_parts_from_where_it_lives(window):
         for ref in re.findall(r'(?:href|src)="([^"]+)"', page.read_text(encoding="utf-8"))
         if not ref.startswith("qrc:")
     ]
-    # The shared pixel UI, and the page's own layout and script.
+    # The shared parts, the light theme, and the page's own layout and script.
     assert {Path(ref).name for ref in linked} == {
+        "theme.css",
         "pixel-ui.css",
         "rare_encounter_alerts.css",
         "rare_encounter_alerts.js",
@@ -129,3 +130,41 @@ def test_the_headless_presenter_records_the_alert():
     assert len(alert) == 1, recorded
     assert alert[0]["pokemon"] == "Mewtwo"
     assert alert[0]["detail"] == "Legendary"
+
+
+def test_the_pop_up_respects_show_sprites(window, monkeypatch):
+    """Show Sprites Across Ankimon decides whether the picture shows.
+
+    The page hides its picture from the payload's ``sprites`` flag; this
+    proves the flag really follows the setting at the window's door.
+    """
+    from Ankimon.services import services
+
+    class _AlivePopup:
+        """Stands in for the open window, so the test never builds Qt."""
+
+        def objectName(self):
+            return "RareEncounterAlertPopup"
+
+        def __init__(self):
+            self.payload = None
+
+        def show_content(self, payload):
+            self.payload = payload
+            return True
+
+    fake = _AlivePopup()
+    monkeypatch.setattr(window, "_popup", fake)
+    settings = types.SimpleNamespace(get=lambda key, default=None: default)
+    monkeypatch.setattr(services, "settings", settings)
+
+    # Sprites on (the setting's default): the flag goes out true.
+    assert window.show_rare_encounter_alert("Mewtwo", pokemon_id=150) is True
+    assert fake.payload["sprites"] is True
+
+    # Sprites off: the flag says so, and the page hides the picture.
+    settings.get = lambda key, default=None: (
+        False if key == "gui.show_sprites_across_ankimon" else default
+    )
+    assert window.show_rare_encounter_alert("Pikachu", pokemon_id=25) is True
+    assert fake.payload["sprites"] is False

@@ -751,7 +751,7 @@ def _check_card_colors(hud):
 
 def _check_shiny_names(hud):
     """A shiny Pokémon's name is in gold foil on the card's own color, and a star only
-    stands in for a name that is hidden."""
+    stands in for a name that is hidden. That of a gift is purple."""
     from Ankimon.pixel_theme import colors
 
     look = """(() => {
@@ -796,6 +796,30 @@ def _check_shiny_names(hud):
         found = [(side["stars"], bool(side["foil"])) for side in sides]
         assert found == expected, (off, found)
         hud.draw(**dict.fromkeys(off, True))
+
+    # That of a gift from a maintainer is purple. Its glow comes and goes, which the
+    # page's script must not turn off. In a shiny one, half of the name is gold.
+    look = """(() => {
+        const foil = window.testHudRoot.querySelector('#myname-display .foil');
+        const style = getComputedStyle(foil), moves = foil.getAnimations();
+        const start = moves.map(move => move.startTime);
+        for (const move of moves) { move.pause(); move.currentTime = 2400; }
+        return [foil.previousSibling.textContent, style.getPropertyValue('--shiny').trim(),
+            style.backgroundImage.includes(GOLD), start, style.filter.includes('drop-shadow'), style.filter.includes('brightness(1.25)')];
+    })()"""
+    palette, still = colors(False), hud.main.shiny
+    _run_javascript(hud.page, body % "rgb(255, 255, 255)")
+    red, green, blue = bytes.fromhex(palette["gift-gold"][1:])
+    look = look.replace("GOLD", f"'rgb({red}, {green}, {blue})'")
+    for shiny, words in ((False, "Gift "), (True, "Shiny Gift ")):
+        hud.main.shiny, hud.main.gift_id = shiny, "probe"
+        hud.draw()
+        found = _run_javascript(hud.page, look)
+        # Brighter, the gold would be white.
+        assert found == [words, palette["gift"], shiny, [0, 0], True, not shiny], found
+    hud.main.shiny, hud.main.gift_id = still, None
+    _run_javascript(hud.page, body % before)
+    hud.draw()
 
 
 def _check_bar_heights(hud):
@@ -950,15 +974,21 @@ def _check_onigiri(page, view, reviewer):
         view.setHtml(
             style + '<center id="outer"><table id="innertable" cellspacing="0" '
             'cellpadding="0"><tr><td class="stat"><button>Edit</button></td>'
-            '<td id="middle"><table cellpadding="0"><tr>'
-            '<td class="stat2" style="padding-top: 10px">'
-            '<button style="width: 360px">Show Answer</button></td></tr></table></td>'
+            '<td id="middle"></td>'
             '<td class="stat"><button>More</button></td></tr></table></center>'
             "<script>window.asked = [];"
             "function pycmd(command) { asked.push(command); }</script>"
             + reviewer._bottomHTML()
         )
         assert _wait_until(lambda: bool(loaded)) and loaded[-1]
+        # Anki adds Show Answer once the page is there. Any earlier, both pairs of buttons
+        # are still in the row with it, and ours can move down for good.
+        _run_javascript(
+            page,
+            """document.getElementById('middle').innerHTML = '<table cellpadding="0"><tr>'
+                + '<td class="stat2" style="padding-top: 10px">'
+                + '<button style="width: 360px">Show Answer</button></td></tr></table>'""",
+        )
 
     def settle(height):
         """Answer the page's requests, as Anki does, until the bar keeps this height."""
@@ -1162,10 +1192,13 @@ def _check_bottom_actions(session, view):
     assert visible_keys() == ["Ctrl+K", "Ctrl+J", "9"]
     for width in (1000, 860):
         view.resize(width, 100)
-        assert _wait_until(lambda: _run_javascript(page, "innerWidth") == width)
-        assert _run_javascript(
-            page,
-            "document.getElementById('more').getBoundingClientRect().right <= innerWidth",
+        # An older engine has the new width before the page hears of the resize.
+        assert _wait_until(
+            lambda: _run_javascript(
+                page,
+                f"innerWidth === {width} && "
+                "document.getElementById('more').getBoundingClientRect().right <= innerWidth",
+            )
         ), width
     # Already narrow: changing labels can wrap the third button without
     # crossing the media-query breakpoint. Ask Anki to grow and shrink.

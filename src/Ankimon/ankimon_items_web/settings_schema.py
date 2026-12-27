@@ -20,7 +20,7 @@ GROUPS = [
             "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
             {"heading": "Advanced"},
-            "Developer Mode",
+            "Startup Backups",
         ],
     },
     {
@@ -145,6 +145,8 @@ GROUPS = [
                     {"heading": "Cash"},
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
+                    {"heading": "Items"},
+                    "Item Wishlist",
                 ],
             },
             {
@@ -221,10 +223,10 @@ GROUPS = [
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
                     # Same checklist layout as Enabled Generations: one row of
-                    # switches for what a Rare Encounter Alert covers.
+                    # switches for what the rare encounter alert covers.
                     {
                         "chip_group": {
-                            "label": "Rare Encounter Alert",
+                            "label": "Rare encounter customisation",
                             "description": (
                                 "Choose which wild Pokémon get the rare encounter alert.\n"
                                 "Shiny Pokémon always alert."
@@ -243,6 +245,7 @@ GROUPS = [
                         }
                     },
                     "Pop-Up on Item Receive",
+                    "Pop-Up on Wishlist Item Receive",
                 ],
             },
         ],

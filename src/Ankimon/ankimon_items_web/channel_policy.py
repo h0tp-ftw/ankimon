@@ -15,7 +15,7 @@ SCREEN_BRIDGE_NAMES = {
     "items": ("bridge", "nav"),
     "ankidex": ("dex", "nav"),
     "settings": ("settings", "nav"),
-    "profile": ("trainer", "nav"),
+    "profile": ("trainer", "gift", "nav"),
     "team": ("team", "nav"),
     "pc": ("pc", "nav"),
     "mobile": ("mobile", "nav"),
@@ -25,6 +25,13 @@ SCREEN_BRIDGE_NAMES = {
     # The Rare Encounter Alert pop-up is not a place in the shell: it can
     # only close itself.
     "rare_encounter_alerts": ("popup",),
+    # The Item Wishlist pop-up is not a place in the shell: it can only close
+    # itself or ask for the Item Shop.
+    "wishlist_popup": ("popup",),
+    # Neither is the window about updating Anki, which only opens at the start.
+    "anki_update": ("anki",),
+    # Nor is the AnkiSync window, which only answers the question that it shows.
+    "ankisync": ("sync",),
 }
 
 

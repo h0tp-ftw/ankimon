@@ -4,7 +4,6 @@ import hashlib
 import json
 import uuid
 from collections import Counter
-from contextlib import contextmanager
 from pathlib import Path
 
 from ..functions.move_locks import carry
@@ -235,17 +234,9 @@ class LegacyMigration:
             return False
         return saved == self.canonical_expected_pokemon(expected)
 
-    @contextmanager
     def atomic_batch(self):
         """Keep legacy save helpers' internal commits inside our transaction."""
-        conn = self.db._get_connection()
-        previous = conn._disable_commit
-        try:
-            with conn:
-                conn._disable_commit = True
-                yield
-        finally:
-            conn._disable_commit = previous
+        return self.db.write_batch()
 
     def collection_row_key(self, index, original):
         return "migration_collection_row:" + self.generated_id(
@@ -619,6 +610,7 @@ class LegacyMigration:
             return
         available = self.captured_candidates()
         team = []
+        left_out = 0
         for index, member in enumerate(self.require_list(data)):
             self.check_cancelled()
             if not isinstance(member, dict):
@@ -627,11 +619,20 @@ class LegacyMigration:
             if match is None or not isinstance(
                 self.db.get_pokemon(match["individual_id"]), dict
             ):
-                raise ValueError(f"team member {index + 1} has no captured Pokemon")
+                # Versions before 2.0 kept a released or traded Pokemon in
+                # team.json. It is not a failed import: the whole collection
+                # was verified before this step.
+                left_out += 1
+                continue
             available = [
                 p for p in available if p["individual_id"] != match["individual_id"]
             ]
             team.append({"individual_id": match["individual_id"]})
+        if left_out:
+            self.report(
+                70,
+                f"Team members left out, as they were released, traded or listed twice: {left_out}",
+            )
         with conn:
             if not self.db.save_team(team, commit=False) or self.db.get_team() != team:
                 raise ValueError("team failed the save/read-back check")

@@ -2,11 +2,12 @@
 harness/checks/probe_rare_encounter_alerts.py — the Rare Encounter Alert is wired.
 
 Proves the chain Settings → which wild Pokémon count as rare → the alert:
-1. Each switch in Settings → HUD & reviewer → Messages → Rare Encounter Alert
-   gates its own group: tier groups (Legendary/Mythical/Ultra Beast/Paradox/
-   Mega/Gigantamax), Regional Form (by exact form id), New Encounters (a form
-   outside the collection, by the What Counts as Collected? choice) and the
-   Always Catch Wishlist. Shiny Pokémon alert with every switch off.
+1. Each switch in Settings → HUD & reviewer → Messages → Rare encounter
+   customisation gates its own group: tier groups (Legendary/Mythical/Ultra
+   Beast/Paradox/Mega/Gigantamax), Regional Form (by exact form id), New
+   Encounters (a form outside the collection, by the What Counts as
+   Collected? choice) and the Always Catch Wishlist. Shiny Pokémon alert
+   with every switch off.
 2. The real encounter path (new_pokemon, the same call a review turn makes)
    asks the UI port once per rare encounter: the headless presenter records a
    ``rare_encounter_alert`` dialog event with the groups it matched, and no
@@ -78,13 +79,13 @@ def check_switches():
     shiny = type("P", (), {"tier": "Normal", "shiny": True, "id": 25})
     assert is_rare_encounter(shiny) and rare_encounter_reasons(shiny) == []
 
-    # Regional Form: by exact form id, whatever its tier says.
+    # Regional Form: by exact form id, whatever its tier says. On by default.
     regional_id = next(iter(REGIONAL_FORM_REGION))
     regional = type("P", (), {"tier": "Normal", "shiny": False, "id": regional_id})
-    assert rare_encounter_reasons(regional) == []
-    d.set_setting("gui.encounter_alert_regional", True)
     assert rare_encounter_reasons(regional) == ["Regional Form"]
     d.set_setting("gui.encounter_alert_regional", False)
+    assert rare_encounter_reasons(regional) == []
+    d.set_setting("gui.encounter_alert_regional", True)
 
     # New Encounters: a form outside the collection.
     new_id = _uncollected_id(d)
@@ -155,7 +156,7 @@ def check_settings_schema():
                 if isinstance(setting, dict) and "chip_group" in setting:
                     chip_groups[setting["chip_group"]["label"]] = setting["chip_group"]["keys"]
 
-    keys = chip_groups["Rare Encounter Alert"]
+    keys = chip_groups["Rare encounter customisation"]
     # The six tier switches lead, in the alert's own order, followed by the
     # three groups that are not tiers.
     assert [key for key, _label in keys[: len(_ENCOUNTER_ALERT_TIERS)]] == [

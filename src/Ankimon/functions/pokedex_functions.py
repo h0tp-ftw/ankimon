@@ -2025,6 +2025,27 @@ def check_if_evolution_exists(pokemon_id):
         return possible_evos
 
 
+def get_species_id(pokemon_id):
+    """The species that a form belongs to, such as Rotom for Wash Rotom."""
+    details = _load_pokedex_cache().get(search_pokedex_by_id(pokemon_id)) or {}
+    return safe_int(details.get("species_id"), default=None) or pokemon_id
+
+
+# Necrozma, Eternatus and Terapagos. The games make them certain to catch (255)
+# because the story needs it. Here they are as hard as most other legendaries.
+_STORY_CATCHES = frozenset({800, 890, 1024})
+
+
+def get_capture_rate(pokemon_id):
+    """How easy a species is to catch, from 3 to 255. Its forms share the rate."""
+    species_id = get_species_id(pokemon_id)
+    if species_id in _STORY_CATCHES:
+        return 3
+    row = _load_poke_species_cache().get(species_id) or {}
+    # 45 is by far the most common rate.
+    return safe_int(row.get("capture_rate"), default=None) or 45
+
+
 def pokemon_evolves_from_id(pokemon_id):
     """Get the list of Pokémon IDs that evolve into the given Pokémon ID
     from the pokemon_species.csv file.

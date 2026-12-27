@@ -62,6 +62,9 @@ _FIELDS = (
     "gender",
     "nature",
     "battle_status",
+    "battle_rounds",
+    "already_caught",
+    "ball_thrown",
     "tier",
     "ev_yield",
     "shiny",
@@ -71,8 +74,12 @@ _FIELDS = (
 )
 
 
-def encounter_to_dict(pokemon) -> dict:
+def encounter_to_dict(pokemon, *, just_caught: bool = False) -> dict:
     """The JSON-serialisable fields that describe ``pokemon`` as an encounter."""
+    # Older clients ignore already_caught. Leave them no opponent to restore
+    # between the catch commit and the next encounter, even on close or sync.
+    if just_caught or getattr(pokemon, "already_caught", False) is True:
+        return {"already_caught": True}
     data = {}
     for field in _FIELDS:
         if not hasattr(pokemon, field):
@@ -115,9 +122,18 @@ def save_current_encounter(db, pokemon) -> bool:
     return True
 
 
+def has_live_encounter(db, pokemon) -> bool:
+    """Has this save restored or generated a real opponent?"""
+    return (
+        db is not None
+        and _owner == _owner_key(db)
+        and bool(getattr(pokemon, "name", None))
+    )
+
+
 def live_encounter(db, pokemon) -> Optional[dict]:
     """Freeze the active encounter for a close or sync, excluding placeholders."""
-    if db is None or _owner != _owner_key(db) or not getattr(pokemon, "name", None):
+    if not has_live_encounter(db, pokemon):
         return None
     return encounter_to_dict(pokemon)
 
@@ -156,11 +172,14 @@ _BASE_STATS = ("hp", "atk", "def", "spa", "spd", "spe")
 
 
 def load_current_encounter(db) -> Optional[dict]:
-    """The stored encounter, or None if there is none or it is malformed."""
+    """The stored encounter, or None if there is none, or it is over or malformed."""
     if db is None:
         return None
     data = db.get_user_data(ENCOUNTER_KEY, None)
     if not isinstance(data, dict):
+        return None
+    # Its catch is saved, so that battle is over: the caller rolls a new one.
+    if data.get("already_caught") is True:
         return None
     if not isinstance(data.get("name"), str) or not data["name"]:
         return None
@@ -220,6 +239,11 @@ def load_current_encounter(db) -> Optional[dict]:
     encounter = {key: data[key] for key in _FIELDS if key in data}
     encounter["base_experience"] = base_experience
     encounter["ev_yield"] = ev_yield
+    # Older saves have no count, and must not inherit the previous enemy's.
+    rounds = data.get("battle_rounds")
+    encounter["battle_rounds"] = rounds if _is_int(rounds) and rounds >= 0 else 0
+    encounter["already_caught"] = False
+    encounter["ball_thrown"] = data.get("ball_thrown") is True
     # A wild Pokemon saved before pokedex.json corrected its form's ability
     # (#1145) would otherwise fight with, and be caught with, the old one.
     # Best effort: failing to check must never cost the player the encounter.

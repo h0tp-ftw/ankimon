@@ -10,7 +10,7 @@ The first two buttons change when the **wild Pokémon** faints. Their keys work 
 
 ![Flee is checked while an escape is queued. Items and Cycle Team are beside it.](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png)
 
-A blue **Flee** button with a checkmark means your escape is queued. A message says so too, but only the first three times on each computer. A round can take several cards. To leave immediately, spend a **Flee now** item such as a Smoke Ball. If [Shadow Tag blocks Flee](screenshots/reviewer-battle-actions/trapped.png), escape items move to the top of the list.
+A blue **Flee** button with a checkmark means your escape is queued. A message says so too, but only the first three times on each computer. A round can take several cards. To leave immediately, spend a **Flee now** item: a Poké Doll, Poké Toy, Fluffy Tail or Smoke Ball. If [Shadow Tag blocks Flee](screenshots/reviewer-battle-actions/trapped.png), escape items move to the top of the list.
 
 ## Use an item without grading the card
 
@@ -26,7 +26,7 @@ Open **Items** and start typing a name, or press a number to pick that row. The 
 
 For example, type `plate` to see the [matching rows](screenshots/reviewer-battle-actions/item-search.png), press `2` for the second one and `2` again to equip it. Equipping it returns the previous held item to your bag.
 
-The text under the list explains the row you are on. The small green note beside the button says [what your Pokémon is holding](screenshots/reviewer-battle-actions/held-items.png). To see what that item does or to take it off, search for it or press `+`: it is the first item on the second page. [Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically. Berries and gems show [**Unavailable**](screenshots/reviewer-battle-actions/unavailable-items.png) until Ankimon supports their effects. You can still return one to the Bag if a Pokémon already holds it.
+The text under the list explains the row you are on. The small green note beside the button says [what your Pokémon is holding](screenshots/reviewer-battle-actions/held-items.png). To see what that item does or to take it off, search for it or press `+`: it is the first item on the second page. [Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically. Gems, and berries that don’t cure a status condition, show [**Unavailable**](screenshots/reviewer-battle-actions/unavailable-items.png) until Ankimon supports their effects. You can still return one to the Bag if a Pokémon already holds it.
 
 ## Why the first page changes
 
@@ -36,8 +36,10 @@ The picker applies fixed rules each time it opens. Search keeps matches in the s
 | --- | --- |
 | ![Moomoo Milk restores the missing 89 HP.](screenshots/reviewer-battle-actions/battle-items.png) | ![Super Potion restores 58 HP. Lucky Egg, Light Ball and Air Balloon are also near the top.](screenshots/reviewer-battle-actions/battle-counters.png) |
 
-- **Healing** favors the smallest heal that fills the bar, or the largest available heal if none can. Each row shows the HP you would recover. When you’re [missing just 4 HP](screenshots/reviewer-battle-actions/small-heal.png), a Potion can come first. At [full HP](screenshots/reviewer-battle-actions/full-hp.png), healing is disabled.
+- **Healing** favors the smallest heal that fills the bar, or the largest available heal if none can. Each row shows the HP you would recover. When you’re [missing just 4 HP](screenshots/reviewer-battle-actions/small-heal.png), a Potion can come first. At [full HP](screenshots/reviewer-battle-actions/full-hp.png), healing is disabled, except a Full Restore that would cure a status condition.
+- **Cures status** marks an item that cures a condition your Pokémon has now. The most specific one is suggested first, and a cure for confusion alone last. Cures that wouldn’t help are dimmed.
 - **↑ Sp. Atk** means Choice Specs boost Special Attack. **↑ Iron Tail** gives an example of a move that would be stronger than it is with your current gear. Air Balloon shows **vs Earthquake** because Garchomp knows Earthquake. The picker doesn’t predict the next attack.
+- **8% catch** is the chance that a Poké Ball catches the wild Pokémon before it faints. Species that are hard to catch in the games are hard to catch here. Low HP and a status condition help, most of all sleep and freezing. Only a Master Ball is certain: a Quick Ball stops at 98%, an Ultra Ball at 95%, a Great Ball at 92% and the others at 90%. Some balls are better at the right time: Quick Ball before the first round, Timer Ball after many rounds, Dusk Ball at night, Nest Ball below level 30, Repeat Ball for a species you have caught before, Net Ball for Water and Bug types and Dive Ball for Water types. You can throw one ball each battle round. After a catch you wait for the next round too, so a Quick Ball has no bonus on the Pokémon that appears. Until then the row says **Next turn**. A catch adds it to your collection without XP, and a new wild Pokémon appears. A miss uses up the ball. The ball with the best chance comes first, but a Master Ball comes last.
 - **HP/turn** marks gradual healing from items like Leftovers. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and defeating it could earn extra XP. **↑ Cash** marks gear that could increase the next review’s payout under the daily limit.
 

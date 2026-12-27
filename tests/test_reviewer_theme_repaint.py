@@ -357,6 +357,30 @@ def test_a_shiny_name_is_gold_without_a_star():
     assert html.count('<span class="sr-only">Shiny </span>') == 2
 
 
+@pytest.mark.parametrize("shiny", [False, True])
+def test_the_name_of_a_gift_is_purple(shiny):
+    mgr = _gender_manager("F")
+    mgr.main_pokemon.shiny, mgr.main_pokemon.gift_id = shiny, "one"
+
+    def painted(**settings):
+        mgr.settings.values.update({f"gui.hud_{k}": v for k, v in settings.items()})
+        reviewer = MagicMock()
+        mgr.update_life_bar(reviewer, 0, 0)
+        return _last_hud_html(reviewer)
+
+    look, words = ("shiny gift", "Shiny Gift") if shiny else ("gift", "Gift")
+    assert (
+        f'<b class="{look}"><span class="sr-only">{words} </span>'
+        '<span class="foil">Bulbasaur</span></b>'
+    ) in painted()
+    # The switch for the gold name turns this one off, too.
+    assert "<b>Bulbasaur</b>" in painted(player_shiny_indicator=False)
+    # Without a name, or as plain text, nothing stands in for it.
+    hidden = painted(player_shiny_indicator=True, pokemon_name=False)
+    plain = painted(pokemon_name=True, styling=False)
+    assert not {"foil", "True"} & set(re.findall(r"\w+", hidden + plain))
+
+
 def test_each_shiny_switch_turns_off_the_gold_of_its_side():
     html = _shiny_html(enemy_shiny_indicator=False)
     assert "<b>&lt;b&gt;Snorunt&lt;/b&gt;</b>" in html

@@ -365,7 +365,7 @@ class SettingsWindow(QMainWindow):
                             "Allow Background Checks",
                             "Allow AnkiWeb Updates",
                             "Prevent Ankimon News on Startup",
-                            "Developer Mode",
+                            "Startup Backups",
                         ]
                     },
                     "Discord Integration": {
@@ -459,6 +459,7 @@ class SettingsWindow(QMainWindow):
                     "Rare Alert: New Encounters",
                     "Rare Alert: Always Catch Wishlist",
                     "Pop-Up on Item Receive",
+                    "Pop-Up on Wishlist Item Receive",
                 ],
                 "subgroups": {
                     "HUD Element Toggles": {
@@ -502,6 +503,7 @@ class SettingsWindow(QMainWindow):
                     "Goal of Daily Average Cards",
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
+                    "Item Wishlist",
                 ]
             },
             "Generations": {

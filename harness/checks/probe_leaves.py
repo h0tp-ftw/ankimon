@@ -55,6 +55,8 @@ LEAF_MODULES = [
     "Ankimon.functions.collection_repair",
     "Ankimon.functions.evolution_routes",
     "Ankimon.functions.move_locks",
+    "Ankimon.functions.gift_codes",
+    "Ankimon.functions.anki_update",
     "Ankimon.functions.drawing_utils",
     "Ankimon.functions.discord_function",
     "Ankimon.functions.hp_values",

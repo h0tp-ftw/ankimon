@@ -9,6 +9,7 @@ from aqt import mw
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QMenu
 
+from .functions import gift_codes
 from .functions.url_functions import browse_issues
 from .gui_classes.check_files import FileCheckerApp
 from .pyobj.download_sprites import show_agreement_and_download_dialog
@@ -120,8 +121,8 @@ def create_menu_actions(
         # Mobile) lives in the one unified shell window, resolved through the
         # singletons factory (never raw mw). `view` (Items only) forces the Mart
         # vs Bag filter; `action` (Profile only) selects the trainer card, sprite
-        # picker or badge case even if Profile is already open. Both are consumed
-        # by the next push. Only touch the profile action when actually opening
+        # picker, gift code or badge case even if Profile is already open. Both are
+        # consumed by the next push. Only touch the profile action when actually opening
         # Profile, so opening another screen can't clobber a queued action (or
         # leave a stale one behind).
         w = get_items_window(backup_manager=backup_manager)
@@ -197,6 +198,12 @@ def create_menu_actions(
         "choose_trainer_sprite_button",
         lambda: _open_shell_at("profile", action="sprite"),
     )
+    if gift_codes.GIFT_SERVER_URL:
+        _action(
+            profile_menu,
+            "gift_code_button",
+            lambda: _open_shell_at("profile", action="gift"),
+        )
     if database_complete:
 
         def _open_monthly_challenge():

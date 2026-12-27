@@ -1,10 +1,11 @@
 // The Evolution tab: the stages before a Pokémon, itself, and all that it can become.
 //
-//   const {draw, fit} = evolutionTree({el, setSprite, typeColor, nameNodes});
+//   const {draw, choices, fit} = evolutionTree({el, setSprite, typeColor, nameNodes});
 //
-// `draw` makes the tree of one Pokémon, and `fit` gives it the size of its place. What the
-// player hasn't caught is hidden, and the links are drawn, as on the Discovery Map in the
-// Ankidex: dashed until a step can happen, then solid, with sparks.
+// `draw` makes the tree of one Pokémon, and `fit` gives it the size of its place. `choices`
+// makes the tiles of the pop-up that asks which one. What the player hasn't caught is hidden,
+// and the links are drawn, as on the Discovery Map in the Ankidex: dashed until a step can
+// happen, then solid, with sparks.
 (() => {
     'use strict';
 
@@ -31,27 +32,34 @@
         }
 
         // A name shows once the player has met the Pokémon.
-        const nameOf = ({n, id, dex = 2, shiny}) => el('b', {}, ...(dex ? nameNodes(n, shiny) : [window.pixelUnknown(id)]));
+        const nameOf = ({n, id, dex = 2, shiny, gift}) => el('b', {}, ...(dex ? nameNodes(n, shiny, gift) : [window.pixelUnknown(id)]));
 
         // What is done is dim and has a tick.
         const needOf = ({dex}) => ({text, met, is_region: isRegion}) => el('span', {class: met ? 'done' : ''},
             isRegion && !met && !dex ? `${text} to find out` : text,
             met && el('i', {class: 'tick', role: 'img', 'aria-label': 'Done'}));
 
-        function buttonOf({ready, set_region: setRegion}) {
-            if (ready) return el('button', {class: 'px-button primary', 'data-act': 'evolve', 'data-key': 'evolve', text: 'Evolve'});
-            return setRegion && el('button', {class: 'px-button', 'data-act': 'region', 'data-key': 'region', text: 'Switch region'});
-        }
+        // One of several can be picked. pc.js marks it, and its Evolve button is about it.
+        const pickOf = ({id}) => ({class: 'evo px-tile', 'data-act': 'pick', 'data-species': String(id), 'data-key': `evo-${id}`, 'aria-pressed': 'false'});
+
+        const choices = ({evolution: {routes}}) => routes.map((route) => {
+            const image = el('img', {alt: ''});
+            setSprite(image, route.sprite);
+            const known = ['px-silhouette', 'px-silhouette seen', ''][route.dex ?? 2];
+            return el('button', {class: 'evo-choice px-tile', 'data-choice': String(route.id), 'aria-disabled': !route.now && 'true'},
+                el('i', {class: `picture ${known}`}, image), nameOf(route), el('span', {text: route.note}));
+        });
 
         function draw(mon) {
             const {routes, line, colors} = mon.evolution;
-            const self = {n: mon.species, sprite: mon.sprite, art: mon.art, type: mon.types[0]?.t, shiny: mon.shiny};
+            const self = {n: mon.species, sprite: mon.sprite, art: mon.art, type: mon.types[0]?.t, shiny: mon.shiny, gift: mon.gift};
             // More than three don't fit side by side. Only Eevee has more, and it is a first stage.
             const isList = routes.length > 3;
             const stages = isList ? [self] : [...line, self];
             const stageRows = stages.map((stage) => el('div', {class: `evo-stage${stage === self ? ' here' : ''}`}, pictureOf(stage), nameOf(stage)));
-            const routeRows = routes.map((route) => el('div', {class: 'evo'}, pictureOf(route),
-                el('div', {class: 'words'}, nameOf(route), ...route.needs.map(needOf(route))), buttonOf(route)));
+            const isChoice = routes.length > 1;
+            const routeRows = routes.map((route) => el(isChoice ? 'button' : 'div', isChoice ? pickOf(route) : {class: 'evo'}, pictureOf(route),
+                el('span', {class: 'words'}, nameOf(route), ...route.needs.map(needOf(route)))));
             const tree = el('div', {class: `evo-${isList ? 'list' : 'tree'}${colors ? ' type-colors' : ''}`, 'data-evolutions': '', style: `--count: ${routes.length}`},
                 ...stageRows, el('div', {class: 'evo-rows'}, ...routeRows));
             plans.set(tree, {
@@ -68,16 +76,18 @@
 
         // ---------------- Size ----------------
         // The largest tiles that fit, then links as long as the rest allows, and what is still
-        // free goes above and below. In a low window the stages before this one make room.
+        // free goes above and below. In a low window the stages before this one make room, and
+        // then itself, too: its large picture is right above.
         function fit(body) {
             const tree = body.querySelector('[data-evolutions]');
             if (!tree) return;
             const {isList} = plans.get(tree);
-            const [shortest, longest] = isList ? [5, 28] : [24, 64];
+            const [shortest, longest] = isList ? [1, 20] : [24, 64];
             const tiles = [...tree.querySelectorAll('.evo-tile')];
             const words = [...tree.querySelectorAll('.words')];
-            const set = (all, size, gap) => {
+            const set = (all, size, gap, isBare = false) => {
                 tree.classList.toggle('short', !all);
+                tree.classList.toggle('bare', isBare);
                 tree.style.setProperty('--size', `${size}px`);
                 tree.style.setProperty('--gap', `${gap}px`);
                 tree.style.marginTop = '';
@@ -90,20 +100,20 @@
             const least = heightOfWords();  // A tile never makes words wrap.
             // No larger than the sprites are, or they would float in it, nor than its column.
             const own = tiles.filter((tile) => tile.closest('.evo')).flatMap((tile) => pictures.get(tile).part.slice(2));
-            const column = isList ? Infinity : tree.querySelector('.evo-rows').clientWidth / words.length - 8;
+            const column = isList ? Infinity : tree.querySelector('.evo-rows').clientWidth / words.length - 14;
             const largest = Math.floor(Math.min(Math.max(ROOMY, Math.min(96, Math.max(...own)) + FRAME), column));
             const choices = [];
             for (let size = largest; size >= ROOMY; size -= 2) choices.push([true, size, gapFor(size)]);
             for (let size = largest; size >= SMALLEST; size -= 2) choices.push([false, size, gapFor(size)]);
             if (!isList) {
-                // Three evolutions in a low window: shorter links, and at last smaller tiles.
+                // Three evolutions in a low window: shorter links, and at last without itself.
                 for (let gap = shortest - 2; gap >= 8; gap -= 2) choices.push([false, SMALLEST, gap]);
-                for (let size = SMALLEST - 2; size >= 30; size -= 2) choices.push([false, size, 8]);
+                for (let size = largest; size >= 26; size -= 2) choices.push([false, size, 8, true]);
             }
-            const [all, size, narrowest] = choices.find((choice) => set(...choice) && heightOfWords() <= least) || [false, SMALLEST, shortest];
+            const [all, size, narrowest, isBare] = choices.find((choice) => set(...choice) && heightOfWords() <= least) || [false, SMALLEST, shortest, true];
             let gap = narrowest;
-            while (gap < longest && set(all, size, gap + 2)) gap += 2;
-            set(all, size, gap);
+            while (gap < longest && set(all, size, gap + 2, isBare)) gap += 2;
+            set(all, size, gap, isBare);
             const free = body.getBoundingClientRect().bottom - tree.getBoundingClientRect().bottom;
             if (free > 1) tree.style.marginTop = `${Math.floor(free / 2)}px`;
             tiles.forEach(placeSprite);
@@ -161,8 +171,9 @@
 
             const arrival = new Map();  // How far a spark has come when it gets to a Pokémon
             for (const {from, type, ends} of groups) {
-                if (!from.getClientRects().length) continue;
-                const start = placeOf(from);
+                const isBare = tree.matches('.bare') && from.matches('.here');
+                if (!isBare && !from.getClientRects().length) continue;
+                const start = isBare ? {left: 0, bottom: 0, x: Math.round(origin.width / 2)} : placeOf(from);
                 const places = ends.map((end) => ({...end, ...placeOf(end.row)}));
                 const met = places.filter((end) => end.met);
                 let routeTo;
@@ -204,6 +215,6 @@
             tree.prepend(picture);
         }
 
-        return {draw, fit};
+        return {draw, choices, fit};
     };
 })();

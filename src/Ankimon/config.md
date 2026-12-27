@@ -94,19 +94,21 @@ Open **Items** during a fight. Using an item closes the picker and returns to th
 - **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.
 - **`Esc`**, or a click outside the box, goes back to the card without using anything.
 
-Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Berries and gems are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
+Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Gems, and berries that don’t cure a status condition, are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
 
 ### How suggestions work
 
 The picker applies fixed rules when it opens. Search and paging preserve the order of the matching items. Reopen the picker to refresh it after the battle changes.
 
-- **Flee now** spends one escape item immediately. If Shadow Tag blocks normal Flee, escape items come first.
-- **Healing** favors the smallest heal that fills your HP bar. If none can, it picks the largest available heal. Each row shows the HP you would recover. At full HP, healing items are disabled.
+- **Flee now** spends one escape item (Poké Doll, Poké Toy, Fluffy Tail or Smoke Ball) immediately. If Shadow Tag blocks normal Flee, escape items come first.
+- **Healing** favors the smallest heal that fills your HP bar. If none can, it picks the largest available heal. Each row shows the HP you would recover. At full HP, healing items are disabled, except a Full Restore that would cure a status condition.
+- **Cures status** marks an item that cures a condition your Pokémon has now. The most specific one is suggested first, and a cure for confusion alone last. Cures that wouldn’t help are dimmed.
 - **↑ Sp. Atk** means Choice Specs boost Special Attack. A move name like **↑ Psychic** shows one move that would be stronger with the suggested item. **vs Earthquake** means the item can help against a move the opponent knows. The picker cannot predict the next attack.
+- **8% catch** is the chance that a Poké Ball catches the wild Pokémon before it faints. Species that are hard to catch in the games are hard to catch here. Low HP and a status condition help, most of all sleep and freezing. Only a Master Ball is certain: a Quick Ball stops at 98%, an Ultra Ball at 95%, a Great Ball at 92% and the others at 90%. Some balls are better at the right time: Quick Ball before the first round, Timer Ball after many rounds, Dusk Ball at night, Nest Ball below level 30, Repeat Ball for a species you have caught before, Net Ball for Water and Bug types and Dive Ball for Water types. You can throw one ball each battle round. After a catch you wait for the next round too, so a Quick Ball has no bonus on the Pokémon that appears. A miss uses up the ball.
 - **HP/turn** marks gradual healing. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and a defeat could grant extra XP. **↑ Cash** marks equipment that could increase the next review’s cash reward under the daily cap.
 
-When many items qualify, the first page makes room for a heal, an escape and different effects before showing similar alternatives.
+When many items qualify, the first page makes room for a heal, an escape, a Poké Ball and different effects before showing similar alternatives.
 
 ## Reviewer display
 
@@ -152,7 +154,7 @@ Open **Ankimon → Settings… → Shortcuts** to change the buttons and key lab
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.show_missed_and_blocked_attacks` [true/false] (default: false): Adds a second line to the battle messages to show more detail.
 - `gui.pop_up_dialog_message_on_defeat` [true/false]: Show Anki popups when a wild Pokémon is defeated or your Pokémon levels up.
-- `gui.pop_up_dialog_message_on_encounter` [true/false] (default: `false`): Show the Rare Encounter Alert pop-up when a rare or shiny wild Pokémon appears. **Rare Encounter Alert** (`gui.encounter_alert_*`, under **HUD & reviewer → Messages**) chooses which wild Pokémon count as rare: Legendary, Mythical, Ultra Beast, Paradox, Mega and Gigantamax (on by default), plus Regional Form, New Encounters (a form outside your collection, following **What Counts as Collected?**) and Always Catch Wishlist (off by default). Shiny Pokémon always alert.
+- `gui.pop_up_dialog_message_on_encounter` [true/false] (default: `false`): Show the Rare Encounter Alert pop-up when a rare or shiny wild Pokémon appears. **Rare encounter customisation** (`gui.encounter_alert_*`, under **HUD & reviewer → Messages**) chooses which wild Pokémon count as rare: Legendary, Mythical, Ultra Beast, Paradox, Mega, Gigantamax and Regional Form (on by default), plus New Encounters (a form outside your collection, following **What Counts as Collected?**) and Always Catch Wishlist (off by default). Shiny Pokémon always alert.
 
 ### HUD styling and bars
 

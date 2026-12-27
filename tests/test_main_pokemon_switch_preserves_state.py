@@ -323,6 +323,14 @@ def test_switching_and_a_restart_keep_the_move_locks(collection_dialog, tmp_path
         reopened.close()
 
 
+@pytest.mark.parametrize("gift", [("one", "Oura"), (None, None)])
+def test_the_live_pokemon_knows_if_it_is_a_gift(collection_dialog, gift):
+    """The HUD shows the name of a gift in purple."""
+    record = _stored_pokemon(gift_id=gift[0], gift_from=gift[1])
+    main, _db = _call(collection_dialog, record)
+    assert (main.gift_id, main.gift_from) == gift
+
+
 def test_switch_preserves_wounded_hp(collection_dialog):
     """A wounded Pokemon is not silently full-healed by being made main."""
     main, db = _call(collection_dialog, _stored_pokemon())
