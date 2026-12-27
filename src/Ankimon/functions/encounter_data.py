@@ -1349,8 +1349,9 @@ FORM_WEIGHTS: dict[int, dict[int, int]] = {
     901: {901: 9, 10272: 1},  # ursaluna, ursaluna-bloodmoon
     999: {999: 4, 10263: 1},  # gimmighoul: chest, roaming
 }
+_FORM_BASE_SPECIES = {10092: 20, 10115: 105}
 FORM_SPECIES = {
-    form_id: species_id
+    form_id: _FORM_BASE_SPECIES.get(species_id, species_id)
     for species_id, forms in FORM_WEIGHTS.items()
     for form_id in forms
 }

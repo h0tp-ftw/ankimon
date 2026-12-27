@@ -191,7 +191,8 @@ def _generate(
                 "choices",
                 side_effect=lambda population, weights=None, **kw: [
                     target if target in population else population[0]
-                ],
+                ]
+                * kw.get("k", 1),
             )
         )
         stack.enter_context(
