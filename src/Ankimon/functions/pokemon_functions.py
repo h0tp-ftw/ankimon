@@ -313,9 +313,11 @@ def save_fossil_pokemon(pokemon_id):
     }
     # Save to database
     db = services.db
-    if db.save_pokemon(caught_pokemon):
+    saved = bool(db.save_pokemon(caught_pokemon))
+    if saved:
         from .pokedex_functions import maybe_grant_shiny_charm
         maybe_grant_shiny_charm(db)
+    return saved
 
 from .learnset_retrieval import get_levelup_move_for_pokemon  # noqa: F401,E303 — re-export for backwards compat
 from .learnset_retrieval import get_evolution_moves_for_pokemon  # noqa: F401,E303 — re-export for backwards compat
