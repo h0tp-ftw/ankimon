@@ -20,6 +20,7 @@ from .patches.abilities import (
 )
 from .ability_rules.suppression import (
     effective_ability,
+    effective_item,
     keeps_off,
     shown_as,
     switched_off,
@@ -310,6 +311,7 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         state._ankimon_booster_sides = set()
         state._ankimon_enemy_key = enemy_key
 
+    state._ankimon_choice_lock = None
     state._ankimon_main_individual_id = getattr(main_pokemon, "individual_id", None)
     state._ankimon_main_stats = dict(main_pokemon.stats)
     state._ankimon_equipped_item = equipped_item
@@ -333,6 +335,7 @@ class _AnkimonEngineState(State):
         "_ankimon_enemy_key",
         "_ankimon_booster_sides",
         "_ankimon_future_sight_user",
+        "_ankimon_choice_lock",
     )
 
 
@@ -348,10 +351,15 @@ def sync_active_pokemon_item(state, main_pokemon):
     if str(getattr(state, "_ankimon_main_individual_id", None)) != str(individual_id):
         return False
     held = main_pokemon.held_item
+    new_item = normalize_name(held) if held else None
+    if new_item != getattr(state, "_ankimon_equipped_item", None) or (
+        new_item != state.user.active.item
+    ):
+        state._ankimon_choice_lock = None
     # Keep the switch-out snapshot in sync too. A previous item that was
     # consumed or knocked off this encounter must not replace the new one.
-    state._ankimon_equipped_item = normalize_name(held) if held else None
-    state.user.active.item = state._ankimon_equipped_item
+    state._ankimon_equipped_item = new_item
+    state.user.active.item = new_item
     return True
 
 
@@ -562,3 +570,49 @@ def locked_in_moves(state, main_pokemon, enemy_pokemon, mutator_full_reset):
     if _continues_battle(state, main_pokemon, mutator_full_reset):
         user_move = ramping_moves.rolling_move(state.user, main_pokemon.attacks)
     return user_move, ramping_moves.rolling_move(state.opponent, enemy_pokemon.attacks)
+
+
+def choice_locked_move(state, main_pokemon, mutator_full_reset):
+    """Return the move the player's Choice item locks them into, or None."""
+    if not _continues_battle(state, main_pokemon, mutator_full_reset):
+        return None
+    lock = getattr(state, "_ankimon_choice_lock", None)
+    if not lock:
+        return None
+    locked_item, locked_move = lock
+    item = effective_item(state.user.active, state.opponent.active)
+    if item not in constants.CHOICE_ITEMS or item != locked_item:
+        return None
+    for name in main_pokemon.attacks or ():
+        if normalize_name(name) == locked_move:
+            return name
+    # The locked move is no longer in the moveset (e.g. edited mid-battle).
+    state._ankimon_choice_lock = None
+    return None
+
+
+def update_choice_lock(state, main_pokemon, move_id, acted=True):
+    """Update the player's Choice item move lock after a turn resolves."""
+    if not hasattr(state, "_ankimon_choice_lock"):
+        return
+    if min(state.user.active.hp, state.opponent.active.hp) <= 0:
+        state._ankimon_choice_lock = None
+        return
+    item = effective_item(state.user.active, state.opponent.active)
+    lock = getattr(state, "_ankimon_choice_lock", None)
+    if item not in constants.CHOICE_ITEMS:
+        state._ankimon_choice_lock = None
+        return
+    if lock is not None and lock[0] != item:
+        state._ankimon_choice_lock = None
+        lock = None
+    if not acted:
+        return
+    normalized = normalize_name(move_id) if move_id else ""
+    if not normalized or normalized == "struggle":
+        return
+    known_moves = {normalize_name(m) for m in (main_pokemon.attacks or ())}
+    if normalized not in known_moves:
+        return
+    if lock is None:
+        state._ankimon_choice_lock = (item, normalized)

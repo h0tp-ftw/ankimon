@@ -241,6 +241,12 @@ def choose_best_move(
     no move can deal damage at all (e.g. every move hits an immunity). Returns
     ``fallback`` if nothing usable is found or anything goes wrong.
     """
+    from ..poke_engine_hooks.battle_state import choice_locked_move
+
+    locked = choice_locked_move(live_state, main_pokemon, mutator_full_reset)
+    if locked is not None:
+        return locked
+
     tiebreaks = {}
     try:
         scored = score_moves(
