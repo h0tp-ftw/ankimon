@@ -29,7 +29,6 @@ if TYPE_CHECKING:
         License,
         Version_Dialog,
     )
-    from .other_windows.charts.charts import ChartsWindow
     from .pokedex.pokedex_obj import Pokedex
     from .pyobj.achievement_window import AchievementWindow
     from .pyobj.ankimon_shop import PokemonShopManager
@@ -74,15 +73,24 @@ def _action(
     return action
 
 
-def _open_charts_window(window, chart=None) -> None:
-    """Bring the Charts window up at ``chart``, restoring it when minimized."""
-    if chart:
-        window.open_chart(chart)
+def _open_charts_window(chart=None) -> None:
+    """Bring the Charts window up at ``chart``, restoring it when minimized.
+
+    The window is acquired here, not at startup: building it must never keep
+    the rest of the menu — the saves actions with it — from being installed.
+    It is shown before the chart is chosen, so even a push that cannot
+    complete still brings the window up.
+    """
+    from .singletons import get_charts_window
+
+    window = get_charts_window()
     if window.isMinimized():
         window.showNormal()
     window.show()
     window.raise_()
     window.activateWindow()
+    if chart:
+        window.open_chart(chart)
 
 
 def create_menu_actions(
@@ -94,7 +102,6 @@ def create_menu_actions(
     export_to_pkmn_showdown: Callable,
     export_all_pkmn_showdown: Callable,
     flex_pokemon_collection: Callable,
-    charts_window: ChartsWindow,
     credits: Credits,
     license: License,
     open_help_window: Callable,
@@ -242,22 +249,23 @@ def create_menu_actions(
 
     root.addSeparator()
     # One window for all three charts; each entry opens it at its chart, and
-    # the window's own dropdown switches between them from there.
+    # the window's own dropdown switches between them from there. The window
+    # is built when an entry is clicked, never at startup.
     charts_menu = _submenu(root, "ankimon_charts_button_title")
     _action(
         charts_menu,
         "eff_chart_button",
-        lambda: _open_charts_window(charts_window, "matchups"),
+        lambda: _open_charts_window("matchups"),
     )
     _action(
         charts_menu,
         "nature_chart_button",
-        lambda: _open_charts_window(charts_window, "natures"),
+        lambda: _open_charts_window("natures"),
     )
     _action(
         charts_menu,
         "gen_chart_button",
-        lambda: _open_charts_window(charts_window, "generations"),
+        lambda: _open_charts_window("generations"),
     )
 
     if database_complete:

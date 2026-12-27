@@ -20,7 +20,7 @@ import json
 import os
 
 from aqt import QDialog, QWebEnginePage, QWebEngineView, gui_hooks
-from aqt.qt import QFrame, QUrl, Qt, QWebEngineProfile, QWebEngineScript
+from aqt.qt import QFrame, QTimer, QUrl, Qt, QWebEngineProfile, QWebEngineScript
 from aqt.theme import theme_manager
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon
 from PyQt6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
@@ -206,11 +206,21 @@ def build_charts_data():
     """Everything the Charts page shows, as plain JSON-able data.
 
     Widget-free and aqt-free so it can be checked without Qt (the web page
-    calls ``window.initializeCharts`` with this once, on load).
+    calls ``window.initializeCharts`` with this once, on load). The matchups
+    grid is the one chart with a file behind it; a file that cannot be read
+    or parsed leaves it out, so the natures and the generations — which do
+    not use it — still render, and the page says so instead of the grid.
     """
-    types, rows = _matchup_rows()
+    try:
+        types, rows = _matchup_rows()
+        matchups = {"types": types, "rows": rows}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        matchups = None
+        logger = services.logger
+        if logger is not None:
+            logger.log("warning", f"Type Effectiveness chart unavailable: {error}")
     return {
-        "matchups": {"types": types, "rows": rows},
+        "matchups": matchups,
         "natures": NATURES,
         "generations": GENERATIONS,
     }
@@ -270,6 +280,9 @@ class ChartsWindow(QDialog):
         self.pending_chart = None
         self._theme = None
         self._page_loaded = False
+        # A local page that failed to load is tried again, here and on show,
+        # a few times — a dead page must not keep all three charts away.
+        self._load_retries = 3
 
         # Disabled WA_TranslucentBackground to prevent heavy window-level
         # repaint flickering under Windows DWM (same as the other web windows).
@@ -368,14 +381,27 @@ class ChartsWindow(QDialog):
         self.webview.setUrl(QUrl.fromLocalFile(file_path.replace("\\", "/")))
 
     def _on_load_finished(self, ok):
+        # A click on a credit link cancels its navigation and lands here too;
+        # only a page that never loaded is worth another try.
         if not ok:
+            if not self._page_loaded:
+                self._retry_load()
             return
         self._page_loaded = True
         self.push_chart_data()
 
+    def _retry_load(self):
+        if self._load_retries <= 0:
+            return
+        self._load_retries -= 1
+        QTimer.singleShot(1000, self.load_initial_html)
+
     def push_chart_data(self):
         """(Re)send the chart data and the sprite setting; consumes a pending
         chart choice, so a menu entry can open the window at one chart."""
+        # The theme may have changed while the window was closed, and Settings
+        # does not refresh this window: every push re-resolves it.
+        self.apply_theme()
         chart, self.pending_chart = self.pending_chart, None
         data_js = json.dumps(build_charts_data())
         js = f"if (window.initializeCharts) window.initializeCharts({data_js}"
@@ -424,9 +450,12 @@ class ChartsWindow(QDialog):
         self.webview.page().runJavaScript(source)
 
     def showEvent(self, event):
-        # Refresh the push when the window becomes visible again.
+        # Refresh the push when the window becomes visible again — or try the
+        # page once more when it never loaded.
         if self._page_loaded:
             self.push_chart_data()
+        else:
+            self._retry_load()
         super().showEvent(event)
 
 

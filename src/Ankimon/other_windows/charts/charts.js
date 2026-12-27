@@ -118,7 +118,22 @@
         return chip;
     }
 
+    // The words of the matchups dialogue, so a push without the matchup file
+    // can say so and a later push with one can put them back.
+    const matchupsBox = document.querySelector('#chart-matchups .px-dialogue > div');
+    const matchupsWords = Array.from(matchupsBox.children);
+
     function renderMatchups(grid) {
+        const count = document.getElementById('matchups-count');
+        if (!grid) {
+            document.getElementById('matchups-table').replaceChildren();
+            count.textContent = 'unavailable';
+            const note = document.createElement('p');
+            note.textContent = 'The matchup file could not be read. The Natures and the Generations are unaffected.';
+            matchupsBox.replaceChildren(note);
+            return;
+        }
+        matchupsBox.replaceChildren(...matchupsWords);
         const headRow = document.createElement('tr');
         const corner = document.createElement('th');
         corner.className = 'corner';
@@ -161,7 +176,6 @@
         document.getElementById('matchups-table').replaceChildren(thead, tbody);
         document.getElementById('matchups-count').textContent = `${grid.types.length} types`;
     }
-
     // The grid's spotlight. Everything that is not part of what the cursor is
     // on steps back (.pick dims; .hot stays up):
     //   - on a type chip: its whole row and column;

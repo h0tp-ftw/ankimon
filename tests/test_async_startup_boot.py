@@ -1132,7 +1132,6 @@ def boot_env(monkeypatch):
         achievement_bag=object(),
         ankimon_tracker_window=object(),
         pokedex_window=object(),
-        charts_window=object(),
         license=object(),
         credits=object(),
         item_window=object(),
@@ -1497,8 +1496,11 @@ def test_menu_gets_base_call_shape_no_none_placeholders(boot_env):
 
     menu = _first(boot_env, "create_menu_actions")
     args = menu[1]
-    assert len(args) == 27
+    assert len(args) == 26
     # exp passed 11 None placeholders; the port passes base's real objects.
+    # The Charts window is not among them: the menu acquires it when a chart
+    # entry is clicked, so its web page cannot keep the saves actions from
+    # being installed.
     assert not any(arg is None for arg in args)
     assert args[0] is True  # database_complete
     assert args[1] is boot_env.singletons.item_window

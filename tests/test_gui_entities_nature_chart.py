@@ -69,7 +69,7 @@ def _load_real(name, relative_path):
 
 def _stub_aqt(qdialog):
     """aqt stub: QDialog and Qt real (the widgets subclass/use them), the rest inert."""
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import Qt, QTimer
 
     aqt_mod = types.ModuleType("aqt")
     aqt_mod.mw = None
@@ -81,6 +81,7 @@ def _stub_aqt(qdialog):
     aqt_qt.QDialog = qdialog
     aqt_qt.qconnect = lambda signal, func: signal.connect(func)
     aqt_qt.Qt = Qt
+    aqt_qt.QTimer = QTimer
     # Only used inside the (never built) web window; real ones are wired in
     # by the charts fixture below when the env has the WebEngine module.
     for name in ("QFrame", "QUrl", "QWebEngineProfile", "QWebEngineScript"):
@@ -352,6 +353,35 @@ def test_build_charts_data_has_the_three_charts(charts):
     assert len(data["generations"]) == 9
     assert data["generations"][0]["entries"][0]["total"] == 151
     assert data["generations"][-1]["entries"][0]["total"] == 1025
+
+
+def test_build_charts_data_loses_only_the_matchups_to_a_bad_file(
+    charts, monkeypatch, tmp_path
+):
+    """A matchups file that cannot be read keeps the other two charts whole.
+
+    The natures and the generations have no file behind them, so a corrupt or
+    missing ``eff_chart.json`` must leave them renderable; the page tells the
+    player the grid is unavailable instead of failing every push.
+    """
+    monkeypatch.setattr(
+        charts, "effectiveness_chart_file_path", tmp_path / "missing.json"
+    )
+    data = charts.build_charts_data()
+
+    assert data["matchups"] is None
+    assert len(data["natures"]) == 25
+    assert len(data["generations"]) == 9
+
+    # A corrupt file (not JSON) is survived the same way.
+    corrupt = tmp_path / "corrupt.json"
+    corrupt.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(charts, "effectiveness_chart_file_path", corrupt)
+    data = charts.build_charts_data()
+
+    assert data["matchups"] is None
+    assert len(data["natures"]) == 25
+    assert len(data["generations"]) == 9
 
 
 def test_license_and_credits_init_lazily(gui_entities):
