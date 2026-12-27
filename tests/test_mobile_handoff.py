@@ -129,16 +129,28 @@ def test_more_reviews_do_not_change_the_wild_pokemon(
 
     monkeypatch.setattr(s.sync, "_generate_encounter", generate)
     _queue(s.db, 1, first=600)
-    assert s.preview()["unfinished"]
+    first_preview = s.preview()
+    assert first_preview["unfinished"]
+    saved = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved is not None
     _queue(s.db, 30, first=601)
     battle = s.preview()
     assert not battle["unfinished"]
-    assert met[0] == met[1]
-    # Auto-Resolve All meets the one that the replay showed.
+    # Persistence keeps the exact saved encounter without re-rolling.
+    assert len(met) == 1
+    assert battle["enemy_pokemon"].id == saved["id"]
+    assert battle["enemy_pokemon"].level == saved["level"]
+    assert battle["enemy_pokemon"].individual_id == saved["individual_id"]
+    # Auto-Resolve All restores encounter #1 without re-rolling it.
     assert s.bulk()["success"]
-    assert met[2][0] == met[0][0]
-    first = s.db.get_mobile_history()[-1]
+    history = s.db.get_mobile_history()
+    saved_after = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    # Every encounter started was generated exactly once (no re-roll on #1).
+    assert len(met) == len(history) + (1 if saved_after is not None else 0)
+    first = history[-1]
     assert first["enemy_level"] == battle["enemy_pokemon"].level
+    if saved_after is not None:
+        assert saved_after["first_review_id"] != saved["first_review_id"]
 
 
 def test_only_a_paused_replay_holds_back_auto_resolve(mobile):

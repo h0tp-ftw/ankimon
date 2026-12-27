@@ -23,7 +23,13 @@ class _StantlerProbe(unittest.TestCase):
 
     def setUp(self):
         self.driver = Driver(
-            seed={"main": {"species": "Stantler", "level": 25, "moves": ["Psyshield Bash"]}},
+            seed={
+                "main": {
+                    "species": "Stantler",
+                    "level": 25,
+                    "moves": ["Psyshield Bash"],
+                }
+            },
             first_encounter=False,
             evolution_policy="ignore",  # A persisted decline would hide repeat offers.
             settings_overrides={
@@ -89,18 +95,24 @@ class _StantlerProbe(unittest.TestCase):
         record = self.db.get_pokemon(self.player.individual_id)
         self.assertEqual(record.get("evo_condition", 0), expected_count)
         self.assertEqual(self.player.evo_condition or 0, expected_count)
-        self.assertEqual(self.offers(events), [(self.player.individual_id, STANTLER, WYRDEER)] * prompts)
+        self.assertEqual(
+            self.offers(events),
+            [(self.player.individual_id, STANTLER, WYRDEER)] * prompts,
+        )
         return events
 
     @staticmethod
     def offers(events):
         return [
             (e["individual_id"], e["prevo_id"], e["evo_id"])
-            for e in events if e["type"] == "evolution_prompt"
+            for e in events
+            if e["type"] == "evolution_prompt"
         ]
 
     def set_counter(self, count, individual_id=None):
-        with self.db.pokemon_reward_transaction(individual_id or self.player.individual_id) as record:
+        with self.db.pokemon_reward_transaction(
+            individual_id or self.player.individual_id
+        ) as record:
             record["evo_condition"] = count
         if individual_id in (None, self.player.individual_id):
             self.player.evo_condition = count
@@ -144,10 +156,16 @@ class StantlerBash(_StantlerProbe):
         )
         self.battle_loop._state.new_state = self.state
         self.battle_loop._state.mutator_full_reset = 0
-        self.player.hp = self.player.current_hp = self.state.user.active.hp = self.state.user.active.maxhp
+        self.player.hp = self.player.current_hp = self.state.user.active.hp = (
+            self.state.user.active.maxhp
+        )
         events = self.answer(4, grade="again", branch="prevented")
         self.assertEqual(
-            [(e["user_move"], e["enemy_move"]) for e in events if e["type"] == "battle"],
+            [
+                (e["user_move"], e["enemy_move"])
+                for e in events
+                if e["type"] == "battle"
+            ],
             [("psyshieldbash", "ironhead")],
         )
 
@@ -226,19 +244,27 @@ class StantlerBash(_StantlerProbe):
             refused.append(result)
             return result
 
-        with patch.object(self.db, "add_pokemon_evo_condition", while_another_writer_holds_the_lock):
+        with patch.object(
+            self.db, "add_pokemon_evo_condition", while_another_writer_holds_the_lock
+        ):
             events = self.play()
             self.assertEqual(self.offers(events), [])
             events = self.play()  # The 20th, counting the one still unsaved.
         # Each turn retries the unsaved use first, then adds the new one.
         self.assertEqual(refused, [False, False, False])
-        self.assertEqual(self.offers(events), [(self.player.individual_id, STANTLER, WYRDEER)])
-        self.assertEqual(self.db.get_pokemon(self.player.individual_id)["evo_condition"], 18)
+        self.assertEqual(
+            self.offers(events), [(self.player.individual_id, STANTLER, WYRDEER)]
+        )
+        self.assertEqual(
+            self.db.get_pokemon(self.player.individual_id)["evo_condition"], 18
+        )
 
         # The next turn saves both uses, whatever move it plays.
         self.player.attacks = ["splash"]
         self.play("likeliest")
-        self.assertEqual(self.db.get_pokemon(self.player.individual_id)["evo_condition"], 20)
+        self.assertEqual(
+            self.db.get_pokemon(self.player.individual_id)["evo_condition"], 20
+        )
         self.assertEqual(self.player.evo_condition, 20)
 
     def test_a_companion_switch_on_the_twentieth_use_still_offers_it(self):
@@ -251,15 +277,21 @@ class StantlerBash(_StantlerProbe):
         stantler = self.player.individual_id
         pikachu = dict(self.db.get_pokemon(stantler))
         pikachu.update(
-            individual_id=str(uuid.uuid4()), name="pikachu", id=25,
-            attacks=["thunderbolt"], level=25,
+            individual_id=str(uuid.uuid4()),
+            name="pikachu",
+            id=25,
+            attacks=["thunderbolt"],
+            level=25,
         )
         pikachu.pop("evo_condition", None)
         self.db.save_pokemon(pikachu)
-        self.db.save_team([{"individual_id": stantler}, {"individual_id": pikachu["individual_id"]}])
+        self.db.save_team(
+            [{"individual_id": stantler}, {"individual_id": pikachu["individual_id"]}]
+        )
         self.state.opponent.active.hp = 1
         with patch.object(
-            smart_team_switch, "pick_best",
+            smart_team_switch,
+            "pick_best",
             lambda *args, **kwargs: pikachu["individual_id"],
         ):
             events = self.play()
@@ -279,7 +311,9 @@ class StantlerBashOnMobile(_StantlerProbe):
         from harness.fixtures import _species_data
 
         self.mobile = mobile_sync
-        self.wild = _species_data({"species": "Snorlax", "level": 60, "moves": ["splash"]})
+        self.wild = _species_data(
+            {"species": "Snorlax", "level": 60, "moves": ["splash"]}
+        )
         patcher = patch.object(
             mobile_sync, "_generate_encounter", lambda *args, **kwargs: dict(self.wild)
         )
@@ -297,22 +331,42 @@ class StantlerBashOnMobile(_StantlerProbe):
         reviews = []
         for _ in range(count):
             self.reviews += 1
-            reviews.append({"id": 1_760_000_000_000 + self.reviews, "cid": 7, "ease": 3, "time": 900, "type": 1})
+            reviews.append(
+                {
+                    "id": 1_760_000_000_000 + self.reviews,
+                    "cid": 7,
+                    "ease": 3,
+                    "time": 900,
+                    "type": 1,
+                }
+            )
         self.assertEqual(self.db.queue_mobile_battles(reviews), count)
 
     def preview(self):
         s = self.driver.services
         replay = self.mobile.resolve_next(
-            self.player.individual_id, self.db, s.settings, s.tracker, s.trainer_card,
-            self.player, day_cutoff=1,
+            self.player.individual_id,
+            self.db,
+            s.settings,
+            s.tracker,
+            s.trainer_card,
+            self.player,
+            day_cutoff=1,
         )
         outcome = replay["current_pending_outcome"]
-        return outcome, outcome["move_uses"].get(self.player.individual_id, [STANTLER, 0])[1]
+        return outcome, outcome["move_uses"].get(
+            self.player.individual_id, [STANTLER, 0]
+        )[1]
 
     def commit(self, outcome):
         s = self.driver.services
         return self.mobile.commit_replay_outcome(
-            "defeat", outcome, self.db, s.settings, s.trainer_card, self.player,
+            "defeat",
+            outcome,
+            self.db,
+            s.settings,
+            s.trainer_card,
+            self.player,
         )
 
     def saved(self):
@@ -344,8 +398,13 @@ class StantlerBashOnMobile(_StantlerProbe):
 
         def resolve_all(limit=None):
             result = self.mobile.resolve_all(
-                self.db, s.settings, s.tracker, s.trainer_card, self.player,
-                day_cutoff=1, limit=limit,
+                self.db,
+                s.settings,
+                s.tracker,
+                s.trainer_card,
+                self.player,
+                day_cutoff=1,
+                limit=limit,
             )
             self.assertTrue(result["success"], result)
 
@@ -359,9 +418,12 @@ class StantlerBashOnMobile(_StantlerProbe):
         self.queue_a_won_battle()
         outcome, uses = self.preview()  # the bulk run replays this very battle
         battle = len(outcome["review_ids"])
+        # The paused level-60 Snorlax is kept across syncs (#1211), and
+        # add_move_uses caps Stantler's evolution counter at 20.
+        expected = min(20, 3 + uses)
         resolve_all(limit=battle)
-        self.assertEqual(self.saved(), 3 + uses)
-        self.assertEqual(self.player.evo_condition, 3 + uses)
+        self.assertEqual(self.saved(), expected)
+        self.assertEqual(self.player.evo_condition, expected)
         self.assertEqual(self.db.get_pending_mobile_count(), 44 - battle)
 
     def test_a_refused_desktop_use_and_a_mobile_replay_add_up(self):
@@ -377,7 +439,9 @@ class StantlerBashOnMobile(_StantlerProbe):
                 other.rollback()
                 other.close()
 
-        with patch.object(self.db, "add_pokemon_evo_condition", while_another_writer_holds_the_lock):
+        with patch.object(
+            self.db, "add_pokemon_evo_condition", while_another_writer_holds_the_lock
+        ):
             self.play()
         self.assertEqual((self.saved(), self.player.evo_condition), (5, 5))
 
