@@ -201,6 +201,10 @@ class Player:
     def gone(self, pop_up="dialog[open]"):
         """Wait until a pop-up is closed. The page hears of it one frame later."""
         self.shows(pop_up, False)
+        self.framed()
+
+    def framed(self):
+        """Wait for the page to have drawn two frames, so what it does on its own is done."""
         self.js("window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));")
         self.until(lambda: self.read("window.frames_passed"), 2, "frames")
 
@@ -2233,13 +2237,21 @@ def evolution(pc):
     assert links() == [3, 1, 2]
     pc.window.resize(*SIZES[0])
 
+    def shut(size):
+        """The details are closed before another one opens. A window that just went
+        narrow closes it by itself, a frame or two after the resize reaches the page."""
+        pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.framed()
+        if pc.visible("#close-panel"):
+            pc.click("#close-panel")
+            pc.shows("#panel", False)
+
     def fits(sizes, *keys):
         """Tiles grow with the window, but never into each other."""
         for size in sizes:
             pc.window.resize(*size)
             for key in keys:
-                if pc.visible("#close-panel"):
-                    pc.click("#close-panel")
+                shut(size)
                 pc.open(key, "Evolution")
                 pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
                 pc.picture(f"{size[0]}x{size[1]}-evolve-{key}")
@@ -2256,8 +2268,7 @@ def evolution(pc):
     for size in SIZES:
         pc.window.resize(*size)
         for key in ("applin", "eevee"):
-            if pc.visible("#close-panel"):
-                pc.click("#close-panel")
+            shut(size)
             pc.open(key, "Evolution")
             pc.click("#evolve")
             pc.shows("#evolution-picker")
