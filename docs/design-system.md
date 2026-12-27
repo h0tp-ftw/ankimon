@@ -117,7 +117,7 @@ Game Boy's letters.
 
 | What | Size and weight |
 | --- | --- |
-| Page title | 1.7rem, 700 |
+| Page title | 1.7rem, 700. 1.3rem where a panel would push it onto a second line |
 | Page title on a line with the title of an open panel, as in the Pokémon PC | 1.15rem, 650, both the same |
 | Pop-up title | 1.2rem, 700 |
 | Title of a block of values (`px-section`, or a panel's title) | 1.1rem, 700, white |

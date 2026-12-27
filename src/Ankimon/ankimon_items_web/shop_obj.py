@@ -2773,9 +2773,9 @@ class AnkimonItemsWeb(QDialog):
         QTimer.singleShot(0, self._run_live_refresh)
 
     def refresh_balls(self):
-        """Keep the odds and the Throw button right while the Bag is open in a review.
+        """Keep the odds, the Throw button and the cash right while the Bag is open in a review.
 
-        Runs after every card. It sends only the quantities and the Item Wishlist, which
+        Runs after every card. It sends only these, the quantities and the Item Wishlist, which
         an item leaves at its goal: all the data would read each Pokémon in the collection."""
         if (
             self.current_screen != SCREEN_ITEMS
@@ -2786,11 +2786,14 @@ class AnkimonItemsWeb(QDialog):
         from ..functions.item_wishlist import goals
 
         owned = {row["item_name"]: row["quantity"] for row in services.db.get_all_items()}
-        wishes = {"item_wishlist": self._wishlist_setting_ids(), "wishlist_goals": goals()}
+        rest = {
+            "throw": self.item_window.throw_state(),
+            "cash": int(services.settings.get("trainer.cash") or 0),
+            "item_wishlist": self._wishlist_setting_ids(),
+            "wishlist_goals": goals(),
+        }
         self.webview_items.page().runJavaScript(
-            "if (window.refreshBalls) window.refreshBalls("
-            f"{json.dumps(self.item_window.throw_state())}, {json.dumps(owned)},"
-            f" {json.dumps(wishes)});"
+            f"if (window.refreshBalls) window.refreshBalls({json.dumps(owned)}, {json.dumps(rest)});"
         )
 
     def show_waiting_updates(self):
