@@ -22,7 +22,7 @@ For toggle settings, `true` enables the option and `false` disables it. Some cha
 
 Mobile Auto-Resolve All recalculates catches and XP when you confirm. If you release your last copy of a form after viewing the preview, Living Dex can catch it again.
 
-In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist` and those protected by **Always Catch Tiers** are caught automatically. Choosing **Defeat at 0 HP** in **More** can override shiny and wishlist catches for one encounter. Enabled tier protections still apply.
+In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist` and those protected by **Always Catch Tiers** are caught automatically. Turn on `battle.auto_catch_better_iv` (`false` by default) to also catch wild Pokémon whose total IVs beat every member of their evolution line you currently own. Choosing **Defeat at 0 HP** in **More** can override shiny, wishlist and better-IV catches for one encounter. Enabled tier protections still apply.
 
 ### Generations
 
