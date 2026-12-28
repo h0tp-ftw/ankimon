@@ -4432,11 +4432,15 @@ class AnkimonDB:
                         resolved_at   INTEGER
                     )
                 """)
-                placeholders = ",".join("?" for _ in revlog_ids)
-                conn.execute(
-                    f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE revlog_id IN ({placeholders})",
-                    [resolved_at] + list(revlog_ids),
-                )
+                ids = list(revlog_ids)
+                for i in range(0, len(ids), 500):
+                    chunk = ids[i : i + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    conn.execute(
+                        f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? "
+                        f"WHERE resolved=0 AND revlog_id IN ({placeholders})",
+                        [resolved_at, *chunk],
+                    )
                 conn.commit()
             finally:
                 conn.close()
