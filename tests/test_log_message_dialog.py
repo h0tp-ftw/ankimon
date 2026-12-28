@@ -44,6 +44,7 @@ def test_log_and_showinfo_attaches_to_and_centers_on_active_window(tmp_path):
     log_path = str(tmp_path / "app.log")
     _run_qt(
         f"""
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 from Ankimon.pyobj.InfoLogger import ShowInfoLogger
 
@@ -64,21 +65,28 @@ def spy_set_title(self, title):
     return orig_set_title(self, title)
 
 
-def fake_exec(self):
-    captured.append({{
-        "title_arg": titles[-1] if titles else None,
-        "window_title": self.windowTitle(),
-        "parent": self.parent(),
-        "transient": self.windowHandle().transientParent() if self.windowHandle() else None,
-        "box_center": (self.frameGeometry().center().x(), self.frameGeometry().center().y()),
-        "owner_center": (owner.frameGeometry().center().x(), owner.frameGeometry().center().y()),
-        "owner_handle": owner.windowHandle(),
-    }})
-    return 0
+def spy_exec(self):
+    def inspect_and_close():
+        try:
+            captured.append({{
+                "title_arg": titles[-1] if titles else None,
+                "window_title": self.windowTitle(),
+                "parent": self.parent(),
+                "transient": self.windowHandle().transientParent() if self.windowHandle() else None,
+                "box_center": (self.frameGeometry().center().x(), self.frameGeometry().center().y()),
+                "owner_center": (owner.frameGeometry().center().x(), owner.frameGeometry().center().y()),
+                "owner_handle": owner.windowHandle(),
+                "is_modal": self.isModal(),
+            }})
+        finally:
+            self.accept()
+
+    QTimer.singleShot(0, inspect_and_close)
+    return orig_exec(self)
 
 
 QMessageBox.setWindowTitle = spy_set_title
-QMessageBox.exec = fake_exec
+QMessageBox.exec = spy_exec
 QApplication.activeModalWidget = staticmethod(lambda: None)
 QApplication.activeWindow = staticmethod(lambda: owner)
 
@@ -91,6 +99,7 @@ finally:
 
 assert len(captured) == 1, f"expected 1 dialog, got {{len(captured)}}"
 info = captured[0]
+assert info["is_modal"], "real exec() after show() must remain modal"
 assert info["title_arg"] == "Ankimon", f"unexpected title arg: {{info['title_arg']!r}}"
 # Qt on macOS ignores QMessageBox.setWindowTitle() per Apple HIG.
 if sys.platform != "darwin":
@@ -438,6 +447,7 @@ def test_log_and_showinfo_centers_long_notice_using_post_show_size(tmp_path):
     log_path = str(tmp_path / "app.log")
     _run_qt(
         f"""
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 from Ankimon.pyobj.InfoLogger import ShowInfoLogger
 
@@ -470,17 +480,23 @@ captured = []
 orig_exec = QMessageBox.exec
 
 
-def fake_exec(self):
-    captured.append({{
-        "size": (self.size().width(), self.size().height()),
-        "box_center": (self.frameGeometry().center().x(), self.frameGeometry().center().y()),
-        "owner_center": (owner.frameGeometry().center().x(), owner.frameGeometry().center().y()),
-        "frame": self.frameGeometry(),
-    }})
-    return 0
+def spy_exec(self):
+    def inspect_and_close():
+        try:
+            captured.append({{
+                "size": (self.size().width(), self.size().height()),
+                "box_center": (self.frameGeometry().center().x(), self.frameGeometry().center().y()),
+                "owner_center": (owner.frameGeometry().center().x(), owner.frameGeometry().center().y()),
+                "frame": self.frameGeometry(),
+            }})
+        finally:
+            self.accept()
+
+    QTimer.singleShot(0, inspect_and_close)
+    return orig_exec(self)
 
 
-QMessageBox.exec = fake_exec
+QMessageBox.exec = spy_exec
 QApplication.activeModalWidget = staticmethod(lambda: None)
 QApplication.activeWindow = staticmethod(lambda: owner)
 
