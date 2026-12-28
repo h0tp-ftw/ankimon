@@ -709,7 +709,13 @@ def _grant_xp_to_pokemon(
                 return False
             pokemon = fresh
 
-        if levels_gained > 0 and pokemon.get("level") == current_level:
+        fresh_level = pokemon.get("level")
+        if (
+            levels_gained > 0
+            and isinstance(fresh_level, int)
+            and not isinstance(fresh_level, bool)
+            and fresh_level >= current_level
+        ):
             try:
                 _learn_levelup_moves(
                     logger, pokemon, current_level - levels_gained, current_level

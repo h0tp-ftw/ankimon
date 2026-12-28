@@ -792,3 +792,178 @@ def test_sync_grant_xp_to_pokemon_avoids_extra_get_pokemon_read(xp_share, monkey
 
     assert ok is True
     assert reads == []
+
+
+@pytest.mark.parametrize("second_defeat_levels_holder", [False, True])
+def test_xp_share_prompts_stay_deferred_while_active_save_is_locked(
+    xp_share, monkeypatch, second_defeat_levels_holder
+):
+    """Prompts stay queued until save_main_pokemon_progress commits after a lock error."""
+    from unittest.mock import Mock
+
+    encounter = importlib.import_module("Ankimon.functions.encounter_functions")
+    pokemon_obj_mod = importlib.import_module("Ankimon.pyobj.pokemon_obj")
+
+    s = xp_share
+    active_record = s.save("active", CHARMANDER, 20, ["scratch"])
+    active_record.update(
+        {
+            "type": ["Fire"],
+            "shiny": False,
+            "ability": "Blaze",
+            "captured_date": "2026-01-01 00:00:00",
+            "tier": "Starter",
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "base_stats": {
+                "hp": 39,
+                "atk": 52,
+                "def": 43,
+                "spa": 60,
+                "spd": 50,
+                "spe": 65,
+            },
+            "iv": {"hp": 10, "atk": 10, "def": 10, "spa": 10, "spd": 10, "spe": 10},
+            "nature": "Hardy",
+            "stats": {
+                "hp": 50,
+                "atk": 30,
+                "def": 25,
+                "spa": 30,
+                "spd": 25,
+                "spe": 35,
+            },
+            "current_hp": 50,
+            "pokemon_defeated": 2,
+        }
+    )
+    assert s.db.save_pokemon(active_record)
+    s.save("holder", BULBASAUR, 14, FULL_BULBASAUR_SET)
+    s.db.save_team([{"individual_id": "active"}, {"individual_id": "holder"}])
+
+    s.settings["trainer.xp_share_mode"] = "classic"
+    s.settings["trainer.xp_share"] = "holder"
+    s.settings["controls.allow_to_choose_moves"] = False
+    s.settings["battle.smart_battle"] = False
+    s.settings["misc.remove_level_cap"] = False
+    s.settings["gui.pop_up_dialog_message_on_defeat"] = False
+
+    main = pokemon_obj_mod.PokemonObject(**dict(active_record, max_hp=50))
+    main.hp = main.current_hp = 50
+    enemy = pokemon_obj_mod.PokemonObject(
+        id=16,
+        name="pidgey",
+        level=20,
+        base_experience=100,
+        type=["Normal", "Flying"],
+        shiny=False,
+        ability="Keen Eye",
+        captured_date=None,
+        tier="Normal",
+        gender="M",
+        growth_rate="medium-slow",
+        individual_id="enemy",
+        ev_yield={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 2},
+    )
+    s.trainer.services.main_pokemon = main
+    monkeypatch.setattr(encounter, "settings_obj", s.settings)
+    monkeypatch.setattr(encounter, "ankimon_tracker_obj", Mock())
+    translator = Mock()
+    translator.translate.side_effect = lambda key, **kwargs: key
+    monkeypatch.setattr(encounter, "translator", translator)
+    monkeypatch.setattr(s.trainer.random, "randint", lambda *args: 1)
+    monkeypatch.setattr(encounter, "check_evolution_for_pokemon", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        s.trainer, "check_friendship_evolution_for_pokemon", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        encounter, "check_friendship_evolution_for_pokemon", lambda *a, **kw: None
+    )
+
+    evo_calls = []
+
+    def fake_evo(individual_id, species_id, level, window, *args, **kwargs):
+        evo_calls.append(
+            (
+                individual_id,
+                species_id,
+                level,
+                list(kwargs.get("current_attacks") or []),
+            )
+        )
+        return None
+
+    monkeypatch.setattr(s.trainer, "check_evolution_for_pokemon", fake_evo)
+
+    seen = {}
+
+    def on_move_prompt(display_name, attacks, candidates):
+        seen["active_at_prompt"] = _persisted(s, "active")
+        return CHOICE
+
+    s.ui.choose_moveset.side_effect = on_move_prompt
+
+    lock_active = {"locked": True}
+    real_tx = s.db.pokemon_reward_transaction
+
+    def locked_tx(individual_id, *args, **kwargs):
+        if lock_active["locked"] and individual_id == "active":
+            raise sqlite3.OperationalError("database is locked")
+        return real_tx(individual_id, *args, **kwargs)
+
+    monkeypatch.setattr(s.db, "pokemon_reward_transaction", locked_tx)
+
+    reward_key = (str(s.db.db_path), "active")
+    first_raw_exp = s.xp_to_reach(BULBASAUR, 14, 15) * 2
+    monkeypatch.setattr(encounter, "calc_experience", lambda *args: first_raw_exp)
+
+    try:
+        encounter.kill_pokemon(
+            main_pokemon=main,
+            enemy_pokemon=enemy,
+            evo_window=Mock(),
+            logger=s.logger,
+            achievements={},
+            trainer_card=None,
+        )
+
+        # Active reward failed to commit: no dialog or evo check may open yet.
+        s.ui.choose_moveset.assert_not_called()
+        assert evo_calls == []
+        active_after_lock = _persisted(s, "active")
+        assert active_after_lock["pokemon_defeated"] == 2
+        assert active_after_lock["ev"]["spe"] == 0
+        holder_after_lock = _persisted(s, "holder")
+        assert holder_after_lock["level"] == 15
+        assert holder_after_lock["attacks"] == FULL_BULBASAUR_SET
+        assert reward_key in encounter._unsaved_defeat_rewards
+        assert reward_key in getattr(s.db, "_deferred_xp_share_prompts", {})
+
+        lock_active["locked"] = False
+        second_raw_exp = (
+            s.xp_to_reach(BULBASAUR, 15, 16) * 2 if second_defeat_levels_holder else 2
+        )
+        monkeypatch.setattr(encounter, "calc_experience", lambda *args: second_raw_exp)
+
+        encounter.kill_pokemon(
+            main_pokemon=main,
+            enemy_pokemon=enemy,
+            evo_window=Mock(),
+            logger=s.logger,
+            achievements={},
+            trainer_card=None,
+        )
+
+        expected_level = 16 if second_defeat_levels_holder else 15
+        assert seen["active_at_prompt"]["pokemon_defeated"] == 4
+        assert seen["active_at_prompt"]["ev"]["spe"] == 4
+        s.ui.choose_moveset.assert_called_once()
+        final_holder = _persisted(s, "holder")
+        assert final_holder["attacks"] == CHOSEN_SLOTS
+        assert final_holder["level"] == expected_level
+        assert evo_calls
+        assert all(call[3] == CHOSEN_SLOTS for call in evo_calls)
+        assert ("holder", 1, expected_level, CHOSEN_SLOTS) in evo_calls
+        assert reward_key not in encounter._unsaved_defeat_rewards
+        assert reward_key not in getattr(s.db, "_deferred_xp_share_prompts", {})
+    finally:
+        encounter._unsaved_defeat_rewards.pop(reward_key, None)
