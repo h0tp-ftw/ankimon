@@ -40,6 +40,34 @@ from .patches import abilities as battle_abilities
 ankimon_tracker_obj = None
 settings_obj = None
 
+
+def _sides_flinched(state_before, instrs, acted):
+    """Per side, whether flinch stopped its move while still alive."""
+    hp = {
+        constants.USER: state_before.user.active.hp,
+        constants.OPPONENT: state_before.opponent.active.hp,
+    }
+    flinched = {constants.USER: False, constants.OPPONENT: False}
+    for instr in instrs:
+        if len(instr) < 3:
+            continue
+        action, side, value = instr[0], instr[1], instr[2]
+        if side not in hp:
+            continue
+        if action == constants.MUTATOR_DAMAGE:
+            hp[side] -= value
+        elif action == constants.MUTATOR_HEAL:
+            hp[side] += value
+        elif (
+            action == constants.MUTATOR_REMOVE_VOLATILE_STATUS
+            and value == constants.FLINCH
+            and hp[side] > 0
+            and not acted[side]
+        ):
+            flinched[side] = True
+    return flinched
+
+
 def simulate_battle_with_poke_engine(
     main_pokemon: Pokemon,
     enemy_pokemon: Pokemon,
@@ -222,6 +250,7 @@ def simulate_battle_with_poke_engine(
         # so the reviewer HUD can render what happened this turn — returned below
         # as ``battle_info_changes`` and consumed by battle_loop.
         state_before = copy.deepcopy(mutator.state)
+        flinched = _sides_flinched(state_before, instrs, acted)
         mutator.apply(instrs)
         # Recovery can produce fractional HP (e.g. half of an odd maximum).
         # Publish the integer health used by saves and the HUD into the cached
@@ -324,6 +353,8 @@ def simulate_battle_with_poke_engine(
             # Per side, whether it acted rather than being stopped by full
             # paralysis, sleep, freeze or a flinch.
             "acted": acted,
+            # Per side, whether a flinch stopped it while still alive.
+            "flinched": flinched,
             "state": new_state,
         }
         if main_move_normalized == ME_FIRST:

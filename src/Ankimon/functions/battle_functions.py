@@ -83,23 +83,31 @@ def _engine_ability(battle_info, side, pokemon):
     return "".join(c for c in ability.lower() if c.isalnum())
 
 
-def _side_status_lines(pokemon, status, acted, translator, ability=""):
+def _side_status_lines(pokemon, status, acted, translator, ability="", flinched=False):
     """``(line before the move, announce the move?, line at the end of the turn)``.
 
     ``acted`` is None when the turn did not say (an older engine hook); then only a
     condition that can stop a Pokemon is taken to have stopped it, as before.
     ``ability`` (normalized) decides whether burn or poison actually hurt.
     """
+    flinch_line = (
+        _handle_special_battle_status(pokemon, constants.FLINCH, translator)
+        if flinched
+        else None
+    )
     if not status or status in (FIGHTING, FAINTED):
-        return None, True, None
+        return flinch_line, not flinched, None
+    can_act = False if flinched else (True if acted is None else acted)
     if ability in _NO_RESIDUAL_DAMAGE.get(status, ()):
         # No damage this turn: no line here, so the "still <status>" reminder shows.
-        return None, True if acted is None else acted, None
+        return flinch_line, can_act, None
     if status in _RESIDUAL_STATUSES:
         line = translator.translate(
             _RESIDUAL_STATUSES[status], pokemon_name=pokemon.display_name
         )
-        return None, True if acted is None else acted, line
+        return flinch_line, can_act, line
+    if flinched:
+        return flinch_line, False, None
     if acted is None:
         acted = False
     if acted and status not in _ALWAYS_SHOWN_BEFORE_THE_MOVE:
@@ -957,14 +965,16 @@ def battle_lines(
             outcome_msg = _move_outcome_message(
                 battle_info, side, target, translator, wild=wild
             )
+            flinched = bool((battle_info.get("flinched") or {}).get(side))
             before, announce, after = _side_status_lines(
                 pokemon,
                 status,
                 _turn_acted(battle_info, side, outcome_msg),
                 translator,
                 _engine_ability(battle_info, side, pokemon),
+                flinched=flinched,
             )
-            if before or after:
+            if after or (before and not flinched):
                 stated_status_sides.add(side)
 
             def say(text, **shown):
