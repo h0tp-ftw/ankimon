@@ -381,3 +381,107 @@ def test_handle_save_settings_commits_atomically_via_save_config(shop_obj):
     assert len(saved_full) == 1
     assert saved_full[0]["audio.volume"] == 75
     assert saved_full[0]["battle.cards_per_round"] == 2
+
+
+def test_battle_loop_cash_reward_batches_date_and_recovers_on_commit_error():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parent.parent / "src/Ankimon/battle_loop.py"
+    text = src.read_text(encoding="utf-8")
+    reward_block = text.split("if cash_interval > 0 and total_reviews % cash_interval == 0:", 1)[1].split(
+        "if (\n            battle_sounds == True", 1
+    )[0]
+    assert 'settings_obj.set(\n                                        "trainer.last_cash_reward_date", today_str' in reward_block
+    assert "except Exception as reward_err:" in reward_block
+    assert 'cfg["trainer.last_cash_reward_date"] = old_date' in reward_block
+    assert 'cfg["trainer.cash_earned_today"] = old_earned' in reward_block
+    assert 'cfg["trainer.cash"] = old_cash' in reward_block
+
+
+def test_handle_buy_defers_wishlist_drop_until_after_batch_commit(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+    events_order = []
+
+    class _FakeBatch:
+        def __enter__(self):
+            events_order.append("enter")
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            events_order.append("rollback" if exc_type else "commit")
+            return False
+
+    def _give(name, item_type=None, *, check_wishlist=True):
+        events_order.append(f"give:{check_wishlist}")
+
+    _give._supports_deferred_wishlist = True
+    monkeypatch.setattr(shop_obj, "give_item", _give)
+    monkeypatch.setattr(
+        shop_obj.services,
+        "db",
+        SimpleNamespace(write_batch=lambda: _FakeBatch(), get_user_data=lambda key: None),
+    )
+    import Ankimon.functions.item_wishlist as item_wishlist
+
+    monkeypatch.setattr(
+        item_wishlist, "drop_reached_goal", lambda name: events_order.append(f"drop:{name}")
+    )
+    host.shop_manager = SimpleNamespace(
+        settings_obj=SimpleNamespace(config={"trainer.cash": 9999}),
+        get_callback=lambda key: 9999,
+        set_callback=lambda key, value: True,
+        count_purchase=lambda name: events_order.append("stock"),
+    )
+    host._find_serialized = lambda name: item
+
+    res = host.handle_buy("antidote", False)
+    assert res["ok"] is True
+    assert events_order == ["enter", "stock", "give:False", "commit", "drop:antidote"]
+
+
+def test_handle_reroll_rolls_back_and_keeps_stock_when_cash_write_fails(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    batch_events = []
+
+    class _FakeBatch:
+        def __enter__(self):
+            batch_events.append("enter")
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            batch_events.append("rollback" if exc_type else "commit")
+            return False
+
+    fake_settings = SimpleNamespace(
+        config={"trainer.cash": 1000}, compute_gui_config=lambda: None, load_error=None
+    )
+    sm = SimpleNamespace(
+        settings_obj=fake_settings,
+        daily_items_reroll_cost=500,
+        todays_daily_items=["potion"],
+        todays_daily_tms=["tm01"],
+        get_callback=lambda key: 1000,
+        set_callback=lambda key, val: False,
+        pick_items=lambda rng: ["ultra-ball"],
+        get_tm_pool=lambda: ["tm02"],
+        number_of_daily_items=1,
+        bought_today=lambda today: {},
+    )
+    monkeypatch.setattr(
+        shop_obj.services,
+        "db",
+        SimpleNamespace(write_batch=lambda: _FakeBatch(), set_user_data=lambda *a, **kw: None),
+    )
+    host.shop_manager = sm
+
+    res = host.handle_reroll()
+    assert res["ok"] is False
+    assert batch_events == ["enter", "rollback"]
+    assert sm.todays_daily_items == ["potion"]
+    assert sm.todays_daily_tms == ["tm01"]
+    assert fake_settings.config["trainer.cash"] == 1000

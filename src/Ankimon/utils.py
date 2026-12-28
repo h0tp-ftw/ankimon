@@ -627,7 +627,9 @@ def daily_item_list():
 
 
 # Function to give an item to the player
-def give_item(item_name: str, item_type: Optional[str] = None):
+def give_item(
+    item_name: str, item_type: Optional[str] = None, *, check_wishlist: bool = True
+):
     """Gives an item to the user."""
     if item_name == "shiny-charm":
         # The shiny-odds lookup is cached until invalidated, so a charm that
@@ -648,10 +650,14 @@ def give_item(item_name: str, item_type: Optional[str] = None):
         extra_data = {"type": item_type} if item_type else None
         db.add_item(item_name, 1, extra_data)
 
-    # Lazy import: utils <-> item_wishlist import cycle.
-    from .functions.item_wishlist import drop_reached_goal
+    if check_wishlist:
+        # Lazy import: utils <-> item_wishlist import cycle.
+        from .functions.item_wishlist import drop_reached_goal
 
-    drop_reached_goal(item_name)
+        drop_reached_goal(item_name)
+
+
+give_item._supports_deferred_wishlist = True
 
 
 # Function to return a cost of an item

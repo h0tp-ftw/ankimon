@@ -497,12 +497,10 @@ def on_review_card(*args):
         if getattr(main_pokemon, "held_item", None) in ("amulet-coin", "luck-incense"):
             cash_amount *= 2
         if cash_interval > 0 and total_reviews % cash_interval == 0:
-            last_reward_date = settings_obj.get("trainer.last_cash_reward_date", "")
-            cash_earned_today = settings_obj.get("trainer.cash_earned_today", 0)
-
-            if last_reward_date != today_str:
-                cash_earned_today = 0
-                settings_obj.set("trainer.last_cash_reward_date", today_str)
+            old_date = settings_obj.get("trainer.last_cash_reward_date", "")
+            old_earned = settings_obj.get("trainer.cash_earned_today", 0)
+            day_changed = old_date != today_str
+            cash_earned_today = 0 if day_changed else old_earned
 
             if cash_earned_today < 400:
                 allowed_amount = min(cash_amount, 400 - cash_earned_today)
@@ -515,8 +513,8 @@ def on_review_card(*args):
                         if services.db is not None
                         else None
                     )
-                    # Commit balance before and alongside the daily cap so a failed
-                    # cash write never burns daily allowance without crediting cash.
+                    # Write date (on day rollover), balance, and daily cap inside one
+                    # batch so a failure never strands a new date or burns allowance.
                     class _RewardRollback(Exception):
                         pass
 
@@ -524,25 +522,54 @@ def on_review_card(*args):
                     use_batch = callable(batch)
                     try:
                         with batch() if use_batch else contextlib.nullcontext():
-                            if settings_obj.set("trainer.cash", new_cash) is not False:
-                                if (
+                            date_ok = True
+                            if day_changed:
+                                date_ok = (
                                     settings_obj.set(
-                                        "trainer.cash_earned_today", new_earned
+                                        "trainer.last_cash_reward_date", today_str
                                     )
                                     is not False
-                                ):
-                                    reward_saved = True
-                                elif use_batch:
+                                )
+                            cash_ok = date_ok and (
+                                settings_obj.set("trainer.cash", new_cash) is not False
+                            )
+                            earned_ok = cash_ok and (
+                                settings_obj.set(
+                                    "trainer.cash_earned_today", new_earned
+                                )
+                                is not False
+                            )
+                            if not earned_ok:
+                                if use_batch:
                                     raise _RewardRollback()
-                                else:
+                                if cash_ok:
                                     settings_obj.set("trainer.cash", old_cash)
-                    except _RewardRollback:
-                        settings_obj.config["trainer.cash"] = old_cash
-                        settings_obj.config["trainer.cash_earned_today"] = (
-                            cash_earned_today
-                        )
+                                if day_changed and date_ok:
+                                    settings_obj.set(
+                                        "trainer.last_cash_reward_date", old_date
+                                    )
+                        if earned_ok:
+                            reward_saved = True
+                    except Exception as reward_err:
+                        reward_saved = False
+                        cfg = getattr(settings_obj, "config", None)
+                        if isinstance(cfg, dict):
+                            cfg["trainer.cash"] = old_cash
+                            cfg["trainer.cash_earned_today"] = old_earned
+                            cfg["trainer.last_cash_reward_date"] = old_date
                         if hasattr(settings_obj, "compute_gui_config"):
                             settings_obj.compute_gui_config()
+                        if not isinstance(reward_err, _RewardRollback):
+                            report_failure = getattr(
+                                settings_obj, "_report_save_failure", None
+                            )
+                            if callable(report_failure):
+                                report_failure(reward_err, "save cash reward")
+                            elif logger is not None:
+                                logger.log(
+                                    "warning",
+                                    f"Could not save cash reward: {reward_err}",
+                                )
                     if reward_saved:
                         trainer_card.cash = settings_obj.get("trainer.cash")
                         try:
@@ -551,6 +578,8 @@ def on_review_card(*args):
                             notify_stats_changed()
                         except Exception:
                             pass
+            elif day_changed:
+                settings_obj.set("trainer.last_cash_reward_date", today_str)
 
         if (
             battle_sounds == True
