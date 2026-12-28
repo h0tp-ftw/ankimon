@@ -262,13 +262,17 @@ class Player:
     def shows(self, selector, visible=True):
         self.until(lambda: self.visible(selector), visible, f"{selector} visible")
 
-    def gone(self, pop_up="dialog[open]"):
-        """Wait until a pop-up is closed. The page hears of it one frame later."""
-        self.shows(pop_up, False)
+    def settle(self):
+        """Wait two animation frames so resize/matchMedia handlers finish."""
         self.js(
             "window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));"
         )
         self.until(lambda: self.read("window.frames_passed"), 2, "frames")
+
+    def gone(self, pop_up="dialog[open]"):
+        """Wait until a pop-up is closed. The page hears of it one frame later."""
+        self.shows(pop_up, False)
+        self.settle()
 
     def resized(self, *size):
         """Resize, then wait for the page to have laid the new size out.
@@ -282,10 +286,7 @@ class Player:
         self.until(
             lambda: self.read("[innerWidth, innerHeight]"), list(size), "window size"
         )
-        self.js(
-            "window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));"
-        )
-        self.until(lambda: self.read("window.frames_passed"), 2, "frames")
+        self.settle()
 
     def problems(self):
         """What doesn't fit. The box can still get its Pokémon, so it has a second for that."""
@@ -2743,7 +2744,9 @@ def evolution(pc):
                 pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
                 pc.picture(f"{size[0]}x{size[1]}-evolve-{key}")
         pc.window.resize(*SIZES[0])
-        pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size")
+        pc.until(
+            lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size"
+        )
 
     fits(((1180, 820), (1180, 1000), (840, 900)), "applin", "tyrogue")
     for item in ("tart-apple", "sweet-apple", "syrupy-apple"):
@@ -2766,7 +2769,9 @@ def evolution(pc):
             pc.press(Key.Key_Escape)
             pc.gone()
     pc.window.resize(*SIZES[0])
-    pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size")
+    pc.until(
+        lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size"
+    )
     for item in ("tart-apple", "sweet-apple", "syrupy-apple"):
         db.update_item_quantity(item, -1)
     pc.load()
@@ -3782,6 +3787,14 @@ def play(directory, names):
             pc.picture(f"failed-{part.__name__}")
             window.show()
         print(f"  {part.__name__}: {time.monotonic() - started:.1f} s", file=sys.stderr)
+
+    # A connection stuck in a reference cycle keeps the save file locked on
+    # Windows, and the temp folder then cannot be removed: drain the
+    # database with a deadline, and collect, before the folder goes away.
+    import gc
+
+    services.db.close(wait_seconds=5)
+    gc.collect()
     return failures
 
 

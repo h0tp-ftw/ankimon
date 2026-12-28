@@ -23,11 +23,23 @@ def anki(monkeypatch):
         query_op = type("QueryOp", (), {})
         if version not in ("2.1.66",):
             query_op.without_collection = lambda self: "Anki's own"
+        if version in ("2.1.66", "23.10"):
+
+            def start(self):
+                return "quiet"
+
+        else:
+
+            def start(self, is_periodic_sync=False):
+                return is_periodic_sync
+
+        syncer = type("MediaSyncer", (), {"start": start})
         hooks = SimpleNamespace(theme_did_change=[])
         modules = {
             "anki": {},
             "anki.buildinfo": {"version": version},
             "aqt": {"gui_hooks": hooks},
+            "aqt.mediasync": {"MediaSyncer": syncer},
             "aqt.operations": {"QueryOp": query_op},
             "aqt.qt": {"QWebEngineScript": _Script},
             "PyQt6.QtWebEngineCore": {"qWebEngineChromiumVersion": lambda: chromium},
@@ -36,7 +48,7 @@ def anki(monkeypatch):
             module = ModuleType(name)
             module.__dict__.update(attributes)
             monkeypatch.setitem(sys.modules, name, module)
-        return SimpleNamespace(QueryOp=query_op, hooks=hooks)
+        return SimpleNamespace(QueryOp=query_op, MediaSyncer=syncer, hooks=hooks)
 
     log = logging.getLogger("Ankimon")
     monkeypatch.setattr(log, "handlers", log.handlers[:])
@@ -69,13 +81,26 @@ class _Pages:
         return SimpleNamespace(insert=self.inserted.append)
 
 
+@pytest.mark.parametrize(
+    "version, answer", [("2.1.66", "quiet"), ("23.10", "quiet"), ("24.06", True)]
+)
+def test_a_media_sync_that_was_held_back_can_start(anki, version, answer):
+    """The oldest ones can't be told that nobody clicked for it."""
+    found = anki(version)
+    older_anki.prepare()
+    assert found.MediaSyncer().start(True) == answer
+    assert found.MediaSyncer().start() in ("quiet", False)
+
+
 @pytest.mark.parametrize("version", NEW)
 def test_nothing_happens_on_the_newest_anki(anki, version):
     """Also not when the version can't be read."""
     found = anki(version)
     own, handlers = vars(found.QueryOp).copy(), logging.getLogger("Ankimon").handlers[:]
+    start = found.MediaSyncer.start
     older_anki.prepare()
     assert vars(found.QueryOp) == own
+    assert found.MediaSyncer.start is start
     assert logging.getLogger("Ankimon").handlers == handlers
     assert found.hooks.theme_did_change == []
 

@@ -26,6 +26,11 @@ NEWER = _RESTART, f"Your other computer has a newer save. {_LOST}"
 UNDECIDED = "Choose which save to keep", _LOST
 CHOSEN = _RESTART, "The save you chose loads then, but not if you play on here first."
 
+PAUSED = (
+    "Anki can’t sync media until Ankimon has copied an old save from your media "
+    "folder. Try again in a moment."
+)
+
 KEPT = 4  # Earlier saves that stay when the player clears them: one page
 LIMIT = 50  # Earlier saves before Ankimon clears the oldest by itself
 
@@ -37,8 +42,8 @@ class _BattleChanged(RuntimeError):
 class _SyncUnfinished(RuntimeError):
     """Anki stopped before both parts of a sync were done. ``retry`` starts it again."""
 
-    def __init__(self, retry):
-        super().__init__("Anki didn’t finish syncing.")
+    def __init__(self, retry, message="Anki didn’t finish syncing."):
+        super().__init__(message)
         self.retry = retry
 
 
@@ -55,15 +60,26 @@ def _owner(folder, account):
 
 
 def _check_profile(mw, profile):
-    if (
-        not mw.pm.sync_auth()
-        or not profile.get("syncUser")
-        or not mw.pm.media_syncing_enabled()
-        or getattr(mw, "restoring_backup", False)
-    ):
+    from .save_transfer import media_sync_wanted
+
+    if getattr(mw, "restoring_backup", False):  # Until Anki or the profile closes
+        raise ValueError("You restored an Anki backup. Restart Anki to use AnkiSync.")
+    if not mw.pm.sync_auth():
+        raise ValueError("Sign in to sync in Anki first.")
+    if not profile.get("syncUser"):
         raise ValueError(
-            "Sign in to Anki sync and enable media sync. Wait for any restore or media recovery to finish."
+            "Anki doesn’t know your account name. Log out of sync in Anki’s "
+            "preferences, then sign in again."
         )
+    # Not Anki's own question: Ankimon answers that one with no during a pause.
+    if not media_sync_wanted(mw.pm):
+        raise ValueError("Turn on media sync in Anki’s preferences first.")
+
+
+def _media_paused(mw):
+    from .save_transfer import media_sync_paused
+
+    return media_sync_paused(mw.pm)
 
 
 def _same_profile(profile, account, *, disconnect=False):
@@ -520,6 +536,12 @@ class SaveSync:
                                 "Wait for Anki to finish syncing media, then try again."
                             )
                         return
+                    if not manual and _media_paused(self.mw):
+                        # Your other computer's save can still be on its way. The
+                        # end of the pause starts this check again.
+                        self.mobile_wait = PAUSED
+                        services.ui.refresh_mobile()
+                        return
                     store = self._capture()
 
                     def display(view):
@@ -541,9 +563,12 @@ class SaveSync:
                                 if view.can_receive
                                 else UNDECIDED,
                             )
-                        ready = bool(view.heads) and not view.incoming
+                        paused = _media_paused(self.mw)
+                        ready = bool(view.heads) and not view.incoming and not paused
                         if ready:
                             self.mobile_ready = (number, store, object())
+                        elif paused:
+                            self.mobile_wait = PAUSED
                         else:
                             self.mobile_compare = number
                             self.mobile_wait = (
@@ -743,6 +768,9 @@ class SaveSync:
                 store, lambda: self._sync_then(store, task, success, retry=retry)
             )
             return
+        if _media_paused(self.mw):
+            # Anki would sync without media, and say that it finished.
+            raise _SyncUnfinished(retry, PAUSED)
         # Hold mobile payouts until we know which game to use. Arm the
         # request before Anki starts media synchronously on 2.1.66.
         self.pairing = store.target
@@ -807,6 +835,9 @@ class SaveSync:
             self._show_menu(
                 None, "Anki is still syncing", "Open this again afterwards."
             )
+            return
+        if _media_paused(self.mw):
+            self._show_menu(None, "AnkiSync is paused", PAUSED)
             return
 
         unsent = self.unsent == store.target
@@ -890,6 +921,8 @@ class SaveSync:
     def _find_words(self, view, back):
         try:
             store = self._capture()
+            if _media_paused(self.mw):  # The save may never have been sent.
+                raise RuntimeError(PAUSED)
         except Exception as exc:
             self._error(exc, True, back)
             return

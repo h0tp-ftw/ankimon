@@ -71,6 +71,7 @@ screens share. It needs the two older files above it:
 | `page-tabs`, `content-scroll`, `page-content` | Tabs, and the list that scrolls under them |
 | `page-help` | The dialogue box under the list |
 | `page-panel` | The panel on the right. It moves under the list in a narrow window |
+| `slide` | An arrow to the tiles that the panel covers, on the line of the sidebar (`previous`) or the panel |
 | `shop-toast` | A short message at the top, green or red |
 
 The Ankidex, Profile, Team, Backup Manager and Update Manager have copies of these
@@ -111,6 +112,8 @@ at all three window sizes.
   other are mirrored, words included.
 - **Keep the shared frame still.** The sidebar has one width on every screen, so the
   title and its arrow don't move when the player switches.
+- **Opening a panel moves no tile.** It covers the last columns. The list glides just far
+  enough for a tile that is covered, and an arrow stands on each side that has some.
 - **Keep a minor thing small.** Thick padding makes it look like the main feature.
 - **Keep sprites clear** of frames, names and other sprites. Make the box taller, or
   shrink the sprite in a list.
@@ -126,7 +129,7 @@ Game Boy's letters.
 
 | What | Size and weight |
 | --- | --- |
-| Page title | 1.7rem, 700 |
+| Page title | 1.7rem, 700. 1.3rem where a panel would push it onto a second line |
 | Page title on a line with the title of an open panel, as in the Pokémon PC | 1.15rem, 650, both the same |
 | Pop-up title | 1.2rem, 700 |
 | Title of a block of values (`px-section`, or a panel's title) | 1.1rem, 700, white |
@@ -317,6 +320,7 @@ the example page to compare them.
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left, and `solid` for a filled one. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
+| `px-marks` | Numbers under a slider that asks how many, for a click | Put it right under a `px-slider` in a box, load [`pixel-slider.js`](../src/Ankimon/web/pixel-slider.js) and call `pixelSlider`. It draws up to ten numbers, with `filled` up to the chosen one and `current` on it, and makes the handle light. With more, show the number yourself |
 | `px-field` | Text field or search box | `aria-invalid="true"` turns it red. The whole field gets the gold frame while it is in use |
 | `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded`. A plain `select` gets the same look by itself |
 | `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list. A list that is too long gets a scroll bar in pixels from it, too |
@@ -380,6 +384,8 @@ the example page to compare them.
   below. Enter and Space work the current row, and Escape closes a pop-up.
 - Don't place the cursor when a page opens. Place it when the player points,
   clicks or presses a key.
+- A slider's handle follows the mouse. With few steps, a short pull is enough for the next
+  one, as with `pixelSlider`. Whole steps would hold it until halfway there.
 - Never rely on color alone. Off is hollow, and a chosen tile has `aria-pressed`.
 - Give the dialogue box `role="status"`, and give every control a label.
 
