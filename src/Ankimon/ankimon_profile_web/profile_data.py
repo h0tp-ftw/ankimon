@@ -1073,6 +1073,32 @@ class ProfileData:
             "saved_ids": clean_ids,
         }
 
+    def handle_set_team_member(self, individual_id, member):
+        """Add one Pokémon to the saved team, or take it out.
+
+        The quick commands of the Pokémon PC. They save at once, unlike the
+        Team screen, which keeps its edits until Save Team."""
+        individual_id = str(individual_id)
+        try:
+            ids = self._saved_team_ids()
+        except Exception as e:
+            return {"ok": False, "message": f"Failed to save team: {e}"}
+        if member and individual_id not in ids:
+            if len(ids) >= MAX_TEAM_SIZE:
+                return {"ok": False, "message": "Your team is full. Take a Pokémon out first."}
+            ids.append(individual_id)
+        elif not member and individual_id in ids:
+            ids = [saved for saved in ids if saved != individual_id]
+        xp_share = self.settings_obj.get("trainer.xp_share") or None
+        return self.handle_save_team(ids, xp_share, None, self._saved_team_ids())
+
+    def handle_set_xp_share(self, individual_id, share):
+        """Let one Pokémon hold the XP Share, or nobody."""
+        xp_share = str(individual_id) if share else None
+        return self.handle_save_team(
+            self._saved_team_ids(), xp_share, None, self._saved_team_ids()
+        )
+
     # ------------------------------------------------------------------
     # Trainer sprite picker
     # ------------------------------------------------------------------

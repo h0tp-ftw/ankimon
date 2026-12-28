@@ -483,6 +483,19 @@ def test_details(pc, settings, at):
     json.dumps(mon)
 
 
+def test_details_say_who_is_in_the_team_and_holds_the_xp_share(pc, settings):
+    pc.add("pikachu", "active")
+    pc.add("riolu", "pal")
+    services.db.save_team([{"individual_id": "active"}])
+    settings["trainer.xp_share"] = "pal"
+    mon = pc.details("active")
+    assert mon["in_team"] and not mon["xp_share"] and not mon["whole_team_xp"]
+    pal = pc.details("pal")
+    assert not pal["in_team"] and pal["xp_share"]
+    settings["trainer.xp_share_mode"] = "oras"
+    assert pc.details("pal")["whole_team_xp"]
+
+
 def test_details_name_what_is_unusual(pc, settings):
     pc.add(
         "raichualola", "old", nickname="Alolan Raichu", attacks=["swordsdance", "nope"]

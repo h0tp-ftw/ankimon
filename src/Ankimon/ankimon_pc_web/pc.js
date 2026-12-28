@@ -1105,19 +1105,24 @@
         const mon = await call('getDetails', tile.dataset.id);
         if (!mon.ok || mon.id !== tile.dataset.id) return;
         tile.setAttribute('aria-expanded', 'true');
-        commands = {
-            tile,
-            id: mon.id,
-            list: [
-                !mon.main && !mon.unusable && ['Make active', () => act(mon, 'makeActive').then(refresh)],
-                [mon.favorite ? 'Remove from favorites' : 'Add to favorites', () => toggleFavorite(mon)],
-                [mon.held ? 'Change item' : 'Give an item', () => openItems(mon)],
-                mon.held && [`Take back ${mon.held.n}`, () => act(mon, 'takeItem').then(refresh)],
-            ].filter(Boolean),
-        };
+        const quick = [
+            !mon.main && !mon.unusable && ['Make active', () => act(mon, 'makeActive').then(refresh)],
+            [mon.favorite ? 'Remove from favorites' : 'Add to favorites', () => toggleFavorite(mon)],
+            [mon.held ? 'Change item' : 'Give an item', () => openItems(mon)],
+            mon.held && [`Take back ${mon.held.n}`, () => act(mon, 'takeItem').then(refresh)],
+        ].filter(Boolean);
+        // The same commands as the Team screen, saving at once. ORAS shares the XP with the whole team, so it has no holder.
+        const team = [
+            [mon.in_team ? 'Remove from team' : 'Add to team', () => act(mon, 'setTeamMember', !mon.in_team)],
+            !mon.whole_team_xp && [mon.xp_share ? 'Stop XP Share' : 'Give XP Share', () => act(mon, 'setXpShare', !mon.xp_share)],
+        ].filter(Boolean);
+        commands = {tile, id: mon.id, list: [...quick, ...team], line: quick.length};
         const menu = $('menu');
         menu.setAttribute('aria-label', mon.name);
-        menu.replaceChildren(...commands.list.map(([text], i) => el('button', {class: 'px-nav', role: 'menuitem', 'data-command': String(i), text})));
+        menu.replaceChildren(...commands.list.flatMap(([text], i) => [
+            ...(i === commands.line ? [el('div', {class: 'menu-line', role: 'separator'})] : []),
+            el('button', {class: 'px-nav', role: 'menuitem', 'data-command': String(i), text}),
+        ]));
         menu.classList.remove('hidden');
         const box = tile.getBoundingClientRect();
         const {width, height} = menu.getBoundingClientRect();
@@ -1125,7 +1130,7 @@
         const top = y ?? box.top + 8;
         menu.style.left = `${Math.round(Math.max(8, Math.min(left, innerWidth - width - 8)))}px`;
         menu.style.top = `${Math.round(Math.max(8, Math.min(top, innerHeight - height - 8)))}px`;
-        menu.firstElementChild.focus();
+        menu.querySelector('button').focus();
     }
 
     function closeMenu() {
@@ -1304,7 +1309,7 @@
             return;
         }
         if (commands) {
-            const items = [...$('menu').children];
+            const items = [...$('menu').querySelectorAll('button')];
             const at = items.indexOf(target);
             const next = {ArrowDown: items[(at + 1) % items.length], ArrowUp: items[(Math.max(at, 0) + items.length - 1) % items.length], Home: items[0], End: last(items)}[key];
             if (key === 'Enter' || key === ' ') return;  // The button does it.
@@ -1585,7 +1590,7 @@
             explain(e.target);
             tipFor(commands ? null : e.target.closest?.('[data-tip]'));
             const command = e.target.closest?.('#menu button');
-            for (const other of $('menu').children) other.classList.toggle('current', other === command);
+            for (const other of $('menu').querySelectorAll('button')) other.classList.toggle('current', other === command);
             if (command !== document.activeElement) command?.focus();
         };
         document.addEventListener('pointermove', (e) => {

@@ -13,6 +13,7 @@ pytest.importorskip("PyQt6")
 
 from Ankimon.ankimon_pc_web import pc_bridge
 from Ankimon.ankimon_pc_web.pc_data import GONE, PcData
+from Ankimon.ankimon_profile_web.profile_data import MAX_TEAM_SIZE, ProfileData
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.services import services
 
@@ -24,14 +25,22 @@ SIX = ("hp", "atk", "def", "spa", "spd", "spe")
 def pc(qtbot, tmp_path, monkeypatch):
     """The bridge of a window that only counts how often it fills the page."""
     db = AnkimonDB(db_path=tmp_path / "pc.db")
-    settings = {"gui.show_sprites_across_ankimon": True}
+    values = {
+        "gui.show_sprites_across_ankimon": True,
+        "trainer.xp_share": None,
+        "trainer.xp_share_mode": "classic",
+    }
+    fake_settings = SimpleNamespace(get=values.get, set=values.__setitem__)
     monkeypatch.setattr(services, "db", db)
-    monkeypatch.setattr(services, "settings", settings)
+    monkeypatch.setattr(services, "settings", fake_settings)
     for name in ("logger", "ui", "translator", "reviewer"):
         monkeypatch.setattr(services, name, MagicMock())
     monkeypatch.setattr(services, "test_window", None)
     window = SimpleNamespace(
-        pc_data=PcData(), pending_pc_pokemon=None, push_screen_data=MagicMock()
+        pc_data=PcData(),
+        profile_data=ProfileData(ADDON, None, fake_settings, MagicMock()),
+        pending_pc_pokemon=None,
+        push_screen_data=MagicMock(),
     )
     for key, species, fields in (
         ("active", "pikachu", {"id": 25}),
@@ -93,6 +102,8 @@ def test_every_slot_answers_even_without_a_save(pc, monkeypatch):
         bridge.lockMove("active", "tackle", True),
         bridge.takeBack("active", "[]"),
         bridge.setFavorite("active", True),
+        bridge.setTeamMember("active", True),
+        bridge.setXpShare("active", True),
         bridge.rename("active", "Name"),
         bridge.giveItem("active", "leftovers"),
         bridge.takeItem("active"),
@@ -112,6 +123,33 @@ def test_slots_reach_the_save(pc):
     pc.bridge.lockMove("riolu", "tackle", True)
     saved = pc.db.get_pokemon("riolu")
     assert saved["is_favorite"] is True and saved["locked_moves"] == ["tackle"]
+
+
+def test_team_commands_save_like_the_team_screen(pc):
+    bridge, settings = pc.bridge, pc.window.profile_data.settings_obj
+    answer = bridge.setTeamMember("riolu", True)
+    assert (answer["ok"], answer["message"]) == (True, "Team saved.")
+    assert [row["individual_id"] for row in pc.db.get_team()] == ["riolu"]
+    assert answer["details"]["in_team"] is True
+
+    assert bridge.setTeamMember("riolu", False)["ok"]
+    assert pc.db.get_team() == []
+
+    answer = bridge.setXpShare("riolu", True)
+    assert answer["ok"] and answer["details"]["xp_share"] is True
+    assert settings.get("trainer.xp_share") == "riolu"
+
+    assert bridge.setXpShare("riolu", False)["details"]["xp_share"] is False
+    assert not settings.get("trainer.xp_share")
+
+
+def test_the_team_refuses_a_full_one(pc):
+    for key in ("a", "b", "c", "d", "e", "f"):
+        pc.db.save_pokemon({"individual_id": key, "id": 133, "name": "eevee", "level": 5})
+        assert pc.bridge.setTeamMember(key, True)["ok"]
+    answer = pc.bridge.setTeamMember("riolu", True)
+    assert not answer["ok"] and "full" in answer["message"]
+    assert len(pc.db.get_team()) == MAX_TEAM_SIZE
 
 
 def test_the_page_can_open_the_discord(pc, monkeypatch):

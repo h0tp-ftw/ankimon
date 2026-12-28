@@ -333,6 +333,19 @@ class PcData:
             main = (services.db.get_main_pokemon() or {}).get("individual_id")
         return str(main)
 
+    def _team_ids(self):
+        """The saved team's ids, in slot order. Empty is not unreadable."""
+        return self._safely(
+            [],
+            lambda: [
+                str(row["individual_id"]) for row in services.db.get_team() or []
+            ],
+        )
+
+    @staticmethod
+    def _xp_share_id():
+        return str(PcData._setting("trainer.xp_share", None) or "")
+
     # ---------------- The collection ----------------
     def _collection(self):
         """Every entry by id, newest first. A catch or a release looks for changes."""
@@ -617,6 +630,9 @@ class PcData:
             },
             "main": entry.id == self._main_id(),
             "favorite": entry.favorite,
+            "in_team": entry.id in self._team_ids(),
+            "xp_share": entry.id == self._xp_share_id(),
+            "whole_team_xp": self._setting("trainer.xp_share_mode", "classic") == "oras",
             "locks": auto_move_replacement_enabled(services.settings),
             "moves": [
                 {**_move(move), "locked": normalize_key(move) in locked}
