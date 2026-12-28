@@ -209,27 +209,10 @@ main { flex: 1; min-height: 0; }
 }
 .ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; color: var(--on-type); }
 
-/* Under the arena, each type with the same rocks, small */
-.matchup-tools { display: flex; justify-content: flex-end; flex: none; padding: 8px calc(var(--edge) - var(--gap)) 0; }
-.matchup-tools .dropdown {
-    --step: 4px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 224px;
-    max-width: 100%;
-    position: relative;
-    isolation: isolate;
-    padding: 0 12px;
-    background: var(--line, var(--line-soft));
-    box-shadow: none;
-    color: var(--text-muted);
-    font-weight: 600;
-}
-.matchup-tools .dropdown::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--bg-darker); clip-path: inherit; }
-.matchup-tools .dropdown:hover { --line: var(--line-hover); }
-.matchup-tools .dropdown:has(:focus-visible) { --line: var(--cursor); }
-.matchup-tools select.px-field { flex: 1; min-width: 0; height: 40px; padding: 7px 34px 7px 8px; background: none; box-shadow: none; color: var(--text-bright); }
+/* The order choice stays beside the top-right edge of the arena. */
+.matchup-tools { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: none; padding: 8px var(--edge) 4px; }
+.matchup-tools .px-heading { margin: 0; }
+.matchup-tools .px-stepper { width: 220px; max-width: 100%; }
 .foes { flex: none; padding-block: 14px 18px; }
 .foe { padding: var(--gap); }
 .foe .px-type { display: block; text-align: center; }

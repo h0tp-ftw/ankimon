@@ -5,6 +5,7 @@ registry. Like test_badges_functions, the entire setup is a plain import plus
 below would fail outright if the module still pulled in Anki.
 """
 
+from pathlib import Path
 import sys
 import types
 
@@ -253,12 +254,23 @@ def test_gmax_and_gigantamax_spellings_trigger_form_lookup(
 def test_get_relative_sprite_path_web_relative(fake_logger, monkeypatch):
     # get_sprite_path returns an absolute path under user_files/sprites/ -> the
     # relative helper rebases it to the web-root-relative "../user_files/sprites/...".
-    abs_path = "/home/user/.../user_files/sprites/front_default/25.png"
+    abs_path = (
+        Path(sf.addon_dir) / "user_files" / "sprites" / "front_default" / "25.png"
+    ).as_posix()
     monkeypatch.setattr(sf, "get_sprite_path", lambda *a, **k: abs_path)
 
     result = sf.get_relative_sprite_path(25, shiny=False, gender="M")
 
     assert result == "../user_files/sprites/front_default/25.png"
+
+
+def test_external_user_files_sprite_uses_file_uri(
+    fake_logger, monkeypatch, tmp_path
+):
+    sprite = tmp_path / "external" / "user_files" / "sprites" / "front_default" / "725.png"
+    monkeypatch.setattr(sf, "get_sprite_path", lambda *a, **k: str(sprite))
+
+    assert sf.get_relative_sprite_path(725, shiny=False) == sprite.as_uri()
 
 
 def test_get_relative_sprite_path_uses_file_uri_for_external_user_path(
@@ -383,7 +395,8 @@ def test_commonpath_value_error_returns_substitute(monkeypatch, tmp_path):
 
 def test_symlinked_sprite_root_preserves_web_paths(monkeypatch, tmp_path):
     """Canonical containment must not strip the logical web asset prefix."""
-    root = tmp_path / "addon" / "user_files" / "sprites"
+    addon = tmp_path / "addon"
+    root = addon / "user_files" / "sprites"
     root.parent.mkdir(parents=True)
     target = tmp_path / "sprite-cache"
     (target / "front_default").mkdir(parents=True)
@@ -392,6 +405,7 @@ def test_symlinked_sprite_root_preserves_web_paths(monkeypatch, tmp_path):
         root.symlink_to(target, target_is_directory=True)
     except OSError as exc:
         pytest.skip(f"Directory symlinks are unavailable: {exc}")
+    monkeypatch.setattr(sf, "addon_dir", addon)
     monkeypatch.setattr(sf, "pkmnimgfolder", root)
 
     assert sf.get_sprite_path("front", "png", 25, False, "M") == (

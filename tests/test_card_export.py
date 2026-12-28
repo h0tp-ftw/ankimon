@@ -86,3 +86,28 @@ def test_only_sprite_folders_are_read(tmp_path):
         None,
     ):
         assert find(url) is None
+
+
+def test_external_sprite_file_url_is_read_only_from_configured_sprite_folder(
+    tmp_path, monkeypatch
+):
+    addon, user = tmp_path / "addon", tmp_path / "external user_files"
+    sprite = user / "sprites" / "front_default" / "725.png"
+    sprite.parent.mkdir(parents=True)
+    sprite.write_bytes(b"sprite")
+    url = sprite.as_uri()
+    monkeypatch.setattr(card_export, "_data_url", lambda path: path)
+
+    assert card_export.picture_file(url, addon, user) == sprite.resolve()
+    assert card_export.card_images({"sprite_url": url}, addon, user) == {
+        url: str(sprite.resolve())
+    }
+
+    for outside in (
+        (tmp_path / "outside.png").as_uri(),
+        sprite.as_uri() + "?unexpected=1",
+        "file://remote-host" + sprite.as_posix(),
+        "file://[invalid",
+        123,
+    ):
+        assert card_export.picture_file(outside, addon, user) is None

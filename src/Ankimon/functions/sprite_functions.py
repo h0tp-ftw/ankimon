@@ -379,6 +379,12 @@ def get_relative_sprite_path(
                 wait,
             )
         )
+        addon_root = Path(os.path.abspath(addon_dir))
+        if sprite_path.is_absolute() and not Path(
+            os.path.abspath(sprite_path)
+        ).is_relative_to(addon_root):
+            return sprite_path.as_uri()
+
         norm = sprite_path.as_posix()
         for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
             idx = norm.find(marker)

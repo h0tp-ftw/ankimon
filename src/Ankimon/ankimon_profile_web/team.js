@@ -119,6 +119,7 @@
         'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison',
         'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
+    const MATCHUP_ORDERS = ['favorability', 'alphabetical'];
     const DARK_TYPES = ['Fighting', 'Poison', 'Ghost', 'Dragon', 'Dark'];  // White is easier to read than black on these.
     const TYPE_FX = {
         Normal: { Rock: .5, Ghost: 0, Steel: .5 },
@@ -168,6 +169,11 @@
     function setMatchupOrder(order) {
         if (!state.foe) state.foe = currentFoe();
         state.matchupOrder = order;
+    }
+    function stepMatchupOrder(offset) {
+        const index = MATCHUP_ORDERS.indexOf(state.matchupOrder);
+        const next = MATCHUP_ORDERS[(index + offset + MATCHUP_ORDERS.length) % MATCHUP_ORDERS.length];
+        setMatchupOrder(next);
     }
 
     // ---------------- What each slot is doing ----------------
@@ -375,6 +381,7 @@
     // choice below it shows the same rocks, small.
     function renderMatchups() {
         const team = fighters();
+        $('matchup-order-choice').value = state.matchupOrder;
         $('fighters').innerHTML = team.map((m) => `
             <li class="fighter">
                 <span class="rock px-notch"></span>
@@ -678,6 +685,8 @@
         },
         'pick-xp-share': () => { if (!state.wholeTeamXp) openPicker({ xpShare: true }); },
         'xp-share-mode': () => setWholeTeamXp(!state.wholeTeamXp),
+        'matchup-order-previous': () => { stepMatchupOrder(-1); renderMatchups(); },
+        'matchup-order-next': () => { stepMatchupOrder(1); renderMatchups(); },
         animated: () => setSpriteMode(state.spriteMode === 'animated' ? 'static' : 'animated'),
         choose: ({ id }) => choose(id),
         'sort-previous': () => stepSort(-1),

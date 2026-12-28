@@ -86,17 +86,24 @@ def test_type_chart_covers_every_type_and_has_a_label_color():
     assert {t.lower() for t in types} == colors
 
 
-def test_matchups_has_a_type_order_dropdown():
+def test_matchups_has_a_top_right_type_order_stepper():
     page = (TEAM / "team.html").read_text(encoding="utf-8")
+    css = (TEAM / "team.css").read_text(encoding="utf-8")
+    tools_start = page.index('<div class="matchup-tools"')
+    tools = page[tools_start : page.index('<div class="stage"', tools_start)]
+    assert tools_start < page.index('<div class="stage"')
+    assert re.search(r"\.matchup-tools\s*\{[^}]*justify-content:\s*flex-end", css)
+    assert 'data-part="matchup-order"' in tools
+    assert 'class="px-name px-heading" id="matchup-order-label"' in tools
+    assert 'class="px-stepper"' in tools
+    assert 'class="px-arrow previous"' in tools
+    assert 'class="px-arrow next"' in tools
+    assert 'aria-label="Type order"' in tools
     assert re.search(
-        r'<label class="dropdown px-notch" for="matchup-order">\s*<span>Order</span>',
-        page,
-    )
-    assert re.search(
-        r'<select[^>]*id="matchup-order"[^>]*>.*?'
+        r'<select[^>]*id="matchup-order-choice"[^>]*>.*?'
         r'<option value="favorability">Favorability</option>.*?'
         r'<option value="alphabetical">Alphabetical</option>',
-        page,
+        tools,
         re.DOTALL,
     )
 
@@ -119,7 +126,13 @@ def test_arena_places_the_team_and_sorts_the_types():
         setMatchupOrder('alphabetical');
         const alphabetical = arenas();
         const retained = currentFoe();
-        console.log(JSON.stringify({{rows, open, favored, alphabetical, retained}}));
+        stepMatchupOrder(-1);
+        const steppedBack = state.matchupOrder;
+        stepMatchupOrder(1);
+        const steppedForward = state.matchupOrder;
+        console.log(JSON.stringify({{
+            rows, open, favored, alphabetical, retained, steppedBack, steppedForward
+        }}));
     """
     result = subprocess.run(
         ["node", "-e", code], capture_output=True, text=True, check=True
@@ -142,6 +155,8 @@ def test_arena_places_the_team_and_sorts_the_types():
     assert answer["favored"] == [type for type, _team in answer["rows"]]
     assert answer["alphabetical"] == sorted(answer["alphabetical"])
     assert answer["retained"] == answer["open"]
+    assert answer["steppedBack"] == "favorability"
+    assert answer["steppedForward"] == "alphabetical"
 
 
 def test_guides_name_the_controls_as_the_page_does():

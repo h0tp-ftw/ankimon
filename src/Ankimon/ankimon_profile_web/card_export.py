@@ -13,6 +13,8 @@ import re
 import unicodedata
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 PNG_PREFIX = "data:image/png;base64,"
 MAX_PNG_BYTES = 12 * 1024 * 1024
@@ -23,6 +25,24 @@ MAX_NAME_LENGTH = 60
 
 def picture_file(url, addon_dir, user_path):
     """The file behind a picture path that the Profile page uses."""
+    if not isinstance(url, str) or not url:
+        return None
+    if url[:5].lower() == "file:":
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return None
+        if parsed.scheme == "file":
+            if (
+                parsed.netloc not in ("", "localhost")
+                or parsed.query
+                or parsed.fragment
+            ):
+                return None
+            path = Path(url2pathname(parsed.path)).resolve()
+            folder = (Path(user_path) / "sprites").resolve()
+            return path if path.is_relative_to(folder) else None
+
     for prefix, folder in (
         ("../user_files/sprites/", Path(user_path) / "sprites"),
         ("../addon_sprites/", Path(addon_dir) / "addon_sprites"),
