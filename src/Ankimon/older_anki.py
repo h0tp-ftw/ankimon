@@ -6,6 +6,7 @@ change anything there. The other modules and pages don't know about older versio
 ``addon.json`` has the oldest one that Ankimon supports.
 """
 
+import inspect
 import json
 import logging
 import re
@@ -48,6 +49,14 @@ def prepare():
         # Its operations share one pool, so none of them waits for the collection.
         if not hasattr(QueryOp, "without_collection"):
             QueryOp.without_collection = lambda self: self
+    if anki < (24, 11):
+        from aqt.mediasync import MediaSyncer
+
+        # Ankimon starts a media sync that it held back as one that nobody clicked for,
+        # which keeps a failure out of a window. These versions can't be told that.
+        if not inspect.signature(MediaSyncer.start).parameters.keys() - {"self"}:
+            start = MediaSyncer.start
+            MediaSyncer.start = lambda self, is_periodic_sync=False: start(self)
     if anki < (24, 4):
         # Anki has no log yet. Python then prints a warning to stderr, and Anki opens an
         # error window for each, such as when the battle engine doesn't know a move.

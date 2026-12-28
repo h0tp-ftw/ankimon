@@ -241,6 +241,32 @@ def main() -> int:
     assert "Nothing was saved" in text("#toast")
     assert stored() == (changed[:4], "pikachu"), stored()
 
+    # A gift that waits for a trainer level is in the list, but can't be chosen (#1435).
+    pikachu, before = db.get_pokemon(ids["pikachu"]), stored()
+    db.save_pokemon({**pikachu, "unlock_level": 50})
+    db.save_team([{"individual_id": ids[species]} for species in changed[:4]])
+    window.push_screen_data()
+    assert _wait_until(lambda: text("#xp-share") == "Nobody"), text("#xp-share")
+    click("#slot-4")
+    pick("Pikachu")
+    locked = "document.querySelector('.pick[data-id=\"%s\"]')" % ids["pikachu"]
+    assert js(f"return {locked}.ariaDisabled") == "true"
+    assert js(f"return {locked}.querySelector('.px-tag').textContent") == "Locked"
+    why = "Pikachu: Locked until your trainer level is 50. You are at %d." % (settings.get("trainer.level") or 0)
+    assert js(f"return {locked}.dataset.pick") == why
+    if folder := os.environ.get("ANKIMON_PROOF_SCREENSHOTS"):
+        js(f"{locked}.focus()")
+        QTest.qWait(400)
+        pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
+        assert window.grab().save(str(pathlib.Path(folder) / "team-picker-lock.png"))
+    assert text("#team-count") == "4/6", "a locked gift joined the team"
+    db.replace_pokemon({**pikachu, "individual_id": "open"}, ids["pikachu"])
+    ids["pikachu"] = "open"
+    settings.set("trainer.xp_share", "open")
+    window.push_screen_data()
+    assert _wait_until(lambda: "Pikachu" in text("#xp-share")), text("#xp-share")
+    assert stored() == before, stored()
+
     # A refresh while a menu and the picker are open closes both.
     click("#slot-1")
     window.push_screen_data()

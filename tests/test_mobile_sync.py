@@ -999,6 +999,24 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     assert state.db.get_pending_mobile_count() == 0
 
 
+@pytest.mark.parametrize("trainer_level", [49, 50])
+@pytest.mark.parametrize("chosen", ["LOCKED", ""])
+def test_a_locked_gift_fights_no_phone_battle(friendship_companion, monkeypatch, chosen, trainer_level):
+    """Not from the team, and not when the page names it (#1435)."""
+    state = friendship_companion
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    locked = state.create(individual_id="LOCKED")
+    state.db.save_pokemon({**locked.to_dict(), "unlock_level": 50})
+    state.db.save_team([{"individual_id": "LOCKED"}])
+    state.db.set_config_value("trainer.level", trainer_level)
+    _queue(state.db, 1)
+    _encounter(monkeypatch, state, main)
+    _bash_turns(monkeypatch, state, lambda turn: False, win_on=1)
+    shown = _preview(state, chosen, main, _Settings({"battle.cards_per_round": 1}))
+    assert shown["companion_id"] == ("MAIN" if trainer_level < 50 else "LOCKED")
+
+
 # --- Move-use evolutions (Stantler -> Wyrdeer) on mobile ----------------------
 # A use counts when the move lands (functions/condition_evolutions.py), on the
 # preview and the commit alike, and is saved with that battle's rewards: in one

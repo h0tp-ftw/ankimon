@@ -41,7 +41,7 @@ from Ankimon.functions.encounter_functions import check_min_generate_level
 from Ankimon.functions.gift_codes import build_pokemon, save_gift, why_not_traded
 from Ankimon.functions.mobile_sync import mobile_sync_guard
 from Ankimon.functions.pokedex_functions import (
-    get_pretty_name_for_name,
+    saved_pokemon_name,
     search_pokedex_by_id,
 )
 from Ankimon.pyobj.database_manager import AnkimonDB
@@ -308,13 +308,34 @@ def test_the_reward_waits_until_it_is_opened(db, anki, version):
     assert status() is None
     folder = "front_default/shiny" if pokemon["shiny"] else "front_default"
     assert for_page(pokemon) == {
-        "name": get_pretty_name_for_name(pokemon["name"]),
+        "name": saved_pokemon_name(pokemon),
         "level": 26,
         "shiny": pokemon["shiny"],
         "types": pokemon["type"],
         "sprite": f"../user_files/sprites/{folder}/{pokemon['id']}.png",
     }
     json.dumps(for_page(pokemon))
+
+
+@pytest.mark.parametrize(
+    ("species_id", "internal_name", "expected"),
+    [
+        (29, "Nidoran-F", "Nidoran♀"),
+        (32, "Nidoran-M", "Nidoran♂"),
+    ],
+)
+def test_for_page_uses_display_name_for_nidoran(
+    db, species_id, internal_name, expected
+):
+    pokemon = {
+        "id": species_id,
+        "name": internal_name,
+        "level": 26,
+        "shiny": False,
+        "type": ["Poison"],
+    }
+    assert for_page(pokemon)["name"] == expected
+    assert saved_pokemon_name(pokemon) == expected
 
 
 def test_the_active_pokemon_looks_like_the_players_own(db):

@@ -40,7 +40,6 @@ POKEDEX = json.loads(
 NO_BATTLE_EFFECT = {
     "healer": "cures an adjacent ally's status; Ankimon battles have no allies",
     "stalwart": "ignores move redirection, which only exists in double battles",
-    "shellarmor": "blocks critical hits; the engine never rolls one",
     "regenerator": "heals on switching out; Ankimon swaps team members outside the engine",
 }
 
@@ -49,11 +48,16 @@ def _id(name):
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
+def is_mega_or_primal(entry):
+    """Some forms have more to their name: Tatsugiri's is "Curly-Mega"."""
+    forme = entry.get("forme") or ""
+    return "Mega" in forme.split("-") or forme == "Primal"
+
+
 def mega_abilities():
     out = {}
     for key, entry in POKEDEX.items():
-        forme = entry.get("forme") or ""
-        if forme.startswith("Mega") or forme == "Primal":
+        if is_mega_or_primal(entry):
             for ability in (entry.get("abilities") or {}).values():
                 out.setdefault(_id(ability), []).append(key)
     return out
@@ -134,6 +138,45 @@ def ratio(
     return run(True) / base if base else float("inf")
 
 
+def acts_like(t, weather, plain):
+    """``weather`` does to moves and Speed what ``plain`` rain or sun does."""
+    for move in ("thunder", "hurricane", "weatherball", "solarbeam"):
+        for side in ("user", "opponent"):
+
+            def odds(sky):
+                st = state(mon(speed=200), mon(types=["ghost"]), sky)
+                pair = (move, "splash") if side == "user" else ("splash", move)
+                foe = "opponent" if side == "user" else "user"
+                return expected(st, *pair, lambda s: getattr(s, foe).active.hp < H)
+
+            t.assertAlmostEqual(odds(weather), odds(plain), msg=(move, side))
+    t.assertAlmostEqual(
+        damage(mon(), mon(types=["ghost"]), "weatherball", weather),
+        damage(mon(), mon(types=["ghost"]), "weatherball", plain),
+    )
+    for move in ("synthesis", "morningsun", "moonlight", "growth"):
+
+        def after(sky):
+            return [
+                (a.user.active.hp, boost(a.user.active, constants.ATTACK))
+                for _, a in outcomes(state(mon(hp=100), mon(), sky), move, "splash")
+            ]
+
+        t.assertEqual(after(weather), after(plain), move)
+        if move != "growth" or plain == constants.SUN:
+            t.assertNotEqual(after(weather), after(None), move)
+    for ability in ("swiftswim", "chlorophyll"):
+
+        def speed(sky):
+            st = state(mon(ability=ability), mon(), sky)
+            return get_effective_speed(st, st.user)
+
+        t.assertEqual(speed(weather), speed(plain), ability)
+        # Air Lock and Cloud Nine switch these off like any other weather.
+        st = state(mon(ability=ability), mon(ability="cloudnine"), weather)
+        t.assertEqual(get_effective_speed(st, st.user), speed(None), ability)
+
+
 def enter(st, both=True):
     bridge._apply_switch_in_effects(bridge.StateMutator(st), both_enter=both)
     return st
@@ -170,6 +213,16 @@ class Checks:
         t.assertTrue(
             all(s.weather == constants.HEAVY_RAIN for _, s in after), "Sunny Day fails"
         )
+        acts_like(t, constants.HEAVY_RAIN, constants.RAIN)
+        t.assertTrue(
+            all(
+                a.opponent.active.hp < H
+                for _, a in outcomes(
+                    state(mon(), mon(), constants.HEAVY_RAIN), "thunder", "splash"
+                )
+            ),
+            "Thunder never misses",
+        )
 
     def check_desolateland(self, t):
         st = enter(
@@ -181,6 +234,10 @@ class Checks:
         t.assertEqual(st.weather, constants.DESOLATE_LAND)
         t.assertEqual(
             damage(mon(), mon(types=["ground"]), "surf", constants.DESOLATE_LAND), 0
+        )
+        acts_like(t, constants.DESOLATE_LAND, constants.SUN)
+        t.assertGreater(
+            damage(mon(), mon(), "solarbeam", constants.DESOLATE_LAND), 0, "no charging"
         )
 
     def check_deltastream(self, t):
@@ -417,6 +474,61 @@ class Checks:
             st = state(mon(ability="parentalbond", speed=50), mon(hp=hp, speed=200))
             for _, after in outcomes(st, "bodyslam", "endure"):
                 t.assertEqual(after.opponent.active.hp, 1, f"Endure from {hp} HP")
+        # Each hit brings what the move does besides damage.
+        bond = mon(ability="parentalbond", speed=200)
+
+        def chance(move, happened, target=None):
+            return expected(state(bond, target or mon()), move, "splash", happened)
+
+        def target_boost(stat):
+            return lambda s: boost(s.opponent.active, stat)
+
+        t.assertEqual(chance("icywind", target_boost(constants.SPEED)), -2 * 0.95)
+        for move, stat, single in (
+            ("crunch", constants.DEFENSE, 0.2),
+            ("psychic", constants.SPECIAL_DEFENSE, 0.1),
+        ):
+            t.assertAlmostEqual(chance(move, target_boost(stat)), -2 * single, msg=move)
+        paralyzed = chance(
+            "bodyslam", lambda s: s.opponent.active.status == constants.PARALYZED
+        )
+        t.assertAlmostEqual(paralyzed, 1 - 0.7**2)
+        t.assertEqual(
+            chance("superpower", lambda s: boost(s.user.active, constants.ATTACK)), -2
+        )
+        t.assertEqual(
+            chance(
+                "superpower",
+                lambda s: boost(s.user.active, constants.ATTACK),
+                mon(hp=10),
+            ),
+            -1,
+            "a knocked-out target is hit once",
+        )
+        # The first hit breaks a Substitute, and the second gets through.
+        strong = mon(ability="parentalbond", speed=200)
+        strong.attack = 900
+        st = state(strong, mon())
+        st.opponent.active.volatile_status.add("substitute")
+        for _, after in outcomes(st, "return", "splash"):
+            t.assertNotIn("substitute", after.opponent.active.volatile_status)
+            t.assertLess(after.opponent.active.hp, H)
+        # A target that flinched doesn't get to move.
+        st = state(bond, mon())
+        flinched = expected(
+            st,
+            "headbutt",
+            "swordsdance",
+            lambda s: not target_boost(constants.ATTACK)(s),
+        )
+        t.assertAlmostEqual(flinched, 1 - 0.7**2)
+        shielded, bare = mon(ability="multiscale"), mon()
+        t.assertAlmostEqual(
+            damage(bond, shielded, "return") / damage(mon(), bare, "return"),
+            0.5 + 0.25,
+            delta=0.02,
+            msg="the second hit finds no Multiscale",
+        )
 
     def check_skilllink(self, t):
         # The engine folds Bullet Seed's average 3.2 hits into its power.
@@ -467,6 +579,52 @@ class Checks:
     def check_defiant(self, t):
         st = enter(state(mon(ability="intimidate"), mon(ability="defiant")))
         t.assertEqual(boost(st.opponent.active, constants.ATTACK), 1)
+        for ability, stat in (
+            ("defiant", constants.ATTACK),
+            ("competitive", constants.SPECIAL_ATTACK),
+        ):
+            for move in ("leer", "stringshot", "icywind", "screech"):
+                for side in ("user", "opponent"):
+                    foe, holder = mon(speed=200), mon(ability=ability)
+                    pair = (foe, holder) if side == "opponent" else (holder, foe)
+                    moves = (move, "splash") if side == "opponent" else ("splash", move)
+                    raised = {
+                        boost(getattr(a, side).active, stat)
+                        for _, a in outcomes(state(*pair), *moves)
+                    }
+                    t.assertIn(2, raised, (ability, move, side))
+        for _, after in outcomes(
+            state(mon(), mon(ability="defiant")), "growl", "splash"
+        ):
+            t.assertEqual(boost(after.opponent.active, constants.ATTACK), 1)
+        # Each stat counts, but only one that really fell.
+        noble = state(mon(speed=200), mon(ability="competitive"))
+        for _, after in outcomes(noble, "nobleroar", "splash"):
+            t.assertEqual(boost(after.opponent.active, constants.SPECIAL_ATTACK), 3)
+        for change in ("item", "defense_boost"):
+            holder = mon(ability="defiant")
+            st = state(mon(speed=200), holder)
+            setattr(
+                st.opponent.active, change, "clearamulet" if change == "item" else -6
+            )
+            for _, after in outcomes(st, "leer", "splash"):
+                t.assertEqual(boost(after.opponent.active, constants.ATTACK), 0, change)
+        # A drop that comes back at the holder is the other Pokémon's doing.
+        for ability, move, want in (
+            ("magicbounce", "growl", 1),
+            ("mirrorarmor", "growl", 1),
+            ("cottondown", "return", 2),
+        ):
+            st = state(mon(ability="defiant", speed=200), mon(ability=ability))
+            for _, after in outcomes(st, move, "splash"):
+                t.assertEqual(boost(after.user.active, constants.ATTACK), want, ability)
+        # What the holder does to itself doesn't count, and neither does a boost.
+        for move in ("closecombat", "swordsdance"):
+            for _, after in outcomes(
+                state(mon(ability="defiant"), mon()), move, "splash"
+            ):
+                want = 2 if move == "swordsdance" else 0
+                t.assertEqual(boost(after.user.active, constants.ATTACK), want, move)
 
     def check_drought(self, t):
         t.assertEqual(
@@ -550,10 +708,27 @@ class Checks:
 
     def check_technician(self, t):
         t.assertAlmostEqual(ratio("tackle", "attacker", "technician"), 1.5, delta=0.06)
+        for move in ("dualwingbeat", "bulletseed", "tailslap", "doublekick"):
+            t.assertAlmostEqual(
+                ratio(move, "attacker", "technician"), 1.5, delta=0.06, msg=move
+            )
+        t.assertEqual(ratio("return", "attacker", "technician"), 1)
 
     def check_sheerforce(self, t):
         # Crunch's secondary effect deals no damage of its own, unlike a burn.
         t.assertAlmostEqual(ratio("crunch", "attacker", "sheerforce"), 1.3, delta=0.06)
+        for move, cost in (("crunch", 0), ("earthquake", H / 10)):
+            st = state(mon(ability="sheerforce", item="lifeorb"), mon())
+            for _, after in outcomes(st, move, "splash"):
+                t.assertEqual(H - after.user.active.hp, cost, move)
+        st = state(mon(ability="sheerforce", item="lifeorb"), mon())
+        t.assertAlmostEqual(
+            expected(st, "crunch", "splash", lambda s: H - s.opponent.active.hp)
+            / damage(mon(ability="sheerforce"), mon(), "crunch"),
+            1.3,
+            delta=0.02,
+            msg="the orb still adds its power",
+        )
 
     def check_sandforce(self, t):
         t.assertAlmostEqual(
@@ -574,6 +749,8 @@ class Checks:
             1.5,
             delta=0.06,
         )
+        for weather in (constants.SUN, constants.DESOLATE_LAND):
+            t.assertEqual(ratio("crunch", "attacker", "solarpower", weather=weather), 1)
 
     def check_filter(self, t):
         t.assertAlmostEqual(ratio("shadowball", "defender", "filter"), 0.75, delta=0.06)
@@ -609,6 +786,38 @@ class Checks:
         t.assertGreater(
             ratio("tackle", "attacker", "scrappy", defender=mon(types=["ghost"])), 5
         )
+        ghost, water = mon(types=["ghost"]), mon(types=["water"])
+        for ability in ("scrappy", "mindseye"):
+            lopunny = mon(ability=ability, types=["normal", "fighting"])
+            for move in ("return", "closecombat", "superfang", "seismictoss"):
+                t.assertEqual(
+                    damage(lopunny, ghost, move), damage(lopunny, water, move), move
+                )
+            t.assertAlmostEqual(
+                damage(lopunny, mon(types=["ghost", "ice"]), "closecombat")
+                / damage(lopunny, ghost, "closecombat"),
+                2,
+                delta=0.02,
+                msg="the other type still counts",
+            )
+        for move in ("shadowball", "payback", "thunderbolt"):
+            t.assertEqual(
+                ratio(move, "attacker", "scrappy", defender=ghost), 1, "only two types"
+            )
+        ground = mon(types=["ghost", "ground"])
+        t.assertEqual(damage(mon(ability="scrappy"), ground, "thunderbolt"), 0)
+        absorbing = mon(types=["ghost"], ability="voltabsorb")
+        t.assertEqual(damage(mon(ability="scrappy"), absorbing, "thunderbolt"), 0)
+        gas = mon(types=["ghost"], ability="neutralizinggas")
+        t.assertEqual(
+            damage(mon(ability="scrappy"), gas, "tackle"), damage(mon(), gas, "tackle")
+        )
+        st = state(mon(ability="scrappy"), ghost)
+        t.assertAlmostEqual(
+            expected(st, "guillotine", "splash", lambda s: s.opponent.active.hp == 0),
+            0.3,
+            msg="one-hit knockouts too",
+        )
 
     def check_noguard(self, t):
         st = state(mon(ability="noguard", speed=200), mon())
@@ -618,6 +827,32 @@ class Checks:
                 for _, a in outcomes(st, "dynamicpunch", "splash")
             )
         )
+        for volatile in ("phantomforce", "shadowforce", "fly", "dig"):
+            for holder in ("user", "opponent", None):
+                hidden = mon(ability="noguard" if holder == "opponent" else None)
+                hidden.volatile_status.add(volatile)
+                user = mon(ability="noguard" if holder == "user" else None, speed=200)
+                st = state(user, hidden)
+                st.opponent.active.volatile_status.add(volatile)
+                hit = expected(
+                    st, "return", "splash", lambda s: s.opponent.active.hp < H
+                )
+                t.assertEqual(hit, 1 if holder else 0, (volatile, holder))
+
+    def check_shellarmor(self, t):
+        for ability in ("shellarmor", "battlearmor"):
+            for move in ("wickedblow", "flowertrick", "surgingstrikes"):
+                t.assertAlmostEqual(
+                    ratio(move, "defender", ability), 1 / 1.5, delta=0.03, msg=move
+                )
+            t.assertEqual(ratio("return", "defender", ability), 1)
+
+    def check_specialorder(self, t):
+        for side in ("user", "opponent"):
+            holder, foe = mon(ability="specialorder"), mon()
+            st = enter(state(*((holder, foe) if side == "user" else (foe, holder))))
+            raised = boost(getattr(st, side).active, constants.SPECIAL_ATTACK)
+            t.assertEqual(raised, 1, side)
 
     def check_unseenfist(self, t):
         st = state(mon(ability="unseenfist", speed=50), mon(speed=200))
@@ -709,6 +944,15 @@ class MegaAbilityTests(unittest.TestCase):
         )
         self.assertEqual(unchecked, [], "Mega/Primal abilities with no battle check")
 
+    def test_every_mega_has_one_ability(self):
+        """Its base species' other abilities aren't its own (Mega Baxcalibur had two)."""
+        several = {
+            key: list(entry["abilities"].values())
+            for key, entry in POKEDEX.items()
+            if is_mega_or_primal(entry) and len(entry["abilities"]) != 1
+        }
+        self.assertEqual(several, {})
+
     def test_mega_abilities_behave(self):
         checks = Checks()
         for ability, holders in sorted(mega_abilities().items()):
@@ -716,6 +960,61 @@ class MegaAbilityTests(unittest.TestCase):
                 continue
             with self.subTest(ability=ability, holders=holders[:3]):
                 getattr(checks, f"check_{ability}")(self)
+
+    def switched(self, wild, *team):
+        """The battle against ``wild`` as each of ``team`` in turn faces it."""
+        from harness.fixtures import build_pokemon
+
+        def build(species, ability):
+            return build_pokemon(
+                {
+                    "species": species,
+                    "ability": ability,
+                    "moves": ["splash"],
+                    "level": 50,
+                }
+            )
+
+        wild, battle, reset = build(*wild), None, 1
+        for member in team:
+            battle = bridge.prepare_battle_state(build(*member), wild, battle, reset)
+            reset = bridge.COMPANION_SWITCH
+        return battle
+
+    def test_a_wild_trace_waits_for_an_ability_it_can_copy(self):
+        wild = ("alakazammega", "Trace")
+        untraceable = ("aegislash", "Stance Change")
+        battle = self.switched(wild, untraceable)
+        self.assertEqual(battle.opponent.active.ability, "trace")
+        battle = self.switched(wild, untraceable, ("gyarados", "Intimidate"))
+        self.assertEqual(battle.opponent.active.ability, "intimidate")
+        self.assertEqual(boost(battle.user.active, constants.ATTACK), -1)
+        # One that has copied an ability keeps it.
+        battle = self.switched(
+            wild, ("gyarados", "Intimidate"), ("ninetales", "Drought")
+        )
+        self.assertEqual(battle.opponent.active.ability, "intimidate")
+
+    def test_neutralizing_gas_ends_a_primal_weather_until_it_leaves(self):
+        gas, other = ("weezing", "Neutralizing Gas"), ("snorlax", "Immunity")
+        for wild, weather in (
+            (("kyogreprimal", "Primordial Sea"), constants.HEAVY_RAIN),
+            (("groudonprimal", "Desolate Land"), constants.DESOLATE_LAND),
+            (("rayquazamega", "Delta Stream"), battle_abilities.DELTA_STREAM),
+        ):
+            with self.subTest(wild=wild):
+                self.assertEqual(self.switched(wild, other).weather, weather)
+                self.assertIsNone(self.switched(wild, other, gas).weather)
+                self.assertEqual(self.switched(wild, gas, other).weather, weather)
+                again = self.switched(wild, other, gas, gas, other)
+                self.assertEqual(again.weather, weather)
+        # Zacian's sword rises once in a battle, whatever comes and goes.
+        zacian = ("zacian", "Intrepid Sword")
+        battle = self.switched(zacian, other, gas, other, gas, other)
+        self.assertEqual(boost(battle.opponent.active, constants.ATTACK), 1)
+        # An ability that was never switched off doesn't start over.
+        battle = self.switched(("gyarados", "Intimidate"), other, other)
+        self.assertEqual(boost(battle.user.active, constants.ATTACK), 0)
 
     def test_install_is_idempotent(self):
         from Ankimon.poke_engine import damage_calculator, instruction_generator

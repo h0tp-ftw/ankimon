@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 
-# Lean config: real code review on PRs (advisory, never blocks merges), short PR
-# output, and on issues only labels plus one short note (no auto coding plans).
+# Lean config: on PRs that are ready for review, request changes for Major and
+# Critical problems and approve otherwise. Drafts are left alone. On issues, only
+# labels plus one short note (no auto coding plans).
 # Keys left out use CodeRabbit's defaults (see the schema). inheritance stays off,
 # so organisation settings cannot add noise back.
 language: en-AU
@@ -13,21 +14,34 @@ early_access: true
 inheritance: false
 
 reviews:
-  profile: chill
-  # Advisory only: no "changes requested" / auto-approve reviews. Merges are
-  # gated by the required human approvals and CI, not by CodeRabbit.
+  # Only Major and Critical findings become comments on the code.
+  profile: quiet
+  # Request changes for Major and Critical findings, approve otherwise. The approval
+  # counts as one of the two that main requires, so a person still has to approve.
+  # Authors can't approve their own PR with "@coderabbitai approve".
   auto_approvals:
-    enabled: false
+    enabled: true
+    min_blocking_severity: major
+    allow_author_approval: false
+  # Guides the Merge Risk rating in the walkthrough. The rating is for people to read:
+  # it doesn't change the verdict.
+  merge_risk_instructions: |
+    Ankimon is an Anki add-on that keeps each player's progress in one local SQLite
+    database. Players can't easily undo a bad update.
+    High risk: changes to how saves are written, migrated, synced, restored or deleted
+    (pyobj/database_manager.py, pyobj/migration_dialog.py, pyobj/ankimon_sync.py,
+    pyobj/ankiweb_sync.py), and to the release workflow or the updater
+    (.github/workflows/release.yml, changelog.py, ankiweb_updates.py).
+    Moderate risk: changes to startup, profile switching or hook registration
+    (__init__.py, startup.py, singletons.py, profile_hooks.py), to code that runs on
+    every card review, or to support for older Anki versions (older_anki.py).
+    Low risk: changes only to documentation, tests, the harness, text or styling.
   # No skipped / paused / rate-limit status messages in the walkthrough.
   review_status: false
 
-  # Walkthrough: collapsed, short summary; extra walkthrough sections switched off.
+  # Walkthrough: collapsed, with the summary and the extra sections switched off.
   collapse_walkthrough: true
-  high_level_summary_in_walkthrough: true
-  high_level_summary_instructions: >-
-    At most 5 short bullets, no headings and no per-file lists. Lead with the
-    user-visible impact. Call out any change to saved user data, setting defaults,
-    Anki/PyQt compatibility, release packaging, or bundled Pokémon data.
+  high_level_summary: false
   auto_title_instructions: >-
     Imperative Conventional Commit title with a concise scope, e.g.
     fix(battle): prevent duplicate experience awards.
@@ -125,11 +139,12 @@ reviews:
         Low-impact, non-urgent polish, optional cleanup, cosmetic tweaks, or rare
         edge cases that can safely wait.
 
-  # Drafts are reviewed too (most work here starts as a draft). Automatic
-  # re-reviews pause after the default 5 commits; "@coderabbitai review" resumes.
+  # Drafts are skipped, which leaves the free reviews (they run out on busy days) for
+  # PRs that are ready. A PR gets no verdict if it hits the limit, or once automatic
+  # reviews pause after 5 reviewed pushes: comment "@coderabbitai review" for one.
   auto_review:
     enabled: true
-    drafts: true
+    drafts: false
     ignore_title_keywords:
       - "DO NOT REVIEW"
     base_branches:
@@ -223,6 +238,11 @@ reviews:
     - "!**/*.otf"
 
   path_instructions:
+    - path: "**/*"
+      instructions: |
+        Report only Major and Critical problems: a bug players would notice, a crash,
+        lost or corrupted saves, a security hole, or a break on a supported Anki
+        version. Leave out anything smaller, and don't raise its severity to report it.
     - path: "**/*.py"
       instructions: |
         Treat this as an Anki add-on running inside a long-lived desktop process.

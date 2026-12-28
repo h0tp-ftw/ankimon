@@ -33,6 +33,7 @@ from ..functions.friendship_evolution import (
     is_evening,
 )
 from ..functions.gift_codes import giver_name, why_not_traded
+from ..functions.gift_lock import saved_trainer_level, unlock_level, why_locked
 from ..functions.item_usage import (
     BAG_ONLY_ITEMS,
     UNIMPLEMENTED_ABILITY_ITEMS,
@@ -79,7 +80,7 @@ from ..move_names import format_move_description, format_move_name
 from ..pyobj.pokemon_obj import PokemonObject
 from ..resources import addon_dir
 from ..services import services
-from ..utils import get_item_sprite_path, get_tier_by_id, give_item, split_tiers
+from ..utils import get_item_sprite_path, get_tier_by_id, split_tiers
 
 # The stats of a record: the key and the English text of their names.
 STATS = {
@@ -518,6 +519,9 @@ class PcData:
                 tile[key] = 1
         if entry.gift:
             tile["g"] = self._gift(record)
+        unusable = why_locked(record, services.db)
+        if unusable:
+            tile["unusable"] = unusable
         mark = self._safely(None, self._evolution_mark, record, entry)
         if mark:
             tile["evo"] = mark
@@ -589,6 +593,12 @@ class PcData:
             if entry.gift
             else None,
             "kept": self._safely("", why_not_traded, record),
+            "unusable": why_locked(record, services.db),
+            # For the lock: the player's own level, and the one that they need
+            "trainer": {
+                "now": saved_trainer_level(services.db),
+                "need": unlock_level(record),
+            },
             "gender": gender if gender in ("M", "F") else "N",
             "types": [{"t": t, "n": type_name(t, t)} for t in entry.types],
             **self._own_sprite(record, entry),
@@ -955,15 +965,19 @@ class PcData:
         row = next(self._rows([individual_id]))[0]
         return record, row
 
-    def ready_evolution(self, individual_id):
-        """The species of a Pokémon, and the one it can evolve into right now."""
+    def possible_evolution(self, individual_id, target):
+        """The species of a Pokémon that can evolve into ``target`` right now, and the
+        item from the bag that this uses up, if any."""
         record, entry = self._record(individual_id)
-        routes = evolution_routes(
+        found = evolution_routes(
             record, friendship_time_enabled=self._friendship_and_time()
         )
-        if routes["ready_id"] is None:
-            raise Refused(routes["status"] or f"{entry.shown} can't evolve right now.")
-        return record["id"], routes["ready_id"]
+        for route in found["routes"]:
+            if route["id"] == target and route["now"]:
+                return record["id"], route["item"]
+        # With another one ready, the status is not about what was asked.
+        why = found["status"] if found["ready_id"] is None else ""
+        raise Refused(why or f"{entry.shown} can't evolve right now.")
 
     def _not_in_battle(self, individual_id, action):
         record, entry = self._record(individual_id)
@@ -1049,18 +1063,15 @@ class PcData:
     def traded(self, record, row):
         """Clean up after a trade in the trade window. Return the id of the new Pokémon.
 
-        A code carries no items, so what the old Pokémon held goes back to the bag.
+        The trade itself returns any held item to the bag and removes the traded
+        Pokémon from the team; clear any wishlist goal that the returned item reached.
         """
         self.forget()
         db, individual_id = services.db, str(record["individual_id"])
         if db.get_pokemon(individual_id) is not None:
             return None
-        # This is now getting handled in the trade itself.
-        # if record.get("held_item"):
-        #     give_item(record["held_item"])
-        # db.save_team(
-        #    [m for m in db.get_team() if str(m["individual_id"]) != individual_id]
-        #)
+        if record.get("held_item"):
+            drop_reached_goal(record["held_item"])
         new = db.execute(
             "SELECT individual_id FROM captured_pokemon WHERE rowid = ?", (row,)
         ).fetchone()

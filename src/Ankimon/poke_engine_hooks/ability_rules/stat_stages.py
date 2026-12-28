@@ -1,4 +1,5 @@
-"""Stat stages: Simple doubles them, Mirror Armor reflects them, and who may lower them.
+"""Stat stages: Simple doubles them, Mirror Armor reflects them, Defiant answers them, and
+who may lower them.
 
 Every stat change the engine resolves for a move goes through
 ``get_instructions_from_boosts``. It refuses every drop for Clear Body, Full
@@ -9,6 +10,10 @@ stage change first and hands the engine the part that lands on the holder.
 A move's user causes the changes the move makes, except where the opponent turns
 them back on it: Silk Trap's Speed drop, and a move Magic Bounce returns. The
 engine writes both into the move as if they were the user's own.
+
+Defiant and Competitive answer each stat that another Pokémon lowers with two stages of
+their own. The engine wrote those into the move, for moves with a single target only
+(so not Growl or Icy Wind), and also when nothing was lowered in the end.
 """
 
 from contextlib import contextmanager
@@ -16,6 +21,7 @@ from contextvars import ContextVar
 from typing import NamedTuple, Optional
 
 from ...poke_engine import constants, find_state_instructions, instruction_generator
+from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities.modify_attack_against import (
     ability_modify_attack_against,
 )
@@ -36,6 +42,8 @@ _ACTIVE = instruction_generator.get_side_from_state
 _CONTRARY = "contrary"
 _MIRROR_ARMOR = "mirrorarmor"
 _SIMPLE = "simple"
+#: The stat that rises when another Pokémon lowers one.
+_ANSWERS = {"defiant": constants.ATTACK, "competitive": constants.SPECIAL_ATTACK}
 #: Abilities that decide what becomes of a stage change.
 _DECIDING = constants.IMMUNE_TO_STAT_LOWERING_ABILITIES | {
     _CONTRARY,
@@ -149,7 +157,10 @@ def _for_holder(holder, striker, boosts, behind_substitute):
             # A Clear Amulet acts before Mirror Armor does.
             if refuses_drop(ability, item, stat):
                 continue
-            if ability == _MIRROR_ARMOR and holder.get_boost_from_boost_string(stat) > -_MAX:
+            if (
+                ability == _MIRROR_ARMOR
+                and holder.get_boost_from_boost_string(stat) > -_MAX
+            ):
                 # A fainted holder sends nothing back.
                 if holder.hp > 0:
                     reflected[stat] = stages
@@ -178,7 +189,9 @@ def _for_striker(striker, holder, reflected):
     item = effective_item(striker, holder)
     changes = {}
     for stat, stages in reflected.items():
-        stages = _as_simple_doubles_it(ability, _as_contrary_inverts_it(ability, stages))
+        stages = _as_simple_doubles_it(
+            ability, _as_contrary_inverts_it(ability, stages)
+        )
         if stages < 0 and refuses_drop(ability, item, stat):
             continue
         current = striker.get_boost_from_boost_string(stat)
@@ -186,6 +199,45 @@ def _for_striker(striker, holder, reflected):
         if delta:
             changes[stat] = delta
     return changes
+
+
+def _answer(mutator, side, outcome, first_added):
+    """Have Defiant or Competitive answer the drops that ``outcome`` brought ``side``.
+
+    ``first_added``: where in ``outcome`` the changes begin that the other side caused.
+    """
+    lowered = sum(
+        step[0] == constants.MUTATOR_BOOST and step[1] == side and step[3] < 0
+        for step in outcome.instructions[first_added:]
+    )
+    if not lowered:
+        return
+    mutator.apply(outcome.instructions)
+    try:
+        holder = _ACTIVE(mutator.state, side).active
+        foe = _ACTIVE(mutator.state, _OPPOSITE[side]).active
+        stat = _ANSWERS.get(effective_ability(holder, foe))
+        if stat is None or holder.hp <= 0:
+            return
+        gained = min(2 * lowered, _MAX - holder.get_boost_from_boost_string(stat))
+    finally:
+        mutator.reverse(outcome.instructions)
+    outcome.add_instruction((constants.MUTATOR_BOOST, side, stat, gained))
+
+
+def _answered(original):
+    def get_instructions_from_boosts(
+        mutator, side_string, boosts, accuracy, instruction
+    ):
+        first_added = len(instruction.instructions)
+        results = original(mutator, side_string, boosts, accuracy, instruction)
+        source = _cause.get().side
+        if isinstance(boosts, _TurnedBack) or source == _OPPOSITE[side_string]:
+            for outcome in results:
+                _answer(mutator, side_string, outcome, first_added)
+        return results
+
+    return get_instructions_from_boosts
 
 
 def _reflect(mutator, source, reflected, results, landed):
@@ -207,8 +259,10 @@ def _reflect(mutator, source, reflected, results, landed):
             )
         finally:
             mutator.reverse(outcome.instructions)
+        first_added = len(outcome.instructions)
         for stat, delta in changes.items():
             outcome.add_instruction((constants.MUTATOR_BOOST, source, stat, delta))
+        _answer(mutator, source, outcome, first_added)
         out.append(outcome)
     return out
 
@@ -228,7 +282,9 @@ def _decides_stages(state, side_string):
 
 
 def _boosts(original):
-    def get_instructions_from_boosts(mutator, side_string, boosts, accuracy, instruction):
+    def get_instructions_from_boosts(
+        mutator, side_string, boosts, accuracy, instruction
+    ):
         if (
             instruction.frozen
             or not boosts
@@ -244,7 +300,9 @@ def _boosts(original):
         try:
             holder = _ACTIVE(mutator.state, side_string).active
             striker = (
-                None if source in (None, side_string) else _ACTIVE(mutator.state, source).active
+                None
+                if source in (None, side_string)
+                else _ACTIVE(mutator.state, source).active
             )
             if turned_back:
                 # Contrary's own hook saw these as aimed at the opponent.
@@ -266,7 +324,9 @@ def _boosts(original):
                     in instruction.instructions[cause.began :]
                 )
             )
-            kept, reflected, hide = _for_holder(holder, striker, boosts, behind_substitute)
+            kept, reflected, hide = _for_holder(
+                holder, striker, boosts, behind_substitute
+            )
         finally:
             mutator.reverse(instruction.instructions)
         if not kept and reflected:
@@ -277,7 +337,11 @@ def _boosts(original):
         if hide:
             with EngineView(lambda: [(holder, hide, ())]) as view:
                 results = original(
-                    SteppedMutator(mutator, view), side_string, kept, accuracy, instruction
+                    SteppedMutator(mutator, view),
+                    side_string,
+                    kept,
+                    accuracy,
+                    instruction,
                 )
         else:
             results = original(mutator, side_string, kept, accuracy, instruction)
@@ -292,7 +356,13 @@ def _boosts(original):
 def _action(original):
     # A move's user causes every stat change the engine resolves for it.
     def resolve(
-        mutator, attacking_move, defending_move, attacker, defender, first_move, instructions
+        mutator,
+        attacking_move,
+        defending_move,
+        attacker,
+        defender,
+        first_move,
+        instructions,
     ):
         striker = _ACTIVE(mutator.state, attacker).active
         holder = _ACTIVE(mutator.state, defender).active
@@ -328,7 +398,10 @@ def _action(original):
 
 def _turned_back(defender, move, resolved):
     """Whether the opponent put the stages in ``resolved`` on the user of ``move``."""
-    if not resolved.get(constants.BOOSTS) or resolved[constants.TARGET] != constants.SELF:
+    if (
+        not resolved.get(constants.BOOSTS)
+        or resolved[constants.TARGET] != constants.SELF
+    ):
         return False
     if aims_at_holder(move):
         return True
@@ -360,7 +433,23 @@ def _move(original):
 
 def install():
     layer(instruction_generator, "get_instructions_from_boosts", "stat_stages", _boosts)
-    layer(find_state_instructions, "update_attacking_move", "stat_stages.turned_back", _move)
+    for ability in _ANSWERS:
+        modify_attack_against.ability_lookup.pop(ability, None)
     layer(
-        find_state_instructions, "get_state_instructions_from_move", "stat_stages.source", _action
+        instruction_generator,
+        "get_instructions_from_boosts",
+        "stat_stages.answered",
+        _answered,
+    )
+    layer(
+        find_state_instructions,
+        "update_attacking_move",
+        "stat_stages.turned_back",
+        _move,
+    )
+    layer(
+        find_state_instructions,
+        "get_state_instructions_from_move",
+        "stat_stages.source",
+        _action,
     )

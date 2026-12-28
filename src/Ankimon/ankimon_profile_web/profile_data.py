@@ -9,6 +9,7 @@ payloads the profile.js / team.js pages consume.
 import json
 import re
 
+from ..functions.gift_lock import UNLOCK_LEVEL, why_locked
 from ..services import services
 
 from ..utils import get_all_sprites, POKEMON_NAME_LOOKUP
@@ -746,6 +747,8 @@ class ProfileData:
         holder = self._resolve_stub(xp_share, members) if xp_share else None
         if xp_share and holder is None and self._is_gone(xp_share):
             xp_share = None
+        if holder and holder.get("unusable"):  # It gets no XP.
+            xp_share = holder = None
 
         # companion/companion_info expose the current main Pokémon as a ready
         # read-seam for the deferred Active Companion picker (team.js does not
@@ -807,6 +810,9 @@ class ProfileData:
             stub["s"] = 1
         if p.get("gift_id"):
             stub["g"] = 1
+        unusable = why_locked(p, services.db)
+        if unusable:
+            stub["unusable"] = unusable
         return stub
 
     def get_roster_data(self):
@@ -828,7 +834,8 @@ class ProfileData:
                             THEN json_extract(data, '$.gender') END AS spinda_gender,
                        CASE WHEN pokedex_id = 327
                             THEN json_extract(data, '$.nature') END AS spinda_nature,
-                       json_extract(data, '$.gift_id') AS gift_id
+                       json_extract(data, '$.gift_id') AS gift_id,
+                       json_extract(data, '$.unlock_level') AS unlock_level
                 FROM captured_pokemon
                 ORDER BY COALESCE(json_extract(data, '$.cp'), 0) DESC,
                          level DESC, name ASC
@@ -861,6 +868,9 @@ class ProfileData:
                 entry["s"] = 1
             if row[9]:
                 entry["g"] = 1
+            unusable = why_locked({UNLOCK_LEVEL: row[10]}, services.db)
+            if unusable:
+                entry["unusable"] = unusable
             # Mega/Gmax & other forme ids (>= 10000) have no sprite at
             # front_default/<id>.png — the stored pokedex_id is a forme id. Resolve
             # via the addon's own sprite logic (get_sprite_path), which falls back
@@ -917,6 +927,16 @@ class ProfileData:
             print(f"[Ankimon] profile: CP calc failed for {individual_id}: {e}")
             return 0
 
+    @staticmethod
+    def _why_locked(ids):
+        """Why the player can't use one of these Pokémon yet, or ""."""
+        for ind_id in filter(None, ids):
+            p = services.db.get_pokemon(ind_id)
+            if p and why_locked(p, services.db):
+                name = _local_species_name(p.get("name"), p.get("id"))
+                return why_locked(p, services.db, name)
+        return ""
+
     def handle_save_team(self, team_ids, xp_share_id, companion_id, loaded_ids):
         """Persist the chosen team + XP Share holder.
 
@@ -946,8 +966,11 @@ class ProfileData:
 
         try:
             is_current = loaded_ids == self._saved_team_ids()
+            locked = self._why_locked([*clean_ids, xp_share_id, companion_id])
         except Exception as e:
             return {"ok": False, "message": f"Failed to save team: {e}"}
+        if locked:
+            return {"ok": False, "message": f"{locked} Nothing was saved."}
         if not is_current:
             reason = (
                 "could not be read before"

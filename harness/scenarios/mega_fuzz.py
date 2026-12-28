@@ -167,6 +167,7 @@ def _pc_action(rng, ask):
     choices = ask("getMoveChoices", iid)
     items = ask("getItemChoices").get("items", [])
     known = [move["m"] for move in details.get("moves", [])]
+    routes = (details.get("evolution") or {}).get("routes", [])
     offered = [move["m"] for key in ("level", "tms") for move in choices.get(key, [])]
     slot, shown = rng.randint(-1, 4), json.dumps(known)
     return rng.choice(
@@ -180,7 +181,7 @@ def _pc_action(rng, ask):
             ("giveItem", iid, rng.choice([i["item"] for i in items] + ["potion"])),
             ("takeItem", iid),
             ("makeActive", iid),
-            ("evolve", iid),
+            ("evolve", iid, rng.choice([route["id"] for route in routes] + [1])),
             ("trade", iid),
             ("release", iid),
         ]

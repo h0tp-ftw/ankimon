@@ -123,9 +123,16 @@ sprites](screenshots/profile/no-sprites.png).
   wherever that of a shiny one is gold. It can be traded unless the giver said no, which is
   in the row of `pokemon_history` that says that the gift was opened. Only `why_not_traded`
   in `gift_codes.py` decides it. A trade code has no place for the mark, so the other player
-  gets a Pokémon like any other. The pop-up closes with the window like the sprite chooser, but
-  not while the server answers. If the player may choose the Pokémon and hasn't yet, the
-  answer brings a **Choose your Pokémon** button for the page in the browser.
+  gets a Pokémon like any other.
+  The giver can also lock a gift until the player has a certain trainer level. The lock
+  doesn't stop a trade, but until then the Pokémon can't be used: it can't be active, in the
+  team, in a phone battle or the holder of XP Share. The pop-up says so. The level is in the
+  record for good (`unlock_level`) and in the code of a trade, so the next owner needs it,
+  too, and both need an Ankimon that knows locks. The trade window tells both players which
+  level it needs. Ask `why_locked` in `gift_lock.py` each time, and never save the answer.
+  The pop-up closes with the window like the sprite chooser, but not while the server
+  answers. If the player may choose the Pokémon and hasn't yet, the answer brings a **Choose
+  your Pokémon** button for the page in the browser.
 - A show plays over the whole window when a gift opens (`gift_shows`). The first gift always
   has [the giant](screenshots/profile/gift-giant.png), then come [the
   courier](screenshots/profile/gift-moose.png), [the paper](screenshots/profile/gift-unwrap.png),
@@ -161,10 +168,13 @@ Today's shop and the bag head the sidebar. Both use the same categories, search
 and tiles.
 
 - The panel on the right opens when the player picks an item and shows what it does and
-  its actions. The X or Escape closes it, as in the Ankidex, so the list gets the space
-  back. The picked item stays at the same height when the list is laid out again. The
-  main action comes first: **Buy** in the shop, and the item's use in the bag. In a
-  narrow window the panel opens under the list.
+  its actions. The X or Escape closes it, as in the Ankidex. The main action comes first:
+  **Buy** in the shop, and the item's use in the bag. In a narrow window the panel opens
+  under the list.
+- Opening the panel moves no item, as in the Pokémon PC. It covers the last column, and the
+  list glides over by one column for an item in that one. An arrow stands on the side that
+  has more. `items.css` sets how many columns fit. Just above the narrow layout the title,
+  the search field and the pictures are smaller, so that three do.
 - The lists scroll without a bar.
 - The shop has Poké Balls and a cure for each lasting condition every day, with a daily
   limit (`DAILY_LIMITS` in `ankimon_shop.py`). They come first, under **Every day**, and the
@@ -177,8 +187,15 @@ and tiles.
   turn the button off and say what is missing: "You need 2,140¥ more." While a
   Poké Ball is picked, the panel compares the five best balls that the player owns:
   the bar is the chance now, and its outline the chance at 1 HP. All of it follows the
-  battle while the window is open. The first time only, a
+  battle while the window is open. In a short window the ball's picture is beside its name,
+  to leave room for them. The first time only, a
   callout with an arrow points at an outline, and any click or key closes it.
+- **Sell** pays half of the price, as in most Pokémon games (`item_selling.py`). One pop-up
+  asks how many and shows what the player will have. Up to ten, each number has its mark to
+  click. A pull of 22px is enough for the next number, because the handle would otherwise
+  stay put until halfway there, which is far with two or three. For an item
+  that the shop doesn't take, the button is off and says **Can't be sold**: one without a
+  price, a TM and what is never used up. Sales don't count toward the 400¥ a day from reviews.
 - Say what happened once, in the message at the top. No pop-up repeats it.
 - The categories open under the list that you are in. The other list opens at the
   same category. While a category is open, the arrow on its list leads back to
@@ -187,11 +204,12 @@ and tiles.
   such as POKéMON. In English, a healing item says only what it restores here.
 - An action never moves the selection to another item, and Enter on a tile only
   goes to the main action. Pressing it again after the last purchase you can
-  afford doesn't use the item. Holding Enter acts once.
+  afford doesn't use the item. Holding Enter acts once. When the last one of an item is
+  sold or used, the arrow keys go on from its place in the list.
 - Every Pokémon choice uses the same picker: who evolves, who holds the item and
   who gives it back.
 
-See also the [bag](screenshots/items/bag.png), the
+See also the [bag](screenshots/items/bag.png), a [sale](screenshots/items/sell.png), the
 [picker](screenshots/items/picker.png), the
 [reroll](screenshots/items/reroll.png), [light mode](screenshots/items/light.png)
 and a [narrow window without sprites](screenshots/items/narrow-no-sprites.png).
@@ -392,8 +410,8 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   its type got lost between all the sprites. Teal stays apart from the blue of the open
   tile and from gold. Every 7 seconds a light crosses the cards, as on a foil card, and passes over the
   box from its upper left corner. All cards share one clock (`paintBox` in `pc.js`), so a
-  new favorite joins in. Under the mouse the card turns blue and keeps its teal line. When
-  it is open, it looks like any open tile.
+  new favorite joins in. Under the mouse and while it is open, a card stays as it is, or
+  the click would hide what makes it special. A blue line says that it is open.
 - The one Pokémon with the most friendship, the best friend, is on a pink card with small
   hearts. If it is a favorite as well, the light on the pink is teal. A card that was half
   pink and half teal split its name. Without animations the teal light stands still in the
@@ -437,12 +455,20 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   scrambled names of the Discovery Map. A link is dashed until that step can happen, and
   then solid with sparks. **Map links by type** in Settings colors these links, too.
 - The tree fills its place. Tiles grow up to the size of their sprites, then the links get
-  longer. In a low window, the earlier stages make room. Eevee has more evolutions than fit
-  side by side, so it gets a list with the same links.
-- Each thing that an evolution needs has its own line, and what is done gets a tick. For a
+  longer. In a low window, the earlier stages make room, and then the Pokémon itself, as its
+  large picture is right above. Eevee has more evolutions than fit side by side, so it gets
+  a list with the same links.
+- Each thing that an evolution needs has its own line. What is done gets a tick and steps
+  back, and what is missing is bright and bold, so that the two can't be mixed up. For a
   regional form, the line names the **Active region** setting: "in Hisui" sounded like a
-  place to travel to. A Stantler that only waits for that gets **Switch region**, which
-  opens the setting. The others can still become something else.
+  place to travel to.
+- One wide **Evolve** button is with the other buttons, because a button in each row was too
+  cramped. It is about the evolution that the player clicked, which has the blue fill of a
+  picked tile, or about the only one that is possible. Below its name it says what will be
+  used up. If it can't happen, the button is grey and says why. For a Stantler that only
+  waits for its region, it is **Switch region** and opens the setting.
+- If several are possible and none is picked, the button opens a pop-up with all of them.
+  What can happen now comes first, there and in the tree.
 - The clock at the foot of the sidebar is a disc, one part day and the other night, that
   turns behind the hills once a day (`sky.js`). What is under the arrow is now, and what
   comes next is on the left. It has the hours from Settings that decide evolutions. The
@@ -462,6 +488,13 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   (`get_gift_note`), so it needs nothing from the code that saves a Pokémon.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
   **Trade** for a gift that the giver wants the player to keep.
+- A gift that waits for a trainer level is in the chains of the Ankidex (`px-chains`), on
+  its tile and in the details. They shake under the mouse. It earns no XP, so in place of
+  that a bar goes from Lv 1 to the level that it waits for, with the Ankidex's ball where
+  the player is, and the Pokémon's own level is under it. The words always say "your trainer
+  level" and where the player is, or it could be taken for the level of the Pokémon. **Make
+  active** is off, and a click on it opens the tip that says why (`tipNow`). Pointing at it
+  doesn't.
 
 The rules for locks are in `functions/move_locks.py`. Anything that changes a Pokémon's
 moves goes through `change_moves` there. See also the
@@ -531,6 +564,46 @@ Catch, Defeat and Pause & Save during a replay.
 | Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [A Legendary appears](screenshots/mobile-reviews/rare.png) · [Diancie breaks the page](screenshots/mobile-reviews/blast.png) · [Legendary](screenshots/mobile-reviews/blast-legendary.png) · [Shiny](screenshots/mobile-reviews/blast-shiny.png) · [Mythical](screenshots/mobile-reviews/blast-mythical.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
 | Auto-resolve | [Results](screenshots/mobile-reviews/results.png) |
 | Battle History | [List](screenshots/mobile-reviews/history.png) |
+
+## AnkiSync
+
+![The save on its card and what can be done with it](screenshots/ankisync/receiving-mode.png)
+
+The [AnkiSync](ankisync.md) window is one web page, `ankisync_web/`, in a small window of
+its own (`pyobj/ankisync_window.py`). Python sends it one step at a time through
+`services.ui.choose_sync` and waits for one answer.
+
+- **One question in each window.** The save is on a card on the left, and what can be done
+  with it on the right. The card has the same size and place in every window, so that it
+  doesn't jump, and what is beside it fills its height. There is nothing else: no icons, no
+  steps to follow and no dialogue box. If a step needs a picture to explain it, change the
+  order of the steps first.
+- The window is as large as its page, which reports its size. It is out of sight until then.
+- Every step that comes from another one leads back to it, with the arrow beside its title
+  or with Escape. **Cancel** on a yes or no question does the same. `_ask(..., back=...)`
+  takes what opens the step before, and it shows what the player saw there.
+- The window's own X closes it from anywhere and never decides anything, so there is no
+  other button for that.
+- [Two saves](screenshots/ankisync/offline-conflict.png) share one table with the names in
+  the middle. Under the main Pokémon it has only what differs, and the side that has more
+  says how much. A third save has no side to face, so the names move to the left.
+- [Earlier saves](screenshots/ankisync/revision-history.png) have pages of four, which are
+  as high as the card. Left and right turn the page. Each row says when that save was last
+  played, because the Pokémon is often the same.
+- Nothing is chosen in advance. An answer in the first third of a second is ignored, so a
+  double click can't answer the next question.
+- Anki syncs before the words show up. The other computer can then join at any time.
+- The menu looks at the shared save before it opens, and its title says how that stands.
+- Other screens ask their questions here too, such as the Rotom Catalog. Several options
+  become rows.
+- The red strip in the reviewer (`pyobj/sync_warning.py`) is a Qt widget, because it must
+  show with the HUD turned off. It never takes the keyboard from the card. What it says
+  must stay true while the player goes on, because it isn't updated on every card.
+- A web page that asks a question here must do so through `_answer_later` in `shop_obj.py`.
+  Qt loads no page while another one waits for an answer from Python.
+
+`python -m harness.checks.probe_real_ankisync` answers every step in a real browser and
+checks the strip. Add a folder name to save pictures.
 
 ## Color theme
 

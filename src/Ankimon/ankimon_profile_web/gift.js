@@ -77,7 +77,7 @@
         show.end();
         nextShow();
         for (const box of boxes) box.value = '';
-        $('gift-from').textContent = $('gift-note').textContent = '';
+        $('gift-from').textContent = $('gift-note').textContent = $('gift-lock').textContent = '';
         askForCode();
     }
 
@@ -111,7 +111,7 @@
     // The note and the names are only ever set as text.
     let last = null;
     window.showGift = function (answer) {
-        const {problem, choose, name, level, shiny, sprite, art, note, from} = last = answer;
+        const {problem, choose, name, level, shiny, sprite, art, note, from, unusable} = last = answer;
         if (!name) {
             show.end();
             askForCode(problem, choose);
@@ -122,6 +122,7 @@
         $('gift-name').parentElement.classList.toggle('px-shiny', shiny);
         $('gift-level').textContent = `Lv ${level}`;
         $('gift-from').textContent = from ? `From ${from}` : '';
+        $('gift-lock').textContent = unusable || '';
         $('gift-note').textContent = note;
         $('gift-note').classList.toggle('upright', /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(note));
         place(...(art || [0, 0, 96, 96, 96, 96]));

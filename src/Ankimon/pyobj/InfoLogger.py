@@ -1,7 +1,34 @@
+import contextlib
 import logging
 import os
 
 from ..events import events
+
+
+@contextlib.contextmanager
+def log_file_closed():
+    """Close ``app.log``, and drop messages instead of opening it again.
+
+    The first message afterwards opens the file, or a new one if it is gone.
+    """
+    handlers = {
+        handler
+        for name in ("ShowInfoLogger", "GameLogger")
+        for handler in logging.getLogger(name).handlers
+        if isinstance(handler, logging.FileHandler)
+    }
+    for handler in handlers:
+        handler.addFilter(_drop)
+        handler.close()
+    try:
+        yield
+    finally:
+        for handler in handlers:
+            handler.removeFilter(_drop)
+
+
+def _drop(_record):
+    return False
 
 
 class ShowInfoLogger:

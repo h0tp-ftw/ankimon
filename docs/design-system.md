@@ -23,7 +23,7 @@ the bars and the cursor. See [Over a card](#over-a-card).
 | A grid of things with a side panel | Items, Ankidex, Pokémon PC |
 | Results and tables | Mobile & Web Reviews, Battle History |
 | Several different blocks on one page | Profile |
-| Two things to compare, a prompt, a step that can't be skipped | Update Manager, Backup Manager |
+| Two things to compare, a prompt, a step that can't be skipped | Update Manager, Backup Manager, AnkiSync |
 | A page of large tiles | Team |
 
 [Ankimon UI design](design.md) has the details of each screen. The Help Guide, the
@@ -59,6 +59,7 @@ screens share. It needs the two older files above it:
 | `page-tabs`, `content-scroll`, `page-content` | Tabs, and the list that scrolls under them |
 | `page-help` | The dialogue box under the list |
 | `page-panel` | The panel on the right. It moves under the list in a narrow window |
+| `slide` | An arrow to the tiles that the panel covers, on the line of the sidebar (`previous`) or the panel |
 | `shop-toast` | A short message at the top, green or red |
 
 The Ankidex, Profile, Team, Backup Manager and Update Manager have copies of these
@@ -99,6 +100,8 @@ at all three window sizes.
   other are mirrored, words included.
 - **Keep the shared frame still.** The sidebar has one width on every screen, so the
   title and its arrow don't move when the player switches.
+- **Opening a panel moves no tile.** It covers the last columns. The list glides just far
+  enough for a tile that is covered, and an arrow stands on each side that has some.
 - **Keep a minor thing small.** Thick padding makes it look like the main feature.
 - **Keep sprites clear** of frames, names and other sprites. Make the box taller, or
   shrink the sprite in a list.
@@ -114,7 +117,7 @@ Game Boy's letters.
 
 | What | Size and weight |
 | --- | --- |
-| Page title | 1.7rem, 700 |
+| Page title | 1.7rem, 700. 1.3rem where a panel would push it onto a second line |
 | Page title on a line with the title of an open panel, as in the Pokémon PC | 1.15rem, 650, both the same |
 | Pop-up title | 1.2rem, 700 |
 | Title of a block of values (`px-section`, or a panel's title) | 1.1rem, 700, white |
@@ -220,7 +223,8 @@ A corner is cut in steps, and its line follows them without a gap. Never use
 A `px-box` over the dimmed page, with its title at the top and no line under it.
 
 - One that offers things to choose from has a framed button at the top right: **Close**,
-  or **Cancel** if leaving throws a choice away.
+  or **Cancel** if leaving throws a choice away. A window with a title bar, such as
+  AnkiSync, has the system's own X instead.
 - One that asks a question has its buttons at the bottom right. **Cancel** comes first
   and the main action last.
 - A side panel closes with the pixel X, and with Escape.
@@ -250,6 +254,7 @@ none of these has the right meaning.
 | --- | --- |
 | `--bg-dark`, `--bg-side`, `--bg-card`, `--bg-darker` | Page, sidebar, raised parts, inside of fields |
 | `--text-bright`, `--text-main`, `--text-muted`, `--text-off` | Names, body text, captions, anything switched off |
+| `--text-done` | A requirement that is met. One that is missing is `--text-bright` and bold, so that the two can't be mixed up |
 | `--value` | Values the player can change, headings over a group, and links. Never a price, stat or count |
 | `--accent-blue` | On, selected, and the one main button |
 | `--selection`, `--selection-line` | Highlight of a tile or the current section |
@@ -303,6 +308,7 @@ the example page to compare them.
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left, and `solid` for a filled one. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
+| `px-marks` | Numbers under a slider that asks how many, for a click | Put it right under a `px-slider` in a box, load [`pixel-slider.js`](../src/Ankimon/web/pixel-slider.js) and call `pixelSlider`. It draws up to ten numbers, with `filled` up to the chosen one and `current` on it, and makes the handle light. With more, show the number yourself |
 | `px-field` | Text field or search box | `aria-invalid="true"` turns it red. The whole field gets the gold frame while it is in use |
 | `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded`. A plain `select` gets the same look by itself |
 | `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list. A list that is too long gets a scroll bar in pixels from it, too |
@@ -319,6 +325,7 @@ the example page to compare them.
 | `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it. `framed` is larger, for a value that moves while the player watches. `hp` is health and looks as in the reviewer: no frame, and what is gone is faint. Add `half` from 50% and `low` from 25%. `reach` has a hollow part up to `--reach` for what the value can become, such as the chance to catch at 1 HP. Set `--fill` to color it |
 | `px-chart` | The six stats of a Pokémon, in their places from the games | Load [`pixel-chart.js`](../src/Ankimon/web/pixel-chart.js) and call `pixelChart`. Draw it again when its place gets another size. The words keep theirs, so it needs 238px by 150px |
 | `px-silhouette` | Picture of a Pokémon that the player hasn't caught | Add `seen` once the player has met it. Then its name shows, too |
+| `px-chains` | Chains over the picture of a Pokémon that is locked | A `canvas` of 96 by 96 pixels, `aria-hidden`, in a place with `position: relative`. Load [`pixel-chains.js`](../src/Ankimon/web/pixel-chains.js), draw them with `pixelChains.hold(canvas)`, and shake them with `rattle`. Say in words what it waits for |
 | `px-unknown` | Scrambled word in place of a name that the player hasn't earned | Load [`pixel-dex.js`](../src/Ankimon/web/pixel-dex.js) and add what `pixelUnknown(id)` makes. Screen readers hear "Unknown" |
 | `px-path` | Link between two Pokémon, as a `path` with square corners in an `svg` | Dashed, until `met` makes it solid. Add `active` to the ones that belong to the open Pokémon. Set `--type` to the type of the Pokémon that it comes from, and put `type-colors` on the page unless the player turned that off |
 | `px-spark` | Pixel comet along a `met` link | A second `path` over the first. Set `--width`, `--gap` and `--from`. Never on a link that is dashed |
@@ -365,6 +372,8 @@ the example page to compare them.
   below. Enter and Space work the current row, and Escape closes a pop-up.
 - Don't place the cursor when a page opens. Place it when the player points,
   clicks or presses a key.
+- A slider's handle follows the mouse. With few steps, a short pull is enough for the next
+  one, as with `pixelSlider`. Whole steps would hold it until halfway there.
 - Never rely on color alone. Off is hollow, and a chosen tile has `aria-pressed`.
 - Give the dialogue box `role="status"`, and give every control a label.
 

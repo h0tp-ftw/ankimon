@@ -206,19 +206,23 @@ function renderUndo(status) {
         undo.dataset.help = `Take back the rewards of the last ${reviews} and queue them again.`
             + `|This works while the rewards are unchanged.${sync}`;
     }
-    let asking = false;
     undo.onclick = () => {
-        if (asking) return;
-        asking = true;
+        if (_undoing) return;
+        _undoing = true;
         _replayReport = '';
-        mobileBridge.undoMobileAction(action.id, result => {
-            asking = false;
-            Menu.forget();
-            if (result.error) Menu.alert('Undo didn’t go through', result.error);
-            if (!result.cancelled) loadStatus();
-        });
+        mobileBridge.undoMobileAction(action.id);
     };
 }
+
+// Python calls this once the player has answered.
+let _undoing = false;
+window.mobileUndone = function(result) {
+    _undoing = false;
+    Menu.forget();
+    const problem = result.error || result.message;
+    if (problem) Menu.alert('Undo didn’t go through', problem);
+    if (!result.cancelled) loadStatus();
+};
 
 // The shell calls this when the screen opens, perhaps on another profile.
 window.initializeMobile = function(status) {
