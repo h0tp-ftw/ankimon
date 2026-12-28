@@ -845,10 +845,6 @@
         });
 
         $('rotation').addEventListener('change', (event) => setRotation(Number(event.target.value)));
-        $('matchup-order').addEventListener('change', (event) => {
-            setMatchupOrder(event.target.value);
-            renderMatchups();
-        });
         $('picker-search').addEventListener('input', renderRoster);
         $('picker-type').addEventListener('change', (event) => { state.type = event.target.value; renderRoster(); });
 

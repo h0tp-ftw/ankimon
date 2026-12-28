@@ -89,6 +89,7 @@ def test_type_chart_covers_every_type_and_has_a_label_color():
 def test_matchups_has_a_top_right_type_order_stepper():
     page = (TEAM / "team.html").read_text(encoding="utf-8")
     css = (TEAM / "team.css").read_text(encoding="utf-8")
+    script = (TEAM / "team.js").read_text(encoding="utf-8")
     tools_start = page.index('<div class="matchup-tools"')
     tools = page[tools_start : page.index('<div class="stage"', tools_start)]
     assert tools_start < page.index('<div class="stage"')
@@ -99,6 +100,8 @@ def test_matchups_has_a_top_right_type_order_stepper():
     assert 'class="px-arrow previous"' in tools
     assert 'class="px-arrow next"' in tools
     assert 'aria-label="Type order"' in tools
+    assert "$('matchup-order').addEventListener" not in script
+    assert "$('matchup-order-choice').value = state.matchupOrder" in script
     assert re.search(
         r'<select[^>]*id="matchup-order-choice"[^>]*>.*?'
         r'<option value="favorability">Favorability</option>.*?'
