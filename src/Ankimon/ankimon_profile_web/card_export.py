@@ -9,11 +9,13 @@ Qt is imported inside the functions, so that this module loads without it.
 
 import base64
 import binascii
+import ntpath
 import re
 import unicodedata
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.error import URLError
+from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
 PNG_PREFIX = "data:image/png;base64,"
@@ -21,6 +23,30 @@ MAX_PNG_BYTES = 12 * 1024 * 1024
 # Badge pictures are 400 px wide, take over half a megabyte each and are drawn small.
 MAX_PICTURE_SIZE = 192
 MAX_NAME_LENGTH = 60
+
+
+def _configured_unc_path(parsed, folder):
+    """Return a UNC path only when its server/share is inside the configured root."""
+    authority = parsed.netloc
+    raw_path = unquote(parsed.path)
+    if (
+        not authority
+        or any(char in authority for char in "\\/:@")
+        or not raw_path.startswith("/")
+        or raw_path.startswith("//")
+    ):
+        return None
+    root = ntpath.normpath(str(folder))
+    if not ntpath.splitdrive(root)[0].startswith("\\\\"):
+        return None
+    candidate = ntpath.normpath(
+        "\\\\" + authority + "\\" + raw_path.lstrip("/").replace("/", "\\")
+    )
+    try:
+        common = ntpath.commonpath((ntpath.normcase(candidate), ntpath.normcase(root)))
+    except ValueError:
+        return None
+    return candidate if common == ntpath.normcase(root) else None
 
 
 def picture_file(url, addon_dir, user_path):
@@ -33,14 +59,26 @@ def picture_file(url, addon_dir, user_path):
         except ValueError:
             return None
         if parsed.scheme == "file":
-            if (
-                parsed.netloc not in ("", "localhost")
-                or parsed.query
-                or parsed.fragment
-            ):
+            if parsed.query or parsed.fragment:
                 return None
-            path = Path(url2pathname(parsed.path)).resolve()
-            folder = (Path(user_path) / "sprites").resolve()
+            folder = Path(user_path) / "sprites"
+            if parsed.netloc not in ("", "localhost"):
+                unc_path = _configured_unc_path(parsed, folder)
+                if unc_path is None:
+                    return None
+                path = Path(unc_path).resolve()
+            else:
+                decoded_path = unquote(parsed.path)
+                if decoded_path.startswith(("//", "\\\\")):
+                    return None
+                try:
+                    decoded_path = url2pathname(parsed.path)
+                except (OSError, URLError, ValueError):
+                    return None
+                if decoded_path.startswith(("//", "\\\\")):
+                    return None
+                path = Path(decoded_path).resolve()
+            folder = folder.resolve()
             return path if path.is_relative_to(folder) else None
 
     for prefix, folder in (

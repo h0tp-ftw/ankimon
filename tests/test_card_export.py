@@ -111,3 +111,51 @@ def test_external_sprite_file_url_is_read_only_from_configured_sprite_folder(
         123,
     ):
         assert card_export.picture_file(outside, addon, user) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:////server/share/sprites/front.png",
+        "file:///%5C%5Cserver%5Cshare%5Csprites%5Cfront.png",
+    ],
+)
+def test_hostless_unc_file_url_is_rejected_before_path_resolution(
+    monkeypatch, tmp_path, url
+):
+    resolved = []
+    original_resolve = Path.resolve
+
+    def observe_resolve(path, *args, **kwargs):
+        resolved.append(str(path))
+        return original_resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", observe_resolve)
+    monkeypatch.setattr(
+        card_export, "url2pathname", lambda _path: r"\\server\share\sprites\front.png"
+    )
+
+    assert (
+        card_export.picture_file(
+            url,
+            tmp_path / "addon",
+            tmp_path / "user",
+        )
+        is None
+    )
+    assert not any(path.startswith(("\\\\", "//")) for path in resolved)
+
+
+def test_configured_unc_file_url_must_match_root_before_resolution():
+    from urllib.parse import urlsplit
+
+    configured = r"\\sprite-server\ankimon\user_files"
+    inside = urlsplit("file://sprite-server/ankimon/user_files/sprites/front.png")
+    other_server = urlsplit("file://other-server/ankimon/user_files/sprites/front.png")
+    outside = urlsplit("file://sprite-server/ankimon/private/front.png")
+
+    assert card_export._configured_unc_path(inside, configured) == (
+        r"\\sprite-server\ankimon\user_files\sprites\front.png"
+    )
+    assert card_export._configured_unc_path(other_server, configured) is None
+    assert card_export._configured_unc_path(outside, configured) is None
