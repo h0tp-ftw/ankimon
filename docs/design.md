@@ -171,10 +171,13 @@ Today's shop and the bag head the sidebar. Both use the same categories, search
 and tiles.
 
 - The panel on the right opens when the player picks an item and shows what it does and
-  its actions. The X or Escape closes it, as in the Ankidex, so the list gets the space
-  back. The picked item stays at the same height when the list is laid out again. The
-  main action comes first: **Buy** in the shop, and the item's use in the bag. In a
-  narrow window the panel opens under the list.
+  its actions. The X or Escape closes it, as in the Ankidex. The main action comes first:
+  **Buy** in the shop, and the item's use in the bag. In a narrow window the panel opens
+  under the list.
+- Opening the panel moves no item, as in the Pokémon PC. It covers the last column, and the
+  list glides over by one column for an item in that one. An arrow stands on the side that
+  has more. `items.css` sets how many columns fit. Just above the narrow layout the title,
+  the search field and the pictures are smaller, so that three do.
 - The lists scroll without a bar.
 - The shop has Poké Balls and a cure for each lasting condition every day, with a daily
   limit (`DAILY_LIMITS` in `ankimon_shop.py`). They come first, under **Every day**, and the
@@ -187,8 +190,15 @@ and tiles.
   turn the button off and say what is missing: "You need 2,140¥ more." While a
   Poké Ball is picked, the panel compares the five best balls that the player owns:
   the bar is the chance now, and its outline the chance at 1 HP. All of it follows the
-  battle while the window is open. The first time only, a
+  battle while the window is open. In a short window the ball's picture is beside its name,
+  to leave room for them. The first time only, a
   callout with an arrow points at an outline, and any click or key closes it.
+- **Sell** pays half of the price, as in most Pokémon games (`item_selling.py`). One pop-up
+  asks how many and shows what the player will have. Up to ten, each number has its mark to
+  click. A pull of 22px is enough for the next number, because the handle would otherwise
+  stay put until halfway there, which is far with two or three. For an item
+  that the shop doesn't take, the button is off and says **Can't be sold**: one without a
+  price, a TM and what is never used up. Sales don't count toward the 400¥ a day from reviews.
 - Say what happened once, in the message at the top. No pop-up repeats it.
 - The categories open under the list that you are in. The other list opens at the
   same category. While a category is open, the arrow on its list leads back to
@@ -197,11 +207,12 @@ and tiles.
   such as POKéMON. In English, a healing item says only what it restores here.
 - An action never moves the selection to another item, and Enter on a tile only
   goes to the main action. Pressing it again after the last purchase you can
-  afford doesn't use the item. Holding Enter acts once.
+  afford doesn't use the item. Holding Enter acts once. When the last one of an item is
+  sold or used, the arrow keys go on from its place in the list.
 - Every Pokémon choice uses the same picker: who evolves, who holds the item and
   who gives it back.
 
-See also the [bag](screenshots/items/bag.png), the
+See also the [bag](screenshots/items/bag.png), a [sale](screenshots/items/sell.png), the
 [picker](screenshots/items/picker.png), the
 [reroll](screenshots/items/reroll.png), [light mode](screenshots/items/light.png)
 and a [narrow window without sprites](screenshots/items/narrow-no-sprites.png).

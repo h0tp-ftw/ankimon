@@ -198,11 +198,15 @@ class Player:
     def shows(self, selector, visible=True):
         self.until(lambda: self.visible(selector), visible, f"{selector} visible")
 
+    def settle(self):
+        """Wait two animation frames so resize/matchMedia handlers finish."""
+        self.js("window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));")
+        self.until(lambda: self.read("window.frames_passed"), 2, "frames")
+
     def gone(self, pop_up="dialog[open]"):
         """Wait until a pop-up is closed. The page hears of it one frame later."""
         self.shows(pop_up, False)
-        self.js("window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));")
-        self.until(lambda: self.read("window.frames_passed"), 2, "frames")
+        self.settle()
 
     def problems(self):
         """What doesn't fit. The box can still get its Pokémon, so it has a second for that."""
@@ -2051,6 +2055,7 @@ def level_lock(pc):
         for size in (*SIZES[1:], SIZES[0]):
             pc.window.resize(*size)
             pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+            pc.settle()
             if not pc.visible("#panel"):  # A narrow window goes back to the box.
                 pc.click('.mon[data-id="mew"]')
                 pc.shows("#panel")
@@ -2251,12 +2256,15 @@ def evolution(pc):
         """Tiles grow with the window, but never into each other."""
         for size in sizes:
             pc.window.resize(*size)
+            pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+            pc.settle()
             for key in keys:
                 close_panel()
                 pc.open(key, "Evolution")
                 pc.until(lambda: pc.js(PROBLEMS), [], f"{key} at {size}")
                 pc.picture(f"{size[0]}x{size[1]}-evolve-{key}")
         pc.window.resize(*SIZES[0])
+        pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size")
 
     fits(((1180, 820), (1180, 1000), (840, 900)), "applin", "tyrogue")
     for item in ("tart-apple", "sweet-apple", "syrupy-apple"):
@@ -2268,6 +2276,8 @@ def evolution(pc):
     # The pop-up is as wide as it needs to be, and fits in a small window.
     for size in SIZES:
         pc.window.resize(*size)
+        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.settle()
         for key in ("applin", "eevee"):
             close_panel()
             pc.open(key, "Evolution")
@@ -2278,6 +2288,7 @@ def evolution(pc):
             pc.press(Key.Key_Escape)
             pc.gone()
     pc.window.resize(*SIZES[0])
+    pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(SIZES[0]), "window size")
     for item in ("tart-apple", "sweet-apple", "syrupy-apple"):
         db.update_item_quantity(item, -1)
     pc.load()
