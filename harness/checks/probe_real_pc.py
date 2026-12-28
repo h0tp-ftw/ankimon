@@ -198,17 +198,15 @@ class Player:
     def shows(self, selector, visible=True):
         self.until(lambda: self.visible(selector), visible, f"{selector} visible")
 
-    def gone(self, pop_up="dialog[open]"):
-        """Wait until a pop-up is closed. The page hears of it one frame later."""
-        self.shows(pop_up, False)
+    def settle(self):
+        """Wait two animation frames so resize/matchMedia handlers finish."""
         self.js("window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));")
         self.until(lambda: self.read("window.frames_passed"), 2, "frames")
 
-    def settle_narrow(self):
-        """Wait for what the page does after the window got narrower than 760px:
-        it closes the details a moment after the window already has its new size."""
-        if self.read("matchMedia('(max-width: 760px)').matches"):
-            self.shows("#panel", False)
+    def gone(self, pop_up="dialog[open]"):
+        """Wait until a pop-up is closed. The page hears of it one frame later."""
+        self.shows(pop_up, False)
+        self.settle()
 
     def problems(self):
         """What doesn't fit. The box can still get its Pokémon, so it has a second for that."""
@@ -2057,7 +2055,7 @@ def level_lock(pc):
         for size in (*SIZES[1:], SIZES[0]):
             pc.window.resize(*size)
             pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-            pc.settle_narrow()
+            pc.settle()
             if not pc.visible("#panel"):  # A narrow window goes back to the box.
                 pc.click('.mon[data-id="mew"]')
                 pc.shows("#panel")
@@ -2245,7 +2243,7 @@ def evolution(pc):
         for size in sizes:
             pc.window.resize(*size)
             pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-            pc.settle_narrow()
+            pc.settle()
             for key in keys:
                 if pc.visible("#close-panel"):
                     pc.click("#close-panel")
@@ -2266,7 +2264,7 @@ def evolution(pc):
     for size in SIZES:
         pc.window.resize(*size)
         pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-        pc.settle_narrow()
+        pc.settle()
         for key in ("applin", "eevee"):
             if pc.visible("#close-panel"):
                 pc.click("#close-panel")

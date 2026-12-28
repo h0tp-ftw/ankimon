@@ -505,6 +505,14 @@ class ItemsBridge(QObject):
         self._w.push_screen_data()
         return result
 
+    @pyqtSlot(str, int, result="QVariant")
+    def sell(self, item_name, count):
+        from ..functions.item_selling import sell
+
+        result = sell(item_name, count)
+        self._w.push_screen_data()
+        return result
+
     @pyqtSlot(result="QVariant")
     def reroll(self):
         result = self._w.handle_reroll()
@@ -2765,9 +2773,9 @@ class AnkimonItemsWeb(QDialog):
         QTimer.singleShot(0, self._run_live_refresh)
 
     def refresh_balls(self):
-        """Keep the odds and the Throw button right while the Bag is open in a review.
+        """Keep the odds, the Throw button and the cash right while the Bag is open in a review.
 
-        Runs after every card. It sends only the quantities and the Item Wishlist, which
+        Runs after every card. It sends only these, the quantities and the Item Wishlist, which
         an item leaves at its goal: all the data would read each Pokémon in the collection."""
         if (
             self.current_screen != SCREEN_ITEMS
@@ -2778,11 +2786,14 @@ class AnkimonItemsWeb(QDialog):
         from ..functions.item_wishlist import goals
 
         owned = {row["item_name"]: row["quantity"] for row in services.db.get_all_items()}
-        wishes = {"item_wishlist": self._wishlist_setting_ids(), "wishlist_goals": goals()}
+        rest = {
+            "throw": self.item_window.throw_state(),
+            "cash": int(services.settings.get("trainer.cash") or 0),
+            "item_wishlist": self._wishlist_setting_ids(),
+            "wishlist_goals": goals(),
+        }
         self.webview_items.page().runJavaScript(
-            "if (window.refreshBalls) window.refreshBalls("
-            f"{json.dumps(self.item_window.throw_state())}, {json.dumps(owned)},"
-            f" {json.dumps(wishes)});"
+            f"if (window.refreshBalls) window.refreshBalls({json.dumps(owned)}, {json.dumps(rest)});"
         )
 
     def show_waiting_updates(self):
@@ -3204,11 +3215,13 @@ class AnkimonItemsWeb(QDialog):
                 items[-1]["left"] = left[name]
 
         # The Item Wishlist: what is on it, and which of these items it takes.
+        from ..functions.item_selling import sell_price
         from ..functions.item_wishlist import goals, item_pool as _wishlist_pool
 
         saved_wishlist = self._wishlist_setting_ids()
         wishlist_pool = set(_wishlist_pool())
         for entry in items:
+            entry["sell_price"] = sell_price(entry["name"])
             entry["wishable"] = (
                 entry["name"] in wishlist_pool or entry["name"] in saved_wishlist
             )

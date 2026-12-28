@@ -67,6 +67,7 @@ class Server:
             request.send_header("Location", "/file")
             request.send_header("X-Linked-ETag", f'"{self.redirect_sha256}"')
             request.send_header("Content-Length", "0")
+            request.send_header("Connection", "close")
             request.end_headers()
             return
         with self.lock:
@@ -104,6 +105,7 @@ class Server:
         if not self.unknown_size:
             request.send_header("Content-Length", str(end - start))
         request.send_header("ETag", f'"{self.version}"')
+        request.send_header("Connection", "close")
         request.end_headers()
         with self.lock:
             stall = self.stalls and start
@@ -116,15 +118,15 @@ class Server:
                 self.cuts -= bool(cut)
             if cut:
                 return
-            block = data[position : min(position + BLOCK, end)]
-            request.wfile.write(block)
-            with self.lock:
-                self.sent += len(block)
             if self.shared:
                 with self.line:
                     time.sleep(self.pause * BLOCK / 65536)
             else:
                 time.sleep(self.pause * BLOCK / 65536)
+            block = data[position : min(position + BLOCK, end)]
+            request.wfile.write(block)
+            with self.lock:
+                self.sent += len(block)
 
 
 @pytest.fixture
@@ -367,11 +369,8 @@ def test_a_large_file_gets_a_slow_network_for_itself(server, tmp_path, monkeypat
             server.most_open = server.open
 
     downloads.download_files(files, saved)
-    # One more after each round of 1, 2 and 3 quick files. The server counts a
-    # connection until its handler thread is done, which on a loaded computer can
-    # outlast the client's finished file, so its high-water mark runs one over the
-    # connections that were scheduled at once.
-    assert max(most[:10]) <= 6
+    # One more after each round of 1, 2 and 3 quick files.
+    assert max(most[:10]) <= 5
     assert server.most_open < 5
 
 

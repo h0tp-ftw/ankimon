@@ -9,6 +9,7 @@ abilities, held items and weather the engine may act on.
 from . import (
     blockers,
     held_items,
+    move_types,
     on_hit,
     power,
     reach,
@@ -31,6 +32,7 @@ installers = (
     weather.install,
     residual.install,
     power.install,
+    move_types.install,
     sturdy.install,
     held_items.install,
     sleep.install,
