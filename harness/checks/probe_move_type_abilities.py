@@ -41,7 +41,6 @@ NEW_TYPES = {
 OTHER = "psychic"
 # Moves that decide their own type. Natural Gift has no power without a berry.
 OWN_TYPE = (
-    "hiddenpower",
     "judgment",
     "multiattack",
     "revelationdance",
@@ -135,6 +134,15 @@ class MoveTypeAbilities(unittest.TestCase):
         plain = damage(mon(), mon(), "weatherball", weather=constants.SNOW)
         got = damage(mon("refrigerate"), mon(), "weatherball", weather=constants.SNOW)
         self.assertEqual(plain, got)
+
+    def test_hidden_power_is_a_normal_move(self):
+        """In the games it always has another type. Normalize still leaves it alone."""
+        plain = damage(mon(), mon(), "hiddenpower")
+        self.assertEqual(plain, damage(mon("normalize"), mon(), "hiddenpower"))
+        for ability, new_type in NEW_TYPES.items():
+            with self.subTest(ability=ability):
+                got = damage(mon(ability, (new_type,)), mon(), "hiddenpower")
+                self.assertRatio(1.8, got / plain)
 
     def test_normalize_makes_every_move_normal(self):
         """A Normal type gets its bonus for Surf, which a Fire type no longer fears."""

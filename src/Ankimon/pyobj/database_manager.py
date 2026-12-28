@@ -540,7 +540,7 @@ def find_matching_captured(
 SHEDINJA_DEX_ID = 292
 
 # Bump when pokedex.json corrects a form's ability, to re-run the startup refresh.
-SPECIES_ABILITY_REFRESH = "1"
+SPECIES_ABILITY_REFRESH = "2"
 
 
 def _ability_key(name: Any) -> str:

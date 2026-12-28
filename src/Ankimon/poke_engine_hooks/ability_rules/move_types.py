@@ -36,7 +36,6 @@ _NEW_TYPES = {
 #: Moves that decide their own type, which none of these abilities changes.
 _OWN_TYPE = frozenset(
     {
-        "hiddenpower",
         "judgment",
         "multiattack",
         "naturalgift",
@@ -47,6 +46,9 @@ _OWN_TYPE = frozenset(
         "weatherball",
     }
 )
+#: Normalize also leaves Hidden Power alone. In the games that move always has another
+#: type, so the other abilities never change it. In Ankimon it is a Normal move.
+_NOT_NORMALIZED = _OWN_TYPE | {"hiddenpower"}
 #: Moves whose damage depends on no type, but that an immunity stops.
 _FIXED_DAMAGE = frozenset(
     {
@@ -101,7 +103,7 @@ def _normalize(
     weather,
 ):
     """Normalize: every move is a Normal move, those that already were included."""
-    if attacking_move[constants.ID] in _OWN_TYPE:
+    if attacking_move[constants.ID] in _NOT_NORMALIZED:
         return attacking_move
     attacking_move = _with_type(attacking_move, NORMAL)
     # The one status move that a type can be immune to. The engine's own check
