@@ -38,7 +38,7 @@ from pathlib import Path
 
 from aqt import mw
 from aqt.operations import QueryOp
-from PyQt6.QtCore import QObject, QUrl, pyqtSlot
+from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtSlot
 from PyQt6.QtGui import QColor, QDesktopServices
 
 from aqt.qt import (
@@ -114,171 +114,6 @@ def _start_query_op(parent, op, success, failure):
         # Submission happens on the Qt thread, so synchronous failures can use
         # the same UI-safe cleanup callback as background worker failures.
         failure(exc)
-
-
-def _format_inline(text: str) -> str:
-    """
-    Apply inline formatting (bold, italic, strikethrough) to text.
-    """
-
-    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"\*(.*?)\*", r"<i>\1</i>", text)
-    text = re.sub(r"~~(.*?)~~", r"<s>\1</s>", text)
-
-    return text
-
-
-def markdown_to_html(text: str) -> str:
-    """
-    Convert basic Markdown to clean HTML for display in the update windows.
-    Preserves all line breaks from the original text while cleaning formatting.
-    Makes all links clickable - both [text](url) format and plain URLs.
-    Truncates content right before the "Download:" line (handles bold formatting).
-    """
-    if not text:
-        return ""
-
-    text = _escape(text)
-
-    # Look for patterns like "Download:", "**Download:**", "**Download**:", etc.
-    download_match = re.search(
-        r"(?im)^\s*(?:\*{1,3})?Download(?:\*{1,3})?:",
-        text,
-    )
-    if download_match:
-        text = text[: download_match.start()]
-        text = text.rstrip()
-
-    # Keep generated links opaque until all Markdown formatting is complete.
-    # Input (including URL quotes and ampersands) has already been escaped once.
-    links = []
-    link_prefix = "\x00ankimon-link:"
-    while link_prefix in text:
-        link_prefix += ":"
-
-    def store_link(url, label):
-        token = f"{link_prefix}{len(links)}\x00"
-        links.append(f'<a href="{url}">{label}</a>')
-        return token
-
-    def fix_markdown_link(match):
-        """
-        Handle Markdown links: [text](url) - convert to HTML links
-        """
-        text_content = match.group(1)
-        url = match.group(2)
-        # Only allow http/https schemes for security
-        if not re.match(r"https?://", url, re.IGNORECASE):
-            return match.group(0)
-        return store_link(url, _format_inline(text_content))
-
-    text = re.sub(r"\[(.*?)\]\((.*?)\)", fix_markdown_link, text)
-
-    def fix_plain_url(match):
-        """
-        Handle plain URLs - convert to clickable links
-        """
-        url = match.group(0)
-        if not re.match(r"https?://", url, re.IGNORECASE):
-            return url
-        return store_link(url, url)
-
-    # Markdown links are placeholders, so plain URL matching cannot relink them.
-    url_pattern = r'https?://[^\s<>"\'()\x00]+'
-    text = re.sub(url_pattern, fix_plain_url, text)
-
-    lines = text.split("\n")
-    processed_lines = []
-
-    for line in lines:
-        stripped = line.rstrip()
-
-        if not stripped:
-            processed_lines.append("")
-            continue
-
-        # Headers
-        if re.match(r"^###\s+", stripped):
-            content = re.sub(r"^###\s+", "", stripped)
-            processed_lines.append(f"<b>{_format_inline(content)}</b>")
-            continue
-        elif re.match(r"^##\s+", stripped):
-            content = re.sub(r"^##\s+", "", stripped)
-            processed_lines.append(f"<b>{_format_inline(content)}</b>")
-            continue
-        elif re.match(r"^#\s+", stripped):
-            content = re.sub(r"^#\s+", "", stripped)
-            processed_lines.append(f"<b>{_format_inline(content)}</b>")
-            continue
-
-        # Horizontal rules
-        if stripped in ["---", "___", "***"]:
-            # var(--line-soft) reads the palette of the web page the notes
-            # render in; the literal was tuned for the old QTextBrowser.
-            processed_lines.append(
-                '<hr style="border: none; border-top: 2px solid var(--line-soft, #2a3543); margin: 4px 0;">'
-            )
-            continue
-
-        # Bullet points
-        bullet_match = re.match(r"^[-*•]\s+(.*)$", stripped)
-        if bullet_match:
-            content = bullet_match.group(1)
-            # Apply inline formatting to bullet content
-            content = _format_inline(content)
-            # Bold any "feat:" or "fix:" labels
-            content = re.sub(
-                r"(feat\([^)]*\)|fix\([^)]*\)|add\([^)]*\)|update\([^)]*\)):",
-                r"<b>\1:</b>",
-                content,
-            )
-            processed_lines.append(f"• {content}")
-            continue
-
-        # Regular text
-        line_text = _format_inline(stripped)
-
-        processed_lines.append(line_text)
-
-    html = "\n".join(processed_lines)
-
-    lines = html.split("\n")
-    collapsed_lines = []
-    prev_empty = False
-    for line in lines:
-        if line == "":
-            if not prev_empty:
-                collapsed_lines.append("")
-                prev_empty = True
-        else:
-            collapsed_lines.append(line)
-            prev_empty = False
-    html = "\n".join(collapsed_lines)
-
-    html = html.replace("\n\n", "<br><br>")
-    html = html.replace("\n", "<br>")
-
-    # Clean up excessive breaks - maximum of two consecutive <br> tags
-    html = re.sub(r"(<br>){3,}", "<br><br>", html)
-
-    def add_link_style(match):
-        """
-        Add styles to all links in the HTML - but only if they don't already have styles
-        """
-        href = match.group(1)
-        text_content = match.group(2)
-        # Check if style already exists
-        if "style=" in match.group(0):
-            return match.group(0)
-        # var(--value) reads the page palette (the pixel UI) instead of the
-        # hard-coded blue the QTextBrowser needed.
-        return f'<a href="{href}" style="color: var(--value, #1A73E8); text-decoration: none;">{text_content}</a>'
-
-    for index, link in enumerate(links):
-        html = html.replace(f"{link_prefix}{index}\x00", link)
-    html = re.sub(r'<a href="(.*?)">(.*?)</a>', add_link_style, html)
-
-    return html
 
 
 def _resolve_theme():
@@ -446,6 +281,81 @@ def _sanitize_notes_html(html_content):
     sanitizer.feed(html_content)
     sanitizer.close()
     return sanitizer.result()
+
+
+_GITHUB_REPO = "h0tp-ftw/ankimon"
+
+# One token of notes text: an existing markdown link, a code span, a bare
+# URL, or one of GitHub's shortcuts. The alternation is what keeps the
+# linker from rewriting a URL inside a link it just made. The shortcut
+# guards are the changelog's, so both link the same words.
+_NOTE_TOKEN = re.compile(
+    r"\[[^\]]*\]\([^)]*\)"
+    r"|`[^`\n]*`"
+    r"|<[^>\n]*>"
+    r"|https?://[^\s<>\[\]()`]+"
+    r"|(?<![\w/&#])#\d+\b"
+    r"|(?<![\w@/.])@[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\b"
+)
+_URL_TRAILING = ".,;:!?)]}"
+
+
+def _link_github_refs(text: str) -> str:
+    """Link GitHub's shortcuts, which a release body carries as plain text.
+
+    On the release page `#123`, `@user` and bare URLs are links; in the
+    markdown source they are not, and the prompt's notes used to show them
+    as dead text. Links already in the text go through with their URL in
+    angle brackets, which keeps a quoting character in it from ending the
+    address; code spans go untouched.
+    """
+
+    def link(match):
+        token = match[0]
+        if token.startswith("["):
+            inner = re.fullmatch(r"\[([^\]]*)\]\(([^)]*)\)", token)
+            label, url = inner[1], inner[2]
+            if '"' in url or "'" in url or "<" in url or ">" in url:
+                # A quoting character would end markdown's read of the
+                # address (it takes the rest for a title), and angle
+                # brackets would close their own wrapper: angle brackets
+                # around the address, with the ones in it percent-encoded —
+                # the same address once the browser decodes it.
+                encoded = url.replace("<", "%3C").replace(">", "%3E")
+                return f"[{label}](<{encoded}>)"
+            return token
+        if token.startswith("`"):
+            return token
+        if token.startswith("http"):
+            url = token.rstrip(_URL_TRAILING)
+            return f"<{url}>{token[len(url) :]}"  # markdown's own autolink
+        if token.startswith("#"):
+            return f"[{token}](https://github.com/{_GITHUB_REPO}/issues/{token[1:]})"
+        if token.startswith("@"):
+            return f"[{token}](https://github.com/{token[1:]})"
+        return token
+
+    return _NOTE_TOKEN.sub(link, text)
+
+
+def release_notes_to_html(text: str) -> str:
+    """The one notes pipeline: every notes window renders release text with it.
+
+    The update prompt used a hand-rolled converter instead, and the two
+    windows showed the same notes differently — every heading as bold text,
+    GitHub's `#123` and `@user` shortcuts as dead text. Markdown renders the
+    structure, the sanitizer keeps it inert, and the Download section stays
+    cut: the prompt itself is what downloads, and that boilerplate only
+    names a file to fetch.
+    """
+    if not text:
+        return ""
+    download_match = re.search(r"(?im)^\s*(?:\*{1,3})?Download(?:\*{1,3})?:", text)
+    if download_match:
+        text = text[: download_match.start()].rstrip()
+    import markdown
+
+    return _sanitize_notes_html(markdown.markdown(_link_github_refs(text)))
 
 
 class _PlainTextNotesWindow(QDialog):
@@ -909,7 +819,7 @@ class UpdateWindow(_UpdateWebDialog):
             return
         if self._kind == "release":
             release = self.release
-            _install_in_update_manager(
+            manager = _install_in_update_manager(
                 "release",
                 release["name"],
                 release["name"],
@@ -917,7 +827,7 @@ class UpdateWindow(_UpdateWebDialog):
                 self._start_in_window,
             )
         else:
-            _install_in_update_manager(
+            manager = _install_in_update_manager(
                 "branch",
                 self.branch_name,
                 self.remote_sha,
@@ -930,6 +840,12 @@ class UpdateWindow(_UpdateWebDialog):
             # dismiss logic if anything else closes the window later.
             self._update_started = True
             self.accept()
+            if manager is not None:
+                # The prompt is a modal, so the manager opened underneath it;
+                # closing the prompt hands the foreground back to Anki's own
+                # window and leaves the manager behind it. Bring it forward
+                # once the prompt is really gone.
+                QTimer.singleShot(0, lambda: _bring_forward(manager))
 
     def _start_in_window(self):
         """The fallback: this window turns into the progress window.
@@ -1225,9 +1141,7 @@ class UpdateNotificationWindow:
 
     def __init__(self, content, is_markdown=False):
         if is_markdown:
-            import markdown
-
-            content = markdown.markdown(content)
+            content = release_notes_to_html(content)
         # The publisher of the notes controls this text; keep it inert.
         self._notes_html = _sanitize_notes_html(content)
         self._window = None
@@ -1262,15 +1176,23 @@ class Version_Dialog:
         if not self.loaded:
             local_content = read_local_file(addon_dir / "updateinfos.md") or ""
             if local_content.strip():
-                import markdown
-
-                self.notes_html = markdown.markdown(local_content)
+                self.notes_html = release_notes_to_html(local_content)
                 self.loaded = True
         title = f"Ankimon {addon_ver}"
         html_content = _sanitize_notes_html(
             self.notes_html or f"<p>{_escape(title)}</p>"
         )
         _notes_window(title, html_content)
+
+
+def _bring_forward(window):
+    """Raise a window the player chose to see, over whatever Anki shows."""
+    if is_alive(window):
+        if window.isMinimized():
+            window.showNormal()
+        window.show()
+        window.raise_()
+        window.activateWindow()
 
 
 def _install_in_update_manager(
@@ -1280,7 +1202,8 @@ def _install_in_update_manager(
 
     So there is one place that shows an update, with the same animations. The
     prompt's own window is only for when that place can't open, as this update
-    may repair it.
+    may repair it. Returns the manager's window, or None when it could not
+    open (the caller then installs in the prompt itself).
     """
     try:
         from ... import menu_buttons
@@ -1289,10 +1212,12 @@ def _install_in_update_manager(
         window.update_bridge.install_from_prompt(
             source_type, source_name, release, without_page
         )
+        return window
     except Exception as error:
         if services.logger is not None:
             services.logger.log("error", f"Could not open the Update Manager: {error}")
         without_page()
+        return None
 
 
 _PROMPT_WINDOW = None
@@ -1401,7 +1326,7 @@ def show_release_update_prompt(channel: str, release: dict):
 
     tag = release.get("name", "?")
     notes = (release.get("body") or "").strip()
-    notes_html = markdown_to_html(notes) if notes else ""
+    notes_html = release_notes_to_html(notes)
 
     dialog = _prompt_window(tag, tag, release, None, channel, notes_html)
     if dialog is not None:

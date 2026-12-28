@@ -288,14 +288,16 @@ def main():
             lambda: "feat/hats" in [b["name"] for b in window.update_bridge._branches]
         )
 
-        # Closed halfway, the install goes on and Anki says how it ended (#1342).
+        # Closed halfway, the install goes on without the window. A finished
+        # update pops no system modal — it says so on the page when the
+        # player looks; only a failed install interrupts (#1342).
         notify.assert_not_called()
         window.close()
         hold.set()
-        assert _wait_until(lambda: notify.called)
-        assert notify.call_args.args[0] == "info" and "Restart Anki" in str(
-            notify.call_args
-        )
+        assert _wait_until(
+            lambda: updater.read_update_state()["commit_sha"] == "c" * 40
+        ), "the install outlives its closed window"
+        notify.assert_not_called()
         assert updater.read_update_state()["commit_sha"] == "c" * 40
 
         # GitHub doesn't answer any more. What the pop-up offered is still installed.

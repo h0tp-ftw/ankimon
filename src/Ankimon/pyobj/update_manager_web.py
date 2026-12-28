@@ -453,15 +453,15 @@ class UpdateManagerBridge(QObject):
         return [offered, *releases]
 
     def _tell_outside_page(self, success, message):
-        """Say how an install ended if the player can't see the page (#1342)."""
-        if self._is_seen():
+        """Say how an install ended if the player can't see the page (#1342).
+
+        Only the failure speaks: a finished update says so in the page's own
+        "Update complete" line the moment the player looks at it, and a
+        system modal for the success only gets in the way.
+        """
+        if self._is_seen() or success:
             return
-        if success:
-            services.ui.notify(
-                "info", "Ankimon was updated. Restart Anki to use the new version."
-            )
-        else:
-            services.ui.notify("warning", f"Ankimon could not be updated. {message}")
+        services.ui.notify("warning", f"Ankimon could not be updated. {message}")
 
     @pyqtSlot(result="QVariant")
     def loadData(self, *, refresh_developer=False):

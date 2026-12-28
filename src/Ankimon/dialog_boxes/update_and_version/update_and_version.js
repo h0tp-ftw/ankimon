@@ -25,15 +25,26 @@
         bridge?.setSnooze?.(on);
     }
 
+    // One commit, the way the Update Manager lists them: the message opens
+    // the commit on GitHub, the short sha sits on the right.
     function renderCommits(commits) {
         const list = document.createElement('ul');
         list.className = 'commits';
         for (const commit of commits || []) {
             const item = document.createElement('li');
-            const sha = document.createElement('span');
-            sha.className = 'sha';
-            sha.textContent = commit.sha || '';
-            item.append(sha, document.createTextNode(` - ${commit.message || ''}`));
+            item.className = 'px-row';
+            const sha = String(commit.sha || '');
+            const code = document.createElement('code');
+            code.textContent = sha;
+            if (/^[\da-f]{7,40}$/i.test(sha)) {
+                const link = document.createElement('a');
+                link.className = 'px-name commit-link';
+                link.href = `https://github.com/h0tp-ftw/ankimon/commit/${encodeURIComponent(sha)}`;
+                link.textContent = commit.message || sha;
+                item.append(link, code);
+            } else {
+                item.append(document.createTextNode(commit.message || sha), code);
+            }
             list.append(item);
         }
         return list;

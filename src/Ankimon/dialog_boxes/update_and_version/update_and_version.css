@@ -107,15 +107,25 @@ body {
     list-style: none;
 }
 
-.commits li {
-    padding: 4px 0;
-    overflow-wrap: anywhere;
+/* The commit feed lists one commit per row, like the Update Manager's:
+   the message opens the commit on GitHub, the sha sits on the right. */
+.commits .px-row {
+    min-height: 0;
+    padding-block: 1px;
 }
 
-.commits .sha {
+.commits .px-name {
+    font-size: 0.94rem;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.commits code {
+    flex: none;
+    font: inherit;
+    font-size: 0.88rem;
+    font-variant-numeric: tabular-nums;
     color: var(--value);
-    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 0.85rem;
 }
 
 /* The footer: status, the meter with its number, then the buttons. */
@@ -165,6 +175,7 @@ body {
 
 .snooze-label {
     color: var(--text-main);
+    white-space: nowrap;
 }
 
 .buttons {

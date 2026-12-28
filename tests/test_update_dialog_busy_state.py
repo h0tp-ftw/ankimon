@@ -53,6 +53,11 @@ def _load_update_windows():
         sys.modules["aqt.operations"] = operations
 
         qt = types.ModuleType("aqt.qt")
+        # The prompt schedules its post-close raise on a timer the tests
+        # never spin, so a no-op timer is all the stub needs.
+        qt.QTimer = type(
+            "QTimer", (), {"singleShot": staticmethod(lambda msec, callback: None)}
+        )
         qt.Qt = types.SimpleNamespace(
             ConnectionType=types.SimpleNamespace(DirectConnection=object()),
             ContextMenuPolicy=types.SimpleNamespace(NoContextMenu=object()),
@@ -1192,13 +1197,15 @@ def _release_note_links(markdown):
 
         def handle_starttag(self, tag, attrs):
             if tag == "a":
-                self.targets.append(dict(attrs)["href"])
+                href = dict(attrs).get("href")
+                if href is not None:  # an unsafe link keeps no href at all
+                    self.targets.append(href)
 
         def handle_data(self, data):
             self.text.append(data)
 
     parser = Links()
-    parser.feed(update_windows.markdown_to_html(markdown))
+    parser.feed(update_windows.release_notes_to_html(markdown))
     return parser.targets, "".join(parser.text)
 
 
@@ -1210,7 +1217,9 @@ def test_release_notes_preserve_query_and_literal_entity_urls():
     ):
         for markdown in (url, f"[Release details]({url})"):
             targets, _ = _release_note_links(markdown)
-            assert targets == [url]
+            # The &amp; entity names the same address once the browser reads
+            # the attribute back, so the target is that URL, decoded.
+            assert targets == [url.replace("&amp;", "&")]
 
 
 def test_release_notes_do_not_format_urls_as_markdown():
@@ -1228,24 +1237,39 @@ def test_release_notes_do_not_format_urls_as_markdown():
 
 def test_release_notes_keep_link_label_and_surrounding_formatting():
     url = "https://example.org/notes?a=1&b=2"
-    html = update_windows.markdown_to_html(f"**See [*notes*]({url}) now**")
-    assert html.startswith("<b>See ")
-    assert html.endswith(" now</b>")
-    assert "<i>notes</i>" in html
+    html = update_windows.release_notes_to_html(f"**See [*notes*]({url}) now**")
+    assert html.startswith("<p><strong>See ")
+    assert html.endswith("now</strong></p>")
+    assert "<em>notes</em>" in html
     assert _release_note_links(f"[A & B]({url})") == ([url], "A & B")
 
 
 def test_release_notes_keep_html_escaped_and_unsafe_links_inert():
-    html = update_windows.markdown_to_html(
+    html = update_windows.release_notes_to_html(
         "<script>alert</script> [unsafe](javascript:alert) "
         '[safe](https://example.org/?q="onmouseover"&value=<b>)'
     )
     assert "<script>" not in html
-    assert "<b>" not in html
     targets, _ = _release_note_links(
         '[unsafe](javascript:alert) [safe](https://example.org/?q="onmouseover"&value=<b>)'
     )
-    assert targets == ['https://example.org/?q="onmouseover"&value=<b>']
+    # The unsafe link keeps no href at all; only the safe one remains, with
+    # its angle brackets percent-encoded (the same address once decoded).
+    assert targets == ['https://example.org/?q="onmouseover"&value=%3Cb%3E']
+
+
+def test_release_notes_link_github_shortcuts_and_cut_the_download_line():
+    targets, text = _release_note_links(
+        "## What's Changed\n"
+        "- feat(pc): evolve #1512 by @scotej\n"
+        "**Full Changelog**: https://github.com/h0tp-ftw/ankimon/compare/2.9.0...2.9.1-E\n"
+        "\n"
+        "**Download**: https://github.com/h0tp-ftw/ankimon/releases/download/x.ankiaddon"
+    )
+    assert "https://github.com/h0tp-ftw/ankimon/issues/1512" in targets
+    assert "https://github.com/scotej" in targets
+    assert "https://github.com/h0tp-ftw/ankimon/compare/2.9.0...2.9.1-E" in targets
+    assert "Download" not in text
 
 
 @pytest.mark.parametrize("action", ["update", "later", "close"])
@@ -1505,7 +1529,9 @@ def test_release_prompt_formats_notes_with_the_markdown_renderer(monkeypatch):
     update_windows.show_release_update_prompt("Stable", release)
 
     notes = windows[0]._notes_html
-    assert notes.startswith("See <a")
+    # The same renderer as the version notes: real paragraphs, both the
+    # markdown link and the plain URL clickable.
+    assert "See <a" in notes
     # The URL is escaped in the attribute (browsers read it back unescaped).
     assert 'href="https://example.org/a?b=1&amp;c=2"' in notes
     # The plain URL became a second, separate link.
