@@ -1,6 +1,7 @@
 """Spinda's spots: the pattern follows the individual and stays on the face."""
 
 import os
+from pathlib import Path
 
 import pytest
 from conftest import isolated_modules
@@ -106,9 +107,7 @@ def test_individuals_get_their_own_sprite(sprites):
     assert mine != _path(OTHER)
     assert os.path.dirname(mine) == f"{sprites}/front_default/spinda"
     relative = sf.get_relative_sprite_path(327, False, "M", "spinda", individual=MINE)
-    assert relative == "../user_files/sprites/front_default/spinda/" + (
-        os.path.basename(mine)
-    )
+    assert relative == Path(mine).as_uri()
     assert not list(sprites.rglob("*.tmp"))
 
 
