@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from typing import NamedTuple
 
 from ..study_day import study_day_key, study_day_start
+from .gift_lock import why_locked
 
 _mobile_sync_lock = threading.Lock()
 
@@ -336,8 +337,8 @@ def _xp_share_split(
 
     Returns ``(xp_kept_by_earner, {target_id: xp_for_target, ...})``. The
     targets dict is empty when there's nothing to share (XP-Share unset,
-    no positive XP, or — classic only — the holder is the earner itself or
-    no longer exists).
+    no positive XP, or — classic only — the holder is the earner itself, no
+    longer exists or is a locked gift).
     """
     if earned_xp <= 0:
         return earned_xp, {}
@@ -367,8 +368,10 @@ def _xp_share_split(
     xp_share_id = settings_obj.get("trainer.xp_share") if settings_obj else None
     if not xp_share_id or str(xp_share_id) == str(earner_id):
         return earned_xp, {}
-    if db is not None and db.get_pokemon(xp_share_id) is None:
-        return earned_xp, {}  # The holder was released or traded away.
+    if db is not None:
+        holder = db.get_pokemon(xp_share_id)
+        if holder is None or why_locked(holder, db):
+            return earned_xp, {}  # It is gone, or the player can't use it yet.
     share_half = int(earned_xp * 0.5)
     return earned_xp - share_half, {xp_share_id: share_half}
 
@@ -1633,7 +1636,7 @@ def _run_mobile_battles_impl(
             if selected_override is None:
                 try:
                     data = db.get_pokemon(companion_override_id)
-                    if data:
+                    if data and not why_locked(data, db):
                         from ..pyobj.pokemon_obj import PokemonObject
 
                         pkmn = PokemonObject(**data)

@@ -124,10 +124,11 @@ bash harness/setup_webengine.sh
 source .tier2/env.sh
 export LD_LIBRARY_PATH="$PWD/.tier2/we-libs/extract/usr/lib/$(uname -m)-linux-gnu:$LD_LIBRARY_PATH"
 python -m harness.checks.probe_real_webengine  # real Chromium Settings page + DOM save
-python -m harness.checks.probe_real_items_screen  # buy, reroll, give, take back, cancel and window sizes
+python -m harness.checks.probe_real_items_screen  # buy, sell, reroll, give, take back, cancel and window sizes
 python -m harness.checks.probe_real_item_picker_names  # nicknames + localized/English species search
 python -m harness.checks.probe_real_hud_css    # reviewer styles in the real closed shadow root
 python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on every web screen
+python -m harness.checks.probe_real_ankisync   # every AnkiSync step by mouse and keyboard + the strip in the reviewer
 python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, gift codes, live updates and arrow keys
 python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
 python -m harness.checks.probe_real_pc         # Pokémon PC: boxes, details, moves, locks, items, release
@@ -400,6 +401,7 @@ for _ in range(50):
 | `dialog` | a move/attack/evolution choice point, or a pop-up | dialog, options, chosen, or what the pop-up shows |
 | `error` | an exception in the game loop (= Anki's error dialog) | message, exception, traceback |
 | `buy` | shop purchase | item, ok, price/reason |
+| `sell` | items are sold from the Bag | item, count, price, cash |
 | `badge` | the hidden Settings badge is earned | badge |
 
 So: drive an action, scan the returned events for `error` (a real crash), and

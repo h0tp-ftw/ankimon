@@ -11,7 +11,7 @@ The addon runs inside Anki's Python/Qt environment. `aqt` is Anki's module, `mw`
 ```
 src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   __init__.py             # Entry point — imports, wiring, hook registration
-  ankiweb_updates.py      # Leaves Ankimon out of Anki's own add-on updates (a setting, off by default)
+  ankiweb_updates.py      # Anki's own add-on updates: leaves Ankimon out (a setting), closes its files for an install
   battle_loop.py          # Core battle loop (on_review_card), BattleState dataclass
   card_hooks.py           # Card timer + answer quality tracking hooks
   changelog.py            # GitHub changelog fetch + update notification
@@ -38,6 +38,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   ankimon_profile_web/    # Profile and Team web-shell screens
   ankimon_pc_web/         # Pokémon PC web-shell screen: pc_data.py (aqt-free) + pc_bridge.py
   ankimon_mobile_web/     # Mobile companion web view (battle replay / history)
+  ankisync_web/           # AnkiSync window: pairing, comparing and choosing saves
   ankidex/                # Ankidex (Pokedex) web UI
   achievements/           # Achievement system
   encounter_simulator/    # Encounter-rate simulation web tool (dev/tuning)

@@ -742,6 +742,12 @@
             if (current && !eventOnly) btn.classList.add('active');
             btn.textContent = chip.label;
             btn.setAttribute('aria-pressed', String(!!current && !eventOnly));
+            for (const type of ['pointerenter', 'focus']) {
+                btn.addEventListener(type, () => explainPart(chip.key));
+            }
+            for (const type of ['pointerleave', 'blur']) {
+                btn.addEventListener(type, () => explainPart(null));
+            }
             if (eventOnly) {
                 btn.setAttribute('aria-disabled', 'true');
                 btn.addEventListener('click', () => {
@@ -797,8 +803,6 @@
         }
         for (const [key, chip] of chips) {
             if (!chip.isConnected && !switches.contains(chip)) switches.firstChild.append(chip);
-            for (const type of ['pointerenter', 'focus']) chip.addEventListener(type, () => explainPart(key));
-            for (const type of ['pointerleave', 'blur']) chip.addEventListener(type, () => explainPart(null));
         }
         return wrap;
     }

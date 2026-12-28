@@ -8,9 +8,9 @@
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222.1">
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261226.7">
-    <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261224.1">
-    <link rel="stylesheet" href="pc.css?v=20261226.8">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
+    <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261227.1">
+    <link rel="stylesheet" href="pc.css?v=20261227.6">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -112,7 +112,13 @@
                 <div id="pc-types"></div>
                 <p id="pc-number"></p>
             </div>
-            <div id="pc-picture"><img id="pc-sprite" alt=""></div>
+            <div id="pc-picture"><img id="pc-sprite" alt=""><canvas class="px-chains" width="96" height="96" aria-hidden="true"></canvas></div>
+            <!-- Only for a gift that waits for a trainer level -->
+            <div id="pc-lock" class="hidden">
+                <p><span>Lv <b>1</b></span><span>Your trainer level</span><span>Lv <b id="lock-need"></b></span></p>
+                <div><i class="px-meter"></i><img src="../user_files/sprites/items/poke-ball.png" alt=""></div>
+                <p id="lock-now"></p>
+            </div>
             <div id="figures">
                 <p>Lv <b id="pc-level"></b></p>
                 <p id="pc-cp-part">CP <b id="pc-cp"></b></p>
@@ -127,6 +133,7 @@
             </nav>
             <div id="panel-body"></div>
             <div id="panel-actions">
+                <button id="evolve" class="px-button hidden"><b></b><small></small></button>
                 <button id="make-active" class="px-button primary">Make active</button>
                 <button id="held-item" class="px-button"></button>
                 <button id="rename" class="px-button">Rename</button>
@@ -188,6 +195,17 @@
         </div>
     </dialog>
 
+    <!-- Which one, if several evolutions are possible -->
+    <dialog id="evolution-picker" class="pop-up" aria-labelledby="evolution-title">
+        <div class="px-box">
+            <header>
+                <h3 id="evolution-title"></h3>
+                <button class="px-button" data-close>Close</button>
+            </header>
+            <div class="picker-list"><div id="evolution-list"></div></div>
+        </div>
+    </dialog>
+
     <dialog id="rename-dialog" class="pop-up" aria-labelledby="rename-title">
         <form class="px-box" method="dialog">
             <h3 id="rename-title"></h3>
@@ -216,7 +234,8 @@
     <script src="../web/pixel-chart.js?v=20261224"></script>
     <script src="../ankimon_items_web/nav-switcher.js?v=20261225"></script>
     <script src="sky.js?v=20261225"></script>
-    <script src="evolution.js?v=20261225.1"></script>
-    <script src="pc.js?v=20261226.6"></script>
+    <script src="evolution.js?v=20261227.3"></script>
+    <script src="../web/pixel-chains.js?v=20261227"></script>
+    <script src="pc.js?v=20261227.3"></script>
 </body>
 </html>

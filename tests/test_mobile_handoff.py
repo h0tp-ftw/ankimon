@@ -538,6 +538,41 @@ def test_undo_returns_the_exact_game_and_reviews_once(mobile, action):
     assert s.rows() == before
 
 
+def test_undo_does_not_leave_a_locked_gift_in_battle(mobile):
+    """Undo takes back the trainer level that opened it (#1435)."""
+    s = mobile
+    s.create(individual_id="FIGHTER")
+    s.db.save_team([{"individual_id": "FIGHTER"}])
+    gift = s.create(individual_id="GIFT").to_dict()
+    s.db.save_pokemon({**gift, "nickname": "Mewmew", "unlock_level": 2})
+    before = s.rows()
+    assert s.db.set_main_pokemon("GIFT") is False
+    assert s.bulk()["success"] and s.db.get_config_value("trainer.level") == 2
+    assert s.db.set_main_pokemon("GIFT")
+    after = s.rows()
+    receipt = s.undo.latest(s.db)["id"]
+    why = (
+        "Without these rewards, Mewmew is locked until your trainer level is 2. "
+        "Make another Pokémon active first."
+    )
+    with pytest.raises(ValueError, match=why):
+        s.undo.undo(s.db, receipt)
+    assert s.rows() == after
+    s.db.set_main_pokemon(s.main.individual_id)
+    assert s.undo.undo(s.db, receipt) == 3
+    assert s.rows() == before
+
+
+def test_undo_goes_back_to_the_very_level_that_a_gift_needs(mobile):
+    s = mobile
+    s.create(individual_id="FIGHTER")
+    s.db.save_team([{"individual_id": "FIGHTER"}])
+    s.db.save_pokemon({**s.db.get_main_pokemon(), "unlock_level": 1})
+    assert s.bulk()["success"]
+    assert s.undo.undo(s.db, s.undo.latest(s.db)["id"]) == 3
+    assert s.db.get_config_value("trainer.level") == 1
+
+
 def test_undo_still_works_after_the_start_up_cp_repair(mobile):
     """Start-up rewrites a saved CP that doesn't fit its Pokémon, and Undo refuses
     a Pokémon that has changed, so a reward must leave nothing to repair (#1409)."""

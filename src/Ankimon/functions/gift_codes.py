@@ -31,6 +31,7 @@ from ..pyobj.pokemon_obj import PokemonObject
 from ..services import services
 from ..utils import get_tier_by_id
 from .encounter_data import ALL_NATURES, GMAX
+from .gift_lock import UNLOCK_LEVEL, is_unlock_level
 from .learnset_retrieval import get_random_moves_for_pokemon
 from .mobile_sync import MobileSyncBusy, mobile_sync_guard
 from .pokedex_functions import (
@@ -158,7 +159,8 @@ def request_gift(code, claim):
     try:
         with requests.post(
             _claim_url(),
-            json={"code": code, "claim_id": claim},
+            # The server gives a locked gift only to an Ankimon that knows locks.
+            json={"code": code, "claim_id": claim, "locks": True},
             headers={"User-Agent": "Ankimon"},
             timeout=(5, 10),
             allow_redirects=False,
@@ -222,6 +224,10 @@ def _checked_gift(gift):
         raise ValueError("The gift has an unknown species.")
     if type(level) is not int or not 1 <= level <= 100 or type(shiny) is not bool:
         raise ValueError("The gift has a wrong level or shiny value.")
+    unlock_level = gift.get(UNLOCK_LEVEL) or 0
+    # Without this error, a lock that can't be read would be no lock.
+    if unlock_level and not is_unlock_level(unlock_level):
+        raise ValueError("The gift has a wrong trainer level.")
     return {
         "id": gift_id,
         "pokemon": {"id": species, "level": level, "shiny": shiny},
@@ -229,6 +235,8 @@ def _checked_gift(gift):
         "from": giver_name(gift.get("from")),
         # Only a clear no from the giver
         "tradable": gift.get("tradable") is not False,
+        # The trainer level that the player needs to use it, or 0
+        UNLOCK_LEVEL: unlock_level,
     }
 
 
@@ -262,8 +270,11 @@ def build_gift_pokemon(gift):
     gift = _checked_gift(gift)
     species, level, shiny = (gift["pokemon"][key] for key in ("id", "level", "shiny"))
     pokemon = build_pokemon(species, level, shiny)
-    # An Ankimon from before gifts can lose both. AnkimonDB puts them back at its start.
-    return {**pokemon, "gift_id": gift["id"], "gift_from": gift["from"]}
+    # An older Ankimon can lose all of them. AnkimonDB puts them back at its start.
+    marks = {"gift_id": gift["id"], "gift_from": gift["from"]}
+    if gift[UNLOCK_LEVEL]:
+        marks[UNLOCK_LEVEL] = gift[UNLOCK_LEVEL]
+    return {**pokemon, **marks}
 
 
 def build_pokemon(species, level, shiny):

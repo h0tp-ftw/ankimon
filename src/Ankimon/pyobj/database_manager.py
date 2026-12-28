@@ -30,6 +30,7 @@ from ..resources import (
     badges_path,
     team_pokemon_path as team_path,
 )
+from ..functions.gift_lock import UNLOCK_LEVEL, unlock_level, why_locked
 
 
 # --- Thread-safe connection layer (Stage A scaffolding) --------------------
@@ -539,7 +540,7 @@ def find_matching_captured(
 SHEDINJA_DEX_ID = 292
 
 # Bump when pokedex.json corrects a form's ability, to re-run the startup refresh.
-SPECIES_ABILITY_REFRESH = "1"
+SPECIES_ABILITY_REFRESH = "2"
 
 
 def _ability_key(name: Any) -> str:
@@ -1715,6 +1716,12 @@ class AnkimonDB:
         except Exception as e:
             self._log("error", f"Failed to restore the marks of gifts on startup: {e}")
 
+        try:
+            self._restore_level_locks()
+            self._bench_locked_main()
+        except Exception as e:
+            self._log("error", f"Failed to check the locked gifts on startup: {e}")
+
     def _restore_gift_marks(self):
         """Mark the Pokemon of a gift again if an older Ankimon saved it without that.
 
@@ -1740,6 +1747,103 @@ class AnkimonDB:
                 (self._obfuscate(pokemon), claim["gift_pokemon"]),
             )
             conn.commit()
+
+    def _restore_level_locks(self):
+        """Lock a Pokemon again if an older Ankimon saved it without its unlock_level.
+
+        2.9.0 and older drop it from the active Pokemon, but keep the gift_id. A Pokemon from a
+        trade has no gift-claim row, so save_pokemon() writes a row for each lock.
+        """
+        conn = self._get_connection()
+        locks = conn.execute(
+            "SELECT data FROM pokemon_history WHERE individual_id GLOB 'level-lock:*'"
+        ).fetchall()
+        for lock in (self._deobfuscate(row["data"]) for row in locks):
+            if not isinstance(lock, dict) or not unlock_level(lock):
+                continue
+            individual_id = lock["individual_id"].removeprefix("level-lock:")
+            row = conn.execute(
+                "SELECT data FROM captured_pokemon WHERE individual_id = ?",
+                (individual_id,),
+            ).fetchone()
+            pokemon = self._deobfuscate(row["data"]) if row else None
+            if not isinstance(pokemon, dict) or unlock_level(pokemon):
+                continue
+            pokemon[UNLOCK_LEVEL] = unlock_level(lock)
+            conn.execute(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+                (self._obfuscate(pokemon), individual_id),
+            )
+            conn.commit()
+
+    def _bench_locked_main(self):
+        """Choose another main Pokemon if the player may not use this one yet.
+
+        Only a save that comes from somewhere else has that: a backup, another computer
+        or an older Ankimon. Never do it later, in the middle of a battle.
+        """
+        conn = self._get_connection()
+        main = conn.execute(
+            "SELECT data FROM captured_pokemon WHERE is_main = 1"
+        ).fetchone()
+        pokemon = self._deobfuscate(main["data"]) if main else None
+        if not isinstance(pokemon, dict) or not why_locked(pokemon, self):
+            return
+        try:
+            conn.execute("UPDATE captured_pokemon SET is_main = 0 WHERE is_main = 1")
+            self._choose_main(conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    def _choose_main(self, conn):
+        """Make the Pokemon with the highest level the main one, and leave out locked ones.
+
+        Without any other there is no main Pokemon, and the player chooses a starter. The
+        caller commits.
+        """
+        rows = conn.execute(
+            "SELECT individual_id, data FROM captured_pokemon "
+            "ORDER BY level DESC, rowid ASC"
+        )
+        for row in rows:
+            pokemon = self._deobfuscate(row["data"])
+            if isinstance(pokemon, dict) and why_locked(pokemon, self):
+                continue
+            conn.execute(
+                "UPDATE captured_pokemon SET is_main = 1 WHERE individual_id = ?",
+                (row["individual_id"],),
+            )
+            return
+
+    def _may_be_main(self, individual_id, pokemon_data=None) -> bool:
+        """Whether this Pokemon can be the main one. The one that already is, stays it.
+
+        ``pokemon_data`` is for one that isn't saved yet.
+        """
+        row = self.execute(
+            "SELECT is_main, data FROM captured_pokemon WHERE individual_id = ?",
+            (individual_id,),
+        ).fetchone()
+        if row and row["is_main"]:
+            return True
+        pokemon = self._deobfuscate(row["data"]) if row else pokemon_data
+        return not (isinstance(pokemon, dict) and why_locked(pokemon, self))
+
+    def _note_level_lock(self, cursor, pokemon_data):
+        """Keep the lock in a row that no older Ankimon changes. The caller commits."""
+        level = unlock_level(pokemon_data)
+        if level:
+            note = {
+                "individual_id": f"level-lock:{pokemon_data['individual_id']}",
+                UNLOCK_LEVEL: level,
+            }
+            cursor.execute(
+                "INSERT OR IGNORE INTO pokemon_history (individual_id, data) "
+                "VALUES (?, ?)",
+                (note["individual_id"], self._obfuscate(note)),
+            )
 
     def _refresh_species_abilities(self):
         """Give each stored Pokemon the ability its form must have (#1145).
@@ -1927,9 +2031,9 @@ class AnkimonDB:
     def _carry_locks_and_gift(self, cursor, pokemon_data):
         """Keep the saved move locks, undo data and gift when a record lacks them.
 
-        ``gift_id`` marks a Pokemon from a gift code, and ``gift_from`` names who gave
-        it. Runs first of the carries: write intent is taken before the read, so no lock
-        set by another writer can slip in between.
+        ``gift_id`` marks a Pokemon from a gift code, ``gift_from`` names who gave it, and
+        ``unlock_level`` is in gift_lock.py. Runs first of the carries: write intent is
+        taken before the read, so no lock set by another writer can slip in between.
         """
         from ..functions.move_locks import carry
 
@@ -1942,7 +2046,8 @@ class AnkimonDB:
         stored = self._deobfuscate(row["data"]) if row else None
         if not isinstance(stored, dict):
             return pokemon_data
-        gift = {key: stored[key] for key in ("gift_id", "gift_from") if stored.get(key)}
+        marks = ("gift_id", "gift_from", UNLOCK_LEVEL)
+        gift = {key: stored[key] for key in marks if stored.get(key)}
         return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(
@@ -1993,6 +2098,7 @@ class AnkimonDB:
                     "INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)",
                     (individual_id, obfuscated_data),
                 )
+            self._note_level_lock(cursor, pokemon_data)
             if accept_monthly_challenge:
                 self._write_monthly_challenge_state(cursor, individual_id, 1)
             for key, value in (user_data or {}).items():
@@ -2412,6 +2518,9 @@ class AnkimonDB:
             return False
 
         is_main = row[0]
+        if is_main and why_locked(pokemon_data, self):
+            self._log("error", "A locked Pokémon can't replace the main one.")
+            return False
 
         # Does the incoming Pokémon already exist somewhere else?
         cursor.execute(
@@ -2436,13 +2545,15 @@ class AnkimonDB:
                 """,
                 (new_individual_id, is_main, obfuscated_data, old_individual_id),
             )
+            # Read before a second statement replaces it.
+            replaced = cursor.rowcount > 0
+            self._note_level_lock(cursor, pokemon_data)
             conn.commit()
         except Exception:
             # A swap left pending would be saved by the next unrelated commit.
             conn.rollback()
             raise
         self._clear_reviewer_ownership_cache()
-        replaced = cursor.rowcount > 0
         # Trades acquire the incoming species just like a catch. Record it now
         # so encounter unlocks and the HUD do not lag until the next startup's
         # reconciliation sweep (or lose it if this Pokemon is traded again).
@@ -2523,11 +2634,17 @@ class AnkimonDB:
     # --- Main Pokemon Operations ---
 
     def save_main_pokemon(self, pokemon_data: Dict[str, Any]):
-        """Saves/updates the main pokemon. Sets is_main=1 on this pokemon, is_main=0 on all others."""
+        """Saves/updates the main pokemon. Sets is_main=1 on this pokemon, is_main=0 on all others.
+
+        Returns False, and saves nothing, for one that the player can't use yet.
+        """
         pokemon_data = self._canonicalize_pokemon_hp(pokemon_data)
         individual_id = pokemon_data.get("individual_id")
         if not individual_id:
             self._log("error", "Cannot save main pokemon without individual_id")
+            return False
+        if not self._may_be_main(individual_id, pokemon_data):
+            self._log("warning", "A locked Pokémon can't be the main one yet.")
             return False
 
         conn = self._get_connection()
@@ -2821,7 +2938,10 @@ class AnkimonDB:
                 raw.execute(f"PRAGMA busy_timeout={int(timeout)}")
 
     def set_main_pokemon(self, individual_id: str) -> bool:
-        """Sets a pokemon as the main pokemon by individual_id. Returns False if pokemon not found."""
+        """Sets a pokemon as the main pokemon by individual_id.
+
+        Returns False if it is not found, or if the player can't use it yet.
+        """
         conn = self._get_connection()
         cursor = conn.cursor()
 
@@ -2830,7 +2950,7 @@ class AnkimonDB:
             "SELECT individual_id FROM captured_pokemon WHERE individual_id = ?",
             (individual_id,),
         )
-        if not cursor.fetchone():
+        if not cursor.fetchone() or not self._may_be_main(individual_id):
             return False
 
         # Clear old main
@@ -3114,6 +3234,30 @@ class AnkimonDB:
                 self._write_user_data(cursor, ENCOUNTER_KEY, encounter)
         return True
 
+    def sell_item(self, item_name: str, count: int, price: int) -> Optional[int]:
+        """Take units out of the Bag and add ``price`` to the cash together.
+
+        Returns the new cash, or None if there are too few units.
+        """
+        if count < 1 or price < 1:
+            raise ValueError("A sale needs a count and a price.")
+        with self.lease_connection() as conn:
+            if conn.in_transaction or conn._disable_commit:
+                raise RuntimeError("Cannot sell inside another transaction.")
+            with conn, conn.cursor() as cursor:
+                # This write takes the lock, so nobody can change the cash read below.
+                if not self._spend_item(cursor, item_name, count):
+                    return None
+                row = cursor.execute(
+                    "SELECT value FROM config WHERE key = 'trainer.cash'"
+                ).fetchone()
+                cash = int(row["value"] if row else 0) + price
+                cursor.execute(
+                    "INSERT OR REPLACE INTO config (key, value) VALUES ('trainer.cash', ?)",
+                    (str(cash),),
+                )
+        return cash
+
     def consume_item(self, item_name: str, count: int = 1) -> bool:
         """Spend ``count`` units of ``item_name``. Returns whether they were.
 
@@ -3387,13 +3531,24 @@ class AnkimonDB:
             raise
         return True
 
-    def get_team(self) -> List[Dict[str, Any]]:
-        """Retrieves the current team as a list of dicts with individual_id."""
+    def get_team(self, *, with_locked: bool = False) -> List[Dict[str, Any]]:
+        """Retrieves the current team as a list of dicts with individual_id.
+
+        Leaves out a Pokemon that the player can't use yet. The trainer level can fall when
+        mobile battles are undone, and an older Ankimon lets every Pokemon join. To save the
+        team again, ask for it with_locked, or such a Pokemon loses its place.
+        """
         cursor = self.execute(
-            "SELECT individual_id FROM team ORDER BY slot_position ASC"
+            f"""
+            SELECT individual_id, json_extract(data, '$.{UNLOCK_LEVEL}') AS {UNLOCK_LEVEL}
+            FROM team LEFT JOIN captured_pokemon USING (individual_id)
+            ORDER BY slot_position ASC
+            """
         )
         results = []
         for row in cursor.fetchall():
+            if not with_locked and why_locked({UNLOCK_LEVEL: row[UNLOCK_LEVEL]}, self):
+                continue
             results.append({"individual_id": row["individual_id"]})
         return results
 
@@ -3533,17 +3688,7 @@ class AnkimonDB:
 
             cursor.execute("SELECT 1 FROM captured_pokemon WHERE is_main = 1 LIMIT 1")
             if cursor.fetchone() is None:
-                cursor.execute(
-                    """
-                    UPDATE captured_pokemon
-                    SET is_main = 1
-                    WHERE individual_id = (
-                        SELECT individual_id FROM captured_pokemon
-                        ORDER BY level DESC, rowid ASC
-                        LIMIT 1
-                    )
-                    """
-                )
+                self._choose_main(conn)
             conn.commit()
         except Exception:
             conn.rollback()

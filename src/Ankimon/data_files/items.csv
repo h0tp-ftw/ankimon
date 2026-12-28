@@ -563,7 +563,7 @@ id,identifier,category_id,cost,fling_power,fling_effect_id
 665,gram-2,22,0,,
 666,gram-3,22,0,,
 668,dragon-gem,42,200,,
-669,normal-gem,42,4000,,
+669,normal-gem,42,200,,
 670,medal-box,21,0,,
 671,dna-splicers,21,0,,
 673,permit,21,0,,
