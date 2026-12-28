@@ -424,8 +424,8 @@ class MovesetDialog(QDialog):
             QLabel(
                 f"{display_name} can learn "
                 f"{', '.join(format_move_name(a) for a in self.new_attacks)}.\n"
-                f"Choose exactly {MAX_MOVES} moves to keep. Unchecked moves can be "
-                "learned later in the Pokémon PC."
+                f"Choose up to {MAX_MOVES} moves for {display_name}! Unchecked "
+                "moves can be learned later in the Pokémon PC."
             )
         )
         layout.addWidget(QLabel("Current moves:"))
@@ -480,20 +480,20 @@ class MovesetDialog(QDialog):
         return [box.property("raw_move") for box in self._checkboxes if box.isChecked()]
 
     def _refresh_count(self):
-        """Update the counter label and gate Confirm on exactly MAX_MOVES checked."""
+        """Update the counter label and gate Confirm on more than MAX_MOVES."""
         chosen = self._checked_moves()
         count = len({normalize_move_id(move) for move in chosen})
         self.count_label.setText(f"{count}/{MAX_MOVES} moves selected")
-        # Exactly four, like the games: the dialog only opens on a full set,
-        # so the player can never accidentally confirm their way down to fewer.
-        self.confirm_button.setEnabled(count == len(chosen) == MAX_MOVES)
+        # More than four is the only wrong answer: the player may keep fewer,
+        # down to none, and forget what they no longer want.
+        self.confirm_button.setEnabled(count <= MAX_MOVES and len(chosen) <= MAX_MOVES)
 
     def movesetSelected(self):
         """Store the checked moves in ``selected_moves`` and accept the dialog."""
         chosen = self._checked_moves()
         if (
-            len(chosen) != MAX_MOVES
-            or len({normalize_move_id(move) for move in chosen}) != MAX_MOVES
+            len(chosen) > MAX_MOVES
+            or len({normalize_move_id(move) for move in chosen}) > MAX_MOVES
         ):
             self._refresh_count()
             return
@@ -653,7 +653,7 @@ def show_replace_attack(attacks, new_attack, parent=None):
 def show_moveset(pokemon_name, attacks, new_attacks, parent=None):
     """Ask which moves to keep from ``attacks`` plus ``new_attacks``.
 
-    Returns exactly MAX_MOVES raw move ids, or None to keep the current set.
+    Returns up to MAX_MOVES raw move ids, or None to keep the current set.
     """
     attacks = list(attacks)
     new_attacks = list(new_attacks)

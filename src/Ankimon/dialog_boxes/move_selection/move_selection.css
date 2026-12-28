@@ -3,41 +3,29 @@
  * lays them out. Guide: docs/design-system.md
  */
 
-html,
-body {
-    height: 100%;
-}
-
 body {
     margin: 0;
-    display: grid;
-    place-items: center;
     padding: 12px;
-    background: var(--bg-dark);
     overflow: hidden; /* The rows scroll, not the window. */
 }
 
-/* The checklist floats as a bare pop-up: no window behind it, only the box
- * (the Item Wishlist pop-up does the same). The window is exactly the size
- * of the body, which Python asks the page for, so the body keeps the height
- * of its content here rather than the window's. */
+/* The page floats as a bare pop-up in every question: no window behind it,
+ * only the box (the Item Wishlist pop-up does the same). The window is
+ * exactly the size of the body, which Python asks the page for, so the body
+ * keeps the height of its content rather than the window's. */
 body.moveset {
-    height: auto;
-    background: none;
     padding: 16px;
 }
 
 body.moveset #picker {
-    width: 100%;
-    height: auto;
     max-height: none;
 }
 
 #picker {
     display: flex;
     flex-direction: column;
-    width: min(100%, 660px);
-    height: 100%;
+    width: 100%;
+    height: auto;
     max-height: 660px;
     padding: 10px 16px 14px;
 }
@@ -92,7 +80,7 @@ body.moveset #picker {
 body.moveset .head,
 body.moveset .moverow {
     grid-template-columns: 30px minmax(0, 1fr) 86px 80px 52px 64px 40px;
-    padding-inline: 12px 8px;
+    padding-inline: 26px 8px; /* Room at the left for the cursor. */
 }
 
 .head {
@@ -130,6 +118,12 @@ body.moveset .moverow {
     color: var(--text-bright);
 }
 
+/* The badge keeps its own width at the left of its column; stretching it
+ * across the Type track would pad its right side out to the next one. */
+.moverow .px-type {
+    justify-self: start;
+}
+
 .moverow .label {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -147,14 +141,10 @@ body.moveset .moverow {
     color: var(--text-bright);
 }
 
-/* The checklist is a list of choices, not a battle command: its current row
- * takes a quiet fill, and no cursor hangs before the checkbox. */
-body.moveset .moverow.current {
-    background: var(--selection);
-}
-
+/* The checklist is a list of choices like any other: its current row takes
+ * the same gold cursor, hung in the gutter before its checkbox. */
 body.moveset .moverow.current .px-name::before {
-    content: none;
+    left: -58px;
 }
 
 /* Fleeing isn't a move; it keeps only its row, a little below the last one. */

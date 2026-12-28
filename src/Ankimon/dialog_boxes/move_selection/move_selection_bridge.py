@@ -154,8 +154,8 @@ def moveset_payload(pokemon_name, attacks, new_attacks):
         "title": f"{display_name} wants to learn new moves",
         "lead": (
             f"{display_name} can learn {names}!\n"
-            f"Choose exactly {MAX_MOVES} moves to keep. Unchecked moves can be "
-            "learned later in the Pokémon PC."
+            f"Choose up to {MAX_MOVES} moves for {display_name}! Unchecked "
+            "moves can be learned later in the Pokémon PC."
         ),
         "moves": current,
         "new_moves": offered,
@@ -272,10 +272,10 @@ if WEB_ENGINE_AVAILABLE:
         ``persistent``): run_modal() hides it instead of deleting it, so the
         page keeps its loaded scripts and the next review pays no boot cost.
 
-        The moveset question shows as a frameless pop-up (like the Item
-        Wishlist pop-up): no system frame or background, so only the page's
-        stepped box floats there. exec() first waits for the page to render
-        and report its height, so the box is never seen empty or cut off.
+        Every question shows as a frameless pop-up (like the Item Wishlist
+        pop-up): no system frame or background, so only the page's stepped box
+        floats there. exec() first waits for the page to render and report its
+        height, so the box is never seen empty or cut off.
         """
 
         persistent = True
@@ -284,7 +284,6 @@ if WEB_ENGINE_AVAILABLE:
         def __init__(self, parent=None):
             super().__init__(parent)
             set_window_icon(self)
-            self._dialog_flags = self.windowFlags()
             self.selected_move = None
             self.selected_attack = None
             self.selected_moves = None
@@ -295,7 +294,6 @@ if WEB_ENGINE_AVAILABLE:
             self._measuring = False
             self._offered = set()
             self._theme = None
-            self._frameless = False
 
             # An isolated profile: Anki and other add-ons inject nothing here.
             self.profile = QWebEngineProfile(self)
@@ -313,6 +311,7 @@ if WEB_ENGINE_AVAILABLE:
             layout.addWidget(self._view)
 
             self._view.loadFinished.connect(self._on_loaded)
+            self._apply_shape()
             self._apply_theme()
             self.retry()
 
@@ -332,42 +331,29 @@ if WEB_ENGINE_AVAILABLE:
             self.selected_moves = None
             self.setWindowTitle(payload.get("title") or "Ankimon")
             self._measuring = False
-            frameless = self._mode == "moveset"
-            if frameless != self._frameless:
-                self._apply_shape(frameless)
-            if frameless:
-                pass  # The pop-up's height arrives with the page's answer.
-            else:
-                self._resize_for(payload)
+            # The pop-up's height arrives with the page's answer.
             self._pending = payload
             if self._loaded:
                 self._push()
 
-        def _apply_shape(self, frameless):
-            """Float the checklist as a bare pop-up; keep the rest windows."""
-            self._frameless = frameless
-            if frameless:
-                # NoDropShadowWindowHint, or its square corners show (the
-                # Item Wishlist pop-up does the same).
-                self.setWindowFlags(
-                    Qt.WindowType.FramelessWindowHint
-                    | Qt.WindowType.NoDropShadowWindowHint
-                    | Qt.WindowType.Dialog
-                )
-                self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-                screen = self.screen()
-                available = screen.availableGeometry() if screen is not None else None
-                width = (
-                    self._POPUP_WIDTH
-                    if available is None
-                    else max(420, min(self._POPUP_WIDTH, available.width() - 40))
-                )
-                self.setFixedSize(width, 240)
-            else:
-                self.setWindowFlags(self._dialog_flags)
-                self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-                self.setMinimumSize(0, 0)
-                self.setMaximumSize(16777215, 16777215)
+        def _apply_shape(self):
+            """Float as a bare pop-up: no frame, no background, only the box."""
+            # NoDropShadowWindowHint, or its square corners show (the
+            # Item Wishlist pop-up does the same).
+            self.setWindowFlags(
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.NoDropShadowWindowHint
+                | Qt.WindowType.Dialog
+            )
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            screen = self.screen()
+            available = screen.availableGeometry() if screen is not None else None
+            width = (
+                self._POPUP_WIDTH
+                if available is None
+                else max(420, min(self._POPUP_WIDTH, available.width() - 40))
+            )
+            self.setFixedSize(width, 240)
             self._paint_background()
 
         def retry(self):
@@ -400,38 +386,21 @@ if WEB_ENGINE_AVAILABLE:
                 self._quit_wait()
                 return
             data = json.dumps(payload, ensure_ascii=False)
-            if self._mode == "moveset":
-                # The page reports the pop-up's height as the script's value,
-                # so the bare box opens at the right size and never shows an
-                # empty one first. Its callback ends the readiness wait.
-                self._measuring = True
-                script = (
-                    "if (window.initializeMoves) window.initializeMoves("
-                    f"{data}); Math.ceil(document.body.getBoundingClientRect().height)"
-                )
-                self._view.page().runJavaScript(script, 0, self._on_height)
-            else:
-                js = f"if (window.initializeMoves) window.initializeMoves({data});"
-                self._view.page().runJavaScript(js)
-                # No callback answers this push, so end the readiness wait
-                # here: the loop re-checks and sees the question in place.
-                self._quit_wait()
+            # The page reports the pop-up's height as the script's value, so
+            # the bare box opens at the right size and never shows an empty
+            # one first. Its callback ends the readiness wait.
+            self._measuring = True
+            script = (
+                "if (window.initializeMoves) window.initializeMoves("
+                f"{data}); Math.ceil(document.body.getBoundingClientRect().height)"
+            )
+            self._view.page().runJavaScript(script, 0, self._on_height)
 
         def _on_height(self, height):
             self._measuring = False
             if isinstance(height, (int, float)) and 50 < height < 2000:
                 self.setFixedHeight(int(height))
             self._quit_wait()
-
-        def _resize_for(self, payload):
-            """Fit the windowed modes to their rows, as a pop-up fits content."""
-            rows = len(payload.get("moves", [])) + len(payload.get("new_moves", []))
-            if payload.get("flee"):
-                rows += 1  # Fleeing isn't a move; it gets a row of its own.
-            height = 240 + rows * 46
-            if payload.get("lead"):
-                height += 96
-            self.resize(700, max(430, min(height, 780)))
 
         # -- the page's answers ---------------------------------------------
 
@@ -446,16 +415,16 @@ if WEB_ENGINE_AVAILABLE:
             self.accept()
 
         def finish_moveset(self, moves_json):
-            """Exactly MAX_MOVES distinct offered moves, in display order."""
+            """At most MAX_MOVES distinct offered moves, in display order."""
             try:
                 chosen = json.loads(moves_json)
             except Exception:
                 return
             if not isinstance(chosen, list) or not all(isinstance(m, str) for m in chosen):
                 return
-            if len(chosen) != MAX_MOVES:
+            if len(chosen) > MAX_MOVES:
                 return
-            if len({normalize_move_id(m) for m in chosen}) != MAX_MOVES:
+            if len({normalize_move_id(m) for m in chosen}) != len(chosen):
                 return
             if any(normalize_move_id(m) not in self._offered for m in chosen):
                 return
@@ -541,22 +510,13 @@ if WEB_ENGINE_AVAILABLE:
             self._theme = theme
             source = web_theme.theme_script(theme)
             self._run_on_page_creation(source)
-            self._paint_background()
             if self._loaded:
                 self._view.page().runJavaScript(source)
 
         def _paint_background(self):
-            """The bare pop-up shows only its box; the rest paint the window."""
-            if self._frameless:
-                self.setStyleSheet("")
-                self._view.page().setBackgroundColor(QColor(0, 0, 0, 0))
-                return
-            from ...ankimon_items_web import web_theme
-
-            background = web_theme.WINDOW_BACKGROUND[self._theme or "dark"]
-            # Paint the dialog from the first frame, before the page renders.
-            self.setStyleSheet(f"MoveSelectionWebDialog {{ background-color: {background}; }}")
-            self._view.page().setBackgroundColor(QColor(background))
+            """The pop-up shows only its box; the page behind it is clear."""
+            self.setStyleSheet("")
+            self._view.page().setBackgroundColor(QColor(0, 0, 0, 0))
 
         def _run_on_page_creation(self, source):
             """Run ``source`` in pages loaded from now on, before they paint."""

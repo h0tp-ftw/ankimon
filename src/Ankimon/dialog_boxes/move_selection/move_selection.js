@@ -44,13 +44,12 @@
         text: move.tn || move.t,
     }) : el('span', {text: '—'}));
 
-    function moveRow(move, pressed, isNew) {
+    function moveRow(move, pressed) {
         const row = el('button', {
             class: 'moverow',
             type: 'button',
             tabindex: '-1',
             'data-id': move.id,
-            'data-new': isNew ? '1' : '0',
             'aria-label': `${move.n}, ${move.tn}, ${move.cat}, `
                 + `Power ${move.power ?? '—'}, Accuracy ${move.acc ?? '—'}, PP ${move.pp ?? '—'}`,
         });
@@ -104,7 +103,6 @@
             rows: [],
             data: [],
             chosen: new Set(),
-            newCount: 0,
             current: 0,
             painted: false,
             done: false,
@@ -124,7 +122,7 @@
         const current = [];
         const offered = [];
         for (const move of payload.moves || []) {
-            const row = moveRow(move, isMoveset ? true : undefined, false);
+            const row = moveRow(move, isMoveset ? true : undefined);
             current.push(row);
             state.rows.push(row);
             state.data.push(move);
@@ -137,7 +135,7 @@
             state.data.push(payload.flee);
         }
         for (const move of payload.new_moves || []) {
-            const row = moveRow(move, false, true);
+            const row = moveRow(move, false);
             offered.push(row);
             state.rows.push(row);
             state.data.push(move);
@@ -184,10 +182,9 @@
         const count = state.chosen.size;
         $('counter').textContent =
             `${count}/${state.max} ${state.labels.counter || 'moves selected'}`;
-        // Exactly four, like the games, and at least one of the new moves:
-        // keeping only the old set is what "Keep current moves" is for.
-        const complete = count === state.max;
-        $('confirm').disabled = !(complete && state.newCount > 0);
+        // More than the moveset holds is the only wrong answer: the player may
+        // keep fewer, down to none, and forget what they no longer want.
+        $('confirm').disabled = count > state.max;
     }
 
     // ---------------- answers ----------------
@@ -205,13 +202,8 @@
             const check = row.querySelector('.px-check');
             if (check) check.setAttribute('aria-checked', String(pressed));
             const id = normalize(row.dataset.id);
-            if (pressed) {
-                state.chosen.add(id);
-                if (row.dataset.new === '1') state.newCount += 1;
-            } else {
-                state.chosen.delete(id);
-                if (row.dataset.new === '1') state.newCount -= 1;
-            }
+            if (pressed) state.chosen.add(id);
+            else state.chosen.delete(id);
             refreshCount();
             return;
         }

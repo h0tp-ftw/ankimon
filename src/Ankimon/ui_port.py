@@ -133,9 +133,10 @@ class HeadlessPresenter:
         Returns
         -------
         list of str or None
-            Exactly 4 unique raw move ids drawn from ``attacks`` +
+            Up to 4 unique raw move ids drawn from ``attacks`` +
             ``new_attacks``, or None to keep the current set and discard
-            every new move. Anything else is treated as None by the caller.
+            every new move. Anything longer, or with a repeated move, is
+            treated as None by the caller.
         """
         attacks = list(attacks)
         new_attacks = list(new_attacks)

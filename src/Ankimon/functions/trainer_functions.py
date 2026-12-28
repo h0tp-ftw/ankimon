@@ -376,16 +376,17 @@ def _apply_moveset_choice(attacks, new_attacks, chosen):
     Returns
     -------
     list of str or None
-        Exactly the selected moves, with each retained move keeping its first
-        slot in the first ``MAX_MOVES`` slots. Selected new moves fill vacancies
-        in candidate order, followed by any selected current moves beyond those
-        slots. None if ``chosen`` is not exactly ``MAX_MOVES`` distinct move
-        identities from the offered pool.
+        The selected moves, with each retained move keeping its first slot in
+        the first ``MAX_MOVES`` slots. Selected new moves fill vacancies in
+        candidate order, followed by any selected current moves beyond those
+        slots, and slots left empty by a shorter set are dropped. None if
+        ``chosen`` is not at most ``MAX_MOVES`` distinct move identities from
+        the offered pool.
     """
     if not isinstance(chosen, (list, tuple)):
         return None
     chosen = list(chosen)
-    if len(chosen) != MAX_MOVES or not all(isinstance(m, str) for m in chosen):
+    if len(chosen) > MAX_MOVES or not all(isinstance(m, str) for m in chosen):
         return None
     if not isinstance(attacks, (list, tuple)) or not isinstance(
         new_attacks, (list, tuple)
@@ -395,7 +396,7 @@ def _apply_moveset_choice(attacks, new_attacks, chosen):
     if not all(isinstance(m, str) for m in offered) or not set(chosen) <= set(offered):
         return None
     selected = {_normalize_move_id(move): move for move in chosen}
-    if len(selected) != MAX_MOVES:
+    if len(selected) != len(chosen):
         return None
 
     # A repeated stored move owns only its first slot. Reserve all retained
@@ -415,7 +416,11 @@ def _apply_moveset_choice(attacks, new_attacks, chosen):
             incoming.append(selected[key])
             remaining.remove(key)
     incoming = iter(incoming)
-    return [next(incoming) if move is None else move for move in result]
+    return [
+        move
+        for move in (next(incoming, None) if move is None else move for move in result)
+        if move is not None
+    ]
 
 
 def _choose_moveset_or_keep(logger, display_name, attacks, new_attacks):

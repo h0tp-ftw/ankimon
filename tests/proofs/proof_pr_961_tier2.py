@@ -154,8 +154,9 @@ def run_proof():
             assert seen == [True] and not errors, (seen, errors)
 
         try:
-            # Equivalent legacy choices render once; no invalid four-checkbox
-            # answer can be accepted then silently dropped by the backend.
+            # Equivalent legacy choices render once. A shorter set confirms now
+            # (only more than four is refused); a repeated identity is still
+            # refused by the backend, so nothing silently drops from the set.
             earned = setup(["Tackle", "Growl", "tackle", "TACKLE"])
             dialog = MovesetDialog(
                 "Bulbasaur",
@@ -163,9 +164,11 @@ def run_proof():
                 ["poisonpowder", "sleeppowder", "Poison Powder"],
             )
             assert len(dialog._checkboxes) == 4
-            assert not dialog.confirm_button.isEnabled()
+            assert dialog.confirm_button.isEnabled()
+            # The current moves start checked, so Confirm keeps exactly them:
+            # a shorter set is a valid answer now, where Confirm used to refuse.
             dialog.movesetSelected()
-            assert dialog.selected_moves is None
+            assert dialog.selected_moves == ["Tackle", "Growl"]
             dialog.deleteLater()
             with_modal(
                 lambda: grant(earned),
