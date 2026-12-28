@@ -1311,7 +1311,6 @@ def test_release_prompt_snoozes_only_when_dismissed(
             self._update_succeeded = False
             self._update_started = False
             self._snooze_checked = checked
-            self._notice_requested = False
             self.payload = self._prompt_payload()
             self.status_label = _Label()
             windows.append(self)
@@ -1326,8 +1325,6 @@ def test_release_prompt_snoozes_only_when_dismissed(
             if action == "update":
                 self._on_update_now()
             else:
-                if action == "later":
-                    self._notice_requested = True
                 self.reject()
 
     start_update = Mock()
@@ -1365,7 +1362,8 @@ def test_release_prompt_snoozes_only_when_dismissed(
     if action == "update":
         assert install.call_args.args[:4] == ("release", "2.4-E", "2.4-E", release)
         assert install.call_args.args[4] == windows[0]._start_in_window
-    assert messages.information.call_count == (action == "later")
+    # Dismissing pops no notice window of its own.
+    assert messages.information.call_count == 0
 
 
 @pytest.mark.parametrize("opens", [True, False])
@@ -1512,7 +1510,6 @@ def test_release_prompt_formats_notes_with_the_markdown_renderer(monkeypatch):
             self._kind = "release" if release else "branch"
             self._notes_html = notes_html
             self._snooze_checked = False
-            self._notice_requested = False
             windows.append(self)
 
         def exec(self):
@@ -1724,7 +1721,6 @@ def test_prompt_window_is_reused_across_popups(monkeypatch):
             self._kind = "release" if release else "branch"
             self._notes_html = notes_html
             self._snooze_checked = False
-            self._notice_requested = False
             self._update_started = False
 
         def _setup_prompt(
@@ -1743,7 +1739,6 @@ def test_prompt_window_is_reused_across_popups(monkeypatch):
             self._kind = "release" if release else "branch"
             self._notes_html = notes_html
             self._snooze_checked = False
-            self._notice_requested = False
             self._update_started = False
             self.reused = True
 

@@ -719,7 +719,6 @@ class UpdateWindow(_UpdateWebDialog):
         self._update_succeeded = False
         self._update_started = False
         self._snooze_checked = False
-        self._notice_requested = False
         self._page_retried = False
 
         self.btn_close.setText("Close")
@@ -861,7 +860,6 @@ class UpdateWindow(_UpdateWebDialog):
         self.start_update()
 
     def _on_later(self):
-        self._notice_requested = True
         self.reject()
 
     def _persist_prompt_snooze(self):
@@ -871,22 +869,6 @@ class UpdateWindow(_UpdateWebDialog):
             set_update_skip_until(time.time() + 604800)
             update_notice.set_waiting("version", False)
 
-    def _show_later_notice(self):
-        if self._kind == "release":
-            translate = services.translator.translate
-            QMessageBox.information(
-                mw,
-                translate("release_later_title"),
-                translate("release_later_body"),
-            )
-        else:
-            QMessageBox.information(
-                self,
-                "Update Later",
-                "No problem! You can always check for updates and install them "
-                "later by going to Ankimon => Help => Check for Updates.",
-            )
-
     def reject(self):
         if self._update_started:
             # Progress phase: nothing to defer anymore.
@@ -895,10 +877,7 @@ class UpdateWindow(_UpdateWebDialog):
         # Prompt phase: a checked snooze applies when the update is deferred,
         # through any dismissal (Later, the title-bar X, Escape).
         self._persist_prompt_snooze()
-        notice = self._notice_requested or self._kind == "branch"
         super().reject()
-        if notice:
-            self._show_later_notice()
 
     # ------------------------------------------------------------------
     # The update itself (moved unchanged from the old progress dialog)

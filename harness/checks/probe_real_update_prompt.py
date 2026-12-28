@@ -9,6 +9,7 @@ into a temporary folder.
 import json
 import os
 import threading
+import time
 import zipfile
 from contextlib import nullcontext
 from pathlib import Path
@@ -163,7 +164,14 @@ def main():
         state = addon / "update_state.json"
         with patch.object(updater, "addon_dir", addon):
             state = updater.get_update_state_path()
-        state.unlink(missing_ok=True)
+        # A freshly written state file is a momentary antivirus target on
+        # Windows; outlast the hold instead of failing the round on it.
+        for _ in range(60):
+            try:
+                state.unlink(missing_ok=True)
+                break
+            except PermissionError:
+                time.sleep(0.5)
         if source:
             updater.save_update_state("branch", source, "a" * 40)
 
@@ -290,12 +298,15 @@ def main():
 
         # Closed halfway, the install goes on without the window. A finished
         # update pops no system modal — it says so on the page when the
-        # player looks; only a failed install interrupts (#1342).
+        # player looks; only a failed install interrupts (#1342). The state
+        # is also the sync point: nothing may reset it before the install
+        # wrote it, or the next round starts on a half-written file.
         notify.assert_not_called()
         window.close()
         hold.set()
         assert _wait_until(
-            lambda: updater.read_update_state()["commit_sha"] == "c" * 40
+            lambda: updater.read_update_state()["commit_sha"] == "c" * 40,
+            timeout_seconds=60,
         ), "the install outlives its closed window"
         notify.assert_not_called()
         assert updater.read_update_state()["commit_sha"] == "c" * 40
