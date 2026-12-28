@@ -74,6 +74,30 @@ def _refresh(db):
     return 6
 
 
+def _next_start(db):
+    """A save that an earlier version already refreshed gets later corrections too."""
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    db.save_pokemon(
+        {
+            "name": "Baxcalibur-Mega",
+            "id": 10325,
+            "level": 80,
+            "ability": "Ice Body",  # no longer its ability since #1552
+            "individual_id": "ability-refresh-next-start",
+        }
+    )
+    db.execute("UPDATE metadata SET value = '1' WHERE key = 'species_ability_refresh'")
+    db._get_connection().commit()
+    reopened = AnkimonDB(db_path=db.db_path)
+    try:
+        found = reopened.get_pokemon("ability-refresh-next-start")["ability"]
+    finally:
+        reopened.close()
+    assert found == "Thermal Exchange", found
+    return 1
+
+
 def _saved_encounter(driver, db):
     """A wild Mega saved before the update is restored, and so caught, with the fix."""
     from Ankimon.functions import encounter_persistence as persistence
@@ -101,6 +125,7 @@ def run_probe():
         db = driver.services.db
         try:
             print(f"  refresh: {_refresh(db)} OK")
+            print(f"  next start: {_next_start(db)} OK")
             print(f"  saved encounter: {_saved_encounter(driver, db)} OK")
         finally:
             try:

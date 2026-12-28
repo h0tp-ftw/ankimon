@@ -71,7 +71,23 @@ FORM_TABLES = {
 }
 
 
+# Gen 9 machine moves that the table left out, as Showdown has them.
+FORM_MOVES = {
+    "raichumegax": {"faketears"},
+    "raichumegay": {"faketears"},
+    "gallademega": {"metronome"},
+    "froslassmega": {"trailblaze"},
+    "floettemega": {"endure"},
+    "magearnaoriginalmega": {"gravity", "metalsound"},
+}
+
+
 class TMLearnsetTests(unittest.TestCase):
+    def test_megas_learn_every_machine_move_of_theirs(self):
+        for name, moves in FORM_MOVES.items():
+            with self.subTest(name=name):
+                self.assertLessEqual(moves, set(get_tm_learnset(name)))
+
     def test_explicit_forms_and_declared_parents_use_the_right_table(self):
         table = _load_tm_learnsets_cache()
         for name, expected in FORM_TABLES.items():

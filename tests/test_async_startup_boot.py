@@ -1293,6 +1293,15 @@ def test_boot_fills_the_gaps_of_an_older_anki_first(boot_env, monkeypatch):
     """Without them, the boot ends at its first QueryOp in Anki 2.1.66."""
     version = _stub_module("anki.buildinfo", version="2.1.66")
     monkeypatch.setitem(sys.modules, "anki.buildinfo", version)
+    # Real old Anki has the module; its MediaSyncer.start takes nothing but self.
+    monkeypatch.setitem(
+        sys.modules,
+        "aqt.mediasync",
+        _stub_module(
+            "aqt.mediasync",
+            MediaSyncer=type("MediaSyncer", (), {"start": lambda self: None}),
+        ),
+    )
     monkeypatch.delattr(SyncQueryOp, "without_collection")
     log = logging.getLogger("Ankimon")
     monkeypatch.setattr(log, "handlers", log.handlers[:])

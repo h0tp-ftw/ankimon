@@ -86,6 +86,20 @@ Close anything locking the files. After a completed scan, Ankimon retries about
 every 30 seconds while Anki is open; if the scan itself could not run, restart Anki
 to retry.
 
+A capture is remembered in the Anki profile: the stat signature of each bare save
+with its sidecars, and the name and size of each recovery copy. While all of that
+still matches, media sync is not paused, not even at the next start of Anki. Any
+change to a save, or a copy that is missing, shorter or a link, pauses it again. A
+copy is written through to the disk before it is remembered, so that a power cut can't
+leave a record of a copy that is gone. The record only decides about the pause. Every start still scans, verifies the bytes of
+the copies and replaces a damaged one.
+
+A pause is not a player's setting. `media_sync_wanted` answers for the setting and
+`media_sync_paused` for the pause, and AnkiSync asks both. During a pause it still
+writes this computer's save to the media folder, but it compares nothing by itself,
+keeps phone reviews waiting and never reports a save as sent. The end of the pause
+starts its check.
+
 Preservation status is separate from the feature-removal announcement. Worker
 and dispatch failures remain retryable and visible. Preservation work runs on
 the guarded worker and does not list the media folder, or copy, archive, or
@@ -580,12 +594,9 @@ After the reviews of `73a65d89`:
 Deferred, with reasons:
 
 - A settled profile whose bare `ankimon.db` or `ankimonDEV.db` stays in
-  `collection.media` is scanned again by every new Anki process, and media sync
-  waits for that background scan. The in-process cache covers reopening a profile
-  in one session. A fast path across restarts needs a durable record of which
-  protected copy covers each bare save, for both save names, because the settle
-  fingerprint deliberately leaves recovery copies out and looks only at the active
-  save's names. Nothing is lost; only startup media sync is delayed.
+  `collection.media` is scanned again by every new Anki process. Media sync no longer
+  waits for that scan: the wait came back at every start, and AnkiSync took it for
+  media sync that is switched off, so a newer save never loaded.
 - Import still stamps the collection's review watermark into the snapshot it is
   about to stage. Every reader and writer of the watermark calls
   `rebase_after_import` first, which replaces it while `import_rebase_pending` is
