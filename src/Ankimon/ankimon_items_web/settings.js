@@ -92,7 +92,7 @@
         'battle.auto_catch_scope': 'What counts as a duplicate',
         'battle.team_level_gap': 'Team level gap',
         'battle.auto_catch_wishlist': 'Catch wishlist',
-        'battle.auto_catch_better_iv': 'Always catch better IVs',
+        'battle.auto_catch_better_iv': 'Always catch stronger Pokémon',
         '__chips__always_catch_tiers': 'Always catch',
         'evolution.friendship_time_enabled': 'Friendship evolutions',
         'evolution.count_missed_move_uses': 'Count missed moves',

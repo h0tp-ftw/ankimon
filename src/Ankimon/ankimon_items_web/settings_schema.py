@@ -79,12 +79,10 @@ GROUPS = [
                     },
                     {
                         "key": "battle.auto_catch_better_iv",
-                        "label": "Always Catch Better IVs",
+                        "label": "Always catch stronger Pokémon",
                         "description": (
-                            "Catch wild Pokémon whose total IVs beat every member of their "
-                            "evolution line you own.\n"
-                            "Applies in Auto-defeat and Catch if uncollected modes. "
-                            "Defeat override can still defeat them."
+                            "Catch wild Pokémon who are stronger than what you have\n"
+                            "This applies in auto catch and defeat modes, you can still override and manual catch"
                         ),
                         "type": "boolean",
                     },
