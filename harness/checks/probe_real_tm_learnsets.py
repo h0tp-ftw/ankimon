@@ -36,8 +36,7 @@ CASES = (
     (10318, "magearnaoriginal", "protect"),
 )
 # Include tempting but illegal base-species TMs: Blaze Tauros must not show
-# Thunderbolt/Surf, Floette-Mega must not show Light Screen, and Original
-# Magearna-Mega must not show Metal Sound/Gravity.
+# Thunderbolt/Surf, and Floette-Mega must not show Light Screen.
 OWNED = {
     "protect",
     "willowisp",
