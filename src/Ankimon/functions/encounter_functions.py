@@ -1729,62 +1729,68 @@ def save_main_pokemon_progress(
     # applies to the moveset the prompt was shown (another writer may have
     # rewarded the Pokémon meanwhile; that reward is kept).
     attacks = saved_moves(record)
-    if attacks is None:
-        return
-    # Taken before any prompt opens, so a save switched meanwhile is refused.
-    save_identity = db.identity_token()
-    automatic = auto_move_replacement_enabled(services.settings)
-    chosen = (
-        fit_new_moves(
-            logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
-        )
-        if pending and moves_before is not None
-        else attacks
-    )
-    if chosen != attacks:
-        updated = db.update_pokemon_attacks(
-            individual_id,
-            record,
-            chosen,
-            expected_db_identity=save_identity,
-            automatic=automatic,
-            before=moves_before,
-        )
-        if updated is None:
-            # The moves changed while the prompt was open: keep what is saved.
-            moves_before = None  # The offered set no longer describes this record.
-            show_battle_info(
-                logger,
-                "Could not teach new moves: "
-                f"{_disp_name(main_pokemon)}'s moves changed meanwhile.",
+    if attacks is not None:
+        # Taken before any prompt opens, so a save switched meanwhile is refused.
+        save_identity = db.identity_token()
+        automatic = auto_move_replacement_enabled(services.settings)
+        chosen = (
+            fit_new_moves(
+                logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
             )
-            current = (
-                db.get_pokemon(individual_id)
-                if db.identity_token() == save_identity
-                else None
+            if pending and moves_before is not None
+            else attacks
+        )
+        if chosen != attacks:
+            updated = db.update_pokemon_attacks(
+                individual_id,
+                record,
+                chosen,
+                expected_db_identity=save_identity,
+                automatic=automatic,
+                before=moves_before,
             )
-            if isinstance(current, dict) and isinstance(current.get("attacks"), list):
-                attacks = list(current["attacks"])
+            if updated is None:
+                # The moves changed while the prompt was open: keep what is saved.
+                moves_before = None  # The offered set no longer describes this record.
+                show_battle_info(
+                    logger,
+                    "Could not teach new moves: "
+                    f"{_disp_name(main_pokemon)}'s moves changed meanwhile.",
+                )
+                current = (
+                    db.get_pokemon(individual_id)
+                    if db.identity_token() == save_identity
+                    else None
+                )
+                if isinstance(current, dict) and isinstance(current.get("attacks"), list):
+                    attacks = list(current["attacks"])
+                    main_pokemon.attacks = list(attacks)
+            else:
+                record = updated
+                attacks = list(updated.get("attacks") or chosen)
                 main_pokemon.attacks = list(attacks)
-        else:
-            record = updated
-            attacks = list(updated.get("attacks") or chosen)
-            main_pokemon.attacks = list(attacks)
-            try:
-                from ..singletons import notify_stats_changed
+                try:
+                    from ..singletons import notify_stats_changed
 
-                notify_stats_changed()
-            except Exception:
-                pass  # An open Ankimon window shows the moves at its next refresh.
+                    notify_stats_changed()
+                except Exception:
+                    pass  # An open Ankimon window shows the moves at its next refresh.
 
-    # Compare with the moves known before the reward. The checklist or a later
-    # reward can replace a move that had only just filled a free slot.
-    if levels_gained and moves_before is not None:
-        message = learned_moves_message(_disp_name(main_pokemon), moves_before, attacks)
-        if message:
-            # The tooltip can be turned off, so the log always has it.
-            logger.log("info", message)
-            notify(message)
+        # Compare with the moves known before the reward. The checklist or a later
+        # reward can replace a move that had only just filled a free slot.
+        if levels_gained and moves_before is not None:
+            message = learned_moves_message(
+                _disp_name(main_pokemon), moves_before, attacks
+            )
+            if message:
+                # The tooltip can be turned off, so the log always has it.
+                logger.log("info", message)
+                notify(message)
+        evo_attacks = attacks
+    else:
+        # Unrecognized move text skips replacement only; evolution checks still
+        # see parsed moves and defeat processing finishes normally.
+        evo_attacks = parse_moves(record.get("attacks"))
 
     # Evolution checks see the committed level, defeat count and the moveset
     # including any move just learned, so a move-based (levelMove) evolution
@@ -1798,7 +1804,7 @@ def save_main_pokemon_progress(
             evo_window,
             main_pokemon.everstone,
             getattr(main_pokemon, "evolution_rejected", False),
-            current_attacks=attacks,
+            current_attacks=evo_attacks,
             gender=getattr(main_pokemon, "gender", None),
             nature=getattr(main_pokemon, "nature", None),
         )
@@ -1865,7 +1871,7 @@ def save_main_pokemon_progress(
             main_pokemon.friendship,
             getattr(main_pokemon, "evolution_rejected", False),
             # The committed moveset, which includes moves learned just now.
-            attacks=attacks,
+            attacks=evo_attacks,
             pokemon_defeated=main_pokemon.pokemon_defeated,
             gender=getattr(main_pokemon, "gender", None),
         )
