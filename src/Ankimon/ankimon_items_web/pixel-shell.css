@@ -113,6 +113,14 @@ input { user-select: text; -webkit-user-select: text; }
 
 .ankimon-sprites-hidden :is(.page-help, .page-panel, .sidebar-nav) img { display: none; }
 
+/* The panel can cover the last columns of a list, so that no tile moves when it opens. An
+   arrow then stands on the line of the sidebar or the panel, on each side that has some
+   out of sight. */
+@media (min-width: 761px) { .panel-open .main-content { position: relative; overflow: visible; min-width: 0; } }
+.slide { --step: 4px; --plate: var(--bg-card); --line: var(--line-hover); --arrow: var(--accent-blue); position: absolute; z-index: 20; top: calc(50% + var(--heading-height) / 2 - 32px); right: -13px; width: 24px; height: 64px; background: var(--box); }
+.slide.previous { right: auto; left: -11px; }
+.slide:hover { --plate: var(--accent-blue); --arrow: var(--bg-dark); }
+
 .shop-toast {
     --step: 4px;
     --plate: var(--bg-card);

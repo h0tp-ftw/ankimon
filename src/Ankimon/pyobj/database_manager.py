@@ -540,7 +540,7 @@ def find_matching_captured(
 SHEDINJA_DEX_ID = 292
 
 # Bump when pokedex.json corrects a form's ability, to re-run the startup refresh.
-SPECIES_ABILITY_REFRESH = "1"
+SPECIES_ABILITY_REFRESH = "2"
 
 
 def _ability_key(name: Any) -> str:
@@ -3235,6 +3235,30 @@ class AnkimonDB:
                     return False
                 self._write_user_data(cursor, ENCOUNTER_KEY, encounter)
         return True
+
+    def sell_item(self, item_name: str, count: int, price: int) -> Optional[int]:
+        """Take units out of the Bag and add ``price`` to the cash together.
+
+        Returns the new cash, or None if there are too few units.
+        """
+        if count < 1 or price < 1:
+            raise ValueError("A sale needs a count and a price.")
+        with self.lease_connection() as conn:
+            if conn.in_transaction or conn._disable_commit:
+                raise RuntimeError("Cannot sell inside another transaction.")
+            with conn, conn.cursor() as cursor:
+                # This write takes the lock, so nobody can change the cash read below.
+                if not self._spend_item(cursor, item_name, count):
+                    return None
+                row = cursor.execute(
+                    "SELECT value FROM config WHERE key = 'trainer.cash'"
+                ).fetchone()
+                cash = int(row["value"] if row else 0) + price
+                cursor.execute(
+                    "INSERT OR REPLACE INTO config (key, value) VALUES ('trainer.cash', ?)",
+                    (str(cash),),
+                )
+        return cash
 
     def consume_item(self, item_name: str, count: int = 1) -> bool:
         """Spend ``count`` units of ``item_name``. Returns whether they were.

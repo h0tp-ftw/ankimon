@@ -67,6 +67,13 @@ create a conflict. AnkiSync checks again on startup before applying anything.
 
 ![An update downloaded after the game opened](screenshots/ankisync/downloaded.png)
 
+**An old `ankimon.db` in the media folder** comes from the AnkiWeb Sync option that
+Ankimon had before 2.4-E. The first time Ankimon sees it, media sync waits until
+there is a copy of it. AnkiSync and phone reviews go on by themselves after that, but
+a newer save that arrives then loads at the next start. If AnkiSync stays paused,
+Ankimon can’t copy the file, and a warning names it. Close what uses the file, or
+quit Anki and move it out of `collection.media`.
+
 A red **Out of sync** strip stays above the grading buttons while another save needs
 attention, and says what to do. Click it to compare the saves. What you do on this
 computer from then on is lost if you pick the other save. Closing the comparison leaves

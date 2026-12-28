@@ -308,6 +308,7 @@ def test_uncaptured_original_pauses_only_its_profile_and_successful_retry_restor
     recovered.set_result(scan())
     done(recovered)
     assert pm.media_syncing_enabled() is True
+    assert preferences.pop(st._CAPTURED_FLAG)
     assert preferences == {"syncMedia": True, "autoSync": True}
     preferences["syncMedia"] = False
     assert pm.media_syncing_enabled() is False

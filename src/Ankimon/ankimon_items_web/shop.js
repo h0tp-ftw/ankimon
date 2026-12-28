@@ -61,6 +61,7 @@
         wish: null,            // the item just put on the wishlist: its tick is stamped once
         draft: null,           // {name, goal} from the slider, until Python has it
         reached: null,         // {name, goal} while the panel shows that a goal is reached
+        sale: null,            // {name, count} in the pop-up that asks how many to sell
         busy: false,           // an action is waiting for Python
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
         balls: new Map(),      // item name -> its row in the catch odds
@@ -114,10 +115,10 @@
     };
 
     // The battle went on while this page was open.
-    window.refreshBalls = function (throwing, owned, wishes) {
+    window.refreshBalls = function (owned, rest) {
         if (!state.data) return;
         const before = state.data;
-        state.data = {...before, ...wishes, throw: throwing};
+        state.data = {...before, ...rest};
         for (const item of state.data.items) {
             // A review can give the last item that a goal needs, so those count too.
             if (item.category === 'pokeball' || before.wishlist_goals?.[item.name]) item.owned_quantity = owned[item.name] || 0;
@@ -182,6 +183,8 @@
         $('category-title').textContent = openPlace().label;
         $('category-select').value = state.view + ' ' + state.category;
 
+        const list = [state.view, state.category, state.search].join();
+        const place = shownTiles().indexOf(state.tiles.get(state.last));
         const visible = items.filter((item) => matches(item, state.view, state.category));
         const inShop = state.view === 'in_shop';
         const everyDay = inShop ? state.data.every_day || [] : [];
@@ -205,25 +208,35 @@
         $('empty-state').textContent = emptyText();
 
         const item = visible.find((entry) => entry.name === state.selected);
+        const tiles = shownTiles();
+        // The arrow keys go on from the last item. If an action took it away, such as a
+        // sale, they go on from the one that has its place now.
+        if (list === state.list && place >= 0 && !tiles.includes(state.tiles.get(state.last))) {
+            state.last = tiles[Math.min(place, tiles.length - 1)]?.dataset.itemName;
+        }
         const last = state.tiles.get(item?.name ?? state.last);
-        const entry = last?.isConnected ? last : document.querySelector('.item-tile');
-        for (const tile of document.querySelectorAll('#items-grid .item-tile')) {
+        const entry = tiles.includes(last) ? last : tiles[0];
+        for (const tile of tiles) {
             tile.setAttribute('aria-current', String(tile.dataset.itemName === item?.name));
             tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
         }
         explain(item);
-        const list = [state.view, state.category, state.search].join();
+        uncover(true);
         if (list !== state.list) {
             state.list = list;
-            $('items-grid').parentElement.scrollTop = 0;
+            scroller().scrollTop = 0;
+            slidByHand = false;
             showSelected();
             document.querySelector('#categories [aria-current="true"]').scrollIntoView({block: 'nearest'});
         }
         keepFocus(focused, item);
+        if ($('sell-modal').open) paintSale();
+        if ($('confirm-modal').open) paintReroll();
     }
 
     function showSelected() {
-        currentTile()?.scrollIntoView({block: 'nearest'});
+        uncover(true);
+        if (currentTile()) showTile(currentTile());
     }
 
     function emptyText() {
@@ -330,17 +343,15 @@
 
     function select(name) {
         if (state.selected === name) return;
-        // The panel changes the width of the list, so the tiles move to other rows. Keep
-        // the item that the player is on at the same height.
-        const tile = state.tiles.get(name) || currentTile();
-        const top = tile?.getBoundingClientRect().top;
+        const slid = scroller().scrollLeft;
         state.last = name ?? state.selected;
         state.wish = null;
         state.reached = null;
         saveGoal();
         state.selected = name;
+        slidByHand = false;
         render();
-        if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
+        if (!name && slid) glideFrom(-slid);  // Without the panel, all columns fit again.
         document.body.classList.add('tiles-moved');
         showSelected();  // In a narrow window a longer description makes the panel taller.
     }
@@ -348,6 +359,7 @@
     function explain(item) {
         const inShop = state.view === 'in_shop';
         $('item-panel').classList.toggle('hidden', !item);
+        document.body.classList.toggle('panel-open', !!item);
         if (state.intro && item?.category !== 'pokeball') endIntro();
         if (!item) return;
         setSprite($('det-sprite'), item.image_url || '');
@@ -375,20 +387,24 @@
             : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
             : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled && !wait);
 
+        const price = item.sell_price;
+        $('sell-btn').classList.toggle('hidden', inShop || !owned);
+        paintButton($('sell-btn'), price ? 'Sell' : "Can't be sold", price ? money(price) : '', !!price);
+
         const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
         paintButton($('take-btn'), 'Take back', '×' + held.length, true);
         if (held.length === 1) setPokemonName($('take-btn').children[1], held[0].name, held[0].shiny, held[0].gift);
 
         $('det-note').textContent = !owned ? '' : wait ? wait
-            : inShop ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
-            : isCharm(item) ? 'It works on its own in your bag.' : '';
+            : !inShop && item.is_tm ? 'You keep a TM after using it. Use it in the Pokémon PC.' : '';
 
         paintWish(item);
 
         // The main action comes first: buying in the shop, using in the bag.
         const main = inShop ? $('buy-box') : $('use-btn');
-        if (main !== $('det-actions').firstElementChild) $('det-actions').prepend(main);
+        // In the bag Sell is next, so that it is in view under the chances of a ball, too.
+        if (main !== $('det-actions').firstElementChild) $('det-actions').prepend(...inShop ? [main] : [main, $('sell-btn')]);
         $('buy-btn').classList.toggle('primary', inShop);
         $('use-btn').classList.toggle('primary', !inShop);
     }
@@ -654,18 +670,53 @@
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
     }
 
+    // ---------- Sell ----------
+    let showCount = null;  // From pixel-slider.js
+
+    function onSell() {
+        const item = itemNamed(state.selected);
+        state.sale = {name: item.name, count: 1};
+        paintSale();
+        $('sell-modal').showModal();
+        (item.owned_quantity > 1 ? $('sale-slider') : $('sale-ok')).focus();
+    }
+
+    // A battle can use some of it up while the pop-up is open.
+    function paintSale() {
+        const {name, count} = state.sale;
+        const {ui_name: title, owned_quantity: owned, sell_price: price} = itemNamed(name) || {};
+        if (!owned) return $('sell-modal').close();
+        const amount = state.sale.count = Math.min(count, owned);
+        $('sale-title').textContent = `Sell ${title}?`;
+        $('sale-balance').textContent = money(state.data.cash + amount * price);
+        $('sale-count').classList.toggle('hidden', owned < 2);
+        showCount(amount, owned);
+        $('sale-value').textContent = $('sale-marks').hidden ? `${amount}/${owned}` : '';
+        paintButton($('sale-ok'), 'Sell', money(amount * price), true);
+    }
+
+    function confirmSale() {
+        const {name, count} = state.sale;
+        $('sell-modal').close();
+        request('sell', name, count);
+    }
+
     // ---------- Reroll ----------
     function onReroll() {
-        const {cash, reroll_cost: cost, skip_reroll_confirm: skip} = state.data;
-        if (skip) {
+        if (state.data.skip_reroll_confirm) {
             reroll();
             return;
         }
-        $('confirm-cost').textContent = money(cost);
-        $('confirm-balance').textContent = money(cash - cost);
+        paintReroll();
         $('confirm-skip').setAttribute('aria-pressed', 'false');
         $('confirm-modal').showModal();
         $('confirm-ok').focus();
+    }
+
+    function paintReroll() {
+        const {cash, reroll_cost: cost} = state.data;
+        $('confirm-cost').textContent = money(cost);
+        $('confirm-balance').textContent = money(cash - cost);
     }
 
     function confirmReroll() {
@@ -679,6 +730,113 @@
     function reroll() {
         openList('in_shop', state.category);  // Show the new stock, also from the bag.
         request('reroll');
+    }
+
+    // ---------- Covered column ----------
+    // The panel covers the last column, so no tile changes its place or size. The list slides
+    // under the edge of its place, as the box does in the Pokémon PC. Where the player has
+    // slid it, it stays until they choose another item or list.
+    let slidByHand = false;
+    let slidTo = 0;     // The first column in sight, for a window that gets wider columns
+    let swiped = null;  // The timer that waits for the end of a swipe
+    let glides = [];
+
+    const scroller = () => $('items-grid').parentElement;
+    const isCovering = () => document.body.classList.contains('panel-open') && !matchMedia('(max-width: 760px)').matches;
+    const shownGrids = () => Array.from(document.querySelectorAll('#items-grid section:not(.hidden) .item-tiles'));
+    const stopGlide = () => glides.splice(0).forEach((glide) => glide.cancel());
+
+    // `width` is that of a column with its gap. The list has `all`, and `first` is in sight.
+    function measureColumns() {
+        const style = getComputedStyle(shownGrids()[0] || $('items-grid'));
+        const columns = style.gridTemplateColumns.split(' ');
+        const width = parseFloat(columns[0]) + parseFloat(style.columnGap) || 1;
+        return {width, all: columns.length, first: Math.round(scroller().scrollLeft / width)};
+    }
+
+    // It is there at once, and only looks as if it glides: Qt has no smooth scrolling.
+    function slideTo(column, gently = false) {
+        const list = scroller();
+        const before = list.scrollLeft;
+        const left = column * measureColumns().width;
+        slidTo = column;
+        if (Math.abs(left - before) < 1) return;  // Or already on its way there
+        stopGlide();
+        list.scrollLeft = left;
+        if (gently) glideFrom(list.scrollLeft - before);
+    }
+
+    // The headings stay where they are.
+    function glideFrom(way) {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        glides = shownGrids().map((grid) => grid.animate(
+            [{transform: `translateX(${way}px)`}, {transform: 'none'}], {duration: 220, easing: 'ease-out'}));
+    }
+
+    // The player takes over from a glide.
+    function swipe() {
+        stopGlide();
+        slidByHand = true;
+    }
+
+    // An arrow on the side that has items out of sight
+    function paintSlides() {
+        const {all, first} = measureColumns();
+        const covers = isCovering() && shownGrids().some((grid) => grid.childElementCount >= all);
+        $('slide-left').classList.toggle('hidden', !isCovering() || !first);
+        $('slide-right').classList.toggle('hidden', !covers || first > 0);
+    }
+
+    // The list slides only for a tile that is covered.
+    function uncover(gently = false) {
+        const tile = currentTile();
+        if (tile && isCovering()) {
+            const {all, first} = measureColumns();
+            const column = Array.from(tile.parentElement.children).indexOf(tile) % all;
+            const inSight = column >= first && column < first + all - 1;
+            slideTo(slidByHand || inSight ? first : Math.max(0, column + 2 - all), gently);
+        } else slidTo = 0;
+        paintSlides();
+    }
+
+    // Up and down only. scrollIntoView would also move the list sideways, and it goes wrong
+    // while the tiles glide.
+    function showTile(tile) {
+        const [box, place] = [tile.getBoundingClientRect(), scroller().getBoundingClientRect()];
+        const above = box.top - 34 - place.top;  // Room for the heading over it
+        const below = box.bottom + 8 - place.bottom;
+        if (above < 0) scroller().scrollTop += above;
+        else if (below > 0) scroller().scrollTop += below;
+    }
+
+    function bindSlides() {
+        for (const [side, column] of [['left', 0], ['right', 1]]) {
+            $(`slide-${side}`).addEventListener('click', () => {
+                slideTo(column, true);
+                slidByHand = true;
+            });
+            // The keyboard stays where it is, because the arrow is gone after the click.
+            $(`slide-${side}`).addEventListener('mousedown', (e) => e.preventDefault());
+        }
+        const list = scroller();
+        let before = 0;
+        list.addEventListener('scroll', () => {
+            if (list.scrollLeft === before) return;
+            before = list.scrollLeft;
+            paintSlides();
+            // A swipe can end between two columns.
+            clearTimeout(swiped);
+            swiped = setTimeout(() => {
+                swiped = null;
+                slideTo(measureColumns().first, true);
+            }, 150);
+        }, {passive: true});
+        list.addEventListener('touchmove', swipe, {passive: true});
+        list.addEventListener('wheel', (e) => Math.abs(e.deltaX) > Math.abs(e.deltaY) && swipe(), {passive: true});
+        addEventListener('resize', () => {
+            if (!swiped) slideTo(isCovering() ? slidTo : 0);
+            uncover();
+        });
     }
 
     // ---------- Pokémon picker ----------
@@ -820,7 +978,11 @@
     function focusOn(target) {
         if (!target?.getClientRects().length) return false;
         target.focus({preventScroll: true});
-        target.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        if ($('items-grid').contains(target)) {
+            slidByHand = false;
+            uncover(true);
+            showTile(target);
+        } else target.scrollIntoView({block: 'nearest', inline: 'nearest'});
         return true;
     }
 
@@ -837,6 +999,7 @@
             .sort((a, b) => a.ahead - b.ahead || a.aside - b.aside)[0]?.target;
     }
 
+    const shownTiles = () => Array.from(document.querySelectorAll('#items-grid .item-tile'));
     const currentTile = () => document.querySelector('#items-grid .item-tile[aria-current="true"]');
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
     const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
@@ -901,6 +1064,10 @@
     }
 
     function onPopUpKey(popUp, key, target) {
+        if (target.id === 'sale-slider') {
+            if (key === 'Enter' || key === 'ArrowDown') return focusOn($('sale-ok'));
+            return key === 'ArrowUp';  // Or it would raise the number, as Right does.
+        }
         if (target.matches('input')) {
             if (key === 'Enter') key = 'ArrowDown';
             if (key !== 'ArrowDown' && key !== 'ArrowUp') return false;
@@ -985,7 +1152,7 @@
     }
 
     function bindUI() {
-        // Picking an item opens the panel and moves the tiles, so the second half of a
+        // Picking an item opens the panel and can slide the list, so the second half of a
         // double click could land on Buy or on another item. It only counts where the
         // first half was. The keyboard has no `detail`.
         let started = null;
@@ -1028,6 +1195,14 @@
             request('buy', item.name, item.is_tm);
         });
         $('use-btn').addEventListener('click', onUse);
+        $('sell-btn').addEventListener('click', onSell);
+        showCount = window.pixelSlider($('sale-count'), (count) => {
+            state.sale.count = count;
+            paintSale();
+        });
+        $('sale-cancel').addEventListener('click', () => $('sell-modal').close());
+        $('sale-ok').addEventListener('click', confirmSale);
+        bindSlides();
         $('take-btn').addEventListener('click', onTake);
         $('wishlist-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);
