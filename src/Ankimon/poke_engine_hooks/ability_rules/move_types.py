@@ -10,14 +10,21 @@ something else, such as Weather Ball. Dragonize and Normalize it doesn't have.
 A move can become Electric this way, and the engine ends every Electric move aimed
 at a Ground type. The games do so with attacks and Thunder Wave only: a Protect or
 Growl that Galvanize changed still works there, as do Charge and Magnet Rise.
+
+Super Fang and its like do a fixed amount of damage, unless the target is immune to
+their type. The engine only ever asks whether the target is a Ghost type.
 """
 
 from ...poke_engine import constants, instruction_generator
+from ...poke_engine.damage_calculator import type_effectiveness_modifier
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
-from .layering import do_nothing, layer
+from .layering import do_nothing, layer, layer_damage
+from .suppression import shown_as
 
 NORMAL = "normal"
 THUNDER_WAVE = "thunderwave"
+#: A status move that the engine resolves as an attack.
+PAIN_SPLIT = "painsplit"
 #: The type each ability gives its holder's Normal moves.
 _NEW_TYPES = {
     "aerilate": "flying",
@@ -40,6 +47,20 @@ _OWN_TYPE = frozenset(
         "weatherball",
     }
 )
+#: Moves whose damage depends on no type, but that an immunity stops.
+_FIXED_DAMAGE = frozenset(
+    {
+        "endeavor",
+        "finalgambit",
+        "naturesmadness",
+        "nightshade",
+        "ruination",
+        "seismictoss",
+        "superfang",
+    }
+)
+#: What the engine's type chart has for an immunity.
+_IMMUNE = 1 / 8
 
 
 def _with_type(attacking_move, new_type):
@@ -99,13 +120,31 @@ def _status_moves_reach_ground(original):
     ):
         if (
             move[constants.TYPE] == "electric"
-            and move[constants.CATEGORY] == constants.STATUS
             and move[constants.ID] != THUNDER_WAVE
+            and (
+                move[constants.CATEGORY] == constants.STATUS
+                or move[constants.ID] == PAIN_SPLIT
+            )
         ):
             move = {**move, constants.TYPE: "typeless"}
         return original(mutator, attacker, defender, move, opponent_move, instruction)
 
     return get_instructions_from_statuses_that_freeze_the_state
+
+
+def _fixed_damage(original):
+    def calculate(attacker, defender, move, conditions=None, calc_type="average"):
+        if not isinstance(move, dict) or move[constants.ID] not in _FIXED_DAMAGE:
+            return original(attacker, defender, move, conditions, calc_type)
+        if any(
+            type_effectiveness_modifier(move[constants.TYPE], [held]) == _IMMUNE
+            for held in defender.types
+        ):
+            return [0]
+        with shown_as(defender, types=[]):
+            return original(attacker, defender, move, conditions, calc_type)
+
+    return calculate
 
 
 def install():
@@ -119,3 +158,4 @@ def install():
         "move_types.ground",
         _status_moves_reach_ground,
     )
+    layer_damage("move_types.fixed", _fixed_damage)

@@ -186,6 +186,52 @@ class MoveTypeAbilities(unittest.TestCase):
                 user, target = mon("galvanize", speed=200), mon(types=("ground",))
                 found = turn(user, target, "protect", side, reply="tackle")
                 self.assertTrue(all(u.hp == H for _, u, _ in found))
+            with self.subTest(ability="galvanize", move="painsplit", side=side):
+                user = mon("galvanize")
+                user.hp = H // 2
+                found = turn(user, mon(types=("ground",)), "painsplit", side)
+                self.assertEqual(
+                    {(H * 3 // 4,) * 2}, {(u.hp, t.hp) for _, u, t in found}
+                )
+
+    def test_fixed_damage_goes_by_the_new_type(self):
+        """Only an immunity to the type the move has now stops Super Fang and Endeavor."""
+        for ability, target, works in (
+            (None, "water", True),
+            (None, "ghost", False),
+            ("refrigerate", "ghost", True),
+            ("pixilate", "ghost", True),
+            ("aerilate", "ghost", True),
+            ("dragonize", "ghost", True),
+            ("dragonize", "fairy", False),
+            ("dragonize", "steel", True),
+            ("galvanize", "ground", False),
+            ("normalize", "ghost", False),
+        ):
+            for move in ("superfang", "endeavor", "ruination", "naturesmadness"):
+                if ability != "normalize" and move not in ("superfang", "endeavor"):
+                    continue
+                for side in (USER, FOE):
+                    with self.subTest(
+                        ability=ability, target=target, move=move, side=side
+                    ):
+                        user = mon(ability)
+                        user.hp = H // 2
+                        found = turn(user, mon(types=(target,)), move, side)
+                        left = {t.hp for _, _, t in found}
+                        self.assertEqual(works, H // 2 in left)
+                        self.assertLessEqual(left, {H, H // 2})
+        for move, stopped_by in (
+            ("seismictoss", "ghost"),
+            ("nightshade", "normal"),
+            ("finalgambit", "ghost"),
+            ("naturesmadness", None),
+            ("ruination", None),
+        ):
+            for target in ("ghost", "normal", "water"):
+                with self.subTest(move=move, target=target):
+                    got = damage(mon(), mon(types=(target,)), move)
+                    self.assertEqual(target == stopped_by, got == 0)
 
     def test_electric_attacks_still_stop_at_a_ground_type(self):
         for ability, move in (("galvanize", "bodyslam"), (None, "thunderbolt")):

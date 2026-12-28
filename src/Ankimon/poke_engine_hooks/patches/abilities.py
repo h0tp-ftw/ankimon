@@ -14,14 +14,14 @@ rather than added to: Parental Bond (was 1.25x power on one hit), Skill Link
 reversing them).
 
 Some Mega abilities have nothing to act on in Ankimon's one-on-one wild battles
-and are deliberately not registered: Healer and Stalwart are doubles-only, the
-engine never rolls the critical hits Shell Armor blocks, and team swaps (where
-Regenerator would heal) happen outside the engine.
+and are deliberately not registered: Healer and Stalwart are doubles-only, and team
+swaps (where Regenerator would heal) happen outside the engine.
 harness/checks/probe_mega_abilities.py fails for any Mega or Primal ability that
 is neither checked there nor listed as having no effect.
 """
 
 import re
+from copy import copy
 
 from ...poke_engine import constants, damage_calculator, instruction_generator
 from ...poke_engine.config import ShowdownConfig
@@ -32,8 +32,13 @@ from ...poke_engine.special_effects.abilities import (
     modify_attack_being_used,
     on_switch_in,
 )
+from ..ability_rules.layering import layer_damage
 from ..ability_rules.residual import guards_indirect
-from ..ability_rules.suppression import effective_ability, effective_weather
+from ..ability_rules.suppression import (
+    effective_ability,
+    effective_weather,
+    shown_as,
+)
 
 DELTA_STREAM = "deltastream"
 
@@ -165,6 +170,14 @@ def parentalbond(
         return attacking_move
     attacking_move = attacking_move.copy()
     attacking_move[PARENTAL_BOND] = True
+    secondary = attacking_move.get(constants.SECONDARY) or {}
+    if secondary.get(constants.VOLATILE_STATUS) == constants.FLINCH:
+        # The target flinches or it doesn't, whichever of the two hits does it.
+        missed = 1 - secondary[constants.CHANCE] / 100
+        attacking_move[constants.SECONDARY] = {
+            **secondary,
+            constants.CHANCE: 100 * (1 - missed**2),
+        }
     return attacking_move
 
 
@@ -234,6 +247,14 @@ def deltastream(
     if state.weather == DELTA_STREAM:
         return None
     return [(constants.MUTATOR_WEATHER_START, DELTA_STREAM, state.weather)]
+
+
+def specialorder(
+    state, attacking_side, attacking_pokemon, defending_side, defending_pokemon
+):
+    """Special Attack rises by one stage on entry (Mega Tatsugiri)."""
+    boost = _boost(attacking_pokemon, attacking_side, constants.SPECIAL_ATTACK, 1)
+    return None if boost is None else [boost]
 
 
 def baddreams(
@@ -316,13 +337,15 @@ def apply_trace(entrant, foe):
 
 
 def clear_abandoned_strong_weather(mutator):
-    """End a strong weather whose source has left the field (Showdown's ``onEnd``)."""
+    """End a strong weather whose source has left the field (Showdown's ``onEnd``), or
+    has its ability switched off by Neutralizing Gas."""
     state = mutator.state
     source = STRONG_WEATHER_SOURCES.get(state.weather)
     if source is None:
         return
-    for side in (state.user, state.opponent):
-        if side.active.hp > 0 and side.active.ability == source:
+    first, second = state.user.active, state.opponent.active
+    for holder, foe in ((first, second), (second, first)):
+        if holder.hp > 0 and effective_ability(holder, foe) == source:
             return
     mutator.apply_one((constants.MUTATOR_WEATHER_START, None, state.weather))
 
@@ -420,6 +443,7 @@ def _apply_entry_ability(mutator, side, other):
 
 # --- Reactions to a landed hit ---------------------------------------------------
 
+_FULL_HP_SHIELDS = frozenset({"multiscale", "shadowshield"})
 _ON_HIT_DEFENDER = frozenset({"berserk", "spicyspray", "innardsout"})
 _ON_KO_ATTACKER = frozenset({"eelevate", "soulheart"})
 
@@ -508,13 +532,35 @@ def after_hit(mutator, defender, results, first_added):
     return results
 
 
-def _guaranteed_self_boosts(move):
+def _after_first_hit(mutator, defender, move, branch):
+    """``branch`` split by what a move's first hit does besides damage.
+
+    The same reading of the move as in the engine, which does it once more after the
+    last hit. A flinch isn't here: see :func:`parentalbond`.
+    """
+    branch = copy(branch)
     secondary = move.get(constants.SECONDARY) or {}
-    if secondary.get(constants.CHANCE) == 100:
-        boosts = (secondary.get(constants.SELF) or {}).get(constants.BOOSTS)
-        if boosts:
-            return boosts
-    return None
+    own = (secondary or move).get(constants.SELF) or {}
+    chance = secondary.get(constants.CHANCE, 100)
+    if secondary.get(constants.STATUS):
+        split = instruction_generator.get_instructions_from_status_effects(
+            mutator, defender, secondary[constants.STATUS], chance, branch
+        )
+    elif own.get(constants.BOOSTS):
+        attacker = instruction_generator.opposite_side[defender]
+        split = instruction_generator.get_instructions_from_boosts(
+            mutator, attacker, own[constants.BOOSTS], chance, branch
+        )
+    elif secondary.get(constants.BOOSTS):
+        split = instruction_generator.get_instructions_from_boosts(
+            mutator, defender, secondary[constants.BOOSTS], chance, branch
+        )
+    else:
+        return [branch]
+    for outcome in split:
+        # The engine ends a branch where the effect doesn't happen.
+        outcome.frozen = False
+    return split
 
 
 def parental_bond_second_hit(
@@ -524,68 +570,91 @@ def parental_bond_second_hit(
 
     ``resolve(damage, branch)`` resolves a strike the way the bridge's damage
     wrapper does (review scaling included) and returns the resulting branches.
-    The first hit's guaranteed self-boost is applied before the second hit is
-    calculated, as in the games; the engine applies the move's boost once more
-    afterwards, so Power-Up Punch ends up raising Attack by two stages.
+    What the first hit does to either Pokémon happens before the second hit is
+    calculated, as in the games; the engine does it once more afterwards, so
+    Power-Up Punch raises Attack by two stages and Body Slam has two chances to
+    paralyze.
     """
     attacker = instruction_generator.opposite_side[defender]
-    boosts = _guaranteed_self_boosts(attacking_move)
     fixed = attacking_move[constants.ID] in damage_calculator.SPECIAL_LOGIC_MOVES
     second_move = {k: v for k, v in attacking_move.items() if k != PARENTAL_BOND}
-    out = []
-    for branch in results:
-        if branch.frozen or not _hp_lost(branch, defender, first_added):
-            out.append(branch)
-            continue
+    broken_substitute = (
+        constants.MUTATOR_REMOVE_VOLATILE_STATUS,
+        defender,
+        constants.SUBSTITUTE,
+    )
+
+    def second_damage(branch, share):
         mutator.apply(branch.instructions)
-        pre = []
         try:
-            striker_side = instruction_generator.get_side_from_state(
+            striker = instruction_generator.get_side_from_state(
                 mutator.state, attacker
-            )
+            ).active
             target_side = instruction_generator.get_side_from_state(
                 mutator.state, defender
             )
-            striker, target = striker_side.active, target_side.active
-            damage = None
-            if striker.hp > 0 and target.hp > 0:
-                for stat, stages in (boosts or {}).items():
-                    instr = _boost(striker, attacker, stat, stages)
-                    if instr is not None:
-                        mutator.apply_one(instr)
-                        pre.append(instr)
-                conditions = {
-                    constants.REFLECT: target_side.side_conditions[constants.REFLECT],
-                    constants.LIGHT_SCREEN: target_side.side_conditions[
-                        constants.LIGHT_SCREEN
-                    ],
-                    constants.AURORA_VEIL: target_side.side_conditions[
-                        constants.AURORA_VEIL
-                    ],
-                    constants.WEATHER: mutator.state.weather,
-                    constants.TERRAIN: mutator.state.field,
-                }
-                rolls = damage_calculator._calculate_damage(
-                    striker,
-                    target,
-                    second_move,
-                    conditions=conditions,
-                    calc_type=ShowdownConfig.damage_calc_type,
+            conditions = {
+                condition: target_side.side_conditions[condition]
+                for condition in (
+                    constants.REFLECT,
+                    constants.LIGHT_SCREEN,
+                    constants.AURORA_VEIL,
                 )
-                if rolls:
-                    damage = int(sum(rolls) / len(rolls))
-                    if not fixed:
-                        damage = max(1, int(damage * 0.25)) if damage > 0 else 0
-            if pre:
-                mutator.reverse(pre)
+            }
+            conditions[constants.WEATHER] = mutator.state.weather
+            conditions[constants.TERRAIN] = mutator.state.field
+            rolls = damage_calculator._calculate_damage(
+                striker,
+                target_side.active,
+                second_move,
+                conditions=conditions,
+                calc_type=ShowdownConfig.damage_calc_type,
+            )
         finally:
             mutator.reverse(branch.instructions)
-        if not damage:
+        damage = int(sum(rolls) / len(rolls)) if rolls else 0
+        if fixed or damage <= 0:
+            return damage
+        return max(1, int(damage * share))
+
+    out = []
+    for branch in results:
+        hp_lost = _hp_lost(branch, defender, first_added)
+        broke_through = broken_substitute in branch.instructions[first_added:]
+        if branch.frozen or not (hp_lost or broke_through):
             out.append(branch)
             continue
-        for instr in pre:
-            branch.add_instruction(instr)
-        out.extend(resolve(damage, branch, second_move))
+        mutator.apply(branch.instructions)
+        try:
+            striker = instruction_generator.get_side_from_state(
+                mutator.state, attacker
+            ).active
+            target = instruction_generator.get_side_from_state(
+                mutator.state, defender
+            ).active
+            both_stand = striker.hp > 0 and target.hp > 0
+            # The move's power was halved for a target at full HP, which it no longer is.
+            was_shielded = (
+                target.hp < target.maxhp <= target.hp + hp_lost
+                and effective_ability(target, striker, move_user=striker)
+                in _FULL_HP_SHIELDS
+            )
+        finally:
+            mutator.reverse(branch.instructions)
+        if not both_stand:
+            out.append(branch)
+            continue
+        if broke_through:
+            # The Substitute took the first hit and all that came with it.
+            split = [branch]
+        else:
+            split = _after_first_hit(mutator, defender, attacking_move, branch)
+        damages = [second_damage(s, 0.5 if was_shielded else 0.25) for s in split]
+        if not all(damages):
+            out.append(branch)
+            continue
+        for outcome, damage in zip(split, damages):
+            out.extend(resolve(damage, outcome, second_move))
     return out
 
 
@@ -621,6 +690,34 @@ def skilllink(
 
 
 # --- Engine wrappers ---------------------------------------------------------------
+
+
+_REACHES_GHOSTS = frozenset({"scrappy", "mindseye"})
+
+
+def _unchanged(attacking_move, *_battle):
+    return attacking_move
+
+
+def _hits_ghosts(original):
+    """Scrappy (Mega Lopunny) and Mind's Eye: Normal and Fighting moves hit Ghost types.
+
+    The engine's Scrappy took the type off every move aimed at one instead, and with it
+    the holder's same-type bonus and a Dark move's advantage. It has no Mind's Eye.
+    """
+
+    def calculate(attacker, defender, move, conditions=None, calc_type="average"):
+        if (
+            isinstance(move, dict)
+            and move[constants.TYPE] in ("normal", "fighting")
+            and "ghost" in defender.types
+            and effective_ability(attacker, defender) in _REACHES_GHOSTS
+        ):
+            with shown_as(defender, types=[t for t in defender.types if t != "ghost"]):
+                return original(attacker, defender, move, conditions, calc_type)
+        return original(attacker, defender, move, conditions, calc_type)
+
+    return calculate
 
 
 def _wrap_calculate_modifier(original):
@@ -708,8 +805,11 @@ def install():
             "skilllink": skilllink,
             "fairyaura": _aura_user("fairy"),
             "darkaura": _aura_user("dark"),
+            "scrappy": _unchanged,
         }
     )
+    # Around the rules for one-hit knockouts and fixed damage, which ask for types too.
+    layer_damage("abilities.scrappy", _hits_ghosts)
     modify_attack_against.ability_lookup.update(
         {
             "auraguard": auraguard,
@@ -718,7 +818,9 @@ def install():
             "darkaura": _aura_target("dark", "darkaura"),
         }
     )
-    on_switch_in.ability_lookup["deltastream"] = deltastream
+    on_switch_in.ability_lookup.update(
+        deltastream=deltastream, specialorder=specialorder
+    )
     # ability_end_of_turn dispatches through the module's globals().
     end_of_turn.baddreams = baddreams
 
