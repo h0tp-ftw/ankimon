@@ -313,6 +313,12 @@ if WEB_ENGINE_AVAILABLE:
             self._view.loadFinished.connect(self._on_loaded)
             self._apply_shape()
             self._apply_theme()
+            # The page of a never-shown window lays out at a default viewport
+            # and reports a height far off, so the window would come out
+            # taller than the screen and stick to its top. Lay it out here,
+            # drawn to nobody (the Item Wishlist pop-up does the same).
+            self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+            self.show()
             self.retry()
 
         # -- asking --------------------------------------------------------
@@ -371,12 +377,16 @@ if WEB_ENGINE_AVAILABLE:
                 # The page is gone for this attempt. A dialog still hidden
                 # must not enter exec() at all; a visible one closes so the
                 # turn ends the way a cancelled dialog does.
+                self.hide()
+                self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
                 self._loaded = False
                 self._load_failed = True
                 self._measuring = False
                 self.reject()
                 self._quit_wait()
                 return
+            self.hide()
+            self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
             self._loaded = True
             self._push()
 
@@ -480,8 +490,30 @@ if WEB_ENGINE_AVAILABLE:
 
         def showEvent(self, event):
             # Keys are answered by the page, so the view must hold the focus.
+            self._place()
             super().showEvent(event)
             self._view.setFocus()
+
+        def _place(self):
+            """Center the pop-up in sight: over Anki's window when that is on
+            screen, else the middle of the screen itself. Every question is
+            placed anew, so a reused dialog never keeps an old corner."""
+            screen = self.screen()
+            available = screen.availableGeometry() if screen is not None else None
+            parent = self.parentWidget()
+            if parent is not None and parent.isVisible():
+                middle = parent.window().frameGeometry().center()
+            elif available is not None:
+                middle = available.center()
+            else:
+                return
+            x = middle.x() - self.width() // 2
+            y = middle.y() - self.height() // 2
+            if available is not None:
+                # A tall page on a short screen stays in sight, top-aligned.
+                x = max(available.left(), min(x, available.right() - self.width()))
+                y = max(available.top(), min(y, available.bottom() - self.height()))
+            self.move(x, y)
 
         # -- theme ----------------------------------------------------------
 
