@@ -3474,8 +3474,9 @@ class AnkimonItemsWeb(QDialog):
         db = getattr(services, "db", None)
         batch = getattr(db, "write_batch", None) if db is not None else None
         use_batch = callable(batch)
-        defer_wishlist = use_batch and bool(
-            getattr(give_item, "_supports_deferred_wishlist", False)
+        defer_wishlist = (
+            use_batch
+            and getattr(give_item, "_supports_deferred_wishlist", False) is True
         )
         debited = False
         try:
