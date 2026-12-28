@@ -506,6 +506,8 @@ def _generate_encounter(
     finally:
         utils.load_collected_pokemon_ids = orig_load_ids
 
+    from .cosmetic_forms import roll_cosmetic_form
+
     return {
         "name": pkmn_name,
         "id": pkmn_id,
@@ -525,6 +527,7 @@ def _generate_encounter(
         "ev_yield": ev_yield,
         "shiny": pkmn_shiny,
         "nature": nature,
+        "special_form": roll_cosmetic_form(pkmn_id),
     }
 
 
@@ -1620,6 +1623,7 @@ def _run_mobile_battles_impl(
             battle_status=enc_data["battle_status"],
             ev_yield=enc_data["ev_yield"],
             nature=enc_data["nature"],
+            special_form=enc_data.get("special_form"),
         )
 
         selected_override = None
@@ -1888,12 +1892,16 @@ def _run_mobile_battles_impl(
 
     wishlist = []
     auto_catch_starter = True
+    auto_catch_cosmetic_forms = False
     xp_multiplier = 1.0
     choose_moves_penalty = 1.0
 
     if settings_obj:
         wishlist = settings_obj.get("battle.auto_catch_wishlist", [])
         auto_catch_starter = settings_obj.get("battle.auto_catch_starter", True)
+        auto_catch_cosmetic_forms = bool(
+            settings_obj.get("battle.auto_catch_cosmetic_forms", False)
+        )
         xp_multiplier = settings_obj.get("battle.xp_multiplier", 1.0)
         if settings_obj.get("controls.allow_to_choose_moves", False):
             choose_moves_penalty = 0.5
@@ -1913,6 +1921,8 @@ def _run_mobile_battles_impl(
     from ..business import calc_experience, calculate_cp_from_dict
     from ..pyobj.pokemon_obj import PokemonObject
 
+    from .cosmetic_forms import normalize_cosmetic_form, owned_cosmetic_forms
+
     # Encounter unlocks always use permanent history. Snapshot the PC only
     # once per Living Dex batch, including previews where catches aren't saved.
     collected_ids = set(load_collected_pokemon_ids())
@@ -1921,6 +1931,14 @@ def _run_mobile_battles_impl(
         collection_db = db if db is not None else services.db
         if collection_db is not None:
             auto_catch_ids = collection_db.get_all_pokemon_ids()
+    owned_forms = (
+        owned_cosmetic_forms(
+            db if db is not None else services.db,
+            include_history=not auto_catch_uses_collection(settings_obj),
+        )
+        if auto_catch_cosmetic_forms
+        else {}
+    )
 
     temp_tracker = TempTracker(initial_reviews + resolved_count)
     team_clones = load_active_team_clones(db, settings_obj, main_pokemon)
@@ -2127,6 +2145,7 @@ def _run_mobile_battles_impl(
                         battle_status=enc_data["battle_status"],
                         ev_yield=enc_data["ev_yield"],
                         nature=enc_data["nature"],
+                        special_form=enc_data.get("special_form"),
                     )
                     main_pokemon_clone = select_best_companion(
                         team_clones, current_enemy_pokemon
@@ -2189,23 +2208,42 @@ def _run_mobile_battles_impl(
                         or is_on_catch_wishlist(current_enemy_pokemon.id, wishlist)
                     )
 
+                    enemy_form = normalize_cosmetic_form(
+                        getattr(current_enemy_pokemon, "special_form", None)
+                    )
+                    unowned_cosmetic = bool(
+                        auto_catch_cosmetic_forms
+                        and enemy_form
+                        and enemy_form
+                        not in owned_forms.get(current_enemy_pokemon.id, set())
+                    )
+
                     caught = False
                     if auto_battle_setting == 1:
                         caught = True
                     elif auto_battle_setting == 2:
-                        caught = current_enemy_pokemon.shiny or should_catch_always
+                        caught = (
+                            current_enemy_pokemon.shiny
+                            or should_catch_always
+                            or unowned_cosmetic
+                        )
                     elif auto_battle_setting in (0, 3):
                         # Manual mode falls back to catch-if-new for Resolve All.
                         caught = (
                             current_enemy_pokemon.id not in auto_catch_ids
                             or current_enemy_pokemon.shiny
                             or should_catch_always
+                            or unowned_cosmetic
                         )
 
                     if caught:
                         collected_ids.add(current_enemy_pokemon.id)
                         if auto_catch_ids is not collected_ids:
                             auto_catch_ids.add(current_enemy_pokemon.id)
+                        if enemy_form:
+                            owned_forms.setdefault(
+                                current_enemy_pokemon.id, set()
+                            ).add(enemy_form)
 
                     enemy_dict = current_enemy_pokemon.to_dict()
                     enemy_dict.update(

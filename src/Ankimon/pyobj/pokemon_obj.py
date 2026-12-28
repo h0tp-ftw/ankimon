@@ -440,16 +440,28 @@ class PokemonObject:
                 ):
                     return self.nickname
 
+            special_form = getattr(self, "special_form", None)
+            if special_form:
+                from ..functions.cosmetic_forms import append_cosmetic_form
+
+                return append_cosmetic_form(pretty_name, special_form)
+
             return pretty_name
         except Exception:
             try:
                 from ..functions.pokedex_functions import get_pretty_name_for_name
 
-                return (
+                base = (
                     self.nickname
                     if self.nickname
                     else get_pretty_name_for_name(self.name)
                 )
+                special_form = getattr(self, "special_form", None)
+                if not self.nickname and special_form:
+                    from ..functions.cosmetic_forms import append_cosmetic_form
+
+                    return append_cosmetic_form(base, special_form)
+                return base
             except Exception:
                 return self.nickname if self.nickname else self.name.title()
 

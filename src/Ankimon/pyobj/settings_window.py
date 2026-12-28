@@ -391,6 +391,7 @@ class SettingsWindow(QMainWindow):
                     "Always Catch: Mega Evolution",
                     "Always Catch: Gigantamax",
                     "Always Catch: Regional Form",
+                    "Auto-catch Unowned Cosmetic Forms",
                     "Cards per Round",
                     "Review Based Damage",
                     "Ignore Learning Cards",
