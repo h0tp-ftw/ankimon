@@ -420,11 +420,16 @@ Yes, they stack. These abilities change the Pokémon's Normal moves to another t
 | Ability | Normal moves become |
 |---|---|
 | Pixilate (Mega Altaria, Mega Gardevoir) | Fairy |
-| Aerilate (Mega Pinsir) | Flying |
+| Aerilate (Mega Pinsir, Mega Salamence) | Flying |
 | Refrigerate (Mega Glalie) | Ice |
 | Galvanize (Alolan Golem) | Electric |
+| Dragonize (Mega Feraligatr) | Dragon |
 
 If the Pokémon has that type itself, the usual same-type bonus (STAB, 50%) comes on top. Together that is 1.8 times the damage. Moves of other types don't change.
+
+Normalize (Skitty, Delcatty) works the other way around: every move becomes Normal and 20% stronger, those that were Normal already included.
+
+A few moves choose their own type, and none of these abilities changes them: Weather Ball, Hidden Power, Natural Gift and Judgment, for example.
 
 ## Can I change a Pokémon's form, like Rotom or Deoxys?
 
