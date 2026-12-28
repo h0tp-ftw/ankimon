@@ -749,7 +749,10 @@ def _run(directory):
         with patch("Ankimon.pyobj.item_window.has_live_encounter", return_value=True):
             db.add_item("great-ball", 3)
             window.update_ui_data()
-            wait(f"!!document.querySelector({json.dumps(tile('great-ball'))})")
+            wait(
+                f"document.querySelector({json.dumps(tile('great-ball') + ' .tile-figure')})"
+                "?.textContent === '×3'"
+            )
             double_click(tile("great-ball"))  # The second half must not close the intro.
             assert text("#wild p") == "Chance to catch Magikarp"
             assert odds() == [
