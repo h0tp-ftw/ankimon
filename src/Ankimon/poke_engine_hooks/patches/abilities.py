@@ -6,8 +6,8 @@ damage and switch handling. Ankimon uses these handlers to cover abilities that
 the pinned engine does not model completely.
 
 The reference is Pokémon Showdown (``data/abilities.ts`` and ``sim/``). The
-abilities Legends: Z-A introduced (Aura Guard, Dragonize, Eelevate, Fire Mane,
-Mega Sol, Piercing Drill, Spicy Spray) are flagged ``isNonstandard: "Future"``
+abilities Legends: Z-A introduced (Aura Guard, Eelevate, Fire Mane, Mega Sol,
+Piercing Drill, Spicy Spray) are flagged ``isNonstandard: "Future"``
 there, so their details may still change. Three engine handlers are replaced
 rather than added to: Parental Bond (was 1.25x power on one hit), Skill Link
 (covered six moves) and Fairy/Dark Aura (Aura Break cancelled them instead of
@@ -60,39 +60,6 @@ def _ability_id(name):
 
 
 # --- Moves a Mega ability changes while they are being used -------------------
-
-_NO_TYPE_CHANGE = frozenset(
-    {
-        "judgment",
-        "multiattack",
-        "naturalgift",
-        "revelationdance",
-        "technoblast",
-        "terrainpulse",
-        "weatherball",
-    }
-)
-
-
-def dragonize(
-    attacking_move,
-    defending_move,
-    attacking_pokemon,
-    defending_pokemon,
-    first_move,
-    weather,
-):
-    """Normal-type moves become Dragon-type with 1.2x power (Mega Feraligatr)."""
-    if (
-        attacking_move[constants.TYPE] == "normal"
-        and attacking_move[constants.ID] not in _NO_TYPE_CHANGE
-    ):
-        attacking_move = attacking_move.copy()
-        attacking_move[constants.BASE_POWER] = int(
-            attacking_move[constants.BASE_POWER] * 1.2
-        )
-        attacking_move[constants.TYPE] = "dragon"
-    return attacking_move
 
 
 def firemane(
@@ -276,7 +243,10 @@ def baddreams(
     foe = defending_pokemon
     if foe.hp <= 0 or guards_indirect(foe, attacking_pokemon):
         return None
-    if foe.status != constants.SLEEP and effective_ability(foe, attacking_pokemon) != "comatose":
+    if (
+        foe.status != constants.SLEEP
+        and effective_ability(foe, attacking_pokemon) != "comatose"
+    ):
         return None
     return (
         constants.MUTATOR_DAMAGE,
@@ -731,7 +701,6 @@ def install():
     """Register every handler above with the engine. Idempotent and reload-safe."""
     modify_attack_being_used.ability_lookup.update(
         {
-            "dragonize": dragonize,
             "firemane": firemane,
             "megasol": megasol,
             "piercingdrill": piercingdrill,

@@ -709,6 +709,16 @@ class MegaAbilityTests(unittest.TestCase):
         )
         self.assertEqual(unchecked, [], "Mega/Primal abilities with no battle check")
 
+    def test_every_mega_has_one_ability(self):
+        """Its base species' other abilities aren't its own (Mega Baxcalibur had two)."""
+        several = {
+            key: list(entry["abilities"].values())
+            for key, entry in POKEDEX.items()
+            if (entry.get("forme") or "").startswith(("Mega", "Primal"))
+            and len(entry["abilities"]) != 1
+        }
+        self.assertEqual(several, {})
+
     def test_mega_abilities_behave(self):
         checks = Checks()
         for ability, holders in sorted(mega_abilities().items()):
