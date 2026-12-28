@@ -837,18 +837,20 @@
     function buildPlainHud() {
         const live = node('div', 'hud-live');
         const words = (parent, key, text) => {
+            // The dimming belongs to the words, not to the switch: a pointing
+            // square fades nothing of itself.
             const span = node('span', '', parent);
             span.dataset.part = key;
-            span.textContent = text;
+            node('span', '', span).textContent = text;
         };
         const apart = (parent, key, text) => {
             const span = node('span', 'sep', parent);
             span.dataset.sepFor = key;
             span.textContent = text;
         };
-        // The paths the reviewer would try, one after another. Without any,
-        // the picture stays behind, hidden, so its switch keeps a place to
-        // mark; an empty frame never shows.
+        // The paths the reviewer would try for a shiny, one after another,
+        // then the plain ones and the substitute, so that a pack without the
+        // shiny folders still shows the Pokémon.
         const sprite = (parent, key, files) => {
             const img = node('img', 'live-sprite', parent);
             img.alt = '';
@@ -888,10 +890,16 @@
         sprite(live, 'gui.hud_enemy_sprite', [
             '../user_files/sprites/front_default/shiny/female/133.png',
             '../user_files/sprites/front_default/shiny/133.png',
+            '../user_files/sprites/front_default/female/133.png',
+            '../user_files/sprites/front_default/133.png',
+            '../user_files/sprites/front_default/0.png',
         ]);
         sprite(live, 'gui.hud_player_sprite', [
             '../user_files/sprites/back_default/shiny/25.png',
             '../user_files/sprites/back_default/25.png',
+            '../user_files/sprites/front_default/shiny/25.png',
+            '../user_files/sprites/front_default/25.png',
+            '../user_files/sprites/front_default/0.png',
         ]);
         nameLine(live, 25, 'Pikachu', '♂', 'gui.hud_player_shiny_indicator', 36,
             'gui.hud_player_status_badge', 'POISONED', '', false);

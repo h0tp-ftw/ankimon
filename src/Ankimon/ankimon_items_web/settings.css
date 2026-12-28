@@ -195,7 +195,14 @@
 .hud-picture i.off { background: #2c2c2ce0; }
 .hud-picture i.hot { outline: 3px solid var(--cursor); outline-offset: 2px; }
 .hud-picture.minimal { background-image: url("hud-preview-minimal.png"); }
-.hud-picture.plain { background-image: none; background-color: #2c2c2c; }
+/* Styling off: no screenshot of its own, so the plate is as tall as the lines
+   it shows and grows or shrinks with what the sprite switches leave in it. */
+.hud-picture.plain {
+    background-image: none;
+    background-color: #2c2c2c;
+    aspect-ratio: auto;
+    min-height: 40px;
+}
 .hud-picture.plain i, .hud-picture.minimal .box, .hud-picture:not(.minimal) .minimal { display: none; }
 /* Styling off: the picture is a live display of the reviewer's plain text
    instead of a screenshot. `all: initial` is what the reviewer's shadow root
@@ -211,7 +218,9 @@
 }
 .hud-live img { display: block; max-width: 100%; height: 56px; image-rendering: pixelated; }
 .hud-live .gone { display: none; }
-.hud-live .off { opacity: 0.25; }
+/* Off dims the words inside the square, and the separator beside them — never
+   the pointing square itself. */
+.hud-live [data-part].off > span, .hud-live .sep.off { opacity: 0.25; }
 .hud-live .hot { outline: 3px solid var(--cursor); outline-offset: 2px; }
 .hud-switches { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); align-items: start; margin-left: 0; }
 .hud-group h4 { margin: 4px 0 1px; }
