@@ -317,7 +317,7 @@ class QtPresenter:
         name,
         *,
         shiny=False,
-        detail="",
+        groups=(),
         pokemon_id=0,
         pokemon_name=None,
         gender="N",
@@ -332,7 +332,7 @@ class QtPresenter:
             show_rare_encounter_alert(
                 name,
                 shiny=shiny,
-                detail=detail,
+                groups=groups,
                 pokemon_id=pokemon_id,
                 pokemon_name=pokemon_name,
                 gender=gender,

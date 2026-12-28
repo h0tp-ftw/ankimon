@@ -113,6 +113,28 @@ _ENCOUNTER_ALERT_TIERS = (
     ("gui.encounter_alert_gmax", "Gmax", "Gigantamax"),
 )
 
+# The order the pop-up names the groups in: a new encounter leads, the
+# always-catch wishlist follows, then the tiers, with the forms that only
+# modify another name — and event starters, which are not a switch — at the
+# end.
+_ENCOUNTER_ALERT_POPUP_ORDER = (
+    ("New Encounter", "new"),
+    ("Wishlist", "wishlist"),
+    ("Mythical", "mythical"),
+    ("Legendary", "legendary"),
+    ("Paradox", "paradox"),
+    ("Ultra Beast", "ultra"),
+    ("Regional Form", "regional"),
+    ("Mega", "mega"),
+    ("Gigantamax", "gmax"),
+    ("Starter", "starter"),
+)
+
+
+def _popup_groups(reasons: list[str]) -> list[str]:
+    """The alert group keys a pop-up names, in the pop-up's own order."""
+    return [key for label, key in _ENCOUNTER_ALERT_POPUP_ORDER if label in reasons]
+
 
 def _alert_enabled(key: str) -> bool:
     """Read a Rare Encounter Alert switch, falling back to its schema default
@@ -1645,7 +1667,7 @@ def new_pokemon(
                         services.ui.show_rare_encounter_alert(
                             name,
                             shiny=bool(pokemon.shiny),
-                            detail=", ".join(reasons),
+                            groups=_popup_groups(reasons),
                             pokemon_id=int(pokemon.id),
                             pokemon_name=pokemon.name,
                             gender=getattr(pokemon, "gender", "N") or "N",

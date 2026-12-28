@@ -216,7 +216,7 @@ def show_rare_encounter_alert(
     display_name,
     *,
     shiny=False,
-    detail="",
+    groups=(),
     pokemon_id=0,
     pokemon_name=None,
     gender="N",
@@ -224,10 +224,12 @@ def show_rare_encounter_alert(
 ):
     """Open the pop-up about the wild Pokémon that just appeared.
 
-    ``display_name`` is the localized species name the sentence names. The
-    page builds the sentence, so a shiny name can take its gold there.
-    Returns True once the pop-up has taken the alert; it raises when the
-    window cannot be built, and the caller then falls back to its own notice.
+    ``display_name`` is the localized species name the sentence names, and
+    ``groups`` the alert group keys it matches, in the order the page names
+    them. The page builds the sentences from those, so a shiny name can take
+    its gold there. Returns True once the pop-up has taken the alert; it
+    raises when the window cannot be built, and the caller then falls back to
+    its own notice.
     """
     global _popup
     if not is_alive(_popup):
@@ -239,7 +241,8 @@ def show_rare_encounter_alert(
                 "title": _POPUP_TITLE,
                 "name": display_name,
                 "shiny": bool(shiny),
-                "detail": detail,
+                "new_encounter": "new" in groups,
+                "groups": [str(group) for group in groups],
                 "image_url": _sprite_url(
                     pokemon_id, shiny, gender, pokemon_name, individual
                 ),

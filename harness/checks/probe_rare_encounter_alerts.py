@@ -124,7 +124,7 @@ def check_real_encounter_path(d):
         dialogs = _dialogs(events)
         assert len(dialogs) == 1, dialogs
         assert dialogs[0].get("pokemon") == "Mewtwo", dialogs[0]
-        assert dialogs[0].get("detail") == "Legendary", dialogs[0]
+        assert dialogs[0].get("groups") == ["legendary"], dialogs[0]
         assert not [e for e in events if e["type"] == "error"], events
 
         # Off means off: the same encounter stays quiet.

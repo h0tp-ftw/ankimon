@@ -193,7 +193,7 @@ class HeadlessPresenter:
         name: str,
         *,
         shiny: bool = False,
-        detail: str = "",
+        groups: Sequence[str] = (),
         pokemon_id: int = 0,
         pokemon_name=None,
         gender: str = "N",
@@ -201,16 +201,17 @@ class HeadlessPresenter:
     ) -> bool:
         """A would-be Rare Encounter Alert pop-up. Recorded, not shown.
 
-        ``name`` is the display name the sentence names, ``detail`` the alert
-        groups it matched. Returns True: the record is the delivery, so the
-        caller may count the alert as out.
+        ``name`` is the display name the sentence names, ``groups`` the alert
+        group keys it matched, in the order the pop-up names them. Returns
+        True: the record is the delivery, so the caller may count the alert
+        as out.
         """
         events.emit(
             "dialog",
             dialog="rare_encounter_alert",
             pokemon=name,
             shiny=shiny,
-            detail=detail,
+            groups=list(groups),
         )
         return True
 

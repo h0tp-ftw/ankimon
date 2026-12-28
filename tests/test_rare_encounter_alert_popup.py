@@ -118,7 +118,7 @@ def test_the_headless_presenter_records_the_alert():
     events.drain()
     try:
         out = presenter.show_rare_encounter_alert(
-            "Mewtwo", shiny=False, detail="Legendary", pokemon_id=150
+            "Mewtwo", shiny=False, groups=("legendary", "mega"), pokemon_id=150
         )
         recorded = events.drain()
     finally:
@@ -129,7 +129,7 @@ def test_the_headless_presenter_records_the_alert():
     alert = [e for e in recorded if e.get("dialog") == "rare_encounter_alert"]
     assert len(alert) == 1, recorded
     assert alert[0]["pokemon"] == "Mewtwo"
-    assert alert[0]["detail"] == "Legendary"
+    assert alert[0]["groups"] == ["legendary", "mega"]
 
 
 def test_the_pop_up_respects_show_sprites(window, monkeypatch):
@@ -159,8 +159,10 @@ def test_the_pop_up_respects_show_sprites(window, monkeypatch):
     monkeypatch.setattr(services, "settings", settings)
 
     # Sprites on (the setting's default): the flag goes out true.
-    assert window.show_rare_encounter_alert("Mewtwo", pokemon_id=150) is True
+    assert window.show_rare_encounter_alert("Mewtwo", groups=("legendary",), pokemon_id=150) is True
     assert fake.payload["sprites"] is True
+    assert fake.payload["groups"] == ["legendary"]
+    assert fake.payload["new_encounter"] is False
 
     # Sprites off: the flag says so, and the page hides the picture.
     settings.get = lambda key, default=None: (
