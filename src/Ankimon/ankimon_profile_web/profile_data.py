@@ -52,6 +52,25 @@ def _local_species_name(internal_name, pokedex_id):
     return fallback
 
 
+def _custom_nickname(internal_name, pokedex_id, nickname):
+    """A nickname the player chose, or '' when it only repeats the species' names."""
+    nickname = " ".join(str(nickname or "").split())
+    if not nickname:
+        return ""
+    try:
+        from ..functions.pokedex_functions import resolve_display_name
+
+        pid = int(pokedex_id or 0)
+        lang = int(services.settings.get("misc.language", 9))
+        shown = resolve_display_name(pid, internal_name, nickname, lang)
+        if shown == resolve_display_name(pid, internal_name, "", lang):
+            return ""
+    except Exception:
+        if nickname.casefold() == str(internal_name or "").casefold():
+            return ""
+    return nickname
+
+
 def _parse_iv(raw):
     """IVs from a ``json_extract(data, '$.iv')`` column, or None if unusable."""
     try:
@@ -817,9 +836,9 @@ class ProfileData:
 
     def get_roster_data(self):
         """Every captured Pokémon as a pick stub (cached on instance). Carries
-        CP (read from the stored data JSON — cheap, no per-Pokémon recompute) and
-        types so the picker can show rich cards, filter by type, and sort by CP.
-        Default order is CP desc."""
+        CP (read from the stored data JSON — cheap, no per-Pokémon recompute),
+        types and a chosen nickname (``nk``) so the picker can show rich cards,
+        filter by type, search by nickname, and sort by CP. Default order is CP desc."""
         if self._roster_cache is not None:
             return self._roster_cache
 
@@ -835,7 +854,8 @@ class ProfileData:
                        CASE WHEN pokedex_id = 327
                             THEN json_extract(data, '$.nature') END AS spinda_nature,
                        json_extract(data, '$.gift_id') AS gift_id,
-                       json_extract(data, '$.unlock_level') AS unlock_level
+                       json_extract(data, '$.unlock_level') AS unlock_level,
+                       json_extract(data, '$.nickname') AS nickname
                 FROM captured_pokemon
                 ORDER BY COALESCE(json_extract(data, '$.cp'), 0) DESC,
                          level DESC, name ASC
@@ -868,6 +888,9 @@ class ProfileData:
                 entry["s"] = 1
             if row[9]:
                 entry["g"] = 1
+            nickname = _custom_nickname(name, pid, row[11])
+            if nickname:
+                entry["nk"] = nickname
             unusable = why_locked({UNLOCK_LEVEL: row[10]}, services.db)
             if unusable:
                 entry["unusable"] = unusable
