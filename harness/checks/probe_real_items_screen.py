@@ -1,4 +1,4 @@
-"""Buy, reroll, use and take back items on the real Items screen (#1239).
+"""Buy, sell, reroll, use and take back items on the real Items screen (#1239).
 
 Real mouse and key events go to Chromium. Each action must change the wallet or
 the bag once, and cancelling must leave both alone. The screen must also fit at
@@ -42,7 +42,9 @@ LAYOUT = """
             buy: buy.bottom <= panel.bottom && buy.right <= panel.right,
             tiles: list.height > 120 && !overlaps,
             current: box('.item-tile[aria-current="true"]').bottom <= list.bottom + 1
-                && box('.item-tile[aria-current="true"]').top >= list.top - 1,
+                && box('.item-tile[aria-current="true"]').top >= list.top - 1
+                && box('.item-tile[aria-current="true"]').left >= list.left - 1
+                && box('.item-tile[aria-current="true"]').right <= list.right + 1,
         };
     })()
 """
@@ -302,6 +304,10 @@ def _run(directory):
             assert window.isVisible(), "Escape in the pop-up closed the window"
 
         click("#reroll-btn")
+        for amount in (1500, 1000):  # A review can pay out while the pop-up is open.
+            driver.services.settings.set("trainer.cash", amount)
+            driver.services.reviewer.refresh_hud()
+            wait(f"document.querySelector('#confirm-balance').textContent === '{amount - 100:,}¥'")
         screenshot("reroll")
         press(Qt.Key.Key_Return)  # The Reroll button has the focus.
         assert _wait_until(lambda: cash() == 900)
@@ -410,25 +416,106 @@ def _run(directory):
         click('.view[data-view="owned"]')
 
         # The panel is only there for a picked item. The X, Enter on the X and Escape
-        # close it, and the list gets the space back.
-        width = "document.querySelector('#items-grid').offsetWidth"
-        wide = js(width)
+        # close it. It covers the last column, so no tile moves.
+        places = (
+            "[...document.querySelectorAll('#items-grid section:not(.hidden) .item-tile')].map(tile => {"
+            " const b = tile.getBoundingClientRect(); return [b.x, b.y, b.width].map(Math.round); })"
+        )
+        before = js(places)
         for leave in ("click", Qt.Key.Key_Return, Qt.Key.Key_Escape):
             click(tile("potion"))
             assert js(panel_open) and text("#det-name") == "Potion"
-            assert js(width) < wide, js(width)
+            assert js(places) == before, leave
             if leave == "click":
                 click("#close-panel")
             else:
                 js("document.querySelector('#close-panel').focus()")
                 press(leave)
-            assert not js(panel_open) and js(width) == wide, leave
+            assert not js(panel_open) and js(places) == before, leave
             assert not js("document.querySelector('.item-tile[aria-current=true]')")
         # The next arrow key goes on from the item, not from the first one.
         press(Qt.Key.Key_Down)
         assert js("document.activeElement.dataset.itemName") == "potion"
         press(Qt.Key.Key_Escape)
-        # The panel opens under the mouse and moves the tiles. The second half of a
+        # An arrow shows the covered column, and another one leads back. The list glides
+        # there, and never stops between two columns.
+        glides = "document.querySelector('#items-grid section:not(.hidden) .item-tiles').getAnimations().length"
+        slid = "document.querySelector('.content-scroll').scrollLeft"
+        arrows = "['left', 'right'].map(side => !document.querySelector('#slide-' + side).classList.contains('hidden'))"
+        for width, height in ((840, 590), (1180, 720)):
+            window.resize(width, height)
+            assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, height])
+            assert js(arrows) == [False, False]
+            before = js(places)
+            columns = sorted({x for x, _y, _width in before})
+            step = columns[1] - columns[0]
+            first = lambda column: before.index([columns[column], *before[0][1:]])  # noqa: E731
+            names = js(
+                "[...document.querySelectorAll('#items-grid section:not(.hidden) .item-tile')]"
+                ".map(tile => tile.dataset.itemName)"
+            )
+            click(tile(names[first(-2)]))
+            assert js(places) == before and js(arrows) == [False, True], width
+            js("document.querySelector('#slide-right').click()")
+            assert js(glides) == 1, "The list jumps"
+            wait(f"{glides} === 0")
+            assert abs(js(slid) - step) <= 1 and js(arrows) == [True, False], (js(slid), step)
+            screenshot(f"slid-{width}")
+            click("#slide-left")
+            wait(f"{glides} === 0")
+            assert js(places) == before and js(arrows) == [False, True], width
+            # An item in the covered column comes into sight, also with the arrow keys.
+            js(f"document.querySelector({json.dumps(tile(names[first(-2)]))}).focus()")
+            press(Qt.Key.Key_Right)
+            assert js("document.activeElement.dataset.itemName") == names[first(-1)]
+            wait(f"{glides} === 0")
+            assert js(LAYOUT)["current"] and js(arrows) == [True, False], width
+            press(Qt.Key.Key_Right)
+            assert js("!!document.activeElement.closest('#det-actions')")
+            # The keyboard never goes back to an item that the player slid out of sight.
+            click("#slide-left")
+            press(Qt.Key.Key_Escape)
+            assert js("document.activeElement.dataset.itemName") == names[first(-1)]
+            wait(f"{glides} === 0")
+            assert js(LAYOUT)["current"], "The keyboard is on a covered item"
+            press(Qt.Key.Key_Escape)
+            wait(f"{glides} === 0")
+            assert js(places) == before and js(arrows) == [False, False], width
+
+        # Without the panel every column fits, also just before there is room for one more.
+        for width in (1024, 1061, 1329, 1180):
+            window.resize(width, 720)
+            assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, 720])
+            ends = js(
+                "[...document.querySelectorAll('#items-grid .item-tile, .search-container')]"
+                ".map(e => e.getBoundingClientRect().right)"
+            )
+            assert max(ends) <= width - 20, (width, max(ends))
+
+        # In a narrow window the title keeps its one line beside the panel, or the list would
+        # move down, and a tile has room for "10 left".
+        size = window.size()
+        for width in (761, 800, 836):
+            window.resize(width, 600)
+            assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, 600])
+            for row in ('[data-category="other"]', '.view[data-view="in_shop"]', '.view[data-view="in_shop"]'):
+                click(row)  # The shop opens at the same category. The second click shows all of it.
+                before = js(places)
+                js("document.querySelector('#items-grid section:not(.hidden) .item-tile')?.click()")
+                assert js(places) == before, (width, row)
+                if js(panel_open):
+                    press(Qt.Key.Key_Escape)
+            under = js(
+                "[...document.querySelectorAll('.limited .tile-note')].filter(note => note.textContent.endsWith('left'))"
+                ".map(note => note.offsetTop - note.previousElementSibling.offsetTop)"
+            )
+            assert under and not any(under), f"The number left is cut off at {width}"
+            screenshot(f"shop-{width}")
+            click('.view[data-view="owned"]')
+        window.resize(size)
+        assert _wait_until(lambda: js("innerWidth") == size.width())
+
+        # The panel opens under the mouse and can slide the list. The second half of a
         # double click must not press what is there now or pick another item.
         js(
             "window.pressed = []; for (const id of ['buy-btn', 'use-btn', 'take-btn'])"
@@ -440,6 +527,7 @@ def _run(directory):
             picked = js("document.querySelector('.item-tile[aria-current=true]')?.dataset.itemName")
             assert picked == name and not js("pressed"), (name, picked, js("pressed"))
             press(Qt.Key.Key_Escape)
+            wait(f"{glides} === 0")
         # The arrow keys reach the X from the actions, and lead back to the item.
         js(f"document.querySelector({json.dumps(tile('potion'))}).focus()")
         press(Qt.Key.Key_Return)
@@ -512,6 +600,139 @@ def _run(directory):
             settle()
         assert owned("potion") == 1 and main.hp > 1
 
+        # Selling: every way out keeps the Potions and the cash.
+        db.save_item(None, "potion", 4)
+        driver.services.settings.set("trainer.cash", 1000)
+        window.update_ui_data()
+        wait("document.querySelector('#currency-value').textContent === '1,000¥'")
+        wait(f"document.querySelector('{tile('potion')} .tile-figure').textContent === '×4'")
+        click(tile("potion"))
+        assert text("#sell-btn") == "Sell 100¥"
+        chosen = "document.querySelector('#sale-marks .current').textContent"
+        handle = "Number(document.querySelector('#sale-slider').value)"
+        for leave in (
+            lambda: click("#sale-cancel"), shade, lambda: press(Qt.Key.Key_Escape),
+        ):
+            click("#sell-btn")
+            assert text("#sale-title") == "Sell Potion?" and js(chosen) == "1"
+            assert (text("#sale-balance"), text("#sale-ok")) == ("1,100¥", "Sell 100¥")
+            press(Qt.Key.Key_Right)
+            leave()
+            assert closed() and js("document.activeElement.id") == "sell-btn"
+            settle()
+            assert (cash(), owned("potion")) == (1000, 4)
+            assert window.isVisible(), "Escape in the pop-up closed the window"
+
+        # The handle follows the mouse, a short pull is enough for the next number, and it
+        # goes there when the player lets go.
+        click("#sell-btn")
+        left, top, width = js(
+            "(b => [b.x + 5, b.y + b.height / 2, b.width - 10])"
+            "(document.querySelector('#sale-slider').getBoundingClientRect())"
+        )
+        mark = lambda number: QPoint(round(left + width * (number - 1) / 3), round(top))  # noqa: E731
+        button = Qt.MouseButton.LeftButton
+        for start, pull, number in ((1, 30, 2), (2, -30, 1), (1, 200, 3), (3, 12, 3)):
+            QTest.mousePress(view.focusProxy(), button, pos=mark(start))
+            for part in (0.3, 0.6, 1):
+                QTest.mouseMove(view.focusProxy(), mark(start) + QPoint(round(pull * part), 0))
+                QTest.qWait(30)
+            at, now = js(handle), js(chosen)
+            screenshot("sell-drag")
+            QTest.mouseRelease(view.focusProxy(), button, pos=mark(start) + QPoint(pull, 0))
+            QTest.qWait(80)
+            assert at != start and at % 1, f"The handle stays at {at}"
+            assert (now, js(chosen), js(handle)) == (str(number), str(number), number), (start, pull)
+        for number in (4, 2):
+            click(f"#sale-marks span:nth-child({number})")
+            assert (js(chosen), js(handle)) == (str(number), number)
+        press(Qt.Key.Key_Right)  # The keyboard goes on from the number.
+        assert (js(chosen), js(handle)) == ("3", 3)
+        assert (text("#sale-balance"), text("#sale-ok")) == ("1,300¥", "Sell 300¥")
+        screenshot("sell")
+        # Up does nothing, Enter goes to Sell, and Enter there sells them once.
+        js("document.querySelector('#sale-slider').focus()")
+        press(Qt.Key.Key_Up)
+        press(Qt.Key.Key_Return)
+        assert js("document.activeElement.id") == "sale-ok" and js(chosen) == "3"
+        press(Qt.Key.Key_Return)
+        assert _wait_until(lambda: owned("potion") == 1)
+        wait("document.querySelector('#currency-value').textContent === '1,300¥'")
+        settle()
+        assert (cash(), owned("potion")) == (1300, 1) and text("#toast") == "Sold Potion ×3 for 300¥"
+        assert js("document.activeElement.id") == "sell-btn"
+        # A pop-up that opens again at once is a new sale. With one left, it asks nothing.
+        js(
+            "document.querySelector('#sell-btn').click(); document.querySelector('#sale-cancel').click();"
+            " document.querySelector('#sell-btn').click()"
+        )
+        settle()
+        assert not js("document.querySelector('#sale-count').getClientRects().length")
+        # A review can pay out while the pop-up is open.
+        driver.services.settings.set("trainer.cash", 1700)
+        driver.services.reviewer.refresh_hud()
+        wait("document.querySelector('#sale-balance').textContent === '1,800¥'")
+        assert text("#currency-value") == "1,700¥"
+        driver.services.settings.set("trainer.cash", 1300)
+        driver.services.reviewer.refresh_hud()
+        wait("document.querySelector('#sale-balance').textContent === '1,400¥'")
+        names = js("[...document.querySelectorAll('#items-grid .item-tile')].map(tile => tile.dataset.itemName)")
+        after = names[names.index("potion") + 1]
+        double_click("#sale-ok")
+        assert _wait_until(lambda: owned("potion") == 0)
+        wait(f"!document.querySelector({json.dumps(tile('potion'))})")
+        settle()
+        assert cash() == 1400 and closed() and not js(panel_open)
+        # Enter does nothing to the next item, and the arrow keys go on from there.
+        press(Qt.Key.Key_Return)
+        assert not js(panel_open)
+        press(Qt.Key.Key_Right)
+        assert js("document.activeElement.dataset.itemName") == after
+        press(Qt.Key.Key_Escape)
+        wait(f"{glides} === 0")
+        # Too many for marks: a figure says how many.
+        db.save_item(None, "potion", 12)
+        db.add_item("shiny-charm", 1)
+        window.update_ui_data()
+        wait(f"!!document.querySelector({json.dumps(tile('shiny-charm'))})")
+        click(tile("potion"))
+        click("#sell-btn")
+        press(Qt.Key.Key_End)
+        assert text("#sale-value") == "12/12" and text("#sale-ok") == "Sell 1,200¥"
+        assert js("document.querySelector('#sale-marks').hidden")
+        # The bag can change under the pop-up. It never offers more than there is.
+        db.save_item(None, "potion", 5)
+        window.update_ui_data()
+        wait("document.querySelector('#sale-ok').textContent === 'Sell 500¥'")
+        assert js(chosen) == "5" and js(handle) == 5 and text("#sale-value") == ""
+        db.save_item(None, "potion", 0)
+        window.update_ui_data()
+        wait("!document.querySelector('dialog[open]')")
+        db.save_item(None, "potion", 1)
+        window.update_ui_data()
+        wait(f"!!document.querySelector({json.dumps(tile('potion'))})")
+        # Neither a Shiny Charm nor a TM can be sold, and nothing is sold from the shop.
+        for name, note in (
+            ("shiny-charm", ""), ("swordsdance", "You keep a TM after using it. Use it in the Pokémon PC."),
+        ):
+            click(tile(name))
+            assert text("#det-note") == note, name
+            assert text("#sell-btn").strip() == "Can't be sold", name
+            click("#sell-btn")
+            assert closed() and js("document.querySelector('#sell-btn').disabled"), name
+            screenshot(f"no-sale-{name}")
+        click('.view[data-view="in_shop"]')
+        click(tile("poke-ball"))  # One is in the bag, too.
+        assert owned("poke-ball") and not js("document.querySelector('#sell-btn').getClientRects().length")
+        click('.view[data-view="owned"]')
+        for name, quantity in (("potion", 1), ("shiny-charm", 0)):
+            db.save_item(None, name, quantity)
+        window.update_ui_data()
+        wait(f"!document.querySelector({json.dumps(tile('shiny-charm'))})")
+        press(Qt.Key.Key_Escape)  # The intro below would open for a ball that is still picked.
+        wait(f"{glides} === 0")
+        assert not js(panel_open)
+
         # Poké Balls: the panel compares the ones in the bag, says why a throw has to
         # wait, and follows the battle while the page is open.
         def odds():
@@ -528,7 +749,10 @@ def _run(directory):
         with patch("Ankimon.pyobj.item_window.has_live_encounter", return_value=True):
             db.add_item("great-ball", 3)
             window.update_ui_data()
-            wait(f"!!document.querySelector({json.dumps(tile('great-ball'))})")
+            wait(
+                f"document.querySelector({json.dumps(tile('great-ball') + ' .tile-figure')})"
+                "?.textContent === '×3'"
+            )
             double_click(tile("great-ball"))  # The second half must not close the intro.
             assert text("#wild p") == "Chance to catch Magikarp"
             assert odds() == [
@@ -559,6 +783,14 @@ def _run(directory):
             assert text("#det-name") == "Great Ball" and odds()[1][3]
             assert text("#use-btn") == "Throw at wild Pokémon ×3"
             screenshot("ball")
+            size = window.size()
+            for height in (590, 626, 700):
+                window.resize(840, height)
+                assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [840, height])
+                screenshot(f"ball-{height}")
+                assert js("(p => p.scrollHeight - p.clientHeight)(document.querySelector('#item-panel'))") == 0, height
+            window.resize(size)
+            assert _wait_until(lambda: js("innerWidth") == size.width())
             with patch("Ankimon.pyobj.item_window.random.random", return_value=0.999):
                 click("#use-btn")
                 wait("document.querySelector('#use-btn').disabled")
@@ -691,9 +923,9 @@ def _run(directory):
                 )
                 QTest.qWait(60)
                 assert js(
-                    "(() => { const l = document.querySelector('.content-scroll');"
-                    " return l.scrollWidth <= l.clientWidth; })()"
-                ), (width, height, show, "the list scrolls sideways")
+                    "[...document.querySelectorAll('#items-grid .item-tiles')]"
+                    ".every(grid => grid.scrollWidth <= grid.clientWidth)"
+                ), (width, height, show, "a name makes the list wider")
                 layout = {**js(LAYOUT), "current": current}
                 fits = {"sideways": False, "panel": True, "buy": True, "tiles": True, "current": True}
                 assert layout == fits, (width, height, show, layout)
@@ -745,7 +977,7 @@ def _run(directory):
 
         assert not [event for event in driver.drain_events() if event["type"] == "error"]
         print(
-            "probe_real_items_screen: OK (one purchase, reroll, gift, return and potion for each"
+            "probe_real_items_screen: OK (one purchase, sale, reroll, gift, return and potion for each"
             " action; cancelling keeps everything; mouse and keys in six window layouts)"
         )
         return True

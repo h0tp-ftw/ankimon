@@ -9,9 +9,14 @@ reach of most moves, which the engine knows in its damage formula alone: status 
 hit it, and so did moves of fixed damage. And a Silk Trap or an Obstruct keeps out
 attacks only.
 
+No Guard reaches a Pokémon wherever it is. The engine leaves out Phantom Force and
+Shadow Force.
+
 A Dark type is immune to status moves Prankster hurries along. The engine had its user
 fail with its own Swords Dance or Spikes as well.
 """
+
+import copy
 
 from ...poke_engine import constants, damage_calculator, find_state_instructions
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
@@ -19,6 +24,7 @@ from .layering import do_nothing, layer, layer_damage, layer_lookup
 from .suppression import aims_at_holder
 
 _OBSTRUCT = "obstruct"
+_VANISHED = frozenset({"phantomforce", "shadowforce"})
 
 
 def _out_of_reach(move, user, target):
@@ -30,6 +36,18 @@ def _out_of_reach(move, user, target):
     # The same rules hold what Magnet Rise does to Ground moves, which is an immunity.
     move = {**move, constants.TYPE: "typeless"}
     return not damage_calculator.volatile_status_modifier(move, user, target)
+
+
+def _no_guard(original):
+    def volatile_status_modifier(attacking_move, attacker, defender):
+        if "noguard" in (attacker.ability, defender.ability):
+            vanished = _VANISHED.intersection(defender.volatile_status)
+            if vanished:
+                defender = copy.copy(defender)
+                defender.volatile_status = set(defender.volatile_status) - vanished
+        return original(attacking_move, attacker, defender)
+
+    return volatile_status_modifier
 
 
 def _shielded_from_attacks_only(target, target_move):
@@ -64,7 +82,9 @@ def _move(original):
                 flags = move[constants.FLAGS]
                 move = {
                     **move,
-                    constants.FLAGS: {k: v for k, v in flags.items() if k != constants.PROTECT},
+                    constants.FLAGS: {
+                        k: v for k, v in flags.items() if k != constants.PROTECT
+                    },
                 }
         resolved = original(
             side, attacker, defender, move, other_move, first, weather, terrain
@@ -96,4 +116,7 @@ def _damage(original):
 def install():
     layer(find_state_instructions, "update_attacking_move", "reach", _move)
     layer_damage("reach", _damage)
-    layer_lookup(modify_attack_being_used.ability_lookup, "prankster", "reach", _prankster)
+    layer(damage_calculator, "volatile_status_modifier", "reach.no_guard", _no_guard)
+    layer_lookup(
+        modify_attack_being_used.ability_lookup, "prankster", "reach", _prankster
+    )

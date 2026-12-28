@@ -157,6 +157,14 @@
     </section>
 
     <section>
+        <h2>Slider with numbers</h2>
+        <div id="amount" style="width: min(100%, 320px)">
+            <input class="px-slider" type="range" min="1" style="width: 100%" aria-label="How many">
+            <div class="px-marks" aria-hidden="true"></div>
+        </div>
+    </section>
+
+    <section>
         <h2>Tables</h2>
         <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed. The name of a shiny Pokémon is in gold foil, and that of a gift from a maintainer in purple foil. The name of a shiny gift has both.</p>
         <div style="overflow-x: auto"><table class="px-table">
@@ -397,6 +405,7 @@
 <script src="../../src/Ankimon/web/pixel-chart.js"></script>
 <script src="../../src/Ankimon/web/pixel-dex.js"></script>
 <script src="../../src/Ankimon/web/pixel-chains.js"></script>
+<script src="../../src/Ankimon/web/pixel-slider.js"></script>
 <script>
     pixelChains.hold(document.querySelector('.px-chains'));
     pixelChart(document.getElementById('chart'), {
@@ -446,6 +455,7 @@
     rows.addEventListener('input', event => {
         if (event.target.matches('.px-slider')) event.target.style.setProperty('--level', event.target.value + '%');
     });
+    pixelSlider(document.getElementById('amount'), () => {})(3, 5);
     document.getElementById('tiles').addEventListener('click', event => {
         const tile = event.target.closest('.px-tile');
         tile?.setAttribute('aria-pressed', tile.getAttribute('aria-pressed') !== 'true');
