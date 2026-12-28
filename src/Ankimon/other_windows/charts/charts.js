@@ -179,7 +179,9 @@
     // The grid's spotlight. Everything that is not part of what the cursor is
     // on steps back (.pick dims; .hot stays up):
     //   - on a type chip: its whole row and column;
-    //   - on a cell: only the two type chips that cell belongs to.
+    //   - on a cell: its row from the left edge up to it, its column from the
+    //     top edge down to it, and the two type chips it belongs to — the
+    //     attack and the defense are traced to the point of the multiplier.
     const matchupsTable = document.getElementById('matchups-table');
 
     function beginHighlight() {
@@ -217,10 +219,19 @@
     }
 
     function pickCell(row, col) {
-        highlight([
+        const at = Number(row), to = Number(col);
+        const hot = [
             matchupsTable.querySelector(`th[data-type][data-row="${row}"]`),
             matchupsTable.querySelector(`th[data-type][data-col="${col}"]`),
-        ].filter(Boolean));
+        ].filter(Boolean);
+        // The row up to and with this cell, and the column down to and with it.
+        matchupsTable.querySelectorAll(`td[data-row="${row}"]`).forEach(cell => {
+            if (Number(cell.dataset.col) <= to) hot.push(cell);
+        });
+        matchupsTable.querySelectorAll(`td[data-col="${col}"]`).forEach(cell => {
+            if (Number(cell.dataset.row) <= at) hot.push(cell);
+        });
+        highlight(hot);
     }
 
     matchupsTable.addEventListener('pointerover', event => {
@@ -301,7 +312,9 @@
 
     function clearRows(table) {
         table.classList.remove('pick');
-        table.querySelectorAll('tr.lit').forEach(tr => tr.classList.remove('lit'));
+        // `.lit` marks whole rows (natures) and single cells whose span covers
+        // a lit row (generations), so clear it wherever it landed.
+        table.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
     }
 
     function lightRows(table, from, to) {
@@ -403,8 +416,17 @@
         const start = Number(cell.dataset.r);
         const span = Number(cell.dataset.span || 1);
         // A game lights its own row; a region or a gen lights every row it
-        // spans — Sun and Moon alone, both Alola games, or all of VII.
-        lightRows(generationsTable, start, start + span - 1);
+        // spans — Sun and Moon alone, both Alola games, or all of VII. Each
+        // cell lights by the rows it covers, not by the row it sits in: the
+        // gen, the years and a shared region sit in the span's first row and
+        // have to stay up while any of their rows is lit.
+        const from = start, to = start + span - 1;
+        generationsTable.classList.add('pick');
+        generationsTable.querySelectorAll('tbody td').forEach(td => {
+            const at = Number(td.dataset.r);
+            const covers = Number(td.dataset.span || 1);
+            td.classList.toggle('lit', at <= to && at + covers - 1 >= from);
+        });
     });
     generationsTable.addEventListener('pointerout', event => {
         if (!generationsTable.contains(event.relatedTarget)) clearRows(generationsTable);

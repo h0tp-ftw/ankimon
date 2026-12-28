@@ -128,7 +128,11 @@ body.ankimon-sprites-hidden :is(.app-logo, .nav-icon) { display: none; }
 .matchups .m0 { color: var(--text-off); }
 .matchups .m1 { color: var(--text-muted); }
 
-/* ---- Natures and Generations: plain records that hug their columns ---- */
+/* ---- Natures and Generations: plain records that hug their columns.
+ * Each table sits in the middle, and its count rides its right edge —
+ * the heading is as wide as the table it sits over. ---- */
+
+.chart-block { width: max-content; margin-inline: auto; }
 
 .natures, .generations { width: max-content; }
 
@@ -156,9 +160,13 @@ body.ankimon-sprites-hidden :is(.app-logo, .nav-icon) { display: none; }
     text-align: center;
 }
 
-/* Row spotlight: hover a record and the other rows step back. */
+/* Row spotlight: hover a record and the other rows step back. The
+ * generations light their cells instead of their rows: a gen's and a
+ * region's cell sits in the first row of its span, so it must stay up
+ * while the rows it covers light, and rows it doesn't cover must not
+ * dim it. */
 .natures.pick tbody tr:not(.lit),
-.generations.pick tbody tr:not(.lit) { opacity: 0.32; }
+.generations.pick tbody td:not(.lit) { opacity: 0.32; }
 
 /* ---- A narrow window: give the text the edge back ---- */
 

@@ -48,7 +48,7 @@
         <main id="charts">
             <section id="chart-matchups" class="chart" aria-label="Type Effectiveness">
                 <div class="chart-scroll" tabindex="-1">
-                    <h2 class="px-section">Type Effectiveness<span id="matchups-count"></span></h2>
+                    <h2 class="px-section"><span id="matchups-count"></span></h2>
                     <table id="matchups-table" class="px-table matchups"></table>
                 </div>
                 <div class="px-box px-dialogue" role="status" aria-atomic="true">
@@ -62,17 +62,19 @@
 
             <section id="chart-natures" class="chart hidden" aria-label="Natures">
                 <div class="chart-scroll" tabindex="-1">
-                    <h2 class="px-section">Natures<span id="natures-count"></span></h2>
-                    <table id="natures-table" class="px-table natures">
-                        <thead>
-                            <tr>
-                                <th scope="col">Nature</th>
-                                <th scope="col">Raised stat<span class="th-note"> +10%</span></th>
-                                <th scope="col">Lowered stat<span class="th-note"> −10%</span></th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
+                    <div class="chart-block">
+                        <h2 class="px-section"><span id="natures-count"></span></h2>
+                        <table id="natures-table" class="px-table natures">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Nature</th>
+                                    <th scope="col">Raised stat<span class="th-note"> +10%</span></th>
+                                    <th scope="col">Lowered stat<span class="th-note"> −10%</span></th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
                 </div>
                 <div class="px-box px-dialogue" role="status" aria-atomic="true">
                     <div>
@@ -84,19 +86,21 @@
 
             <section id="chart-generations" class="chart hidden" aria-label="Generations">
                 <div class="chart-scroll" tabindex="-1">
-                    <h2 class="px-section">Generations<span id="generations-count"></span></h2>
-                    <table id="generations-table" class="px-table generations">
-                        <thead>
-                            <tr>
-                                <th scope="col">Gen</th>
-                                <th scope="col">Years</th>
-                                <th scope="col">Region</th>
-                                <th scope="col">Games</th>
-                                <th scope="col" class="number">Pokémon to date</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
+                    <div class="chart-block">
+                        <h2 class="px-section"><span id="generations-count"></span></h2>
+                        <table id="generations-table" class="px-table generations">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Gen</th>
+                                    <th scope="col">Years</th>
+                                    <th scope="col">Region</th>
+                                    <th scope="col">Games</th>
+                                    <th scope="col" class="number">Pokémon to date</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
                 </div>
                 <div class="px-box px-dialogue" role="status" aria-atomic="true">
                     <div>
