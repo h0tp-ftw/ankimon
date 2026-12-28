@@ -137,6 +137,7 @@ class ConnectionWrapper:
     def __init__(self, conn, db_mgr=None):
         self._conn = conn
         self._disable_commit = False
+        self._after_batch_commit = None
         # Each Pokémon's moves before its first reward in a mobile transaction.
         self._moves_before_rewards = None
         self._db_mgr = db_mgr
@@ -2220,6 +2221,25 @@ class AnkimonDB:
         """Whether the giver lets it be traded. They do unless they said no."""
         return self._gift_claim(gift_id).get("gift_tradable") is not False
 
+    def in_write_batch(self) -> bool:
+        """Whether this thread's connection is inside ``write_batch()``."""
+        conn = self._get_connection()
+        return bool(getattr(conn, "_disable_commit", False))
+
+    def after_write_batch(self, callback) -> bool:
+        """Run ``callback`` once the enclosing ``write_batch()`` commits.
+
+        Returns ``True`` if deferred to the active batch, ``False`` when no
+        batch is open (so the caller should run it immediately).
+        """
+        conn = self._get_connection()
+        callbacks = getattr(conn, "_after_batch_commit", None)
+        if not getattr(conn, "_disable_commit", False) or callbacks is None:
+            return False
+        if callback not in callbacks:
+            callbacks.append(callback)
+        return True
+
     @contextlib.contextmanager
     def write_batch(self):
         """Save many records in one transaction, although each save commits itself.
@@ -2228,12 +2248,27 @@ class AnkimonDB:
         """
         conn = self._get_connection()
         previous = conn._disable_commit
+        callbacks = None
+        if not previous:
+            callbacks = []
+            conn._after_batch_commit = callbacks
         try:
             with conn:
                 conn._disable_commit = True
                 yield
+        except BaseException:
+            if callbacks is not None:
+                conn._after_batch_commit = None
+            raise
         finally:
             conn._disable_commit = previous
+        if callbacks is not None:
+            conn._after_batch_commit = None
+            for callback in callbacks:
+                try:
+                    callback()
+                except Exception as e:
+                    self._log("error", f"Post-batch callback failed: {e}")
 
     @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):

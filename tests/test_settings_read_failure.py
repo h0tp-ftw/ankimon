@@ -147,3 +147,113 @@ def test_a_value_that_no_version_wrote_is_not_taken_over(tmp_path, monkeypatch, 
     for key in ("controls.catch_key", "trainer.cash"):
         assert settings.get(key) == DEFAULT_CONFIG[key]
     assert settings.get("trainer.name") == "Lea"
+
+
+def _stub_legacy_sync(monkeypatch):
+    import sys
+    import types
+
+    sync_mod = types.ModuleType("Ankimon.pyobj.ankimon_sync")
+
+    class _JsonSync:
+        def _obfuscate_data(self, data):
+            return json.dumps(data)
+
+        def _deobfuscate_data(self, text):
+            raw = text.split("---", 1)[1] if "---" in text else text
+            return json.loads(raw)
+
+    sync_mod.AnkimonDataSync = _JsonSync
+    monkeypatch.setitem(sys.modules, "Ankimon.pyobj.ankimon_sync", sync_mod)
+
+
+def _read_obf(path):
+    return json.loads(path.read_text(encoding="utf-8").split("---", 1)[1])
+
+
+def test_batch_defers_legacy_obf_mirror_until_commit(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings_module, "addon_dir", tmp_path)
+    monkeypatch.setattr(settings_module, "user_path", tmp_path)
+    _stub_legacy_sync(monkeypatch)
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    try:
+        monkeypatch.setattr(services, "db", db)
+        settings = Settings()
+        obf_path = tmp_path / "config.obf"
+        obf_path.write_text("WARNING\n---" + json.dumps({"trainer.cash": 1000}))
+        settings.set("trainer.cash", 1000)
+        assert _read_obf(obf_path)["trainer.cash"] == 1000
+
+        with pytest.raises(RuntimeError, match="item write failed"):
+            with db.write_batch():
+                settings.set("trainer.cash", 500)
+                raise RuntimeError("item write failed")
+        assert _read_obf(obf_path)["trainer.cash"] == 1000
+
+        with db.write_batch():
+            settings.set("trainer.cash", 750)
+        assert _read_obf(obf_path)["trainer.cash"] == 750
+    finally:
+        db.close()
+
+
+def test_standalone_legacy_obf_fallback_when_db_has_no_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings_module, "addon_dir", tmp_path)
+    monkeypatch.setattr(settings_module, "user_path", tmp_path)
+    _stub_legacy_sync(monkeypatch)
+    obf_path = tmp_path / "config.obf"
+    obf_path.write_text(
+        "WARNING\n---" + json.dumps({"trainer.name": "Ash", "trainer.cash": 300})
+    )
+
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    try:
+        monkeypatch.setattr(services, "db", db)
+
+        def _readonly(*_args, **_kwargs):
+            raise sqlite3.OperationalError("attempt to write a readonly database")
+
+        monkeypatch.setattr(db, "save_all_config", _readonly)
+        monkeypatch.setattr(db, "set_config_value", _readonly)
+
+        settings = Settings()
+        assert settings.load_error is None
+        assert db.has_config() is False
+
+        assert settings.set("trainer.name", "Misty") is True
+        assert _read_obf(obf_path)["trainer.name"] == "Misty"
+
+        updated = dict(settings.config, **{"trainer.name": "Brock"})
+        assert settings.save_config(updated) is True
+        assert _read_obf(obf_path)["trainer.name"] == "Brock"
+
+        with db.write_batch():
+            assert settings.set("trainer.cash", 1) is False
+        assert settings.get("trainer.cash") == 300
+        assert _read_obf(obf_path)["trainer.cash"] == 300
+
+        # Once SQLite already has config rows, an orphaned config.obf must not
+        # mask a failed SQLite write.
+        monkeypatch.setattr(db, "has_config", lambda: True)
+        assert settings.set("trainer.name", "Gary") is False
+        assert settings.get("trainer.name") == "Brock"
+        assert _read_obf(obf_path)["trainer.name"] == "Brock"
+    finally:
+        db.close()
+
+
+def test_settings_set_rolls_back_derived_keys_atomically(save):
+    settings = Settings()
+    assert settings.get("gui.show_sprites_across_ankimon") is True
+    real_set = save.set_config_value
+
+    def _fail_derived(key, value):
+        if key == "gui.hud_enemy_sprite":
+            raise sqlite3.OperationalError("database is locked")
+        return real_set(key, value)
+
+    save.set_config_value = _fail_derived
+    assert settings.set("gui.show_sprites_across_ankimon", False) is False
+    assert settings.get("gui.show_sprites_across_ankimon") is True
+    assert save.get_all_config()["gui.show_sprites_across_ankimon"] is True
+

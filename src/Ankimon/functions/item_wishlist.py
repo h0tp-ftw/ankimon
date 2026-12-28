@@ -110,9 +110,14 @@ def drop_reached_goal(item_id: str) -> None:
         goal = goals().get(item_id)
         if goal is None or owned_count(item_id) < goal:
             return
-        services.settings.set(
+        removed = services.settings.set(
             SETTING_KEY, [item for item in wished_items() if item != item_id]
         )
+        if removed is False:
+            _log_error(
+                f"Could not remove {item_id} from the Item Wishlist after reaching goal {goal}."
+            )
+            return
         forget_old_goals()
         events.emit("wishlist_goal", item=item_id, goal=goal)
     except Exception as exc:

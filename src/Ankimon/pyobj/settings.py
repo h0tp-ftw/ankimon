@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import os
@@ -689,13 +690,18 @@ class Settings:
             self.config.clear()
             self.config.update(config)
         if db_error is not None:
-            if had_config:
-                self.config.clear()
-                self.config.update(previous_config)
-            self.compute_gui_config()
-            self._report_save_failure(db_error, "save settings")
-            return False
-        persisted = self._save_legacy_obf_if_present() or persisted
+            if self._can_fallback_to_legacy_obf() and self._save_legacy_obf_if_present():
+                print(f"Ankimon: Failed to save config to database: {db_error}")
+                persisted = True
+            else:
+                if had_config:
+                    self.config.clear()
+                    self.config.update(previous_config)
+                self.compute_gui_config()
+                self._report_save_failure(db_error, "save settings")
+                return False
+        else:
+            persisted = self._mirror_legacy_obf() or persisted
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
@@ -713,6 +719,36 @@ class Settings:
         from ..functions.mobile_moves import schedule_mobile_moves
 
         schedule_mobile_moves(services.db)
+
+    def _mirror_legacy_obf(self) -> bool:
+        """Mirror ``self.config`` into legacy ``config.obf`` when present,
+        deferring until commit if a SQLite ``write_batch`` is open so a
+        rolled-back batch never leaves stale state in ``config.obf``."""
+        db = services.db
+        defer = getattr(db, "after_write_batch", None) if db is not None else None
+        if callable(defer) and defer(self._save_legacy_obf_if_present):
+            return False
+        return self._save_legacy_obf_if_present()
+
+    def _can_fallback_to_legacy_obf(self) -> bool:
+        """Whether ``config.obf`` is still the profile's readable settings
+        source and safe to use as a standalone fallback when SQLite fails."""
+        if self.load_error is not None or not (user_path / "config.obf").is_file():
+            return False
+        db = services.db
+        if db is None:
+            return True
+        in_batch = getattr(db, "in_write_batch", None)
+        if callable(in_batch) and in_batch():
+            return False
+        has_config = getattr(db, "has_config", None)
+        if callable(has_config):
+            try:
+                if has_config():
+                    return False
+            except Exception:
+                return False
+        return True
 
     def _save_legacy_obf_if_present(self) -> bool:
         """Mirror self.config into a legacy config.obf, only if one still exists
@@ -788,13 +824,22 @@ class Settings:
         db_error = None
         if services.db is not None and self.load_error is None:
             try:
-                if key == "controls.pokemon_buttons":
-                    # Upsert both parts of the choice in one transaction.
-                    services.db.save_all_config(_stored_config({key: value}))
-                else:
-                    services.db.set_config_value(key, value)
-                for changed_key in changed_keys:
-                    services.db.set_config_value(changed_key, self.config[changed_key])
+                batch_ctx = (
+                    services.db.write_batch()
+                    if changed_keys
+                    and callable(getattr(services.db, "write_batch", None))
+                    else contextlib.nullcontext()
+                )
+                with batch_ctx:
+                    if key == "controls.pokemon_buttons":
+                        # Upsert both parts of the choice in one transaction.
+                        services.db.save_all_config(_stored_config({key: value}))
+                    else:
+                        services.db.set_config_value(key, value)
+                    for changed_key in changed_keys:
+                        services.db.set_config_value(
+                            changed_key, self.config[changed_key]
+                        )
                 persisted = True
                 _warned_write_failures().discard(_save_identity(services.db))
             except Exception as e:
@@ -804,12 +849,17 @@ class Settings:
             # read — fall back to the full save, which then only changes the memory.
             return self.save_config(self.config, explicit_overrides)
         if db_error is not None:
-            self.config.clear()
-            self.config.update(previous_config)
-            self.compute_gui_config()
-            self._report_save_failure(db_error, f"save setting '{key}'")
-            return False
-        persisted = self._save_legacy_obf_if_present() or persisted
+            if self._can_fallback_to_legacy_obf() and self._save_legacy_obf_if_present():
+                print(f"Ankimon: Failed to save config key '{key}': {db_error}")
+                persisted = True
+            else:
+                self.config.clear()
+                self.config.update(previous_config)
+                self.compute_gui_config()
+                self._report_save_failure(db_error, f"save setting '{key}'")
+                return False
+        else:
+            persisted = self._mirror_legacy_obf() or persisted
         self.compute_gui_config()
         self._restart_rest_clocks_if_toggled(was_regenerating)
         return persisted
