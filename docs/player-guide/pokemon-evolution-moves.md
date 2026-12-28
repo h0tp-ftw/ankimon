@@ -427,9 +427,10 @@ Yes, they stack. These abilities change the Pokémon's Normal moves to another t
 
 If the Pokémon has that type itself, the usual same-type bonus (STAB, 50%) comes on top. Together that is 1.8 times the damage. Moves of other types don't change.
 
-Normalize (Skitty, Delcatty) works the other way around: every move becomes Normal and 20% stronger, those that were Normal already included.
+Two things are new in the version after 2.9.1-E:
 
-A few moves choose their own type, and none of these abilities changes them: Weather Ball, Hidden Power, Natural Gift and Judgment, for example.
+- **Normalize works.** Some Skitty and Delcatty have it, and it does the opposite: every move becomes Normal and 20% stronger, those that were Normal already included. The catch is that no move is super effective any more, and Ghost types barely feel them.
+- **Moves that choose their own type stay as they are**, such as Weather Ball, Natural Gift and Judgment. Hidden Power isn't one of them: in Ankimon it is always a Normal move, so these abilities change it. Only Normalize leaves it alone.
 
 ## Can I change a Pokémon's form, like Rotom or Deoxys?
 
