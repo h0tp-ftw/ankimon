@@ -4182,6 +4182,7 @@ class AnkimonItemsWeb(QDialog):
                     continue
                 if (
                     key == "leaderboard.api_key"
+                    and bool(working_config.get("leaderboard.api_key"))
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
@@ -4277,6 +4278,29 @@ class AnkimonItemsWeb(QDialog):
             if logger:
                 logger.log("error", f"Failed to emit settings_changed event: {e}")
 
+        leaderboard_changed = (
+            bool(original_config.get("misc.leaderboard"))
+            != bool(final_config.get("misc.leaderboard"))
+            or str(original_config.get("leaderboard.username") or "")
+            != str(final_config.get("leaderboard.username") or "")
+            or str(original_config.get("leaderboard.api_key") or "")
+            != str(final_config.get("leaderboard.api_key") or "")
+        )
+        if final_config.get("misc.leaderboard") and leaderboard_changed:
+            username = final_config.get("leaderboard.username", "")
+            api_key = final_config.get("leaderboard.api_key", "")
+            if not str(username or "").strip() or not str(api_key or "").strip():
+                self._notify_leaderboard_join("credentials_missing")
+            else:
+                trainer_card = getattr(services, "trainer_card", None)
+                if trainer_card is not None and callable(
+                    getattr(trainer_card, "sync_leaderboard", None)
+                ):
+                    trainer_card.sync_leaderboard(
+                        force=True,
+                        on_result=self._notify_leaderboard_join_from_thread,
+                    )
+
         if adjustments:
             return {
                 "ok": True,
@@ -4284,6 +4308,60 @@ class AnkimonItemsWeb(QDialog):
                 "adjustments": adjustments,
             }
         return {"ok": True, "message": "Settings saved."}
+
+    @staticmethod
+    def _leaderboard_join_message(outcome):
+        messages = {
+            "ok": "Joined the Ankimon leaderboard.",
+            "credentials_missing": (
+                "Leaderboard join skipped: username or API key missing."
+            ),
+            "network": "Leaderboard join failed: network error.",
+            "error": "Leaderboard join failed. See the console for details.",
+        }
+        if outcome in messages:
+            return messages[outcome]
+        if isinstance(outcome, str) and outcome.startswith("http:"):
+            status = outcome.split(":", 1)[1]
+            return f"Leaderboard join failed (server responded {status})."
+        return messages["error"]
+
+    @classmethod
+    def _notify_leaderboard_join(cls, outcome):
+        message = cls._leaderboard_join_message(outcome)
+
+        ui = getattr(services, "ui", None)
+        tooltip_fn = getattr(ui, "tooltip", None)
+        if callable(tooltip_fn):
+            tooltip_fn(message)
+            return
+        try:
+            from aqt.utils import tooltip
+
+            tooltip(message)
+        except Exception:
+            print(f"[Ankimon Tooltip] {message}")
+
+    @classmethod
+    def _notify_leaderboard_join_from_thread(cls, outcome):
+        import threading
+
+        def notify():
+            cls._notify_leaderboard_join(outcome)
+
+        taskman = getattr(mw, "taskman", None)
+        if taskman is not None and callable(getattr(taskman, "run_on_main", None)):
+            taskman.run_on_main(notify)
+            return
+        ui = getattr(services, "ui", None)
+        run_on_main = getattr(ui, "run_on_main", None)
+        if callable(run_on_main):
+            run_on_main(notify)
+            return
+        if threading.current_thread() is threading.main_thread():
+            notify()
+            return
+        print(f"[Ankimon Tooltip] {cls._leaderboard_join_message(outcome)}")
 
     def _on_settings_changed(self, data):
         """React to a settings_changed event from any source (web settings

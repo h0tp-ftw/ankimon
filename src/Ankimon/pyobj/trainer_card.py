@@ -42,6 +42,15 @@ LEADERBOARD_SYNC_MIN_INTERVAL = 60.0  # seconds
 _last_leaderboard_sync = 0.0
 
 
+def _report_leaderboard_result(on_result, outcome):
+    if on_result is None:
+        return
+    try:
+        on_result(outcome)
+    except Exception as e:
+        print(f"Ankimon: Error in leaderboard result callback: {e}")
+
+
 class TrainerCard:
     def __init__(
         self,
@@ -225,7 +234,7 @@ class TrainerCard:
         """Reload the team data from the file"""
         self.team = self.get_team()
 
-    def sync_leaderboard(self, force=False):
+    def sync_leaderboard(self, force=False, on_result=None):
         """Publish the trainer's current stats to the Ankimon leaderboard.
 
         Called at construction, from :meth:`refresh` (account switch, rename,
@@ -274,6 +283,7 @@ class TrainerCard:
             # and an ImportError simply means "no leaderboard available" (harness).
             from .ankimon_leaderboard import sync_data_to_leaderboard
         except ImportError:
+            _report_leaderboard_result(on_result, "error")
             return False
 
         # Consume the rate-limit window up front, so a payload that keeps
@@ -308,9 +318,13 @@ class TrainerCard:
                 "cash": int(settings_obj.get("trainer.cash", 0)),
                 "trainerSprite": f"{settings_obj.get('trainer.sprite', 'default')}.png",
             }
-            sync_data_to_leaderboard(data)
+            if on_result is None:
+                sync_data_to_leaderboard(data)
+            else:
+                sync_data_to_leaderboard(data, on_result=on_result)
         except Exception as e:
             print(f"Ankimon: Error in syncing data to leaderboard: {e}")
+            _report_leaderboard_result(on_result, "error")
             return False
         return True
 
