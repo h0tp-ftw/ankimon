@@ -1,0 +1,406 @@
+"""Regression tests for save recovery safety and deferred startup hooks."""
+
+from contextlib import closing, contextmanager
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import types
+
+import pytest
+
+from conftest import isolated_modules
+
+
+@contextmanager
+def _headless_ankimon():
+    with isolated_modules("Ankimon"), pytest.MonkeyPatch.context() as env:
+        env.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+        from harness.bootstrap import bootstrap
+
+        bootstrap()
+        yield env
+
+
+def _make_valid_db(path: Path, marker: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("CREATE TABLE IF NOT EXISTS captured_pokemon (individual_id TEXT PRIMARY KEY, is_main INTEGER DEFAULT 0, data TEXT NOT NULL)")
+        conn.execute(
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES ('marker', ?)",
+            (marker,),
+        )
+        conn.commit()
+
+
+def _read_marker(path: Path) -> str:
+    with closing(sqlite3.connect(path)) as conn:
+        row = conn.execute("SELECT value FROM metadata WHERE key='marker'").fetchone()
+        return row[0]
+
+
+def test_restore_refuses_to_move_journals_held_by_another_process(tmp_path):
+    with _headless_ankimon():
+        from Ankimon.functions.save_recovery import restore_backup_atomic
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        _make_valid_db(backup, "backup")
+        _make_valid_db(target, "live")
+
+        with closing(sqlite3.connect(target)) as setup:
+            setup.execute("PRAGMA journal_mode=WAL")
+            setup.execute("INSERT OR REPLACE INTO metadata (key, value) VALUES ('marker', 'wal-live')")
+            setup.commit()
+
+        # External process holds an open WAL connection (which holds -shm lock).
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sqlite3, sys, time; "
+                    "c = sqlite3.connect(sys.argv[1]); "
+                    "c.execute(\"SELECT value FROM metadata WHERE key='marker'\").fetchone(); "
+                    "sys.stdout.write('ready\\n'); sys.stdout.flush(); "
+                    "time.sleep(5)"
+                ),
+                str(target),
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert proc.stdout.readline().strip() == "ready"
+            with pytest.raises(RuntimeError, match="Another process"):
+                restore_backup_atomic(backup, target, timestamp="20261229-010203")
+            assert target.exists()
+            assert Path(str(target) + "-wal").exists()
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+
+def test_interrupted_restore_resolves_wal_before_opening_save(tmp_path):
+    with _headless_ankimon():
+        from Ankimon.functions.save_recovery import (
+            _digest,
+            _restore_journal_path,
+            resolve_pending_restore,
+        )
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        _make_valid_db(backup, "restored")
+        _make_valid_db(target, "original")
+
+        # Simulate WAL sidecar moved aside right before os.replace(staged, target)
+        wal = Path(str(target) + "-wal")
+        wal.write_bytes(b"wal-bytes")
+        moved_wal = Path(str(wal) + ".damaged-20261229-010203")
+        wal.replace(moved_wal)
+
+        staged = target.with_name(f"{target.name}.restore-abc123.tmp")
+        staged.write_bytes(backup.read_bytes())
+        journal = _restore_journal_path(target)
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "in_progress",
+                    "target": str(target),
+                    "staged_path": str(staged),
+                    "staged_digest": _digest(staged),
+                    "timestamp": "20261229-010203",
+                    "preserved_path": None,
+                    "sidecars": [{"original": str(wal), "moved": str(moved_wal)}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        result = resolve_pending_restore(target)
+        assert result is not None
+        assert result["status"] == "recovered_forward"
+        assert _read_marker(target) == "restored"
+        assert moved_wal.exists()
+        assert not wal.exists()
+        assert not journal.exists()
+
+        # If staged file was lost before replacement, rollback restores moved WAL.
+        _make_valid_db(target, "original")
+        wal.write_bytes(b"wal-bytes")
+        wal.replace(moved_wal)
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "in_progress",
+                    "target": str(target),
+                    "staged_path": str(staged),
+                    "staged_digest": "0" * 64,
+                    "timestamp": "20261229-010203",
+                    "preserved_path": None,
+                    "sidecars": [{"original": str(wal), "moved": str(moved_wal)}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        rollback = resolve_pending_restore(target)
+        assert rollback is not None
+        assert rollback["status"] == "rolled_back"
+        assert wal.exists() and wal.read_bytes() == b"wal-bytes"
+        assert not moved_wal.exists()
+        assert not journal.exists()
+
+
+def test_fsync_failure_after_replace_keeps_displaced_sidecars_away(tmp_path, monkeypatch):
+    with _headless_ankimon():
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        _make_valid_db(backup, "restored")
+        target.write_bytes(b"corrupt-bytes")
+        wal = Path(str(target) + "-wal")
+        wal.write_bytes(b"old-corrupt-wal")
+
+        real_fsync_dir = save_recovery._fsync_directory
+        calls = 0
+
+        def fail_post_replace_fsync(path):
+            nonlocal calls
+            calls += 1
+            # Calls: 1) preserve_damaged_save, 2) _write_json_atomic, 3) post-replace sync
+            if calls == 3:
+                raise OSError("disk I/O error on directory sync")
+            return real_fsync_dir(path)
+
+        monkeypatch.setattr(save_recovery, "_fsync_directory", fail_post_replace_fsync)
+
+        with pytest.raises(save_recovery.RestoreFinalizationError) as exc_info:
+            save_recovery.restore_backup_atomic(
+                backup, target, timestamp="20261229-010203"
+            )
+
+        assert exc_info.value.preserved_path is not None
+        assert _read_marker(target) == "restored"
+        assert not wal.exists()
+        assert Path(str(wal) + ".damaged-20261229-010203").exists()
+
+        # Startup cleanup recognizes the target already matches staged_digest and retires the journal.
+        resolved = save_recovery.resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "completed"
+        assert not wal.exists()
+
+
+def test_standalone_execute_retries_after_release_repair_but_transaction_does_not(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        from Ankimon.pyobj import database_manager
+
+        with closing(database_manager.AnkimonDB()) as db:
+            db.set_config_value("trainer.cash", 555)
+            repaired = []
+            real_repair = db.repair_database
+
+            def tracked_repair():
+                repaired.append(True)
+                return real_repair()
+
+            monkeypatch.setattr(db, "repair_database", tracked_repair)
+
+            original_run = database_manager.CursorWrapper._run
+            calls = 0
+
+            def fail_first_select(cursor, method, args, kwargs):
+                nonlocal calls
+                if method == "execute" and args and "SELECT value FROM config" in args[0]:
+                    calls += 1
+                    if calls == 1:
+                        raise sqlite3.DatabaseError("database disk image is malformed")
+                return original_run(cursor, method, args, kwargs)
+
+            monkeypatch.setattr(database_manager.CursorWrapper, "_run", fail_first_select)
+
+            row = db.execute("SELECT value FROM config WHERE key='trainer.cash'").fetchone()
+            assert json.loads(row[0]) == 555
+            assert len(repaired) == 1
+
+            # Inside an explicit transaction, corruption must NOT silently retry.
+            calls = 0
+            repaired.clear()
+            with pytest.raises(sqlite3.DatabaseError, match="malformed"):
+                with db._get_connection():
+                    db.execute("SELECT value FROM config WHERE key='trainer.cash'")
+            assert len(repaired) == 1
+
+
+def test_live_session_recovery_stages_for_next_start_without_overwriting_backup(
+    tmp_path,
+):
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        from Ankimon.functions.encounter_persistence import (
+            load_current_encounter,
+            mark_encounter_active,
+            save_encounter_on_close,
+        )
+        from Ankimon.functions.save_recovery import (
+            ValidBackup,
+            resolve_pending_restore,
+            stage_backup_restore,
+        )
+        from Ankimon.pyobj import database_manager
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backups" / "backup_2026-12-29_10-00-00" / "ankimon.db"
+        backup.parent.mkdir(parents=True)
+
+        # Create backup containing encounter A ("bulbasaur")
+        with closing(database_manager.AnkimonDB(db_path=backup)) as bdb:
+            bdb.set_user_data(
+                "current_encounter",
+                {
+                    "name": "bulbasaur",
+                    "id": 1,
+                    "level": 5,
+                    "type": ["Grass"],
+                    "attacks": ["Tackle"],
+                    "base_stats": {"hp": 45, "atk": 49, "def": 49, "spa": 65, "spd": 65, "spe": 45},
+                    "current_hp": 20,
+                },
+            )
+
+        with closing(database_manager.AnkimonDB(db_path=target)) as live_db:
+            mark_encounter_active(live_db)
+            live_enemy = types.SimpleNamespace(
+                name="charmander",
+                id=4,
+                level=7,
+                type=["Fire"],
+                attacks=["Scratch"],
+                base_stats={"hp": 39, "atk": 52, "def": 43, "spa": 60, "spd": 50, "spe": 65},
+                current_hp=15,
+            )
+
+            # Live session stages backup for next start rather than swapping live DB.
+            valid = ValidBackup(
+                db_file=backup,
+                backup_dir=backup.parent,
+                source="user_files/backups",
+                label="2026-12-29 10:00:00",
+                mtime=0.0,
+                size_bytes=backup.stat().st_size,
+            )
+            stage_backup_restore(valid.db_file, target, label=valid.label)
+
+            # Shutdown hook writes live encounter B ("charmander") to the old live DB.
+            save_encounter_on_close(live_db, live_enemy)
+
+        # Next startup installs the staged backup before AnkimonDB opens.
+        resolved = resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "installed"
+
+        with closing(database_manager.AnkimonDB(db_path=target)) as reopened:
+            restored = load_current_encounter(reopened)
+            assert restored is not None
+            assert restored["name"] == "bulbasaur"
+
+
+def test_zero_byte_deferred_startup_hook_is_one_shot(tmp_path, monkeypatch):
+    with isolated_modules("Ankimon"), pytest.MonkeyPatch.context() as env:
+        env.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+
+        user_db = tmp_path / "ankimon.db"
+        user_db.write_bytes(b"")
+
+        class _AbortAddonImport(Exception):
+            pass
+
+        hooks_obj = types.SimpleNamespace(profile_did_open=[])
+        addons_mod = types.ModuleType("aqt.addons")
+        addons_mod.AbortAddonImport = _AbortAddonImport
+        gui_hooks_mod = types.ModuleType("aqt.gui_hooks")
+        gui_hooks_mod.profile_did_open = hooks_obj.profile_did_open
+        gui_hooks_mod.webview_will_set_content = []
+        webview_mod = types.ModuleType("aqt.webview")
+        webview_mod.WebContent = object
+
+        mw = types.SimpleNamespace(
+            col=None,
+            pm=types.SimpleNamespace(profileFolder=lambda: None),
+            addonManager=types.SimpleNamespace(
+                addonFromModule=lambda _name: "Ankimon",
+                setWebExports=lambda *_a, **_kw: None,
+            ),
+        )
+        aqt_mod = types.ModuleType("aqt")
+        aqt_mod.gui_hooks = gui_hooks_mod
+        aqt_mod.mw = mw
+        aqt_mod.utils = types.SimpleNamespace(showWarning=lambda *_a: None, showInfo=lambda *_a: None)
+
+        monkeypatch.setitem(sys.modules, "aqt", aqt_mod)
+        monkeypatch.setitem(sys.modules, "aqt.addons", addons_mod)
+        monkeypatch.setitem(sys.modules, "aqt.gui_hooks", gui_hooks_mod)
+        monkeypatch.setitem(sys.modules, "aqt.webview", webview_mod)
+
+        # Stub startup tail modules so importing Ankimon only exercises _start_ankimon.
+        engine_mod = types.ModuleType("Ankimon.engine_install")
+        engine_mod.MissingEngineError = RuntimeError
+        engine_mod.ensure_engine = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.engine_install", engine_mod)
+
+        ankiweb_mod = types.ModuleType("Ankimon.ankiweb_updates")
+        ankiweb_mod.close_files_while_anki_installs = lambda *_a: None
+        ankiweb_mod.leave_out_of_anki_updates = lambda *_a: None
+        ankiweb_mod.repeat_skipped_check = lambda *_a: None
+        ankiweb_mod.start_failed = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.ankiweb_updates", ankiweb_mod)
+
+        sync_mod = types.ModuleType("Ankimon.pyobj.sync_startup")
+        sync_mod.start_after_sync = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.pyobj.sync_startup", sync_mod)
+
+        older_mod = types.ModuleType("Ankimon.older_anki")
+        older_mod.prepare = lambda: None
+        monkeypatch.setitem(sys.modules, "Ankimon.older_anki", older_mod)
+
+        res_mod = types.ModuleType("Ankimon.resources")
+        res_mod.ensure_ankimon_infrastructure = lambda *_a: None
+        res_mod.user_path = str(tmp_path)
+        res_mod.addon_dir = str(tmp_path)
+        monkeypatch.setitem(sys.modules, "Ankimon.resources", res_mod)
+
+        save_import_mod = types.ModuleType("Ankimon.save_import")
+        save_import_mod.ImportUnsafeToOpenError = RuntimeError
+        save_import_mod._digest = lambda *_a: ""
+        save_import_mod._fsync_directory = lambda *_a: None
+        save_import_mod._fsync_file = lambda *_a: None
+        save_import_mod._is_link = lambda p: Path(p).is_symlink()
+        save_import_mod._is_lock_error = lambda *_a: False
+        save_import_mod._retry_on_file_lock = lambda fn, *_a: fn()
+        save_import_mod._sqlite_uri = lambda p, m: f"{Path(p).as_uri()}?mode={m}"
+        monkeypatch.setitem(sys.modules, "Ankimon.save_import", save_import_mod)
+
+        import Ankimon
+
+        with pytest.raises(_AbortAddonImport):
+            Ankimon._start_ankimon(profile_open=False)
+
+        assert len(gui_hooks_mod.profile_did_open) == 1
+        calls = []
+        monkeypatch.setattr(
+            Ankimon, "_start_ankimon", lambda **kw: calls.append(kw)
+        )
+        for cb in list(gui_hooks_mod.profile_did_open):
+            cb()
+        assert calls == [{"profile_open": True}]
+        assert gui_hooks_mod.profile_did_open == []

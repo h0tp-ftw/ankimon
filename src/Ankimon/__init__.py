@@ -92,13 +92,24 @@ def _show_save_recovery(
         parent=mw,
     )
     if dialog.exec() and dialog.restored_backup is not None:
+        if getattr(dialog, "staged_for_restart", False):
+            aqt.utils.showInfo(
+                f"Scheduled restore of {target.name} from backup {dialog.restored_backup.label}.\n\n"
+                "Restart Anki to apply the restore and load your save."
+            )
+            return
         kept = (
             f"\n\nYour previous file was kept at:\n{dialog.preserved_path}"
             if dialog.preserved_path is not None
             else ""
         )
+        finalization_note = (
+            f"\n\nWarning: {dialog.finalization_warning}"
+            if getattr(dialog, "finalization_warning", None)
+            else ""
+        )
         aqt.utils.showInfo(
-            f"Restored {target.name} from backup {dialog.restored_backup.label}.{kept}\n\n"
+            f"Restored {target.name} from backup {dialog.restored_backup.label}.{kept}{finalization_note}\n\n"
             "Restart Anki to load the restored save."
         )
 
@@ -158,16 +169,28 @@ def _start_ankimon(*, profile_open=False):
     import sqlite3
     from .engine_install import MissingEngineError, ensure_engine
     from .functions.save_recovery import (
+        RestoreFinalizationError,
         detect_zero_byte_recovery,
         is_corruption_error,
         is_lock_error,
         is_zero_byte_save,
+        resolve_pending_restore,
     )
     from .save_import import ImportUnsafeToOpenError
 
     db_path = Path(user_path) / "ankimon.db"
     try:
         ensure_engine(addon_dir)
+        try:
+            resolve_pending_restore(db_path)
+        except RestoreFinalizationError as warning:
+            from aqt.qt import QTimer
+
+            QTimer.singleShot(
+                0, lambda message=str(warning): aqt.utils.showWarning(message)
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ImportUnsafeToOpenError(str(error)) from error
         profile_folder = _get_profile_folder()
         if (
             profile_folder is None
@@ -178,7 +201,16 @@ def _start_ankimon(*, profile_open=False):
         ):
             from aqt.addons import AbortAddonImport
 
-            gui_hooks.profile_did_open.append(lambda: _start_ankimon(profile_open=True))
+            hook = gui_hooks.profile_did_open
+
+            def _on_profile_open(*_args, **_kwargs):
+                try:
+                    hook.remove(_on_profile_open)
+                except Exception:
+                    pass
+                _start_ankimon(profile_open=True)
+
+            hook.append(_on_profile_open)
             raise AbortAddonImport()
         zero_byte_backups = detect_zero_byte_recovery(
             db_path,

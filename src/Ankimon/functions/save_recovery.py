@@ -8,8 +8,14 @@ verified ``.damaged-<timestamp>`` recovery copy.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from datetime import datetime
+import errno
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import json
 import os
 from pathlib import Path
@@ -31,6 +37,23 @@ from ..save_import import (
 
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 _BACKUP_COPY_SIDECARS = ("-wal", "-journal")
+_LOCK_ERRNOS = frozenset(
+    code
+    for code in (
+        errno.EAGAIN,
+        getattr(errno, "EWOULDBLOCK", None),
+        errno.EACCES,
+    )
+    if code is not None
+)
+
+
+class RestoreFinalizationError(RuntimeError):
+    """Target save was replaced, but post-replace durability/cleanup failed."""
+
+    def __init__(self, message: str, *, preserved_path: Optional[Path] = None):
+        super().__init__(message)
+        self.preserved_path = preserved_path
 
 
 @dataclass(frozen=True)
@@ -393,6 +416,195 @@ def _stage_verified_backup_copy(backup_file: Path, staged_path: Path) -> None:
                 pass
 
 
+def _restore_journal_path(target_db: Path) -> Path:
+    target = Path(target_db)
+    return target.parent / f".{target.name}.restore-journal.json"
+
+
+def _pending_restore_path(target_db: Path) -> Path:
+    target = Path(target_db)
+    return target.parent / f".{target.name}.restore-pending.json"
+
+
+def _write_json_atomic(path: Path, payload: Dict[str, Any]) -> None:
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        _retry_on_file_lock(lambda: os.replace(tmp, path))
+        _fsync_directory(path.parent)
+    finally:
+        try:
+            if os.path.lexists(tmp):
+                tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _close_fds(fds: List[int]) -> None:
+    while fds:
+        fd = fds.pop()
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _acquire_posix_locks(paths: Iterable[Path]) -> List[int]:
+    """Acquire non-blocking exclusive POSIX locks on existing regular files."""
+    if fcntl is None:
+        return []
+    held: List[int] = []
+    try:
+        for path in paths:
+            if not os.path.lexists(path) or _is_link(path) or not path.is_file():
+                continue
+            try:
+                fd = os.open(path, os.O_RDWR)
+            except PermissionError:
+                try:
+                    mode = stat.S_IMODE(path.stat().st_mode)
+                except OSError:
+                    mode = 0o600
+                if (mode & 0o200) == 0:
+                    continue
+                raise
+            try:
+                fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                os.close(fd)
+                if error.errno in _LOCK_ERRNOS or isinstance(error, BlockingIOError):
+                    raise RuntimeError(
+                        f"Another process is holding {path.name} open."
+                    ) from error
+                raise
+            held.append(fd)
+    except Exception:
+        _close_fds(held)
+        raise
+    return held
+
+
+def _release_sqlite_journals_and_check_locks(target: Path) -> None:
+    """Ensure no other process holds locks on *target* or its SQLite journals."""
+    if os.path.lexists(target) and _is_link(target):
+        raise ValueError(f"Refusing to replace symlink: {target}")
+    for suffix in _SQLITE_SIDECARS:
+        sidecar = Path(str(target) + suffix)
+        if os.path.lexists(sidecar) and _is_link(sidecar):
+            raise ValueError(f"Refusing to relocate symlink journal: {sidecar}")
+
+    held = _acquire_posix_locks(
+        [target, *(Path(str(target) + suffix) for suffix in _SQLITE_SIDECARS)]
+    )
+    _close_fds(held)
+
+
+@contextlib.contextmanager
+def _exclusive_target_locks(target: Path):
+    held = _acquire_posix_locks(
+        [target, *(Path(str(target) + suffix) for suffix in _SQLITE_SIDECARS)]
+    )
+    try:
+        yield
+    finally:
+        _close_fds(held)
+
+
+def _remove_file_if_present(path: Path) -> None:
+    try:
+        if os.path.lexists(path):
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _is_safe_sibling(path: Path, parent: Path) -> bool:
+    try:
+        return (
+            not _is_link(path)
+            and path.parent.resolve() == parent.resolve()
+        )
+    except OSError:
+        return False
+
+
+def _complete_restore_transaction(
+    staged_path: Path,
+    staged_digest: str,
+    target: Path,
+    stamp: str,
+    preserved_path: Optional[Path],
+    sidecar_pairs: List[Tuple[Path, Path]],
+    journal_path: Path,
+    logger=None,
+) -> Optional[Path]:
+    moved_sidecars: List[Tuple[Path, Path]] = []
+    replaced = False
+    try:
+        with _exclusive_target_locks(target):
+            payload = {
+                "version": 1,
+                "mode": "in_progress",
+                "target": str(target),
+                "staged_path": str(staged_path),
+                "staged_digest": staged_digest,
+                "timestamp": stamp,
+                "preserved_path": str(preserved_path) if preserved_path is not None else None,
+                "sidecars": [
+                    {"original": str(orig), "moved": str(dest)}
+                    for orig, dest in sidecar_pairs
+                ],
+            }
+            _write_json_atomic(journal_path, payload)
+
+            # Move stale sidecars aside so SQLite does not replay corrupt WAL/journal
+            # data onto the freshly restored database. Never delete them.
+            for sidecar, dest in sidecar_pairs:
+                if os.path.lexists(sidecar) and not os.path.lexists(dest):
+                    _retry_on_file_lock(lambda s=sidecar, d=dest: os.replace(s, d))
+                    moved_sidecars.append((sidecar, dest))
+
+            _retry_on_file_lock(lambda: os.replace(staged_path, target))
+            replaced = True
+    except Exception:
+        if not replaced:
+            rollback_ok = True
+            for original, moved in reversed(moved_sidecars):
+                try:
+                    if os.path.lexists(moved) and not os.path.lexists(original):
+                        os.replace(moved, original)
+                except OSError:
+                    rollback_ok = False
+            if rollback_ok:
+                _remove_file_if_present(journal_path)
+            _remove_file_if_present(staged_path)
+        raise
+
+    try:
+        _fsync_directory(target.parent)
+        _remove_file_if_present(journal_path)
+        _fsync_directory(target.parent)
+    except Exception as error:
+        raise RestoreFinalizationError(
+            f"Restored {target.name}, but finalization failed: {error}",
+            preserved_path=preserved_path,
+        ) from error
+
+    if logger is not None:
+        try:
+            logger.log(
+                "info",
+                f"Restored save {target.name} (preserved: {preserved_path})",
+            )
+        except Exception:
+            pass
+    return preserved_path
+
+
 def restore_backup_atomic(
     backup_file: Path,
     target_db: Path,
@@ -404,10 +616,12 @@ def restore_backup_atomic(
     """Safely restore *backup_file* over *target_db*.
 
     1. Stages and verifies the backup in a temporary sibling file.
-    2. Preserves the existing *target_db* as ``<name>.damaged-<timestamp>``.
-    3. Moves any stale SQLite sidecars aside to ``.damaged-<timestamp>`` so
+    2. Requires exclusive ownership of *target_db* and its SQLite sidecars.
+    3. Preserves the existing *target_db* as ``<name>.damaged-<timestamp>``.
+    4. Persists a crash-recovery record before moving any sidecars aside.
+    5. Moves stale SQLite sidecars aside to ``.damaged-<timestamp>`` so
        corrupt WAL/journal frames are never replayed onto the restored save.
-    4. Atomically replaces *target_db* and fsyncs the parent directory.
+    6. Atomically replaces *target_db* and fsyncs the parent directory.
 
     Returns the preserved ``.damaged-<timestamp>`` path (or ``None`` if
     *target_db* did not exist).
@@ -422,51 +636,254 @@ def restore_backup_atomic(
     stamp = _timestamp_token(timestamp)
     target.parent.mkdir(parents=True, exist_ok=True)
     staged_path = target.with_name(f"{target.name}.restore-{uuid.uuid4().hex}.tmp")
-    moved_sidecars: List[Tuple[Path, Path]] = []
+    journal_path = _restore_journal_path(target)
     preserved_path: Optional[Path] = None
 
     try:
         _stage_verified_backup_copy(source, staged_path)
+        staged_digest = _digest(staged_path)
 
         if before_replace is not None:
             before_replace()
 
+        _release_sqlite_journals_and_check_locks(target)
+
         if target.exists():
             preserved_path = preserve_damaged_save(target, timestamp=stamp)
 
-        # Move stale sidecars aside so SQLite does not replay corrupt WAL/journal
-        # data onto the freshly restored database. Never delete them.
+        sidecar_pairs: List[Tuple[Path, Path]] = []
         for suffix in _SQLITE_SIDECARS:
             sidecar = Path(str(target) + suffix)
             if os.path.lexists(sidecar):
-                dest = _unique_damaged_path(sidecar, stamp)
-                _retry_on_file_lock(lambda s=sidecar, d=dest: os.replace(s, d))
-                moved_sidecars.append((sidecar, dest))
+                sidecar_pairs.append((sidecar, _unique_damaged_path(sidecar, stamp)))
 
-        _retry_on_file_lock(lambda: os.replace(staged_path, target))
-        _fsync_directory(target.parent)
+        return _complete_restore_transaction(
+            staged_path,
+            staged_digest,
+            target,
+            stamp,
+            preserved_path,
+            sidecar_pairs,
+            journal_path,
+            logger=logger,
+        )
+    except RestoreFinalizationError:
+        raise
+    except Exception:
+        _remove_file_if_present(staged_path)
+        raise
+
+
+def stage_backup_restore(
+    backup_file: Path,
+    target_db: Path,
+    *,
+    label: str = "",
+) -> Path:
+    """Stage a verified backup to be installed at next startup before DB open."""
+    source = Path(backup_file)
+    target = Path(target_db)
+    if not source.is_file():
+        raise FileNotFoundError(f"Backup file not found: {source}")
+    if _is_link(source):
+        raise ValueError(f"Refusing to stage symlink backup: {source}")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    pending_path = _pending_restore_path(target)
+    previous_staged: Optional[Path] = None
+    if os.path.lexists(pending_path) and not _is_link(pending_path):
+        try:
+            old = json.loads(pending_path.read_text(encoding="utf-8"))
+            if isinstance(old, dict) and isinstance(old.get("staged_path"), str):
+                candidate = Path(old["staged_path"])
+                if _is_safe_sibling(candidate, target.parent):
+                    previous_staged = candidate
+        except (OSError, ValueError, TypeError):
+            pass
+
+    staged_path = target.with_name(
+        f".{target.name}.restore-pending-{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        _stage_verified_backup_copy(source, staged_path)
+        staged_digest = _digest(staged_path)
+        payload = {
+            "version": 1,
+            "mode": "pending",
+            "target": str(target),
+            "staged_path": str(staged_path),
+            "staged_digest": staged_digest,
+            "backup_file": str(source),
+            "backup_label": label,
+        }
+        _write_json_atomic(pending_path, payload)
+    except Exception:
+        _remove_file_if_present(staged_path)
+        raise
+
+    if previous_staged is not None and previous_staged != staged_path:
+        _remove_file_if_present(previous_staged)
+    return staged_path
+
+
+def _resolve_interrupted_restore(target: Path, journal_path: Path, logger=None) -> Optional[Dict[str, Any]]:
+    try:
+        if _is_link(journal_path):
+            raise ValueError(f"Refusing to read symlink recovery record: {journal_path}")
+        record = json.loads(journal_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError) as error:
+        raise RuntimeError(
+            f"Unreadable save restore recovery record {journal_path}: {error}"
+        ) from error
+
+    if not isinstance(record, dict) or record.get("version") != 1:
+        raise RuntimeError(f"Invalid save restore recovery record: {journal_path}")
+
+    raw_staged = record.get("staged_path")
+    staged_digest = record.get("staged_digest")
+    stamp = str(record.get("timestamp") or _timestamp_token())
+    raw_preserved = record.get("preserved_path")
+    preserved_path = Path(raw_preserved) if isinstance(raw_preserved, str) else None
+
+    if not isinstance(raw_staged, str) or not isinstance(staged_digest, str):
+        raise RuntimeError(f"Incomplete save restore recovery record: {journal_path}")
+    staged_path = Path(raw_staged)
+    if not _is_safe_sibling(staged_path, target.parent):
+        raise RuntimeError(f"Invalid staged path in recovery record: {staged_path}")
+
+    sidecar_pairs: List[Tuple[Path, Path]] = []
+    for item in record.get("sidecars") or ():
+        if not isinstance(item, dict):
+            continue
+        orig_raw, moved_raw = item.get("original"), item.get("moved")
+        if not isinstance(orig_raw, str) or not isinstance(moved_raw, str):
+            continue
+        orig, moved = Path(orig_raw), Path(moved_raw)
+        if _is_safe_sibling(orig, target.parent) and _is_safe_sibling(moved, target.parent):
+            sidecar_pairs.append((orig, moved))
+
+    if target.is_file() and not _is_link(target):
+        try:
+            if _digest(target) == staged_digest:
+                _remove_file_if_present(staged_path)
+                _remove_file_if_present(journal_path)
+                _fsync_directory(target.parent)
+                return {"status": "completed", "preserved_path": preserved_path}
+        except OSError:
+            pass
+
+    if (
+        staged_path.is_file()
+        and not _is_link(staged_path)
+        and _digest(staged_path) == staged_digest
+        and _run_quick_check(staged_path, immutable=True)
+    ):
+        _release_sqlite_journals_and_check_locks(target)
+        if target.exists() and (
+            preserved_path is None or not os.path.lexists(preserved_path)
+        ):
+            preserved_path = preserve_damaged_save(target, timestamp=stamp)
+        replaced = False
+        try:
+            with _exclusive_target_locks(target):
+                for orig, moved in sidecar_pairs:
+                    if os.path.lexists(orig) and not os.path.lexists(moved):
+                        _retry_on_file_lock(lambda s=orig, d=moved: os.replace(s, d))
+                _retry_on_file_lock(lambda: os.replace(staged_path, target))
+                replaced = True
+        except Exception:
+            if not replaced:
+                rollback_ok = True
+                for orig, moved in reversed(sidecar_pairs):
+                    try:
+                        if os.path.lexists(moved) and not os.path.lexists(orig):
+                            os.replace(moved, orig)
+                    except OSError:
+                        rollback_ok = False
+                if rollback_ok:
+                    _remove_file_if_present(journal_path)
+            raise
+        try:
+            _fsync_directory(target.parent)
+            _remove_file_if_present(journal_path)
+            _fsync_directory(target.parent)
+        except Exception as error:
+            raise RestoreFinalizationError(
+                f"Restored {target.name}, but finalization failed: {error}",
+                preserved_path=preserved_path,
+            ) from error
         if logger is not None:
             try:
                 logger.log(
                     "info",
-                    f"Restored save {target.name} from {source} (preserved: {preserved_path})",
+                    f"Completed interrupted restore for {target.name} (preserved: {preserved_path})",
                 )
             except Exception:
                 pass
-        return preserved_path
-    except Exception:
-        for original, moved in reversed(moved_sidecars):
-            try:
-                if os.path.lexists(moved) and not os.path.lexists(original):
-                    os.replace(moved, original)
-            except OSError:
-                pass
-        try:
-            if staged_path.exists():
-                staged_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        return {"status": "recovered_forward", "preserved_path": preserved_path}
+
+    with _exclusive_target_locks(target):
+        for orig, moved in reversed(sidecar_pairs):
+            if os.path.lexists(moved) and not os.path.lexists(orig):
+                _retry_on_file_lock(lambda m=moved, o=orig: os.replace(m, o))
+        _remove_file_if_present(staged_path)
+        _remove_file_if_present(journal_path)
+        _fsync_directory(target.parent)
+    return {"status": "rolled_back", "preserved_path": preserved_path}
+
+
+def resolve_pending_restore(target_db: Path, *, logger=None) -> Optional[Dict[str, Any]]:
+    """Resolve any interrupted or staged backup restore before opening *target_db*."""
+    target = Path(target_db)
+    journal_path = _restore_journal_path(target)
+    if os.path.lexists(journal_path):
+        result = _resolve_interrupted_restore(target, journal_path, logger=logger)
+        if result is not None:
+            return result
+
+    pending_path = _pending_restore_path(target)
+    if not os.path.lexists(pending_path):
+        return None
+    if _is_link(pending_path):
+        raise ValueError(f"Refusing to read symlink pending restore record: {pending_path}")
+    try:
+        record = json.loads(pending_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError) as error:
+        raise RuntimeError(
+            f"Unreadable pending save restore record {pending_path}: {error}"
+        ) from error
+    if not isinstance(record, dict) or record.get("version") != 1:
+        raise RuntimeError(f"Invalid pending save restore record: {pending_path}")
+
+    raw_staged = record.get("staged_path")
+    staged_digest = record.get("staged_digest")
+    if not isinstance(raw_staged, str) or not isinstance(staged_digest, str):
+        raise RuntimeError(f"Incomplete pending save restore record: {pending_path}")
+    staged_path = Path(raw_staged)
+    if not _is_safe_sibling(staged_path, target.parent):
+        raise RuntimeError(f"Invalid staged path in pending restore record: {staged_path}")
+    if (
+        not staged_path.is_file()
+        or _is_link(staged_path)
+        or _digest(staged_path) != staged_digest
+        or not _run_quick_check(staged_path, immutable=True)
+    ):
+        _remove_file_if_present(staged_path)
+        _remove_file_if_present(pending_path)
+        raise RuntimeError(f"Staged backup copy is missing or damaged: {staged_path}")
+
+    try:
+        preserved = restore_backup_atomic(staged_path, target, logger=logger)
+    except RestoreFinalizationError:
+        _remove_file_if_present(staged_path)
+        _remove_file_if_present(pending_path)
         raise
+    _remove_file_if_present(staged_path)
+    _remove_file_if_present(pending_path)
+    _fsync_directory(target.parent)
+    return {"status": "installed", "preserved_path": preserved}
 
 
 def format_size(num_bytes: int) -> str:

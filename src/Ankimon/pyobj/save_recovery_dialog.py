@@ -20,9 +20,11 @@ from PyQt6.QtWidgets import (
 )
 
 from ..functions.save_recovery import (
+    RestoreFinalizationError,
     ValidBackup,
     format_backup_detail,
     restore_backup_atomic,
+    stage_backup_restore,
 )
 from .pixel_qt import (
     EDGE,
@@ -110,6 +112,8 @@ class SaveRecoveryDialog(PixelDialog):
         self.selected_index = 0
         self.restored_backup: Optional[ValidBackup] = None
         self.preserved_path: Optional[Path] = None
+        self.staged_for_restart: bool = False
+        self.finalization_warning: Optional[str] = None
         self._rows: List[_BackupRow] = []
 
         self.setWindowTitle("Ankimon Save Recovery")
@@ -248,12 +252,9 @@ class SaveRecoveryDialog(PixelDialog):
         if self._on_restore is not None:
             return self._on_restore(backup)
         if self._db_manager is not None:
-            with self._db_manager.quiesce(2.0) as closed:
-                if not closed:
-                    raise RuntimeError(
-                        "Active database operations did not finish. Restart Anki and try again."
-                    )
-                return restore_backup_atomic(backup.db_file, self.db_path)
+            stage_backup_restore(backup.db_file, self.db_path, label=backup.label)
+            self.staged_for_restart = True
+            return None
         return restore_backup_atomic(backup.db_file, self.db_path)
 
     def _handle_restore(self) -> None:
@@ -262,6 +263,12 @@ class SaveRecoveryDialog(PixelDialog):
         backup = self.backups[self.selected_index]
         try:
             preserved = self._restore_selected(backup)
+        except RestoreFinalizationError as error:
+            self.restored_backup = backup
+            self.preserved_path = error.preserved_path
+            self.finalization_warning = str(error)
+            self.accept()
+            return
         except Exception as error:
             self._show_error(f"Could not restore backup: {error}")
             return

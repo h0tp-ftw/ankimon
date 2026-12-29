@@ -86,16 +86,21 @@ class CursorWrapper:
 
     def _run(self, method, args, kwargs):
         was_in_transaction = self._conn_wrapper._in_transaction()
+        allow_retry = (
+            method == "execute"
+            and not was_in_transaction
+            and not self._conn_wrapper._txn_depth
+        )
         try:
             getattr(self._cursor, method)(*args, **kwargs)
         except sqlite3.OperationalError as error:
             self._conn_wrapper._drop_busy_implicit_transaction(
                 was_in_transaction, error
             )
-            self._conn_wrapper._remember_corruption(error)
+            self._conn_wrapper._remember_corruption(error, allow_retry=allow_retry)
             raise
         except sqlite3.DatabaseError as error:
-            self._conn_wrapper._remember_corruption(error)
+            self._conn_wrapper._remember_corruption(error, allow_retry=allow_retry)
             raise
         return self
 
@@ -171,6 +176,8 @@ class ConnectionWrapper:
         self._close_pending = False
         self._closed = False
         self._pending_repair = None
+        self._pending_repair_retry = False
+        self._release_repair_result = None
 
     def acquire_lease(self):
         with self._lease_lock:
@@ -188,21 +195,40 @@ class ConnectionWrapper:
                 except Exception:
                     pass
             pending = self._pending_repair
+            pending_retry = self._pending_repair_retry
+            self._pending_repair = None
+            self._pending_repair_retry = False
+            if pending is None:
+                self._release_repair_result = None
         if pending is not None and not self._closed:
-            self._request_repair(pending)
+            repaired = self._request_repair(pending, allow_retry=pending_retry)
+            with self._lease_lock:
+                self._release_repair_result = repaired
 
-    def _request_repair(self, error):
+    def _request_repair(self, error, *, allow_retry=True):
         """Attempt repair and say whether a standalone statement can retry."""
         with self._lease_lock:
+            if self._release_repair_result is not None:
+                result = self._release_repair_result and bool(allow_retry)
+                self._release_repair_result = None
+                return result
             if self._closed:
                 return False
             if self._lease_count:
                 # Wait for enclosing transactions and cursors. A traceback
                 # could pin those leases, so keep only the error message.
-                self._pending_repair = str(error)
+                if self._pending_repair is None:
+                    self._pending_repair = str(error)
+                    self._pending_repair_retry = bool(allow_retry)
+                elif not allow_retry:
+                    self._pending_repair_retry = False
                 return False
             try:
-                can_retry = not self._conn.in_transaction
+                can_retry = (
+                    bool(allow_retry)
+                    and not self._conn.in_transaction
+                    and not self._txn_depth
+                )
             except sqlite3.Error:
                 # Rollback can itself fail on a dead handle. Preserve the
                 # operation's original error even if this state is unreadable.
@@ -231,10 +257,14 @@ class ConnectionWrapper:
             raise sqlite3.DatabaseError(self._pending_repair)
         self._conn.commit()
 
-    def _remember_corruption(self, error):
+    def _remember_corruption(self, error, *, allow_retry=False):
         if self._db_mgr is not None and _is_corruption(error):
             # This caller holds a lease. Its final release attempts repair.
-            self._pending_repair = str(error)
+            if self._pending_repair is None:
+                self._pending_repair = str(error)
+                self._pending_repair_retry = bool(allow_retry)
+            elif not allow_retry:
+                self._pending_repair_retry = False
 
     def _rollback_after_failure(self):
         try:
@@ -4666,6 +4696,10 @@ def get_db(logger=None, db_path=None) -> AnkimonDB:
         # Pending transfers are installed before opening a connection or building
         # settings/game objects. A process identity gate refuses addon reloads
         # and profile switches in the process that staged the import.
+        from ..functions.save_recovery import (
+            RestoreFinalizationError,
+            resolve_pending_restore,
+        )
         from ..save_import import (
             STARTUP_IMPORT_BUDGET,
             ImportInstalledError,
@@ -4693,7 +4727,28 @@ def get_db(logger=None, db_path=None) -> AnkimonDB:
         for target in targets:
             installed = False
             try:
-                installed = commit_pending_import(target, logger, deadline)
+                resolved = resolve_pending_restore(target, logger=logger)
+                if resolved and resolved.get("status") in ("installed", "recovered_forward"):
+                    installed = True
+            except RestoreFinalizationError as warning:
+                installed = True
+                warnings = getattr(services, "_save_import_warnings", [])
+                warnings.append(f"{target}: {warning}")
+                services._save_import_warnings = warnings
+            except Exception as error:
+                causes[target] = error
+                failures = getattr(services, "_save_import_errors", [])
+                failures.append(f"{target}: {error}")
+                services._save_import_errors = failures
+                if logger is not None:
+                    logger.log(
+                        "error", f"Pending save restore could not complete: {error}"
+                    )
+                if target == opening:
+                    raise ImportUnsafeToOpenError(str(error)) from error
+                continue
+            try:
+                installed = commit_pending_import(target, logger, deadline) or installed
             except ImportInstalledError as warning:
                 installed = True
                 warnings = getattr(services, "_save_import_warnings", [])
