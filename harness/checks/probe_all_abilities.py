@@ -510,6 +510,10 @@ class Abilities(unittest.TestCase):
         self.assertEqual(st.opponent.active.attack_boost, 2)
         st = only(turn(state(mon("opportunist"), mon()), "leer"))
         self.assertEqual(st.user.active.defense_boost, 0)
+        # It also copies the raise with which Defiant answers its holder's move.
+        st = only(turn(state(mon("opportunist"), mon("defiant")), "leer"))
+        self.assertEqual(st.opponent.active.attack_boost, 2)
+        self.assertEqual(st.user.active.attack_boost, 2)
 
     def test_dazzling(self):
         self.assertEqual(dealt(mon(), mon("dazzling"), "quickattack"), 0)
@@ -633,6 +637,11 @@ class Abilities(unittest.TestCase):
         self.assertIsNone(battle._move_instead("splash", ["Transform"], ditto))
         cowed = enter(mon("imposter", name="ditto"), mon("intimidate"))
         self.assertEqual(cowed.opponent.active.attack_boost, -1)
+
+    def test_imposter_does_not_act_when_neutralizing_gas_lifts(self):
+        gas, plain = mon("neutralizinggas"), mon()
+        self.assertTrue(battle_state._gas_lifts(mon("download"), gas, plain))
+        self.assertFalse(battle_state._gas_lifts(mon("imposter"), gas, plain))
 
     # --- Forms --------------------------------------------------------------------------------
 
