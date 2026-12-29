@@ -182,8 +182,15 @@ class TestWindow(QWidget):
     def open_dynamic_window(self):
         # Create and show the dynamic window
         try:
-            if self.pkmn_window == False:
-                self.display_first_encounter()
+            if not self.pkmn_window:
+                if self.current_view is None:
+                    self.display_first_encounter()
+                elif self.current_view == "battle":
+                    # Re-render without resetting pokemon_encounter or
+                    # overwriting last_message_text with the intro line.
+                    self.force_display_battle()
+                # When current_view == "death", leave the card and its
+                # Catch/Defeat buttons intact.
                 self.pkmn_window = True
                 # self.show()
 

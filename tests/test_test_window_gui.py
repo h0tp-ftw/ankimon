@@ -1226,3 +1226,152 @@ def test_a_new_shake_retires_the_previous_turns_chain(make_window):
     # Retiring the old chain also settles both sprites, so the side the new
     # chain does not cover cannot stay frozen at a mid-shake offset.
     assert win._main_shake_offset == (0, 0)
+
+
+# --- issue #1349: reopening the battle window preserves active view ---------
+
+
+def test_open_dynamic_window_fresh_calls_display_first_encounter(
+    make_window, monkeypatch
+):
+    win = make_window()
+    assert win.current_view is None
+    assert win.pkmn_window is False
+
+    calls = []
+    real_first_encounter = win.display_first_encounter
+
+    def spy_first_encounter():
+        calls.append("first_encounter")
+        return real_first_encounter()
+
+    monkeypatch.setattr(win, "display_first_encounter", spy_first_encounter)
+
+    win.open_dynamic_window()
+    try:
+        assert calls == ["first_encounter"]
+        assert win.pkmn_window is True
+        assert win.current_view == "battle"
+        assert win.isVisible() is True
+        assert win.last_message_text
+    finally:
+        win.hide()
+
+
+def test_open_dynamic_window_reopen_mid_battle_preserves_view_and_counter(
+    make_window, monkeypatch
+):
+    tracker = _FakeTracker()
+    win = make_window(tracker=tracker)
+
+    win.display_first_encounter()
+    win._last_display_time = 0
+    win.display_battle(message_text="Pikachu used Thunderbolt!")
+    tracker.pokemon_encounter = 5
+
+    win.show()
+    win.close()
+    assert win.pkmn_window is False
+    assert win.isVisible() is False
+
+    calls = []
+    real_force_battle = win.force_display_battle
+
+    monkeypatch.setattr(
+        win,
+        "display_first_encounter",
+        lambda: calls.append("first_encounter"),
+    )
+    monkeypatch.setattr(
+        win,
+        "force_display_battle",
+        lambda *a, **kw: (calls.append("force_battle"), real_force_battle(*a, **kw))[1],
+    )
+
+    win.open_dynamic_window()
+    try:
+        assert calls == ["force_battle"]
+        assert win.last_message_text == "Pikachu used Thunderbolt!"
+        assert tracker.pokemon_encounter == 5
+        assert win.current_view == "battle"
+        assert win.pkmn_window is True
+        assert win.isVisible() is True
+    finally:
+        win.hide()
+
+
+def test_open_dynamic_window_reopen_death_view_keeps_buttons(
+    make_window, monkeypatch
+):
+    win = make_window()
+    win.display_pokemon_death()
+    assert win.current_view == "death"
+    assert not win.button_widget.isHidden()
+
+    win.show()
+    win.close()
+    assert win.pkmn_window is False
+
+    calls = []
+    monkeypatch.setattr(
+        win,
+        "display_first_encounter",
+        lambda: calls.append("first_encounter"),
+    )
+    monkeypatch.setattr(
+        win,
+        "force_display_battle",
+        lambda *a, **kw: calls.append("force_battle"),
+    )
+
+    win.open_dynamic_window()
+    try:
+        assert calls == []
+        assert win.current_view == "death"
+        assert not win.button_widget.isHidden()
+        assert win.pkmn_window is True
+        assert win.isVisible() is True
+    finally:
+        win.hide()
+
+
+@pytest.mark.parametrize("empty_msg", ["", None])
+def test_open_dynamic_window_reopen_battle_with_empty_message_does_not_crash(
+    make_window, monkeypatch, empty_msg
+):
+    tracker = _FakeTracker()
+    win = make_window(tracker=tracker)
+
+    win.current_view = "battle"
+    win.last_message_text = empty_msg
+    tracker.pokemon_encounter = 4
+
+    win.show()
+    win.close()
+    assert win.pkmn_window is False
+
+    calls = []
+    real_force_battle = win.force_display_battle
+
+    monkeypatch.setattr(
+        win,
+        "display_first_encounter",
+        lambda: calls.append("first_encounter"),
+    )
+    monkeypatch.setattr(
+        win,
+        "force_display_battle",
+        lambda *a, **kw: (calls.append("force_battle"), real_force_battle(*a, **kw))[1],
+    )
+
+    win.open_dynamic_window()
+    try:
+        assert calls == ["force_battle"]
+        assert win.last_message_text == empty_msg
+        assert tracker.pokemon_encounter == 4
+        assert win.current_view == "battle"
+        assert win.pkmn_window is True
+        assert win.isVisible() is True
+        assert not win.main_label.pixmap().isNull()
+    finally:
+        win.hide()
