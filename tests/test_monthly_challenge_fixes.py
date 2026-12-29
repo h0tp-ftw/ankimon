@@ -1204,7 +1204,7 @@ def test_unresolved_monthly_tag_retries_nonblocking_when_db_is_busy(
             monkeypatch.setattr(
                 pokemon_trade_module.QTimer,
                 "singleShot",
-                staticmethod(lambda ms, cb: scheduled.append((ms, cb))),
+                lambda ms, cb: scheduled.append((ms, cb)),
             )
 
             with other.pokemon_reward_transaction("test-id"):
