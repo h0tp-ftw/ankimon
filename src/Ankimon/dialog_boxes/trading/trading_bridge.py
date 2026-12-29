@@ -17,7 +17,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 
 from aqt import QDialog, QWebEnginePage, QWebEngineView, QVBoxLayout, gui_hooks, mw
-from aqt.qt import QEvent, QPoint, Qt, QUrl, QWebEngineProfile, QWebEngineScript
+from aqt.qt import QEvent, QPoint, QRect, QSize, Qt, QUrl, QWebEngineProfile, QWebEngineScript
 from aqt.theme import theme_manager
 from PyQt6.QtCore import QObject, pyqtSlot
 from PyQt6.QtGui import QBitmap, QColor, QImage, QRegion
@@ -32,11 +32,36 @@ from ...services import services
 
 SCREEN = "trading"
 PAGE = addon_dir / "dialog_boxes" / "trading" / "trading.html"
-# The page's box is 960 wide (trading.css) and fills the window.
-_TRADE_WIDTH = 960
+# The page's box is 690 wide (trading.css) and fills the window.
+_TRADE_WIDTH = 690
 # The trade box floats over the PC window with this gap to its top and
 # bottom edges, and follows the window's size and position live.
 _EDGE_GAP = 24
+# The trade box keeps this much of the screen to itself, so its whole
+# frame stays visible however the PC window sits.
+_SCREEN_MARGIN = 8
+
+
+def trade_geometry(parent_rect, screen_rect, fit_height):
+    """Where the trade box sits: centered over the PC window, wholly inside
+    that window's padded room, and wholly on the screen — however the PC
+    window sits on the screen.
+
+    The box keeps the size its page needs, but never grows past the room the
+    PC window and the screen give it; its contents scroll instead. Returns a
+    QRect in the screen's coordinates.
+    """
+    avail_w = max(0, parent_rect.width() - 2 * _EDGE_GAP)
+    avail_h = max(0, parent_rect.height() - 2 * _EDGE_GAP)
+    width = max(320, min(_TRADE_WIDTH, avail_w, screen_rect.width() - 16))
+    height = max(200, min(fit_height, avail_h, screen_rect.height() - 16))
+    x = parent_rect.left() + (parent_rect.width() - width) // 2
+    y = parent_rect.top() + (parent_rect.height() - height) // 2
+    x = max(screen_rect.left() + _SCREEN_MARGIN,
+            min(x, screen_rect.right() - width - _SCREEN_MARGIN))
+    y = max(screen_rect.top() + _SCREEN_MARGIN,
+            min(y, screen_rect.bottom() - height - _SCREEN_MARGIN))
+    return QRect(x, y, width, height)
 
 
 @lru_cache(maxsize=4096)
@@ -394,27 +419,19 @@ class TradeWindow(QDialog):
         return False
 
     def apply_geometry(self):
-        """Center the trade box over the PC window and keep it inside it.
-
-        The box keeps the size its page needs, but never grows past the PC
-        window's edges minus the gap, and sits in the middle of what is left
-        — vertically and horizontally.
-        """
+        """Center the trade box over the PC window, wholly on screen, with
+        its contents scrolling inside when there is no room for them."""
         parent = self.parent()
         if parent is None:
             return
         if parent.isMinimized():
             return
         corner = parent.mapToGlobal(QPoint(0, 0))
-        avail_w = max(0, parent.width() - 2 * _EDGE_GAP)
-        avail_h = max(0, parent.height() - 2 * _EDGE_GAP)
-        width = max(320, min(_TRADE_WIDTH, avail_w))
-        height = max(200, min(self._fit_height, avail_h))
-        self.setFixedSize(width, height)
-        self.move(
-            corner.x() + (parent.width() - width) // 2,
-            corner.y() + (parent.height() - height) // 2,
-        )
+        parent_rect = QRect(corner, QSize(parent.width(), parent.height()))
+        geo = trade_geometry(parent_rect, self.screen().availableGeometry(),
+                             self._fit_height)
+        self.setFixedSize(geo.width(), geo.height())
+        self.move(geo.x(), geo.y())
 
     def fit(self, height):
         """The page reports the height of its box, so the window fits it."""
