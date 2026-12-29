@@ -749,7 +749,9 @@ def test_updates_dialog_refreshes_sprite_cache(monkeypatch, tmp_path, outcome):
         thread.running = False
         thread.finished.emit()
 
-        assert sf.get_sprite_path("front", "png", 25, False, "F") == str(preferred)
+        assert sf.get_sprite_path("front", "png", 25, False, "F") == (
+            f"{root}/front_default/female/25.png"
+        )
     finally:
         sf._clear_sprite_cache()
 
