@@ -160,7 +160,7 @@ class MonthlyChallengeAnnouncement(QDialog):
         view = QWebEngineView(self)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         profile = QWebEngineProfile(self)
-        page = QWebEnginePage(profile, view)
+        self._page = page = QWebEnginePage(profile, view)
         # The corners of the box stay see-through.
         page.setBackgroundColor(QColor(0, 0, 0, 0))
         script = QWebEngineScript()

@@ -234,7 +234,9 @@ def run(scenario):
         """Answer the open announcement as its page does after its pop-up."""
 
         def answer():
-            announcement_window().bridge.decide(choice)
+            window = announcement_window()
+            window.page_ready()  # The page's JS reports in, as in Anki.
+            window.bridge.decide(choice)
 
         later(answer)
 
@@ -289,7 +291,9 @@ def run(scenario):
     def close_notice(fn):
         def wrapped(*args, **kwargs):
             def dismiss():
-                notice_window().bridge.close()
+                window = notice_window()
+                window.page_ready()  # The page's JS reports in, as in Anki.
+                window.bridge.close()
 
             later(dismiss)
             return fn(*args, **kwargs)
