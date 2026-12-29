@@ -967,3 +967,276 @@ def test_xp_share_prompts_stay_deferred_while_active_save_is_locked(
         assert reward_key not in getattr(s.db, "_deferred_xp_share_prompts", {})
     finally:
         encounter._unsaved_defeat_rewards.pop(reward_key, None)
+
+
+def test_queued_prompts_still_run_when_active_friendship_evo_raises(
+    xp_share, monkeypatch
+):
+    """Post-commit UI failure on the active Pokémon must not drop XP Share prompts."""
+    from unittest.mock import Mock
+
+    encounter = importlib.import_module("Ankimon.functions.encounter_functions")
+    pokemon_obj_mod = importlib.import_module("Ankimon.pyobj.pokemon_obj")
+
+    s = xp_share
+    active_record = s.save("active", CHARMANDER, 20, ["scratch"])
+    active_record.update(
+        {
+            "type": ["Fire"],
+            "shiny": False,
+            "ability": "Blaze",
+            "captured_date": "2026-01-01 00:00:00",
+            "tier": "Starter",
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "base_stats": {
+                "hp": 39,
+                "atk": 52,
+                "def": 43,
+                "spa": 60,
+                "spd": 50,
+                "spe": 65,
+            },
+            "iv": {"hp": 10, "atk": 10, "def": 10, "spa": 10, "spd": 10, "spe": 10},
+            "nature": "Hardy",
+            "stats": {
+                "hp": 50,
+                "atk": 30,
+                "def": 25,
+                "spa": 30,
+                "spd": 25,
+                "spe": 35,
+            },
+            "current_hp": 50,
+            "pokemon_defeated": 0,
+        }
+    )
+    assert s.db.save_pokemon(active_record)
+    s.save("holder", BULBASAUR, 14, FULL_BULBASAUR_SET)
+    s.db.save_team([{"individual_id": "active"}, {"individual_id": "holder"}])
+
+    holder_needed = s.xp_to_reach(BULBASAUR, 14, 15)
+    s.settings["trainer.xp_share_mode"] = "classic"
+    s.settings["trainer.xp_share"] = "holder"
+    s.settings["controls.allow_to_choose_moves"] = False
+    s.settings["battle.smart_battle"] = False
+    s.settings["misc.remove_level_cap"] = False
+    s.settings["gui.pop_up_dialog_message_on_defeat"] = False
+
+    main = pokemon_obj_mod.PokemonObject(**dict(active_record, max_hp=50))
+    main.hp = main.current_hp = 50
+    enemy = pokemon_obj_mod.PokemonObject(
+        id=16,
+        name="pidgey",
+        level=20,
+        base_experience=100,
+        type=["Normal", "Flying"],
+        shiny=False,
+        ability="Keen Eye",
+        captured_date=None,
+        tier="Normal",
+        gender="M",
+        growth_rate="medium-slow",
+        individual_id="enemy",
+        ev_yield={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 1},
+    )
+    s.trainer.services.main_pokemon = main
+    monkeypatch.setattr(encounter, "settings_obj", s.settings)
+    monkeypatch.setattr(encounter, "ankimon_tracker_obj", Mock())
+    translator = Mock()
+    translator.translate.side_effect = lambda key, **kwargs: key
+    monkeypatch.setattr(encounter, "translator", translator)
+    monkeypatch.setattr(encounter, "calc_experience", lambda *args: holder_needed * 2)
+    monkeypatch.setattr(s.trainer.random, "randint", lambda *args: 1)
+    monkeypatch.setattr(encounter, "check_evolution_for_pokemon", lambda *a, **kw: None)
+    monkeypatch.setattr(s.trainer, "check_evolution_for_pokemon", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        s.trainer, "check_friendship_evolution_for_pokemon", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        encounter,
+        "check_friendship_evolution_for_pokemon",
+        Mock(
+            side_effect=RuntimeError(
+                "wrapped C/C++ object of type EvoWindow has been deleted"
+            )
+        ),
+    )
+
+    seen = {}
+
+    def on_move_prompt(*args):
+        seen["active_at_prompt"] = _persisted(s, "active")
+        return CHOICE
+
+    s.ui.choose_moveset.side_effect = on_move_prompt
+
+    reward_key = (str(s.db.db_path), "active")
+    try:
+        encounter.kill_pokemon(
+            main_pokemon=main,
+            enemy_pokemon=enemy,
+            evo_window=Mock(),
+            logger=s.logger,
+            achievements={},
+            trainer_card=None,
+        )
+
+        assert seen["active_at_prompt"]["pokemon_defeated"] == 1
+        assert seen["active_at_prompt"]["ev"]["spe"] == 1
+        s.ui.choose_moveset.assert_called_once()
+        assert _persisted(s, "holder")["attacks"] == CHOSEN_SLOTS
+        assert reward_key not in encounter._unsaved_defeat_rewards
+        assert reward_key not in getattr(s.db, "_deferred_xp_share_prompts", {})
+
+        # A subsequent defeat must apply only one defeat's reward, not repeat the first.
+        monkeypatch.setattr(encounter, "calc_experience", lambda *args: 2)
+        encounter.kill_pokemon(
+            main_pokemon=main,
+            enemy_pokemon=enemy,
+            evo_window=Mock(),
+            logger=s.logger,
+            achievements={},
+            trainer_card=None,
+        )
+        assert _persisted(s, "active")["pokemon_defeated"] == 2
+        assert _persisted(s, "active")["ev"]["spe"] == 2
+    finally:
+        encounter._unsaved_defeat_rewards.pop(reward_key, None)
+
+
+def test_kill_pokemon_serializes_active_and_recipient_evolution_offers(
+    xp_share, monkeypatch
+):
+    """Recipient evolution offers must queue behind an already-open active offer."""
+    from unittest.mock import Mock
+
+    encounter = importlib.import_module("Ankimon.functions.encounter_functions")
+    pokemon_obj_mod = importlib.import_module("Ankimon.pyobj.pokemon_obj")
+
+    s = xp_share
+    active_record = s.save("active", CHARMANDER, 15, ["scratch"])
+    active_record.update(
+        {
+            "type": ["Fire"],
+            "shiny": False,
+            "ability": "Blaze",
+            "captured_date": "2026-01-01 00:00:00",
+            "tier": "Starter",
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "base_stats": {
+                "hp": 39,
+                "atk": 52,
+                "def": 43,
+                "spa": 60,
+                "spd": 50,
+                "spe": 65,
+            },
+            "iv": {"hp": 10, "atk": 10, "def": 10, "spa": 10, "spd": 10, "spe": 10},
+            "nature": "Hardy",
+            "stats": {
+                "hp": 50,
+                "atk": 30,
+                "def": 25,
+                "spa": 30,
+                "spd": 25,
+                "spe": 35,
+            },
+            "current_hp": 50,
+            "pokemon_defeated": 0,
+        }
+    )
+    assert s.db.save_pokemon(active_record)
+    s.save("holder", BULBASAUR, 15, FULL_BULBASAUR_SET)
+    s.db.save_team([{"individual_id": "active"}, {"individual_id": "holder"}])
+
+    active_needed = s.xp_to_reach(CHARMANDER, 15, 16)
+    holder_needed = s.xp_to_reach(BULBASAUR, 15, 16)
+    raw_exp = max(active_needed, holder_needed) * 2
+    s.settings["trainer.xp_share_mode"] = "classic"
+    s.settings["trainer.xp_share"] = "holder"
+    s.settings["controls.allow_to_choose_moves"] = False
+    s.settings["battle.smart_battle"] = False
+    s.settings["misc.remove_level_cap"] = False
+    s.settings["gui.pop_up_dialog_message_on_defeat"] = False
+
+    main = pokemon_obj_mod.PokemonObject(**dict(active_record, max_hp=50))
+    main.hp = main.current_hp = 50
+    enemy = pokemon_obj_mod.PokemonObject(
+        id=16,
+        name="pidgey",
+        level=20,
+        base_experience=100,
+        type=["Normal", "Flying"],
+        shiny=False,
+        ability="Keen Eye",
+        captured_date=None,
+        tier="Normal",
+        gender="M",
+        growth_rate="medium-slow",
+        individual_id="enemy",
+        ev_yield={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 1},
+    )
+    s.trainer.services.main_pokemon = main
+    monkeypatch.setattr(encounter, "settings_obj", s.settings)
+    monkeypatch.setattr(encounter, "ankimon_tracker_obj", Mock())
+    translator = Mock()
+    translator.translate.side_effect = lambda key, **kwargs: key
+    monkeypatch.setattr(encounter, "translator", translator)
+    monkeypatch.setattr(encounter, "calc_experience", lambda *args: raw_exp)
+    monkeypatch.setattr(s.trainer.random, "randint", lambda *args: 1)
+
+    class _QueueingEvoWindow:
+        def __init__(self):
+            self.displayed = None
+            self.queued = []
+
+        def ask_pokemon_evo(self, individual_id, prevo_id, evo_id, item_name=None):
+            raise AssertionError("Direct ask_pokemon_evo must not replace open offer")
+
+        def queue_pokemon_evo(self, individual_id, prevo_id, evo_id, item_name=None):
+            offer = (individual_id, prevo_id, evo_id, item_name)
+            if self.displayed is None:
+                self.displayed = offer
+            else:
+                self.queued.append(offer)
+
+        def dismiss(self):
+            self.displayed = self.queued.pop(0) if self.queued else None
+
+    evo_window = _QueueingEvoWindow()
+    monkeypatch.setattr(
+        encounter,
+        "check_evolution_for_pokemon",
+        lambda ind_id, pid, lvl, win, *a, **kw: (
+            win.ask_pokemon_evo(ind_id, pid, 5) or 5
+        ),
+    )
+    monkeypatch.setattr(
+        s.trainer,
+        "check_evolution_for_pokemon",
+        lambda ind_id, pid, lvl, win, *a, **kw: (
+            win.ask_pokemon_evo(ind_id, pid, 2) or 2
+        ),
+    )
+    monkeypatch.setattr(
+        encounter, "check_friendship_evolution_for_pokemon", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        s.trainer, "check_friendship_evolution_for_pokemon", lambda *a, **kw: None
+    )
+    s.ui.choose_moveset.return_value = None
+
+    encounter.kill_pokemon(
+        main_pokemon=main,
+        enemy_pokemon=enemy,
+        evo_window=evo_window,
+        logger=s.logger,
+        achievements={},
+        trainer_card=None,
+    )
+
+    assert evo_window.displayed == ("active", 4, 5, None)
+    assert evo_window.queued == [("holder", 1, 2, None)]
+    evo_window.dismiss()
+    assert evo_window.displayed == ("holder", 1, 2, None)
+    assert evo_window.queued == []

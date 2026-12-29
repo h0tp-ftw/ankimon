@@ -1581,6 +1581,31 @@ def _deferred_prompts_store(db) -> dict:
     return store
 
 
+class _QueuedEvoWindow:
+    """Route battle/XP-Share evolution offers through EvoWindow's queue."""
+
+    def __init__(self, window):
+        self._window = window
+
+    def ask_pokemon_evo(self, individual_id, prevo_id, evo_id, item_name=None):
+        return self._window.queue_pokemon_evo(
+            individual_id, prevo_id, evo_id, item_name
+        )
+
+    def __getattr__(self, name):
+        return getattr(self._window, name)
+
+
+def _queued_evo_window(evo_window):
+    if (
+        evo_window is not None
+        and not isinstance(evo_window, _QueuedEvoWindow)
+        and callable(getattr(type(evo_window), "queue_pokemon_evo", None))
+    ):
+        return _QueuedEvoWindow(evo_window)
+    return evo_window
+
+
 def _is_lock_error(error) -> bool:
     text = str(error).lower()
     return "locked" in text or "busy" in text
@@ -1627,6 +1652,7 @@ def save_main_pokemon_progress(
     the live object's older values. A save busy past the timeout keeps the
     reward for the next defeat instead of losing it.
     """
+    evo_window = _queued_evo_window(evo_window)
     from .mobile_sync import _calculate_mobile_reward
 
     db = services.db
@@ -1696,9 +1722,14 @@ def save_main_pokemon_progress(
 
     def notify(msg, color="#6A4DAC"):
         if not in_bulk:
-            show_message(msg, color)
-            if popups:
-                show_battle_info(logger, msg)
+            try:
+                show_message(msg, color)
+                if popups:
+                    show_battle_info(logger, msg)
+            except Exception as error:
+                services.logger.log(
+                    "error", f"Could not show battle notification: {error}"
+                )
 
     for level in range(saved_level + 1, int(record["level"]) + 1):
         # Step the live Pokémon through each level, so whatever observes a
@@ -1723,7 +1754,10 @@ def save_main_pokemon_progress(
     _refresh_live_progress(main_pokemon, record, levels_gained)
     if main_pokemon.id != old_id:
         burmy.mark_cloak_as_caught(db, main_pokemon.id)
-        burmy.show_cloak_in_pc()
+        try:
+            burmy.show_cloak_in_pc()
+        except Exception as error:
+            services.logger.log("error", f"Could not update Burmy PC view: {error}")
         notify(burmy.cloak_message(main_pokemon.id, old_name))
 
     # Moves with no free slot are asked after the commit, in ONE checklist
@@ -1734,13 +1768,17 @@ def save_main_pokemon_progress(
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
     automatic = auto_move_replacement_enabled(services.settings)
-    chosen = (
-        fit_new_moves(
-            logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
+    try:
+        chosen = (
+            fit_new_moves(
+                logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
+            )
+            if pending and moves_before is not None
+            else attacks
         )
-        if pending and moves_before is not None
-        else attacks
-    )
+    except Exception as error:
+        services.logger.log("error", f"Active move prompt failed: {error}")
+        chosen = attacks
     if chosen != attacks:
         updated = db.update_pokemon_attacks(
             individual_id,
@@ -1753,11 +1791,14 @@ def save_main_pokemon_progress(
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
             moves_before = None  # The offered set no longer describes this record.
-            show_battle_info(
-                logger,
-                "Could not teach new moves: "
-                f"{_disp_name(main_pokemon)}'s moves changed meanwhile.",
-            )
+            try:
+                show_battle_info(
+                    logger,
+                    "Could not teach new moves: "
+                    f"{_disp_name(main_pokemon)}'s moves changed meanwhile.",
+                )
+            except Exception as error:
+                services.logger.log("error", f"Could not show move warning: {error}")
             current = (
                 db.get_pokemon(individual_id)
                 if db.identity_token() == save_identity
@@ -1791,17 +1832,21 @@ def save_main_pokemon_progress(
     # fires on this level-up rather than one level late.
     evolution_prompted = False
     if levels_gained > 0:
-        evo_id = check_evolution_for_pokemon(
-            individual_id,
-            main_pokemon.id,
-            main_pokemon.level,
-            evo_window,
-            main_pokemon.everstone,
-            getattr(main_pokemon, "evolution_rejected", False),
-            current_attacks=attacks,
-            gender=getattr(main_pokemon, "gender", None),
-            nature=getattr(main_pokemon, "nature", None),
-        )
+        try:
+            evo_id = check_evolution_for_pokemon(
+                individual_id,
+                main_pokemon.id,
+                main_pokemon.level,
+                evo_window,
+                main_pokemon.everstone,
+                getattr(main_pokemon, "evolution_rejected", False),
+                current_attacks=attacks,
+                gender=getattr(main_pokemon, "gender", None),
+                nature=getattr(main_pokemon, "nature", None),
+            )
+        except Exception as error:
+            services.logger.log("error", f"Active evolution check failed: {error}")
+            evo_id = None
         if evo_id is not None:
             evolution_prompted = True
             events.emit(
@@ -1818,15 +1863,22 @@ def save_main_pokemon_progress(
                 else str(evo_id)
             )
             if not in_bulk:
-                show_battle_info(
-                    logger,
-                    translator.translate(
-                        "pokemon_about_to_evolve",
-                        main_pokemon_name=_disp_name(main_pokemon),
-                        evo_pokemon_name=_evo_display_name(evo_id, evo_display_name),
-                        main_pokemon_level=main_pokemon.level,
-                    ),
-                )
+                try:
+                    show_battle_info(
+                        logger,
+                        translator.translate(
+                            "pokemon_about_to_evolve",
+                            main_pokemon_name=_disp_name(main_pokemon),
+                            evo_pokemon_name=_evo_display_name(
+                                evo_id, evo_display_name
+                            ),
+                            main_pokemon_level=main_pokemon.level,
+                        ),
+                    )
+                except Exception as error:
+                    services.logger.log(
+                        "error", f"Active evolution notification failed: {error}"
+                    )
 
     remove_level_cap = settings_obj.get("misc.remove_level_cap")
     if remove_level_cap or main_pokemon.level < 100:
@@ -1857,18 +1909,24 @@ def save_main_pokemon_progress(
     # check_friendship_evolution_for_pokemon calls evo_window.ask_pokemon_evo
     # unguarded.
     if not evolution_prompted and evo_window is not None:
-        friendship_evo_id = check_friendship_evolution_for_pokemon(
-            individual_id,
-            main_pokemon.id,
-            evo_window,
-            main_pokemon.everstone,
-            main_pokemon.friendship,
-            getattr(main_pokemon, "evolution_rejected", False),
-            # The committed moveset, which includes moves learned just now.
-            attacks=attacks,
-            pokemon_defeated=main_pokemon.pokemon_defeated,
-            gender=getattr(main_pokemon, "gender", None),
-        )
+        try:
+            friendship_evo_id = check_friendship_evolution_for_pokemon(
+                individual_id,
+                main_pokemon.id,
+                evo_window,
+                main_pokemon.everstone,
+                main_pokemon.friendship,
+                getattr(main_pokemon, "evolution_rejected", False),
+                # The committed moveset, which includes moves learned just now.
+                attacks=attacks,
+                pokemon_defeated=main_pokemon.pokemon_defeated,
+                gender=getattr(main_pokemon, "gender", None),
+            )
+        except Exception as error:
+            services.logger.log(
+                "error", f"Active friendship evolution check failed: {error}"
+            )
+            friendship_evo_id = None
         if friendship_evo_id is not None:
             events.emit(
                 "evolution_offered",
@@ -1884,16 +1942,22 @@ def save_main_pokemon_progress(
                 else str(friendship_evo_id)
             )
             if not in_bulk:
-                show_battle_info(
-                    logger,
-                    translator.translate(
-                        "pokemon_about_to_evolve_friendship",
-                        main_pokemon_name=_disp_name(main_pokemon),
-                        evo_pokemon_name=_evo_display_name(
-                            friendship_evo_id, friendship_evo_name
+                try:
+                    show_battle_info(
+                        logger,
+                        translator.translate(
+                            "pokemon_about_to_evolve_friendship",
+                            main_pokemon_name=_disp_name(main_pokemon),
+                            evo_pokemon_name=_evo_display_name(
+                                friendship_evo_id, friendship_evo_name
+                            ),
                         ),
-                    ),
-                )
+                    )
+                except Exception as error:
+                    services.logger.log(
+                        "error",
+                        f"Active friendship evolution notification failed: {error}",
+                    )
 
     if levels_gained > 0:
         # Callers outside the defeat path keep the current encounter, so push
@@ -1990,6 +2054,7 @@ def kill_pokemon(
     # trainer.xp_share (the classic-mode holder) was never set.
     # Defer recipient move/evolution dialogs until the active Pokémon's reward
     # is also saved, so closing or killing Anki during a dialog cannot drop it.
+    battle_evo_window = _queued_evo_window(evo_window)
     deferred_prompts = []
     xp_share_individual_id = settings_obj.get("trainer.xp_share")
     xp_share_mode = settings_obj.get("trainer.xp_share_mode", "classic")
@@ -1998,7 +2063,7 @@ def kill_pokemon(
             exp = xp_share_gain_exp(
                 logger,
                 settings_obj,
-                evo_window,
+                battle_evo_window,
                 main_pokemon.individual_id,
                 exp,
                 xp_share_individual_id,
@@ -2040,7 +2105,7 @@ def kill_pokemon(
         exp,
         achievements,
         logger,
-        evo_window,
+        battle_evo_window,
         return_committed=True,
     )
 

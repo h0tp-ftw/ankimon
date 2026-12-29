@@ -55,7 +55,7 @@ from ..functions.pokedex_functions import (
     return_name_for_id,
     search_pokedex,
     search_pokedex_by_id,
-    maybe_grant_shiny_charm
+    maybe_grant_shiny_charm,
 )
 from ..functions.pokemon_functions import (
     get_evolution_moves_for_pokemon,
@@ -150,6 +150,9 @@ class EvoWindow(QWidget):
         super().__init__()
         set_window_icon(self)
         self._display_request = None
+        self._pending_evolutions = []
+        self._current_offer = None
+        self._next_offer_scheduled = False
         self._evolution_movies = []
         self._evolution_canvas = None
         self._evolution_base_pixmap = None
@@ -334,18 +337,106 @@ class EvoWindow(QWidget):
         self._evolution_base_pixmap = None
         self._evolution_instruction = None
 
-    def closeEvent(self, event):
+    def _pending_evolution_queue(self) -> list:
+        queue = getattr(self, "_pending_evolutions", None)
+        if not isinstance(queue, list):
+            queue = []
+            self._pending_evolutions = queue
+        return queue
+
+    @staticmethod
+    def _offer_key(individual_id, prevo_id, evo_id, item_name):
+        return (str(individual_id), str(prevo_id), str(evo_id), item_name)
+
+    def _schedule_next_evolution(self):
+        queue = self._pending_evolution_queue()
+        if not queue or getattr(self, "_next_offer_scheduled", False):
+            return
+        self._next_offer_scheduled = True
+        QTimer.singleShot(0, self._show_next_evolution)
+
+    def _show_next_evolution(self):
+        self._next_offer_scheduled = False
+        if not is_alive(self) or getattr(self, "_display_request", None) is not None:
+            return
+        queue = self._pending_evolution_queue()
+        collection = getattr(mw, "col", None)
+        while queue:
+            db, db_path, queued_col, individual_id, prevo_id, evo_id, item_name = (
+                queue.pop(0)
+            )
+            if (
+                services.db is not db
+                or getattr(db, "db_path", None) != db_path
+                or collection != queued_col
+            ):
+                continue
+            pokemon = db.get_pokemon(individual_id) if db is not None else None
+            if pokemon is None:
+                continue
+            if isinstance(pokemon, dict):
+                if str(pokemon.get("id")) != str(prevo_id) and not is_same_burmy(
+                    pokemon.get("id"), prevo_id
+                ):
+                    continue
+                if item_name is None and (
+                    pokemon.get("everstone") is True
+                    or pokemon.get("evolution_rejected") is True
+                ):
+                    continue
+            self.ask_pokemon_evo(individual_id, prevo_id, evo_id, item_name)
+            return
+
+    def queue_pokemon_evo(
+        self,
+        individual_id: int,
+        prevo_id: int,
+        evo_id: int,
+        item_name: Optional[str] = None,
+    ):
+        """Show an evolution offer, or queue it until the current display closes."""
+        if getattr(self, "_display_request", None) is None:
+            self.ask_pokemon_evo(individual_id, prevo_id, evo_id, item_name)
+            return
+        db = services.db
+        offer_key = self._offer_key(individual_id, prevo_id, evo_id, item_name)
+        queue = self._pending_evolution_queue()
+        if offer_key == getattr(self, "_current_offer", None) or any(
+            self._offer_key(entry[3], entry[4], entry[5], entry[6]) == offer_key
+            for entry in queue
+        ):
+            return
+        queue.append(
+            (
+                db,
+                getattr(db, "db_path", None),
+                getattr(mw, "col", None),
+                individual_id,
+                prevo_id,
+                evo_id,
+                item_name,
+            )
+        )
+
+    def _clear_active_display(self):
         self._display_request = None
+        self._current_offer = None
         self._stop_evolution_movies()
+
+    def closeEvent(self, event):
+        self._clear_active_display()
         super().closeEvent(event)
+        self._schedule_next_evolution()
 
     def hideEvent(self, event):
         # Minimize/exposure notifications can leave the widget logically
         # visible. Only an explicit hide dismisses the request, including a
         # hide() while already minimized (isMinimized() alone misses that).
         if not event.spontaneous() and self.isHidden():
-            self._display_request = None
-            self._stop_evolution_movies()
+            self._clear_active_display()
+            super().hideEvent(event)
+            self._schedule_next_evolution()
+            return
         super().hideEvent(event)
 
     def _request_is_current(self, request) -> bool:
@@ -447,6 +538,7 @@ class EvoWindow(QWidget):
             evo_id (int): The identifier (National Pokedex Number) of the evolved Pokémon.
             is_shiny (bool): Shiny status from the successfully saved Pokémon.
         """
+        self._current_offer = None
         load = None
         if self._should_show_sprites():
             load = lambda _col: _load_evolution_sprite(
@@ -563,6 +655,9 @@ class EvoWindow(QWidget):
         """
 
         db = services.db
+        self._current_offer = self._offer_key(
+            individual_id, prevo_id, evo_id, item_name
+        )
         load = None
         if self._should_show_sprites():
 
@@ -582,9 +677,7 @@ class EvoWindow(QWidget):
                     _load_evolution_sprite(
                         prevo_id, is_shiny, self._should_show_gifs()
                     ),
-                    _load_evolution_sprite(
-                        evo_id, is_shiny, self._should_show_gifs()
-                    ),
+                    _load_evolution_sprite(evo_id, is_shiny, self._should_show_gifs()),
                 )
 
         self._start_display(
@@ -647,9 +740,7 @@ class EvoWindow(QWidget):
 
         # Merge the background image and the Pokémon image
         merged_pixmap = QPixmap(pixmap_bckg.size())
-        merged_pixmap.fill(
-            QColor(0, 0, 0, 0) if show_sprites else QColor(44, 44, 44)
-        )
+        merged_pixmap.fill(QColor(0, 0, 0, 0) if show_sprites else QColor(44, 44, 44))
         # merged_pixmap.fill(Qt.transparent)
         # merge both images together
         painter = QPainter(merged_pixmap)
@@ -714,10 +805,24 @@ class EvoWindow(QWidget):
             # bottom blue bands (y=66..166 and y=288..388), clear of the central
             # Evolution logo (y=167..284) and the bottom prompt text (y=430).
             self._add_evolution_sprite(
-                evo_image_label, sprites[0], 247, 66, 100, 100, upscale=True, center=True
+                evo_image_label,
+                sprites[0],
+                247,
+                66,
+                100,
+                100,
+                upscale=True,
+                center=True,
             )
             self._add_evolution_sprite(
-                evo_image_label, sprites[1], 247, 288, 100, 100, upscale=True, center=True
+                evo_image_label,
+                sprites[1],
+                247,
+                288,
+                100,
+                100,
+                upscale=True,
+                center=True,
             )
 
         return evo_image_label, evolve_button, dont_evolve_button
