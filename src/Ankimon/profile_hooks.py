@@ -189,6 +189,7 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                                 ankimon_db=db,
                                 settings_obj=settings_obj,
                                 logger=logger,
+                                save_sync=save_sync,
                             )
                         update_mobile_badge(db.get_pending_mobile_count())
                         # Anki may have quit after a reward committed but before
