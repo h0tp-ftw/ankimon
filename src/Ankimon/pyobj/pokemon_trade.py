@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
 )
 from PyQt6.QtGui import QPixmap, QFont, QIcon, QColor
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QSize, Qt, QTimer
 from aqt.utils import showWarning, showInfo
 from aqt import mw, utils
 from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_path
@@ -1396,41 +1396,84 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
         except (TypeError, ValueError):
             monthly_status = 0
 
-        def _ensure_monthly_tag():
+        def _needs_monthly_tag(record):
+            from ..functions.monthly_challenges import normalize_monthly_challenge
+
+            if not isinstance(record, dict):
+                return False
+            return not isinstance(
+                normalize_monthly_challenge(record.get("monthly_challenge")),
+                str,
+            )
+
+        def _patch_monthly_tag(stored):
             from ..functions.monthly_challenges import (
                 monthly_challenge_tag,
                 normalize_monthly_challenge,
             )
 
-            if not hasattr(db, "pokemon_reward_transaction"):
-                return
+            current = normalize_monthly_challenge(stored.get("monthly_challenge"))
+            if isinstance(current, str):
+                return None
+            tag = monthly_challenge_tag(
+                challenge_individual_id,
+                stored.get("monthly_challenge"),
+                fallback_month=current_month_str,
+            )
+            if tag is None or tag == current:
+                return None
+            updated = dict(stored)
+            updated["monthly_challenge"] = tag
+            return updated
+
+        def _ensure_monthly_tag(owned_record, retries_left=20):
+            if not _needs_monthly_tag(owned_record):
+                return owned_record
+            if not hasattr(db, "_patch_pokemon"):
+                return owned_record
             try:
-                with db.pokemon_reward_transaction(challenge_individual_id) as stored:
-                    if not isinstance(stored, dict):
-                        return
-                    current = normalize_monthly_challenge(
-                        stored.get("monthly_challenge")
-                    )
-                    if not isinstance(current, str):
-                        tag = monthly_challenge_tag(
-                            challenge_individual_id,
-                            stored.get("monthly_challenge"),
-                            fallback_month=current_month_str,
-                        )
-                        if tag is not None and tag != current:
-                            stored["monthly_challenge"] = tag
+                patched = db._patch_pokemon(
+                    challenge_individual_id, _patch_monthly_tag, wait_ms=0
+                )
             except Exception as exc:
                 logger.log(
                     "warning",
                     f"Could not save monthly challenge tag for {challenge_individual_id}: {exc}",
                 )
+                return owned_record
+            if isinstance(patched, dict):
+                return patched
+            if patched is False:
+                if retries_left > 0:
+
+                    def _retry():
+                        if not _session_unchanged(db, db_token, col):
+                            return
+                        try:
+                            fresh = db.get_pokemon(challenge_individual_id)
+                        except Exception as exc:
+                            logger.log(
+                                "warning",
+                                f"Could not save monthly challenge tag for {challenge_individual_id}: {exc}",
+                            )
+                            return
+                        if _needs_monthly_tag(fresh):
+                            _ensure_monthly_tag(fresh, retries_left=retries_left - 1)
+
+                    QTimer.singleShot(500, _retry)
+                else:
+                    logger.log(
+                        "warning",
+                        f"Could not save monthly challenge tag for {challenge_individual_id}: database remained busy.",
+                    )
+            return owned_record
 
         # Edge case: Pokémon exists in collection but database tracking values are missing or stale
-        pokemon_in_collection = db.get_pokemon(challenge_individual_id) is not None
+        owned_pokemon = db.get_pokemon(challenge_individual_id)
+        pokemon_in_collection = owned_pokemon is not None
 
         if reclaim and pokemon_in_collection:
-            _ensure_monthly_tag()
-            owned = db.get_pokemon(challenge_individual_id)
+            owned = _ensure_monthly_tag(owned_pokemon)
             choice = _monthly_challenge_info_window(
                 challenge_pokemon_data,
                 current_challenge.get("description", ""),
@@ -1493,7 +1536,7 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
 
         # RECONCILE FIRST: If Pokémon exists in collection, sync tracking before any reset
         if pokemon_in_collection:
-            _ensure_monthly_tag()
+            _ensure_monthly_tag(owned_pokemon)
             needs_reconciliation = (
                 last_challenge_id is None
                 or str(last_challenge_id) != str(challenge_individual_id)

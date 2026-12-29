@@ -1099,3 +1099,124 @@ def test_monthly_challenge_and_traded_shedinja_have_one_hp():
         assert (
             trade.calculate_max_hp(61, 33, {"hp": 0}, {"hp": 12}, pokemon_id=291) == 87
         )
+
+
+def test_accepted_owned_monthly_pokemon_with_resolved_tag_skips_write_lock(
+    tmp_path, monkeypatch, mock_requests
+):
+    """Accepted+owned monthly Pokémon with a resolved tag performs no DB writes."""
+    import importlib
+
+    with isolated_modules(extra=("Ankimon.pyobj.database_manager",)):
+        db_mod = importlib.import_module("Ankimon.pyobj.database_manager")
+        db = db_mod.AnkimonDB(db_path=tmp_path / "save.db")
+        other = db_mod.AnkimonDB(db_path=tmp_path / "save.db")
+        try:
+            db.set_user_data("rate_this", True)
+            db.set_monthly_challenge_state("test-id", 1)
+            db.save_pokemon(
+                {
+                    "individual_id": "test-id",
+                    "name": "pikachu",
+                    "id": 25,
+                    "level": 5,
+                    "monthly_challenge": "January 2024",
+                }
+            )
+
+            dt_mock = MagicMock()
+            dt_mock.month = 1
+            dt_mock.year = 2024
+            monkeypatch.setattr(
+                pokemon_trade_module, "datetime", MagicMock(now=MagicMock(return_value=dt_mock))
+            )
+            mock_resp = MagicMock()
+            mock_resp.json.return_value = [
+                {
+                    "month": "January 2024",
+                    "pokemon": {"name": "pikachu", "id": 25, "individual_id": "test-id"},
+                }
+            ]
+            mock_requests.return_value = mock_resp
+
+            mw_mock = MagicMock()
+            mw_mock.col = object()
+            monkeypatch.setattr(pokemon_trade_module, "mw", mw_mock)
+            monkeypatch.setattr(pokemon_trade_module.services, "db", db)
+
+            patch_calls = []
+            monkeypatch.setattr(
+                db, "_patch_pokemon", lambda *a, **kw: patch_calls.append((a, kw))
+            )
+
+            with other.pokemon_reward_transaction("test-id"):
+                check_and_award_monthly_pokemon(MockLogger(), defer=False)
+
+            assert patch_calls == []
+        finally:
+            other.close()
+            db.close()
+
+
+def test_unresolved_monthly_tag_retries_nonblocking_when_db_is_busy(
+    tmp_path, monkeypatch, mock_requests
+):
+    """Missing monthly tag uses wait_ms=0 and defers retry if DB writer lock is held."""
+    import importlib
+
+    with isolated_modules(extra=("Ankimon.pyobj.database_manager",)):
+        db_mod = importlib.import_module("Ankimon.pyobj.database_manager")
+        db = db_mod.AnkimonDB(db_path=tmp_path / "save.db")
+        other = db_mod.AnkimonDB(db_path=tmp_path / "save.db")
+        try:
+            db.set_user_data("rate_this", True)
+            db.set_monthly_challenge_state("test-id", 1)
+            db.save_pokemon(
+                {
+                    "individual_id": "test-id",
+                    "name": "pikachu",
+                    "id": 25,
+                    "level": 5,
+                }
+            )
+
+            dt_mock = MagicMock()
+            dt_mock.month = 1
+            dt_mock.year = 2024
+            monkeypatch.setattr(
+                pokemon_trade_module, "datetime", MagicMock(now=MagicMock(return_value=dt_mock))
+            )
+            mock_resp = MagicMock()
+            mock_resp.json.return_value = [
+                {
+                    "month": "January 2024",
+                    "pokemon": {"name": "pikachu", "id": 25, "individual_id": "test-id"},
+                }
+            ]
+            mock_requests.return_value = mock_resp
+
+            mw_mock = MagicMock()
+            mw_mock.col = object()
+            monkeypatch.setattr(pokemon_trade_module, "mw", mw_mock)
+            monkeypatch.setattr(pokemon_trade_module.services, "db", db)
+
+            scheduled = []
+            monkeypatch.setattr(
+                pokemon_trade_module.QTimer,
+                "singleShot",
+                staticmethod(lambda ms, cb: scheduled.append((ms, cb))),
+            )
+
+            with other.pokemon_reward_transaction("test-id"):
+                check_and_award_monthly_pokemon(MockLogger(), defer=False)
+                assert len(scheduled) == 1
+                assert scheduled[0][0] > 0
+                assert db.get_pokemon("test-id").get("monthly_challenge") is None
+
+            _, retry_cb = scheduled.pop(0)
+            retry_cb()
+            assert scheduled == []
+            assert db.get_pokemon("test-id")["monthly_challenge"] == "January 2024"
+        finally:
+            other.close()
+            db.close()
