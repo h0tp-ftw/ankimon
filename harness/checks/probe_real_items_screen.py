@@ -56,7 +56,8 @@ def run_proof():
         source = os.environ.get("ANKIMON_ITEM_SPRITE_SOURCE")
         os.environ["ANKIMON_SPRITE_CACHE"] = source or str(Path(directory) / "no-cache")
         try:
-            return _run(directory)
+            # Sprite paths for the page are only found under a folder with this name.
+            return _run(str(Path(directory) / "user_files"))
         finally:
             if previous_cache is None:
                 os.environ.pop("ANKIMON_SPRITE_CACHE", None)
@@ -204,6 +205,57 @@ def _run(directory):
         view.focusProxy().setFocus()
         assert not js(panel_open), "The panel is open before an item is picked"
         assert text(tile("swordsdance") + " .tile-name") == "Swords Dance"
+
+        # Who in the team can learn a TM. Only a TM has the button.
+        check = "document.querySelector('#compatibility-btn').getClientRects().length > 0"
+        verdicts = (
+            "[...document.querySelectorAll('#team-list li')].map(row =>"
+            " [row.querySelector('.member-name').textContent, row.querySelector('.px-tag').textContent])"
+        )
+        click(tile("thunder-stone"))
+        assert not js(check)
+        click(tile("swordsdance"))
+        db.save_team([])
+        click("#compatibility-btn")
+        wait("document.querySelector('#team-modal').open")
+        assert text("#team-title") == "Who can learn Swords Dance?"
+        assert text("#team-empty") == "Your team is empty." and js(verdicts) == []
+        press(Qt.Key.Key_Escape)
+        assert closed() and js("document.activeElement.id") == "compatibility-btn"
+        team = [
+            build_pokemon({"id": pokedex_id, "level": 30}).to_dict()
+            for pokedex_id in (133, 217, 6, 123, 229, 57)
+        ]
+        team[2]["attacks"] = ["Swords Dance"]
+        team[3]["shiny"] = True
+        for row in team:
+            db.save_pokemon(row)
+        db.save_team([{"individual_id": row["individual_id"]} for row in team])
+        for show in (True, False):
+            window._apply_sprite_visibility(show)
+            for width, height in SIZES:
+                window.resize(width, height)
+                assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, height])
+                click("#compatibility-btn")
+                wait("document.querySelector('#team-modal').open")
+                assert js(verdicts) == [
+                    ["Eevee", "Cannot Learn"], ["Ursaring", "Can Learn"],
+                    ["Charizard", "Already Knows"], ["Shiny Scyther", "Can Learn"],
+                    ["Houndoom", "Cannot Learn"], ["Primeape", "Cannot Learn"],
+                ], js(verdicts)
+                screenshot(f"compatibility-{width}{'' if show else '-no-sprites'}")
+                assert js(
+                    "(list => list.scrollHeight <= list.clientHeight && list.scrollWidth <= list.clientWidth)"
+                    "(document.querySelector('#team-list'))"
+                ), (width, height, show)
+                click("#team-close")
+                assert closed()
+        window._apply_sprite_visibility(True)
+        window.resize(1180, 720)
+        assert _wait_until(lambda: js("innerWidth") == 1180)
+        for row in team:  # The rest of this check counts the Pokémon.
+            db.delete_pokemon(row["individual_id"])
+        db.save_team([])
 
         # Buying: the promised balance is what the wallet holds afterwards.
         price = prices["thunder-stone"]

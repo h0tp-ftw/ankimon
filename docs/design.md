@@ -206,11 +206,15 @@ and tiles.
   goes to the main action. Pressing it again after the last purchase you can
   afford doesn't use the item. Holding Enter acts once. When the last one of an item is
   sold or used, the arrow keys go on from its place in the list.
+- **Check compatibility** on a TM opens the team with **Can Learn**, **Cannot Learn** or
+  **Already Knows** beside each Pokémon, as in Scarlet and Violet. It asks for the TM
+  only: a Pokémon that learns the move by level alone cannot learn it from the TM.
 - Every Pokémon choice uses the same picker: who evolves, who holds the item and
   who gives it back.
 
 See also the [bag](screenshots/items/bag.png), a [sale](screenshots/items/sell.png), the
 [picker](screenshots/items/picker.png), the
+[team and a TM](screenshots/items/compatibility.png), the
 [reroll](screenshots/items/reroll.png), [light mode](screenshots/items/light.png)
 and a [narrow window without sprites](screenshots/items/narrow-no-sprites.png).
 `python -m harness.checks.probe_real_items_screen` clicks through all of it in a

@@ -387,6 +387,8 @@
             : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
             : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled && !wait);
 
+        $('compatibility-btn').classList.toggle('hidden', !item.is_tm);
+
         const price = item.sell_price;
         $('sell-btn').classList.toggle('hidden', inShop || !owned);
         paintButton($('sell-btn'), price ? 'Sell' : "Can't be sold", price ? money(price) : '', !!price);
@@ -668,6 +670,33 @@
         toast.classList.add('visible');
         clearTimeout(toast._timer);
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
+    }
+
+    // ---------- Who can learn a TM ----------
+    const VERDICTS = {can: 'Can Learn', cannot: 'Cannot Learn', knows: 'Already Knows'};
+
+    function onCompatibility() {
+        const item = itemNamed(state.selected);
+        bridge?.getTmTeam(item.name, ({team}) => {
+            // The player can go on to something else before Python answers.
+            if (state.selected !== item.name || document.querySelector('dialog[open]')) return;
+            $('team-title').textContent = `Who can learn ${item.ui_name}?`;
+            $('team-list').replaceChildren(...(team || []).map(buildMember));
+            $('team-empty').textContent = !team ? "Your team can't be read right now."
+                : team.length ? '' : 'Your team is empty.';
+            $('team-modal').showModal();
+        });
+    }
+
+    function buildMember(member) {
+        const row = element('li');
+        const image = element('img');
+        const name = element('span', 'member-name');
+        image.alt = '';
+        setSprite(image, ...[member.sprite, pokemonSprite(member.p)].filter(Boolean));
+        setPokemonName(name, member.n, member.s, member.g);
+        row.append(image, name, element('span', `px-tag ${member.tm}`, VERDICTS[member.tm]));
+        return row;
     }
 
     // ---------- Sell ----------
@@ -1195,6 +1224,8 @@
             request('buy', item.name, item.is_tm);
         });
         $('use-btn').addEventListener('click', onUse);
+        $('compatibility-btn').addEventListener('click', onCompatibility);
+        $('team-close').addEventListener('click', () => $('team-modal').close());
         $('sell-btn').addEventListener('click', onSell);
         showCount = window.pixelSlider($('sale-count'), (count) => {
             state.sale.count = count;

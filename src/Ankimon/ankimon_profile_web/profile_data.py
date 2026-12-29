@@ -584,6 +584,28 @@ class ProfileData:
             stubs.append(stub)
         return ordered_ids, stubs
 
+    def get_tm_team(self, move):
+        """The team, and in ``tm`` whether each member "can" or "cannot" learn the move
+        from its TM, or already "knows" it. None if the team can't be read."""
+        from ..functions.move_locks import known_moves
+        from ..functions.pokedex_functions import search_pokedex_by_id
+        from ..functions.tm_learnset import get_tm_learnset
+        from ..localized_text import normalize_key
+
+        saved_ids, members = self._read_team()
+        if saved_ids is None:
+            return None
+        rows = services.db.get_pokemons_by_individual_ids(saved_ids) if saved_ids else []
+        moves = {str(p.get("individual_id")): known_moves(p) for p in rows}
+        wanted = normalize_key(move)
+        for member in members:
+            learnable = get_tm_learnset(search_pokedex_by_id(member["p"]))
+            if wanted in map(normalize_key, moves.get(member["id"], [])):
+                member["tm"] = "knows"
+            else:
+                member["tm"] = "can" if wanted in map(normalize_key, learnable) else "cannot"
+        return members
+
     def _pokemon_types(self, raw_name):
         """Type list (title-cased) for a species — drives the team cards' type
         badges + coverage. Uses the cached pokedex, so it's cheap per member."""

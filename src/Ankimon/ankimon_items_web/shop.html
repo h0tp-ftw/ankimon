@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
     <link rel="stylesheet" href="pixel-shell.css?v=20261227.1">
-    <link rel="stylesheet" href="items.css?v=20261228">
+    <link rel="stylesheet" href="items.css?v=20261229">
     <link rel="stylesheet" href="nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -87,6 +87,7 @@
                     <button id="buy-btn" class="px-button with-figure"><span></span> <span></span></button>
                     <p id="det-balance"></p>
                 </div>
+                <button id="compatibility-btn" class="px-button with-figure"><span>Check compatibility</span></button>
                 <button id="use-btn" class="px-button with-figure"><span></span> <span></span></button>
                 <button id="sell-btn" class="px-button with-figure"><span>Sell</span> <span></span></button>
                 <button id="take-btn" class="px-button with-figure"><span>Take back</span> <span></span></button>
@@ -142,6 +143,18 @@
         </div>
     </dialog>
 
+    <!-- Who in the team can learn the move of a TM -->
+    <dialog id="team-modal" class="pop-up" aria-labelledby="team-title">
+        <div class="px-box">
+            <header class="picker-head">
+                <h3 id="team-title"></h3>
+                <button id="team-close" class="px-button">Close</button>
+            </header>
+            <ul id="team-list" class="picker-list"></ul>
+            <p id="team-empty"></p>
+        </div>
+    </dialog>
+
     <!-- Chooses who evolves, who holds an item or who gives it back -->
     <dialog id="picker-modal" class="pop-up" aria-labelledby="picker-title">
         <div class="px-box">
@@ -162,6 +175,6 @@
     <script src="../web/pixel-menu.js?v=20261224"></script>
     <script src="../web/pixel-slider.js?v=20261227"></script>
     <script src="nav-switcher.js?v=20261225"></script>
-    <script src="shop.js?v=20261228"></script>
+    <script src="shop.js?v=20261229"></script>
 </body>
 </html>
