@@ -111,9 +111,11 @@ def run_startup_background_checks(backup_manager=None):
     else:
         logger.log("info", "Skipping background backups during hot-reload.")
 
-    # 2. Read-only DB checks.
+    # 2. Read-only DB checks and write-probe off the GUI thread (so waiting on
+    #    busy_timeout cannot stall Anki's interface).
     is_migrated = ankimon_db.is_migrated()
     collected_pokemon_ids = load_collected_pokemon_ids()
+    readonly_error = _probe_save_writable(ankimon_db)
 
     # 3. Config migration (legacy exp key -> F28 per-tier keys).
     _migrate_auto_catch_settings()
@@ -194,6 +196,7 @@ def run_startup_background_checks(backup_manager=None):
         "enemy_info": enemy_info,
         "needs_starter": needs_starter,
         "needs_rating": needs_rating,
+        "readonly_error": readonly_error,
     }
 
 
@@ -314,7 +317,7 @@ def run_startup_ui_callbacks(results):
             return None
 
     # Warn once per save identity when the database or its folder cannot be written.
-    readonly_error = _probe_save_writable(ankimon_db)
+    readonly_error = results.get("readonly_error")
     if readonly_error is not None:
         from .services import services
 

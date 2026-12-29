@@ -418,8 +418,10 @@ def test_background_checks_do_no_ui_work_and_return_contract(startup_env):
         "enemy_info",
         "needs_starter",
         "needs_rating",
+        "readonly_error",
     }
     assert results["backup_error"] is None
+    assert results["readonly_error"] is None
     assert results["is_migrated"] is True
     assert results["collected_pokemon_ids"] == {1, 4, 7}
     assert results["database_complete"] is True
@@ -729,6 +731,43 @@ def test_unreadable_settings_hold_the_migration_back(startup_env, monkeypatch):
     assert _called(env, "show_migration_dialog_if_needed") == []
     (warning,) = _called(env, "show_warning_with_traceback")
     assert "did not import your old save yet" in warning[2]["message"]
+
+
+def test_readonly_save_probe_runs_in_background_and_warns_once_on_ui(
+    startup_env, monkeypatch
+):
+    import sqlite3
+
+    env = startup_env
+    services = sys.modules["Ankimon.services"].services
+    monkeypatch.setattr(services, "_warned_readonly_saves", set(), raising=False)
+
+    err = sqlite3.OperationalError("attempt to write a readonly database")
+    probe_calls = []
+
+    def fake_probe(db):
+        probe_calls.append(db)
+        return err
+
+    monkeypatch.setattr(env.mod, "_probe_save_writable", fake_probe)
+
+    results = env.mod.run_startup_background_checks()
+    assert results["readonly_error"] is err
+    assert probe_calls == [env.db]
+    # The background half must never display the warning itself.
+    assert _called(env, "show_warning_with_traceback") == []
+
+    # The UI half reads the background result without re-probing on the GUI thread.
+    env.mod.run_startup_ui_callbacks(results)
+    assert probe_calls == [env.db]
+    warnings = _called(env, "show_warning_with_traceback")
+    assert len(warnings) == 1
+    assert warnings[0][2]["exception"] is err
+    assert "cannot write to your save file" in warnings[0][2]["message"]
+
+    # A second boot on the same save identity does not repeat the warning.
+    env.mod.run_startup_ui_callbacks(results)
+    assert len(_called(env, "show_warning_with_traceback")) == 1
 
 
 def test_migration_dialog_shown_only_when_not_migrated(startup_env):
