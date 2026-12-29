@@ -1,6 +1,7 @@
 """Spinda's spots: the pattern follows the individual and stays on the face."""
 
 import os
+from pathlib import Path
 
 import pytest
 from conftest import isolated_modules
@@ -156,4 +157,5 @@ def test_failure_falls_back_to_the_plain_sprite(monkeypatch, sprites):
 def test_unreadable_sprite_falls_back(sprites):
     source = sprites / "front_default" / "327.png"
     source.write_bytes(b"not a png")
-    assert _path(MINE) == str(source)
+    # The path carries the logical web prefix; compare the file, not slashes.
+    assert Path(_path(MINE)) == source

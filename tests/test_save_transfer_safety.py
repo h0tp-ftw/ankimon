@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from concurrent.futures import Future
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -389,7 +389,9 @@ def test_rescue_recovery_includes_progress_after_staging(transfer, rescue, monke
     assert len(rescue.callbacks) == 1
 
     def finish_old_session(**kwargs):
-        with sqlite3.connect(transfer.active) as conn:
+        # sqlite3's context manager only commits; closing() is what lets go of
+        # the handle, which on Windows blocks the child's replace of the file.
+        with closing(sqlite3.connect(transfer.active)) as conn, conn:
             conn.executemany(
                 "INSERT INTO captured_pokemon VALUES (?, 0, '{}')",
                 [(f"mobile-{i}",) for i in range(5)],

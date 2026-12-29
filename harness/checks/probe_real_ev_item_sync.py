@@ -127,12 +127,7 @@ def main():
         for key in ("xp", "friendship", "pokemon_defeated"):
             assert trained[key] == rewarded[key] == getattr(companion, key)
         assert trained["custom_save_metadata"] == {"retained": [1, 2]}
-        assert (
-            trained["current_hp"]
-            == companion.hp
-            == companion.current_hp
-            == 12
-        )
+        assert trained["current_hp"] == companion.hp == companion.current_hp == 12
         assert companion.battle_status == "par"
         assert companion.stat_stages["atk"] == 2
         assert "substitute" in companion.volatile_status
@@ -140,7 +135,12 @@ def main():
         assert not db._get_connection().in_transaction
         bag.close()
         QApplication.processEvents()
-        db.close()
+        # A connection stuck in a reference cycle keeps the file locked on
+        # Windows even after close, so drain, then collect before cleanup.
+        import gc
+
+        db.close(wait_seconds=5)
+        gc.collect()
 
     print("probe_real_ev_item_sync: OK (busy refusal, mobile rewards, retry, live HP)")
     return 0

@@ -114,7 +114,7 @@ def check_update_channel(d, app, db, pc, pool):
     update prompt when a newer release exists on the channel. All monkeypatches are
     restored + the channel reset so the shared session stays clean for other checks."""
     from Ankimon.pyobj import update_manager as um
-    import Ankimon.pyobj.update_dialog as ud
+    import Ankimon.dialog_boxes.update_and_version.update_and_version as ud
     from Ankimon import changelog
 
     # Only the source pickers touch the network; stub them so the dialog builds
@@ -217,7 +217,7 @@ def check_update_dialog_git_mode(d, app, db, pc, pool):
     tests use fakes), so it guards the "tab change before progress_bar exists"
     crash. Every checkout state is driven through the real dialog."""
     from Ankimon.pyobj import update_manager as um
-    import Ankimon.pyobj.update_dialog as ud
+    import Ankimon.dialog_boxes.update_and_version.update_and_version as ud
 
     saved_fetch = {
         fn: getattr(ud, fn)

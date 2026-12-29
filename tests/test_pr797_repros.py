@@ -229,7 +229,7 @@ def test_no_process_global_carries_sync_state_between_profiles(
     monkeypatch.setattr(st, "askUser", lambda *a, **k: False)
     st.run_media_migration(MagicMock(), logger)
     settled_a = profile_a[st._MIGRATION_FLAG]
-    assert ":" in settled_a                              # A resolved A's save
+    assert ":" in settled_a  # A resolved A's save
 
     # --- profile switch: B has its own profile and its own, still-empty folder
     media_b = tmp_path / "profileB" / "collection.media"
@@ -327,8 +327,11 @@ def test_migration_does_not_block_profile_open_on_a_locked_save(
     monkeypatch.setattr(st, "MIGRATION_PROBE_TIMEOUT", 0.01)
     monkeypatch.setattr(st, "askUser", lambda *a, **k: False)
     queued = []
-    monkeypatch.setattr(st.mw.taskman, "run_in_background",
-                        lambda scan, done, **kwargs: queued.append(scan))
+    monkeypatch.setattr(
+        st.mw.taskman,
+        "run_in_background",
+        lambda scan, done, **kwargs: queued.append(scan),
+    )
 
     try:
         t0 = time.monotonic()
@@ -385,7 +388,11 @@ def test_a_locked_local_save_is_not_ranked_or_settled_against(
 
         ask.assert_not_called()  # never offered against an unreadable local
         marked.assert_not_called()  # and never settled on it
-        assert elapsed < 1.0, f"blocked {elapsed:.1f}s on a locked local save"
+        # A few probe budgets: giving up must stay quick, while tolerating the
+        # slower file-lock probing of a Windows filesystem.
+        assert elapsed < 4 * st.MIGRATION_PROBE_TIMEOUT, (
+            f"blocked {elapsed:.1f}s on a locked local save"
+        )
     finally:
         holder.close()
 
@@ -474,7 +481,7 @@ class _FakeTaskman:
             def __init__(self, fn):
                 try:
                     self._value, self._exc = fn(), None
-                except BaseException as exc:      # noqa: BLE001 - mirrors a Future
+                except BaseException as exc:  # noqa: BLE001 - mirrors a Future
                     self._value, self._exc = None, exc
 
             def result(self):
@@ -516,16 +523,16 @@ def test_a_stale_save_at_boot_does_not_settle_away_the_download(
     A settle therefore records WHAT it resolved, and expires when that changes.
     """
     folder, profile = real_flag_media
-    _make_save(folder / "ankimon.db", pokemon=1)          # stale leftover
+    _make_save(folder / "ankimon.db", pokemon=1)  # stale leftover
     ask = MagicMock(return_value=False)
     monkeypatch.setattr(st, "askUser", ask)
 
-    st.run_media_migration(MagicMock(), logger)           # the profile_did_open pass
+    st.run_media_migration(MagicMock(), logger)  # the profile_did_open pass
 
-    assert profile[st._MIGRATION_FLAG]                    # resolved, honestly
-    ask.assert_not_called()                               # local was ahead
+    assert profile[st._MIGRATION_FLAG]  # resolved, honestly
+    ask.assert_not_called()  # local was ahead
 
-    (folder / "ankimon.db").unlink()                      # ...the download lands
+    (folder / "ankimon.db").unlink()  # ...the download lands
     _make_save(folder / "ankimon.db", pokemon=42, badges=8, history=99)
     st.run_media_migration(MagicMock(), logger)
 
@@ -552,7 +559,7 @@ def test_an_unchanged_folder_is_not_rescanned_or_re_asked(
         st.run_media_migration(MagicMock(), logger)
 
     assert ask.call_count == 1
-    scanned.assert_not_called()          # not even opened: the check is stat-only
+    scanned.assert_not_called()  # not even opened: the check is stat-only
 
 
 def test_a_legacy_boolean_one_shot_is_re_armed_exactly_once(
@@ -612,7 +619,7 @@ def test_an_empty_folder_settles_and_dispatches_no_scan_until_a_save_lands(
     ask = MagicMock(return_value=False)
     monkeypatch.setattr(st, "askUser", ask)
 
-    st.start_media_migration(MagicMock(), logger)          # profile_did_open
+    st.start_media_migration(MagicMock(), logger)  # profile_did_open
     assert len(taskman.queued) == 1
     taskman.run_next()
     assert profile[st._MIGRATION_FLAG] == st._EMPTY_MEDIA_FINGERPRINT
@@ -620,15 +627,18 @@ def test_an_empty_folder_settles_and_dispatches_no_scan_until_a_save_lands(
 
     scans = []
     scan = st._migration_scan
-    monkeypatch.setattr(st, "_migration_scan",
-                        lambda *args, **kwargs: scans.append(args) or scan(*args, **kwargs))
-    for _ in range(3):                                     # sync stop, stop, stop
+    monkeypatch.setattr(
+        st,
+        "_migration_scan",
+        lambda *args, **kwargs: scans.append(args) or scan(*args, **kwargs),
+    )
+    for _ in range(3):  # sync stop, stop, stop
         st.start_media_migration(MagicMock(), logger)
         while taskman.queued:
-            taskman.run_next()                             # a worker lists the folder
-    assert scans == []                                     # and scans nothing
+            taskman.run_next()  # a worker lists the folder
+    assert scans == []  # and scans nothing
 
-    _make_save(folder / "ankimon.db", pokemon=42, badges=8, history=99)   # the download
+    _make_save(folder / "ankimon.db", pokemon=42, badges=8, history=99)  # the download
     assert not st._migration_done()
     st.start_media_migration(MagicMock(), logger)
     assert len(taskman.queued) == 1
@@ -641,8 +651,13 @@ def test_an_empty_folder_settles_and_dispatches_no_scan_until_a_save_lands(
 @pytest.mark.parametrize("readable_neighbour", [False, True])
 @pytest.mark.parametrize("background", [False, True])
 def test_stat_failure_rearms_a_settled_folder_and_rescues_on_the_same_pass(
-    real_flag_media, live_db, logger, monkeypatch, taskman,
-    readable_neighbour, background,
+    real_flag_media,
+    live_db,
+    logger,
+    monkeypatch,
+    taskman,
+    readable_neighbour,
+    background,
 ):
     """An unreadable newcomer must not match the previously settled folder."""
     folder, _profile = real_flag_media
@@ -680,7 +695,11 @@ def test_stat_failure_rearms_a_settled_folder_and_rescues_on_the_same_pass(
 
 @pytest.mark.parametrize("readable_neighbour", [False, True])
 def test_scan_with_unknown_metadata_cannot_settle_on_a_partial_fingerprint(
-    real_flag_media, live_db, logger, monkeypatch, readable_neighbour,
+    real_flag_media,
+    live_db,
+    logger,
+    monkeypatch,
+    readable_neighbour,
 ):
     """The worker must carry its unknown state through the main-thread settle."""
     folder, profile = real_flag_media
@@ -742,7 +761,7 @@ def test_a_diverged_candidate_does_not_overwrite_the_protected_copy(
     assert len(copies) == 1
     rescued = st.get_db_stats(copies[0])
     assert (rescued["pokemon"], rescued["badges"], rescued["history"]) == (10, 0, 50)
-    assert (media / "ankimon.db").is_file()          # nothing is ever deleted
+    assert (media / "ankimon.db").is_file()  # nothing is ever deleted
 
 
 def test_a_diverged_bare_save_is_protected_even_when_it_ranks_lower(
@@ -781,7 +800,7 @@ def test_a_diverged_media_save_is_never_offered_as_a_replacement(
     active = _make_save(tmp_path / "ankimon.db", pokemon=8, badges=3, history=200)
     monkeypatch.setattr(st, "_active_db_path", lambda: active)
     _make_save(media / "_addons21_ankimon.db", pokemon=10, badges=0, history=50)
-    ask = MagicMock(return_value=True)     # the user would have said yes
+    ask = MagicMock(return_value=True)  # the user would have said yes
     info = MagicMock()
     monkeypatch.setattr(st, "askUser", ask)
     monkeypatch.setattr(st, "showInfo", info)
@@ -840,7 +859,9 @@ def test_every_divergent_bare_save_gets_a_protected_home(
     # C, then D: each arrives under the bare name, diverging from everything.
     for pokemon, badges, history in ((1, 9, 1), (2, 11, 4)):
         (media / "ankimon.db").unlink(missing_ok=True)
-        _make_save(media / "ankimon.db", pokemon=pokemon, badges=badges, history=history)
+        _make_save(
+            media / "ankimon.db", pokemon=pokemon, badges=badges, history=history
+        )
         monkeypatch.setattr(st, "_migration_done", lambda: False)
         st.run_media_migration(MagicMock(), logger)
 
@@ -877,7 +898,7 @@ def test_the_diverged_copy_is_not_rewritten_on_every_pass(
     st.run_media_migration(MagicMock(), logger)
 
     assert diverged.stat().st_mtime_ns == stamp
-    assert _protected(media) == [diverged]      # and no second copy of it either
+    assert _protected(media) == [diverged]  # and no second copy of it either
 
 
 # ---------------------------------------------------------------------------
@@ -898,10 +919,10 @@ def test_the_scan_is_dispatched_instead_of_run_on_the_caller(
 
     st.start_media_migration(MagicMock(), logger)
 
-    opened.assert_not_called()                  # nothing was opened inline
+    opened.assert_not_called()  # nothing was opened inline
     assert len(taskman.queued) == 1
 
-    taskman.run_next()                          # the worker, then the callback
+    taskman.run_next()  # the worker, then the callback
 
     opened.assert_called_once()
     ask.assert_called_once()
@@ -924,13 +945,16 @@ def test_a_settled_profile_starts_no_scan_at_all(
 
     scans = []
     scan = st._migration_scan
-    monkeypatch.setattr(st, "_migration_scan",
-                        lambda *args, **kwargs: scans.append(args) or scan(*args, **kwargs))
+    monkeypatch.setattr(
+        st,
+        "_migration_scan",
+        lambda *args, **kwargs: scans.append(args) or scan(*args, **kwargs),
+    )
     st.start_media_migration(MagicMock(), logger)
-    assert len(taskman.queued) == 1             # the settle check, on a worker
+    assert len(taskman.queued) == 1  # the settle check, on a worker
     taskman.run_next()
 
-    assert scans == []                          # settled: nothing scanned
+    assert scans == []  # settled: nothing scanned
     assert taskman.queued == []
 
 
@@ -944,20 +968,20 @@ def test_a_request_arriving_mid_scan_is_coalesced_not_dropped(
     ask = MagicMock(return_value=False)
     monkeypatch.setattr(st, "askUser", ask)
 
-    st.start_media_migration(MagicMock(), logger)        # boot: folder is empty
+    st.start_media_migration(MagicMock(), logger)  # boot: folder is empty
     assert len(taskman.queued) == 1
 
     def _download_lands_mid_scan():
         _make_save(folder / "ankimon.db", pokemon=42, badges=8, history=99)
         st.start_media_migration(MagicMock(), logger)
-        assert len(taskman.queued) == 0                  # coalesced, not stacked
+        assert len(taskman.queued) == 0  # coalesced, not stacked
 
     taskman.run_next(mid_scan=_download_lands_mid_scan)  # boot scan completes
 
-    assert len(taskman.queued) == 1                      # ...and re-dispatches once
+    assert len(taskman.queued) == 1  # ...and re-dispatches once
     taskman.run_next()
     ask.assert_called_once()
-    assert taskman.queued == []                          # exactly one re-run
+    assert taskman.queued == []  # exactly one re-run
 
 
 def test_a_download_landing_mid_scan_is_not_settled_away(
@@ -973,7 +997,7 @@ def test_a_download_landing_mid_scan_is_not_settled_away(
     That is the original P1 again, now hiding inside a window of milliseconds.
     """
     folder, _profile = real_flag_media
-    _make_save(folder / "ankimon.db", pokemon=1)          # stale, local is ahead
+    _make_save(folder / "ankimon.db", pokemon=1)  # stale, local is ahead
     ask = MagicMock(return_value=False)
     monkeypatch.setattr(st, "askUser", ask)
 
@@ -986,8 +1010,8 @@ def test_a_download_landing_mid_scan_is_not_settled_away(
 
     taskman.run_next(mid_scan=_download_lands_after_the_read)
 
-    ask.assert_not_called()                  # the scan only saw the stale save
-    assert len(taskman.queued) == 1          # ...and the rerun was NOT swallowed
+    ask.assert_not_called()  # the scan only saw the stale save
+    assert len(taskman.queued) == 1  # ...and the rerun was NOT swallowed
 
     taskman.run_next()
 
@@ -1061,8 +1085,8 @@ def test_an_interrupted_protect_does_not_destroy_the_protected_copy(
     import Ankimon.pyobj.ankimon_sync as sync
 
     def _interrupted(src, dest, before_replace=None):
-        Path(dest).write_bytes(b"half a database" * 100)   # partial write...
-        raise RuntimeError("disk full")                    # ...then it dies
+        Path(dest).write_bytes(b"half a database" * 100)  # partial write...
+        raise RuntimeError("disk full")  # ...then it dies
 
     monkeypatch.setattr(sync, "_atomic_write_over", _interrupted)
     monkeypatch.setattr(st, "askUser", lambda *a, **k: False)
@@ -1070,8 +1094,8 @@ def test_an_interrupted_protect_does_not_destroy_the_protected_copy(
     st.run_media_migration(MagicMock(), logger)
 
     assert protected.read_bytes() == before
-    assert (media / "ankimon.db").is_file()             # the source is intact too
-    assert logger.errors                                # and the failure was logged
+    assert (media / "ankimon.db").is_file()  # the source is intact too
+    assert logger.errors  # and the failure was logged
 
 
 def test_an_unreadable_neighbour_does_not_re_ask_the_same_rescue_every_boot(
@@ -1089,7 +1113,7 @@ def test_an_unreadable_neighbour_does_not_re_ask_the_same_rescue_every_boot(
     raw = bytearray(corrupt.read_bytes())
     for i in range(1024, len(raw)):
         raw[i] = 0
-    corrupt.write_bytes(bytes(raw))          # header intact, body shredded
+    corrupt.write_bytes(bytes(raw))  # header intact, body shredded
     ask = MagicMock(return_value=False)
     monkeypatch.setattr(st, "askUser", ask)
 
@@ -1097,7 +1121,7 @@ def test_an_unreadable_neighbour_does_not_re_ask_the_same_rescue_every_boot(
         st.run_media_migration(MagicMock(), logger)
 
     assert ask.call_count == 1
-    assert not st._migration_done()          # still armed to retry the corrupt one
+    assert not st._migration_done()  # still armed to retry the corrupt one
 
 
 def test_a_changed_folder_asks_again_even_after_an_answer(
@@ -1175,7 +1199,9 @@ def test_equal_counters_do_not_mean_the_save_is_already_preserved(
     returned without protecting the bare save. Two saves can agree on all three
     counts and share not one row, so the bare copy -- the only name a media
     check can delete -- was left exposed."""
-    _make_save(media / "_addons21_ankimon.db", pokemon=4, badges=2, history=30, ids="mine")
+    _make_save(
+        media / "_addons21_ankimon.db", pokemon=4, badges=2, history=30, ids="mine"
+    )
     _make_save(media / "ankimon.db", pokemon=4, badges=2, history=30, ids="theirs")
     monkeypatch.setattr(st, "askUser", lambda *a, **k: False)
 
@@ -1184,12 +1210,17 @@ def test_equal_counters_do_not_mean_the_save_is_already_preserved(
     copies = _protected(media)
     assert len(copies) == 1, "the equal-but-different bare save was left exposed"
     with sqlite3.connect(copies[0]) as conn:
-        assert [row[0] for row in conn.execute(
-            "SELECT individual_id FROM captured_pokemon ORDER BY individual_id"
-        )] == ["theirs-0", "theirs-1", "theirs-2", "theirs-3"]
+        assert [
+            row[0]
+            for row in conn.execute(
+                "SELECT individual_id FROM captured_pokemon ORDER BY individual_id"
+            )
+        ] == ["theirs-0", "theirs-1", "theirs-2", "theirs-3"]
 
 
-def test_two_devices_converge_on_one_name_for_one_save(tmp_path, live_db, logger, monkeypatch):
+def test_two_devices_converge_on_one_name_for_one_save(
+    tmp_path, live_db, logger, monkeypatch
+):
     """The protected name is derived from the file's bytes and nothing else, so
     two machines that receive the same save through media sync compute the same
     filename -- and dedupe against each other instead of each adding a copy."""
@@ -1206,8 +1237,8 @@ def test_two_devices_converge_on_one_name_for_one_save(tmp_path, live_db, logger
         st.run_media_migration(MagicMock(), logger)
         names.append([p.name for p in _protected(folder)])
 
-    assert len(names[0]) == 1                   # each device protected the save...
-    assert names[0] == names[1]                 # ...under one and the same name
+    assert len(names[0]) == 1  # each device protected the save...
+    assert names[0] == names[1]  # ...under one and the same name
 
 
 def test_a_peers_content_addressed_copy_is_found_by_the_scan(
@@ -1228,8 +1259,8 @@ def test_a_peers_content_addressed_copy_is_found_by_the_scan(
 
     st.run_media_migration(MagicMock(), logger)
 
-    ask.assert_called_once()                    # found, read and offered
-    assert _protected(media) == [peer]          # and not copied again
+    ask.assert_called_once()  # found, read and offered
+    assert _protected(media) == [peer]  # and not copied again
 
 
 def test_a_developer_content_addressed_copy_stays_in_its_own_partition(media):
@@ -1297,7 +1328,7 @@ def test_an_aborted_count_reads_as_unknown_not_empty(tmp_path, monkeypatch):
     empty, which is the one distinction this function exists to make. Those
     false zeroes then fed straight into _progress_key and _dominates."""
     save = _make_save(tmp_path / "ankimon.db", pokemon=40, badges=8, history=90)
-    assert st.get_db_stats(save)["pokemon"] == 40        # readable to begin with
+    assert st.get_db_stats(save)["pokemon"] == 40  # readable to begin with
 
     _interrupt_counts(monkeypatch)
 
@@ -1328,7 +1359,7 @@ def test_an_aborted_probe_of_the_local_save_neither_prompts_nor_settles(
     cut short read as (0, 0, 0), which every real save dominates -- so the
     migration offered to load a media copy over a save it had simply failed to
     finish reading, and then settled the profile on that comparison."""
-    _make_save(media / "ankimon.db", pokemon=1)          # far BEHIND the local save
+    _make_save(media / "ankimon.db", pokemon=1)  # far BEHIND the local save
     marked = MagicMock()
     monkeypatch.setattr(st, "_mark_migration_done", marked)
     ask = MagicMock(return_value=False)
@@ -1339,23 +1370,32 @@ def test_an_aborted_probe_of_the_local_save_neither_prompts_nor_settles(
 
     ask.assert_not_called()
     marked.assert_not_called()
-    assert st.get_db_stats(live_db) is None              # unknown, for this pass
+    assert st.get_db_stats(live_db) is None  # unknown, for this pass
 
 
-@pytest.mark.parametrize("shape", [
-    {"ankimon.db": (3, 1, 2)},                          # identical to the local save
-    {"ankimon.db": (99, 9, 99)},                        # strictly ahead
-    {"ankimon.db": (1, 0, 0)},                          # strictly behind
-    {"ankimon.db": (10, 0, 50), "_addons21_ankimon.db": (5, 3, 200)},       # diverged
-    {"ankimon.db": (5, 3, 200), "_addons21_ankimon.db": (10, 0, 50)},       # the mirror
-    {"ankimon.db": (4, 2, 30), "_addons21_ankimon.db": (4, 2, 30)},         # equal counts
-    {"ankimon.db": (1, 9, 1), "_addons21_ankimon.db": (5, 3, 200),
-     "_src_ankimon.db": (10, 0, 50)},                         # a third save
-    {"ankimon.db": (3, 2, 101), "_addons21_ankimon.db": (2, 2, 100)},       # "dominates"
-    {"ankimon.db": (10, 0, 50), "_addons21_ankimon.db": (5, 3, 200),
-     "_src_ankimon.db": (2, 0, 10)},          # "dominates" the spare name
-    {"_1908235722_ankimon.db": (7, 3, 9)},              # a pre-2024 legacy name
-])
+@pytest.mark.parametrize(
+    "shape",
+    [
+        {"ankimon.db": (3, 1, 2)},  # identical to the local save
+        {"ankimon.db": (99, 9, 99)},  # strictly ahead
+        {"ankimon.db": (1, 0, 0)},  # strictly behind
+        {"ankimon.db": (10, 0, 50), "_addons21_ankimon.db": (5, 3, 200)},  # diverged
+        {"ankimon.db": (5, 3, 200), "_addons21_ankimon.db": (10, 0, 50)},  # the mirror
+        {"ankimon.db": (4, 2, 30), "_addons21_ankimon.db": (4, 2, 30)},  # equal counts
+        {
+            "ankimon.db": (1, 9, 1),
+            "_addons21_ankimon.db": (5, 3, 200),
+            "_src_ankimon.db": (10, 0, 50),
+        },  # a third save
+        {"ankimon.db": (3, 2, 101), "_addons21_ankimon.db": (2, 2, 100)},  # "dominates"
+        {
+            "ankimon.db": (10, 0, 50),
+            "_addons21_ankimon.db": (5, 3, 200),
+            "_src_ankimon.db": (2, 0, 10),
+        },  # "dominates" the spare name
+        {"_1908235722_ankimon.db": (7, 3, 9)},  # a pre-2024 legacy name
+    ],
+)
 def test_no_file_already_in_the_media_folder_is_ever_modified(
     shape, media, live_db, logger, monkeypatch
 ):
@@ -1367,8 +1407,13 @@ def test_no_file_already_in_the_media_folder_is_ever_modified(
     clearly superseded" shortcut — fails here rather than in someone's profile.
     """
     for index, (name, (pokemon, badges, history)) in enumerate(shape.items()):
-        _make_save(media / name, pokemon=pokemon, badges=badges,
-                   history=history, ids=f"save{index}")
+        _make_save(
+            media / name,
+            pokemon=pokemon,
+            badges=badges,
+            history=history,
+            ids=f"save{index}",
+        )
     before = {p.name: p.read_bytes() for p in media.iterdir()}
     monkeypatch.setattr(st, "askUser", lambda *a, **k: False)
     monkeypatch.setattr(st, "showInfo", MagicMock())

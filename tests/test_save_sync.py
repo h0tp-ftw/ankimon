@@ -272,7 +272,22 @@ def test_peer_resolution_only_supersedes_branches_after_install(peers):
 
 
 @pytest.mark.parametrize(
-    "kind", ["empty", "torn", "forged", "new_version", "trailing", "linked", "oversize"]
+    "kind",
+    [
+        "empty",
+        "torn",
+        "forged",
+        "new_version",
+        "trailing",
+        # The linked download is a symlink; Windows denies creating those.
+        pytest.param(
+            "linked",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="creating symlinks needs privileges on Windows"
+            ),
+        ),
+        "oversize",
+    ],
 )
 def test_bad_download_never_votes_or_replaces(kind, peers, monkeypatch):
     a, b = peers
@@ -464,6 +479,9 @@ def test_earlier_saves_go_by_time_after_a_conflict(peers):
     assert [r.cash for r in a.inspect(history=True).older] == [1007, 1006, 1005, 1004]
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 def test_clearing_refuses_open_choices_links_and_replaced_files(peers):
     a, b = peers
     with pytest.raises(ValueError):
@@ -586,9 +604,7 @@ def test_a_save_knows_when_its_last_card_was_answered(peers):
     db = AnkimonDB(db_path=a.target)
     db.record_desktop_processed_review(5000, 1)
     assert a.local().played == 5000
-    db.queue_mobile_battles(
-        [{"id": 4000, "cid": 1, "ease": 3, "time": 9, "type": 1}]
-    )
+    db.queue_mobile_battles([{"id": 4000, "cid": 1, "ease": 3, "time": 9, "type": 1}])
     with sqlite3.connect(a.target) as raw:
         raw.execute("UPDATE pending_mobile_battles SET resolved=1, resolved_at=5500")
     assert a.local().played == 5500

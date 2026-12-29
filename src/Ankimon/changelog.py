@@ -45,8 +45,8 @@ _MENTION_RE = re.compile(
     r"(?<![\w@/.])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\b"
 )
 _ISSUE_REF_RE = re.compile(r"(?<![\w/&#])#(\d+)\b")
-# The release workflow appends a download link the installed add-on doesn't need
-# (the update dialog's markdown_to_html cuts at the same line).
+# The release workflow appends a download link the installed add-on doesn't
+# need (the shared notes pipeline cuts it at the same line).
 _DOWNLOAD_LINE_RE = re.compile(r"(?im)^\s*(?:\*{1,3})?Download(?:\*{1,3})?:")
 
 
@@ -136,13 +136,15 @@ def check_and_show_changelog(online_connectivity: bool, ssh: bool, no_more_news:
         local_content = read_local_file(update_infos_md)
         if not compare_files(local_content, result):
             write_local_file(update_infos_md, result)
-            # Lazy imports: markdown ships with aqt and the notification window
-            # is Qt — neither is available (nor needed) in the headless tier.
-            import markdown
+            # The notification window is Qt — unavailable (nor needed) in the
+            # headless tier, so it stays a lazy import. The markdown text goes
+            # in raw: the window renders it with the same notes pipeline as
+            # the update prompt.
+            from .dialog_boxes.update_and_version.update_and_version import (
+                UpdateNotificationWindow,
+            )
 
-            from .gui_entities import UpdateNotificationWindow
-
-            dialog = UpdateNotificationWindow(markdown.markdown(result))
+            dialog = UpdateNotificationWindow(result, is_markdown=True)
             if not no_more_news:
                 dialog.exec()
 
@@ -326,7 +328,9 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
 
         update_notice.set_waiting("version", local_sha != remote_sha)
         if local_sha != remote_sha:
-            from .pyobj.update_dialog import show_branch_update_prompt
+            from .dialog_boxes.update_and_version.update_and_version import (
+                show_branch_update_prompt,
+            )
 
             _offer_update(
                 lambda: show_branch_update_prompt(source_name, remote_sha, commits),
@@ -405,10 +409,19 @@ def _poll_release_channel(channel: str):
         is_newer = bool(tag) and is_newer_version(tag, addon_ver)
         update_notice.set_waiting("version", is_newer)
         if is_newer:
-            from .pyobj.update_dialog import show_release_update_prompt
+            from .dialog_boxes.update_and_version.update_and_version import (
+                show_release_update_prompt,
+            )
 
+            # The prompt's notes go through the same pipeline as the version
+            # notes, so the body arrives as the same normalized markdown:
+            # GitHub's shortcuts linked, the download boilerplate cut.
+            shown = {
+                **release,
+                "body": release_body_to_markdown(release.get("body") or ""),
+            }
             _offer_update(
-                lambda: show_release_update_prompt(channel, release),
+                lambda: show_release_update_prompt(channel, shown),
                 reason="release update notification",
             )
 

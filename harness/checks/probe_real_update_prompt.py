@@ -9,6 +9,7 @@ into a temporary folder.
 import json
 import os
 import threading
+import time
 import zipfile
 from contextlib import nullcontext
 from pathlib import Path
@@ -51,12 +52,13 @@ def main():
     from PyQt6.QtCore import QCoreApplication, QEvent, QThread, pyqtSignal
     from PyQt6.QtGui import QHideEvent
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QPushButton
 
     from Ankimon import singletons
+    from Ankimon.dialog_boxes.update_and_version import (
+        update_and_version as update_dialog,
+    )
     from Ankimon.pyobj import (
         sprite_updater,
-        update_dialog,
         update_manager as updater,
         update_manager_web as web,
     )
@@ -118,13 +120,11 @@ def main():
         return str(bundle)
 
     def press_update_now(dialog):
-        """What the player does in the pop-up, instead of waiting for a click."""
-        button = next(
-            button
-            for button in dialog.findChildren(QPushButton)
-            if "update" in button.text().lower()
-        )
-        button.click()
+        """What the player does in the pop-up, instead of waiting for a click.
+
+        The pop-up is the pixel page now; Update Now reaches the flow through
+        the same handler the page's button uses."""
+        dialog._on_update_now()
         return dialog.result()
 
     plain = []
@@ -164,7 +164,14 @@ def main():
         state = addon / "update_state.json"
         with patch.object(updater, "addon_dir", addon):
             state = updater.get_update_state_path()
-        state.unlink(missing_ok=True)
+        # A freshly written state file is a momentary antivirus target on
+        # Windows; outlast the hold instead of failing the round on it.
+        for _ in range(60):
+            try:
+                state.unlink(missing_ok=True)
+                break
+            except PermissionError:
+                time.sleep(0.5)
         if source:
             updater.save_update_state("branch", source, "a" * 40)
 
@@ -199,9 +206,11 @@ def main():
 
     with (
         patch.object(QDialog, "exec", press_update_now),
+        # The plain-window fallback records itself; its download is not
+        # driven here, exactly like the pop-up's window in the flow above.
         patch.object(
-            update_dialog.BranchUpdateProgressDialog,
-            "exec",
+            update_dialog.UpdateWindow,
+            "_start_in_window",
             lambda self: plain.append(self),
         ),
         patch.object(web, "QueryOp", ThreadedQueryOp),
@@ -287,14 +296,19 @@ def main():
             lambda: "feat/hats" in [b["name"] for b in window.update_bridge._branches]
         )
 
-        # Closed halfway, the install goes on and Anki says how it ended (#1342).
+        # Closed halfway, the install goes on without the window. A finished
+        # update pops no system modal — it says so on the page when the
+        # player looks; only a failed install interrupts (#1342). The state
+        # is also the sync point: nothing may reset it before the install
+        # wrote it, or the next round starts on a half-written file.
         notify.assert_not_called()
         window.close()
         hold.set()
-        assert _wait_until(lambda: notify.called)
-        assert notify.call_args.args[0] == "info" and "Restart Anki" in str(
-            notify.call_args
-        )
+        assert _wait_until(
+            lambda: updater.read_update_state()["commit_sha"] == "c" * 40,
+            timeout_seconds=60,
+        ), "the install outlives its closed window"
+        notify.assert_not_called()
         assert updater.read_update_state()["commit_sha"] == "c" * 40
 
         # GitHub doesn't answer any more. What the pop-up offered is still installed.

@@ -27,12 +27,19 @@ def media_host(transfer, tmp_path, monkeypatch):
     queued = []
     # The user's own preference, read through whatever guard gets installed.
     preference = [True]
-    pm = SimpleNamespace(profile={}, profileFolder=lambda: str(tmp_path),
-                         media_syncing_enabled=lambda: preference[0], save=lambda: None)
+    pm = SimpleNamespace(
+        profile={},
+        profileFolder=lambda: str(tmp_path),
+        media_syncing_enabled=lambda: preference[0],
+        save=lambda: None,
+    )
     monkeypatch.setattr(st.mw, "pm", pm)
     monkeypatch.setattr(st, "_MIGRATION_SCAN_STATE", {"running": False, "rerun": False})
-    monkeypatch.setattr(st.mw.taskman, "run_in_background",
-                        lambda work, done, **kwargs: queued.append((work, done)))
+    monkeypatch.setattr(
+        st.mw.taskman,
+        "run_in_background",
+        lambda work, done, **kwargs: queued.append((work, done)),
+    )
 
     def finish():
         work, done = queued.pop(0)
@@ -41,12 +48,15 @@ def media_host(transfer, tmp_path, monkeypatch):
             future.result()
         done(future)
 
-    return SimpleNamespace(media=media, pm=pm, queued=queued, finish=finish,
-                           preference=preference)
+    return SimpleNamespace(
+        media=media, pm=pm, queued=queued, finish=finish, preference=preference
+    )
 
 
 @pytest.mark.parametrize("readable", [False, True])
-def test_preservation_io_runs_on_worker_with_sync_guard(transfer, media_host, monkeypatch, readable):
+def test_preservation_io_runs_on_worker_with_sync_guard(
+    transfer, media_host, monkeypatch, readable
+):
     """Neither SQLite copying nor full raw ZIP writes may run on profile-open."""
     host = media_host
     source = host.media / "ankimon.db"
@@ -76,7 +86,9 @@ def test_preservation_io_runs_on_worker_with_sync_guard(transfer, media_host, mo
     assert copies[0].suffix == (".db" if readable else ".zip")
 
 
-def test_unchanged_unreadable_save_has_retry_delay_but_changes_rearm(transfer, media_host, monkeypatch):
+def test_unchanged_unreadable_save_has_retry_delay_but_changes_rearm(
+    transfer, media_host, monkeypatch
+):
     """Repeated sync stops cannot repeatedly archive the same corrupt file."""
     source = media_host.media / "ankimon.db"
     source.write_bytes(b"corrupt" * 100)
@@ -121,7 +133,9 @@ def test_dispatch_failure_keeps_guard_and_can_retry(transfer, media_host, monkey
 
 
 def test_removing_uncaptured_save_releases_guard_on_previously_settled_folder(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """Moving a failed save elsewhere must not leave media sync paused forever."""
     st.start_media_migration(None, _Logger())
@@ -140,7 +154,9 @@ def test_removing_uncaptured_save_releases_guard_on_previously_settled_folder(
     assert media_host.pm.media_syncing_enabled() is True
 
 
-def test_cancel_menu_reports_manifest_lock_without_losing_pending_import(transfer, monkeypatch):
+def test_cancel_menu_reports_manifest_lock_without_losing_pending_import(
+    transfer, monkeypatch
+):
     """A locked manifest keeps the staged save and produces an actionable warning."""
     from Ankimon import save_import
 
@@ -174,21 +190,33 @@ def test_browse_tightens_existing_recovery_directory(transfer, monkeypatch):
     recovery = transfer.active.parent / "ankimon_recovery"
     recovery.mkdir(mode=0o755)
     opened = []
-    monkeypatch.setattr(sys.modules["aqt.utils"], "openFolder", lambda path: opened.append(path), raising=False)
+    monkeypatch.setattr(
+        sys.modules["aqt.utils"],
+        "openFolder",
+        lambda path: opened.append(path),
+        raising=False,
+    )
     st.browse_recovered_saves()
     assert recovery.stat().st_mode & 0o777 == 0o700
     assert opened == [str(recovery)]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX directory permissions")
-def test_browse_still_opens_a_folder_whose_permissions_cannot_change(transfer, monkeypatch):
+def test_browse_still_opens_a_folder_whose_permissions_cannot_change(
+    transfer, monkeypatch
+):
     """A FAT or exFAT volume refuses chmod; the folder can still be shown."""
     import errno
 
     recovery = transfer.active.parent / "ankimon_recovery"
     recovery.mkdir()
     opened = []
-    monkeypatch.setattr(sys.modules["aqt.utils"], "openFolder", lambda path: opened.append(path), raising=False)
+    monkeypatch.setattr(
+        sys.modules["aqt.utils"],
+        "openFolder",
+        lambda path: opened.append(path),
+        raising=False,
+    )
 
     def fixed_permissions(self, mode, *args, **kwargs):
         raise PermissionError(errno.EPERM, "Operation not permitted", str(self))
@@ -211,7 +239,12 @@ def test_browse_does_not_open_another_accounts_recovery_folder(transfer, monkeyp
     recovery = transfer.active.parent / "ankimon_recovery"
     recovery.mkdir()
     opened = []
-    monkeypatch.setattr(sys.modules["aqt.utils"], "openFolder", lambda path: opened.append(path), raising=False)
+    monkeypatch.setattr(
+        sys.modules["aqt.utils"],
+        "openFolder",
+        lambda path: opened.append(path),
+        raising=False,
+    )
     chmod, getuid = Path.chmod, os.getuid
 
     def not_owned(self, mode, *args, **kwargs):
@@ -227,13 +260,16 @@ def test_browse_does_not_open_another_accounts_recovery_folder(transfer, monkeyp
 
 
 def test_scan_result_is_discarded_when_the_media_save_changes_mid_scan(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """A save rewritten during capture must not be compared or offered."""
     source = _make_save(media_host.media / "ankimon.db", pokemon=9)
     applied = []
-    monkeypatch.setattr(st, "_apply_migration_result",
-                        lambda result, logger: applied.append(result))
+    monkeypatch.setattr(
+        st, "_apply_migration_result", lambda result, logger: applied.append(result)
+    )
 
     st.start_media_migration(None, _Logger())
     work, done = media_host.queued.pop(0)
@@ -255,7 +291,9 @@ def test_scan_result_is_discarded_when_the_media_save_changes_mid_scan(
 
 
 def test_capture_is_bound_to_a_revision_observed_across_the_copy(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """A writer landing INSIDE the capture must not look like a settled scan.
 
@@ -267,8 +305,9 @@ def test_capture_is_bound_to_a_revision_observed_across_the_copy(
     """
     source = _make_save(media_host.media / "ankimon.db", pokemon=2)
     applied = []
-    monkeypatch.setattr(st, "_apply_migration_result",
-                        lambda result, logger: applied.append(result))
+    monkeypatch.setattr(
+        st, "_apply_migration_result", lambda result, logger: applied.append(result)
+    )
     preserve, overwritten = st._preserve, []
 
     def preserve_then_overwrite(at_risk, *args, **kwargs):
@@ -298,15 +337,20 @@ def test_capture_is_bound_to_a_revision_observed_across_the_copy(
     media_host.finish()
     assert len(applied) == 1
     assert media_host.pm.media_syncing_enabled() is True
-    assert sorted(st.get_db_stats(copy)["pokemon"] for copy in recovery.glob("*.db")) == [2, 9]
+    assert sorted(
+        st.get_db_stats(copy)["pokemon"] for copy in recovery.glob("*.db")
+    ) == [2, 9]
 
 
-def test_an_untouched_capture_still_settles_in_one_pass(transfer, media_host, monkeypatch):
+def test_an_untouched_capture_still_settles_in_one_pass(
+    transfer, media_host, monkeypatch
+):
     """The stability check must not cost an extra pass on the normal path."""
     _make_save(media_host.media / "ankimon.db", pokemon=2)
     applied = []
-    monkeypatch.setattr(st, "_apply_migration_result",
-                        lambda result, logger: applied.append(result))
+    monkeypatch.setattr(
+        st, "_apply_migration_result", lambda result, logger: applied.append(result)
+    )
 
     st.start_media_migration(None, _Logger())
     media_host.finish()
@@ -324,15 +368,19 @@ def media_syncer(monkeypatch, save_transfer_host):
     Set the host state the resume actually consults and record sync requests.
     """
     started = []
-    monkeypatch.setattr(st.mw, "media_syncer",
-                        SimpleNamespace(start=lambda *args: started.append(args)))
+    monkeypatch.setattr(
+        st.mw, "media_syncer", SimpleNamespace(start=lambda *args: started.append(args))
+    )
     monkeypatch.setattr(st.mw, "col", object())
     monkeypatch.setattr(st.mw, "restoring_backup", False)
     return started
 
 
 def test_a_sync_turned_away_by_the_guard_is_restarted_after_capture(
-    transfer, media_host, media_syncer, monkeypatch,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
 ):
     """Clearing the guard only permits the NEXT sync; the skipped one is lost.
 
@@ -357,7 +405,9 @@ def test_a_sync_turned_away_by_the_guard_is_restarted_after_capture(
 
 
 def test_capture_does_not_start_a_sync_nobody_asked_for(
-    transfer, media_host, media_syncer,
+    transfer,
+    media_host,
+    media_syncer,
 ):
     """Only a suppressed request is resumed, not every completed scan."""
     _make_save(media_host.media / "ankimon.db", pokemon=5)
@@ -369,7 +419,10 @@ def test_capture_does_not_start_a_sync_nobody_asked_for(
 
 
 def test_media_sync_switched_off_by_the_user_is_never_resumed(
-    transfer, media_host, media_syncer, monkeypatch,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
 ):
     """The guard defers requests; it must not manufacture one."""
     monkeypatch.setattr(media_host.pm, "media_syncing_enabled", lambda: False)
@@ -383,7 +436,10 @@ def test_media_sync_switched_off_by_the_user_is_never_resumed(
 
 
 def test_a_restore_in_progress_suppresses_the_resumed_sync(
-    transfer, media_host, media_syncer, monkeypatch,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
 ):
     """Anki's own unattended sync stands down during a backup restore."""
     monkeypatch.setattr(st.mw, "restoring_backup", True)
@@ -413,7 +469,10 @@ def test_a_deferred_sync_is_resumed_only_once(transfer, media_host, media_syncer
 
 
 def test_opening_preferences_does_not_report_media_sync_as_switched_off(
-    transfer, media_host, media_syncer, monkeypatch,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
 ):
     """The guard delays a sync; it must never edit the user's setting.
 
@@ -440,7 +499,9 @@ def test_opening_preferences_does_not_report_media_sync_as_switched_off(
 
 
 def test_the_gate_and_the_release_cannot_interleave(
-    transfer, media_host, media_syncer,
+    transfer,
+    media_host,
+    media_syncer,
 ):
     """Anki reads the gate on a worker thread while release runs on the GUI.
 
@@ -547,7 +608,10 @@ def test_wal_media_save_settles_instead_of_rescanning_forever(transfer, media_ho
 
 
 def test_a_deferral_the_resume_stands_down_from_is_kept_for_later(
-    transfer, media_host, media_syncer, monkeypatch,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
 ):
     """Standing down is not being done: the request is still owed.
 
@@ -573,7 +637,9 @@ def test_a_deferral_the_resume_stands_down_from_is_kept_for_later(
 
 
 def test_a_guard_that_stays_up_schedules_its_own_rescan(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """The guard suppresses the only hook that would have brought the retry.
 
@@ -586,24 +652,31 @@ def test_a_guard_that_stays_up_schedules_its_own_rescan(
     _make_save(source, pokemon=5)
 
     def captures_nothing(media_dir):
-        return {"protected": {}, "unprotected": [source], "archives": [],
-                "archived_sources": [], "log": []}
+        return {
+            "protected": {},
+            "unprotected": [source],
+            "archives": [],
+            "archived_sources": [],
+            "log": [],
+        }
 
     monkeypatch.setattr(st, "_protect_bare_saves", captures_nothing)
     timers = []
-    monkeypatch.setattr(st.mw.progress, "single_shot",
-                        lambda ms, func, *args: timers.append((ms, func)))
+    monkeypatch.setattr(
+        st.mw.progress, "single_shot", lambda ms, func, *args: timers.append((ms, func))
+    )
     now = [100.0]
     monkeypatch.setattr(st.time, "monotonic", lambda: now[0])
 
     st.start_media_migration(None, _Logger())
     media_host.finish()
 
-    assert media_host.pm.media_syncing_enabled() is False, "the guard should still be up"
+    assert media_host.pm.media_syncing_enabled() is False, (
+        "the guard should still be up"
+    )
     # A rescue offer also uses this timer, at zero delay; the retry is the one
     # scheduled past the throttle it has to outlast.
-    retries = [entry for entry in timers
-               if entry[0] > st._MIGRATION_RETRY_DELAY * 1000]
+    retries = [entry for entry in timers if entry[0] > st._MIGRATION_RETRY_DELAY * 1000]
     assert len(retries) == 1
 
     # Firing it asks for the pass the throttle was waiting for.
@@ -613,7 +686,9 @@ def test_a_guard_that_stays_up_schedules_its_own_rescan(
 
 
 def test_the_gate_fails_open_when_the_profile_folder_cannot_be_read(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """Anki's own media_syncing_enabled is a dict lookup and cannot raise.
 
@@ -642,7 +717,10 @@ def test_the_gate_fails_open_when_the_profile_folder_cannot_be_read(
 
 
 def test_a_deferred_sync_that_cannot_be_restarted_is_logged_and_kept(
-    transfer, media_host, media_syncer, monkeypatch,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
 ):
     """The request stays owed for a later release; the log is the only trace why."""
     from Ankimon.services import services
@@ -658,12 +736,16 @@ def test_a_deferred_sync_that_cannot_be_restarted_is_logged_and_kept(
     media_host.finish()
 
     assert media_host.media in media_host.pm._ankimon_media_protection_guard["deferred"]
-    assert any("deferred media sync" in message and "shutting down" in message
-               for message in services.logger.errors)
+    assert any(
+        "deferred media sync" in message and "shutting down" in message
+        for message in services.logger.errors
+    )
 
 
 def test_a_retry_that_cannot_run_still_lets_another_be_scheduled(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """The scheduled flag is the only thing stopping a second timer.
 
@@ -675,20 +757,27 @@ def test_a_retry_that_cannot_run_still_lets_another_be_scheduled(
     _make_save(source, pokemon=5)
 
     def captures_nothing(media_dir):
-        return {"protected": {}, "unprotected": [source], "archives": [],
-                "archived_sources": [], "log": []}
+        return {
+            "protected": {},
+            "unprotected": [source],
+            "archives": [],
+            "archived_sources": [],
+            "log": [],
+        }
 
     monkeypatch.setattr(st, "_protect_bare_saves", captures_nothing)
     timers = []
-    monkeypatch.setattr(st.mw.progress, "single_shot",
-                        lambda ms, func, *args: timers.append((ms, func, args)))
+    monkeypatch.setattr(
+        st.mw.progress,
+        "single_shot",
+        lambda ms, func, *args: timers.append((ms, func, args)),
+    )
     now = [100.0]
     monkeypatch.setattr(st.time, "monotonic", lambda: now[0])
 
     st.start_media_migration(None, _Logger())
     media_host.finish()
-    retries = [entry for entry in timers
-               if entry[0] > st._MIGRATION_RETRY_DELAY * 1000]
+    retries = [entry for entry in timers if entry[0] > st._MIGRATION_RETRY_DELAY * 1000]
     assert len(retries) == 1
     # Asked for unconditionally, because Anki's own condition would drop it.
     assert retries[0][2] == (False,)
@@ -702,12 +791,15 @@ def test_a_retry_that_cannot_run_still_lets_another_be_scheduled(
 
     # A later pass can still arm one.
     st._schedule_migration_retry(None, _Logger())
-    assert len([entry for entry in timers
-                if entry[0] > st._MIGRATION_RETRY_DELAY * 1000]) == 2
+    assert (
+        len([entry for entry in timers if entry[0] > st._MIGRATION_RETRY_DELAY * 1000])
+        == 2
+    )
 
 
 def test_reopening_a_profile_captured_earlier_this_session_resumes_media_sync(
-    transfer, media_host,
+    transfer,
+    media_host,
 ):
     """A reopen must neither pause media sync again nor leave it paused.
 
@@ -746,7 +838,11 @@ def _restart(host, monkeypatch):
 
 @pytest.mark.parametrize("readable", [True, False])
 def test_an_old_save_with_a_copy_does_not_pause_media_sync_at_every_start(
-    transfer, media_host, media_syncer, monkeypatch, readable,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
+    readable,
 ):
     """The old AnkiWeb Sync left it there for good, and AnkiSync took the pause for
     media sync that is switched off."""
@@ -775,12 +871,37 @@ def test_an_old_save_with_a_copy_does_not_pause_media_sync_at_every_start(
     assert len(list(st._recovery_store(media_host.media).iterdir())) == 1
 
 
-@pytest.mark.parametrize("change", [
-    "save", "journal", "second_save", "no_copy", "short_copy", "linked_copy",
-    "linked_folder", "no_record", "damaged_record",
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "save",
+        "journal",
+        "second_save",
+        "no_copy",
+        "short_copy",
+        # The linked changes build symlinks; Windows denies creating those.
+        pytest.param(
+            "linked_copy",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="creating symlinks needs privileges on Windows"
+            ),
+        ),
+        pytest.param(
+            "linked_folder",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="creating symlinks needs privileges on Windows"
+            ),
+        ),
+        "no_record",
+        "damaged_record",
+    ],
+)
 def test_anything_new_pauses_media_sync_again_after_a_restart(
-    transfer, media_host, monkeypatch, tmp_path, change,
+    transfer,
+    media_host,
+    monkeypatch,
+    tmp_path,
+    change,
 ):
     source = _make_save(media_host.media / "ankimon.db", pokemon=5)
     st.start_media_migration(None, _Logger())
@@ -815,7 +936,9 @@ def test_anything_new_pauses_media_sync_again_after_a_restart(
 
 
 def test_a_damaged_copy_is_replaced_and_a_failed_replacement_pauses(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """Same size, other bytes: only the scan can tell. It runs in a settled profile too."""
     _make_save(media_host.media / "ankimon.db", pokemon=1)
@@ -834,10 +957,18 @@ def test_a_damaged_copy_is_replaced_and_a_failed_replacement_pauses(
 
     # Nothing can be copied now, so what was remembered no longer counts.
     _restart(media_host, monkeypatch)
-    monkeypatch.setattr(st, "_protect_bare_saves", lambda media: {
-        "protected": {}, "unprotected": [media / "ankimon.db"], "archives": [],
-        "archived_sources": [], "log": [], "store_error": "refused",
-    })
+    monkeypatch.setattr(
+        st,
+        "_protect_bare_saves",
+        lambda media: {
+            "protected": {},
+            "unprotected": [media / "ankimon.db"],
+            "archives": [],
+            "archived_sources": [],
+            "log": [],
+            "store_error": "refused",
+        },
+    )
     monkeypatch.setattr(st.mw.progress, "single_shot", lambda *a: None)
     st.start_media_migration(None, _Logger())
     media_host.finish()
@@ -871,7 +1002,11 @@ def test_one_copy_does_not_speak_for_both_old_saves(transfer, media_host, monkey
 @pytest.mark.parametrize("remembered", [True, False])
 @pytest.mark.parametrize("failure", ["scan", "dispatch"])
 def test_a_failed_check_reports_no_missing_copy_when_there_is_one(
-    transfer, media_host, monkeypatch, failure, remembered,
+    transfer,
+    media_host,
+    monkeypatch,
+    failure,
+    remembered,
 ):
     _make_save(media_host.media / "ankimon.db", pokemon=5)
     if remembered:
@@ -898,7 +1033,10 @@ def test_a_failed_check_reports_no_missing_copy_when_there_is_one(
 
 @pytest.mark.parametrize("reaches_the_disk", [True, False])
 def test_only_a_copy_that_reached_the_disk_is_remembered(
-    transfer, media_host, monkeypatch, reaches_the_disk,
+    transfer,
+    media_host,
+    monkeypatch,
+    reaches_the_disk,
 ):
     """The record outlives a power cut, so the copy has to as well."""
     from Ankimon import save_import
@@ -925,7 +1063,11 @@ def test_only_a_copy_that_reached_the_disk_is_remembered(
 
 @pytest.mark.parametrize("asked", [False, True])
 def test_the_end_of_a_pause_starts_the_ankisync_check_once(
-    transfer, media_host, media_syncer, monkeypatch, asked,
+    transfer,
+    media_host,
+    media_syncer,
+    monkeypatch,
+    asked,
 ):
     from Ankimon.services import services
 
@@ -945,7 +1087,9 @@ def test_the_end_of_a_pause_starts_the_ankisync_check_once(
     assert len(scans) == (not asked)
 
 
-def test_a_pause_does_not_hide_the_players_own_setting(transfer, media_host, media_syncer):
+def test_a_pause_does_not_hide_the_players_own_setting(
+    transfer, media_host, media_syncer
+):
     pm = media_host.pm
     assert st.media_sync_wanted(pm) and not st.media_sync_paused(pm)
     _make_save(media_host.media / "ankimon.db", pokemon=5)
@@ -959,7 +1103,9 @@ def test_a_pause_does_not_hide_the_players_own_setting(transfer, media_host, med
     assert media_syncer == []
 
 
-def test_arming_the_guard_on_profile_open_lists_no_directory(transfer, media_host, monkeypatch):
+def test_arming_the_guard_on_profile_open_lists_no_directory(
+    transfer, media_host, monkeypatch
+):
     """The guard runs on the GUI thread before profile open does anything else.
 
     It globbed the whole of collection.media twice, for a fingerprint it then
@@ -973,6 +1119,7 @@ def test_arming_the_guard_on_profile_open_lists_no_directory(transfer, media_hos
         def listing(*args, **kwargs):
             listings.append((name, args))
             return real(*args, **kwargs)
+
         return listing
 
     monkeypatch.setattr(Path, "glob", counted("glob", Path.glob))
@@ -986,7 +1133,9 @@ def test_arming_the_guard_on_profile_open_lists_no_directory(transfer, media_hos
 
 
 def test_a_retry_that_fires_before_the_throttle_ends_arms_another(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """Qt rounds a 30 s timer to whole seconds and can fire it half a second early.
 
@@ -998,20 +1147,27 @@ def test_a_retry_that_fires_before_the_throttle_ends_arms_another(
     _make_save(source, pokemon=5)
 
     def captures_nothing(media_dir):
-        return {"protected": {}, "unprotected": [source], "archives": [],
-                "archived_sources": [], "log": []}
+        return {
+            "protected": {},
+            "unprotected": [source],
+            "archives": [],
+            "archived_sources": [],
+            "log": [],
+        }
 
     monkeypatch.setattr(st, "_protect_bare_saves", captures_nothing)
     timers = []
-    monkeypatch.setattr(st.mw.progress, "single_shot",
-                        lambda ms, func, *args: timers.append((ms, func)))
+    monkeypatch.setattr(
+        st.mw.progress, "single_shot", lambda ms, func, *args: timers.append((ms, func))
+    )
     now = [100.0]
     monkeypatch.setattr(st.time, "monotonic", lambda: now[0])
 
     st.start_media_migration(None, _Logger())
     media_host.finish()
-    [(_, retry)] = [entry for entry in timers
-                    if entry[0] > st._MIGRATION_RETRY_DELAY * 1000]
+    [(_, retry)] = [
+        entry for entry in timers if entry[0] > st._MIGRATION_RETRY_DELAY * 1000
+    ]
 
     now[0] += st._MIGRATION_RETRY_DELAY - 0.5
     timers.clear()
@@ -1028,7 +1184,9 @@ def test_a_retry_that_fires_before_the_throttle_ends_arms_another(
 
 
 def test_a_rerun_for_a_profile_that_closed_mid_scan_is_dropped(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """File > Switch Profile during a scan leaves the profile manager showing.
 
@@ -1051,7 +1209,8 @@ def test_a_rerun_for_a_profile_that_closed_mid_scan_is_dropped(
 
 
 def test_an_unreadable_wal_save_is_archived_once_however_often_it_is_read(
-    transfer, media_host,
+    transfer,
+    media_host,
 ):
     """Every read-only open restamps -shm, so archiving it made each pass new.
 
@@ -1075,21 +1234,31 @@ def test_an_unreadable_wal_save_is_archived_once_however_often_it_is_read(
 
 
 def _pause_notice():
-    [text] = [call.args[0] for call in st.showWarning.call_args_list
-              if "Media sync is paused" in call.args[0]]
+    [text] = [
+        call.args[0]
+        for call in st.showWarning.call_args_list
+        if "Media sync is paused" in call.args[0]
+    ]
     return text
 
 
 def test_the_pause_notice_promises_a_timed_retry_when_one_is_armed(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """The guard rescans by itself; a restart mid-review is what its timer avoids."""
     source = media_host.media / "ankimon.db"
     _make_save(source, pokemon=1)
 
     def captures_nothing(media_dir):
-        return {"protected": {}, "unprotected": [source], "archives": [],
-                "archived_sources": [], "log": []}
+        return {
+            "protected": {},
+            "unprotected": [source],
+            "archives": [],
+            "archived_sources": [],
+            "log": [],
+        }
 
     monkeypatch.setattr(st, "_protect_bare_saves", captures_nothing)
     monkeypatch.setattr(st, "_LAST_PROTECTION_NOTICE", None)
@@ -1104,7 +1273,9 @@ def test_the_pause_notice_promises_a_timed_retry_when_one_is_armed(
 
 
 def test_a_scan_that_could_not_be_dispatched_promises_no_timed_retry(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """No timer is armed there, and arming one would repeat its own warning.
 
@@ -1127,7 +1298,9 @@ def test_a_scan_that_could_not_be_dispatched_promises_no_timed_retry(
 
 
 def test_reopening_within_the_throttle_restores_a_verdict_that_released_the_guard(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """An archived but unverified save leaves nothing uncaptured and arms no retry.
 
@@ -1140,8 +1313,13 @@ def test_reopening_within_the_throttle_restores_a_verdict_that_released_the_guar
     archive = media_host.media.parent / "ankimon-media-recovery" / "unverified.zip"
 
     def archives_without_verifying(media_dir):
-        return {"protected": {}, "unprotected": [source], "archives": [archive],
-                "archived_sources": [source], "log": []}
+        return {
+            "protected": {},
+            "unprotected": [source],
+            "archives": [archive],
+            "archived_sources": [source],
+            "log": [],
+        }
 
     monkeypatch.setattr(st, "_protect_bare_saves", archives_without_verifying)
     monkeypatch.setattr(st.time, "monotonic", lambda: 100.0)
@@ -1161,9 +1339,14 @@ def test_reopening_within_the_throttle_restores_a_verdict_that_released_the_guar
     assert media_host.pm.media_syncing_enabled() is True
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs privileges on Windows")
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 def test_a_media_recovery_folder_that_is_a_link_is_not_written_through(
-    transfer, media_host, tmp_path, monkeypatch,
+    transfer,
+    media_host,
+    tmp_path,
+    monkeypatch,
 ):
     """The copies hold the save's credentials, and a link carries them elsewhere.
 
@@ -1195,13 +1378,17 @@ def test_a_media_recovery_folder_that_is_a_link_is_not_written_through(
     assert "locking" not in notice
     # Fixing the folder is enough while the retry timer runs; no restart needed.
     assert ("about every 30 seconds" in notice) is bool(
-        st._MIGRATION_SCAN_STATE.get("retry_scheduled"))
+        st._MIGRATION_SCAN_STATE.get("retry_scheduled")
+    )
 
 
 @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX ownership")
 @pytest.mark.parametrize("owned", [True, False])
 def test_a_media_recovery_folder_that_refuses_chmod_is_used_only_when_owned(
-    transfer, media_host, monkeypatch, owned,
+    transfer,
+    media_host,
+    monkeypatch,
+    owned,
 ):
     """FAT and exFAT volumes refuse chmod, and so does another account's folder.
 
@@ -1235,15 +1422,21 @@ def test_a_media_recovery_folder_that_refuses_chmod_is_used_only_when_owned(
         assert "locking" not in notice
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs privileges on Windows")
-def test_a_linked_media_recovery_store_is_not_searched_for_rescues(transfer, media_host, tmp_path):
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
+def test_a_linked_media_recovery_store_is_not_searched_for_rescues(
+    transfer, media_host, tmp_path
+):
     """A save behind a link would be ranked and offered for installation.
 
     That holds for a linked folder and for a linked copy inside a real one.
     """
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    planted = _make_save(elsewhere / st._protected_copy_name("ankimon.db", "0" * 32), pokemon=99)
+    planted = _make_save(
+        elsewhere / st._protected_copy_name("ankimon.db", "0" * 32), pokemon=99
+    )
     store = st._recovery_store(media_host.media)
     store.symlink_to(elsewhere, target_is_directory=True)
     assert st._recovery_candidate_paths(media_host.media, "ankimon.db") == []
@@ -1254,15 +1447,26 @@ def test_a_linked_media_recovery_store_is_not_searched_for_rescues(transfer, med
     assert st._recovery_candidate_paths(media_host.media, "ankimon.db") == []
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs privileges on Windows")
-def test_browse_does_not_open_or_change_a_linked_recovery_folder(transfer, tmp_path, monkeypatch):
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
+def test_browse_does_not_open_or_change_a_linked_recovery_folder(
+    transfer, tmp_path, monkeypatch
+):
     """mkdir, chmod and the file manager would all act on wherever the link points."""
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     elsewhere.chmod(0o755)
-    (transfer.active.parent / "ankimon_recovery").symlink_to(elsewhere, target_is_directory=True)
+    (transfer.active.parent / "ankimon_recovery").symlink_to(
+        elsewhere, target_is_directory=True
+    )
     opened = []
-    monkeypatch.setattr(sys.modules["aqt.utils"], "openFolder", lambda path: opened.append(path), raising=False)
+    monkeypatch.setattr(
+        sys.modules["aqt.utils"],
+        "openFolder",
+        lambda path: opened.append(path),
+        raising=False,
+    )
 
     st.browse_recovered_saves()
 
@@ -1271,10 +1475,15 @@ def test_browse_does_not_open_or_change_a_linked_recovery_folder(transfer, tmp_p
     assert "is a link" in st.showWarning.call_args.args[0]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs privileges on Windows")
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
 @pytest.mark.parametrize("readable", [True, False])
 def test_a_linked_copy_in_the_media_recovery_store_is_never_adopted(
-    transfer, media_host, tmp_path, readable,
+    transfer,
+    media_host,
+    tmp_path,
+    readable,
 ):
     """A link holds a copy's name, but its bytes live wherever it points.
 
@@ -1304,8 +1513,12 @@ def test_a_linked_copy_in_the_media_recovery_store_is_never_adopted(
     assert again != first
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs privileges on Windows")
-def test_a_linked_media_recovery_store_keeps_the_scan_armed(transfer, media_host, tmp_path):
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating symlinks needs privileges on Windows"
+)
+def test_a_linked_media_recovery_store_keeps_the_scan_armed(
+    transfer, media_host, tmp_path
+):
     """Refused is not empty: the copies behind the link were never read.
 
     Settling as empty would never look again, so after the link is replaced
@@ -1321,7 +1534,9 @@ def test_a_linked_media_recovery_store_keeps_the_scan_armed(transfer, media_host
     assert any("is a link" in message for _, message in result["log"])
 
 
-def test_a_junction_is_refused_wherever_a_linked_recovery_folder_is(transfer, media_host, monkeypatch):
+def test_a_junction_is_refused_wherever_a_linked_recovery_folder_is(
+    transfer, media_host, monkeypatch
+):
     """A junction is not a symlink, so every recovery-folder check asks about both."""
     from Ankimon import save_import
 
@@ -1329,9 +1544,16 @@ def test_a_junction_is_refused_wherever_a_linked_recovery_folder_is(transfer, me
     pre_import = transfer.active.parent / "ankimon_recovery"
     store.mkdir(exist_ok=True)
     pre_import.mkdir(exist_ok=True)
-    monkeypatch.setattr(save_import, "_is_junction", lambda path: Path(path) in (store, pre_import))
+    monkeypatch.setattr(
+        save_import, "_is_junction", lambda path: Path(path) in (store, pre_import)
+    )
     opened = []
-    monkeypatch.setattr(sys.modules["aqt.utils"], "openFolder", lambda path: opened.append(path), raising=False)
+    monkeypatch.setattr(
+        sys.modules["aqt.utils"],
+        "openFolder",
+        lambda path: opened.append(path),
+        raising=False,
+    )
 
     for create in (False, True):
         with pytest.raises(OSError, match="is a link"):
@@ -1344,7 +1566,10 @@ def test_a_junction_is_refused_wherever_a_linked_recovery_folder_is(transfer, me
 
 @pytest.mark.parametrize("bare_save", [False, True])
 def test_checking_a_settled_profile_lists_collection_media_only_on_the_worker(
-    transfer, media_host, monkeypatch, bare_save,
+    transfer,
+    media_host,
+    monkeypatch,
+    bare_save,
 ):
     """Profile open and every media-sync stop start this on the GUI thread.
 
@@ -1370,6 +1595,7 @@ def test_checking_a_settled_profile_lists_collection_media_only_on_the_worker(
         def listing(*args, **kwargs):
             listings.append((name, threading.get_ident()))
             return real(*args, **kwargs)
+
         return listing
 
     monkeypatch.setattr(Path, "glob", counted("glob", Path.glob))
@@ -1386,13 +1612,17 @@ def test_checking_a_settled_profile_lists_collection_media_only_on_the_worker(
         media_host.finish()
 
     assert [name for name, thread in listings if thread == gui] == []
-    assert [name for name, thread in listings if thread != gui], "nothing checked the folder"
+    assert [name for name, thread in listings if thread != gui], (
+        "nothing checked the folder"
+    )
     assert media_host.pm.media_syncing_enabled() is True
     assert st._MIGRATION_SCAN_STATE["running"] is False
 
 
 def test_a_save_that_lands_after_a_profile_settled_is_still_scanned(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """Whichever thread confirms a settled profile, it must still see a newcomer.
 
@@ -1418,13 +1648,16 @@ def test_a_save_that_lands_after_a_profile_settled_is_still_scanned(
         media_host.finish()
     assert scans == []
 
-    _make_save(media_host.media / "_addons21_ankimon.db", pokemon=42, badges=8, history=99)
+    _make_save(
+        media_host.media / "_addons21_ankimon.db", pokemon=42, badges=8, history=99
+    )
     gui, listings = threading.get_ident(), []
 
     def counted(real):
         def listing(*args, **kwargs):
             listings.append(threading.get_ident())
             return real(*args, **kwargs)
+
         return listing
 
     monkeypatch.setattr(Path, "glob", counted(Path.glob))
@@ -1438,7 +1671,9 @@ def test_a_save_that_lands_after_a_profile_settled_is_still_scanned(
 
 
 def test_a_media_sync_stop_does_not_pause_a_settled_profile_while_its_check_runs(
-    transfer, media_host, media_syncer,
+    transfer,
+    media_host,
+    media_syncer,
 ):
     """Every media-sync stop starts a pass, not only a profile open.
 
@@ -1453,18 +1688,21 @@ def test_a_media_sync_stop_does_not_pause_a_settled_profile_while_its_check_runs
     assert st._migration_done()
     assert media_host.pm.media_syncing_enabled() is True
 
-    st.start_media_migration(None, _Logger())      # media_sync_did_start_or_stop(False)
+    st.start_media_migration(None, _Logger())  # media_sync_did_start_or_stop(False)
     assert len(media_host.queued) == 1
     assert media_host.pm.media_syncing_enabled() is True
     media_host.finish()
 
     assert media_host.pm.media_syncing_enabled() is True
-    assert media_syncer == []                       # nothing was turned away to replay
+    assert media_syncer == []  # nothing was turned away to replay
 
 
 @pytest.mark.parametrize("stale", [False, True])
 def test_a_settled_check_that_cannot_be_dispatched_warns_only_when_the_settle_is_stale(
-    transfer, media_host, monkeypatch, stale,
+    transfer,
+    media_host,
+    monkeypatch,
+    stale,
 ):
     """Whether the settle still holds is the question the worker was dispatched for.
 
@@ -1476,7 +1714,9 @@ def test_a_settled_check_that_cannot_be_dispatched_warns_only_when_the_settle_is
     media_host.finish()
     assert st._migration_done()
     if stale:
-        _make_save(media_host.media / "_addons21_ankimon.db", pokemon=42, badges=8, history=99)
+        _make_save(
+            media_host.media / "_addons21_ankimon.db", pokemon=42, badges=8, history=99
+        )
 
     def refused(*args, **kwargs):
         raise RuntimeError("executor stopped")
@@ -1491,14 +1731,18 @@ def test_a_settled_check_that_cannot_be_dispatched_warns_only_when_the_settle_is
 
 
 def test_a_failed_scan_does_not_report_a_save_this_session_captured_as_uncaptured(
-    transfer, media_host, monkeypatch,
+    transfer,
+    media_host,
+    monkeypatch,
 ):
     """Media sync stays on for that save, so calling it uncaptured and paused is wrong twice."""
     _make_save(media_host.media / "ankimon.db", pokemon=1)
     st.start_media_migration(None, _Logger())
     media_host.finish()
     assert st._migration_done()
-    _make_save(media_host.media / "_addons21_ankimon.db", pokemon=42, badges=8, history=99)
+    _make_save(
+        media_host.media / "_addons21_ankimon.db", pokemon=42, badges=8, history=99
+    )
 
     def broken(*args, **kwargs):
         raise RuntimeError("scan failed")
@@ -1515,5 +1759,7 @@ def test_a_failed_scan_does_not_report_a_save_this_session_captured_as_uncapture
 
     warnings = [call.args[0] for call in st.showWarning.call_args_list]
     assert any("comparison failed" in text for text in warnings)
-    assert not any("Could not create a verified recovery save" in text for text in warnings)
+    assert not any(
+        "Could not create a verified recovery save" in text for text in warnings
+    )
     assert media_host.pm.media_syncing_enabled() is True

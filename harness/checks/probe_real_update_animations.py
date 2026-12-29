@@ -8,6 +8,7 @@ text, but a player who updates always gets one.
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -47,7 +48,16 @@ def with_icons(addon_dir, folder):
     icons.mkdir(parents=True)
     for part in addon_dir.iterdir():
         if part.name != "user_files":
-            (copy / part.name).symlink_to(part)
+            link = copy / part.name
+            try:
+                link.symlink_to(part)
+            except OSError:
+                # Windows without developer mode: no symlinks. A copy works
+                # the same for the page, it is only slower to build.
+                if part.is_dir():
+                    shutil.copytree(part, link)
+                else:
+                    shutil.copy2(part, link)
     picture = QImage(30, 30, QImage.Format.Format_RGB32)
     picture.fill(Qt.GlobalColor.gray)
     script = "ankimon_manager_web/update_manager/update_manager.js"

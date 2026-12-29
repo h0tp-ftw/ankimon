@@ -486,7 +486,9 @@ def test_automatic_branch_prompt_waits_for_idle_and_discards_old_profile_results
             "addon_version": changelog.addon_ver,
         },
     )
-    prompts = types.ModuleType("Ankimon.pyobj.update_dialog")
+    prompts = types.ModuleType(
+        "Ankimon.dialog_boxes.update_and_version.update_and_version"
+    )
     prompts.show_branch_update_prompt = MagicMock()
     monkeypatch.setitem(sys.modules, prompts.__name__, prompts)
     queued, idle = [], []
@@ -555,7 +557,9 @@ def test_changelog_started_before_profile_open_waits_for_first_idle_window(monke
 def test_a_release_is_not_offered_once_it_is_installed(
     monkeypatch, installed_meanwhile
 ):
-    prompts = types.ModuleType("Ankimon.pyobj.update_dialog")
+    prompts = types.ModuleType(
+        "Ankimon.dialog_boxes.update_and_version.update_and_version"
+    )
     prompts.show_release_update_prompt = MagicMock()
     monkeypatch.setitem(sys.modules, prompts.__name__, prompts)
     queued, idle, marks = [], [], {}
@@ -611,7 +615,9 @@ def test_an_update_is_offered_once_ankimon_has_started(monkeypatch, ends):
 def test_a_newer_release_is_marked(monkeypatch, tag, waits):
     window = types.SimpleNamespace(col=object())
     queued, marks = [], []
-    prompts = types.ModuleType("Ankimon.pyobj.update_dialog")
+    prompts = types.ModuleType(
+        "Ankimon.dialog_boxes.update_and_version.update_and_version"
+    )
     prompts.show_release_update_prompt = MagicMock()
     monkeypatch.setitem(sys.modules, prompts.__name__, prompts)
     monkeypatch.setattr(changelog, "mw", window)

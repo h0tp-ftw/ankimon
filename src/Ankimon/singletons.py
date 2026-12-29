@@ -265,7 +265,7 @@ def get_credits():
 
 def get_version_dialog():
     def _build():
-        from .gui_entities import Version_Dialog
+        from .dialog_boxes.update_and_version.update_and_version import Version_Dialog
 
         return Version_Dialog()
 

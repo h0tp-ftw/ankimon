@@ -126,7 +126,8 @@ def test_older_browsers_get_the_styles(anki, chromium):
 def test_the_pages_dont_know_the_styles_for_older_versions():
     """Loaded from a page, they would reach the newest Anki too."""
     names = [
-        str(path.relative_to(SRC))
+        # Forward slashes, so the expected names hold on every platform.
+        path.relative_to(SRC).as_posix()
         for path in SRC.rglob("*")
         if path.suffix in (".html", ".css", ".js", ".py")
         and "user_files" not in path.parts
