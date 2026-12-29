@@ -2643,13 +2643,16 @@ class AnkimonItemsWeb(QDialog):
                     document.head.appendChild(style);
                 }}
                 document.querySelectorAll('*').forEach((element) => {{
+                    // The HUD preview's picture is its own artwork: its
+                    // switches say what shows, not Show Sprites.
+                    if (element.classList.contains('hud-picture')) return;
                     const background = getComputedStyle(element).backgroundImage;
                     if (background.includes('.png') || background.includes('.gif')) {{
                         element.classList.add('ankimon-raster-background');
                     }}
                 }});
                 style.textContent = show ? '' : `
-                    img[src*=".png"], img[src*=".gif"] {{ visibility: hidden !important; }}
+                    img[src*=".png"]:not(.live-sprite), img[src*=".gif"] {{ visibility: hidden !important; }}
                     [style*=".png"], [style*=".gif"] {{ background-image: none !important; }}
                     .ankimon-raster-background {{ background-image: none !important; }}
                     .update-manager-logo {{ display: none !important; }}
