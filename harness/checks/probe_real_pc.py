@@ -2242,8 +2242,13 @@ def evolution(pc):
         """Tiles grow with the window, but never into each other."""
         for size in sizes:
             pc.window.resize(*size)
-            pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-            pc.settle()
+            # A narrower window closes the details a beat later, so read the
+            # panel only once the page has the size (and its media queries).
+            pc.until(
+                lambda size=size: pc.read("[innerWidth, innerHeight]"),
+                list(size),
+                "the size",
+            )
             for key in keys:
                 if pc.visible("#close-panel"):
                     pc.click("#close-panel")
@@ -2263,8 +2268,11 @@ def evolution(pc):
     # The pop-up is as wide as it needs to be, and fits in a small window.
     for size in SIZES:
         pc.window.resize(*size)
-        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-        pc.settle()
+        pc.until(
+            lambda size=size: pc.read("[innerWidth, innerHeight]"),
+            list(size),
+            "the size",
+        )
         for key in ("applin", "eevee"):
             if pc.visible("#close-panel"):
                 pc.click("#close-panel")
