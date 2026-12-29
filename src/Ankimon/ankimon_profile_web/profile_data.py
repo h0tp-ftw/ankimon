@@ -1073,6 +1073,19 @@ class ProfileData:
             "saved_ids": clean_ids,
         }
 
+    def _shown_name(self, individual_id):
+        """The Pokémon's nickname, or its species name."""
+        try:
+            p = services.db.get_pokemon(individual_id)
+        except Exception:
+            return ""
+        if not p:
+            return ""
+        return (
+            str(p.get("nickname") or "").strip()
+            or _local_species_name(p.get("name"), p.get("id"))
+        )
+
     def handle_set_team_member(self, individual_id, member):
         """Add one Pokémon to the saved team, or take it out.
 
@@ -1090,14 +1103,28 @@ class ProfileData:
         elif not member and individual_id in ids:
             ids = [saved for saved in ids if saved != individual_id]
         xp_share = self.settings_obj.get("trainer.xp_share") or None
-        return self.handle_save_team(ids, xp_share, None, self._saved_team_ids())
+        result = self.handle_save_team(ids, xp_share, None, self._saved_team_ids())
+        if result.get("ok") and (name := self._shown_name(individual_id)):
+            result["message"] = (
+                f"{name} is added to your team!"
+                if member
+                else f"{name} is removed from your team"
+            )
+        return result
 
     def handle_set_xp_share(self, individual_id, share):
         """Let one Pokémon hold the XP Share, or nobody."""
         xp_share = str(individual_id) if share else None
-        return self.handle_save_team(
+        result = self.handle_save_team(
             self._saved_team_ids(), xp_share, None, self._saved_team_ids()
         )
+        if result.get("ok") and (name := self._shown_name(individual_id)):
+            result["message"] = (
+                f"{name} now holds XP Share!"
+                if share
+                else f"{name} no longer holds XP Share"
+            )
+        return result
 
     # ------------------------------------------------------------------
     # Trainer sprite picker

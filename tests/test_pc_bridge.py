@@ -128,18 +128,27 @@ def test_slots_reach_the_save(pc):
 def test_team_commands_save_like_the_team_screen(pc):
     bridge, settings = pc.bridge, pc.window.profile_data.settings_obj
     answer = bridge.setTeamMember("riolu", True)
-    assert (answer["ok"], answer["message"]) == (True, "Team saved.")
+    assert (answer["ok"], answer["message"]) == (True, "Riolu is added to your team!")
     assert [row["individual_id"] for row in pc.db.get_team()] == ["riolu"]
     assert answer["details"]["in_team"] is True
 
-    assert bridge.setTeamMember("riolu", False)["ok"]
+    answer = bridge.setTeamMember("riolu", False)
+    assert answer["ok"] and answer["message"] == "Riolu is removed from your team"
     assert pc.db.get_team() == []
 
     answer = bridge.setXpShare("riolu", True)
-    assert answer["ok"] and answer["details"]["xp_share"] is True
+    assert (
+        answer["ok"],
+        answer["message"],
+        answer["details"]["xp_share"],
+    ) == (True, "Riolu now holds XP Share!", True)
     assert settings.get("trainer.xp_share") == "riolu"
 
-    assert bridge.setXpShare("riolu", False)["details"]["xp_share"] is False
+    answer = bridge.setXpShare("riolu", False)
+    assert (
+        answer["message"],
+        answer["details"]["xp_share"],
+    ) == ("Riolu no longer holds XP Share", False)
     assert not settings.get("trainer.xp_share")
 
 
