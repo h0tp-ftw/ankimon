@@ -840,10 +840,17 @@ class PokemonObject:
         # condition or stat stages, so without this the incoming Pokémon would
         # take over the outgoing one's poison, confusion or boosts.
         outgoing_id = getattr(self, "individual_id", None)
+        outgoing_species = getattr(self, "id", None)
         # to_dict() has neither. For the same Pokémon, that takes nothing away.
         if "gift_id" in kwargs or kwargs.get("individual_id", outgoing_id) != outgoing_id:
             self.gift_id = kwargs.get("gift_id")
             self.gift_from = kwargs.get("gift_from")
+        if (
+            "special_form" in kwargs
+            or kwargs.get("individual_id", outgoing_id) != outgoing_id
+            or kwargs.get("id", outgoing_species) != outgoing_species
+        ):
+            self.special_form = kwargs.get("special_form")
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
             if bench:
                 bench_outgoing(self)

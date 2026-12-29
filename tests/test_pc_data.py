@@ -921,6 +921,35 @@ def test_release_retains_special_form_in_history(pc):
     assert owned_cosmetic_forms(services.db, include_history=False) == {}
 
 
+def test_update_stats_clears_stale_special_form_on_species_or_individual_switch():
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+    mon = PokemonObject(
+        id=25,
+        name="Pikachu",
+        type=["Electric"],
+        shiny=False,
+        level=10,
+        ability="static",
+        gender="M",
+        growth_rate="medium",
+        captured_date="2026-01-01",
+        tier="Normal",
+        individual_id="pika-1",
+        special_form="original-cap",
+    )
+    mon.update_stats(level=12)
+    assert mon.special_form == "original-cap"
+
+    mon.update_stats(id=143, name="Snorlax")
+    assert mon.special_form is None
+    assert mon.display_name == "Snorlax"
+
+    mon.special_form = "original-cap"
+    mon.update_stats(individual_id="pika-2", id=143, name="Snorlax")
+    assert mon.special_form is None
+
+
 def test_a_release_can_reach_the_goal_of_a_wish(pc, settings):
     from Ankimon.functions import item_wishlist
 
