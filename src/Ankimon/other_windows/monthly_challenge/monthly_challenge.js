@@ -65,8 +65,15 @@
         const details = $('details');
         if (shown.owned) {
             const owned = shown.owned_details;
-            const lead = el('p', 'lead', 'You already have this month\u2019s ');
-            lead.append(nameNode(owned.name, owned.shiny), '!');
+            let lead;
+            if (owned.name && owned.name !== shown.species) {
+                lead = el('p', 'lead', 'Such a milestone! Your ');
+                lead.append(nameNode(shown.species, owned.shiny), ' has evolved to ');
+                lead.append(nameNode(owned.name, owned.shiny), '!');
+            } else {
+                lead = el('p', 'lead', 'You already have this month\u2019s ');
+                lead.append(nameNode(owned.name, owned.shiny), '!');
+            }
             const facts = el('dl', 'facts');
             for (const [name, value] of [['Level', owned.level], ['Pokémon Defeated', owned.defeated]]) {
                 facts.append(el('div', '', el('dt', '', name), el('dd', '', String(value))));
@@ -80,6 +87,64 @@
         details.replaceChildren(...words);
     }
 
+    // The star line: see this month's Pokémon where it lives, in the PC.
+    function paintStar() {
+        const star = $('star');
+        const owned = shown.owned_details;
+        if (!shown.owned || !shown.star || !owned) {
+            star.classList.add('hidden');
+            return;
+        }
+        star.classList.remove('hidden');
+        star.replaceChildren('What are you waiting for? Visit your star ');
+        const link = el('button', 'px-link', nameNode(owned.name, owned.shiny));
+        link.type = 'button';
+        link.addEventListener('click', () => bridge.openStar(shown.star));
+        star.append(link, '!');
+    }
+
+    // The season that decorates the stage, from today's month.
+    const seasonName = () => {
+        const month = new Date().getMonth();  // 0 is January
+        return month === 11 || month <= 1 ? 'winter'
+            : month <= 4 ? 'spring'
+            : month <= 7 ? 'summer' : 'autumn';
+    };
+    const SEASON_COLORS = {
+        winter: ['#ffffff', '#eef3f8', '#dfe8f1'],
+        spring: ['#7cbf5f', '#6aa84f', '#8fce6b', '#5c9a44'],
+        autumn: ['#b5442a', '#c1502e', '#a8552f', '#8b4a2b'],
+    };
+
+    // Columns of pixel squares drop down the stage, swaying as they fall.
+    function paintSeason() {
+        const stage = $('mc-stage');
+        const old = stage.querySelector('.season');
+        if (old) old.remove();
+        if (!shown?.sprites) return;
+        const kind = seasonName();
+        const layer = el('div', `season season-${kind}`);
+        layer.setAttribute('aria-hidden', 'true');
+        if (kind === 'summer') {
+            layer.append(el('i', 'rays'), el('i', 'sun'));
+        } else {
+            const colors = SEASON_COLORS[kind];
+            for (let n = 0; n < 14; n += 1) {
+                const drop = el('i', 'drop');
+                drop.style.setProperty('--x', `${8 + Math.round(Math.random() * 11) * 16}px`);
+                drop.style.setProperty('--size', `${3 + Math.round(Math.random())}px`);
+                drop.style.setProperty('--color', colors[Math.floor(Math.random() * colors.length)]);
+                drop.style.setProperty('--fall', `${(5 + Math.random() * 4).toFixed(2)}s`);
+                drop.style.setProperty('--delay', `${(-Math.random() * 9).toFixed(2)}s`);
+                drop.style.setProperty('--sway', `${(1.2 + Math.random() * 1.4).toFixed(2)}s`);
+                drop.style.setProperty('--sidestep',
+                    `${Math.random() < 0.5 ? '-' : ''}${3 + Math.round(Math.random() * 2)}px`);
+                layer.append(drop);
+            }
+        }
+        stage.append(layer);
+    }
+
     function paint() {
         const title = $('challenge-title');
         title.replaceChildren(`It\u2019s ${shown.month}! This month\u2019s Pokémon is... `);
@@ -88,6 +153,8 @@
         paintDetails();
         $('accept').disabled = !shown.accept_enabled;
         $('reject').disabled = !shown.reject_enabled;
+        paintStar();
+        paintSeason();
         fitPortrait();
     }
 

@@ -37,8 +37,62 @@ body { margin: 0; }
 .facts dd { margin: 0; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-bright); }
 #details .px-book { margin: 0; }
 
+#star { margin: 0; font-size: 0.85rem; color: var(--text-main); }
+#star .px-link { font: inherit; }
 #tip { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
 #tip .px-link { font: inherit; }
+
+/* The season on the stage: pixel squares rain down the columns with a
+   randomised jiggle; in summer a pixel sun with long, circling rays.
+   Everything stops under prefers-reduced-motion, and the drops then wait
+   above the stage, out of sight. */
+.season { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.season .drop { position: absolute; top: -8px; left: var(--x); }
+.season .drop::before {
+    content: "";
+    display: block;
+    width: var(--size, 3px);
+    height: var(--size, 3px);
+    background: var(--color, #fff);
+}
+.season-summer .sun {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 4px;
+    height: 4px;
+    background: #ffd75e;
+    box-shadow: 4px 0 #ffd75e, -4px 0 #ffd75e, 0 4px #ffd75e, 0 -4px #ffd75e,
+                4px -4px #ffd75e, -4px -4px #ffd75e, 4px 4px #ffd75e, -4px 4px #ffd75e,
+                8px 0 #ffd75e, -8px 0 #ffd75e, 0 8px #ffd75e, 0 -8px #ffd75e;
+}
+.season-summer .rays {
+    position: absolute;
+    left: 24px;
+    top: -144px;
+    width: 320px;
+    height: 320px;
+    background: repeating-conic-gradient(
+        from 0deg at 50% 50%,
+        rgba(255, 213, 94, 0.22) 0deg 10deg, transparent 10deg 28deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .season .drop {
+        animation: mc-fall var(--fall, 7s) linear infinite;
+        animation-delay: var(--delay, 0s);
+    }
+    .season .drop::before {
+        animation: mc-jiggle var(--sway, 1.6s) steps(2, end) infinite;
+    }
+    .season-summer .rays { animation: mc-rays 36s linear infinite; }
+}
+@keyframes mc-fall { to { transform: translateY(200px); } }
+@keyframes mc-jiggle {
+    0%, 100% { transform: translateX(0); }
+    50% { transform: translateX(var(--sidestep, 4px)); }
+}
+@keyframes mc-rays { to { transform: rotate(360deg); } }
 
 #actions { display: flex; align-items: center; gap: 10px; }
 #gap { flex: 1; }

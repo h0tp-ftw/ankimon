@@ -41,6 +41,11 @@ class MonthlyChallengeBridge(QObject):
         """The page's Close button: leave the window without a decision."""
         self._w.close_window()
 
+    @pyqtSlot(str)
+    def openStar(self, individual_id):
+        """The page's star link: see this Pokémon in the Pokémon PC."""
+        self._w.open_star(str(individual_id))
+
     @pyqtSlot(result="QVariant")
     def openDiscord(self):
         """Where the challenge is talked about. The page only says when."""

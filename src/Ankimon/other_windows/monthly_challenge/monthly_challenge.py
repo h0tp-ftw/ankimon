@@ -826,6 +826,21 @@ def _sprite_payload(pokemon):
         return None
 
 
+def _open_pokemon_pc(individual_id, parent=None):
+    """Open the Pokémon PC with one Pokémon's details panel showing."""
+    from ...singletons import get_items_window
+
+    window = get_items_window()
+    window.pending_pc_pokemon = str(individual_id)
+    if window.isMinimized():
+        window.showNormal()
+    if window.current_screen != "pc":
+        window.load_screen("pc")
+    window.show()
+    window.raise_()
+    window.activateWindow()
+
+
 def _monthly_challenge_payload(challenge_pokemon, description, owned_pokemon):
     """Everything the page shows, decided once before the window opens."""
     now = datetime.now()
@@ -858,6 +873,8 @@ def _monthly_challenge_payload(challenge_pokemon, description, owned_pokemon):
         "reject_enabled": owned_pokemon is not None,
         "sprites": show_sprites,
         "sprite": _sprite_payload(shown) if show_sprites and shown else None,
+        # The owned Pokémon's id, for the page's "visit your star" link.
+        "star": (owned_pokemon or {}).get("individual_id"),
         "discord_url": DISCORD_URL,
         # The confirmations are pop-ups of the page. Their sentences live here,
         # with the rest of what the window says.
@@ -1028,6 +1045,17 @@ class MonthlyChallengeWindow(QDialog):
                 f"{json.dumps(not sprites)}); showChallenge({json.dumps(self._payload)});"
             )
 
+    def open_star(self, individual_id):
+        """The page's star link: close without a decision, then open the PC."""
+        self._star = str(individual_id)
+        self.reject()
+
+    def take_star(self):
+        """The Pokémon whose slot the player asked to see, if they asked."""
+        star = getattr(self, "_star", None)
+        self._star = None
+        return star
+
     def decide(self, choice):
         """Take the page's confirmed decision; nothing else records one."""
         payload = self._payload or {}
@@ -1067,9 +1095,13 @@ def _monthly_challenge_info_window(
     )
     window = MonthlyChallengeWindow(parent)
     try:
-        return window.ask(payload)
+        decision = window.ask(payload)
     finally:
+        star = window.take_star()
         window.deleteLater()
+    if star:
+        _open_pokemon_pc(star, parent)
+    return decision
 
 
 def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
