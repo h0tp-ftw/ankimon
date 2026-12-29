@@ -272,9 +272,26 @@ def run(scenario):
                 )
             time.sleep(0.001)
 
+    def notice_window():
+        """The open accepted/rejected notice."""
+        from Ankimon.monthly_challenge.monthly_challenge_announcement.monthly_challenge_notice import (
+            MonthlyChallengeNotice,
+        )
+
+        open_windows = [
+            widget
+            for widget in QApplication.topLevelWidgets()
+            if isinstance(widget, MonthlyChallengeNotice) and widget.isVisible()
+        ]
+        assert len(open_windows) == 1, open_windows
+        return open_windows[0]
+
     def close_notice(fn):
         def wrapped(*args, **kwargs):
-            later(lambda: QApplication.activeModalWidget().accept())
+            def dismiss():
+                notice_window().bridge.close()
+
+            later(dismiss)
             return fn(*args, **kwargs)
 
         return wrapped
@@ -648,35 +665,27 @@ def run(scenario):
         elif scenario == "sprites":
             import Ankimon.functions.sprite_functions as sprites
 
+            # The pages draw the sprite from the payload: the URL follows the
+            # GIF setting, the art is the sprite's visible part, and "Show
+            # sprites across Ankimon" removes it entirely.
             path = Path(d.env.user_path) / "wide.gif"
             path.write_bytes(wide_gif())
-            for container, size in ((160, 120), (80, 64)):
-                with patch.object(sprites, "get_sprite_path", return_value=str(path)):
-                    box = monthly._build_sprite_box(
-                        container, size, payload["pokemon"], True
-                    )
-                    hidden = monthly._build_sprite_box(
-                        container, size, payload["pokemon"], False
-                    )
-                box.show()
-                QApplication.processEvents()
-                label = box.findChild(QLabel)
-                movie = label.movie()
-                assert movie is not None and movie.isValid()
-                movie.jumpToFrame(0)
-                frame = movie.currentPixmap()
-                print("sprite", size, frame.width(), frame.height(), flush=True)
-                assert (
-                    frame.width() == size and abs(frame.height() - 24 * size / 143) <= 1
-                )
-                assert movie.parent() is label
-                assert hidden.findChild(QLabel).movie() is None
-                output = os.environ.get("ANKIMON_MONTHLY_SCREENSHOTS")
-                if output:
-                    Path(output).mkdir(parents=True, exist_ok=True)
-                    assert box.grab().save(str(Path(output) / f"monthly-{size}.png"))
-                box.close()
-                hidden.close()
+            with patch.object(
+                sprites, "get_sprite_path", return_value=str(path)
+            ) as sprite_path:
+                offered = monthly._sprite_payload(payload["pokemon"])
+                assert offered["url"].endswith("wide.gif"), offered
+                # GIF frames carry no alpha; the visible part may be None.
+                assert offered["art"] is None or offered["art"][2] > 0, offered
+                assert sprite_path.call_args.kwargs["sprite_type"] == "gif"
+
+                d.services.settings.set("gui.gif_in_collection", False)
+                still = monthly._sprite_payload(payload["pokemon"])
+                d.services.settings.set("gui.gif_in_collection", True)
+                assert still["url"].endswith("wide.gif"), still
+                assert sprite_path.call_args.kwargs["sprite_type"] == "png"
+
+                print("sprite gif/png ok", flush=True)
 
     assert not timer_errors, timer_errors
     assert getattr(d.services, "_monthly_challenge_request", None) is None

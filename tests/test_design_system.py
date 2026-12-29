@@ -88,6 +88,13 @@ SCREENS = {
             "monthly_challenge_announcement.js",
             "monthly_challenge_announcement.css",
         ),
+        (
+            "monthly_challenge_notice",
+            "monthly_challenge/monthly_challenge_announcement",
+            "monthly_challenge_notice.html",
+            "monthly_challenge_notice.js",
+            "monthly_challenge_notice.css",
+        ),
         ("pc", "ankimon_pc_web", "pc.html", "pc.js evolution.js", "pc.css"),
         (
             "mobile",

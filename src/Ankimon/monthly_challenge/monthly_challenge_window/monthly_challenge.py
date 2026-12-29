@@ -1,32 +1,23 @@
 """The Monthly Challenge: its windows and mechanism, moved from pyobj/pokemon_trade.py.
 
-Three Qt dialogs (the auto pop-up, the acceptance and the rejection notice) keep
-their old look and behavior. The manual window — the one the Profile menu opens
-— is a pixel UI page: ``monthly_challenge.html`` beside this file shows it and
-:class:`~Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge_bridge.MonthlyChallengeBridge`
-answers it. ``check_and_award_monthly_pokemon`` is the one entry point both the
-Profile menu and the automatic check call; the flow, the shiny rule and the
-session guards are exactly as they were.
+Every window the player sees is a pixel UI page. The manual window — the one
+the Profile menu opens — is ``monthly_challenge.html`` beside this file, and
+the "Monthly Challenge Begins!" announcement and the accepted/rejected
+notices live in ``../monthly_challenge_announcement/``.
+``check_and_award_monthly_pokemon`` is the one entry point both the Profile
+menu and the automatic check call; the flow, the shiny rule and the session
+guards are exactly as they were.
 """
 
 import json
 import os
 from datetime import datetime
-from html import escape
 
 import requests
 from aqt import mw, utils
 from PyQt6.QtCore import Qt, QTimer, QUrl
-from PyQt6.QtGui import QColor, QIcon, QImageReader
-from PyQt6.QtWidgets import (
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QSizePolicy,
-    QVBoxLayout,
-)
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QDialog, QVBoxLayout
 
 from ...ankimon_items_web import web_theme
 from ...ankimon_items_web.channel_policy import register_screen_bridges
@@ -35,11 +26,9 @@ from ...background_ops import call_when_anki_idle, run_in_background
 from ...events import events
 from ...functions.gui_functions import set_window_icon
 from ...functions.pokedex_functions import maybe_grant_shiny_charm
-from ...functions.sprite_functions import get_sprite_path
-from ...pyobj.animation import Animation
 from ...pyobj.error_handler import show_warning_with_traceback
 from ...pyobj.pokemon_trade import _should_use_gif
-from ...resources import addon_dir, icon_path
+from ...resources import addon_dir
 from ...services import services
 
 SCREEN = "monthly_challenge"
@@ -61,101 +50,6 @@ MONTH_NAMES = [
     "November",
     "December",
 ]
-
-
-def _challenge_palette():
-    """Return the theme-specific colour palette for challenge dialogs."""
-    from aqt.theme import theme_manager
-
-    is_dark = theme_manager.night_mode
-    if is_dark:
-        return {
-            "bg": "#0d1117",
-            "bg_darker": "#161b22",
-            "bg_card_hover": "#252d3f",
-            "border": "#2d3748",
-            "text": "#f0f6fc",
-            "accent_blue": "#58a6ff",
-            "accent_green": "#3fb950",
-            "blue_solid": "#2474a8",
-            "btn_bg": "rgba(88, 166, 255, 0.08)",
-            "btn_hover": "rgba(88, 166, 255, 0.18)",
-            "btn_primary_bg": "#3fb950",
-            "btn_primary_hover": "#2ea043",
-            "update_btn_text": "#0d1117",
-        }
-    else:
-        return {
-            "bg": "#ffffff",
-            "bg_darker": "#f0f2f5",
-            "bg_card_hover": "#e9ecef",
-            "border": "#d0d7de",
-            "text": "#24292f",
-            "accent_blue": "#0969da",
-            "accent_green": "#2da44e",
-            "blue_solid": "#1a6fb0",
-            "btn_bg": "rgba(9, 105, 218, 0.08)",
-            "btn_hover": "rgba(9, 105, 218, 0.18)",
-            "btn_primary_bg": "#2da44e",
-            "btn_primary_hover": "#2ea043",
-            "update_btn_text": "#e6ffea",
-        }
-
-
-def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprites):
-    """Build a sprite box QFrame with the given dimensions and Pokémon data."""
-    sprite_box = QFrame()
-    sprite_box.setObjectName("spriteBox")
-    sprite_box.setFixedSize(container_size, container_size)
-    sprite_box_layout = QVBoxLayout(sprite_box)
-    sprite_box_layout.setContentsMargins(0, 0, 0, 0)
-    sprite_box_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-    sprite_label = QLabel()
-    sprite_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    sprite_label.setFixedSize(sprite_size, sprite_size)
-    sprite_label.setScaledContents(False)
-    sprite_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-
-    if show_sprites and challenge_pokemon is not None:
-        pokemon_id = challenge_pokemon.get("id", 25)
-        pokemon_name = challenge_pokemon.get("name", "Pikachu")
-        shiny = challenge_pokemon.get("shiny", False)
-        gender = challenge_pokemon.get("gender", "N")
-
-        try:
-            # Fetched here, so that tests that patch sprite_functions reach it.
-            from ...functions.sprite_functions import get_sprite_path
-
-            sprite_path = get_sprite_path(
-                side="front",
-                sprite_type="gif" if _should_use_gif() else "png",
-                id=pokemon_id,
-                shiny=shiny,
-                gender=gender,
-                pokemon_name=pokemon_name,
-                individual=challenge_pokemon,
-                wait=True,
-            )
-
-            if os.path.exists(sprite_path):
-                movie = Animation(sprite_path, sprite_label)
-                # Read dimensions without decoding into QMovie: caching its
-                # first frame before setting the scale leaves that frame full-size.
-                frame_size = QImageReader(sprite_path).size()
-                if frame_size.isValid():
-                    movie.setScaledSize(
-                        frame_size.scaled(
-                            sprite_label.size(), Qt.AspectRatioMode.KeepAspectRatio
-                        )
-                    )
-                sprite_label.setMovie(movie)
-                movie.start()
-        except Exception:
-            pass
-
-    sprite_box_layout.addWidget(sprite_label)
-    return sprite_box
 
 
 # --- Module-level functions for Monthly Challenges ---
@@ -328,249 +222,46 @@ def show_monthly_challenge_dialog(challenge_pokemon, description, parent_window=
 
 def show_monthly_acceptance_dialog(parent_window=None, challenge_pokemon=None):
     """
-    Display a confirmation dialog when a user successfully claims a monthly challenge Pokémon.
+    Display the floating "Monthly Challenge Accepted!" notice, congratulating
+    the user on the claimed Pokémon.
 
-    This function creates and shows a modal dialog that congratulates the user
-    on receiving their monthly challenge Pokémon. The dialog includes:
-    - A sprite of the claimed Pokémon (if available)
-    - The Pokémon's name and level displayed in bold
-    - A tip about checking progress in the Ankimon menu
-    - A "Let's go!" button to close the dialog
-
-    This is intended to be called after the Pokémon has been successfully
-    added to the user's collection and the database has been updated.
-
-    Side Effects:
-        - Displays a modal QDialog with:
-            - A blue rounded rectangle containing the Pokémon sprite
-            - A congratulatory message with the Pokémon name and level in bold
-            - A tip message with "Ankimon > Profile > Monthly Challenge" in bold
-            - A "Let's go!" button
-        - The dialog uses the application's theme manager for dark/light mode support
-        - Sprites are conditionally displayed based on user settings
-        - The dialog is modal and blocks interaction with parent windows
-        - No application state or database is modified by this function
-
-    Notes:
-        - The dialog is purely informational and provides no user input options
-          other than closing the dialog
-        - The message uses HTML formatting for bold text (<b> tags)
-        - Line breaks are handled with <br> tags to ensure proper rendering
-        - If the sprite file is missing or show_sprites is False, the sprite
-          container remains empty (no fallback sprite is shown)
-        - This function should be called after successful Pokémon addition,
-          not as part of the addition process itself
+    Pixel UI: a frameless, translucent page (like the announcement) with the
+    Pokémon on its stage and a "Let's go!" button. Blocks until dismissed.
     """
-
     parent = parent_window if parent_window is not None else mw
-    window = QDialog(parent)
-    window.setWindowTitle("Monthly Challenge Accepted!")
-    window.setWindowIcon(QIcon(str(icon_path)))
-    window.setWindowModality(Qt.WindowModality.ApplicationModal)
-    window.setMinimumWidth(520)
-    window.setMinimumHeight(200)
-
-    # Check if sprites should be shown
-    show_sprites = _show_sprites_setting()
-
-    palette = _challenge_palette()
-    bg = palette["bg"]
-    bg_darker = palette["bg_darker"]
-    bg_card_hover = palette["bg_card_hover"]
-    border = palette["border"]
-    text = palette["text"]
-    accent_blue = palette["accent_blue"]
-    accent_green = palette["accent_green"]
-    blue_solid = palette["blue_solid"]
-    btn_bg = palette["btn_bg"]
-    btn_hover = palette["btn_hover"]
-    btn_primary_bg = palette["btn_primary_bg"]
-    btn_primary_hover = palette["btn_primary_hover"]
-
-    window.setStyleSheet(f"""
-        QDialog {{
-            background-color: {bg};
-            color: {text};
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        }}
-        QLabel {{
-            color: {text};
-            background: transparent;
-            font-size: 0.95rem;
-            line-height: 1.5;
-        }}
-        QFrame#spriteBox {{
-            background-color: {blue_solid};
-            border-radius: 12px;
-        }}
-        QPushButton {{
-            padding: 8px 24px;
-            border: 1px solid {border};
-            border-radius: 8px;
-            background: {btn_primary_bg};
-            color: {bg};
-            font-size: 0.85rem;
-            font-weight: 700;
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            min-width: 100px;
-            border: none;
-        }}
-        QPushButton:hover {{
-            background: {btn_primary_hover};
-        }}
-    """)
-
-    layout = QVBoxLayout(window)
-    layout.setContentsMargins(24, 22, 24, 20)
-    layout.setSpacing(16)
-
-    message_layout = QHBoxLayout()
-    message_layout.setSpacing(12)
-
-    sprite_box = _build_sprite_box(80, 64, challenge_pokemon, show_sprites)
-    message_layout.addWidget(sprite_box)
-
-    pokemon_name = (
-        challenge_pokemon.get("name", "Pokémon") if challenge_pokemon else "Pokémon"
-    )
-    pokemon_level = challenge_pokemon.get("level", 1) if challenge_pokemon else 1
-
-    message_text = (
-        f"Congrats, you've successfully received <b>{escape(str(pokemon_name))}</b> <b>Lvl. {escape(str(pokemon_level))}</b>!<br><br>"
-        f"Tip: Check your progress at <b>Ankimon → Profile → Monthly Challenge</b> to see your dedication in action!"
+    from ..monthly_challenge_announcement.monthly_challenge_notice import (
+        MonthlyChallengeNotice,
     )
 
-    message = QLabel(message_text)
-    message.setWordWrap(True)
-    message.setStyleSheet(
-        f"color: {text}; font-size: 0.95rem; line-height: 1.6; padding: 4px 0;"
-    )
-    message_layout.addWidget(message)
-    layout.addLayout(message_layout)
-
-    button_layout = QHBoxLayout()
-    button_layout.addStretch()
-
-    letsgo_button = QPushButton("Let's go!")
-    letsgo_button.setMinimumWidth(120)
-    letsgo_button.clicked.connect(window.accept)
-    button_layout.addWidget(letsgo_button)
-
-    layout.addLayout(button_layout)
-
-    window.exec()
+    window = MonthlyChallengeNotice(parent)
+    try:
+        return window.show_notice(
+            MonthlyChallengeNotice.acceptance_payload(challenge_pokemon)
+        )
+    finally:
+        window.deleteLater()
 
 
 def show_monthly_rejection_dialog(parent_window=None, challenge_pokemon=None):
     """
-    Display a confirmation dialog when a user rejects a monthly challenge Pokémon.
+    Display the floating "Monthly Challenge Rejected!" notice, telling the
+    user how to reclaim this month's Pokémon later.
 
-    This function creates and shows a modal dialog that informs the user their
-    rejection was recorded and explains how they can reclaim the Pokémon later.
-    The dialog includes a sprite of the rejected Pokémon (if available) and
-    provides instructions for accessing the monthly challenge feature through
-    the Ankimon menu.
-
-    Notes:
-        - The dialog's message informs users they can reclaim the Pokémon later
-          via Ankimon → Profile → Monthly Challenge
-        - The close button is labeled "Alright!" and simply closes the dialog
-        - The function does not modify any application state or database
-        - This is designed to be called after the rejection decision has been recorded
-          in the database, not as the rejection decision itself
+    Pixel UI: a frameless, translucent page (like the announcement) with the
+    Pokémon on its stage and an "Alright!" button. Blocks until dismissed.
     """
-
     parent = parent_window if parent_window is not None else mw
-    window = QDialog(parent)
-    window.setWindowTitle("Monthly Challenge Rejected!")
-    window.setWindowIcon(QIcon(str(icon_path)))
-    window.setWindowModality(Qt.WindowModality.ApplicationModal)
-    window.setMinimumWidth(520)
-    window.setMinimumHeight(160)
-
-    # Check if sprites should be shown
-    show_sprites = _show_sprites_setting()
-
-    palette = _challenge_palette()
-    bg = palette["bg"]
-    bg_darker = palette["bg_darker"]
-    bg_card_hover = palette["bg_card_hover"]
-    border = palette["border"]
-    text = palette["text"]
-    accent_blue = palette["accent_blue"]
-    accent_green = palette["accent_green"]
-    blue_solid = palette["blue_solid"]
-    btn_bg = palette["btn_bg"]
-    btn_hover = palette["btn_hover"]
-    btn_primary_bg = palette["btn_primary_bg"]
-    btn_primary_hover = palette["btn_primary_hover"]
-
-    window.setStyleSheet(f"""
-        QDialog {{
-            background-color: {bg};
-            color: {text};
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        }}
-        QLabel {{
-            color: {text};
-            background: transparent;
-            font-size: 0.95rem;
-            line-height: 1.5;
-        }}
-        QFrame#spriteBox {{
-            background-color: {blue_solid};
-            border-radius: 12px;
-        }}
-        QPushButton {{
-            padding: 8px 24px;
-            border: 1px solid {border};
-            border-radius: 8px;
-            background: {btn_primary_bg};
-            color: {bg};
-            font-size: 0.85rem;
-            font-weight: 700;
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            min-width: 100px;
-            border: none;
-        }}
-        QPushButton:hover {{
-            background: {btn_primary_hover};
-        }}
-    """)
-
-    layout = QVBoxLayout(window)
-    layout.setContentsMargins(24, 22, 24, 20)
-    layout.setSpacing(16)
-
-    message_layout = QHBoxLayout()
-    message_layout.setSpacing(12)
-
-    sprite_box = _build_sprite_box(80, 64, challenge_pokemon, show_sprites)
-    message_layout.addWidget(sprite_box)
-
-    message = QLabel(
-        "No problem! If you ever change your mind or decide to take the Tauros by "
-        "the horns, head to <b>Ankimon → Profile → Monthly Challenge</b> to reclaim this month's Pokémon. Happy Ankimoning!"
+    from ..monthly_challenge_announcement.monthly_challenge_notice import (
+        MonthlyChallengeNotice,
     )
-    message.setWordWrap(True)
-    message.setStyleSheet(
-        f"color: {text}; font-size: 0.95rem; line-height: 1.6; padding: 4px 0;"
-    )
-    message_layout.addWidget(message)
-    layout.addLayout(message_layout)
 
-    # Button
-    button_layout = QHBoxLayout()
-    button_layout.addStretch()
-
-    alright_button = QPushButton("Alright!")
-    alright_button.setMinimumWidth(120)
-    alright_button.clicked.connect(window.accept)
-    button_layout.addWidget(alright_button)
-
-    layout.addLayout(button_layout)
-
-    window.exec()
+    window = MonthlyChallengeNotice(parent)
+    try:
+        return window.show_notice(
+            MonthlyChallengeNotice.rejection_payload(challenge_pokemon)
+        )
+    finally:
+        window.deleteLater()
 
 
 # --- Manual Monthly Challenge window (Profile menu) ------------------------

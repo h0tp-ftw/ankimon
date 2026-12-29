@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monthly Challenge</title>
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261229">
+    <link rel="stylesheet" href="monthly_challenge_notice.css?v=20261229">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <!-- One floating stepped box: the notice with the Pokémon on its stage and
+         one dismiss button. The window has no frame and no background, so only
+         this box shows. -->
+    <main id="page">
+        <section class="px-box notice" aria-labelledby="notice-title">
+            <h1 id="notice-title"></h1>
+            <div id="view">
+                <div id="mc-stage">
+                    <img id="sprite" alt="" draggable="false">
+                </div>
+                <div id="words"></div>
+            </div>
+            <div id="actions">
+                <button id="dismiss" class="px-button primary" type="button"></button>
+            </div>
+        </section>
+    </main>
+
+    <script src="monthly_challenge_notice.js?v=20261229"></script>
+</body>
+</html>
