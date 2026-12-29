@@ -240,7 +240,7 @@ Teach it in the Pokémon PC, not from the Bag.
 
 You keep the TM, so you can use it on as many Pokémon as you like. The list shows only TMs that you own and that this Pokémon can learn. If it is empty, the text says whether the Pokémon can't learn from any TM or you don't own a fitting one.
 
-To see who can use a TM before you buy it, click it in the shop and press **Check compatibility**. It shows your team with **Can Learn**, **Cannot Learn**, **Already Knows** or **No TM Needed** beside each Pokémon. **No TM Needed** means that it can already learn the move by level, for free: choose it under **Level-up** in the Pokémon PC.
+To see who can use a TM before you buy it, click it in the shop and press **Check compatibility**. It shows your team with **Can Learn**, **Cannot Learn**, **Already Knows** or **Can Relearn** beside each Pokémon. **Can Relearn** means that it can already learn the move by level, for free: choose it under **Level-up** in the Pokémon PC.
 
 TMs come only from the shop, for 1,000¥ each. You can't get them from reviews and you can't sell them.
 

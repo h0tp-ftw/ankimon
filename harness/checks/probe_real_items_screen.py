@@ -240,10 +240,10 @@ def _run(directory):
                 wait("document.querySelector('#team-modal').open")
                 assert js(verdicts) == [
                     ["Eevee", "Cannot Learn"], ["Ursaring", "Can Learn"],
-                    ["Charizard", "Already Knows"], ["Shiny Scyther", "No TM Needed"],
+                    ["Charizard", "Already Knows"], ["Shiny Scyther", "Can Relearn"],
                     ["Houndoom", "Cannot Learn"], ["Primeape", "Cannot Learn"],
                 ], js(verdicts)
-                assert text("#team-note").startswith("No TM Needed")
+                assert text("#team-note").startswith("Can Relearn")
                 screenshot(f"compatibility-{width}{'' if show else '-no-sprites'}")
                 assert js(
                     "(list => list.scrollHeight <= list.clientHeight && list.scrollWidth <= list.clientWidth)"

@@ -207,7 +207,7 @@ and tiles.
   afford doesn't use the item. Holding Enter acts once. When the last one of an item is
   sold or used, the arrow keys go on from its place in the list.
 - **Check compatibility** on a TM opens the team with **Can Learn** or **Cannot Learn**
-  beside each Pokémon, as in Scarlet and Violet. **Already Knows** and **No TM Needed** keep
+  beside each Pokémon, as in Scarlet and Violet. **Already Knows** and **Can Relearn** keep
   the player from buying a TM for nothing: the PC gives a Pokémon any move up to its level
   for free. Before that level it says **Can Learn**, as the TM works then.
 - Every Pokémon choice uses the same picker: who evolves, who holds the item and
