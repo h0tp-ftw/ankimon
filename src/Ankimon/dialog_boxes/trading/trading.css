@@ -4,10 +4,15 @@
 
 html, body { height: 100%; }
 
+/* The trade box centers in the window — vertically and horizontally — and
+   the page scrolls when the window is shorter than it: auto margins center
+   while there is room and let the content overflow at the top edge, where
+   scrolling can reach it. */
 body {
     margin: 0;
-    display: grid;
-    place-items: center;
+    display: flex;
+    overflow-y: auto;
+    overflow-x: hidden;
 }
 
 .trade {
@@ -16,6 +21,7 @@ body {
     flex-direction: column;
     gap: 14px;
     width: min(460px, 100%);
+    margin: auto;
     padding: 10px 16px 14px;
 }
 
@@ -65,9 +71,13 @@ body {
 
 /* The same words for every player, hardcoded in the page. */
 .trade-know { font-size: 0.85rem; line-height: 1.45; color: var(--text-main); }
-.know-title { margin: 0; font-size: 0.94rem; font-weight: 700; color: var(--text-bright); }
+#know-box[hidden] { display: none; }
+.know-head { display: flex; align-items: center; gap: 10px; }
+.know-title { flex: 1; margin: 0; font-size: 0.94rem; font-weight: 700; color: var(--text-bright); }
 .trade-know ol { margin: 6px 0 0; padding-left: 20px; }
-.trade-know li { margin-top: 5px; overflow-wrap: anywhere; }
+.trade-know li { margin-top: 6px; overflow-wrap: anywhere; }
+.trade-know b { font-weight: 650; color: var(--text-bright); }
+.trade-know .px-link { font: inherit; }
 
 #code-step, #password-step { display: flex; flex-direction: column; gap: 10px; }
 #code-step[hidden], #password-step[hidden] { display: none; }
@@ -76,7 +86,17 @@ body {
 
 /* Legacy mode as a checkbox, with the wish tick of the Item Wishlist. */
 #legacy-row .px-name { white-space: nowrap; }
-.wish-check { position: relative; flex: none; width: 20px; height: 16px; --step: 2px; --plate: var(--bg-darker); --thick: 0px; }
+.wish-check {
+    position: relative;
+    flex: none;
+    width: 20px;
+    height: 16px;
+    --step: 2px;
+    --plate: var(--bg-darker);
+    --thick: 0px;
+    background: var(--box);
+}
+.wish-check:hover { --line: var(--line-hover); }
 .wish-check::before {
     content: "";
     position: absolute;
@@ -102,28 +122,32 @@ body {
 
 .button-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
 
-/* What the page answers, at the top like in the Pokémon PC. */
+/* What the page answers, in the same top toast as the Pokémon PC. */
 #toast {
     --step: 4px;
     --plate: var(--bg-card);
-    --line: var(--reward);
+    --line: var(--accent-green, #3fb950);
     position: fixed;
     top: 10px;
+    bottom: auto;
     left: 50%;
     max-width: 90vw;
     width: max-content;
-    padding: 8px 16px;
+    padding: 12px 22px;
     font-size: 0.88rem;
+    font-weight: 600;
+    letter-spacing: 0.3px;
     color: var(--text-bright);
+    background: var(--box);
     white-space: pre-line;
     opacity: 0;
-    transform: translateX(-50%) translateY(-6px);
-    transition: opacity 0.2s steps(4), transform 0.2s steps(4);
+    transform: translateX(-50%) translateY(20px);
+    transition: opacity 0.25s ease, transform 0.25s ease;
     pointer-events: none;
     z-index: 20;
 }
 #toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
-#toast.error { --line: var(--danger); }
+#toast.error { --line: var(--accent-red, #f85149); }
 
 /* Pop-ups. The dialog itself is the shade behind the box. */
 .pop-up {

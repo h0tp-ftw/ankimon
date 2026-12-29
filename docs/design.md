@@ -512,19 +512,29 @@ The PC's **Trade** button opens the trade in its own small window
 trade's mechanism — the codes, the passwords, the checks and the save — and
 `trading_bridge.py` shows it; the page only asks for the next step.
 
+- The window floats centered over the PC window, with a gap to its top and
+  bottom edges, and follows the PC window's size and position live.
 - Each Pokémon stands on its own stage, as in the PC. What you send is gray,
   because the window is about giving it away. Until their code says who comes
   for it, a Poké Ball stands in; typing shows the Pokémon and its name, in
   gold when it is shiny.
-- Your trade code is always on the page, with **Copy**. **Legacy mode** trades
-  with older versions of Ankimon, in the code format and the hashing they used.
+- A "Small heads-up before you trade" panel lists the three things to know
+  (versions and Legacy mode, codes and passwords by DM, Linking Cord trade
+  evolutions) and closes with its own ×. Its **here** opens Settings on the
+  Item Wishlist with the Add pop-up ready.
+- Your trade code is always on the page, with **Copy**. **Legacy mode** is a
+  checkbox with the wish tick of the Item Wishlist; it trades with older
+  versions of Ankimon, in the code format and the hashing they used.
 - **Generate trade passwords** checks both codes, then gives each side one half
   of a shared password. Both halves together prove that both players offered
   the same trade. Each side sends the other its half through their own chat.
+- **Save Trade** keeps the exchange (and a typed partner password) in the save;
+  the next Trade on that Pokémon asks to continue it or remove it.
 - **Perform trade** asks once. A saved trade says so and closes the window; a
   refused one leaves everything as it was and can be tried again.
 - The Pokémon in battle can't be traded, and the window checks again before it
   saves: a battle can change who is active while the window is open.
+- What the page answers goes to the toast at the top, as in the PC.
 
 `python -m harness.scenarios.trading` plays through it in a real browser.
 

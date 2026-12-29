@@ -67,11 +67,18 @@
         </div>
 
         <!-- The same words for every player, hardcoded in the page. -->
-        <div class="trade-know px-panel">
-            <p class="know-title">Know before you trade:</p>
+        <div id="know-box" class="trade-know px-panel">
+            <header class="know-head">
+                <p class="know-title">Small heads-up before you trade:</p>
+                <button id="know-close" class="icon-button px-notch" type="button" aria-label="Close the heads-up"><svg><use href="#icon-close"/></svg></button>
+            </header>
             <ol>
-                <li>Always check your trade partner's Ankimon version before trading. If your partner is on Ankimon 1.52-E through 2.03, check Legacy mode. Please tell partners on 1.51-E or older to update, as Legacy mode cannot reach them and one of you might lose a Pokémon in the trade.</li>
-                <li>Anyone with your code and password can get your same Pokémon! Remember to send codes and passwords by DM.</li>
+                <li><b>Always check your trade partner's Ankimon version before trading.</b>
+                    If your partner is on Ankimon 1.52-E through 2.03, check Legacy mode. Please tell partners on 1.51-E or older to update, as Legacy mode cannot reach them and one of you might lose a Pokémon in the trade.</li>
+                <li><b>Anyone with your code and password can get your same Pokémon!</b>
+                    Remember to send codes and passwords by DM.</li>
+                <li><b>Trade evolutions are currently done using the Linking Cord in Ankimon.</b>
+                    You can be notified by adding it to your Item Wishlist <button id="wishlist-here" class="px-link" type="button">here</button>!</li>
             </ol>
         </div>
 

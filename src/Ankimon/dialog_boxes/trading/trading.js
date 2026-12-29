@@ -29,10 +29,13 @@
         toastTimer = setTimeout(() => toast.classList.remove('visible'), 3200);
     };
 
-    /* The window holds exactly the page's box: it follows every change. */
+    /* The window holds exactly the page's box: it follows every change —
+       a step switch, the heads-up closing, or the window clamping the
+       page's width and making it reflow. */
     const fit = () => {
         call('fit', Math.ceil($('trade-box').getBoundingClientRect().height));
     };
+    new ResizeObserver(fit).observe($('trade-box'));
 
     const typeColor = (type) => `var(--type-${(type || 'Normal').toLowerCase()})`;
 
@@ -163,6 +166,17 @@
         }
     }
 
+    function closeHeadsUp() {
+        $('know-box').hidden = true;
+        fit();
+    }
+
+    async function openWishlist() {
+        // The trade window closes (the exchange stays saved) and Settings
+        // opens at the Item Wishlist, with its Add pop-up ready.
+        await call('openWishlist');
+    }
+
     /* The trade that stopped halfway: continue it, or take it out of the save. */
     function showBanner(pending) {
         bannerState = 'resume';
@@ -225,6 +239,8 @@
             control.disabled = true;
         }
         $('close').addEventListener('click', () => call('closeWindow'));
+        $('know-close').addEventListener('click', closeHeadsUp);
+        $('wishlist-here').addEventListener('click', openWishlist);
         // A click anywhere on the row works the checkbox; the event reaches
         // the row once, however the click got there.
         $('legacy-row').addEventListener('click', () => toggleLegacy());

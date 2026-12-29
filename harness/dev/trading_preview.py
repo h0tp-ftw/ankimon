@@ -61,6 +61,7 @@ window.QWebChannel = function (transport, ready) {
             message: 'Incorrect password part. Please check with the other user.',
         }),
         doTrade: (done) => done({ ok: true }),
+        openWishlist: (done) => done({ ok: true }),
         saveTrade: (password, done) => done({ ok: true }),
         resumeTrade: (done) => done({
             ok: true,

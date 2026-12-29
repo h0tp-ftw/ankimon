@@ -65,6 +65,11 @@
         state.explicitGifOverrides.clear();
         renderAll();
         if (state.data.show) showSetting(state.data.show);
+        // A page that sends the player here for the wishlist also opens its
+        // Add pop-up, so the item is one click away.
+        if (state.data.wishlist_add && state.data.show) {
+            state.rows.get(state.data.show)?.querySelector('.wishlist-add')?.click();
+        }
     };
 
     // The original labels also identify settings in the native window and

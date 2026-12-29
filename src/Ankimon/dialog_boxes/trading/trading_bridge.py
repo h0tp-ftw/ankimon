@@ -17,7 +17,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 
 from aqt import QDialog, QWebEnginePage, QWebEngineView, QVBoxLayout, gui_hooks, mw
-from aqt.qt import Qt, QUrl, QWebEngineProfile, QWebEngineScript
+from aqt.qt import QEvent, QPoint, Qt, QUrl, QWebEngineProfile, QWebEngineScript
 from aqt.theme import theme_manager
 from PyQt6.QtCore import QObject, pyqtSlot
 from PyQt6.QtGui import QBitmap, QColor, QImage, QRegion
@@ -34,6 +34,9 @@ SCREEN = "trading"
 PAGE = addon_dir / "dialog_boxes" / "trading" / "trading.html"
 # The page's box is 460 wide (trading.css) and fills the window.
 _TRADE_WIDTH = 460
+# The trade box floats over the PC window with this gap to its top and
+# bottom edges, and follows the window's size and position live.
+_EDGE_GAP = 24
 
 
 @lru_cache(maxsize=4096)
@@ -219,6 +222,21 @@ class TradingBridge(QObject):
         services.db.delete_pending_trade(self._trade.individual_id)
         return {"ok": True}
 
+    @pyqtSlot(result="QVariant")
+    @_answer
+    def openWishlist(self):
+        """Open Settings on the Item Wishlist, ready to add an item.
+
+        The trade window closes; a generated exchange stays saved and waits
+        for the player to come back to the Trade button.
+        """
+        from ...singletons import get_items_window
+
+        window = get_items_window()
+        window.open_setting("gui.item_wishlist", wishlist_add=True)
+        self._w.close()
+        return {"ok": True}
+
     @pyqtSlot(str, result="QVariant")
     @_answer
     def copyToClipboard(self, text):
@@ -234,7 +252,7 @@ class TradingBridge(QObject):
     def fit(self, height):
         """The page reports the height of its box, so the window fits it."""
         if isinstance(height, (int, float)) and height > 0:
-            self._w.setFixedHeight(max(200, int(height)))
+            self._w.fit(int(height))
         return {"ok": True}
 
     def _sprite_of(self, id, shiny, gender, name, individual):
@@ -270,10 +288,13 @@ class TradingBridge(QObject):
 
 
 class TradeWindow(QDialog):
-    """The trade, shown as a stepped pixel box in its own small window.
+    """The trade, shown as a stepped pixel box over the PC window.
 
     Like the Item Wishlist's pop-up it has no system frame, so only the box
-    shows. The page reports its height (``fit``), and the window follows.
+    shows. It floats centered over the PC window — vertically and
+    horizontally, with a gap to its top and bottom edges — and follows that
+    window's size and position live. The page reports its height (``fit``),
+    and the box never grows past the room the PC window gives it.
     """
 
     def __init__(self, trade, parent_window=None):
@@ -281,6 +302,7 @@ class TradeWindow(QDialog):
         super().__init__(parent)
         set_window_icon(self)
         self._trade = trade
+        self._fit_height = 320
         self.setWindowTitle(f"Trade Pokémon: {trade.display_name}")
         self.setWindowFlags(
             self.windowFlags()
@@ -289,7 +311,8 @@ class TradeWindow(QDialog):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setFixedSize(_TRADE_WIDTH, 320)
+        parent.installEventFilter(self)
+        self.apply_geometry()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -343,10 +366,50 @@ class TradeWindow(QDialog):
     def _on_load_finished(self, _ok):
         self._loaded = True
 
+    def eventFilter(self, watched, event):
+        """The PC window's size and position move the trade box with them."""
+        if watched is self.parent() and event.type() in (
+            QEvent.Type.Resize,
+            QEvent.Type.Move,
+        ):
+            QTimer.singleShot(0, self.apply_geometry)
+        return False
+
+    def apply_geometry(self):
+        """Center the trade box over the PC window and keep it inside it.
+
+        The box keeps the size its page needs, but never grows past the PC
+        window's edges minus the gap, and sits in the middle of what is left
+        — vertically and horizontally.
+        """
+        parent = self.parent()
+        if parent is None:
+            return
+        if parent.isMinimized():
+            return
+        corner = parent.mapToGlobal(QPoint(0, 0))
+        avail_w = max(0, parent.width() - 2 * _EDGE_GAP)
+        avail_h = max(0, parent.height() - 2 * _EDGE_GAP)
+        width = max(320, min(_TRADE_WIDTH, avail_w))
+        height = max(200, min(self._fit_height, avail_h))
+        self.setFixedSize(width, height)
+        self.move(
+            corner.x() + (parent.width() - width) // 2,
+            corner.y() + (parent.height() - height) // 2,
+        )
+
+    def fit(self, height):
+        """The page reports the height of its box, so the window fits it."""
+        self._fit_height = int(height)
+        self.apply_geometry()
+
     def done(self, result):
         # The theme hook keeps the window alive while it is open.
         try:
             gui_hooks.theme_did_change.remove(self.apply_theme)
         except ValueError:
             pass
+        parent = self.parent()
+        if parent is not None:
+            parent.removeEventFilter(self)
         super().done(result)
