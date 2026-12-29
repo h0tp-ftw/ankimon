@@ -1615,6 +1615,47 @@ def test_the_player_is_told_when_shedinja_cannot_be_added(refused, message):
         patch.stopall()
 
 
+class _SyncQueryOp:
+    """Minimal QueryOp stand-in running op off-thread contract synchronously."""
+
+    def __init__(self, parent=None, op=None, success=None):
+        self.parent = parent
+        self._op = op
+        self._success = success
+        self._failure = None
+        self.without_collection_called = False
+
+    def failure(self, fn):
+        self._failure = fn
+        return self
+
+    def without_collection(self):
+        self.without_collection_called = True
+        return self
+
+    def run_in_background(self):
+        try:
+            result = self._op(None)
+        except Exception as exc:
+            if self._failure is not None:
+                self._failure(exc)
+            return
+        if self._success is not None:
+            self._success(result)
+
+
+class _HeldQueryOp(_SyncQueryOp):
+    """QueryOp stand-in that defers execution until finish() is called."""
+
+    started = []
+
+    def run_in_background(self):
+        type(self).started.append(self)
+
+    def finish(self):
+        super().run_in_background()
+
+
 def test_ask_pokemon_evo_serializes_offers_until_dismissed():
     evo_mod, _ = _load_evo_window()
     win = _make_evo_window(evo_mod)
@@ -1655,6 +1696,7 @@ def test_ask_pokemon_evo_serializes_offers_until_dismissed():
 
     with (
         patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod, "QueryOp", _SyncQueryOp),
         patch.object(evo_mod.QTimer, "singleShot") as single_shot,
     ):
         win.queue_pokemon_evo("active", 1, 2)
@@ -1735,6 +1777,7 @@ def test_queued_evolution_skips_stale_offers_and_survives_celebration():
 
     with (
         patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod, "QueryOp", _SyncQueryOp),
         patch.object(evo_mod.QTimer, "singleShot") as single_shot,
     ):
         win.queue_pokemon_evo("active", 1, 2)
@@ -1811,6 +1854,7 @@ def test_queued_evolution_retains_offer_and_retries_on_transient_db_error():
 
     with (
         patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod, "QueryOp", _SyncQueryOp),
         patch.object(evo_mod.QTimer, "singleShot") as single_shot,
     ):
         win.queue_pokemon_evo("active", 1, 2)
@@ -1884,6 +1928,7 @@ def test_queued_evolution_drops_offer_after_bounded_retries_and_resumes():
 
     with (
         patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod, "QueryOp", _SyncQueryOp),
         patch.object(evo_mod.QTimer, "singleShot") as single_shot,
     ):
         win._pending_evolutions = [
@@ -1953,6 +1998,7 @@ def test_queue_pokemon_evo_deduplicates_queued_offer_during_retry_backoff():
 
     with (
         patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod, "QueryOp", _SyncQueryOp),
         patch.object(evo_mod.QTimer, "singleShot") as single_shot,
     ):
         win.queue_pokemon_evo("active", 1, 2)
@@ -1984,3 +2030,152 @@ def test_queue_pokemon_evo_deduplicates_queued_offer_during_retry_backoff():
             ("active", "1", "2", None),
             ("recipient", "4", "5", None),
         ]
+
+
+@pytest.mark.parametrize("interruption", ["busy_display", "save_switch"])
+def test_queued_evolution_reads_off_gui_thread_and_rechecks_context(interruption):
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._display_request = None
+    win._pending_evolutions = []
+    win._current_offer = None
+    win._next_offer_scheduled = False
+    win._should_show_sprites = lambda: False
+
+    mock_db = MagicMock()
+    mock_db.db_path = "save.db"
+    other_db = MagicMock()
+    other_db.db_path = "other.db"
+    mock_db.get_pokemon.return_value = {
+        "individual_id": "recipient",
+        "id": 4,
+        "everstone": False,
+        "evolution_rejected": False,
+    }
+    evo_mod.services.db = mock_db
+    col = object()
+    evo_mod.mw.col = col
+
+    opened = []
+
+    def fake_start_display(load, render, width, height):
+        win._pending_offer_request = None
+        win._display_request = (
+            evo_mod.services.db,
+            getattr(evo_mod.services.db, "db_path", None),
+            evo_mod.mw.col,
+        )
+        opened.append(win._current_offer)
+
+    win._start_display = fake_start_display
+    win._stop_evolution_movies = MagicMock()
+    _HeldQueryOp.started = []
+
+    with (
+        patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod, "QueryOp", _HeldQueryOp),
+        patch.object(evo_mod.QTimer, "singleShot") as single_shot,
+    ):
+        win.queue_pokemon_evo("active", 1, 2)
+        win.queue_pokemon_evo("recipient", 4, 5)
+        win.closeEvent(MagicMock())
+
+        # Firing the timer dispatches a background QueryOp instead of calling
+        # db.get_pokemon synchronously on the GUI thread.
+        single_shot.call_args.args[1]()
+        mock_db.get_pokemon.assert_not_called()
+        assert len(_HeldQueryOp.started) == 1
+        assert _HeldQueryOp.started[0].without_collection_called is True
+
+        if interruption == "busy_display":
+            win.queue_pokemon_evo("interrupting", 7, 8)
+            _HeldQueryOp.started[0].finish()
+            mock_db.get_pokemon.assert_called_once_with("recipient")
+            assert opened == [
+                ("active", "1", "2", None),
+                ("interrupting", "7", "8", None),
+            ]
+            assert len(win._pending_evolutions) == 1
+
+            # Once the interrupting display closes, the queued offer can load again.
+            win.closeEvent(MagicMock())
+            single_shot.call_args.args[1]()
+            assert len(_HeldQueryOp.started) == 2
+            _HeldQueryOp.started[1].finish()
+            assert opened == [
+                ("active", "1", "2", None),
+                ("interrupting", "7", "8", None),
+                ("recipient", "4", "5", None),
+            ]
+            assert win._pending_evolutions == []
+        else:
+            evo_mod.services.db = other_db
+            _HeldQueryOp.started[0].finish()
+            assert opened == [("active", "1", "2", None)]
+            assert win._pending_evolutions == []
+
+
+def test_queue_pokemon_evo_scopes_deduplication_to_save_context():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._display_request = None
+    win._pending_evolutions = []
+    win._current_offer = None
+    win._next_offer_scheduled = False
+    win._should_show_sprites = lambda: False
+
+    db_a = MagicMock()
+    db_a.db_path = "save_a.db"
+    db_b = MagicMock()
+    db_b.db_path = "save_b.db"
+    col_a = object()
+    col_b = object()
+    db_b.get_pokemon.side_effect = lambda iid: {
+        "individual_id": iid,
+        "id": 10 if iid == "active" else 1,
+        "everstone": False,
+        "evolution_rejected": False,
+    }
+
+    opened = []
+
+    def fake_start_display(load, render, width, height):
+        win._pending_offer_request = None
+        win._display_request = (
+            evo_mod.services.db,
+            getattr(evo_mod.services.db, "db_path", None),
+            evo_mod.mw.col,
+        )
+        opened.append((evo_mod.services.db, win._current_offer))
+
+    win._start_display = fake_start_display
+    win._stop_evolution_movies = MagicMock()
+
+    with (
+        patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod, "QueryOp", _SyncQueryOp),
+        patch.object(evo_mod.QTimer, "singleShot") as single_shot,
+    ):
+        evo_mod.services.db = db_a
+        evo_mod.mw.col = col_a
+        win.queue_pokemon_evo("active", 10, 11)
+        win.queue_pokemon_evo("shared-uuid", 1, 2)
+
+        # Switch saves before draining; matching offers in the new save must not
+        # be suppressed by either save A's active offer or save A's queued entry.
+        evo_mod.services.db = db_b
+        evo_mod.mw.col = col_b
+        win.queue_pokemon_evo("active", 10, 11)
+        win.queue_pokemon_evo("shared-uuid", 1, 2)
+        assert len(win._pending_evolutions) == 3
+
+        win.closeEvent(MagicMock())
+        single_shot.call_args.args[1]()
+        win.closeEvent(MagicMock())
+        single_shot.call_args.args[1]()
+        assert opened == [
+            (db_a, ("active", "10", "11", None)),
+            (db_b, ("active", "10", "11", None)),
+            (db_b, ("shared-uuid", "1", "2", None)),
+        ]
+        assert win._pending_evolutions == []
