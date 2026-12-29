@@ -6,6 +6,7 @@ from ..services import services
 from ..events import events
 from ..reviewer_notifications import reviewer_popups_muted
 from ..pyobj.pokemon_obj import PokemonObject
+from .create_gui_functions import gender_symbol
 
 # Qt is optional so this module imports headless. The painters and the tooltip
 # label only run under a GUI; headless, tooltipWithColour emits an event instead
@@ -211,60 +212,40 @@ def show_in_ankimon_window(msg: str) -> bool:
     return False
 
 
-def draw_gender_symbols(
-    main_pokemon: PokemonObject,
-    enemy_pokemon: PokemonObject,
-    painter: QPainter,
-    pos_main_pkmn: Optional[tuple[int, int]] = None,
-    pos_enemy: Optional[tuple[int, int]] = None,
+def draw_battle_name(
+    painter: QPainter, x: int, y: int, max_width: int, name: str, pokemon: PokemonObject
 ) -> None:
-    """Draw gender symbols for the main and enemy Pokémon on the given painter canvas.
+    """Draw a Pokémon's name with its ♂ or ♀ right after it, as the games do.
 
-    This function draws gender symbols (♂ for male, ♀ for female) next to the main and enemy Pokémon
-    on a canvas using the QPainter object. The gender symbols are drawn at specified positions,
-    or default positions if none are provided.
-
-    Args:
-        main_pokemon (PokemonObject): The main Pokémon object whose gender symbol will be drawn.
-        enemy_pokemon (PokemonObject): The enemy Pokémon object whose gender symbol will be drawn.
-        painter (QPainter): The QPainter object used to draw on the canvas.
-        pos_main_pkmn (Optional[tuple[int, int]], optional): The (x, y) position where the main
-            Pokémon's gender symbol will be drawn. Defaults to aNone.
-        pos_enemy (Optional[tuple[int, int]], optional): The (x, y) position where the enemy
-            Pokémon's gender symbol will be drawn. Defaults to None.
-
-    Returns:
-        None: This function modifies the state of the QPainter object but does not return any value.
+    A shiny Pokémon's star comes last. Text wider than ``max_width`` is narrowed to
+    fit, so that a long name doesn't run into the level. The painter's font and pen
+    are the same afterwards.
     """
-    get_gender_symbol = lambda gender: {"M": "♂", "F": "♀"}.get(
-        gender, ""
-    )  # Gets gender symbol. Returns "" by default
-    get_pen_color = lambda gender: (
-        QColor(20, 100, 210) if gender == "M" else QColor(210, 20, 20)
-    )  # Blue if "M", else Red
+    symbol = gender_symbol(pokemon, name_shown=False)
+    if symbol in name:
+        # Nidoran's name has the symbol in it, so the games draw no colored one.
+        symbol = ""
+    font, pen = painter.font(), painter.pen()
+    color = QColor(20, 100, 210) if symbol == "♂" else QColor(210, 20, 20)
+    parts = [(name, pen), (symbol, color), (" 🌠" if pokemon.shiny else "", pen)]
 
-    enemy_pokemon_gender_symbol = get_gender_symbol(enemy_pokemon.gender)
-    main_pokemon_gender_symbol = get_gender_symbol(main_pokemon.gender)
+    def total_width():
+        metrics = painter.fontMetrics()
+        return sum(metrics.horizontalAdvance(text) for text, _ in parts)
 
-    color_backup = (
-        painter.pen().color()
-    )  # Saving the pen's color to reset it after drawing gender symbols
+    stretch = 100
+    while total_width() > max_width and stretch > 50:
+        stretch -= 2
+        narrow = QFont(font)
+        narrow.setStretch(stretch)
+        painter.setFont(narrow)
 
-    painter.setPen(
-        get_pen_color(enemy_pokemon.gender)
-    )  # Text color of the gender symbol
-    pos = pos_enemy or (175, 64)
-    painter.drawText(pos[0], pos[1], enemy_pokemon_gender_symbol)
-
-    painter.setPen(
-        get_pen_color(main_pokemon.gender)
-    )  # Text color of the gender symbol
-    pos = pos_main_pkmn or (457, 196)
-    painter.drawText(pos[0], pos[1], main_pokemon_gender_symbol)
-
-    painter.setPen(
-        color_backup
-    )  # Going back to the color we had before drawing gender symbols
+    for text, ink in parts:
+        painter.setPen(ink)
+        painter.drawText(x, y, text)
+        x += painter.fontMetrics().horizontalAdvance(text)
+    painter.setFont(font)
+    painter.setPen(pen)
 
 
 def draw_stat_boosts(

@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from typing import NamedTuple
 
 from ..study_day import study_day_key, study_day_start
+from .create_gui_functions import gender_symbol
 from .gift_lock import why_locked
 
 _mobile_sync_lock = threading.Lock()
@@ -817,6 +818,7 @@ def _companion_details(companion):
         "companion_level": companion.level,
         "companion_shiny": bool(companion.shiny),
         "companion_gift": bool(companion.gift_id),
+        "companion_gender": gender_symbol(companion, name_shown=True),
     }
 
 
@@ -1787,6 +1789,7 @@ def _run_mobile_battles_impl(
             "enemy_id": current_enemy_pokemon.id,
             "enemy_level": current_enemy_pokemon.level,
             "enemy_shiny": current_enemy_pokemon.shiny,
+            "enemy_gender": gender_symbol(current_enemy_pokemon, name_shown=True),
             "enemy_tier": current_enemy_pokemon.tier,
             "enemy_entrance": entrance_for(
                 current_enemy_pokemon, trainer_card, settings_obj

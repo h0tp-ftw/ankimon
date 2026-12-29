@@ -60,8 +60,8 @@ def _shown(settings, key):
     return bool(settings.get(f"gui.hud_{key}"))
 
 
-def _gender_symbol(pokemon, name_shown):
-    """The ♂/♀ part for a Pokémon's HUD name line, or "" for none.
+def gender_symbol(pokemon, name_shown):
+    """The ♂/♀ to put beside a Pokémon's name, or "" for none.
 
     Gender is stored as "M"/"F", with "N" or "Genderless" for genderless
     species. Older saves may use "Male"/"Female", and saves can lack the field.
@@ -89,7 +89,7 @@ def _facts(battler, settings):
         "id": _shown(settings, "pokemon_id")
         and getattr(pokemon, "pokedex_id", pokemon.id),
         "name": name and pokemon.display_name,
-        "gender": _shown(settings, "pokemon_gender") and _gender_symbol(pokemon, name),
+        "gender": _shown(settings, "pokemon_gender") and gender_symbol(pokemon, name),
         "shiny": bool(pokemon.shiny) and _shown(settings, shiny),
         "gen": _shown(settings, "pokemon_gen") and getattr(pokemon, "generation", 1),
         "level": _shown(settings, "pokemon_lvl") and pokemon.level,

@@ -801,6 +801,14 @@ function setPokemonName(label, name, shiny, gift) {
     label.replaceChildren(pokemonName(name, shiny, gift));
 }
 
+// Python sends ♂ or ♀, or nothing when there is no gender or the name has the symbol.
+function setGender(side, symbol) {
+    const label = byId(`replay-${side}-gender`);
+    const gender = {'♂': 'male', '♀': 'female'}[symbol];
+    label.innerHTML = gender
+        ? `<svg role="img" aria-label="${gender === 'male' ? 'Male' : 'Female'}"><use href="#icon-${gender}"/></svg>` : '';
+}
+
 // The colors, their limits and the mirrored number are those of the reviewer's HUD.
 function setHp(side, hp, max) {
     const bar = byId(`replay-${side}-hp`);
@@ -840,11 +848,13 @@ function renderReplayBattle(result) {
     setPokemonName(
         document.getElementById('replay-enemy-name'), result.enemy_name || '???', result.enemy_shiny
     );
+    setGender('enemy', result.enemy_gender);
     document.getElementById('replay-enemy-level').textContent = `Lv ${result.enemy_level}`;
 
     setPokemonName(
         document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny, result.companion_gift
     );
+    setGender('player', result.companion_gender);
     document.getElementById('replay-player-level').textContent = `Lv ${result.companion_level}`;
 
     // Render the compact selector

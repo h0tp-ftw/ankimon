@@ -14,6 +14,7 @@ Catch. It checks the replay-commit protocol end to end:
   when Auto-resolve is on and the sync brings new reviews;
 * a lost battle says that another attacker can try, if there is one, and saves nothing
   before Continue;
+* the gender symbol of each Pokémon follows its name;
 * the HP bars and numbers end on the HP of the simulated battle;
 * the result may reach the page before the slot's ``{loading: true}`` reply
   (the harness runs queries synchronously) or after it (a real worker thread);
@@ -284,6 +285,41 @@ def main() -> int:
             assert jumps == [], jumps
             print("PASS: the plates keep their size during a battle")
 
+        def check_genders():
+            """♂ or ♀ is drawn right after the name, and nothing without a gender."""
+
+            def drawn(gender):
+                return js(
+                    f"""(() => ['enemy', 'player'].map(side => {{
+                        setGender(side, {gender!r});
+                        const label = document.getElementById(`replay-${{side}}-gender`);
+                        const icon = label.querySelector('svg');
+                        const name = document.getElementById(`replay-${{side}}-name`);
+                        return [icon?.getAttribute('aria-label') || '', label.offsetWidth,
+                            icon ? icon.querySelector('use').getBBox().width : 0,
+                            label.offsetLeft >= name.offsetLeft + name.offsetWidth];
+                    }}))()"""
+                )
+
+            assert drawn("♂") == [["Male", 11, 11, True]] * 2, drawn("♂")
+            assert drawn("♀") == [["Female", 11, 7, True]] * 2, drawn("♀")
+            assert [side[:2] for side in drawn("")] == [["", 0]] * 2, drawn("")
+
+            # Each side of a replay shows its own gender.
+            shown = js(
+                """(() => {
+                    const result = _currentReplayResult;
+                    renderReplayBattle({...result, enemy_gender: '♂', companion_gender: '♀'});
+                    const labels = ['enemy', 'player'].map(side => document.querySelector(
+                        `#replay-${side}-gender svg`)?.getAttribute('aria-label') || '');
+                    renderReplayBattle(result);
+                    return labels;
+                })()"""
+            )
+            wait_for_choices()
+            assert shown == ["Male", "Female"], shown
+            print("PASS: the gender symbol follows each name")
+
         def check_committed(before, outcome):
             uses = sum(n for _, n in outcome["move_uses"].values())
             after = saved()
@@ -323,6 +359,7 @@ def main() -> int:
         before = saved()
         assert outcome["move_uses"], outcome  # the seeded battle lands Bash
         check_health()
+        check_genders()
         order.clear()
         click_defeat_twice()
         wait_for_result()

@@ -32,7 +32,7 @@ from PyQt6.QtWidgets import (
 
 from ..utils import get_item_sprite_path, random_item, load_custom_font
 
-from ..functions.drawing_utils import draw_gender_symbols, draw_stat_boosts
+from ..functions.drawing_utils import draw_battle_name, draw_stat_boosts
 
 from ..functions.hp_values import safe_hp_pair
 
@@ -672,19 +672,9 @@ class TestWindow(QWidget):
         enemy_name = self._get_display_name(self.enemy_pokemon)
         main_name = self._get_display_name(self.main_pokemon)
 
-        if self.enemy_pokemon.shiny:
-            enemy_name += " 🌠"  # Green sparkle
-
-        if self.main_pokemon.shiny:
-            main_name += " 🌠"  # Green sparkles
-
-        painter.drawText(48, 67, enemy_name)
-        painter.drawText(326, 200, main_name)
-
-        # Drawing the gender of each Pokemon
-        draw_gender_symbols(
-            self.main_pokemon, self.enemy_pokemon, painter, (457, 196), (175, 64)
-        )
+        # The widths end just before the "Lv" of each box.
+        draw_battle_name(painter, 48, 67, 131, enemy_name, self.enemy_pokemon)
+        draw_battle_name(painter, 326, 200, 135, main_name, self.main_pokemon)
 
         draw_stat_boosts(
             self.main_pokemon, self.enemy_pokemon, painter, (326, 155), (48, 25)

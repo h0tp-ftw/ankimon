@@ -529,7 +529,7 @@ Catch, Defeat and Pause & Save during a replay.
 - In a replay each Pokémon has a `px-panel` with its HP as in the reviewer: the same
   bar, colors and numbers. The wild side is mirrored, so its name and its health are
   next to its sprite. The HP goes under the name beside a tier, in a narrow window or
-  after a long name.
+  after a long name. ♂ or ♀ follows the name, unless the name has it (Nidoran♀).
 - Everything fits at 1180 × 720 without scrolling. Likely catches open in a
   pop-up from **View**, however long the list is.
 - Auto-Battle and Always catch rare on this page are saved apart from the ones in
