@@ -72,3 +72,34 @@ def test_the_box_centers_on_the_screen_of_a_small_display():
     assert geo.right() <= NARROW_SCREEN.right() - 8
     assert geo.top() >= NARROW_SCREEN.top() + 8
     assert geo.bottom() <= NARROW_SCREEN.bottom() - 8
+
+
+def test_pinned_frame_lands_exactly_where_asked(qtbot):
+    """A parented window's move() is relative to its parent on some
+    platforms and drifts with window state: pin_frame puts the frame on the
+    asked global point regardless."""
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtWidgets import QDialog
+
+    from Ankimon.dialog_boxes.trading.trading_bridge import pin_frame
+
+    parent = QDialog()
+    parent.move(60, 40)
+    parent.resize(1180, 720)
+    parent.show()
+    qtbot.addWidget(parent)
+    child = QDialog(parent)
+    child.setWindowFlags(child.windowFlags() | Qt.WindowType.FramelessWindowHint)
+    child.resize(690, 480)
+    child.show()
+    qtbot.addWidget(child)
+
+    target = parent.mapToGlobal(QPoint(120, 30))
+    child.move(target)  # a naive global move; some platforms drift from it
+    pin_frame(child, target)
+    assert child.mapToGlobal(QPoint(0, 0)) == target
+
+    # And it survives the parent moving under it.
+    parent.move(parent.x() + 130, parent.y() - 40)
+    pin_frame(child, parent.mapToGlobal(QPoint(200, 60)))
+    assert child.mapToGlobal(QPoint(0, 0)) == parent.mapToGlobal(QPoint(200, 60))

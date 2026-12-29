@@ -42,6 +42,21 @@ _EDGE_GAP = 24
 _SCREEN_MARGIN = 8
 
 
+def pin_frame(window, top_left):
+    """Land ``window``'s frame exactly on the global ``top_left``.
+
+    A parented window's ``move()`` is relative to its parent, so a global
+    position drifts by wherever the parent sits. Measure where the frame
+    actually landed and shift the difference away — twice, for rounding.
+    """
+    for _ in range(2):
+        here = window.mapToGlobal(QPoint(0, 0))
+        delta = top_left - here
+        if delta.isNull():
+            return
+        window.move(window.pos() + delta)
+
+
 def trade_geometry(parent_rect, screen_rect, fit_height):
     """Where the trade box sits: centered over the PC window, wholly inside
     that window's padded room, and wholly on the screen — however the PC
@@ -431,7 +446,11 @@ class TradeWindow(QDialog):
         geo = trade_geometry(parent_rect, self.screen().availableGeometry(),
                              self._fit_height)
         self.setFixedSize(geo.width(), geo.height())
-        self.move(geo.x(), geo.y())
+        # move() is relative to the parent, not the screen: map the computed
+        # global position into parent coordinates, then pin the frame exactly
+        # where it belongs.
+        self.move(parent.mapFromGlobal(geo.topLeft()))
+        pin_frame(self, geo.topLeft())
 
     def fit(self, height):
         """The page reports the height of its box, so the window fits it."""
