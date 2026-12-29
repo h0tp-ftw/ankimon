@@ -1,0 +1,251 @@
+/* Layout rules for the Friends screen. Colors and parts come from pixel-ui.css. */
+
+.friends-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+.friends-panel {
+    padding: 16px 22px;
+}
+
+.friends-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.friends-panel-head h3 {
+    margin: 0;
+    color: var(--text-bright);
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.friends-count {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.friends-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 0;
+}
+
+.friends-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.friends-stat dt {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    margin: 0;
+}
+
+.friends-stat dd {
+    margin: 0;
+    color: var(--text-bright);
+    font-size: 1.25rem;
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.friends-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.friends-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 52px;
+    padding: 8px 12px;
+}
+
+.friends-item-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+}
+
+.friends-item-name {
+    color: var(--text-bright);
+    font-size: 1rem;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.friends-item-tag {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 400;
+    margin-left: 6px;
+}
+
+.friends-item-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.friends-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.friends-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.friends-field-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.friends-field-row label {
+    color: var(--value);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.friends-field-row input.px-field {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    color: var(--text-bright);
+    font: inherit;
+    font-size: 0.94rem;
+    outline: none;
+}
+
+.friends-inline-form {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.friends-inline-form input.px-field {
+    flex: 1;
+    min-width: 180px;
+    height: 38px;
+    padding: 0 12px;
+    color: var(--text-bright);
+    font: inherit;
+    font-size: 0.94rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    outline: none;
+}
+
+.friends-actions-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.friends-code-text {
+    color: var(--value);
+    font-size: 1.05rem;
+    font-weight: 650;
+    letter-spacing: 1.5px;
+}
+
+.friends-empty {
+    color: var(--text-muted);
+    font-size: 0.94rem;
+    padding: 10px 0 6px;
+    margin: 0;
+}
+
+.friends-muted {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    margin: 0;
+}
+
+.friends-hyper-text {
+    color: var(--reward);
+    font-size: 0.94rem;
+    font-weight: 600;
+    margin: 0;
+}
+
+.friends-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 20px;
+    margin: 0;
+}
+
+.friends-meta-grid dt {
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    margin: 0;
+}
+
+.friends-meta-grid dd {
+    color: var(--text-bright);
+    font-size: 0.92rem;
+    margin: 2px 0 0;
+    word-break: break-all;
+}
+
+.friends-nav-count {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+}
+
+.friends-danger-text {
+    color: var(--danger);
+}
+
+@media (max-width: 760px) {
+    .friends-panel {
+        padding: 14px 16px;
+    }
+
+    .friends-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .friends-item {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+
+    .friends-item-actions {
+        justify-content: flex-end;
+    }
+
+    .friends-meta-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -156,6 +156,12 @@ DEFAULT_CONFIG = {
     "mobile.entrances_more_lines": False,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
+    "friends.api_url": "http://127.0.0.1:8080",
+    "friends.client_header": "dev-local",
+    "friends.bearer_token": "",
+    "friends.user_id": "",
+    "friends.display_name": "",
+    "friends.tag_code": "",
 }
 
 # Switches that got a new name or were split in two. The stored value goes to every

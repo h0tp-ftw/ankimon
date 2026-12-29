@@ -1,0 +1,266 @@
+"""Unit and contract tests for the Ankimon Friends client, data layer, and XSS guards."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import sqlite3
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from Ankimon.ankimon_friends_web.friends_client import (
+    FriendsApiError,
+    SyncResult,
+    normalize_base_url,
+    solve_pow,
+)
+from Ankimon.ankimon_friends_web.friends_data import (
+    KEY_API_URL,
+    KEY_BEARER_TOKEN,
+    KEY_CLIENT_HEADER,
+    KEY_DISPLAY_NAME,
+    KEY_TAG_CODE,
+    KEY_USER_ID,
+    META_ETAG,
+    FriendsData,
+)
+from Ankimon.services import services
+
+
+class _FakeSettings:
+    def __init__(self, initial=None):
+        self.data = {"trainer.name": "Morganite", "trainer.cash": 100}
+        if initial:
+            self.data.update(initial)
+
+    def get(self, key, default=None):
+        return self.data.get(key, default)
+
+    def set(self, key, value):
+        self.data[key] = value
+
+
+class _FakeDB:
+    def __init__(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT)")
+        self.items: dict[str, int] = {}
+
+    def execute_query(self, query, params=(), fetch=None, commit=False):
+        cur = self.conn.execute(query, params)
+        if commit:
+            self.conn.commit()
+        if fetch == "one":
+            return cur.fetchone()
+        if fetch == "all":
+            return cur.fetchall()
+        return None
+
+    def add_item(self, item_name: str, quantity: int = 1, **_kwargs):
+        self.items[item_name] = self.items.get(item_name, 0) + quantity
+        return True
+
+
+class _FakeApiClient:
+    def __init__(self):
+        self.etag = '"v1-2026-12-29"'
+        self.state = {
+            "user_id": "11111111-2222-3333-4444-555555555555",
+            "display_name": "Morganite",
+            "tag_code": "1337",
+            "state_version": 1,
+            "gifts_sent_today": 0,
+            "daily_gift_send_cap": 5,
+            "friends": [
+                {
+                    "user_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "display_name": "Alice",
+                    "tag_code": "4812",
+                    "streak_days": 8,
+                    "is_hyper_friend": False,
+                }
+            ],
+            "unclaimed_gifts": [
+                {
+                    "gift_id": "99999999-8888-7777-6666-555555555555",
+                    "sender_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "utc_day": "2026-12-29",
+                    "created_at": "2026-12-29T10:00:00Z",
+                    "streak_expires_at": "2026-12-30T10:00:00Z",
+                }
+            ],
+            "unclaimed_hyper_rewards": 1,
+        }
+        self.sync_etags_seen: list[str | None] = []
+
+    def register(self, display_name: str):
+        return {
+            "user_id": self.state["user_id"],
+            "display_name": display_name,
+            "tag_code": "1337",
+            "bearer_token": "a" * 64,
+        }
+
+    def get_social_state(self, _token: str, *, if_none_match=None):
+        self.sync_etags_seen.append(if_none_match)
+        if if_none_match == self.etag:
+            return SyncResult(not_modified=True, etag=self.etag, state=None)
+        return SyncResult(not_modified=False, etag=self.etag, state=dict(self.state))
+
+    def create_invite(self, _token: str):
+        return {
+            "invite_code": "K7M9P2X4Q8",
+            "expires_at": "2099-12-30T15:16:00Z",
+        }
+
+    def redeem_invite(self, _token: str, _code: str):
+        self.etag = '"v2-2026-12-29"'
+        self.state["state_version"] = 2
+
+    def send_gift(self, _token: str, _recipient_id: str):
+        self.etag = '"v3-2026-12-29"'
+        self.state["state_version"] = 3
+        self.state["gifts_sent_today"] = 1
+        return {
+            "gifts_sent_today": 1,
+            "daily_gift_send_cap": 5,
+            "streak_days": 9,
+            "hyper_unlocked": False,
+        }
+
+    def claim_gifts(self, _token: str):
+        self.etag = '"v4-2026-12-29"'
+        self.state["state_version"] = 4
+        self.state["unclaimed_gifts"] = []
+        return {
+            "claimed": [
+                {
+                    "gift_id": "99999999-8888-7777-6666-555555555555",
+                    "sender_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "reward": {},
+                    "new_streak": 9,
+                    "streak_broken": False,
+                    "hyper_unlocked": False,
+                }
+            ]
+        }
+
+    def claim_hyper_rewards(self, _token: str):
+        self.etag = '"v5-2026-12-29"'
+        self.state["state_version"] = 5
+        self.state["unclaimed_hyper_rewards"] = 0
+        return {"rewards": [{}]}
+
+    def remove_friend(self, _token: str, friend_id: str):
+        self.etag = '"v6-2026-12-29"'
+        self.state["state_version"] = 6
+        self.state["friends"] = [
+            f for f in self.state["friends"] if f["user_id"] != friend_id
+        ]
+
+
+def test_solve_pow_produces_valid_leading_zero_bits():
+    challenge = "deadbeef:1900000000:10:abcdef"
+    nonce = solve_pow(challenge, 10)
+    digest = hashlib.sha256(f"{challenge}:{nonce}".encode("utf-8")).digest()
+    assert digest[0] == 0
+    assert (digest[1] & 0xC0) == 0
+    assert solve_pow(challenge, 0) == "0"
+
+
+def test_normalize_base_url_rejects_non_http_schemes():
+    assert normalize_base_url("http://127.0.0.1:8080/") == "http://127.0.0.1:8080"
+    assert (
+        normalize_base_url("https://ankimon-backend.nozomi-home.art")
+        == "https://ankimon-backend.nozomi-home.art"
+    )
+    for bad in ("", "ftp://example.com", "file:///etc/passwd", "not-a-url"):
+        with pytest.raises(FriendsApiError):
+            normalize_base_url(bad)
+
+
+def test_friends_data_end_to_end_flow_and_rewards(monkeypatch):
+    fake_settings = _FakeSettings()
+    fake_db = _FakeDB()
+    fake_tc = SimpleNamespace(cash=100)
+    fake_api = _FakeApiClient()
+
+    monkeypatch.setattr(services, "settings", fake_settings)
+    monkeypatch.setattr(services, "db", fake_db)
+    monkeypatch.setattr(services, "trainer_card", fake_tc)
+
+    fd = FriendsData(
+        client_factory=lambda _u, _h: fake_api,
+        rng=random.Random(42),
+    )
+
+    # 1. Register
+    snap = fd.register("Morganite", "http://127.0.0.1:8080", "dev-local")
+    assert snap["ok"] is True
+    assert snap["registered"] is True
+    assert snap["account"]["full_tag"] == "Morganite#1337"
+    assert fake_settings.get(KEY_BEARER_TOKEN) == "a" * 64
+    assert fake_settings.get(KEY_API_URL) == "http://127.0.0.1:8080"
+    assert fake_settings.get(KEY_CLIENT_HEADER) == "dev-local"
+
+    # 2. Conditional ETag sync returns 304 without clobbering cache
+    snap2 = fd.sync_state(force=False)
+    assert fake_api.sync_etags_seen[-1] == '"v1-2026-12-29"'
+    assert snap2["message"] == "Up to date."
+    assert len(snap2["state"]["friends"]) == 1
+
+    # 3. Create & redeem invite
+    inv_snap = fd.create_invite()
+    assert inv_snap["created_invite"]["invite_code"] == "K7M9P2X4Q8"
+    assert inv_snap["active_invites"][0]["invite_code"] == "K7M9P2X4Q8"
+    redeem_snap = fd.redeem_invite("K7M9P2X4Q8")
+    assert redeem_snap["ok"] is True
+
+    # 4. Send gift records recipient in sent_today_ids
+    friend_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    sent_snap = fd.send_gift(friend_id)
+    assert sent_snap["ok"] is True
+    assert friend_id in sent_snap["state"]["sent_today_ids"]
+    assert sent_snap["state"]["gifts_sent_today"] == 1
+
+    # 5. Claim daily gift grants an item or cash reward
+    claim_snap = fd.claim_gifts()
+    assert claim_snap["ok"] is True
+    assert claim_snap["state"]["unclaimed_gifts"] == []
+    assert len(claim_snap["reward_log"]) == 1
+    assert fake_db.items or fake_settings.get("trainer.cash") > 100
+
+    # 6. Claim Hyper-Friend reward grants Master Ball + 3x Rare Candy + 2500 cash
+    cash_before = fake_settings.get("trainer.cash")
+    hyper_snap = fd.claim_hyper_rewards()
+    assert hyper_snap["ok"] is True
+    assert fake_db.items.get("master-ball", 0) >= 1
+    assert fake_db.items.get("rare-candy", 0) >= 3
+    assert fake_settings.get("trainer.cash") == cash_before + 2500
+
+    # 7. Remove friend & reset local account
+    rm_snap = fd.remove_friend(friend_id)
+    assert rm_snap["state"]["friends"] == []
+    reset_snap = fd.reset_local_account()
+    assert reset_snap["registered"] is False
+    assert fake_settings.get(KEY_BEARER_TOKEN) == ""
+    assert fake_settings.get(KEY_USER_ID) == ""
+    assert fake_settings.get(KEY_DISPLAY_NAME) == ""
+    assert fake_settings.get(KEY_TAG_CODE) == ""
+    assert fd._meta_get(META_ETAG) is None
+
+
+def test_friends_js_never_uses_html_injection_sinks():
+    js_path = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "Ankimon"
+        / "ankimon_friends_web"
+        / "friends.js"
+    )
+    source = js_path.read_text(encoding="utf-8")
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert sink not in source

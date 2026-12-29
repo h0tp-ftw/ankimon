@@ -383,7 +383,27 @@ def _strip_local_secrets(db_path: Path) -> None:
         }
         conn.execute("PRAGMA secure_delete = ON;")
         if "config" in tables:
-            conn.execute("DELETE FROM config WHERE key = ?", ("leaderboard.api_key",))
+            conn.executemany(
+                "DELETE FROM config WHERE key = ?",
+                [
+                    ("leaderboard.api_key",),
+                    ("friends.bearer_token",),
+                    ("friends.user_id",),
+                    ("friends.display_name",),
+                    ("friends.tag_code",),
+                ],
+            )
+        if "metadata" in tables:
+            conn.executemany(
+                "DELETE FROM metadata WHERE key = ?",
+                [
+                    ("friends_cached_state",),
+                    ("friends_etag",),
+                    ("friends_active_invites",),
+                    ("friends_sent_today",),
+                    ("friends_reward_log",),
+                ],
+            )
         if "user_data" in tables:
             conn.execute("DELETE FROM user_data WHERE key = ?", ("api_key",))
         conn.commit()

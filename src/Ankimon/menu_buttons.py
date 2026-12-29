@@ -272,6 +272,7 @@ def create_menu_actions(
         )
 
     community_menu = _submenu(root, "ankimon_community_button_title")
+    _action(community_menu, "friends_button", lambda: _open_shell_at("friends"))
     _action(community_menu, "leaderboard_button", open_leaderboard_url)
     _action(community_menu, "join_discord_button", join_discord_url)
     _action(community_menu, "rate_this_button", rate_addon_url)
