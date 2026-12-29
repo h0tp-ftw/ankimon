@@ -1760,3 +1760,145 @@ def test_queued_evolution_skips_stale_offers_and_survives_celebration():
             ("valid-recipient", "25", "26", None),
         ]
         assert win._pending_evolutions == []
+
+
+def test_queued_evolution_retains_offer_and_retries_on_transient_db_error():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._display_request = None
+    win._pending_evolutions = []
+    win._current_offer = None
+    win._next_offer_scheduled = False
+    win._should_show_sprites = lambda: False
+
+    mock_db = MagicMock()
+    mock_db.db_path = "save.db"
+    calls = {"first": 0}
+
+    def get_pokemon(iid):
+        if iid == "first":
+            calls["first"] += 1
+            if calls["first"] == 1:
+                raise RuntimeError("database is locked")
+            return {
+                "individual_id": "first",
+                "id": 7,
+                "everstone": False,
+                "evolution_rejected": False,
+            }
+        if iid == "second":
+            return {
+                "individual_id": "second",
+                "id": 4,
+                "everstone": False,
+                "evolution_rejected": False,
+            }
+        return None
+
+    mock_db.get_pokemon.side_effect = get_pokemon
+    evo_mod.services.db = mock_db
+    col = object()
+    evo_mod.mw.col = col
+
+    opened = []
+
+    def fake_start_display(load, render, width, height):
+        win._display_request = (mock_db, mock_db.db_path, col)
+        opened.append(win._current_offer)
+
+    win._start_display = fake_start_display
+    win._stop_evolution_movies = MagicMock()
+
+    with (
+        patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod.QTimer, "singleShot") as single_shot,
+    ):
+        win.queue_pokemon_evo("active", 1, 2)
+        win.queue_pokemon_evo("first", 7, 8)
+        win.queue_pokemon_evo("second", 4, 5)
+
+        win.closeEvent(MagicMock())
+        assert single_shot.call_count == 1
+        single_shot.call_args.args[1]()
+
+        # First lookup raised: offer stays queued and a bounded retry is scheduled.
+        assert opened == [("active", "1", "2", None)]
+        assert len(win._pending_evolutions) == 2
+        assert win._next_offer_scheduled is True
+        assert single_shot.call_count == 2
+
+        single_shot.call_args.args[1]()
+        assert opened == [
+            ("active", "1", "2", None),
+            ("first", "7", "8", None),
+        ]
+        assert len(win._pending_evolutions) == 1
+
+        win.closeEvent(MagicMock())
+        single_shot.call_args.args[1]()
+        assert opened == [
+            ("active", "1", "2", None),
+            ("first", "7", "8", None),
+            ("second", "4", "5", None),
+        ]
+        assert win._pending_evolutions == []
+
+
+def test_queued_evolution_drops_offer_after_bounded_retries_and_resumes():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._display_request = None
+    win._pending_evolutions = []
+    win._current_offer = None
+    win._next_offer_scheduled = False
+    win._should_show_sprites = lambda: False
+
+    mock_db = MagicMock()
+    mock_db.db_path = "save.db"
+
+    def get_pokemon(iid):
+        if iid == "broken":
+            raise RuntimeError("database is locked")
+        if iid == "healthy":
+            return {
+                "individual_id": "healthy",
+                "id": 25,
+                "everstone": False,
+                "evolution_rejected": False,
+            }
+        return None
+
+    mock_db.get_pokemon.side_effect = get_pokemon
+    evo_mod.services.db = mock_db
+    col = object()
+    evo_mod.mw.col = col
+
+    opened = []
+
+    def fake_start_display(load, render, width, height):
+        win._display_request = (mock_db, mock_db.db_path, col)
+        opened.append(win._current_offer)
+
+    win._start_display = fake_start_display
+    win._stop_evolution_movies = MagicMock()
+
+    with (
+        patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod.QTimer, "singleShot") as single_shot,
+    ):
+        win._pending_evolutions = [
+            (mock_db, mock_db.db_path, col, "broken", 1, 2, None),
+            (mock_db, mock_db.db_path, col, "healthy", 25, 26, None),
+        ]
+
+        win._schedule_next_evolution()
+        # Initial attempt + _MAX_OFFER_READ_RETRIES keep retrying "broken".
+        for _ in range(win._MAX_OFFER_READ_RETRIES):
+            single_shot.call_args.args[1]()
+            assert opened == []
+            assert len(win._pending_evolutions) == 2
+
+        # Next attempt exceeds the retry cap, drops "broken", and opens "healthy".
+        single_shot.call_args.args[1]()
+        assert opened == [("healthy", "25", "26", None)]
+        assert win._pending_evolutions == []

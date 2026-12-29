@@ -337,6 +337,9 @@ class EvoWindow(QWidget):
         self._evolution_base_pixmap = None
         self._evolution_instruction = None
 
+    _MAX_OFFER_READ_RETRIES = 3
+    _OFFER_RETRY_DELAY_MS = 100
+
     def _pending_evolution_queue(self) -> list:
         queue = getattr(self, "_pending_evolutions", None)
         if not isinstance(queue, list):
@@ -344,34 +347,62 @@ class EvoWindow(QWidget):
             self._pending_evolutions = queue
         return queue
 
+    def _pending_offer_retry_counts(self) -> dict:
+        retries = getattr(self, "_pending_offer_retries", None)
+        if not isinstance(retries, dict):
+            retries = {}
+            self._pending_offer_retries = retries
+        return retries
+
     @staticmethod
     def _offer_key(individual_id, prevo_id, evo_id, item_name):
         return (str(individual_id), str(prevo_id), str(evo_id), item_name)
 
-    def _schedule_next_evolution(self):
+    def _schedule_next_evolution(self, delay_ms: int = 0):
         queue = self._pending_evolution_queue()
         if not queue or getattr(self, "_next_offer_scheduled", False):
             return
         self._next_offer_scheduled = True
-        QTimer.singleShot(0, self._show_next_evolution)
+        QTimer.singleShot(delay_ms, self._show_next_evolution)
 
     def _show_next_evolution(self):
         self._next_offer_scheduled = False
         if not is_alive(self) or getattr(self, "_display_request", None) is not None:
             return
         queue = self._pending_evolution_queue()
+        retries = self._pending_offer_retry_counts()
         collection = getattr(mw, "col", None)
         while queue:
-            db, db_path, queued_col, individual_id, prevo_id, evo_id, item_name = (
-                queue.pop(0)
-            )
+            entry = queue[0]
+            db, db_path, queued_col, individual_id, prevo_id, evo_id, item_name = entry
+            offer_key = self._offer_key(individual_id, prevo_id, evo_id, item_name)
             if (
                 services.db is not db
                 or getattr(db, "db_path", None) != db_path
                 or collection != queued_col
             ):
+                queue.pop(0)
+                retries.pop(offer_key, None)
                 continue
-            pokemon = db.get_pokemon(individual_id) if db is not None else None
+            try:
+                pokemon = db.get_pokemon(individual_id) if db is not None else None
+            except Exception as exc:
+                logger = getattr(self, "logger", None)
+                if logger is not None:
+                    logger.log(
+                        "warning",
+                        f"Could not read queued evolution offer for {individual_id}: {exc}",
+                    )
+                attempt = retries.get(offer_key, 0) + 1
+                if attempt <= self._MAX_OFFER_READ_RETRIES:
+                    retries[offer_key] = attempt
+                    self._schedule_next_evolution(self._OFFER_RETRY_DELAY_MS)
+                    return
+                queue.pop(0)
+                retries.pop(offer_key, None)
+                continue
+            queue.pop(0)
+            retries.pop(offer_key, None)
             if pokemon is None:
                 continue
             if isinstance(pokemon, dict):
@@ -386,6 +417,7 @@ class EvoWindow(QWidget):
                     continue
             self.ask_pokemon_evo(individual_id, prevo_id, evo_id, item_name)
             return
+        retries.clear()
 
     def queue_pokemon_evo(
         self,
