@@ -4705,6 +4705,7 @@ def get_db(logger=None, db_path=None) -> AnkimonDB:
             ImportInstalledError,
             ImportUnsafeToOpenError,
             commit_pending_import,
+            pending_import_info,
             refuse_to_open_over_journals,
         )
         from ..services import services
@@ -4747,31 +4748,49 @@ def get_db(logger=None, db_path=None) -> AnkimonDB:
                 if target == opening:
                     raise ImportUnsafeToOpenError(str(error)) from error
                 continue
-            try:
-                installed = commit_pending_import(target, logger, deadline) or installed
-            except ImportInstalledError as warning:
-                installed = True
-                warnings = getattr(services, "_save_import_warnings", [])
-                warnings.append(f"{target}: {warning}")
-                services._save_import_warnings = warnings
-            except Exception as error:
-                causes[target] = error
-                reason = error
-                if target != opening:
-                    # Not opened now, so not refused now, but the startup notice
-                    # has to say its journals are at stake, not only why the move
-                    # failed. switch_database refuses it if developer mode opens it.
-                    try:
-                        refuse_to_open_over_journals(target, error)
-                    except ImportUnsafeToOpenError as refusal:
-                        reason = refusal
-                failures = getattr(services, "_save_import_errors", [])
-                failures.append(f"{target}: {reason}")
-                services._save_import_errors = failures
-                if logger is not None:
-                    logger.log(
-                        "error", f"Pending save import could not be installed: {error}"
+            if installed:
+                try:
+                    conflicting_import = pending_import_info(target)
+                except Exception as conflict_error:
+                    conflicting_import = conflict_error
+                if conflicting_import is not None:
+                    message = (
+                        f"{target.name}: skipped pending save import because a backup "
+                        "recovery restore was just applied. Use "
+                        "Ankimon → Saves & Backups → Cancel Pending Save Import if you "
+                        "do not want that earlier import installed on the next restart."
                     )
+                    warnings = getattr(services, "_save_import_warnings", [])
+                    warnings.append(message)
+                    services._save_import_warnings = warnings
+                    if logger is not None:
+                        logger.log("warning", message)
+            else:
+                try:
+                    installed = commit_pending_import(target, logger, deadline) or installed
+                except ImportInstalledError as warning:
+                    installed = True
+                    warnings = getattr(services, "_save_import_warnings", [])
+                    warnings.append(f"{target}: {warning}")
+                    services._save_import_warnings = warnings
+                except Exception as error:
+                    causes[target] = error
+                    reason = error
+                    if target != opening:
+                        # Not opened now, so not refused now, but the startup notice
+                        # has to say its journals are at stake, not only why the move
+                        # failed. switch_database refuses it if developer mode opens it.
+                        try:
+                            refuse_to_open_over_journals(target, error)
+                        except ImportUnsafeToOpenError as refusal:
+                            reason = refusal
+                    failures = getattr(services, "_save_import_errors", [])
+                    failures.append(f"{target}: {reason}")
+                    services._save_import_errors = failures
+                    if logger is not None:
+                        logger.log(
+                            "error", f"Pending save import could not be installed: {error}"
+                        )
             if installed:
                 from ..events import events
 

@@ -33,6 +33,7 @@ from ..save_import import (
     _is_link,
     _is_lock_error,
     _retry_on_file_lock,
+    _sqlite_uri,
 )
 
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
@@ -137,7 +138,7 @@ def _run_quick_check(db_file: Path, *, immutable: bool) -> bool:
     conn = None
     try:
         if immutable:
-            uri = db_file.resolve().as_uri() + "?mode=ro&immutable=1"
+            uri = _sqlite_uri(db_file, "ro") + "&immutable=1"
             conn = sqlite3.connect(uri, uri=True, timeout=2.0)
         else:
             conn = sqlite3.connect(str(db_file), timeout=2.0)
@@ -522,6 +523,203 @@ def _remove_file_if_present(path: Path) -> None:
         pass
 
 
+def _remove_file_strict(path: Path) -> None:
+    if os.path.lexists(path):
+        _retry_on_file_lock(lambda: path.unlink(missing_ok=True))
+
+
+def _mark_record_mode_in_place(
+    path: Path, record: Dict[str, Any], mode: str
+) -> bool:
+    """Durably update *path*'s ``mode`` in place so cleanup failures never revert."""
+    if not os.path.lexists(path) or _is_link(path):
+        return False
+    updated = dict(record)
+    updated["mode"] = mode
+    encoded = json.dumps(updated).encode("utf-8")
+    try:
+        with path.open("r+b") as handle:
+            original = handle.read()
+            payload = (
+                encoded.ljust(len(original), b" ")
+                if len(encoded) <= len(original)
+                else encoded
+            )
+            handle.seek(0)
+            handle.write(payload)
+            if len(payload) < len(original):
+                handle.truncate(len(payload))
+            handle.flush()
+            os.fsync(handle.fileno())
+        return True
+    except OSError:
+        try:
+            _write_json_atomic(path, updated)
+            return True
+        except Exception:
+            return False
+
+
+@contextlib.contextmanager
+def _staging_lock():
+    from .. import save_import
+
+    lock_factory = getattr(save_import, "_process_staging_lock", None)
+    if callable(lock_factory):
+        with lock_factory():
+            yield
+    else:
+        yield
+
+
+def _ensure_no_pending_import(target: Path) -> None:
+    from .. import save_import
+
+    pending_info_fn = getattr(save_import, "pending_import_info", None)
+    if not callable(pending_info_fn):
+        return
+    already_pending_exc = getattr(
+        save_import, "ImportAlreadyPendingError", RuntimeError
+    )
+    try:
+        info = pending_info_fn(target)
+    except ValueError as error:
+        raise already_pending_exc(
+            f"A save import record already exists for {target.name} and could not be read; "
+            "cancel or resolve it before restoring a backup."
+        ) from error
+    if info is not None:
+        raise already_pending_exc(
+            f"A save import is already pending for {target.name}; "
+            "cancel or resolve it before restoring a backup."
+        )
+
+
+def _is_retired_pending_record(record: Any) -> bool:
+    return isinstance(record, dict) and (
+        record.get("mode") in ("completed", "cancelled")
+        or record.get("cancelled") is True
+    )
+
+
+def has_pending_restore(target_db: Path) -> bool:
+    """Return True when *target_db* has an active pending restore or journal."""
+    candidates = list(dict.fromkeys((Path(target_db), Path(target_db).resolve())))
+    for candidate in candidates:
+        journal_path = _restore_journal_path(candidate)
+        if os.path.lexists(journal_path):
+            return True
+        pending_path = _pending_restore_path(candidate)
+        if os.path.lexists(pending_path):
+            if _is_link(pending_path):
+                return True
+            try:
+                record = json.loads(pending_path.read_text(encoding="utf-8"))
+                if not _is_retired_pending_record(record):
+                    return True
+            except (OSError, ValueError, TypeError):
+                return True
+    return False
+
+
+def _move_remaining_sidecars(
+    target: Path, sidecar_pairs: List[Tuple[Path, Path]], stamp: str
+) -> None:
+    remaining = [
+        (orig, moved) for orig, moved in sidecar_pairs if os.path.lexists(orig)
+    ]
+    if not remaining:
+        return
+    with _exclusive_target_locks(target):
+        for orig, moved in remaining:
+            if not os.path.lexists(orig):
+                continue
+            dest = (
+                moved
+                if not os.path.lexists(moved)
+                else _unique_damaged_path(orig, stamp)
+            )
+            _retry_on_file_lock(lambda s=orig, d=dest: os.replace(s, d))
+
+
+def _retire_pending_restore_record(
+    pending_path: Path,
+    staged_path: Optional[Path],
+    parent_dir: Path,
+    record: Optional[Dict[str, Any]],
+) -> None:
+    if staged_path is not None and _is_safe_sibling(staged_path, parent_dir):
+        _remove_file_if_present(staged_path)
+    try:
+        _remove_file_strict(pending_path)
+        _fsync_directory(parent_dir)
+    except Exception:
+        _mark_record_mode_in_place(
+            pending_path,
+            record if isinstance(record, dict) else {"version": 1},
+            "completed",
+        )
+        raise
+
+
+def _pending_record_matches(
+    record: Dict[str, Any],
+    *,
+    expected_digest: Optional[str],
+    expected_token: Optional[str],
+) -> bool:
+    record_token = record.get("token")
+    if expected_token is not None and isinstance(record_token, str):
+        return record_token == expected_token
+    return (
+        expected_digest is not None
+        and record.get("staged_digest") == expected_digest
+    )
+
+
+def _retire_matching_pending_restore(
+    target: Path,
+    *,
+    expected_digest: Optional[str],
+    expected_token: Optional[str],
+) -> None:
+    pending_path = _pending_restore_path(target)
+    if not os.path.lexists(pending_path) or _is_link(pending_path):
+        return
+    try:
+        record = json.loads(pending_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return
+    if not isinstance(record, dict):
+        return
+    if not _pending_record_matches(
+        record, expected_digest=expected_digest, expected_token=expected_token
+    ):
+        return
+    raw_staged = record.get("staged_path")
+    staged_path = Path(raw_staged) if isinstance(raw_staged, str) else None
+    _retire_pending_restore_record(pending_path, staged_path, target.parent, record)
+
+
+def _read_journal_identity(
+    journal_path: Path,
+) -> Tuple[Optional[str], Optional[str]]:
+    if _is_link(journal_path):
+        return None, None
+    try:
+        record = json.loads(journal_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None, None
+    if not isinstance(record, dict):
+        return None, None
+    token = record.get("pending_token")
+    digest = record.get("staged_digest")
+    return (
+        token if isinstance(token, str) else None,
+        digest if isinstance(digest, str) else None,
+    )
+
+
 def _is_safe_sibling(path: Path, parent: Path) -> bool:
     try:
         return (
@@ -541,9 +739,12 @@ def _complete_restore_transaction(
     sidecar_pairs: List[Tuple[Path, Path]],
     journal_path: Path,
     logger=None,
+    pending_token: Optional[str] = None,
+    on_replaced: Optional[Callable[[], None]] = None,
 ) -> Optional[Path]:
     moved_sidecars: List[Tuple[Path, Path]] = []
     replaced = False
+    payload: Dict[str, Any] = {}
     try:
         with _exclusive_target_locks(target):
             payload = {
@@ -559,6 +760,8 @@ def _complete_restore_transaction(
                     for orig, dest in sidecar_pairs
                 ],
             }
+            if pending_token is not None:
+                payload["pending_token"] = pending_token
             _write_json_atomic(journal_path, payload)
 
             # Move stale sidecars aside so SQLite does not replay corrupt WAL/journal
@@ -586,9 +789,12 @@ def _complete_restore_transaction(
 
     try:
         _fsync_directory(target.parent)
-        _remove_file_if_present(journal_path)
+        if on_replaced is not None:
+            on_replaced()
+        _remove_file_strict(journal_path)
         _fsync_directory(target.parent)
     except Exception as error:
+        _mark_record_mode_in_place(journal_path, payload, "installed")
         raise RestoreFinalizationError(
             f"Restored {target.name}, but finalization failed: {error}",
             preserved_path=preserved_path,
@@ -612,6 +818,9 @@ def restore_backup_atomic(
     timestamp: Optional[str] = None,
     logger=None,
     before_replace: Optional[Callable[[], None]] = None,
+    _check_pending_import: bool = True,
+    _pending_token: Optional[str] = None,
+    _on_replaced: Optional[Callable[[], None]] = None,
 ) -> Optional[Path]:
     """Safely restore *backup_file* over *target_db*.
 
@@ -639,39 +848,44 @@ def restore_backup_atomic(
     journal_path = _restore_journal_path(target)
     preserved_path: Optional[Path] = None
 
-    try:
-        _stage_verified_backup_copy(source, staged_path)
-        staged_digest = _digest(staged_path)
+    with _staging_lock():
+        if _check_pending_import:
+            _ensure_no_pending_import(target)
+        try:
+            _stage_verified_backup_copy(source, staged_path)
+            staged_digest = _digest(staged_path)
 
-        if before_replace is not None:
-            before_replace()
+            if before_replace is not None:
+                before_replace()
 
-        _release_sqlite_journals_and_check_locks(target)
+            _release_sqlite_journals_and_check_locks(target)
 
-        if target.exists():
-            preserved_path = preserve_damaged_save(target, timestamp=stamp)
+            if target.exists():
+                preserved_path = preserve_damaged_save(target, timestamp=stamp)
 
-        sidecar_pairs: List[Tuple[Path, Path]] = []
-        for suffix in _SQLITE_SIDECARS:
-            sidecar = Path(str(target) + suffix)
-            if os.path.lexists(sidecar):
-                sidecar_pairs.append((sidecar, _unique_damaged_path(sidecar, stamp)))
+            sidecar_pairs: List[Tuple[Path, Path]] = []
+            for suffix in _SQLITE_SIDECARS:
+                sidecar = Path(str(target) + suffix)
+                if os.path.lexists(sidecar):
+                    sidecar_pairs.append((sidecar, _unique_damaged_path(sidecar, stamp)))
 
-        return _complete_restore_transaction(
-            staged_path,
-            staged_digest,
-            target,
-            stamp,
-            preserved_path,
-            sidecar_pairs,
-            journal_path,
-            logger=logger,
-        )
-    except RestoreFinalizationError:
-        raise
-    except Exception:
-        _remove_file_if_present(staged_path)
-        raise
+            return _complete_restore_transaction(
+                staged_path,
+                staged_digest,
+                target,
+                stamp,
+                preserved_path,
+                sidecar_pairs,
+                journal_path,
+                logger=logger,
+                pending_token=_pending_token,
+                on_replaced=_on_replaced,
+            )
+        except RestoreFinalizationError:
+            raise
+        except Exception:
+            _remove_file_if_present(staged_path)
+            raise
 
 
 def stage_backup_restore(
@@ -688,42 +902,45 @@ def stage_backup_restore(
     if _is_link(source):
         raise ValueError(f"Refusing to stage symlink backup: {source}")
 
-    target.parent.mkdir(parents=True, exist_ok=True)
-    pending_path = _pending_restore_path(target)
-    previous_staged: Optional[Path] = None
-    if os.path.lexists(pending_path) and not _is_link(pending_path):
+    with _staging_lock():
+        _ensure_no_pending_import(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        pending_path = _pending_restore_path(target)
+        previous_staged: Optional[Path] = None
+        if os.path.lexists(pending_path) and not _is_link(pending_path):
+            try:
+                old = json.loads(pending_path.read_text(encoding="utf-8"))
+                if isinstance(old, dict) and isinstance(old.get("staged_path"), str):
+                    candidate = Path(old["staged_path"])
+                    if _is_safe_sibling(candidate, target.parent):
+                        previous_staged = candidate
+            except (OSError, ValueError, TypeError):
+                pass
+
+        staged_path = target.with_name(
+            f".{target.name}.restore-pending-{uuid.uuid4().hex}.tmp"
+        )
         try:
-            old = json.loads(pending_path.read_text(encoding="utf-8"))
-            if isinstance(old, dict) and isinstance(old.get("staged_path"), str):
-                candidate = Path(old["staged_path"])
-                if _is_safe_sibling(candidate, target.parent):
-                    previous_staged = candidate
-        except (OSError, ValueError, TypeError):
-            pass
+            _stage_verified_backup_copy(source, staged_path)
+            staged_digest = _digest(staged_path)
+            payload = {
+                "version": 1,
+                "mode": "pending",
+                "token": uuid.uuid4().hex,
+                "target": str(target),
+                "staged_path": str(staged_path),
+                "staged_digest": staged_digest,
+                "backup_file": str(source),
+                "backup_label": label,
+            }
+            _write_json_atomic(pending_path, payload)
+        except Exception:
+            _remove_file_if_present(staged_path)
+            raise
 
-    staged_path = target.with_name(
-        f".{target.name}.restore-pending-{uuid.uuid4().hex}.tmp"
-    )
-    try:
-        _stage_verified_backup_copy(source, staged_path)
-        staged_digest = _digest(staged_path)
-        payload = {
-            "version": 1,
-            "mode": "pending",
-            "target": str(target),
-            "staged_path": str(staged_path),
-            "staged_digest": staged_digest,
-            "backup_file": str(source),
-            "backup_label": label,
-        }
-        _write_json_atomic(pending_path, payload)
-    except Exception:
-        _remove_file_if_present(staged_path)
-        raise
-
-    if previous_staged is not None and previous_staged != staged_path:
-        _remove_file_if_present(previous_staged)
-    return staged_path
+        if previous_staged is not None and previous_staged != staged_path:
+            _remove_file_if_present(previous_staged)
+        return staged_path
 
 
 def _resolve_interrupted_restore(target: Path, journal_path: Path, logger=None) -> Optional[Dict[str, Any]]:
@@ -764,15 +981,28 @@ def _resolve_interrupted_restore(target: Path, journal_path: Path, logger=None) 
         if _is_safe_sibling(orig, target.parent) and _is_safe_sibling(moved, target.parent):
             sidecar_pairs.append((orig, moved))
 
-    if target.is_file() and not _is_link(target):
+    mode = record.get("mode")
+    digest_matches = False
+    if mode != "installed" and target.is_file() and not _is_link(target):
         try:
-            if _digest(target) == staged_digest:
-                _remove_file_if_present(staged_path)
-                _remove_file_if_present(journal_path)
-                _fsync_directory(target.parent)
-                return {"status": "completed", "preserved_path": preserved_path}
+            digest_matches = _digest(target) == staged_digest
         except OSError:
-            pass
+            digest_matches = False
+
+    if mode == "installed" or digest_matches:
+        _move_remaining_sidecars(target, sidecar_pairs, stamp)
+        try:
+            _remove_file_if_present(staged_path)
+            _fsync_directory(target.parent)
+            _remove_file_strict(journal_path)
+            _fsync_directory(target.parent)
+        except Exception as error:
+            _mark_record_mode_in_place(journal_path, record, "installed")
+            raise RestoreFinalizationError(
+                f"Restored {target.name}, but finalization failed: {error}",
+                preserved_path=preserved_path,
+            ) from error
+        return {"status": "completed", "preserved_path": preserved_path}
 
     if (
         staged_path.is_file()
@@ -807,9 +1037,10 @@ def _resolve_interrupted_restore(target: Path, journal_path: Path, logger=None) 
             raise
         try:
             _fsync_directory(target.parent)
-            _remove_file_if_present(journal_path)
+            _remove_file_strict(journal_path)
             _fsync_directory(target.parent)
         except Exception as error:
+            _mark_record_mode_in_place(journal_path, record, "installed")
             raise RestoreFinalizationError(
                 f"Restored {target.name}, but finalization failed: {error}",
                 preserved_path=preserved_path,
@@ -839,8 +1070,34 @@ def resolve_pending_restore(target_db: Path, *, logger=None) -> Optional[Dict[st
     target = Path(target_db)
     journal_path = _restore_journal_path(target)
     if os.path.lexists(journal_path):
-        result = _resolve_interrupted_restore(target, journal_path, logger=logger)
+        journal_token, journal_digest = _read_journal_identity(journal_path)
+        try:
+            result = _resolve_interrupted_restore(target, journal_path, logger=logger)
+        except RestoreFinalizationError:
+            try:
+                _retire_matching_pending_restore(
+                    target,
+                    expected_digest=journal_digest,
+                    expected_token=journal_token,
+                )
+            except Exception:
+                pass
+            raise
         if result is not None:
+            if result.get("status") in ("completed", "recovered_forward"):
+                try:
+                    _retire_matching_pending_restore(
+                        target,
+                        expected_digest=journal_digest,
+                        expected_token=journal_token,
+                    )
+                except RestoreFinalizationError:
+                    raise
+                except Exception as error:
+                    raise RestoreFinalizationError(
+                        f"Restored {target.name}, but retiring the pending restore request failed: {error}",
+                        preserved_path=result.get("preserved_path"),
+                    ) from error
             return result
 
     pending_path = _pending_restore_path(target)
@@ -854,6 +1111,18 @@ def resolve_pending_restore(target_db: Path, *, logger=None) -> Optional[Dict[st
         raise RuntimeError(
             f"Unreadable pending save restore record {pending_path}: {error}"
         ) from error
+    if _is_retired_pending_record(record):
+        raw_staged = record.get("staged_path")
+        retired_staged = Path(raw_staged) if isinstance(raw_staged, str) else None
+        try:
+            _retire_pending_restore_record(
+                pending_path, retired_staged, target.parent, record
+            )
+        except Exception as error:
+            raise RestoreFinalizationError(
+                f"Cleaning up retired restore request for {target.name} failed: {error}"
+            ) from error
+        return None
     if not isinstance(record, dict) or record.get("version") != 1:
         raise RuntimeError(f"Invalid pending save restore record: {pending_path}")
 
@@ -874,15 +1143,26 @@ def resolve_pending_restore(target_db: Path, *, logger=None) -> Optional[Dict[st
         _remove_file_if_present(pending_path)
         raise RuntimeError(f"Staged backup copy is missing or damaged: {staged_path}")
 
+    pending_token = record.get("token")
     try:
-        preserved = restore_backup_atomic(staged_path, target, logger=logger)
+        preserved = restore_backup_atomic(
+            staged_path,
+            target,
+            logger=logger,
+            _check_pending_import=False,
+            _pending_token=pending_token if isinstance(pending_token, str) else None,
+            _on_replaced=lambda: _retire_pending_restore_record(
+                pending_path, staged_path, target.parent, record
+            ),
+        )
     except RestoreFinalizationError:
-        _remove_file_if_present(staged_path)
-        _remove_file_if_present(pending_path)
+        try:
+            _retire_pending_restore_record(
+                pending_path, staged_path, target.parent, record
+            )
+        except Exception:
+            pass
         raise
-    _remove_file_if_present(staged_path)
-    _remove_file_if_present(pending_path)
-    _fsync_directory(target.parent)
     return {"status": "installed", "preserved_path": preserved}
 
 

@@ -404,3 +404,270 @@ def test_zero_byte_deferred_startup_hook_is_one_shot(tmp_path, monkeypatch):
             cb()
         assert calls == [{"profile_open": True}]
         assert gui_hooks_mod.profile_did_open == []
+
+
+def test_journal_cleanup_failure_retains_installed_mode_and_never_rolls_back(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon():
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        _make_valid_db(backup, "restored")
+        _make_valid_db(target, "corrupt-live")
+
+        wal = Path(str(target) + "-wal")
+        wal.write_bytes(b"old-corrupt-wal")
+
+        journal_path = save_recovery._restore_journal_path(target)
+        real_unlink = Path.unlink
+
+        def fail_journal_unlink(self, *args, **kwargs):
+            if self == journal_path:
+                raise OSError("cannot unlink journal")
+            return real_unlink(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "unlink", fail_journal_unlink)
+
+        with pytest.raises(save_recovery.RestoreFinalizationError):
+            save_recovery.restore_backup_atomic(
+                backup, target, timestamp="20261229-010203"
+            )
+
+        assert journal_path.exists()
+        assert json.loads(journal_path.read_text(encoding="utf-8"))["mode"] == "installed"
+        assert not wal.exists()
+
+        # Player opens the restored save and advances progress (digest changes).
+        with closing(sqlite3.connect(target)) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('marker', 'newer-progress')"
+            )
+            conn.commit()
+
+        # Next startup cleans up the installed journal without restoring the old WAL.
+        monkeypatch.undo()
+        resolved = save_recovery.resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "completed"
+        assert not journal_path.exists()
+        assert not wal.exists()
+        assert _read_marker(target) == "newer-progress"
+
+
+def test_completed_digest_match_moves_remaining_sidecars_before_clearing_journal(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon():
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        _make_valid_db(backup, "restored")
+        target.write_bytes(backup.read_bytes())
+
+        wal = Path(str(target) + "-wal")
+        wal.write_bytes(b"stale-wal-bytes")
+        moved_wal = Path(str(wal) + ".damaged-20261229-010203")
+        staged = target.with_name(f"{target.name}.restore-abc123.tmp")
+        journal = save_recovery._restore_journal_path(target)
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "in_progress",
+                    "target": str(target),
+                    "staged_path": str(staged),
+                    "staged_digest": save_recovery._digest(backup),
+                    "timestamp": "20261229-010203",
+                    "preserved_path": None,
+                    "sidecars": [{"original": str(wal), "moved": str(moved_wal)}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        # If moving the remaining sidecar fails, retain the journal and fail loudly.
+        real_replace = save_recovery.os.replace
+
+        def fail_wal_move(src, dst, *args, **kwargs):
+            if Path(src) == wal:
+                raise OSError("wal locked")
+            return real_replace(src, dst, *args, **kwargs)
+
+        monkeypatch.setattr(save_recovery.os, "replace", fail_wal_move)
+        with pytest.raises(OSError, match="wal locked"):
+            save_recovery.resolve_pending_restore(target)
+        assert journal.exists()
+        assert wal.exists()
+
+        monkeypatch.undo()
+        resolved = save_recovery.resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "completed"
+        assert not journal.exists()
+        assert not wal.exists()
+        assert moved_wal.exists() and moved_wal.read_bytes() == b"stale-wal-bytes"
+
+
+def test_interrupted_restore_retires_matching_pending_but_keeps_unrelated_pending(
+    tmp_path,
+):
+    with _headless_ankimon():
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup_a = tmp_path / "backup_a.db"
+        backup_b = tmp_path / "backup_b.db"
+        _make_valid_db(target, "original")
+        _make_valid_db(backup_a, "backup-a")
+        _make_valid_db(backup_b, "backup-b")
+
+        staged_a = save_recovery.stage_backup_restore(backup_a, target, label="A")
+        pending_path = save_recovery._pending_restore_path(target)
+        pending_a_record = json.loads(pending_path.read_text(encoding="utf-8"))
+
+        # Simulate interrupted restore of backup A where target already received A.
+        target.write_bytes(backup_a.read_bytes())
+        journal = save_recovery._restore_journal_path(target)
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "in_progress",
+                    "target": str(target),
+                    "staged_path": str(target.with_name(f"{target.name}.restore-111.tmp")),
+                    "staged_digest": pending_a_record["staged_digest"],
+                    "pending_token": pending_a_record["token"],
+                    "timestamp": "20261229-010203",
+                    "preserved_path": None,
+                    "sidecars": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        resolved = save_recovery.resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "completed"
+        assert not journal.exists()
+        assert not pending_path.exists()
+        assert not staged_a.exists()
+
+        # Subsequent startup must not reinstall backup A over new progress.
+        with closing(sqlite3.connect(target)) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('marker', 'after-a')"
+            )
+            conn.commit()
+        assert save_recovery.resolve_pending_restore(target) is None
+        assert _read_marker(target) == "after-a"
+
+        # Now stage an unrelated newer backup B while a journal for A completes.
+        staged_b = save_recovery.stage_backup_restore(backup_b, target, label="B")
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "in_progress",
+                    "target": str(target),
+                    "staged_path": str(target.with_name(f"{target.name}.restore-222.tmp")),
+                    "staged_digest": save_recovery._digest(backup_a),
+                    "pending_token": "old-token-a",
+                    "timestamp": "20261229-010204",
+                    "preserved_path": None,
+                    "sidecars": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        # Complete A forward from a staged copy while B is pending.
+        forward_staged = target.with_name(f"{target.name}.restore-222.tmp")
+        forward_staged.write_bytes(backup_a.read_bytes())
+        resolved_a = save_recovery.resolve_pending_restore(target)
+        assert resolved_a is not None
+        assert resolved_a["status"] == "recovered_forward"
+        assert pending_path.exists()
+        assert staged_b.exists()
+
+
+def test_pending_import_and_backup_recovery_mutually_exclude_and_startup_preserves_backup(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        from Ankimon import save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+        from Ankimon.services import services
+
+        target = tmp_path / "ankimon.db"
+        imported = tmp_path / "imported.db"
+        backup = tmp_path / "backup.db"
+        for db_file, marker in (
+            (target, "live"),
+            (imported, "imported"),
+            (backup, "backup"),
+        ):
+            with closing(database_manager.AnkimonDB(db_path=db_file)) as db:
+                db.set_config_value("trainer.name", marker)
+
+        # 1. Pending import blocks staging/atomic backup restore.
+        save_import.stage_import(imported, target)
+        with pytest.raises(save_import.ImportAlreadyPendingError):
+            save_recovery.stage_backup_restore(backup, target, label="B")
+        with pytest.raises(save_import.ImportAlreadyPendingError):
+            save_recovery.restore_backup_atomic(backup, target)
+        save_import.cancel_pending_import(target)
+
+        # 2. Pending backup restore blocks staging an import.
+        save_recovery.stage_backup_restore(backup, target, label="B")
+        with pytest.raises(RuntimeError, match="backup recovery"):
+            save_import.stage_import(imported, target)
+
+        # 3. Even if an import record was also present from an earlier state, startup
+        #    does not silently install it over the just-installed recovery backup.
+        monkeypatch.setattr(
+            save_import,
+            "pending_import_info",
+            lambda _t: {"token": "0" * 32, "process": "other-process"},
+        )
+        monkeypatch.setattr(
+            save_import,
+            "commit_pending_import",
+            lambda *_a, **_kw: (_ for _ in ()).throw(
+                AssertionError("commit_pending_import must not overwrite restored backup")
+            ),
+        )
+        database_manager.reset_db()
+        services._save_import_warnings = []
+        with closing(database_manager.get_db(db_path=target)) as db:
+            assert db.get_config_value("trainer.name") == "backup"
+        assert any("skipped pending save import" in msg for msg in services._save_import_warnings)
+        database_manager.reset_db()
+
+
+def test_run_quick_check_uses_unc_safe_sqlite_uri(tmp_path, monkeypatch):
+    with _headless_ankimon():
+        from Ankimon.functions import save_recovery
+
+        db_file = tmp_path / "backup.db"
+        _make_valid_db(db_file, "ok")
+
+        seen_uris = []
+        real_connect = save_recovery.sqlite3.connect
+
+        def spy_connect(target_arg, *args, **kwargs):
+            seen_uris.append(target_arg)
+            return real_connect(target_arg, *args, **kwargs)
+
+        monkeypatch.setattr(
+            save_recovery,
+            "_sqlite_uri",
+            lambda path, mode: f"file:{Path(path).resolve()}?mode={mode}",
+        )
+        monkeypatch.setattr(save_recovery.sqlite3, "connect", spy_connect)
+
+        assert save_recovery._run_quick_check(db_file, immutable=True) is True
+        assert seen_uris == [f"file:{db_file.resolve()}?mode=ro&immutable=1"]
