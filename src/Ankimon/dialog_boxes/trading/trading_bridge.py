@@ -156,6 +156,7 @@ class TradingBridge(QObject):
             "ground": self._ground_type(trade.id),
             "show_sprites": _should_show_sprites(),
             "locked": bool(trade.unlock_level),
+            "warning_hidden": self._warning_hidden(),
             "pending": (
                 {
                     "partner_name": pending.get("partner_name"),
@@ -235,6 +236,23 @@ class TradingBridge(QObject):
         window = get_items_window()
         window.open_setting("gui.item_wishlist", wishlist_add=True)
         self._w.close()
+        return {"ok": True}
+
+    def _warning_hidden(self):
+        """Whether the heads-up panel starts closed. A missing one is created, open."""
+        try:
+            value = services.db.get_user_data("hide_trade_warning")
+            if value is None:
+                services.db.set_user_data("hide_trade_warning", 0)
+                return False
+            return value in (1, True, "1", "true")
+        except Exception:
+            return False
+
+    @pyqtSlot(bool, result="QVariant")
+    @_answer
+    def setWarningHidden(self, hidden):
+        services.db.set_user_data("hide_trade_warning", 1 if hidden else 0)
         return {"ok": True}
 
     @pyqtSlot(str, result="QVariant")

@@ -29,13 +29,19 @@
         toastTimer = setTimeout(() => toast.classList.remove('visible'), 3200);
     };
 
-    /* The window holds exactly the page's box: it follows every change —
-       a step switch, the heads-up closing, or the window clamping the
-       page's width and making it reflow. */
+    /* The window holds the box's natural height, or — when the PC window is
+       shorter — clamps it, and the content scrolls inside (see #trade-scroll).
+       The content wrapper is measured, so the report never depends on how
+       much room the window happens to give. */
     const fit = () => {
-        call('fit', Math.ceil($('trade-box').getBoundingClientRect().height));
+        const chrome =
+            10   // the box's padding above
+            + 14 // the gap between the head and the scrolling part
+            + 14 // the box's padding below
+            + document.querySelector('.trade-head').offsetHeight;
+        call('fit', Math.ceil(chrome + $('trade-scroll-content').scrollHeight));
     };
-    new ResizeObserver(fit).observe($('trade-box'));
+    new ResizeObserver(fit).observe($('trade-scroll-content'));
 
     const typeColor = (type) => `var(--type-${(type || 'Normal').toLowerCase()})`;
 
@@ -166,9 +172,20 @@
         }
     }
 
-    function closeHeadsUp() {
-        $('know-box').hidden = true;
+    function applyHeadsUp(closed) {
+        const box = $('know-box');
+        box.classList.toggle('closed', closed);
+        box.querySelector('use').setAttribute('href', closed ? '#icon-plus' : '#icon-minus');
+        $('know-toggle').setAttribute(
+            'aria-label', closed ? 'Expand the heads-up' : 'Minimize the heads-up'
+        );
         fit();
+    }
+
+    function toggleHeadsUp() {
+        const closed = !$('know-box').classList.contains('closed');
+        applyHeadsUp(closed);
+        call('setWarningHidden', closed);
     }
 
     async function openWishlist() {
@@ -239,7 +256,7 @@
             control.disabled = true;
         }
         $('close').addEventListener('click', () => call('closeWindow'));
-        $('know-close').addEventListener('click', closeHeadsUp);
+        $('know-toggle').addEventListener('click', toggleHeadsUp);
         $('wishlist-here').addEventListener('click', openWishlist);
         // A click anywhere on the row works the checkbox; the event reaches
         // the row once, however the click got there.
@@ -270,6 +287,12 @@
         }
         showSprites = answer.show_sprites !== false;
         document.body.classList.toggle('ankimon-sprites-hidden', !showSprites);
+        if (answer.warning_hidden) {
+            // Closed from the save: no slide on the way in.
+            $('know-box').classList.add('still', 'closed');
+            $('know-box').querySelector('use').setAttribute('href', '#icon-plus');
+            requestAnimationFrame(() => $('know-box').classList.remove('still'));
+        }
         paintName($('your-name'), $('your-shiny'), answer.name, answer.shiny);
         $('your-code').value = answer.code || '';
         $('your-stage').style.setProperty('--ground', typeColor(answer.ground));

@@ -14,6 +14,8 @@
     <!-- Drawn here, not loaded as pictures, so they stay when sprites are hidden. -->
     <svg hidden aria-hidden="true">
         <symbol id="icon-close" viewBox="0 0 7 7"><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h3v1h-3zM4 1h3v1h-3zM1 2h5v1h-5zM2 3h3v1h-3zM1 4h5v1h-5zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h2v1h-2zM5 6h2v1h-2z"/></symbol>
+        <symbol id="icon-minus" viewBox="0 0 7 7"><path d="M0 2h7v3h-7z"/></symbol>
+        <symbol id="icon-plus" viewBox="0 0 7 7"><path d="M2 0h3v2h2v3h-2v2h-3v-2h-2v-3h2z"/></symbol>
     </svg>
 
     <main id="trade-box" class="px-box trade">
@@ -21,6 +23,9 @@
             <h1 class="trade-title">Trade Pokémon</h1>
             <button id="close" class="icon-button px-notch" type="button" aria-label="Close"><svg><use href="#icon-close"/></svg></button>
         </header>
+
+        <div id="trade-scroll">
+        <div id="trade-scroll-content">
 
         <!-- A trade that stopped halfway waits above the stages. -->
         <div id="resume" class="px-box resume" hidden role="status">
@@ -71,11 +76,11 @@
         <div id="know-box" class="trade-know px-panel">
             <header class="know-head">
                 <p class="know-title">Small heads-up before you trade:</p>
-                <button id="know-close" class="icon-button px-notch" type="button" aria-label="Close the heads-up"><svg><use href="#icon-close"/></svg></button>
+                <button id="know-toggle" class="icon-button px-notch" type="button" aria-label="Minimize the heads-up"><svg><use href="#icon-minus"/></svg></button>
             </header>
             <ol>
                 <li><b>Always check your trade partner's Ankimon version before trading.</b>
-                    If your partner is on Ankimon 1.52-E through 2.03, check Legacy mode. Please tell partners on 1.51-E or older to update, as Legacy mode cannot reach them and one of you might lose a Pokémon in the trade.</li>
+                    If your partner is on Ankimon 1.52-E through 2.03, check Legacy mode. Please tell partners on 1.51-E or older to update, as Legacy mode cannot reach them and one of you might lose a Pokémon in the trade!</li>
                 <li><b>Anyone with your code and password can get your same Pokémon!</b>
                     Remember to send codes and passwords by DM.</li>
                 <li><b>Trade evolutions are currently done using the Linking Cord in Ankimon.</b>
@@ -86,8 +91,10 @@
 
         <section id="code-step">
             <div class="px-row" id="legacy-row">
-                <button id="legacy-name" class="px-name" type="button">Legacy mode</button>
-                <button id="legacy" class="wish-check px-notch" type="button" role="checkbox" aria-checked="false" aria-labelledby="legacy-name"></button>
+                <div class="legacy-pair">
+                    <button id="legacy" class="wish-check px-notch" type="button" role="checkbox" aria-checked="false" aria-labelledby="legacy-name"></button>
+                    <button id="legacy-name" class="px-name" type="button">Legacy mode</button>
+                </div>
             </div>
             <h2 class="px-heading" id="your-code-label">Your trade code</h2>
             <div class="copy-row">
@@ -114,6 +121,9 @@
                 <button id="perform" class="px-button primary" type="button">Perform trade</button>
             </div>
         </section>
+        </div>
+        </div>
+
     </main>
 
     <!-- What the page answers, at the top like in the Pokémon PC. -->
