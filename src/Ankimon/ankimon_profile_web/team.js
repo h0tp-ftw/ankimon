@@ -453,6 +453,7 @@
 
     function openTab(tab) {
         state.tab = tab;
+        $('matchup-order').classList.toggle('hidden', tab !== 'matchups');
         for (const button of document.querySelectorAll('[data-tab]')) {
             button.setAttribute('aria-current', button.dataset.tab === tab);
             $(button.dataset.tab).classList.toggle('hidden', button.dataset.tab !== tab);

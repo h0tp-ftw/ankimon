@@ -23,7 +23,8 @@ main { flex: 1; min-height: 0; }
 .nav-switcher { flex: none; width: calc(var(--sidebar-width) - 2 * var(--side) - 1px); margin: 0 calc(var(--text) - var(--sidebar-width) + var(--side) + 1px) 0 -9px; }
 .tabs { display: flex; gap: 28px; align-self: stretch; }
 .tabs .px-tab { padding-block: 0; }
-.save-actions { display: flex; gap: 8px; margin-left: auto; }
+.save-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.save-actions #matchup-order { width: 190px; max-width: 100%; margin-right: 4px; }
 #save-btn { min-width: 116px; }
 
 .panel { flex: 1; min-height: 0; overflow-y: auto; padding: 18px var(--edge) 24px; scrollbar-width: none; }
@@ -209,10 +210,6 @@ main { flex: 1; min-height: 0; }
 }
 .ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; color: var(--on-type); }
 
-/* The order choice stays beside the top-right edge of the arena. */
-.matchup-tools { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: none; padding: 8px var(--edge) 4px; }
-.matchup-tools .px-heading { margin: 0; }
-.matchup-tools .px-stepper { width: 220px; max-width: 100%; }
 .foes { flex: none; padding-block: 14px 18px; }
 .foe { padding: var(--gap); }
 .foe .px-type { display: block; text-align: center; }

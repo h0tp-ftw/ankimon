@@ -90,23 +90,23 @@ def test_matchups_has_a_top_right_type_order_stepper():
     page = (TEAM / "team.html").read_text(encoding="utf-8")
     css = (TEAM / "team.css").read_text(encoding="utf-8")
     script = (TEAM / "team.js").read_text(encoding="utf-8")
-    tools_start = page.index('<div class="matchup-tools"')
-    tools = page[tools_start : page.index('<div class="stage"', tools_start)]
-    assert tools_start < page.index('<div class="stage"')
-    assert re.search(r"\.matchup-tools\s*\{[^}]*justify-content:\s*flex-end", css)
-    assert 'data-part="matchup-order"' in tools
-    assert 'class="px-name px-heading" id="matchup-order-label"' in tools
-    assert 'class="px-stepper"' in tools
-    assert 'class="px-arrow previous"' in tools
-    assert 'class="px-arrow next"' in tools
-    assert 'aria-label="Type order"' in tools
-    assert "$('matchup-order').addEventListener" not in script
+    header_start = page.index('<div class="save-actions">')
+    header = page[header_start : page.index("</header>", header_start)]
+    assert 'id="matchup-order"' in header
+    assert 'px-stepper' in header
+    assert 'class="px-arrow previous"' in header
+    assert 'class="px-arrow next"' in header
+    assert 'aria-label="Type order"' in header
+    assert 'px-heading' not in header
+    assert 'matchup-tools' not in page
+    assert re.search(r"\.save-actions\s*\{[^}]*align-items:\s*center", css)
+    assert "$('matchup-order').classList.toggle('hidden', tab !== 'matchups')" in script
     assert "$('matchup-order-choice').value = state.matchupOrder" in script
     assert re.search(
         r'<select[^>]*id="matchup-order-choice"[^>]*>.*?'
         r'<option value="favorability">Favorability</option>.*?'
         r'<option value="alphabetical">Alphabetical</option>',
-        tools,
+        header,
         re.DOTALL,
     )
 

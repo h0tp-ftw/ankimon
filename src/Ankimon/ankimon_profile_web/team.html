@@ -24,6 +24,14 @@
                 <button class="px-tab" data-act="tab" data-tab="matchups" aria-current="false">Matchups</button>
             </nav>
             <div class="save-actions">
+                <div class="px-stepper hidden" id="matchup-order" role="group" aria-label="Type order" data-part="matchup-order">
+                    <button class="px-arrow previous" type="button" data-act="matchup-order-previous" aria-label="Previous type order"></button>
+                    <select id="matchup-order-choice" aria-label="Type order" tabindex="-1">
+                        <option value="favorability">Favorability</option>
+                        <option value="alphabetical">Alphabetical</option>
+                    </select>
+                    <button class="px-arrow next" type="button" data-act="matchup-order-next" aria-label="Next type order"></button>
+                </div>
                 <button id="discard-btn" class="px-button hidden" data-act="discard">Discard</button>
                 <button id="save-btn" class="px-button primary" data-act="save" disabled>Save Team</button>
                 <span id="save-status" class="sr-only" role="status">All saved</span>
@@ -66,17 +74,6 @@
             </section>
 
             <section class="panel hidden" id="matchups" aria-label="Matchups">
-                <div class="matchup-tools" data-part="matchup-order">
-                    <span class="px-name px-heading" id="matchup-order-label">Type order</span>
-                    <div class="px-stepper" role="group" aria-labelledby="matchup-order-label">
-                        <button class="px-arrow previous" type="button" data-act="matchup-order-previous" aria-label="Previous type order"></button>
-                        <select id="matchup-order-choice" aria-label="Type order" tabindex="-1">
-                            <option value="favorability">Favorability</option>
-                            <option value="alphabetical">Alphabetical</option>
-                        </select>
-                        <button class="px-arrow next" type="button" data-act="matchup-order-next" aria-label="Next type order"></button>
-                    </div>
-                </div>
                 <div class="stage" id="stage">
                     <div class="wild" id="wild"></div>
                     <ol class="fighters" id="fighters"></ol>
