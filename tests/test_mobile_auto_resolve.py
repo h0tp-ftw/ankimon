@@ -862,7 +862,7 @@ def test_contended_initialization_keeps_desktop_answers_during_wait(
         "call_when_anki_idle",
         _record_sync_idles(scheduled),
     )
-    profile, _ = _open_mobile_profile(monkeypatch, [100])
+    profile, sync_hook = _open_mobile_profile(monkeypatch, [100])
     profile.mw.col.db = _FakeCol([100, 101, 102]).db
     # The fallback records the card ID when Anki has not exposed its revlog ID.
     # It can only be resolved after the new row appears in the collection.
@@ -874,4 +874,102 @@ def test_contended_initialization_keeps_desktop_answers_during_wait(
     scheduled.pop()()
     assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
     assert db.get_mobile_watermark() == 100
+    assert 101 in db.get_desktop_processed_revlog_ids()
     bridge.resolveAll.assert_called_once()
+
+    # A second sync after the in-memory desktop session is cleared must still
+    # exclude review 101 via the durable desktop_processed_reviews ledger.
+    ms.clear_desktop_session()
+    sync_hook()
+    scheduled.pop()()
+    assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
+    assert db.get_mobile_watermark() == 100
+    bridge.resolveAll.assert_called_once()
+
+
+@pytest.mark.parametrize("start_with_dev", [False, True])
+@pytest.mark.parametrize("create_target_after_first_sync", [False, True])
+def test_desktop_exclusions_survive_save_switches(
+    wired, start_with_dev, create_target_after_first_sync
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, _ = wired
+    dev_path = db.db_path.with_name("ankimonDEV.db")
+    if start_with_dev:
+        first_save = AnkimonDB(_Logger(), db_path=dev_path)
+        second_path = db.db_path
+        if create_target_after_first_sync:
+            db.close()
+            db.db_path.unlink()
+            second_save = None
+        else:
+            second_save = db
+    else:
+        first_save = db
+        second_path = dev_path
+        second_save = (
+            None
+            if create_target_after_first_sync
+            else AnkimonDB(_Logger(), db_path=dev_path)
+        )
+
+    ms.clear_desktop_session()
+    try:
+        first_save.set_mobile_watermark(100)
+        if second_save is not None:
+            second_save.set_mobile_watermark(100)
+        services.db = first_save
+        hook = build([100, 101, 102], resolution_mode="manual")
+        ms.record_desktop_review(101, card_id=1101)
+        hook()
+        assert [
+            r["revlog_id"] for r in first_save.get_next_pending_mobile_batch(10)
+        ] == [102]
+        assert first_save.get_mobile_watermark() == 100
+
+        if second_save is None:
+            second_save = AnkimonDB(_Logger(), db_path=second_path)
+            second_save.set_mobile_watermark(100)
+
+        services.db = second_save
+        hook_after_switch = build([100, 101, 102], resolution_mode="manual")
+        hook_after_switch()
+        assert [
+            r["revlog_id"] for r in second_save.get_next_pending_mobile_batch(10)
+        ] == [102]
+        assert second_save.get_mobile_watermark() == 100
+        assert 101 in second_save.get_desktop_processed_revlog_ids()
+    finally:
+        ms.clear_desktop_session()
+        services.db = db
+        if start_with_dev:
+            first_save.close()
+            if create_target_after_first_sync and second_save is not None:
+                second_save.close()
+        elif second_save is not None:
+            second_save.close()
+
+
+def test_sync_retains_desktop_session_when_fallback_persistence_fails(
+    wired, monkeypatch
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, _ = wired
+    db.set_mobile_watermark(100)
+    monkeypatch.setattr(
+        db,
+        "record_desktop_processed_review",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db write failed")),
+    )
+    ms.clear_desktop_session()
+    try:
+        hook = build([100, 101, 102], resolution_mode="manual")
+        services.col.db.list = lambda query, *cids: [101] if 555 in cids else []
+        ms.record_desktop_review(None, card_id=555)
+        hook()
+        assert ms._desktop_session_card_ids == {555}
+        assert db.get_pending_mobile_count() == 0
+    finally:
+        ms.clear_desktop_session()

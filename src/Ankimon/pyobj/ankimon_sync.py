@@ -495,72 +495,92 @@ def setup_ankimon_sync_hooks(
                     desktop_ids = get_desktop_session_revlog_ids(col)
                     max_revlog_id = col.db.scalar("SELECT MAX(id) FROM revlog")
 
-                    def enqueue(save):
-                        rebase_after_import(save, col)
-                        excluded = desktop_ids
-                        if save is not db:
-                            excluded |= save.get_desktop_processed_revlog_ids()
-                        boundary = save.get_mobile_watermark()
-                        if save is db:
-                            persist_resolved_desktop_card_ids(save, col, boundary)
-                        # Already-queued and resolved battles above the watermark
-                        # must stay excluded while the lookback window stays open.
-                        # For linked saves, a second desktop may also have paid
-                        # these reviews, so keep the shared boundary behind any
-                        # unclaimed answers.
-                        known = save.execute(
-                            "SELECT revlog_id, resolved FROM pending_mobile_battles WHERE revlog_id>?",
-                            (boundary,),
-                        ).fetchall()
-                        excluded = excluded.union(row[0] for row in known)
-                        reviews = detect_mobile_reviews(col, boundary, excluded)
-                        if approved:
-                            # Leave excess reviews in Anki for a later pass.
-                            # Never turn a queue limit into a permanent skip.
-                            if reviews:
-                                room = max(
-                                    0,
-                                    MOBILE_QUEUE_CAP - save.get_pending_mobile_count(),
-                                )
-                                if room:
-                                    queued[save.db_path.name] = (
-                                        save.queue_mobile_battles(reviews[:room])
-                                    )
-                            else:
-                                from ..save_sync import paired_review_boundary
+                    with contextlib.ExitStack() as stack:
+                        sibling = None
+                        if process_other:
+                            from .database_manager import AnkimonDB
+                            from ..save_import import refuse_to_open_over_journals
 
-                                last = paired_review_boundary(
-                                    boundary, desktop_ids, known
-                                )
-                                if last > boundary:
-                                    save.set_mobile_watermark(last)
-                            return
-                        discarded_max_id = None
-                        if reviews:
-                            if len(reviews) > MOBILE_QUEUE_CAP:
-                                discarded_max_id = reviews[-MOBILE_QUEUE_CAP - 1]["id"]
-                            reviews = _cap_mobile(reviews)
-                            queued[save.db_path.name] = save.queue_mobile_battles(
-                                reviews
+                            refuse_to_open_over_journals(other)
+                            sibling = stack.enter_context(
+                                contextlib.closing(AnkimonDB(logger, db_path=other))
                             )
-                        new_watermark = review_window_watermark(
-                            boundary,
-                            max_revlog_id,
-                            discarded_max_id=discarded_max_id,
-                        )
-                        if new_watermark > boundary:
-                            save.set_mobile_watermark(new_watermark)
+                        if sibling is not None and process_active and not approved:
+                            desktop_ids |= sibling.get_desktop_processed_revlog_ids()
 
-                    if process_active:
-                        enqueue(db)
-                    if process_other:
-                        from .database_manager import AnkimonDB
-                        from ..save_import import refuse_to_open_over_journals
+                        def enqueue(save):
+                            rebase_after_import(save, col)
+                            own_desktop_ids = (
+                                save.get_desktop_processed_revlog_ids()
+                                if (save is not db or not approved)
+                                else set()
+                            )
+                            excluded = desktop_ids | own_desktop_ids
+                            boundary = save.get_mobile_watermark()
+                            if save is db or not approved:
+                                persist_resolved_desktop_card_ids(save, col, boundary)
+                            if not approved:
+                                missing = [
+                                    r_id
+                                    for r_id in desktop_ids
+                                    if r_id > boundary and r_id not in own_desktop_ids
+                                ]
+                                if missing:
+                                    save.record_desktop_processed_reviews(missing)
+                            # Already-queued and resolved battles above the watermark
+                            # must stay excluded while the lookback window stays open.
+                            # For linked saves, a second desktop may also have paid
+                            # these reviews, so keep the shared boundary behind any
+                            # unclaimed answers.
+                            known = save.execute(
+                                "SELECT revlog_id, resolved FROM pending_mobile_battles WHERE revlog_id>?",
+                                (boundary,),
+                            ).fetchall()
+                            excluded = excluded.union(row[0] for row in known)
+                            reviews = detect_mobile_reviews(col, boundary, excluded)
+                            if approved:
+                                # Leave excess reviews in Anki for a later pass.
+                                # Never turn a queue limit into a permanent skip.
+                                if reviews:
+                                    room = max(
+                                        0,
+                                        MOBILE_QUEUE_CAP
+                                        - save.get_pending_mobile_count(),
+                                    )
+                                    if room:
+                                        queued[save.db_path.name] = (
+                                            save.queue_mobile_battles(reviews[:room])
+                                        )
+                                else:
+                                    from ..save_sync import paired_review_boundary
 
-                        refuse_to_open_over_journals(other)
-                        with contextlib.closing(
-                            AnkimonDB(logger, db_path=other)
-                        ) as sibling:
+                                    last = paired_review_boundary(
+                                        boundary, desktop_ids, known
+                                    )
+                                    if last > boundary:
+                                        save.set_mobile_watermark(last)
+                                return
+                            discarded_max_id = None
+                            if reviews:
+                                if len(reviews) > MOBILE_QUEUE_CAP:
+                                    discarded_max_id = reviews[-MOBILE_QUEUE_CAP - 1][
+                                        "id"
+                                    ]
+                                reviews = _cap_mobile(reviews)
+                                queued[save.db_path.name] = save.queue_mobile_battles(
+                                    reviews
+                                )
+                            new_watermark = review_window_watermark(
+                                boundary,
+                                max_revlog_id,
+                                discarded_max_id=discarded_max_id,
+                            )
+                            if new_watermark > boundary:
+                                save.set_mobile_watermark(new_watermark)
+
+                        if process_active:
+                            enqueue(db)
+                        if sibling is not None:
                             enqueue(sibling)
 
                 # Clear desktop session to prevent indefinite exclusion-set accumulation

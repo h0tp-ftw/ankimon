@@ -1783,3 +1783,24 @@ def test_generate_encounter_passes_levels_explicitly(monkeypatch):
     assert (seen["trainer_level"], seen["main_level"]) == (7, 42)
     assert seen["globals"] == (sentinel_tc, sentinel_mp)
     assert res["name"] == "Pikachu"
+
+
+def test_process_mobile_reviews_retains_session_when_fallback_persistence_fails(
+    mobile_db, monkeypatch
+):
+    db, _ = mobile_db
+    db.set_mobile_watermark(100)
+    col = _FakeCol([(100, 1, 3, 100, 1), (101, 555, 3, 100, 1), (102, 2, 3, 100, 1)])
+    col.db.list = lambda query, *args: [101] if 555 in args else []
+    monkeypatch.setattr(
+        db,
+        "record_desktop_processed_review",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db locked")),
+    )
+    ms.record_desktop_review(None, card_id=555)
+    queued = ms.process_mobile_reviews_after_sync(
+        col, db, _Settings({"mobile.enabled": True}), _Logger()
+    )
+    assert queued == 0
+    assert ms._desktop_session_card_ids == {555}
+    assert db.get_pending_mobile_count() == 0

@@ -648,19 +648,16 @@ def persist_resolved_desktop_card_ids(db, col, boundary: int) -> None:
     """
     if db is None or col is None or not _desktop_session_card_ids:
         return
-    try:
-        card_ids = list(_desktop_session_card_ids)
-        for i in range(0, len(card_ids), 500):
-            chunk = card_ids[i : i + 500]
-            placeholders = ",".join("?" for _ in chunk)
-            for r_id in col.db.list(
-                f"SELECT id FROM revlog WHERE cid IN ({placeholders}) AND id > ?",
-                *chunk,
-                boundary,
-            ):
-                db.record_desktop_processed_review(r_id)
-    except Exception:
-        pass
+    card_ids = list(_desktop_session_card_ids)
+    for i in range(0, len(card_ids), 500):
+        chunk = card_ids[i : i + 500]
+        placeholders = ",".join("?" for _ in chunk)
+        for r_id in col.db.list(
+            f"SELECT id FROM revlog WHERE cid IN ({placeholders}) AND id > ?",
+            *chunk,
+            boundary,
+        ):
+            db.record_desktop_processed_review(r_id)
 
 
 def process_mobile_reviews_after_sync(col, ankimon_db, settings_obj, logger) -> int:
