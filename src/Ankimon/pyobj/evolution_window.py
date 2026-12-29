@@ -427,12 +427,18 @@ class EvoWindow(QWidget):
         item_name: Optional[str] = None,
     ):
         """Show an evolution offer, or queue it until the current display closes."""
+        offer_key = self._offer_key(individual_id, prevo_id, evo_id, item_name)
+        queue = self._pending_evolution_queue()
         if getattr(self, "_display_request", None) is None:
+            queue[:] = [
+                entry
+                for entry in queue
+                if self._offer_key(entry[3], entry[4], entry[5], entry[6]) != offer_key
+            ]
+            self._pending_offer_retry_counts().pop(offer_key, None)
             self.ask_pokemon_evo(individual_id, prevo_id, evo_id, item_name)
             return
         db = services.db
-        offer_key = self._offer_key(individual_id, prevo_id, evo_id, item_name)
-        queue = self._pending_evolution_queue()
         if offer_key == getattr(self, "_current_offer", None) or any(
             self._offer_key(entry[3], entry[4], entry[5], entry[6]) == offer_key
             for entry in queue

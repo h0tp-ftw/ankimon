@@ -1902,3 +1902,85 @@ def test_queued_evolution_drops_offer_after_bounded_retries_and_resumes():
         single_shot.call_args.args[1]()
         assert opened == [("healthy", "25", "26", None)]
         assert win._pending_evolutions == []
+
+
+def test_queue_pokemon_evo_deduplicates_queued_offer_during_retry_backoff():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._display_request = None
+    win._pending_evolutions = []
+    win._current_offer = None
+    win._next_offer_scheduled = False
+    win._should_show_sprites = lambda: False
+
+    mock_db = MagicMock()
+    mock_db.db_path = "save.db"
+    calls = {"recipient": 0}
+
+    def get_pokemon(iid):
+        if iid == "active":
+            return {
+                "individual_id": "active",
+                "id": 1,
+                "everstone": False,
+                "evolution_rejected": False,
+            }
+        if iid == "recipient":
+            calls["recipient"] += 1
+            if calls["recipient"] == 1:
+                raise RuntimeError("database is locked")
+            return {
+                "individual_id": "recipient",
+                "id": 4,
+                "everstone": False,
+                "evolution_rejected": False,
+            }
+        return None
+
+    mock_db.get_pokemon.side_effect = get_pokemon
+    evo_mod.services.db = mock_db
+    col = object()
+    evo_mod.mw.col = col
+
+    opened = []
+
+    def fake_start_display(load, render, width, height):
+        win._display_request = (mock_db, mock_db.db_path, col)
+        opened.append(win._current_offer)
+
+    win._start_display = fake_start_display
+    win._stop_evolution_movies = MagicMock()
+
+    with (
+        patch.object(evo_mod, "is_alive", return_value=True),
+        patch.object(evo_mod.QTimer, "singleShot") as single_shot,
+    ):
+        win.queue_pokemon_evo("active", 1, 2)
+        win.queue_pokemon_evo("recipient", 4, 5)
+
+        # Closing "active" triggers _show_next_evolution, which hits a transient
+        # DB error on "recipient" and schedules a delayed retry with _display_request=None.
+        win.closeEvent(MagicMock())
+        retry_cb = single_shot.call_args.args[1]
+        retry_cb()
+        assert win._display_request is None
+        assert len(win._pending_evolutions) == 1
+        assert ("recipient", "4", "5", None) in win._pending_offer_retries
+
+        # A repeated offer arrives during retry backoff: it opens immediately
+        # and drops the queued duplicate + retry counter.
+        win.queue_pokemon_evo("recipient", 4, 5)
+        assert opened == [
+            ("active", "1", "2", None),
+            ("recipient", "4", "5", None),
+        ]
+        assert win._pending_evolutions == []
+        assert ("recipient", "4", "5", None) not in win._pending_offer_retries
+
+        # Firing the already-scheduled retry while open, then closing, must not reopen it.
+        single_shot.call_args.args[1]()
+        win.closeEvent(MagicMock())
+        assert opened == [
+            ("active", "1", "2", None),
+            ("recipient", "4", "5", None),
+        ]
