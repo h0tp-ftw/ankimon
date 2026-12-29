@@ -675,11 +675,14 @@
     // ---------- Who can learn a TM ----------
     const VERDICTS = {can: 'Can Learn', cannot: 'Cannot Learn', knows: 'Already Knows', level: 'Can Relearn'};
 
+    let teamRequest = 0;
+
     function onCompatibility() {
         const item = itemNamed(state.selected);
+        const requestId = ++teamRequest;
         bridge?.getTmTeam(item.name, ({team}) => {
-            // The player can go on to something else before Python answers.
-            if (state.selected !== item.name || document.querySelector('dialog[open]')) return;
+            // The player can click again or go on to something else before Python answers.
+            if (requestId !== teamRequest || state.selected !== item.name || document.querySelector('dialog[open]')) return;
             $('team-title').textContent = `Who can learn ${item.ui_name}?`;
             $('team-list').replaceChildren(...(team || []).map(buildMember));
             $('team-note').textContent = !team ? "Your team can't be read right now."

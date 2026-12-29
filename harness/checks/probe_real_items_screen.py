@@ -222,6 +222,16 @@ def _run(directory):
         assert text("#team-note") == "Your team is empty." and js(verdicts) == []
         press(Qt.Key.Key_Escape)
         assert closed() and js("document.activeElement.id") == "compatibility-btn"
+        # Two clicks before Python answers open it once, also if it is closed in between.
+        js(
+            "(modal => { window.opened = 0; modal.showModal = () => { window.opened++; };"
+            " const button = document.querySelector('#compatibility-btn'); button.click(); button.click(); })"
+            "(document.querySelector('#team-modal'))"
+        )
+        wait("window.opened > 0")
+        settle()
+        assert js("window.opened") == 1
+        js("delete document.querySelector('#team-modal').showModal")
         team = [
             build_pokemon({"id": pokedex_id, "level": 30}).to_dict()
             for pokedex_id in (133, 217, 6, 123, 229, 57)
