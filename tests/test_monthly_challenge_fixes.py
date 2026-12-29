@@ -20,7 +20,8 @@ sys.modules["PyQt6.QtGui"] = MagicMock()
 sys.modules["PyQt6.QtCore"] = MagicMock()
 
 # Instead of direct import, use importlib to avoid breaking conftest's module stubbing.
-# The Monthly Challenge lives in other_windows/monthly_challenge now, and pokemon_trade
+# The Monthly Challenge lives in monthly_challenge/monthly_challenge_window now, and
+# pokemon_trade
 # must be loaded first, because the monthly module imports _should_use_gif from it.
 _src = Path(__file__).parent.parent / "src"
 spec = importlib.util.spec_from_file_location(
@@ -31,11 +32,11 @@ pokemon_trade_module = importlib.util.module_from_spec(spec)
 sys.modules["Ankimon.pyobj.pokemon_trade"] = pokemon_trade_module
 spec.loader.exec_module(pokemon_trade_module)
 monthly_spec = importlib.util.spec_from_file_location(
-    "Ankimon.other_windows.monthly_challenge.monthly_challenge",
-    _src / "Ankimon" / "other_windows" / "monthly_challenge" / "monthly_challenge.py",
+    "Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge",
+    _src / "Ankimon" / "monthly_challenge" / "monthly_challenge_window" / "monthly_challenge.py",
 )
 monthly_module = importlib.util.module_from_spec(monthly_spec)
-sys.modules["Ankimon.other_windows.monthly_challenge.monthly_challenge"] = monthly_module
+sys.modules["Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge"] = monthly_module
 monthly_spec.loader.exec_module(monthly_module)
 check_and_award_monthly_pokemon = monthly_module.check_and_award_monthly_pokemon
 
@@ -83,8 +84,8 @@ def mock_mw(mock_db):
     # The module reads the database through the services seam
     # (`services.db`); keep mw.ankimon_db set too for any legacy access.
     with (
-        patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.mw") as mw_mock,
-        patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.services.db", mock_db),
+        patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.mw") as mw_mock,
+        patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.services.db", mock_db),
     ):
         mw_mock.ankimon_db = mock_db
         with patch.object(
@@ -97,15 +98,15 @@ def mock_mw(mock_db):
 
 @pytest.fixture
 def mock_requests():
-    with patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.requests.get") as get_mock:
+    with patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.requests.get") as get_mock:
         yield get_mock
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_rate_this_check(
     show_info_mock,
     acceptance_dialog_mock,
@@ -166,11 +167,11 @@ def test_rate_this_check(
     acceptance_dialog_mock.assert_called_once()
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_previous_challenge_pokemon_null_check(
     show_info_mock,
     acceptance_dialog_mock,
@@ -225,11 +226,11 @@ def test_previous_challenge_pokemon_null_check(
     acceptance_dialog_mock.assert_called_once()
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_previous_challenge_pokemon_has_enough_defeats(
     show_info_mock,
     acceptance_dialog_mock,
@@ -280,10 +281,10 @@ def test_previous_challenge_pokemon_has_enough_defeats(
     acceptance_dialog_mock.assert_called_once()
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_rejected_status(
     show_info_mock,
     dialog_mock,
@@ -330,10 +331,10 @@ def test_monthly_challenge_rejected_status(
     dialog_mock.assert_not_called()
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_reconciliation_branch(
     show_info_mock,
     dialog_mock,
@@ -389,11 +390,11 @@ def test_monthly_challenge_reconciliation_branch(
     dialog_mock.assert_not_called()
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_add_failure_leaves_status_unclaimed(
     show_info_mock,
     acceptance_dialog_mock,
@@ -445,11 +446,11 @@ def test_monthly_challenge_add_failure_leaves_status_unclaimed(
     acceptance_dialog_mock.assert_not_called()
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_rejection_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_rejection_sets_status(
     show_info_mock,
     rejection_dialog_mock,
@@ -545,11 +546,11 @@ def _capture_background_task(mock_mw):
 @pytest.mark.parametrize(
     "switch", ["switch_database", "replace_services_db", "reopen_profile"]
 )
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
 def test_deferred_result_is_discarded_when_session_changes_mid_fetch(
     rejection_dialog_mock,
     acceptance_dialog_mock,
@@ -612,10 +613,10 @@ def test_deferred_result_is_discarded_when_session_changes_mid_fetch(
         db.set_monthly_challenge_state.assert_not_called()
 
 
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
 def test_deferred_result_is_applied_when_database_is_unchanged(
     acceptance_dialog_mock,
     dialog_mock,
@@ -652,11 +653,11 @@ def test_deferred_result_is_applied_when_database_is_unchanged(
 
 
 @pytest.mark.parametrize("accepted", [True, False])
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
 def test_decision_is_not_recorded_when_database_switches_while_dialog_is_open(
     rejection_dialog_mock,
     acceptance_dialog_mock,
@@ -691,11 +692,11 @@ def test_decision_is_not_recorded_when_database_switches_while_dialog_is_open(
 
 
 @pytest.mark.parametrize("restored", [True, False])
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.datetime")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.add_pokemon_to_collection")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_challenge_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_acceptance_dialog")
-@patch("Ankimon.other_windows.monthly_challenge.monthly_challenge.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
 def test_accepted_challenge_with_missing_pokemon_is_re_awarded_without_prompt(
     rejection_dialog_mock,
     acceptance_dialog_mock,

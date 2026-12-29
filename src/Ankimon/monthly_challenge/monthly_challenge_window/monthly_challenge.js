@@ -96,7 +96,7 @@
             return;
         }
         star.classList.remove('hidden');
-        star.replaceChildren('What are you waiting for? Visit your star ');
+        star.replaceChildren('What are you waiting for? Visit your star of the month, ');
         const link = el('button', 'px-link', nameNode(owned.name, owned.shiny));
         link.type = 'button';
         link.addEventListener('click', () => bridge.openStar(shown.star));

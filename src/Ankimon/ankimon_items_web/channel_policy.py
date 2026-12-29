@@ -31,6 +31,8 @@ SCREEN_BRIDGE_NAMES = {
     "ankisync": ("sync",),
     # Nor the Monthly Challenge window, which answers with one decision.
     "monthly_challenge": ("monthly",),
+    # Nor its "Monthly Challenge Begins!" announcement, which answers too.
+    "monthly_announcement": ("announcement",),
 }
 
 

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monthly Challenge Begins!</title>
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261229">
+    <link rel="stylesheet" href="monthly_challenge_announcement.css?v=20261229">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <!-- One floating stepped box: the announcement, the stage, and the answer.
+         The window has no frame and no background, so only this box shows. -->
+    <main id="page">
+        <section class="px-box announce" aria-labelledby="announce-title">
+            <h1 id="announce-title"></h1>
+            <p id="info">This special Pokémon is yours to keep and train!</p>
+            <div id="view">
+                <div id="mc-stage">
+                    <img id="sprite" alt="" draggable="false">
+                </div>
+                <div id="details"></div>
+            </div>
+            <p id="tip">For more information, please check the <button id="discord" class="px-link out" type="button">Ankimon Discord</button>!</p>
+            <div id="actions">
+                <button id="reject" class="px-button" type="button">Reject</button>
+                <button id="accept" class="px-button primary" type="button">Accept Pokémon</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- The Accept and Reject confirmations are pop-ups of this page. Their
+         button closes both of them and the announcement window at once. -->
+    <div id="scrim" class="scrim hidden">
+        <section class="px-box confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+            <h2 id="confirm-title"></h2>
+            <p id="confirm-text"></p>
+            <div class="confirm-actions">
+                <button id="confirm-cancel" class="px-button" type="button"></button>
+                <button id="confirm-ok" class="px-button" type="button"></button>
+            </div>
+        </section>
+    </div>
+
+    <script src="monthly_challenge_announcement.js?v=20261229"></script>
+</body>
+</html>

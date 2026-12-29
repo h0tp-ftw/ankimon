@@ -207,7 +207,7 @@ def create_menu_actions(
     if database_complete:
 
         def _open_monthly_challenge():
-            from .other_windows.monthly_challenge.monthly_challenge import (
+            from .monthly_challenge.monthly_challenge_window.monthly_challenge import (
                 check_and_award_monthly_pokemon,
             )
 

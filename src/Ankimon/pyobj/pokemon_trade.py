@@ -1,7 +1,7 @@
 """Trading Pokémon by codes and passwords.
 
 The Monthly Challenge used to live beside it here; it has moved to
-``other_windows/monthly_challenge/``, which imports ``_should_use_gif`` back
+``monthly_challenge/monthly_challenge_window/``, which imports ``_should_use_gif`` back
 from this module.
 """
 

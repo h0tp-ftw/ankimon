@@ -257,7 +257,7 @@ def test_a_gift_is_refused_however_old_the_window_is(trade, name):
 @pytest.mark.parametrize("window_open", [True, False])
 def test_a_gift_shows_up_in_an_open_pc(trade, monkeypatch, window_open):
     module = importlib.import_module(
-        "Ankimon.other_windows.monthly_challenge.monthly_challenge"
+        "Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge"
     )
     told = []
     singletons = types.ModuleType("Ankimon.singletons")

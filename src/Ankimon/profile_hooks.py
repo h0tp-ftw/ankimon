@@ -17,7 +17,7 @@ from .pyobj.save_transfer import (
     register_media_migration_hooks,
 )
 from .pyobj.tip_of_the_day import show_tip_of_the_day
-from .other_windows.monthly_challenge.monthly_challenge import (
+from .monthly_challenge.monthly_challenge_window.monthly_challenge import (
     check_and_award_monthly_pokemon,
 )
 from .pyobj.error_handler import show_warning_with_traceback

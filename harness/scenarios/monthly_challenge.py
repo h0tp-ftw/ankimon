@@ -118,7 +118,7 @@ def run(scenario):
             },
         )
     QDialog.exec = lambda self: native_exec(self)
-    import Ankimon.other_windows.monthly_challenge.monthly_challenge as monthly
+    import Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge as monthly
     import Ankimon.profile_hooks as profiles
 
     db = d.services.db
@@ -192,7 +192,7 @@ def run(scenario):
 
     def manual_window():
         """The open Monthly Challenge window; its bridge is called as the page does."""
-        from Ankimon.other_windows.monthly_challenge.monthly_challenge import (
+        from Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge import (
             MonthlyChallengeWindow,
         )
 
@@ -213,6 +213,28 @@ def run(scenario):
                 window.bridge.close()  # The Close button: leave without a decision.
             else:
                 window.bridge.decide(choice)
+
+        later(answer)
+
+    def announcement_window():
+        """The open "Monthly Challenge Begins!" announcement."""
+        from Ankimon.monthly_challenge.monthly_challenge_announcement.monthly_challenge_announcement import (
+            MonthlyChallengeAnnouncement,
+        )
+
+        open_windows = [
+            widget
+            for widget in QApplication.topLevelWidgets()
+            if isinstance(widget, MonthlyChallengeAnnouncement) and widget.isVisible()
+        ]
+        assert len(open_windows) == 1, open_windows
+        return open_windows[0]
+
+    def decide_announcement(choice):
+        """Answer the open announcement as its page does after its pop-up."""
+
+        def answer():
+            announcement_window().bridge.decide(choice)
 
         later(answer)
 
@@ -261,7 +283,7 @@ def run(scenario):
 
     def decision(*args, **kwargs):
         seen.append("decision")
-        later(lambda: press("acceptBtn"))
+        decide_announcement("accept")
         return native_decision(*args, **kwargs)
 
     with (
@@ -286,7 +308,7 @@ def run(scenario):
                 def request_again():
                     monthly.check_and_award_monthly_pokemon(logger)
                     assert not queued, "nested dialog started another request"
-                    press("acceptBtn")
+                    announcement_window().bridge.decide("accept")
 
                 later(request_again)
                 return native_decision(*args, **kwargs)
@@ -360,11 +382,10 @@ def run(scenario):
 
         elif scenario == "reclaim":
 
-            def reject(*args, **kwargs):
-                later(lambda: press("rejectBtn"))
-                return native_decision(*args, **kwargs)
-
-            monthly.show_monthly_challenge_dialog.side_effect = reject
+            monthly.show_monthly_challenge_dialog.side_effect = (
+                lambda *args, **kwargs: decide_announcement("reject")
+                or native_decision(*args, **kwargs)
+            )
             monthly.check_and_award_monthly_pokemon(logger)
             finish()
             assert db.get_user_data("monthly_challenge") == 2
@@ -459,7 +480,7 @@ def run(scenario):
                     owned["level"] = 70
                     db.save_pokemon(owned)
                     db.set_monthly_challenge_state(iid, 1)
-                    press("rejectBtn")
+                    announcement_window().bridge.decide("reject")
 
                 later(change_and_reject)
                 return native_decision(*args, **kwargs)

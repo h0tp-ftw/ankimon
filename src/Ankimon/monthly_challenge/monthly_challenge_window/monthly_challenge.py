@@ -3,7 +3,7 @@
 Three Qt dialogs (the auto pop-up, the acceptance and the rejection notice) keep
 their old look and behavior. The manual window — the one the Profile menu opens
 — is a pixel UI page: ``monthly_challenge.html`` beside this file shows it and
-:class:`~Ankimon.other_windows.monthly_challenge.monthly_challenge_bridge.MonthlyChallengeBridge`
+:class:`~Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge_bridge.MonthlyChallengeBridge`
 answers it. ``check_and_award_monthly_pokemon`` is the one entry point both the
 Profile menu and the automatic check call; the flow, the shiny rule and the
 session guards are exactly as they were.
@@ -43,7 +43,7 @@ from ...resources import addon_dir, icon_path
 from ...services import services
 
 SCREEN = "monthly_challenge"
-PAGE = addon_dir / "other_windows" / "monthly_challenge" / "monthly_challenge.html"
+PAGE = addon_dir / "monthly_challenge" / "monthly_challenge_window" / "monthly_challenge.html"
 
 DISCORD_URL = "https://discord.gg/hcq53X5mcu"
 
@@ -61,20 +61,6 @@ MONTH_NAMES = [
     "November",
     "December",
 ]
-
-
-class MonthlyChallengeDialog(QDialog):
-    """Dialog that ignores Escape key to prevent accidental rejection."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        set_window_icon(self)
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            event.accept()  # Ignore Escape
-        else:
-            super().keyPressEvent(event)
 
 
 def _challenge_palette():
@@ -298,216 +284,46 @@ def add_pokemon_to_collection(
 
 def show_monthly_challenge_dialog(challenge_pokemon, description, parent_window=None):
     """
-    Display the main monthly challenge dialog asking the user to accept or reject the Pokémon.
+    Display the floating "Monthly Challenge Begins!" announcement, asking the
+    user to accept or reject this month's Pokémon.
 
-    This function creates and shows a modal dialog that presents the monthly challenge
-    Pokémon to the user with options to accept or reject it. The dialog includes:
-    - A title showing the Pokémon's name with a "(Shiny!!)" indicator if applicable
-    - An informational subtitle
-    - A sprite of the Pokémon on the left (if sprites are enabled and available)
-    - A description of the challenge on the right
-    - A Discord link for more information
-    - "Accept Pokémon" and "Reject" buttons
+    Moved to the pixel UI: the window is a frameless, translucent page (like
+    the Item Wishlist pop-up) in
+    monthly_challenge/monthly_challenge_announcement/, middle-aligned on the
+    screen, with the same stage, seasons and sprite wiring as the manual
+    window's page. Its Accept and Reject buttons open the page's own
+    confirmation pop-ups — the same texts as the manual window's — whose
+    button closes the pop-up and the announcement at once.
 
-    This is the primary user interface for the monthly challenge feature and is
-    called when a new monthly challenge Pokémon is available to claim.
+    This is the primary user interface for the monthly challenge feature and
+    is called when a new monthly challenge Pokémon is available to claim.
 
     Side Effects:
-        - Displays a modal QDialog with:
-            - A fixed-size sprite container (160x160) with a blue background
-            - A sprite scaled to 120x120 with aspect ratio preserved
-            - A description box with the challenge text
-            - A Discord link with custom styling
-            - "Accept Pokémon" (green) and "Reject" (transparent) buttons
-        - The dialog uses the application's theme manager for dark/light mode support
+        - Displays a modal page with the Pokémon's sprite stage (honoring
+          "Show sprites across Ankimon" and the GIF setting), the challenge
+          description, a Discord link and "Accept Pokémon" / "Reject" buttons
         - Sprites are conditionally displayed based on user settings
-        - The dialog is modal and blocks interaction with parent windows
+        - The window is modal and blocks interaction with parent windows
         - No application state or database is modified by this function
 
     Notes:
-        - The dialog window is set to be application modal, preventing interaction
-          with other windows until the user makes a choice
-        - The window close button is disabled to force the user to accept or reject
-        - Sprites are loaded as QMovie objects to support animated GIFs
-        - The sprite path is resolved using get_sprite_path() with the appropriate
-          parameters for side, sprite_type, ID, shiny status, and gender
-        - If a sprite fails to load, the sprite area remains blank (no fallback)
-        - The description text is HTML-escaped to prevent XSS issues
-        - The Discord link uses the accent color from the theme and opens externally
-        - The "Accept Pokémon" button is set as the default button (Enter key)
+        - The page can only be answered, never dismissed: Escape is ignored
+          and the old close button is gone with the frame; a decision made
+          through the confirmations returns True (accept) or False (reject)
+        - Returns True when accepted, False when rejected or dismissed
     """
-
     parent = parent_window if parent_window is not None else mw
-    window = MonthlyChallengeDialog(parent)
-    window.setWindowTitle("Monthly Challenge Begins!")
-    window.setWindowModality(Qt.WindowModality.ApplicationModal)
-    window.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
-    window.setMinimumWidth(620)
-    window.setMinimumHeight(380)
-
-    # Check if sprites should be shown
-    show_sprites = _show_sprites_setting()
-
-    palette = _challenge_palette()
-    bg = palette["bg"]
-    bg_card_hover = palette["bg_card_hover"]
-    border = palette["border"]
-    text = palette["text"]
-    accent_blue = palette["accent_blue"]
-    blue_solid = palette["blue_solid"]
-    accent_green = palette["accent_green"]
-    btn_bg = palette["btn_bg"]
-    btn_hover = palette["btn_hover"]
-    update_btn_text = palette["update_btn_text"]
-
-    window.setStyleSheet(f"""
-        QDialog {{
-            background-color: {bg};
-            color: {text};
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        }}
-        QLabel {{
-            color: {text};
-            background: transparent;
-        }}
-        QLabel#descLabel {{
-            color: #ffffff;
-            font-size: 0.95rem;
-            font-weight: 700;
-            line-height: 1.6;
-            background: transparent;
-            padding: 0;
-        }}
-        QFrame#spriteBox {{
-            background-color: {blue_solid};
-            border-radius: 16px;
-        }}
-        QFrame#descBox {{
-            background-color: {blue_solid};
-            border-radius: 12px;
-        }}
-        QPushButton {{
-            padding: 8px 20px;
-            border: 1px solid {border};
-            border-radius: 8px;
-            background: {btn_bg};
-            color: {text};
-            font-size: 0.85rem;
-            font-weight: 600;
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            min-width: 100px;
-        }}
-        QPushButton:hover {{
-            background: {btn_hover};
-            border-color: {accent_blue};
-        }}
-        QPushButton#acceptBtn {{
-            background: {accent_green};
-            border: none;
-            color: {update_btn_text};
-            font-weight: 700;
-        }}
-        QPushButton#acceptBtn:hover {{
-            background: #2ea043;
-        }}
-        QPushButton#rejectBtn {{
-            background: transparent;
-            border: 1px solid {border};
-            color: {text};
-        }}
-        QPushButton#rejectBtn:hover {{
-            background: {bg_card_hover};
-            border-color: {text};
-        }}
-    """)
-
-    layout = QVBoxLayout(window)
-    layout.setContentsMargins(24, 22, 24, 20)
-    layout.setSpacing(16)
-
-    shiny_text = " (Shiny !!)" if challenge_pokemon.get("shiny", False) else ""
-    title_label = QLabel(
-        f"<span style='font-size: 1.2rem; font-weight: 800; letter-spacing: -0.3px; color: {text};'>"
-        f"!! Monthly Challenge Pokémon is here!: "
-        f"<b>{escape(challenge_pokemon['name'])}{shiny_text}</b></span>"
+    from ..monthly_challenge_announcement.monthly_challenge_announcement import (
+        MonthlyChallengeAnnouncement,
+        announcement_payload,
     )
-    title_label.setWordWrap(True)
-    layout.addWidget(title_label)
 
-    info_label = QLabel("This special Pokémon is yours to keep and train!")
-    info_label.setStyleSheet(f"color: {text}; font-size: 0.88rem;")
-    info_label.setWordWrap(True)
-    layout.addWidget(info_label)
-
-    content_layout = QHBoxLayout()
-    content_layout.setSpacing(16)
-    content_layout.setContentsMargins(0, 8, 0, 8)
-
-    sprite_box = _build_sprite_box(160, 120, challenge_pokemon, show_sprites)
-    content_layout.addWidget(sprite_box, alignment=Qt.AlignmentFlag.AlignTop)
-
-    desc_box = QFrame()
-    desc_box.setObjectName("descBox")
-    desc_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-    desc_box_layout = QVBoxLayout(desc_box)
-    desc_box_layout.setContentsMargins(20, 14, 20, 14)
-    desc_box_layout.setSpacing(0)
-    desc_box_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-    if description:
-        desc_label = QLabel()
-        desc_label.setObjectName("descLabel")
-        desc_label.setWordWrap(True)
-        desc_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        desc_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
-        )
-        desc_text = escape(description).replace(chr(10), "<br>")
-        desc_label.setText(
-            f"<div style='margin: 0; padding: 0;'><b>{desc_text}</b></div>"
-        )
-        desc_box_layout.addWidget(desc_label)
-    else:
-        placeholder = QLabel("A special Pokémon awaits you!")
-        placeholder.setObjectName("descLabel")
-        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        placeholder.setStyleSheet(
-            "color: #ffffff; font-size: 0.95rem; font-weight: 700; padding: 0; margin: 0;"
-        )
-        desc_box_layout.addWidget(placeholder)
-
-    content_layout.addWidget(desc_box)
-    layout.addLayout(content_layout)
-
-    discord_label = QLabel(
-        f"For more information, please check the "
-        f'<a href="{DISCORD_URL}" style="color: {accent_blue}; text-decoration: none;">Ankimon Discord</a>!'
-    )
-    discord_label.setWordWrap(True)
-    discord_label.setStyleSheet(f"color: {text}; font-size: 0.85rem;")
-    discord_label.setOpenExternalLinks(True)
-    layout.addWidget(discord_label)
-
-    button_layout = QHBoxLayout()
-    button_layout.addStretch()
-
-    reject_button = QPushButton("Reject")
-    reject_button.setObjectName("rejectBtn")
-    reject_button.setMinimumWidth(100)
-    button_layout.addWidget(reject_button)
-
-    accept_button = QPushButton("Accept Pokémon")
-    accept_button.setObjectName("acceptBtn")
-    accept_button.setMinimumWidth(120)
-    accept_button.setDefault(True)
-    button_layout.addWidget(accept_button)
-
-    layout.addLayout(button_layout)
-
-    accept_button.clicked.connect(window.accept)
-    reject_button.clicked.connect(window.reject)
-
-    return window.exec() == QDialog.DialogCode.Accepted
+    payload = announcement_payload(challenge_pokemon, description)
+    window = MonthlyChallengeAnnouncement(parent)
+    try:
+        return window.ask(payload)
+    finally:
+        window.deleteLater()
 
 
 def show_monthly_acceptance_dialog(parent_window=None, challenge_pokemon=None):
