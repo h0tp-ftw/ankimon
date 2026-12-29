@@ -528,8 +528,8 @@ def test_interrupted_restore_retires_matching_pending_but_keeps_unrelated_pendin
         pending_path = save_recovery._pending_restore_path(target)
         pending_a_record = json.loads(pending_path.read_text(encoding="utf-8"))
 
-        # Simulate interrupted restore of backup A where target already received A.
-        target.write_bytes(backup_a.read_bytes())
+        # Simulate interrupted restore of backup A where target already received staged_a.
+        target.write_bytes(staged_a.read_bytes())
         journal = save_recovery._restore_journal_path(target)
         journal.write_text(
             json.dumps(
@@ -900,3 +900,160 @@ def test_early_startup_restore_protects_against_conflicting_pending_import_in_ge
             assert db.get_config_value("trainer.name") == "backup"
         assert any("skipped pending save import" in msg for msg in services._save_import_warnings)
         database_manager.reset_db()
+
+
+
+def test_restored_saves_mark_import_rebase_pending_without_modifying_backup(tmp_path):
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        from Ankimon import save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+
+        backup = tmp_path / "backup.db"
+        with closing(database_manager.AnkimonDB(db_path=backup)) as bdb:
+            bdb.set_mobile_watermark(42)
+            bdb.set_config_value("trainer.name", "backup")
+
+        original_backup_digest = save_recovery._digest(backup)
+
+        # 1. Atomic restore marks import_rebase_pending='1' and triggers rebase_after_import.
+        target_atomic = tmp_path / "atomic.db"
+        target_atomic.write_bytes(b"corrupt")
+        save_recovery.restore_backup_atomic(backup, target_atomic)
+        assert save_recovery._digest(backup) == original_backup_digest
+
+        with closing(database_manager.AnkimonDB(db_path=target_atomic)) as db:
+            row = db.execute(
+                "SELECT value FROM metadata WHERE key='import_rebase_pending'"
+            ).fetchone()
+            assert row is not None and row[0] == "1"
+            assert save_import.rebase_after_import(
+                db, col=None, collection_watermark=999
+            )
+            assert db.get_mobile_watermark() == 999
+            assert (
+                db.execute(
+                    "SELECT value FROM metadata WHERE key='import_rebase_pending'"
+                ).fetchone()
+                is None
+            )
+
+        # 2. Staged restore also marks import_rebase_pending='1' before digesting.
+        target_staged = tmp_path / "staged.db"
+        _make_valid_db(target_staged, "live")
+        staged = save_recovery.stage_backup_restore(backup, target_staged, label="B")
+        assert save_recovery._digest(backup) == original_backup_digest
+        with closing(sqlite3.connect(staged)) as conn:
+            row = conn.execute(
+                "SELECT value FROM metadata WHERE key='import_rebase_pending'"
+            ).fetchone()
+            assert row is not None and row[0] == "1"
+
+        resolved = save_recovery.resolve_pending_restore(target_staged)
+        assert resolved is not None
+        assert resolved["status"] == "installed"
+        with closing(sqlite3.connect(target_staged)) as conn:
+            row = conn.execute(
+                "SELECT value FROM metadata WHERE key='import_rebase_pending'"
+            ).fetchone()
+            assert row is not None and row[0] == "1"
+
+
+def test_save_recovery_pending_import_helpers(tmp_path):
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        from Ankimon import save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+
+        target = tmp_path / "ankimon.db"
+        imported = tmp_path / "imported.db"
+        backup = tmp_path / "backup.db"
+        with closing(database_manager.AnkimonDB(db_path=target)) as db:
+            db.set_config_value("trainer.name", "live")
+        with closing(database_manager.AnkimonDB(db_path=imported)) as db:
+            db.set_config_value("trainer.name", "imported")
+        with closing(database_manager.AnkimonDB(db_path=backup)) as db:
+            db.set_config_value("trainer.name", "backup")
+
+        assert save_recovery.has_pending_import(target) is False
+        save_import.stage_import(imported, target)
+        assert save_recovery.has_pending_import(target) is True
+
+        with pytest.raises(save_import.ImportAlreadyPendingError):
+            save_recovery.restore_backup_atomic(backup, target)
+
+        assert save_recovery.cancel_pending_import_for_recovery(target) is True
+        assert save_recovery.has_pending_import(target) is False
+
+        save_recovery.restore_backup_atomic(backup, target)
+        with closing(database_manager.AnkimonDB(db_path=target)) as db:
+            assert db.get_config_value("trainer.name") == "backup"
+
+
+def test_save_recovery_dialog_cancels_pending_import_before_restoring(tmp_path):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        theme_mod = types.ModuleType("aqt.theme")
+        theme_mod.theme_manager = types.SimpleNamespace(night_mode=False)
+        env.setitem(sys.modules, "aqt.theme", theme_mod)
+
+        from Ankimon import save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+        from Ankimon.pyobj.save_recovery_dialog import SaveRecoveryDialog
+
+        target = tmp_path / "ankimon.db"
+        imported = tmp_path / "imported.db"
+        backup_dir = tmp_path / "backups" / "backup_2026-12-29_10-00-00"
+        backup_dir.mkdir(parents=True)
+        backup = backup_dir / "ankimon.db"
+
+        with closing(database_manager.AnkimonDB(db_path=target)) as db:
+            db.set_config_value("trainer.name", "live")
+        with closing(database_manager.AnkimonDB(db_path=imported)) as db:
+            db.set_config_value("trainer.name", "imported")
+        with closing(database_manager.AnkimonDB(db_path=backup)) as db:
+            db.set_config_value("trainer.name", "backup")
+
+        # Stage an import against a healthy save, then corrupt the save.
+        save_import.stage_import(imported, target)
+        target.write_bytes(b"corrupt-save-bytes")
+
+        valid = save_recovery.ValidBackup(
+            db_file=backup,
+            backup_dir=backup_dir,
+            source="user_files/backups",
+            label="2026-12-29 10:00:00",
+            mtime=0.0,
+            size_bytes=backup.stat().st_size,
+        )
+        dialog = SaveRecoveryDialog(target, [valid], error_message="file is not a database")
+        try:
+            assert dialog.cancel_import_button.isHidden() is False
+            assert dialog.cancel_import_button.isEnabled() is True
+
+            # Mutual exclusion still refuses restore until the pending import is cancelled.
+            dialog.restore_button.click()
+            assert dialog.restored_backup is None
+            assert "pending" in dialog._status_label.text().lower()
+
+            # Explicit cancellation in Save Recovery clears the block so retry succeeds.
+            dialog.cancel_import_button.click()
+            assert save_import.pending_import_info(target) is None
+            assert dialog.cancel_import_button.isHidden() is True
+
+            dialog.restore_button.click()
+            assert dialog.restored_backup == valid
+            assert dialog.preserved_path is not None
+            with closing(database_manager.AnkimonDB(db_path=target)) as db:
+                assert db.get_config_value("trainer.name") == "backup"
+        finally:
+            dialog.close()

@@ -22,7 +22,9 @@ from PyQt6.QtWidgets import (
 from ..functions.save_recovery import (
     RestoreFinalizationError,
     ValidBackup,
+    cancel_pending_import_for_recovery,
     format_backup_detail,
+    has_pending_import,
     restore_backup_atomic,
     stage_backup_restore,
 )
@@ -173,8 +175,14 @@ class SaveRecoveryDialog(PixelDialog):
         self._status_label = pixel_label("", 12, "text-muted")
         self._status_label.setWordWrap(True)
         self._status_label.setVisible(False)
-        status_block = self.add_block(spacing=0)
+        self.cancel_import_button = RoundButton("Cancel Pending Save Import")
+        self.cancel_import_button.setVisible(False)
+        self.cancel_import_button.clicked.connect(self._handle_cancel_pending_import)
+        status_block = self.add_block(spacing=6)
         status_block.addWidget(self._status_label)
+        status_block.addWidget(
+            self.cancel_import_button, alignment=Qt.AlignmentFlag.AlignLeft
+        )
 
         self.body.addSpacing(6)
 
@@ -193,6 +201,7 @@ class SaveRecoveryDialog(PixelDialog):
         self.body.addLayout(buttons)
 
         self._select(0)
+        self._sync_pending_import_ui()
 
     def _select(self, index: int) -> None:
         if not self._rows:
@@ -248,6 +257,42 @@ class SaveRecoveryDialog(PixelDialog):
         self._status_label.setText(message)
         self._status_label.setVisible(True)
 
+    def _sync_pending_import_ui(self, error_message: Optional[str] = None) -> None:
+        pending = has_pending_import(self.db_path)
+        self.cancel_import_button.setVisible(pending)
+        self.cancel_import_button.setEnabled(pending)
+        if error_message:
+            self._show_error(error_message)
+        elif pending:
+            self._show_error(
+                f"A save import is already pending for {self.db_path.name}; "
+                "cancel it before restoring a backup."
+            )
+        self.adjustSize()
+
+    def _handle_cancel_pending_import(self) -> None:
+        try:
+            cancelled = cancel_pending_import_for_recovery(self.db_path)
+        except Exception as error:
+            self._show_error(f"Could not cancel pending save import: {error}")
+            return
+        still_pending = has_pending_import(self.db_path)
+        self.cancel_import_button.setVisible(still_pending)
+        self.cancel_import_button.setEnabled(still_pending)
+        if still_pending:
+            self._show_error(
+                f"A pending save import record still blocks {self.db_path.name}."
+            )
+        elif cancelled:
+            self._show_error(
+                "Pending save import cancelled. You can now restore a backup."
+            )
+        else:
+            self._show_error(
+                "No active pending save import remained. You can now restore a backup."
+            )
+        self.adjustSize()
+
     def _restore_selected(self, backup: ValidBackup) -> Optional[Path]:
         if self._on_restore is not None:
             return self._on_restore(backup)
@@ -274,7 +319,9 @@ class SaveRecoveryDialog(PixelDialog):
             self.accept()
             return
         except Exception as error:
-            self._show_error(f"Could not restore backup: {error}")
+            self._sync_pending_import_ui(
+                error_message=f"Could not restore backup: {error}"
+            )
             return
         self.restored_backup = backup
         self.preserved_path = preserved

@@ -401,6 +401,26 @@ def _stage_verified_backup_copy(backup_file: Path, staged_path: Path) -> None:
                 conn.commit()
             finally:
                 conn.close()
+        if not _run_quick_check(staged_path, immutable=True):
+            raise ValueError(f"Selected backup failed integrity check: {source}")
+        conn = sqlite3.connect(str(staged_path), timeout=5.0)
+        try:
+            with conn:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT)"
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO metadata (key, value) VALUES ('import_rebase_pending', '1')"
+                )
+            row = conn.execute("PRAGMA journal_mode").fetchone()
+            if row and str(row[0]).lower() == "wal":
+                ckpt = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if not ckpt or ckpt[0] != 0 or ckpt[1] != ckpt[2]:
+                    raise RuntimeError(
+                        f"WAL checkpoint did not complete: {ckpt!r}"
+                    )
+        finally:
+            conn.close()
         _fsync_file(staged_path)
         if not _run_quick_check(staged_path, immutable=True):
             raise ValueError(f"Selected backup failed integrity check: {source}")
@@ -596,6 +616,25 @@ def _ensure_no_pending_import(target: Path) -> None:
             f"A save import is already pending for {target.name}; "
             "cancel or resolve it before restoring a backup."
         )
+
+
+def has_pending_import(target_db: Path) -> bool:
+    """Return True when a pending or unreadable save import blocks restore."""
+    try:
+        _ensure_no_pending_import(Path(target_db))
+    except Exception:
+        return True
+    return False
+
+
+def cancel_pending_import_for_recovery(target_db: Path) -> bool:
+    """Cancel a pending save import blocking recovery for *target_db*."""
+    from .. import save_import
+
+    cancel_fn = getattr(save_import, "cancel_pending_import", None)
+    if not callable(cancel_fn):
+        raise RuntimeError("Pending save import cancellation is unavailable.")
+    return bool(cancel_fn(Path(target_db)))
 
 
 def _is_retired_pending_record(record: Any) -> bool:
