@@ -113,6 +113,14 @@ class Popup:
 
     def click_at(self, script):
         """A real click on the point that ``script`` returns."""
+        # Expanding the join form from 6 to 12 inputs triggers an async fit() resize.
+        # Wait until the viewport matches the page height before reading coordinates.
+        assert _wait_until(
+            lambda: self.js(
+                "innerHeight >= Math.ceil("
+                "document.getElementById('page')?.getBoundingClientRect().height)"
+            )
+        ), "Window did not resize to fit the page"
         spot = self.js(script)
         assert spot, f"Nothing to click: {script}"
         QTest.mouseClick(
@@ -192,11 +200,9 @@ def main(folder=None):
                 if card:
                     cards.setdefault(card, title)
                 act(popup)
-                # The answer crosses the WebChannel; under CI load that can
-                # outlast 80 ms, so wait for the close instead of racing it.
-                assert _wait_until(
-                    lambda: not window.isVisible(), timeout_seconds=5
-                ), f"{title} is still waiting"
+                assert _wait_until(lambda: not window.isVisible()), (
+                    f"{title} is still waiting"
+                )
             except Exception as error:
                 failures.append(error)
                 window.reject()
@@ -523,16 +529,6 @@ def main(folder=None):
             )
             assert _wait_until(lambda: not popup.disabled("Join"))
             popup.click("Join")
-            # A twelve-word pairing redraws its boxes and the window follows;
-            # a fit that lands between the coordinates and the click can eat
-            # it. The words stay, so one more press joins.
-            if not _wait_until(
-                lambda: not popup.window.isVisible(), timeout_seconds=2
-            ):
-                popup.click("Join")
-                assert _wait_until(
-                    lambda: not popup.window.isVisible(), timeout_seconds=5
-                ), "The pasted words did not join"
 
         return act
 

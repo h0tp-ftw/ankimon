@@ -281,9 +281,12 @@ def test_bad_download_never_votes_or_replaces(kind, peers, monkeypatch):
     local = b.target.read_bytes()
     path.unlink()
     if kind == "linked":
-        other = a.target.parent / "other"
-        other.write_bytes(data)
-        path.symlink_to(other)
+        try:
+            other = a.target.parent / "other"
+            other.write_bytes(data)
+            path.symlink_to(other)
+        except OSError:
+            pytest.skip("requires local symlink support")
     elif kind == "oversize":
         path.write_bytes(data)
         monkeypatch.setattr(save_sync, "_MAX_RAW", 10)
@@ -464,6 +467,7 @@ def test_earlier_saves_go_by_time_after_a_conflict(peers):
     assert [r.cash for r in a.inspect(history=True).older] == [1007, 1006, 1005, 1004]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges")
 def test_clearing_refuses_open_choices_links_and_replaced_files(peers):
     a, b = peers
     with pytest.raises(ValueError):

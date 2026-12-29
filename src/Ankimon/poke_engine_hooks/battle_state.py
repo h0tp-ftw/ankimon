@@ -18,10 +18,17 @@ from .patches.abilities import (
     _refresh_booster_energy,
     clear_abandoned_strong_weather,
 )
-from .ability_rules.suppression import effective_ability, keeps_off
+from .ability_rules.suppression import (
+    effective_ability,
+    keeps_off,
+    shown_as,
+    switched_off,
+)
 from .patches.items import _apply_entry_item
 
 COMPANION_SWITCH = 2
+# Abilities that act on entry once in a battle, so not again as Neutralizing Gas lifts.
+_ONCE_A_BATTLE = frozenset({"dauntlessshield", "intrepidsword"})
 
 
 def diff_states(state_before, state_after, path="", changes=None):
@@ -91,9 +98,7 @@ def diff_states(state_before, state_after, path="", changes=None):
         all_keys = set(state_before.keys()) | set(state_after.keys())
         for key in all_keys:
             new_path = f"{path}.{key}" if path else str(key)
-            diff_states(
-                state_before.get(key), state_after.get(key), new_path, changes
-            )
+            diff_states(state_before.get(key), state_after.get(key), new_path, changes)
         return changes
 
     if type(state_before) != type(state_after):
@@ -181,8 +186,12 @@ def reset_side(pokemon: Pokemon, side_conditions: Union[dict, None] = None) -> S
     return side
 
 
-def _apply_switch_in_effects(mutator, *, both_enter):
-    """Run entrant abilities and items in battle order, then refresh field boosts."""
+def _apply_switch_in_effects(mutator, *, both_enter, gas_left=False):
+    """Run entrant abilities and items in battle order, then refresh field boosts.
+
+    ``gas_left``: the Pokemon that was switched out had kept the wild one's ability off
+    with Neutralizing Gas, so that ability starts over.
+    """
     from ..poke_engine.find_state_instructions import get_effective_speed
 
     state = mutator.state
@@ -204,8 +213,23 @@ def _apply_switch_in_effects(mutator, *, both_enter):
             not both_enter and state.user.active.ability == "neutralizinggas"
         ):
             _apply_entry_item(mutator, other, side)
+    if not both_enter and (gas_left or state.opponent.active.ability == "trace"):
+        # A Trace that met an ability it can't copy waits for the next Pokemon.
+        _apply_entry_ability(mutator, constants.OPPONENT, constants.USER)
     _cure_what_abilities_keep_off(state)
     _refresh_booster_energy(mutator)
+
+
+def _gas_lifts(wild, leaving, entering):
+    """Whether Neutralizing Gas no longer keeps ``wild``'s ability off after a switch."""
+    # A holder that has fainted took its gas along, but only now is it replaced.
+    with shown_as(leaving, hp=max(1, leaving.hp)):
+        was_off = switched_off(wild, leaving)
+    return (
+        was_off
+        and wild.ability not in _ONCE_A_BATTLE
+        and not switched_off(wild, entering)
+    )
 
 
 def _cure_what_abilities_keep_off(state):
@@ -242,6 +266,7 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     if same_encounter and _continues_battle(state, main_pokemon, reset):
         return state
 
+    gas_left = False
     player = reset_stat_boosts(main_pokemon.to_poke_engine_Pokemon())
     equipped_item = player.item
     if state is not None:
@@ -262,6 +287,7 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         if state.user.future_sight[1] == state.user.active.id:
             # Its attack can still be on the way, and hits with its own stats.
             state._ankimon_future_sight_user = reset_stat_boosts(state.user.active)
+        gas_left = _gas_lifts(state.opponent.active, state.user.active, player)
         state.user.active = player
         # The badly-poisoned counter restarts on a switch (the engine's own
         # switch-out ends it; this swap bypasses that).
@@ -288,7 +314,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     state._ankimon_main_stats = dict(main_pokemon.stats)
     state._ankimon_equipped_item = equipped_item
     before_entry = copy.deepcopy(state) if entry_changes is not None else None
-    _apply_switch_in_effects(StateMutator(state), both_enter=not same_encounter)
+    _apply_switch_in_effects(
+        StateMutator(state), both_enter=not same_encounter, gas_left=gas_left
+    )
     if before_entry is not None:
         diff_states(before_entry, state, changes=entry_changes)
     return state

@@ -934,11 +934,15 @@ def test_reload_open_profile_replaces_session_and_publishes_without_prompts(
 ):
     from test_profile_hooks import _exec_profile_hooks
 
+    from Ankimon.pyobj import save_transfer
+
     h = host
     h.session._capture().create()
     h.hooks.profile_did_open = []
     h.hooks.state_did_change = []
     profile = _exec_profile_hooks(monkeypatch, h.hooks)
+    # Only the handlers run against stubs. AnkiSync needs the real module.
+    monkeypatch.setitem(sys.modules, save_transfer.__name__, save_transfer)
     profile.services, profile.mw = h.services, h.mw
     h.services._is_reloading = True
     h.services._background_generation = 1
@@ -1248,6 +1252,132 @@ def test_warning_ignores_stale_scans_and_clears_on_disconnect(host, tmp_path):
     assert not h.session.out_of_sync_targets
 
 
+@pytest.mark.parametrize(
+    "problem, words",
+    [
+        ("signed_out", "Sign in"),
+        ("no_name", "account name"),
+        ("media_off", "Turn on media sync"),
+        ("restored", "Restart Anki"),
+    ],
+)
+def test_the_message_names_the_one_thing_that_is_wrong(host, problem, words):
+    h = host
+    h.session._capture().create()
+    if problem == "signed_out":
+        h.profile["syncKey"] = None
+    elif problem == "no_name":
+        h.profile["syncUser"] = None
+    elif problem == "media_off":
+        h.profile["syncMedia"] = False
+    else:
+        h.mw.restoring_backup = True
+    h.session.before_sync()
+    h.drain()
+    text = h.ui.sync_error.call_args.args[0]
+    assert words in text and "To retry" in text
+    others = {"Sign in", "account name", "Turn on media sync", "Restart Anki"} - {words}
+    assert not any(other in text for other in others)
+
+
+def _pause_media(h):
+    """What Ankimon does while an old save in the media folder has no copy yet."""
+    state = {"blocked": {h.peer.media}, "original": lambda: h.profile["syncMedia"]}
+    h.pm._ankimon_media_protection_guard = state
+    h.pm.media_syncing_enabled = lambda: not state["blocked"]
+    return state["blocked"].clear
+
+
+def test_a_media_pause_is_no_error_and_holds_phone_reviews_back(host):
+    h = host
+    store = h.session._capture()
+    store.create()
+    resume = _pause_media(h)
+    change(store, 105)
+    h.session.scan()
+    h.session.before_sync()
+    h.session.media_changed(False)
+    h.drain()
+    h.ui.refresh_mobile.assert_called()  # An open page says what it waits for.
+    # The save waits in the media folder for the sync that Ankimon held back.
+    assert store.inspect().heads[0].cash == 105
+    h.ui.sync_error.assert_not_called()
+    h.ui.choose_sync.assert_not_called()
+    h.session.resume_reviews.assert_not_called()
+    with pytest.raises(ValueError, match="copied an old save"):
+        h.session.mobile_permission(h.db)
+
+    # Looking at the saves by hand works, but doesn't let the reviews through.
+    h.session.scan(manual=True)
+    h.drain()
+    h.session.resume_reviews.assert_not_called()
+    with pytest.raises(ValueError, match="copied an old save"):
+        h.session.mobile_permission(h.db)
+
+    resume()
+    h.session.scan()
+    h.drain()
+    assert h.session.mobile_permission(h.db)
+    h.session.resume_reviews.assert_called_once()
+
+
+def test_a_media_pause_asks_nothing_until_the_other_save_can_arrive(host, tmp_path):
+    h = host
+    store = _remote_progress(h, tmp_path)
+    change(store, 105)
+    resume = _pause_media(h)
+    h.session.scan()
+    h.drain()
+    h.ui.choose_sync.assert_not_called()
+    h.session.scan(manual=True)  # The player asked, so it shows what is here.
+    h.drain()
+    assert h.ui.choose_sync.call_args.kwargs["reason"] == "conflict"
+    h.ui.choose_sync.reset_mock()
+    h.session.seen.clear()
+    resume()
+    h.session.scan()
+    h.drain()
+    h.ui.choose_sync.assert_called_once()
+
+
+def test_a_media_pause_never_counts_as_a_save_that_was_sent(host):
+    h = host
+    resume = _pause_media(h)
+    h.ui.choose_sync.side_effect = [0, None]
+    h.ui.sync_error.side_effect = [False]
+    h.session.menu()
+    h.drain()
+    h.mw.on_sync_button_clicked.assert_not_called()
+    h.ui.sync_error.assert_called_once_with(integration.PAUSED, "Try again")
+    assert h.session.pairing is None and h.session.unsent == h.db.db_path
+
+    h.session.menu()
+    h.drain()
+    assert h.ui.choose_sync.call_args.args[:2] == (
+        "AnkiSync is paused",
+        integration.PAUSED,
+    )
+    # A restart forgets that it wasn't sent, so the words stay hidden as well.
+    h.session.unsent = None
+    h.ui.sync_error.reset_mock(side_effect=True)
+    h.ui.choose_sync.side_effect = lambda title, message, options, **details: (
+        options.index("Pairing words") if not h.ui.sync_error.called else None
+    )
+    h.session.menu()
+    h.drain()
+    h.ui.sync_error.assert_called_once_with(integration.PAUSED, "")
+    assert h.ui.choose_sync.call_args.kwargs["step"] == "menu"
+    h.session.unsent = h.db.db_path
+    resume()
+    h.ui.choose_sync.side_effect = [0, None]
+    h.session.menu()
+    h.drain()
+    h.mw.on_sync_button_clicked.assert_called_once_with()
+    h.finish_sync()
+    h.drain()
+    assert h.ui.choose_sync.call_args.kwargs["step"] == "words"
+
+
 def test_only_an_approved_media_scan_allows_mobile_actions(host, tmp_path):
     from test_save_sync import continue_game
 
@@ -1347,13 +1477,15 @@ def test_live_download_leaves_runtime_alone_and_manual_comparison_available(
         "disk",
     ],
 )
+@pytest.mark.parametrize("paused", [False, True])
 def test_startup_receive_is_cold_profile_bound_and_optional(
     host,
     tmp_path,
     monkeypatch,
     interrupt,
+    paused,
 ):
-    from Ankimon.pyobj import sync_startup
+    from Ankimon.pyobj import save_transfer, sync_startup
     from Ankimon import save_sync
 
     h = host
@@ -1385,12 +1517,9 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
     monkeypatch.setattr(
         sync_startup, "call_when_anki_idle", lambda f, *a, **kw: h.idle.append(f)
     )
-    guard = Mock()
-    monkeypatch.setitem(
-        sys.modules,
-        "Ankimon.pyobj.save_transfer",
-        SimpleNamespace(guard_media_saves_now=guard),
-    )
+    # An old save without a copy pauses media sync, but not what is already here.
+    guard = Mock(side_effect=lambda logger: _pause_media(h) if paused else None)
+    monkeypatch.setattr(save_transfer, "guard_media_saves_now", guard)
     starts = []
 
     def start(profile_open=False):

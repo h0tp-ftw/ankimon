@@ -464,6 +464,12 @@ def install(app, user_path, real_webengine=False):
     qt.QWebEngineProfile = web_profile
     qt.QWebEngineScript = web_script
 
+    # aqt.mediasync
+    mediasync = ModuleType("aqt.mediasync")
+    mediasync.MediaSyncer = type(
+        "MediaSyncer", (), {"start": lambda self, is_periodic_sync=False: None}
+    )
+
     # aqt.utils
     utils = ModuleType("aqt.utils")
     utils.showInfo = lambda *a, **k: None
@@ -552,6 +558,7 @@ def install(app, user_path, real_webengine=False):
     sys.modules["aqt.utils"] = utils
     sys.modules["aqt.gui_hooks"] = gui_hooks
     sys.modules["aqt.webview"] = webview
+    sys.modules["aqt.mediasync"] = mediasync
     sys.modules["aqt.operations"] = operations
     sys.modules["aqt.reviewer"] = reviewer
     sys.modules["aqt.theme"] = theme
