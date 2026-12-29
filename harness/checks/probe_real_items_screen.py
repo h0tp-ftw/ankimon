@@ -219,7 +219,7 @@ def _run(directory):
         click("#compatibility-btn")
         wait("document.querySelector('#team-modal').open")
         assert text("#team-title") == "Who can learn Swords Dance?"
-        assert text("#team-empty") == "Your team is empty." and js(verdicts) == []
+        assert text("#team-note") == "Your team is empty." and js(verdicts) == []
         press(Qt.Key.Key_Escape)
         assert closed() and js("document.activeElement.id") == "compatibility-btn"
         team = [
@@ -227,7 +227,7 @@ def _run(directory):
             for pokedex_id in (133, 217, 6, 123, 229, 57)
         ]
         team[2]["attacks"] = ["Swords Dance"]
-        team[3]["shiny"] = True
+        team[3].update(shiny=True, level=60, attacks=["Tackle"])  # It learns the move by then.
         for row in team:
             db.save_pokemon(row)
         db.save_team([{"individual_id": row["individual_id"]} for row in team])
@@ -240,9 +240,10 @@ def _run(directory):
                 wait("document.querySelector('#team-modal').open")
                 assert js(verdicts) == [
                     ["Eevee", "Cannot Learn"], ["Ursaring", "Can Learn"],
-                    ["Charizard", "Already Knows"], ["Shiny Scyther", "Can Learn"],
+                    ["Charizard", "Already Knows"], ["Shiny Scyther", "No TM Needed"],
                     ["Houndoom", "Cannot Learn"], ["Primeape", "Cannot Learn"],
                 ], js(verdicts)
+                assert text("#team-note").startswith("No TM Needed")
                 screenshot(f"compatibility-{width}{'' if show else '-no-sprites'}")
                 assert js(
                     "(list => list.scrollHeight <= list.clientHeight && list.scrollWidth <= list.clientWidth)"

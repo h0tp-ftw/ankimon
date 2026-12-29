@@ -259,7 +259,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 
 /* The team, and who of it can learn a TM. The words have one width, so they line up. */
 #team-modal .px-box { width: min(100%, 440px); }
-#team-list { margin-top: 6px; padding-block: 4px; list-style: none; }
+#team-list { margin-top: 4px; padding-block: 6px; list-style: none; }
 #team-list li { display: grid; grid-template-columns: 64px minmax(0, 1fr) 118px; align-items: center; gap: 12px; min-height: 68px; }
 #team-list img { width: 64px; height: 64px; object-fit: scale-down; image-rendering: pixelated; }
 #team-list img[src*="front_default/"] { width: 72px; height: 72px; margin: -2px -4px; }  /* With a wide empty edge */
@@ -272,7 +272,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .ankimon-sprites-hidden #team-list { padding-block: 2px; }
 .ankimon-sprites-hidden #team-list img { display: none; }
 .ankimon-sprites-hidden #team-list li { grid-template-columns: minmax(0, 1fr) 118px; min-height: 46px; }
-#team-empty:not(:empty) { padding: 14px 0 8px; }
+#team-note:not(:empty) { padding: 10px 0 2px; }
 
 @media (min-width: 761px) {
     .ankimon-sprites-hidden #det-name { padding-right: 36px; }  /* The X is beside the name. */
@@ -287,6 +287,8 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 }
 
 @media (max-height: 625px) {
+    body:not(.ankimon-sprites-hidden) #team-list li { min-height: 60px; }
+    #team-list img[src*="front_default/"] { margin-block: -6px; }
     #item-panel { gap: 14px; }
     #det-sprite { width: 60px; height: 60px; margin: 0 auto 12px; }
 }

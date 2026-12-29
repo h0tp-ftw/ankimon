@@ -40,7 +40,7 @@ from ..functions.item_usage import (
     is_unavailable_in_picker,
 )
 from ..functions.item_wishlist import drop_reached_goal
-from ..functions.learnset_retrieval import get_all_pokemon_moves
+from ..functions.learnset_retrieval import level_up_choices
 from ..functions.move_locks import (
     change_moves,
     known_moves,
@@ -726,16 +726,6 @@ class PcData:
         )
 
     # ---------------- Moves ----------------
-    @staticmethod
-    def _learnable(record, entry):
-        """What it can learn from its level, by id."""
-        moves = get_all_pokemon_moves(entry.name, entry.level)
-        # Older versions saved this list with a Pokémon that isn't in the bundled data.
-        saved = record.get("all_attacks")
-        if not moves and isinstance(saved, list):
-            moves = [move for move in saved if isinstance(move, str)]
-        return {normalize_key(move): move for move in moves}
-
     def _tm_moves(self, entry):
         """What the player's TMs can teach it by id, and why that is nothing."""
         learnable = get_tm_learnset(search_pokedex_by_id(entry.species))
@@ -754,7 +744,7 @@ class PcData:
     def _move_choices(self, individual_id):
         record, entry = self._record(individual_id)
         tms, note = self._tm_moves(entry)
-        learnable = self._learnable(record, entry)
+        learnable = level_up_choices(record, entry.level)
         known = {normalize_key(move): move for move in known_moves(record)}
 
         def rows(moves):
@@ -811,7 +801,7 @@ class PcData:
             moves = self._shown_moves(pokemon, expected_json)
             if wanted in map(normalize_key, moves):
                 raise Refused(f"{entry.shown} already knows {format_move_name(move)}.")
-            choices = {**self._tm_moves(entry)[0], **self._learnable(pokemon, entry)}
+            choices = {**self._tm_moves(entry)[0], **level_up_choices(pokemon, entry.level)}
             if wanted not in choices:
                 raise Refused(
                     f"{entry.shown} can't learn {format_move_name(move)}. It isn't one of "

@@ -585,8 +585,13 @@ class ProfileData:
         return ordered_ids, stubs
 
     def get_tm_team(self, move):
-        """The team, and in ``tm`` whether each member "can" or "cannot" learn the move
-        from its TM, or already "knows" it. None if the team can't be read."""
+        """The team, and in ``tm`` what a TM would do for each member. None if the team
+        can't be read.
+
+        It "knows" the move, can have it for free from its "level" in the PC, "can" learn
+        it from the TM, or "cannot".
+        """
+        from ..functions.learnset_retrieval import level_up_choices
         from ..functions.move_locks import known_moves
         from ..functions.pokedex_functions import search_pokedex_by_id
         from ..functions.tm_learnset import get_tm_learnset
@@ -596,12 +601,15 @@ class ProfileData:
         if saved_ids is None:
             return None
         rows = services.db.get_pokemons_by_individual_ids(saved_ids) if saved_ids else []
-        moves = {str(p.get("individual_id")): known_moves(p) for p in rows}
+        records = {str(p.get("individual_id")): p for p in rows}
         wanted = normalize_key(move)
         for member in members:
+            record = records.get(member["id"])
             learnable = get_tm_learnset(search_pokedex_by_id(member["p"]))
-            if wanted in map(normalize_key, moves.get(member["id"], [])):
+            if record and wanted in map(normalize_key, known_moves(record)):
                 member["tm"] = "knows"
+            elif record and wanted in level_up_choices(record, max(1, member["l"])):
+                member["tm"] = "level"
             else:
                 member["tm"] = "can" if wanted in map(normalize_key, learnable) else "cannot"
         return members

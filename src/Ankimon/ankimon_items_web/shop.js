@@ -673,7 +673,7 @@
     }
 
     // ---------- Who can learn a TM ----------
-    const VERDICTS = {can: 'Can Learn', cannot: 'Cannot Learn', knows: 'Already Knows'};
+    const VERDICTS = {can: 'Can Learn', cannot: 'Cannot Learn', knows: 'Already Knows', level: 'No TM Needed'};
 
     function onCompatibility() {
         const item = itemNamed(state.selected);
@@ -682,8 +682,10 @@
             if (state.selected !== item.name || document.querySelector('dialog[open]')) return;
             $('team-title').textContent = `Who can learn ${item.ui_name}?`;
             $('team-list').replaceChildren(...(team || []).map(buildMember));
-            $('team-empty').textContent = !team ? "Your team can't be read right now."
-                : team.length ? '' : 'Your team is empty.';
+            $('team-note').textContent = !team ? "Your team can't be read right now."
+                : !team.length ? 'Your team is empty.'
+                : team.some((member) => member.tm === 'level')
+                    ? 'No TM Needed: it can learn the move for free, under Level-up in the Pokémon PC.' : '';
             $('team-modal').showModal();
         });
     }

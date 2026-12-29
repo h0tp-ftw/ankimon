@@ -93,6 +93,24 @@ def test_who_in_the_team_can_learn_a_tm(monkeypatch, move, verdicts):
     assert [member["tm"] for member in members] == verdicts
 
 
+@pytest.mark.parametrize(
+    "level, attacks, verdict",
+    [(29, [], "can"), (30, [], "level"), (30, ["Fire Fang"], "knows")],
+)
+def test_no_tm_is_needed_for_a_move_that_the_level_gives(
+    monkeypatch, level, attacks, verdict
+):
+    flareon = {"individual_id": "a", "id": 136, "name": "Flareon"}
+    flareon.update(level=level, attacks=attacks)
+    db = SimpleNamespace(
+        get_team=lambda: [{"individual_id": "a"}],
+        get_pokemons_by_individual_ids=lambda _ids: [flareon],
+    )
+    monkeypatch.setattr(profile_data, "services", SimpleNamespace(db=db))
+    (member,) = profile_data.ProfileData("", None, {}, None).get_tm_team("firefang")
+    assert member["tm"] == verdict
+
+
 def test_an_unreadable_team_is_not_an_empty_one(monkeypatch):
     def locked():
         raise RuntimeError("locked")
