@@ -410,7 +410,7 @@ Burmy's cloaks, Oricorio's styles, Minior's colors, Squawkabilly, Tatsugiri and 
 
 ## How do I find Alolan, Galarian, Hisuian or Paldean forms?
 
-Choose their region in **Ankimon → Settings… → Wild Pokémon → Encounters → Active region**. Then 30% of encounters (40% for Hisui) are picked only from that region's own generation and forms, the rest from all your enabled generations as usual, and the forms of other regions stop appearing.
+Choose their region in **Ankimon → Settings… → Wild Pokémon → Encounters → Active region**. Then 30% of encounters (40% for Hisui, which boosts both Gen 4 and Gen 8) are picked only from that region's own generation and forms, the rest from all your enabled generations as usual, and the forms of other regions stop appearing.
 
 With **No Region**, forms of every region can appear, but rarely: when a species with a regional form is picked, each form has a 7% chance to take its place. The Ankidex may say "Can't appear now" for them, but they can.
 

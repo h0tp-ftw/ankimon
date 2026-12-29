@@ -369,7 +369,7 @@ ACTIVE_REGION_OPTIONS = [
     {"value": "kalos", "label": "Kalos (Gen 6)"},
     {"value": "alola", "label": "Alola (Gen 7)"},
     {"value": "galar", "label": "Galar (Gen 8)"},
-    {"value": "hisui", "label": "Hisui (Gen 8)"},
+    {"value": "hisui", "label": "Hisui (Gen 4 & 8)"},
     {"value": "paldea", "label": "Paldea (Gen 9)"},
 ]
 

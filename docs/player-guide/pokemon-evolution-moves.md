@@ -221,7 +221,7 @@ Dusk Lycanroc needs the evening and a Rockruff with the ability Own Tempo. In 2.
 It means: set your active region to Hisui. There is no map and nowhere to travel to. It is a setting.
 
 1. Open **Ankimon → Settings… → Wild Pokémon → Encounters**.
-2. Set **Active region** to **Hisui (Gen 8)** and save.
+2. Set **Active region** to **Hisui (Gen 4 & 8)** and save.
 3. Open **Ankimon → Collection → Pokémon PC**, click Stantler, open the **Evolution** tab and press **Evolve**.
 
 The message is from versions before 2.8.0-E. Since then the PC says "Switch Active region to Hisui", and a **Switch region** button takes you to the setting.
@@ -234,7 +234,7 @@ Stantler needs 20 hits with Psyshield Bash and the active region set to Hisui.
 
 1. Get Stantler to level 21, when it learns Psyshield Bash. If it is past that, teach it the move in the PC, on the **Moves** tab.
 2. Make it your main Pokémon and hit 20 times with Psyshield Bash. The **Evolution** tab counts them, and mobile battles count too.
-3. Set **Active region** to **Hisui (Gen 8)** under **Ankimon → Settings… → Wild Pokémon → Encounters**, and save.
+3. Set **Active region** to **Hisui (Gen 4 & 8)** under **Ankimon → Settings… → Wild Pokémon → Encounters**, and save.
 4. Press **Evolve** on the Evolution tab.
 
 To pick the move yourself each turn, turn on **Ankimon → Settings… → Battle → Choose moves**. That halves your XP. A miss doesn't count, unless you turn on **Count missed moves** under **Training → Evolution**. After the 20 hits, it can forget the move.
