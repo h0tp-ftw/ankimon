@@ -427,7 +427,9 @@ def _pending_restore_path(target_db: Path) -> Path:
     return target.parent / f".{target.name}.restore-pending.json"
 
 
-def _write_json_atomic(path: Path, payload: Dict[str, Any]) -> None:
+def _write_json_atomic(
+    path: Path, payload: Dict[str, Any], *, sync_dir: bool = True
+) -> None:
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -436,7 +438,8 @@ def _write_json_atomic(path: Path, payload: Dict[str, Any]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         _retry_on_file_lock(lambda: os.replace(tmp, path))
-        _fsync_directory(path.parent)
+        if sync_dir:
+            _fsync_directory(path.parent)
     finally:
         try:
             if os.path.lexists(tmp):
@@ -933,13 +936,19 @@ def stage_backup_restore(
                 "backup_file": str(source),
                 "backup_label": label,
             }
-            _write_json_atomic(pending_path, payload)
+            _write_json_atomic(pending_path, payload, sync_dir=False)
         except Exception:
             _remove_file_if_present(staged_path)
             raise
 
         if previous_staged is not None and previous_staged != staged_path:
             _remove_file_if_present(previous_staged)
+        try:
+            _fsync_directory(target.parent)
+        except Exception as error:
+            raise RestoreFinalizationError(
+                f"Scheduled restore for {target.name}, but directory sync failed: {error}"
+            ) from error
         return staged_path
 
 
@@ -990,7 +999,8 @@ def _resolve_interrupted_restore(target: Path, journal_path: Path, logger=None) 
             digest_matches = False
 
     if mode == "installed" or digest_matches:
-        _move_remaining_sidecars(target, sidecar_pairs, stamp)
+        if mode != "installed":
+            _move_remaining_sidecars(target, sidecar_pairs, stamp)
         try:
             _remove_file_if_present(staged_path)
             _fsync_directory(target.parent)

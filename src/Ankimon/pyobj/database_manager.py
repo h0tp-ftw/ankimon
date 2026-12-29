@@ -4727,27 +4727,40 @@ def get_db(logger=None, db_path=None) -> AnkimonDB:
         causes = {}
         for target in targets:
             installed = False
-            try:
-                resolved = resolve_pending_restore(target, logger=logger)
-                if resolved and resolved.get("status") in ("installed", "recovered_forward"):
-                    installed = True
-            except RestoreFinalizationError as warning:
+            resolved_target_key = str(Path(target).resolve())
+            restored_paths = getattr(services, "_restored_save_paths", None)
+            if (
+                isinstance(restored_paths, set)
+                and resolved_target_key in restored_paths
+            ):
+                restored_paths.discard(resolved_target_key)
                 installed = True
-                warnings = getattr(services, "_save_import_warnings", [])
-                warnings.append(f"{target}: {warning}")
-                services._save_import_warnings = warnings
-            except Exception as error:
-                causes[target] = error
-                failures = getattr(services, "_save_import_errors", [])
-                failures.append(f"{target}: {error}")
-                services._save_import_errors = failures
-                if logger is not None:
-                    logger.log(
-                        "error", f"Pending save restore could not complete: {error}"
-                    )
-                if target == opening:
-                    raise ImportUnsafeToOpenError(str(error)) from error
-                continue
+            else:
+                try:
+                    resolved = resolve_pending_restore(target, logger=logger)
+                    if resolved and resolved.get("status") in (
+                        "installed",
+                        "recovered_forward",
+                        "completed",
+                    ):
+                        installed = True
+                except RestoreFinalizationError as warning:
+                    installed = True
+                    warnings = getattr(services, "_save_import_warnings", [])
+                    warnings.append(f"{target}: {warning}")
+                    services._save_import_warnings = warnings
+                except Exception as error:
+                    causes[target] = error
+                    failures = getattr(services, "_save_import_errors", [])
+                    failures.append(f"{target}: {error}")
+                    services._save_import_errors = failures
+                    if logger is not None:
+                        logger.log(
+                            "error", f"Pending save restore could not complete: {error}"
+                        )
+                    if target == opening:
+                        raise ImportUnsafeToOpenError(str(error)) from error
+                    continue
             if installed:
                 try:
                     conflicting_import = pending_import_info(target)

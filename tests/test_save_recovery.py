@@ -671,3 +671,232 @@ def test_run_quick_check_uses_unc_safe_sqlite_uri(tmp_path, monkeypatch):
 
         assert save_recovery._run_quick_check(db_file, immutable=True) is True
         assert seen_uris == [f"file:{db_file.resolve()}?mode=ro&immutable=1"]
+
+
+def test_stage_backup_restore_keeps_staged_file_when_dir_sync_fails_after_publish(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon():
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        _make_valid_db(target, "live")
+        _make_valid_db(backup, "backup")
+
+        monkeypatch.setattr(
+            save_recovery,
+            "_fsync_directory",
+            lambda _path: (_ for _ in ()).throw(OSError("dir sync failed")),
+        )
+
+        with pytest.raises(
+            save_recovery.RestoreFinalizationError, match="Scheduled restore"
+        ):
+            save_recovery.stage_backup_restore(backup, target, label="B")
+
+        pending_path = save_recovery._pending_restore_path(target)
+        assert pending_path.exists()
+        record = json.loads(pending_path.read_text(encoding="utf-8"))
+        staged_path = Path(record["staged_path"])
+        assert staged_path.exists()
+
+        monkeypatch.undo()
+        resolved = save_recovery.resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "installed"
+        assert _read_marker(target) == "backup"
+
+
+def test_installed_journal_preserves_new_wal_progress_on_restart(tmp_path):
+    with _headless_ankimon():
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        _make_valid_db(backup, "restored")
+        _make_valid_db(target, "newer-progress")
+
+        wal = Path(str(target) + "-wal")
+        wal.write_bytes(b"new-wal-progress")
+        moved_wal = Path(str(wal) + ".damaged-20261229-010203")
+        staged = target.with_name(f"{target.name}.restore-abc123.tmp")
+        journal = save_recovery._restore_journal_path(target)
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "installed",
+                    "target": str(target),
+                    "staged_path": str(staged),
+                    "staged_digest": save_recovery._digest(backup),
+                    "timestamp": "20261229-010203",
+                    "preserved_path": None,
+                    "sidecars": [{"original": str(wal), "moved": str(moved_wal)}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        resolved = save_recovery.resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "completed"
+        assert not journal.exists()
+        assert wal.exists() and wal.read_bytes() == b"new-wal-progress"
+        assert not moved_wal.exists()
+
+
+def test_completed_interrupted_restore_skips_conflicting_pending_import(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        from Ankimon import save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+        from Ankimon.services import services
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        with closing(database_manager.AnkimonDB(db_path=backup)) as db:
+            db.set_config_value("trainer.name", "backup")
+        target.write_bytes(backup.read_bytes())
+
+        journal = save_recovery._restore_journal_path(target)
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "installed",
+                    "target": str(target),
+                    "staged_path": str(target.with_name(f"{target.name}.restore-111.tmp")),
+                    "staged_digest": save_recovery._digest(backup),
+                    "timestamp": "20261229-010203",
+                    "preserved_path": None,
+                    "sidecars": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        monkeypatch.setattr(
+            save_import,
+            "pending_import_info",
+            lambda _t: {"token": "0" * 32, "process": "other-process"},
+        )
+        monkeypatch.setattr(
+            save_import,
+            "commit_pending_import",
+            lambda *_a, **_kw: (_ for _ in ()).throw(
+                AssertionError("commit_pending_import must not overwrite completed restore")
+            ),
+        )
+        database_manager.reset_db()
+        services._save_import_warnings = []
+        with closing(database_manager.get_db(db_path=target)) as db:
+            assert db.get_config_value("trainer.name") == "backup"
+        assert any("skipped pending save import" in msg for msg in services._save_import_warnings)
+        database_manager.reset_db()
+
+
+def test_early_startup_restore_protects_against_conflicting_pending_import_in_get_db(
+    tmp_path, monkeypatch
+):
+    with isolated_modules("Ankimon"), pytest.MonkeyPatch.context() as env:
+        env.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+
+        class _StopAfterSingletons(Exception):
+            pass
+
+        hooks_obj = types.SimpleNamespace(profile_did_open=[])
+        addons_mod = types.ModuleType("aqt.addons")
+        addons_mod.AbortAddonImport = RuntimeError
+        gui_hooks_mod = types.ModuleType("aqt.gui_hooks")
+        gui_hooks_mod.profile_did_open = hooks_obj.profile_did_open
+        gui_hooks_mod.webview_will_set_content = []
+        webview_mod = types.ModuleType("aqt.webview")
+        webview_mod.WebContent = object
+
+        mw = types.SimpleNamespace(
+            col=None,
+            pm=types.SimpleNamespace(profileFolder=lambda: str(tmp_path)),
+            addonManager=types.SimpleNamespace(
+                addonFromModule=lambda _name: "Ankimon",
+                setWebExports=lambda *_a, **_kw: None,
+            ),
+        )
+        aqt_mod = types.ModuleType("aqt")
+        aqt_mod.gui_hooks = gui_hooks_mod
+        aqt_mod.mw = mw
+        aqt_mod.utils = types.SimpleNamespace(showWarning=lambda *_a: None, showInfo=lambda *_a: None)
+        monkeypatch.setitem(sys.modules, "aqt", aqt_mod)
+        monkeypatch.setitem(sys.modules, "aqt.addons", addons_mod)
+        monkeypatch.setitem(sys.modules, "aqt.gui_hooks", gui_hooks_mod)
+        monkeypatch.setitem(sys.modules, "aqt.webview", webview_mod)
+
+        engine_mod = types.ModuleType("Ankimon.engine_install")
+        engine_mod.MissingEngineError = RuntimeError
+        engine_mod.ensure_engine = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.engine_install", engine_mod)
+
+        ankiweb_mod = types.ModuleType("Ankimon.ankiweb_updates")
+        ankiweb_mod.close_files_while_anki_installs = lambda *_a: None
+        ankiweb_mod.leave_out_of_anki_updates = lambda *_a: None
+        ankiweb_mod.repeat_skipped_check = lambda *_a: None
+        ankiweb_mod.start_failed = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.ankiweb_updates", ankiweb_mod)
+
+        sync_mod = types.ModuleType("Ankimon.pyobj.sync_startup")
+        sync_mod.start_after_sync = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.pyobj.sync_startup", sync_mod)
+
+        older_mod = types.ModuleType("Ankimon.older_anki")
+        older_mod.prepare = lambda: None
+        monkeypatch.setitem(sys.modules, "Ankimon.older_anki", older_mod)
+
+        import Ankimon
+        from Ankimon import resources, save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+        from Ankimon.services import services
+
+        monkeypatch.setattr(resources, "ensure_ankimon_infrastructure", lambda *_a: None)
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        with closing(database_manager.AnkimonDB(db_path=target)) as db:
+            db.set_config_value("trainer.name", "live")
+        with closing(database_manager.AnkimonDB(db_path=backup)) as db:
+            db.set_config_value("trainer.name", "backup")
+        save_recovery.stage_backup_restore(backup, target, label="B")
+
+        monkeypatch.setattr(
+            save_import,
+            "pending_import_info",
+            lambda _t: {"token": "0" * 32, "process": "other-process"},
+        )
+        monkeypatch.setattr(
+            save_import,
+            "commit_pending_import",
+            lambda *_a, **_kw: (_ for _ in ()).throw(
+                AssertionError("commit_pending_import must not overwrite early-restored save")
+            ),
+        )
+
+        class _SingletonsProbe(types.ModuleType):
+            def __getattr__(self, name):
+                raise _StopAfterSingletons()
+
+        singletons_mod = _SingletonsProbe("Ankimon.singletons")
+        monkeypatch.setitem(sys.modules, "Ankimon.singletons", singletons_mod)
+
+        with pytest.raises(_StopAfterSingletons):
+            Ankimon._start_ankimon(profile_open=False)
+
+        database_manager.reset_db()
+        services._save_import_warnings = []
+        with closing(database_manager.get_db(db_path=target)) as db:
+            assert db.get_config_value("trainer.name") == "backup"
+        assert any("skipped pending save import" in msg for msg in services._save_import_warnings)
+        database_manager.reset_db()

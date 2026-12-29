@@ -93,8 +93,13 @@ def _show_save_recovery(
     )
     if dialog.exec() and dialog.restored_backup is not None:
         if getattr(dialog, "staged_for_restart", False):
+            finalization_note = (
+                f"\n\nWarning: {dialog.finalization_warning}"
+                if getattr(dialog, "finalization_warning", None)
+                else ""
+            )
             aqt.utils.showInfo(
-                f"Scheduled restore of {target.name} from backup {dialog.restored_backup.label}.\n\n"
+                f"Scheduled restore of {target.name} from backup {dialog.restored_backup.label}.{finalization_note}\n\n"
                 "Restart Anki to apply the restore and load your save."
             )
             return
@@ -181,9 +186,23 @@ def _start_ankimon(*, profile_open=False):
     db_path = Path(user_path) / "ankimon.db"
     try:
         ensure_engine(addon_dir)
+        from .services import services
+
+        resolved_restore_key = str(db_path.resolve())
+        restored_paths = getattr(services, "_restored_save_paths", None)
+        if not isinstance(restored_paths, set):
+            restored_paths = set()
+            services._restored_save_paths = restored_paths
         try:
-            resolve_pending_restore(db_path)
+            resolved_restore = resolve_pending_restore(db_path)
+            if resolved_restore and resolved_restore.get("status") in (
+                "installed",
+                "recovered_forward",
+                "completed",
+            ):
+                restored_paths.add(resolved_restore_key)
         except RestoreFinalizationError as warning:
+            restored_paths.add(resolved_restore_key)
             from aqt.qt import QTimer
 
             QTimer.singleShot(

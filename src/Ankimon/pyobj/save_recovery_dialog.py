@@ -252,7 +252,11 @@ class SaveRecoveryDialog(PixelDialog):
         if self._on_restore is not None:
             return self._on_restore(backup)
         if self._db_manager is not None:
-            stage_backup_restore(backup.db_file, self.db_path, label=backup.label)
+            try:
+                stage_backup_restore(backup.db_file, self.db_path, label=backup.label)
+            except RestoreFinalizationError:
+                self.staged_for_restart = True
+                raise
             self.staged_for_restart = True
             return None
         return restore_backup_atomic(backup.db_file, self.db_path)
