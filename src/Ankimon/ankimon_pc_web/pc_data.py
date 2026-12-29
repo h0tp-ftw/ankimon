@@ -1024,6 +1024,9 @@ class PcData:
                     "individual_id": individual_id,
                     "released_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 }
+                special_form = normalize_cosmetic_form(record.get("special_form"))
+                if special_form:
+                    history["special_form"] = special_form
                 conn.execute(
                     "INSERT OR IGNORE INTO pokemon_history (individual_id, data) "
                     "VALUES (?, ?)",

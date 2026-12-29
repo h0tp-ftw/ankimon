@@ -9,6 +9,7 @@ intentionally omitted here.
 
 from __future__ import annotations
 
+import json
 import random
 import re
 
@@ -221,10 +222,15 @@ def owned_cosmetic_forms(
     if include_history:
         queries.append(
             (
-                "SELECT json_extract(data, '$.id'), json_extract(data, '$.special_form') "
+                "SELECT COALESCE(json_extract(data, '$.id'), json_extract(data, '$.form_species_id')), "
+                "json_extract(data, '$.special_form') "
                 "FROM pokemon_history "
-                "WHERE json_extract(data, '$.id') IS NOT NULL "
-                + ("AND json_extract(data, '$.id') = ? " if species_id is not None else "")
+                "WHERE COALESCE(json_extract(data, '$.id'), json_extract(data, '$.form_species_id')) IS NOT NULL "
+                + (
+                    "AND COALESCE(json_extract(data, '$.id'), json_extract(data, '$.form_species_id')) = ? "
+                    if species_id is not None
+                    else ""
+                )
                 + "AND json_extract(data, '$.special_form') IS NOT NULL",
                 params,
             )
@@ -249,6 +255,60 @@ def owned_cosmetic_forms(
                 continue
             out.setdefault(key, set()).add(slug)
     return out
+
+
+def record_cosmetic_form_discovery(
+    db,
+    species_id: int | None,
+    special_form: str | None,
+    *,
+    cursor=None,
+) -> bool:
+    """Persist ``(species_id, special_form)`` in ``pokemon_history`` before replacement.
+
+    Uses ``form-discovery:<id>:<slug>`` without ``$.id`` so AnkiSync preserves it
+    without adding a fake released-species record.
+    """
+    slug = normalize_cosmetic_form(special_form)
+    if not slug or db is None or species_id is None:
+        return False
+    try:
+        sid = int(species_id)
+    except (TypeError, ValueError):
+        return False
+    if sid <= 0:
+        return False
+
+    individual_id = f"form-discovery:{sid}:{slug}"
+    payload = {
+        "individual_id": individual_id,
+        "form_species_id": sid,
+        "special_form": slug,
+    }
+    obfuscate = getattr(db, "_obfuscate", None)
+    encoded = (
+        obfuscate(payload)
+        if callable(obfuscate)
+        else json.dumps(payload, ensure_ascii=False)
+    )
+    sql = "INSERT OR IGNORE INTO pokemon_history (individual_id, data) VALUES (?, ?)"
+    params = (individual_id, encoded)
+
+    if cursor is not None:
+        cursor.execute(sql, params)
+        return True
+
+    with db.lease_connection() as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute(sql, params)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cur.close()
+    return True
 
 
 def is_unowned_cosmetic_form(

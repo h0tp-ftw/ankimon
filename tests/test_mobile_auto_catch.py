@@ -237,3 +237,50 @@ def test_which_wild_pokemon_get_a_rare_entrance(tier, shiny, rare):
     from Ankimon.functions.encounter_functions import is_rare_encounter
 
     assert is_rare_encounter(SimpleNamespace(tier=tier, shiny=shiny)) is rare
+
+
+def test_mobile_cosmetic_auto_catch_disables_on_query_error(
+    friendship_companion, monkeypatch
+):
+    state = friendship_companion
+    _stub_mobile_host()
+    db = state.db
+    main = state.create(active=True)
+    db.save_team([{"individual_id": main.individual_id}])
+    _queue(db, 1)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings(
+        {
+            "battle.cards_per_round": 1,
+            "battle.automatic_battle": 2,
+            "battle.auto_catch_wishlist": [],
+            "battle.auto_catch_scope": "history",
+            "battle.auto_catch_cosmetic_forms": True,
+        }
+    )
+
+    conn = db._get_connection()
+    conn.execute(
+        "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+        ("owned-unown-b", db._obfuscate({"id": 201, "special_form": "b"})),
+    )
+    conn.execute(
+        "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
+        ("corrupt-history", "{not valid json"),
+    )
+    conn.commit()
+
+    enemy = main.to_dict()
+    enemy.update(
+        id=201,
+        name="unown",
+        special_form="b",
+        base_experience=7,
+        battle_status="fighting",
+        ev_yield={},
+    )
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a: enemy.copy())
+
+    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+    assert result["success"], result
+    assert result["catches"] == 0

@@ -1931,14 +1931,20 @@ def _run_mobile_battles_impl(
         collection_db = db if db is not None else services.db
         if collection_db is not None:
             auto_catch_ids = collection_db.get_all_pokemon_ids()
-    owned_forms = (
-        owned_cosmetic_forms(
-            db if db is not None else services.db,
-            include_history=not auto_catch_uses_collection(settings_obj),
-        )
-        if auto_catch_cosmetic_forms
-        else {}
-    )
+    owned_forms = {}
+    if auto_catch_cosmetic_forms:
+        forms_db = db if db is not None else services.db
+        if forms_db is None:
+            auto_catch_cosmetic_forms = False
+        else:
+            try:
+                owned_forms = owned_cosmetic_forms(
+                    forms_db,
+                    include_history=not auto_catch_uses_collection(settings_obj),
+                    raise_on_error=True,
+                )
+            except Exception:
+                auto_catch_cosmetic_forms = False
 
     temp_tracker = TempTracker(initial_reviews + resolved_count)
     team_clones = load_active_team_clones(db, settings_obj, main_pokemon)

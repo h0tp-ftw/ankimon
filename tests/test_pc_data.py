@@ -906,6 +906,21 @@ def test_release(pc, settings):
     assert pc.release("eevee")["ok"] and settings["trainer.xp_share"] == "pikachu"
 
 
+def test_release_retains_special_form_in_history(pc):
+    from Ankimon.functions.cosmetic_forms import owned_cosmetic_forms
+
+    pc.add("pikachu", main=True)
+    pc.add("vivillon", key="viv-elegant", id=666, special_form="Elegant")
+    assert pc.release("viv-elegant")["ok"] is True
+
+    released = next(
+        row for row in services.db.get_history() if row.get("individual_id") == "viv-elegant"
+    )
+    assert released["special_form"] == "elegant"
+    assert owned_cosmetic_forms(services.db, include_history=True) == {666: {"elegant"}}
+    assert owned_cosmetic_forms(services.db, include_history=False) == {}
+
+
 def test_a_release_can_reach_the_goal_of_a_wish(pc, settings):
     from Ankimon.functions import item_wishlist
 

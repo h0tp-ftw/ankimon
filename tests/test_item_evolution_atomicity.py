@@ -315,3 +315,53 @@ def test_an_unreadable_history_value_does_not_cost_the_evolution(evolution_db, s
     assert db.get_item("linking-cord")["quantity"] == 1
     for key in ("pokedex_caught", "pokedex_seen"):
         assert {64, 65} <= set(db.get_user_data(key, []))
+
+
+def test_item_evolution_and_save_preserve_cosmetic_form_discovery(evolution_db):
+    from Ankimon.functions.cosmetic_forms import owned_cosmetic_forms
+    from Ankimon.functions.item_evolution import save_item_evolution
+
+    db, _before, _after = evolution_db
+    db.save_item(107, "shiny-stone", 1)
+    floette = {
+        "individual_id": "floette-blue",
+        "id": 670,
+        "name": "Floette",
+        "level": 30,
+        "attacks": ["Tackle"],
+        "special_form": "blue",
+    }
+    assert db.save_pokemon(floette) is True
+    florges = deepcopy(db.get_pokemon("floette-blue"))
+    florges.update(id=671, name="Florges")
+    assert save_item_evolution(db, db.get_pokemon("floette-blue"), florges, "shiny-stone")
+
+    shellos = {
+        "individual_id": "shellos-east",
+        "id": 422,
+        "name": "Shellos",
+        "level": 30,
+        "attacks": ["Tackle"],
+        "special_form": "east",
+    }
+    assert db.save_pokemon(shellos) is True
+    gastrodon = deepcopy(db.get_pokemon("shellos-east"))
+    gastrodon.update(id=423, name="Gastrodon")
+    assert db.save_pokemon(gastrodon) is True
+
+    assert owned_cosmetic_forms(db, include_history=True) == {
+        670: {"blue"},
+        671: {"blue"},
+        422: {"east"},
+        423: {"east"},
+    }
+    assert owned_cosmetic_forms(db, include_history=False) == {
+        671: {"blue"},
+        423: {"east"},
+    }
+    row = db.execute(
+        "SELECT COUNT(*), SUM(CAST(json_extract(data, '$.pokemon_defeated') AS INTEGER)) "
+        "FROM pokemon_history WHERE individual_id NOT GLOB 'reward:*' "
+        "AND individual_id NOT GLOB 'form-discovery:*'"
+    ).fetchone()
+    assert tuple(row) == (0, None)
