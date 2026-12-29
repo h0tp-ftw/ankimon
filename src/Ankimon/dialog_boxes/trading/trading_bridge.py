@@ -32,8 +32,8 @@ from ...services import services
 
 SCREEN = "trading"
 PAGE = addon_dir / "dialog_boxes" / "trading" / "trading.html"
-# The page's box is 460 wide (trading.css) and fills the window.
-_TRADE_WIDTH = 460
+# The page's box is 960 wide (trading.css) and fills the window.
+_TRADE_WIDTH = 960
 # The trade box floats over the PC window with this gap to its top and
 # bottom edges, and follows the window's size and position live.
 _EDGE_GAP = 24
