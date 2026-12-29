@@ -54,6 +54,29 @@ def cannot_read(*_args):
     raise sqlite3.OperationalError("database is locked")
 
 
+def test_the_picker_searches_nicknames(db, page, monkeypatch):
+    """The roster carries a chosen nickname (`nk`) beside the species name."""
+    values = {"misc.language": 9}
+    monkeypatch.setattr(
+        services, "settings", SimpleNamespace(get=values.get, set=values.__setitem__)
+    )
+    db.save_pokemon(
+        {"individual_id": "spark", "id": 25, "name": "pikachu", "level": 20, "nickname": "Sparky"}
+    )
+    # The nickname that every catch gets isn't one the player chose.
+    db.save_pokemon(
+        {"individual_id": "auto", "id": 131, "name": "lapras", "level": 20, "nickname": "Lapras"}
+    )
+    named = {mon["id"]: mon.get("nk") for mon in page.get_roster_data()["choices"]}
+    assert named["spark"] == "Sparky" and named["auto"] is None
+    page._roster_cache = None
+    db.save_pokemon(
+        {"individual_id": "spark", "id": 25, "name": "pikachu", "level": 20, "nickname": ""}
+    )
+    named = {mon["id"]: mon.get("nk") for mon in page.get_roster_data()["choices"]}
+    assert named["spark"] is None
+
+
 @pytest.mark.parametrize("slot", [1, 2])
 def test_a_failed_save_is_not_stored_later(db, slot):
     fail_in_slot(db, slot)

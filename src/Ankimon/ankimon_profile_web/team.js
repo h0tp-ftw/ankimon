@@ -590,7 +590,7 @@
         const byName = (a, b) => (a.n || '').localeCompare(b.n || '');
         const orders = { cp: (a, b) => (b.cp || 0) - (a.cp || 0) || byName(a, b), level: (a, b) => (b.l || 0) - (a.l || 0) || byName(a, b), name: byName };
         const found = state.roster
-            .filter((m) => (state.type === 'all' || m.types?.includes(state.type)) && (m.n || '').toLowerCase().includes(query))
+            .filter((m) => (state.type === 'all' || m.types?.includes(state.type)) && [m.nk, m.n].some((name) => name && name.toLowerCase().includes(query)))
             .sort(orders[state.sort]);
         $('picker-sort').value = state.sort;
         $('picker-count').innerHTML = `<b>${num(found.length)}</b> Pokémon`;
