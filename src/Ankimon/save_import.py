@@ -424,6 +424,7 @@ def _prepare_incoming(
                             ("friends_active_invites",),
                             ("friends_sent_today",),
                             ("friends_reward_log",),
+                            ("friends_synced_profile",),
                         ],
                     )
                 if "user_data" in tables:

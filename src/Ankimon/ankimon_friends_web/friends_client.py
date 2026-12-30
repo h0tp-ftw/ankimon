@@ -25,6 +25,8 @@ PRODUCTION_API_URL = "https://ankimon-backend.nozomi-home.art"
 DEFAULT_CLIENT_HEADER = "dev-local"
 USER_AGENT = "Ankimon-Addon/1.0"
 DEFAULT_TIMEOUT_SECONDS = 12
+MAX_RESPONSE_BYTES = 1_048_576  # 1 MiB cap against runaway/malicious responses
+_LOCAL_HTTP_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class FriendsApiError(Exception):
@@ -34,6 +36,25 @@ class FriendsApiError(Exception):
         super().__init__(message)
         self.status = int(status)
         self.message = str(message)
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse HTTP redirects so Authorization bearer tokens cannot leak cross-origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise FriendsApiError(
+            code, "Friends server returned a redirect; refusing to forward credentials."
+        )
+
+
+_HTTP_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def _clean_header_value(value: str) -> str:
+    cleaned = (value or "").strip()
+    if "\r" in cleaned or "\n" in cleaned:
+        raise FriendsApiError(0, "Invalid control characters in HTTP header value.")
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -46,14 +67,22 @@ class SyncResult:
 
 
 def normalize_base_url(raw_url: str) -> str:
-    """Validate and normalize the backend base URL (HTTP/HTTPS only)."""
+    """Validate and normalize the backend base URL (HTTPS required except localhost)."""
     cleaned = (raw_url or "").strip().rstrip("/")
     if not cleaned:
         raise FriendsApiError(0, "Server URL cannot be empty.")
     parsed = urllib.parse.urlsplit(cleaned)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise FriendsApiError(
-            0, "Server URL must start with http:// or https:// and include a host."
+            0, "Server URL must start with https:// (or http:// for localhost) and include a host."
+        )
+    if parsed.username or parsed.password:
+        raise FriendsApiError(0, "Server URL must not contain embedded credentials.")
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "http" and host not in _LOCAL_HTTP_HOSTS:
+        raise FriendsApiError(
+            0,
+            "Plaintext http:// is only allowed for localhost; use https:// for remote servers.",
         )
     return cleaned
 
@@ -91,12 +120,12 @@ class FriendsApiClient:
 
     def __init__(
         self,
-        base_url: str = DEFAULT_LOCAL_API_URL,
+        base_url: str = PRODUCTION_API_URL,
         client_header: str = DEFAULT_CLIENT_HEADER,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         self.base_url = normalize_base_url(base_url)
-        self.client_header = (client_header or "").strip()
+        self.client_header = _clean_header_value(client_header)
         self.timeout = float(timeout)
 
     def _request(
@@ -110,11 +139,11 @@ class FriendsApiClient:
     ) -> tuple[int, dict[str, str], Any]:
         headers: dict[str, str] = {"User-Agent": USER_AGENT}
         if self.client_header:
-            headers["X-Ankimon-Client"] = self.client_header
+            headers["X-Ankimon-Client"] = _clean_header_value(self.client_header)
         if token:
-            headers["Authorization"] = f"Bearer {token}"
+            headers["Authorization"] = f"Bearer {_clean_header_value(token)}"
         if if_none_match:
-            headers["If-None-Match"] = if_none_match
+            headers["If-None-Match"] = _clean_header_value(if_none_match)
 
         body: Optional[bytes] = None
         if payload is not None:
@@ -124,16 +153,20 @@ class FriendsApiClient:
         url = f"{self.base_url}{path}"
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read()
+            with _HTTP_OPENER.open(req, timeout=self.timeout) as resp:
+                raw = resp.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_RESPONSE_BYTES:
+                    raise FriendsApiError(0, "Friends server response exceeded size limit.")
                 parsed = json.loads(raw.decode("utf-8")) if raw else None
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
                 return resp.status, resp_headers, parsed
+        except FriendsApiError:
+            raise
         except urllib.error.HTTPError as err:
             resp_headers = {k.lower(): v for k, v in err.headers.items()}
             if err.code == 304:
                 return 304, resp_headers, None
-            raw = err.read()
+            raw = err.read(65_536)
             detail = ""
             if raw:
                 try:

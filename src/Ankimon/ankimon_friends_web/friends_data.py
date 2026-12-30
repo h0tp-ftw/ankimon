@@ -1075,17 +1075,18 @@ class FriendsData:
         if isinstance(server_reward, dict) and server_reward:
             rarity = str(server_reward.get("rarity") or "common")
             item_name = server_reward.get("item")
-            qty = max(1, int(server_reward.get("quantity", 1) or 1))
-            cash = int(server_reward.get("cash", 0) or 0)
+            qty = min(25, max(1, int(server_reward.get("quantity", 1) or 1)))
+            cash = min(5000, max(0, int(server_reward.get("cash", 0) or 0)))
             parts: list[str] = []
             entries: list[dict[str, Any]] = []
             if item_name:
                 slug = str(item_name).strip().lower()
-                self._grant_item(slug, qty)
-                parts.append(f"{qty}× {_pretty_item_name(slug)}")
-                entries.append(
-                    {"kind": "item", "item": slug, "amount": qty, "rarity": rarity}
-                )
+                if re.fullmatch(r"[a-z0-9-]{1,48}", slug):
+                    self._grant_item(slug, qty)
+                    parts.append(f"{qty}× {_pretty_item_name(slug)}")
+                    entries.append(
+                        {"kind": "item", "item": slug, "amount": qty, "rarity": rarity}
+                    )
             if cash > 0:
                 self._grant_cash(cash)
                 parts.append(f"{cash:,}¥")
@@ -1118,18 +1119,18 @@ class FriendsData:
             labels: list[str] = []
             entries: list[dict[str, Any]] = []
             rarity = str(payload.get("rarity") or "rare")
-            for item_entry in payload.get("items") or []:
+            for item_entry in (payload.get("items") or [])[:10]:
                 if not isinstance(item_entry, dict):
                     continue
                 slug = str(item_entry.get("item") or "").strip().lower()
-                qty = max(1, int(item_entry.get("quantity", 1) or 1))
-                if slug:
+                qty = min(25, max(1, int(item_entry.get("quantity", 1) or 1)))
+                if re.fullmatch(r"[a-z0-9-]{1,48}", slug):
                     self._grant_item(slug, qty)
                     labels.append(f"{qty}× {_pretty_item_name(slug)}")
                     entries.append(
                         {"kind": "item", "item": slug, "amount": qty, "rarity": rarity}
                     )
-            cash = int(payload.get("cash", 0) or 0)
+            cash = min(5000, max(0, int(payload.get("cash", 0) or 0)))
             if cash > 0:
                 self._grant_cash(cash)
                 labels.append(f"{cash:,}¥")

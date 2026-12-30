@@ -173,11 +173,19 @@ def test_solve_pow_produces_valid_leading_zero_bits():
 
 def test_normalize_base_url_rejects_non_http_schemes():
     assert normalize_base_url("http://127.0.0.1:8080/") == "http://127.0.0.1:8080"
+    assert normalize_base_url("http://localhost:8080") == "http://localhost:8080"
     assert (
         normalize_base_url("https://ankimon-backend.nozomi-home.art")
         == "https://ankimon-backend.nozomi-home.art"
     )
-    for bad in ("", "ftp://example.com", "file:///etc/passwd", "not-a-url"):
+    for bad in (
+        "",
+        "ftp://example.com",
+        "file:///etc/passwd",
+        "not-a-url",
+        "http://example.com",
+        "https://user:pass@ankimon-backend.nozomi-home.art",
+    ):
         with pytest.raises(FriendsApiError):
             normalize_base_url(bad)
 
@@ -472,5 +480,31 @@ def test_friends_real_ankimon_db_metadata_and_official_default(tmp_path, monkeyp
         assert logger.errors == []
     finally:
         db.close()
+
+
+def test_friends_security_header_and_reward_clamping(monkeypatch):
+    """Header control characters are rejected and server rewards are validated/clamped."""
+    from Ankimon.ankimon_friends_web.friends_client import FriendsApiClient
+    from Ankimon.ankimon_friends_web.friends_data import FriendsData
+    from Ankimon.services import services
+
+    with pytest.raises(FriendsApiError):
+        FriendsApiClient("http://127.0.0.1:8080", "bad\r\nX-Injected: 1")
+
+    fake_settings = _FakeSettings()
+    fake_db = _FakeDB()
+    monkeypatch.setattr(services, "settings", fake_settings)
+    monkeypatch.setattr(services, "db", fake_db)
+    monkeypatch.setattr(services, "trainer_card", SimpleNamespace(cash=0))
+
+    fd = FriendsData()
+    # Path-traversal item slug is ignored; excessive cash/quantity are clamped.
+    _, entries = fd._grant_daily_gift_reward(
+        10, {"item": "../../etc/passwd", "quantity": 999999, "cash": 999999}
+    )
+    assert fake_db.items == {}
+    assert fake_settings.get("trainer.cash") == 5100
+    assert entries == [{"kind": "cash", "amount": 5000, "rarity": "common"}]
+
 
 

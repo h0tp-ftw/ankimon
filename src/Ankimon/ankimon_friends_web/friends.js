@@ -68,7 +68,7 @@
     }
 
     function itemImg(slug, alt, className) {
-        const clean = slug || 'poke-ball';
+        const clean = String(slug || '').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'poke-ball';
         const img = document.createElement('img');
         img.src = ITEM_SPRITES + clean + '.png';
         img.alt = alt || '';

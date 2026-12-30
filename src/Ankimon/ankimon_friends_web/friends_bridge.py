@@ -41,16 +41,22 @@ class FriendsBridge(QObject):
         token = f"{action}:{self._seq}"
         self._pending_callbacks[token] = on_main
 
+        def _safe_emit(ok: bool, res: Any) -> None:
+            if not is_alive(self):
+                return
+            try:
+                self._task_finished.emit(token, ok, res)
+            except RuntimeError:
+                pass
+
         def run():
             try:
                 result = worker()
-                self._task_finished.emit(token, True, result)
+                _safe_emit(True, result)
             except FriendsApiError as exc:
-                self._task_finished.emit(token, False, exc)
+                _safe_emit(False, exc)
             except Exception as exc:
-                self._task_finished.emit(
-                    token, False, FriendsApiError(0, f"Unexpected error: {exc}")
-                )
+                _safe_emit(False, FriendsApiError(0, f"Unexpected error: {exc}"))
 
         threading.Thread(target=run, daemon=True, name=f"ankimon-friends-{action}").start()
         return {"pending": True, "action": action}
