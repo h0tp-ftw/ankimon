@@ -140,6 +140,8 @@ def _prepare_evolution_moves(pokemon, offered):
 
 
 class EvoWindow(QWidget):
+    _supports_evolution_queue = True
+
     def __init__(
         self,
         logger: ShowInfoLogger,
@@ -153,6 +155,8 @@ class EvoWindow(QWidget):
         super().__init__()
         set_window_icon(self)
         self._display_request = None
+        self._idle_callbacks = []
+        self._idle_notify_scheduled = False
         self._evolution_movies = []
         self._evolution_canvas = None
         self._evolution_base_pixmap = None
@@ -337,10 +341,49 @@ class EvoWindow(QWidget):
         self._evolution_base_pixmap = None
         self._evolution_instruction = None
 
+    def is_offering(self) -> bool:
+        """Return True while an evolution offer or completion screen is active."""
+        return self._display_request is not None
+
+    def when_idle(self, callback) -> None:
+        """Run *callback* once the active evolution screen closes, or now if idle."""
+        if not self.is_offering():
+            callback()
+            return
+        callbacks = getattr(self, "_idle_callbacks", None)
+        if callbacks is None:
+            callbacks = self._idle_callbacks = []
+        if callback not in callbacks:
+            callbacks.append(callback)
+
+    def _schedule_idle_notify(self) -> None:
+        if self._display_request is not None or not getattr(
+            self, "_idle_callbacks", None
+        ):
+            return
+        if getattr(self, "_idle_notify_scheduled", False):
+            return
+        self._idle_notify_scheduled = True
+        QTimer.singleShot(0, self._notify_idle)
+
+    def _notify_idle(self) -> None:
+        self._idle_notify_scheduled = False
+        callbacks = getattr(self, "_idle_callbacks", None)
+        while self._display_request is None and callbacks:
+            callback = callbacks.pop(0)
+            try:
+                callback()
+            except Exception as exc:
+                if getattr(self, "logger", None) is not None:
+                    self.logger.log(
+                        "warning", f"Could not advance evolution queue: {exc}"
+                    )
+
     def closeEvent(self, event):
         self._display_request = None
         self._stop_evolution_movies()
         super().closeEvent(event)
+        self._schedule_idle_notify()
 
     def hideEvent(self, event):
         # Minimize/exposure notifications can leave the widget logically
@@ -350,6 +393,8 @@ class EvoWindow(QWidget):
             self._display_request = None
             self._stop_evolution_movies()
         super().hideEvent(event)
+        if self._display_request is None:
+            self._schedule_idle_notify()
 
     def _request_is_current(self, request) -> bool:
         """Discard callbacks/actions from closed windows or a different profile."""

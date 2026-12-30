@@ -9,6 +9,7 @@ import sqlite3
 import time
 from datetime import datetime
 import threading
+from collections import deque
 from contextlib import contextmanager
 from typing import NamedTuple
 
@@ -1348,6 +1349,84 @@ def _check_committed_evolution(db, identity, individual_id):
     return evo_id
 
 
+def _evolution_queue(services_obj):
+    queue = getattr(services_obj, "_pending_evolution_checks", None)
+    if queue is None:
+        queue = services_obj._pending_evolution_checks = deque()
+    return queue
+
+
+def clear_pending_evolution_checks() -> None:
+    """Discard queued post-commit evolution checks on profile close."""
+    from ..services import services
+
+    queue = getattr(services, "_pending_evolution_checks", None)
+    if queue is not None:
+        queue.clear()
+
+
+def _advance_evolution_queue() -> None:
+    _drain_evolution_checks()
+
+
+def _enqueue_evolution_checks(checks, logger=None) -> None:
+    from ..services import services
+
+    queue = _evolution_queue(services)
+    queued_keys = {
+        (id(item.db), item.identity, str(item.individual_id))
+        for item in queue
+    }
+    for check in checks:
+        key = (id(check.db), check.identity, str(check.individual_id))
+        if key not in queued_keys:
+            queue.append(check)
+            queued_keys.add(key)
+    _drain_evolution_checks(logger=logger)
+
+
+def _drain_evolution_checks(logger=None) -> None:
+    from ..services import services
+
+    queue = getattr(services, "_pending_evolution_checks", None)
+    if not queue:
+        return
+    active_logger = logger or services.logger
+    while queue:
+        evo_window = (
+            services.ui.get_evolution_window() if services.ui is not None else None
+        )
+        if evo_window is None:
+            queue.clear()
+            return
+        supports_queue = (
+            getattr(type(evo_window), "_supports_evolution_queue", False) is True
+        )
+        if supports_queue and evo_window.is_offering():
+            evo_window.when_idle(_advance_evolution_queue)
+            return
+        check = queue.popleft()
+        evo_id = None
+        try:
+            evo_id = _check_committed_evolution(
+                check.db, check.identity, check.individual_id
+            )
+        except Exception as error:
+            if active_logger:
+                active_logger.log(
+                    "warning",
+                    f"Could not check evolution for {check.individual_id}: {error}",
+                )
+        if (
+            evo_id is not None
+            and supports_queue
+            and queue
+            and evo_window.is_offering()
+        ):
+            evo_window.when_idle(_advance_evolution_queue)
+            return
+
+
 def _run_after_commit(callbacks, logger=None):
     """Publish committed mobile rewards to the live game, on the GUI thread.
 
@@ -1387,17 +1466,8 @@ def _run_after_commit(callbacks, logger=None):
                 logger.log(
                     "warning", f"Could not show learned moves tooltip: {error}"
                 )
-        for check in evo_checks.values():
-            try:
-                _check_committed_evolution(
-                    check.db, check.identity, check.individual_id
-                )
-            except Exception as error:
-                if logger:
-                    logger.log(
-                        "warning",
-                        f"Could not check evolution for {check.individual_id}: {error}",
-                    )
+        if evo_checks:
+            _enqueue_evolution_checks(evo_checks.values(), logger=logger)
 
     # Qt can be unavailable on a worker during startup or shutdown.
     if threading.current_thread() is threading.main_thread():

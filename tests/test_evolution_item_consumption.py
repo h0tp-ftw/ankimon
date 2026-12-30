@@ -1686,3 +1686,52 @@ def test_the_player_is_told_when_shedinja_cannot_be_added(refused, message):
         assert mock_db.save_pokemon.call_args_list[0].args[0]["id"] == 291
     finally:
         patch.stopall()
+
+
+def test_evo_window_when_idle_serialises_callbacks_across_close():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._display_request = ("db", "path", "col")
+    win._evolution_movies = []
+    win._idle_callbacks = []
+    win._idle_notify_scheduled = False
+
+    called = []
+
+    def first():
+        called.append("first")
+        # Opening a new display pauses draining remaining callbacks.
+        win._display_request = ("db", "path", "col2")
+
+    def second():
+        called.append("second")
+
+    scheduled = []
+    with (
+        patch.object(evo_mod.QWidget, "closeEvent", lambda self, event: None, create=True),
+        patch.object(
+            evo_mod.QTimer,
+            "singleShot",
+            side_effect=lambda ms, cb: scheduled.append((ms, cb)),
+        ),
+    ):
+        assert win.is_offering() is True
+        win.when_idle(first)
+        win.when_idle(second)
+        assert called == []
+
+        win.closeEvent(MagicMock())
+        assert win.is_offering() is False
+        assert len(scheduled) == 1
+        assert scheduled[0][0] == 0
+
+        # First timer fires: runs `first`, stops because `first` reopened a display.
+        scheduled.pop(0)[1]()
+        assert called == ["first"]
+        assert win.is_offering() is True
+
+        # Second close schedules and runs `second`.
+        win.closeEvent(MagicMock())
+        assert len(scheduled) == 1
+        scheduled.pop(0)[1]()
+        assert called == ["first", "second"]

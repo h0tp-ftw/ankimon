@@ -61,6 +61,14 @@ def _on_profile_close():
     """Clear profile caches while retaining the bundled evolution table."""
     # Closing a profile can dismiss a modal. That isn't a decision to decline.
     services._offering_mobile_moves = False
+    try:
+        from .functions.mobile_sync import clear_pending_evolution_checks
+
+        clear_pending_evolution_checks()
+    except Exception as e:
+        logger.log(
+            "error", f"Error clearing pending mobile evolutions on profile close: {e}"
+        )
     clear_waiting()
     try:
         clear_pokedex_caches(preserve_evolution=True)
