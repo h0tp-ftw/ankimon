@@ -208,38 +208,12 @@ def _main_window_deleted():
     return isinstance(mw, sip.wrapper) and sip.isdeleted(mw)
 
 
-def _is_readonly_or_unwritable_error(error):
-    if isinstance(error, PermissionError):
-        return True
-    code = getattr(error, "sqlite_errorcode", None)
-    if code is not None and (code & 0xFF) in (
-        3,  # SQLITE_PERM
-        8,  # SQLITE_READONLY
-        10,  # SQLITE_IOERR
-        13,  # SQLITE_FULL
-        14,  # SQLITE_CANTOPEN
-    ):
-        return True
-    text = str(error).lower()
-    return any(
-        marker in text
-        for marker in (
-            "readonly",
-            "read-only",
-            "permission denied",
-            "unable to open database",
-        )
-    )
-
-
-def _save_identity(db):
-    identity_fn = getattr(db, "identity_token", None)
-    if callable(identity_fn):
-        try:
-            return identity_fn()
-        except Exception:
-            pass
-    return (str(getattr(db, "db_path", "")), id(db))
+from .pyobj.database_manager import (
+    READONLY_SAVE_WARNING_MESSAGE,
+    is_readonly_or_unwritable_error,
+    save_identity,
+    warned_readonly_saves,
+)
 
 
 def _probe_save_writable(db):
@@ -260,7 +234,11 @@ def _probe_save_writable(db):
     try:
         conn = get_conn()
     except Exception as error:
-        return error if _is_readonly_or_unwritable_error(error) else None
+        return (
+            error.with_traceback(None)
+            if is_readonly_or_unwritable_error(error)
+            else None
+        )
     if getattr(conn, "in_transaction", False):
         return None
 
@@ -278,7 +256,11 @@ def _probe_save_writable(db):
         )
         return None
     except Exception as error:
-        return error if _is_readonly_or_unwritable_error(error) else None
+        return (
+            error.with_traceback(None)
+            if is_readonly_or_unwritable_error(error)
+            else None
+        )
     finally:
         try:
             if getattr(conn, "in_transaction", False):
@@ -319,20 +301,11 @@ def run_startup_ui_callbacks(results):
     # Warn once per save identity when the database or its folder cannot be written.
     readonly_error = results.get("readonly_error")
     if readonly_error is not None:
-        from .services import services
-
-        warned = getattr(services, "_warned_readonly_saves", None)
-        if warned is None:
-            warned = set()
-            services._warned_readonly_saves = warned
-        identity = _save_identity(ankimon_db)
+        warned = warned_readonly_saves()
+        identity = save_identity(ankimon_db)
         if identity not in warned:
             warned.add(identity)
-            message = (
-                "Ankimon cannot write to your save file, so catches and progress "
-                "will not be saved until it is writable again. Check the file and "
-                "folder permissions for your Ankimon save, then restart Anki."
-            )
+            message = READONLY_SAVE_WARNING_MESSAGE
             logger.log("warning", f"{message} ({readonly_error})")
             show_warning_with_traceback(
                 parent=mw, exception=readonly_error, message=message

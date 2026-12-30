@@ -346,18 +346,43 @@ def test_handle_buy_debits_after_stock_and_reports_failed_refund_when_give_item_
     assert calls_exc == [9799, 9999]
 
 
-def test_battle_loop_cash_reward_writes_cash_before_daily_cap():
-    from pathlib import Path
+def test_battle_loop_cash_reward_writes_cash_before_daily_cap(tmp_path, monkeypatch):
+    from types import SimpleNamespace
 
-    src = Path(__file__).resolve().parent.parent / "src/Ankimon/battle_loop.py"
-    text = src.read_text(encoding="utf-8")
-    reward_block = text.split("if allowed_amount > 0:", 1)[1].split(
-        "if (\n            battle_sounds == True", 1
-    )[0]
-    cash_pos = reward_block.index('"trainer.cash"')
-    earned_pos = reward_block.index('"trainer.cash_earned_today"')
-    assert "write_batch" in reward_block
-    assert cash_pos < earned_pos
+    from Ankimon import battle_loop
+    from Ankimon.pyobj import settings as settings_module
+    from Ankimon.pyobj.database_manager import AnkimonDB
+    from Ankimon.pyobj.settings import Settings
+    from Ankimon.services import services
+
+    monkeypatch.setattr(settings_module, "addon_dir", tmp_path)
+    monkeypatch.setattr(settings_module, "user_path", tmp_path)
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    prev_db = services.db
+    services.db = db
+    try:
+        settings = Settings()
+        settings.set("trainer.cash", 100)
+        settings.set("trainer.cash_earned_today", 0)
+        settings.set("trainer.last_cash_reward_date", "2026-12-30")
+        trainer_card = SimpleNamespace(cash=100)
+
+        written_keys = []
+        orig_set = settings.set
+
+        def _spy_set(key, value, *args, **kwargs):
+            written_keys.append(key)
+            return orig_set(key, value, *args, **kwargs)
+
+        monkeypatch.setattr(settings, "set", _spy_set)
+        assert battle_loop._award_cash_reward(settings, trainer_card, 40, "2026-12-30") is True
+        assert written_keys.index("trainer.cash") < written_keys.index("trainer.cash_earned_today")
+        assert settings.get("trainer.cash") == 140
+        assert settings.get("trainer.cash_earned_today") == 40
+        assert trainer_card.cash == 140
+    finally:
+        services.db = prev_db
+        db.close()
 
 
 def test_handle_save_settings_commits_atomically_via_save_config(shop_obj):
@@ -383,19 +408,72 @@ def test_handle_save_settings_commits_atomically_via_save_config(shop_obj):
     assert saved_full[0]["battle.cards_per_round"] == 2
 
 
-def test_battle_loop_cash_reward_batches_date_and_recovers_on_commit_error():
-    from pathlib import Path
+def test_battle_loop_cash_reward_batches_date_and_recovers_on_commit_error(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+    from types import SimpleNamespace
 
-    src = Path(__file__).resolve().parent.parent / "src/Ankimon/battle_loop.py"
-    text = src.read_text(encoding="utf-8")
-    reward_block = text.split("if cash_interval > 0 and total_reviews % cash_interval == 0:", 1)[1].split(
-        "if (\n            battle_sounds == True", 1
-    )[0]
-    assert 'settings_obj.set(\n                                        "trainer.last_cash_reward_date", today_str' in reward_block
-    assert "except Exception as reward_err:" in reward_block
-    assert 'cfg["trainer.last_cash_reward_date"] = old_date' in reward_block
-    assert 'cfg["trainer.cash_earned_today"] = old_earned' in reward_block
-    assert 'cfg["trainer.cash"] = old_cash' in reward_block
+    from Ankimon import battle_loop
+    from Ankimon.pyobj import settings as settings_module
+    from Ankimon.pyobj.database_manager import AnkimonDB
+    from Ankimon.pyobj.settings import Settings
+    from Ankimon.services import services
+
+    monkeypatch.setattr(settings_module, "addon_dir", tmp_path)
+    monkeypatch.setattr(settings_module, "user_path", tmp_path)
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    prev_db = services.db
+    services.db = db
+    try:
+        settings = Settings()
+        settings.set("trainer.cash", 100)
+        settings.set("trainer.cash_earned_today", 350)
+        settings.set("trainer.last_cash_reward_date", "2026-12-29")
+        trainer_card = SimpleNamespace(cash=100)
+
+        # Case 1: inner write fails on trainer.cash_earned_today -> entire batch
+        # (including date rollover and cash credit) rolls back in DB and memory.
+        orig_set_val = db.set_config_value
+
+        def _fail_earned(key, value):
+            if key == "trainer.cash_earned_today":
+                raise sqlite3.OperationalError("attempt to write a readonly database")
+            return orig_set_val(key, value)
+
+        monkeypatch.setattr(db, "set_config_value", _fail_earned)
+        assert battle_loop._award_cash_reward(settings, trainer_card, 40, "2026-12-30") is False
+        assert settings.get("trainer.cash") == 100
+        assert settings.get("trainer.cash_earned_today") == 350
+        assert settings.get("trainer.last_cash_reward_date") == "2026-12-29"
+        assert trainer_card.cash == 100
+        stored = db.get_all_config()
+        assert stored["trainer.cash"] == 100
+        assert stored["trainer.cash_earned_today"] == 350
+        assert stored["trainer.last_cash_reward_date"] == "2026-12-29"
+
+        # Case 2: commit itself raises at write_batch exit -> memory & DB stay rolled back.
+        monkeypatch.setattr(db, "set_config_value", orig_set_val)
+        conn = db._get_connection()
+        monkeypatch.setattr(
+            conn,
+            "_commit",
+            lambda: (_ for _ in ()).throw(
+                sqlite3.OperationalError("attempt to write a readonly database")
+            ),
+        )
+        assert battle_loop._award_cash_reward(settings, trainer_card, 40, "2026-12-30") is False
+        assert settings.get("trainer.cash") == 100
+        assert settings.get("trainer.cash_earned_today") == 350
+        assert settings.get("trainer.last_cash_reward_date") == "2026-12-29"
+        assert trainer_card.cash == 100
+        stored = db.get_all_config()
+        assert stored["trainer.cash"] == 100
+        assert stored["trainer.cash_earned_today"] == 350
+        assert stored["trainer.last_cash_reward_date"] == "2026-12-29"
+    finally:
+        services.db = prev_db
+        db.close()
 
 
 def test_handle_buy_defers_wishlist_drop_until_after_batch_commit(shop_obj, monkeypatch):

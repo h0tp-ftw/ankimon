@@ -7,6 +7,7 @@ from pathlib import Path
 from ..resources import addon_dir, user_path
 from ..services import services
 from ..functions.hp_recovery import regenerates
+from .database_manager import clear_readonly_save_warning, report_readonly_save_warning
 
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
@@ -249,25 +250,6 @@ def _settings_from_meta_json():
     }
 
 
-def _warned_write_failures():
-    """Per-session set on ``services`` keyed by save identity token."""
-    warned = getattr(services, "_warned_settings_write_failures", None)
-    if warned is None:
-        warned = set()
-        services._warned_settings_write_failures = warned
-    return warned
-
-
-def _save_identity(db):
-    identity_fn = getattr(db, "identity_token", None)
-    if callable(identity_fn):
-        try:
-            return identity_fn()
-        except Exception:
-            pass
-    return (str(getattr(db, "db_path", "")), id(db))
-
-
 class Settings:
     # Why the saved settings could not be read. Nothing is saved then until Anki is
     # restarted: the defaults in use would replace the player's cash and trainer level.
@@ -275,38 +257,10 @@ class Settings:
     _loaded_from = None
 
     def _report_save_failure(self, error, action):
-        """Log a settings persistence failure and warn the user once per save identity."""
-        message = (
-            f"Ankimon could not {action} because the save file could not be written. "
-            "Check that your Ankimon save file and folder are writable."
+        """Log a settings persistence failure and warn at most once per save."""
+        report_readonly_save_warning(
+            services.db, error, f"Failed to {action}: {error}"
         )
-        log_line = f"{message} ({error})"
-        logger = getattr(services, "logger", None)
-        if logger is not None and callable(getattr(logger, "log", None)):
-            logger.log("error", log_line)
-        else:
-            print(f"Ankimon: {log_line}")
-
-        db = services.db
-        if db is None:
-            return
-        identity = _save_identity(db)
-        warned = _warned_write_failures()
-        if identity in warned:
-            return
-        warned.add(identity)
-
-        ui = getattr(services, "ui", None)
-        if ui is None or not callable(getattr(ui, "warn", None)):
-            return
-        try:
-            run_on_main = getattr(ui, "run_on_main", None)
-            if callable(run_on_main):
-                run_on_main(lambda msg=message: ui.warn(msg))
-            else:
-                ui.warn(message)
-        except Exception:
-            pass
 
     def __init__(self):
         self.config = self.load_config()
@@ -677,9 +631,10 @@ class Settings:
             try:
                 services.db.save_all_config(_stored_config(config))
                 persisted = True
-                _warned_write_failures().discard(_save_identity(services.db))
+                clear_readonly_save_warning(services.db)
             except Exception as e:
-                db_error = e
+                # Drop the traceback so CursorWrapper leases are released immediately.
+                db_error = e.with_traceback(None)
 
         # 2. Also save to obfuscated file if it exists (legacy support).
         # Preserve the identity of ``self.config`` (clear/update in place) so
@@ -841,9 +796,10 @@ class Settings:
                             changed_key, self.config[changed_key]
                         )
                 persisted = True
-                _warned_write_failures().discard(_save_identity(services.db))
+                clear_readonly_save_warning(services.db)
             except Exception as e:
-                db_error = e
+                # Drop the traceback so CursorWrapper leases are released immediately.
+                db_error = e.with_traceback(None)
         else:
             # No DB yet (very early boot / legacy), or its settings could not be
             # read — fall back to the full save, which then only changes the memory.

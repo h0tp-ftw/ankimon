@@ -46,82 +46,17 @@ SIGHTING_BADGES = {
 }
 
 
-def _warned_badge_write_failures():
-    """Per-session set on ``services`` keyed by save identity token."""
-    warned = getattr(services, "_warned_badge_write_failures", None)
-    if warned is None:
-        warned = set()
-        services._warned_badge_write_failures = warned
-    return warned
-
-
-def _is_readonly_or_unwritable_error(error) -> bool:
-    if isinstance(error, PermissionError):
-        return True
-    code = getattr(error, "sqlite_errorcode", None)
-    if code is not None and (code & 0xFF) in (
-        3,  # SQLITE_PERM
-        8,  # SQLITE_READONLY
-        10,  # SQLITE_IOERR
-        13,  # SQLITE_FULL
-        14,  # SQLITE_CANTOPEN
-    ):
-        return True
-    text = str(error).lower()
-    return any(
-        marker in text
-        for marker in (
-            "readonly",
-            "read-only",
-            "permission denied",
-            "unable to open database",
-        )
-    )
-
-
-def _save_identity(db):
-    identity_fn = getattr(db, "identity_token", None)
-    if callable(identity_fn):
-        try:
-            return identity_fn()
-        except Exception:
-            pass
-    return (str(getattr(db, "db_path", "")), id(db))
+from ..pyobj.database_manager import (
+    clear_readonly_save_warning,
+    report_readonly_save_warning,
+)
 
 
 def _report_badge_write_failure(db, target, error):
-    """Log badge write errors and warn once per save identity if unwritable."""
-    import logging
-
-    detail = f"Failed to save badge {target}: {error}"
-    logging.error(detail)
-    logger = getattr(services, "logger", None)
-    if logger is not None and callable(getattr(logger, "log", None)):
-        logger.log("error", detail)
-
-    if db is None or not _is_readonly_or_unwritable_error(error):
-        return
-    identity = _save_identity(db)
-    warned = _warned_badge_write_failures()
-    if identity in warned:
-        return
-    warned.add(identity)
-
-    message = (
-        "Ankimon could not save your badge progress because the save file could "
-        "not be written. Check that your Ankimon save file and folder are writable."
+    """Log badge/metadata write errors and warn once per save identity if unwritable."""
+    report_readonly_save_warning(
+        db, error, f"Failed to save badge {target}: {error}", use_logging=True
     )
-    ui = getattr(services, "ui", None)
-    if ui is None or not callable(getattr(ui, "warn", None)):
-        return
-    try:
-        run_on_main = getattr(ui, "run_on_main", None)
-        if callable(run_on_main):
-            run_on_main(lambda msg=message: ui.warn(msg))
-        else:
-            ui.warn(message)
-    except Exception:
-        pass
 
 
 def badge_sprite(badge_num) -> str:
@@ -205,7 +140,7 @@ def receive_badge(badge_num, achievements):
             db.save_badge(
                 str(badge_num_to_save), {"id": badge_num_to_save, "achieved": True}
             )
-        _warned_badge_write_failures().discard(_save_identity(db))
+        clear_readonly_save_warning(db)
     except Exception as e:
         _report_badge_write_failure(db, badge_num, e)
         return achievements
@@ -300,7 +235,7 @@ def _save_metadata(db, key: str, value):
             (key, value_str),
         )
         conn.commit()
-        _warned_badge_write_failures().discard(_save_identity(db))
+        clear_readonly_save_warning(db)
     except Exception as e:
         try:
             if (
