@@ -593,3 +593,61 @@ def test_opponent_untransformed_imposter_does_not_copy_on_companion_switch():
         state, constants.OPPONENT, wild_ditto, pikachu, bridge.COMPANION_SWITCH
     )
     assert enemy_moves == ["Transform"]
+
+
+def test_transform_reports_status_cured_by_copied_ability(monkeypatch):
+    ditto = _battler(
+        "ditto",
+        100,
+        ["Transform"],
+        ability="limber",
+        status=constants.POISON,
+        individual_id="poisoned-ditto",
+    )
+    # Mirror PokemonObject.to_poke_engine_Pokemon reading the live battle_status.
+    ditto.to_poke_engine_Pokemon = lambda: _engine_pokemon(
+        "ditto",
+        hp=ditto.hp,
+        maxhp=ditto.max_hp,
+        ability=ditto.ability,
+        types=ditto.type,
+        attack=ditto.stats["atk"],
+        defense=ditto.stats["def"],
+        special_attack=ditto.stats["spa"],
+        special_defense=ditto.stats["spd"],
+        speed=ditto.stats["spe"],
+        status=None if ditto.battle_status == "fighting" else ditto.battle_status,
+        moves=[
+            {
+                constants.ID: "transform",
+                constants.CURRENT_PP: 10,
+                constants.DISABLED: False,
+            }
+        ],
+    )
+    snorlax = _battler(
+        "snorlax",
+        50,
+        ["Splash"],
+        ability="immunity",
+        types=("normal",),
+        pokemon_id=143,
+    )
+
+    info, state, *_ = _run_turn(monkeypatch, ditto, snorlax, "Transform", "Splash")
+    assert state.user.active.ability == "immunity"
+    assert state.user.active.status is None
+    assert [
+        constants.MUTATOR_REMOVE_STATUS,
+        constants.USER,
+        constants.POISON,
+    ] in info["instructions"]
+
+    battle_functions.update_pokemon_battle_status(info, snorlax, ditto)
+    assert ditto.battle_status == "fighting"
+
+    next_foe = _battler(
+        "rattata", 60, ["Splash"], ability="runaway", types=("normal",), pokemon_id=19
+    )
+    next_state = bridge.prepare_battle_state(ditto, next_foe, None, 1)
+    assert next_state.user.active.status is None

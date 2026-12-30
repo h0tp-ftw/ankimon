@@ -254,6 +254,7 @@ def simulate_battle_with_poke_engine(
             and len(instr) >= 3
             and instr[0] == MUTATOR_TRANSFORM
         }
+        transform_cures = []
         if transformed_sides:
             if (
                 constants.USER in transformed_sides
@@ -263,7 +264,17 @@ def simulate_battle_with_poke_engine(
                 mutator.state._ankimon_future_sight_user = reset_stat_boosts(
                     copy.deepcopy(state_before.user.active)
                 )
+            status_before_cure = {
+                side_name: getattr(mutator.state, side_name).active.status
+                for side_name in (constants.USER, constants.OPPONENT)
+            }
             _cure_what_abilities_keep_off(mutator.state)
+            transform_cures = [
+                [constants.MUTATOR_REMOVE_STATUS, side_name, before_status]
+                for side_name, before_status in status_before_cure.items()
+                if before_status is not None
+                and getattr(mutator.state, side_name).active.status is None
+            ]
             battle_abilities._refresh_booster_energy(mutator)
         # Recovery can produce fractional HP (e.g. half of an odd maximum).
         # Publish the integer health used by saves and the HUD into the cached
@@ -354,6 +365,7 @@ def simulate_battle_with_poke_engine(
         battle_effects = entry_cures
         for instr in instrs:
             battle_effects.append(list(instr))  # Convert tuples to lists
+        battle_effects.extend(transform_cures)
 
         transform_failed = {
             side
