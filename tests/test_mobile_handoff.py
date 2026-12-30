@@ -1207,3 +1207,42 @@ def test_pending_encounter_restores_turn_one_rng_state_across_replay_and_bulk(
     bulk_result = s.bulk()
     assert bulk_result["success"] and bulk_result["resolved"] == 1
     assert recorded[:2] == first_prefix_rng
+
+
+def test_blocked_commit_on_standalone_pending_encounter_rolls_back(mobile):
+    """A SQLITE_BUSY failure at COMMIT must roll back so later writes are not blocked."""
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+    s = mobile
+    s.db._get_connection()._conn.execute("PRAGMA busy_timeout=50")
+    enemy = PokemonObject(
+        type=["Normal"],
+        name="eevee",
+        id=133,
+        shiny=False,
+        level=5,
+        ability="Run Away",
+        gender="N",
+        growth_rate="medium-fast",
+        captured_date=None,
+        tier="Normal",
+        individual_id="wild-busy-1",
+    )
+    with closing(type(s.db)(db_path=s.db.db_path)) as other:
+        other_conn = other._get_connection()
+        other_conn._conn.execute("PRAGMA busy_timeout=50")
+        # Hold a rollback-journal SHARED lock so COMMIT fails with SQLITE_BUSY
+        # after the INSERT succeeds with a RESERVED lock.
+        other_conn._conn.execute("BEGIN")
+        other_conn._conn.execute("SELECT 1 FROM user_data").fetchone()
+        try:
+            assert (
+                s.sync._save_pending_encounter(s.db, enemy, first_review_id=700)
+                is False
+            )
+            assert not s.db._get_connection()._conn.in_transaction
+        finally:
+            other_conn._conn.rollback()
+
+        assert other.set_config_value("trainer.cash", 77)
+    assert s.db.get_config_value("trainer.cash") == 77

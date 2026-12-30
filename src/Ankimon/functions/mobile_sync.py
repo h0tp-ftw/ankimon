@@ -1317,7 +1317,9 @@ def _save_pending_encounter(
                 raise
             conn.execute("RELEASE SAVEPOINT pending_mobile_encounter_sp")
         else:
-            db.set_user_data(PENDING_MOBILE_ENCOUNTER_KEY, snapshot)
+            with db._get_connection() as owned_conn:
+                with owned_conn.cursor() as cursor:
+                    db._write_user_data(cursor, PENDING_MOBILE_ENCOUNTER_KEY, snapshot)
         return True
     except Exception as error:
         if logger:
