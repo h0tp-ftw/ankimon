@@ -151,10 +151,12 @@ def hook_env(monkeypatch):
         "Ankimon.poke_engine_hooks.move_tracking",
         _ACTED={},
         _MOVE_MARKERS={},
+        _NATURE_POWER_CALLED="_ankimon_nature_power_called",
         _SLEEP_TALK_WOKE="_ankimon_sleep_talk_woke",
         _charging_turn=lambda *a, **k: False,
         _is_tracked_move=lambda *a, **k: False,
         _mark_unfrozen=lambda *a, **k: None,
+        _no_state_change=lambda *a, **k: None,
         _tracks_move_outcomes=lambda *a, **k: False,
     )
     patch_modules = {

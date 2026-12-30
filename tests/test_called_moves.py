@@ -11,6 +11,8 @@ if str(_SRC) not in sys.path:
 from Ankimon import poke_engine_hooks as bridge
 from Ankimon.poke_engine import constants
 from Ankimon.poke_engine.objects import Pokemon as EnginePokemon
+from Ankimon.poke_engine.objects import StateMutator
+from Ankimon.poke_engine.special_effects.moves import move_special_effect
 from Ankimon.poke_engine_hooks import battle as battle_module
 from Ankimon.poke_engine_hooks.patches import moves as moves_module
 
@@ -141,3 +143,93 @@ def test_nature_power_maps_terrain_to_called_move(monkeypatch):
         info, dmg = _turn(monkeypatch, "Nature Power", state=state)
         assert info["called_moves"] == {constants.USER: expected_move}, field
         assert dmg > 0, field
+
+
+def test_nature_power_resolves_after_terrain_starts_in_turn(monkeypatch):
+    monkeypatch.setattr(battle_module, "settings_obj", None)
+    monkeypatch.setattr(
+        move_special_effect,
+        "grassyterrain",
+        lambda mutator, *_args: [
+            (constants.MUTATOR_FIELD_START, constants.GRASSY_TERRAIN, mutator.state.field)
+        ],
+        raising=False,
+    )
+    user = _battler("persian", 60, ["Nature Power"])
+    enemy = _battler("quagsire", 150, ["Grassy Terrain"], types=("water", "ground"))
+
+    info, _, _, dmg_to_opponent, _, _ = bridge.simulate_battle_with_poke_engine(
+        user,
+        enemy,
+        "Nature Power",
+        "Grassy Terrain",
+        mutator_full_reset=1,
+    )
+
+    assert info["called_moves"] == {constants.USER: "energyball"}
+    assert info["state"].field == constants.GRASSY_TERRAIN
+    assert dmg_to_opponent > 0
+
+
+def test_nature_power_resolves_after_terrain_switch_in_during_turn():
+    user = _battler("persian", 60, ["Nature Power"])
+    enemy = _battler("rattata", 150, ["Splash"])
+    state = bridge.prepare_battle_state(user, enemy, None, 1, None)
+    state.opponent.reserve["tapubulu"] = _engine_pokemon(
+        "tapubulu", 150, ability="grassysurge", types=("grass", "fairy")
+    )
+
+    outcomes = moves_module._all_state_instructions(
+        StateMutator(state), "naturepower", "switch tapubulu", None, None
+    )
+
+    assert outcomes
+    assert all(
+        (moves_module._NATURE_POWER_CALLED, constants.USER, "energyball")
+        in outcome.instructions
+        for outcome in outcomes
+    )
+
+
+def test_nature_power_resolves_after_terrain_ends_in_turn(monkeypatch):
+    monkeypatch.setattr(battle_module, "settings_obj", None)
+    user = _battler("persian", 60, ["Nature Power"])
+    enemy = _battler("rattata", 150, ["Defog"])
+    state = bridge.prepare_battle_state(user, enemy, None, 1, None)
+    state.field = constants.GRASSY_TERRAIN
+
+    info, _, _, dmg_to_opponent, _, _ = bridge.simulate_battle_with_poke_engine(
+        user,
+        enemy,
+        "Nature Power",
+        "Defog",
+        mutator_full_reset=0,
+        state=state,
+    )
+
+    assert info["called_moves"] == {constants.USER: "triattack"}
+    assert info["state"].field is None
+    assert dmg_to_opponent > 0
+
+
+def test_nature_power_keeps_caller_priority_for_turn_order(monkeypatch):
+    monkeypatch.setattr(battle_module, "settings_obj", None)
+    # Slower user with Prankster gets +1 priority from Nature Power (Status) and
+    # therefore acts before Defog (priority 0), while Grassy Terrain is still up.
+    user = _battler("whimsicott", 60, ["Nature Power"], ability="prankster")
+    enemy = _battler("rattata", 150, ["Defog"])
+    state = bridge.prepare_battle_state(user, enemy, None, 1, None)
+    state.field = constants.GRASSY_TERRAIN
+
+    info, _, _, dmg_to_opponent, _, _ = bridge.simulate_battle_with_poke_engine(
+        user,
+        enemy,
+        "Nature Power",
+        "Defog",
+        mutator_full_reset=0,
+        state=state,
+    )
+
+    assert info["called_moves"] == {constants.USER: "energyball"}
+    assert info["state"].field is None
+    assert dmg_to_opponent > 0

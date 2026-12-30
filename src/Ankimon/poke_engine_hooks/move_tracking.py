@@ -27,6 +27,7 @@ _ACTED = {
     constants.OPPONENT: ("_ankimon_opponent_acted",),
 }
 _SLEEP_TALK_WOKE = "_ankimon_sleep_talk_woke"
+_NATURE_POWER_CALLED = "_ankimon_nature_power_called"
 
 
 def _no_state_change(*_args):
@@ -87,6 +88,7 @@ def _track_move_outcomes(mutator):
     for opcode in (
         _MOVE_OUTCOME,
         _SLEEP_TALK_WOKE,
+        _NATURE_POWER_CALLED,
         *(marker[0] for marker in _ACTED.values()),
     ):
         mutator.apply_instructions[opcode] = _no_state_change

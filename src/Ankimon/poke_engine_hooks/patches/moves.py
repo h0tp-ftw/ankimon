@@ -16,10 +16,12 @@ from ...functions import ramping_moves
 from ..move_tracking import (
     _ACTED,
     _MOVE_MARKERS,
+    _NATURE_POWER_CALLED,
     _SLEEP_TALK_WOKE,
     _charging_turn,
     _is_tracked_move,
     _mark_unfrozen,
+    _no_state_change,
     _tracks_move_outcomes,
 )
 
@@ -419,37 +421,92 @@ def _resolve_called_move(state, move_id, side_name=constants.USER, attacks=None)
     return None
 
 
+def _resolve_nature_power_in_branch(mutator, side_name, caller_move, instruction):
+    """Resolve Nature Power against the branch's live terrain after prior actions."""
+    mutator.apply(instruction.instructions)
+    try:
+        if mutator.get_side(side_name).active.hp == 0:
+            return caller_move, None
+        called = _resolve_nature_power_move(mutator.state, side_name)
+    finally:
+        mutator.reverse(instruction.instructions)
+    if called is None:
+        return caller_move, None
+    return called, called[constants.ID]
+
+
 def _all_state_instructions(
     mutator, user_move_string, opponent_move_string, user_move, opponent_move=None
 ):
-    """Generate turn outcomes for pre-resolved move dicts (Me First, caller moves)."""
+    """Generate turn outcomes for pre-resolved or branch-resolved caller moves."""
     from ...poke_engine import find_state_instructions as engine
 
     if user_move is None:
         user_move = engine.lookup_move(user_move_string)
     if opponent_move is None:
         opponent_move = engine.lookup_move(opponent_move_string)
+    if (
+        (user_move_string == NATURE_POWER or opponent_move_string == NATURE_POWER)
+        and _NATURE_POWER_CALLED not in mutator.apply_instructions
+    ):
+        mutator.apply_instructions[_NATURE_POWER_CALLED] = _no_state_change
+        mutator.reverse_instructions[_NATURE_POWER_CALLED] = _no_state_change
+
     bot_moves_first = engine.user_moves_first(mutator.state, user_move, opponent_move)
-    instructions = engine.TransposeInstruction(1.0, [], False)
-    all_instructions = []
     if bot_moves_first:
-        for instruction in engine.get_state_instructions_from_move(
-            mutator, user_move, opponent_move, constants.USER, constants.OPPONENT,
-            True, instructions,
-        ):
-            all_instructions += engine.get_state_instructions_from_move(
-                mutator, opponent_move, user_move, constants.OPPONENT, constants.USER,
-                False, instruction,
-            )
+        first_side, second_side = constants.USER, constants.OPPONENT
+        first_move_str, second_move_str = user_move_string, opponent_move_string
+        first_move_dict, second_move_dict = user_move, opponent_move
     else:
-        for instruction in engine.get_state_instructions_from_move(
-            mutator, opponent_move, user_move, constants.OPPONENT, constants.USER,
-            True, instructions,
-        ):
-            all_instructions += engine.get_state_instructions_from_move(
-                mutator, user_move, opponent_move, constants.USER, constants.OPPONENT,
-                False, instruction,
+        first_side, second_side = constants.OPPONENT, constants.USER
+        first_move_str, second_move_str = opponent_move_string, user_move_string
+        first_move_dict, second_move_dict = opponent_move, user_move
+
+    instructions = engine.TransposeInstruction(1.0, [], False)
+    if first_move_str == NATURE_POWER:
+        resolved_first, first_called_id = _resolve_nature_power_in_branch(
+            mutator, first_side, first_move_dict, instructions
+        )
+    else:
+        resolved_first, first_called_id = first_move_dict, None
+
+    first_outcomes = engine.get_state_instructions_from_move(
+        mutator,
+        resolved_first,
+        second_move_dict,
+        first_side,
+        second_side,
+        True,
+        instructions,
+    )
+    if first_called_id is not None:
+        marker = (_NATURE_POWER_CALLED, first_side, first_called_id)
+        for outcome in first_outcomes:
+            outcome.add_instruction(marker)
+
+    all_instructions = []
+    for instruction in first_outcomes:
+        if second_move_str == NATURE_POWER:
+            resolved_second, second_called_id = _resolve_nature_power_in_branch(
+                mutator, second_side, second_move_dict, instruction
             )
+        else:
+            resolved_second, second_called_id = second_move_dict, None
+        second_outcomes = engine.get_state_instructions_from_move(
+            mutator,
+            resolved_second,
+            resolved_first,
+            second_side,
+            first_side,
+            False,
+            instruction,
+        )
+        if second_called_id is not None:
+            marker = (_NATURE_POWER_CALLED, second_side, second_called_id)
+            for outcome in second_outcomes:
+                outcome.add_instruction(marker)
+        all_instructions += second_outcomes
+
     if engine.end_of_turn_triggered(user_move_string, opponent_move_string):
         all_instructions = [
             final
