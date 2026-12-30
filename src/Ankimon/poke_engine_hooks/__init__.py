@@ -20,6 +20,7 @@ from .battle_state import (
     locked_in_moves,
     pending_two_turn_moves,
     prepare_battle_state,
+    random_battle_moves,
     reset_side,
     reset_stat_boosts,
     switch_out_ability,

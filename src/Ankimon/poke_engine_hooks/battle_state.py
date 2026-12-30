@@ -58,7 +58,15 @@ def diff_states(state_before, state_after, path="", changes=None):
     if isinstance(state_before, set) or isinstance(state_after, set):
         if state_before != state_after:
             changes.append(
-                {"key": path or "root", "before": state_before, "after": state_after}
+                {
+                    "key": path or "root",
+                    "before": set(state_before)
+                    if isinstance(state_before, set)
+                    else state_before,
+                    "after": set(state_after)
+                    if isinstance(state_after, set)
+                    else state_after,
+                }
             )
         return changes
 
@@ -269,6 +277,13 @@ def _appearance_of(pokemon):
 def current_wild_types(state, enemy_pokemon):
     """The types of the wild Pokemon now, which Protean, Libero and Transform change."""
     if getattr(state, "_ankimon_enemy_key", None) == _enemy_key(enemy_pokemon):
+        if constants.TRANSFORM in getattr(
+            state.opponent.active, "volatile_status", ()
+        ) and (
+            _pokemon_hp(enemy_pokemon) <= 0
+            or getattr(state.opponent.active, "hp", 0) <= 0
+        ):
+            return enemy_pokemon.type
         return state.opponent.active.types
     return enemy_pokemon.type
 
@@ -595,56 +610,46 @@ def _entry_imposter_moves(state, side, pokemon, opponent_pokemon, mutator_full_r
         return None
     if _pokemon_hp(pokemon) <= 0 or _pokemon_hp(opponent_pokemon) <= 0:
         return None
-    item = normalize_name(str(getattr(pokemon, "held_item", "") or ""))
-    encounter_pokemon = opponent_pokemon if side == constants.USER else pokemon
-    same_encounter = (
-        state is not None
-        and mutator_full_reset == COMPANION_SWITCH
-        and getattr(state, "_ankimon_enemy_key", None)
-        == _enemy_key(encounter_pokemon)
+    main_pkmn, enemy_pkmn = (
+        (pokemon, opponent_pokemon)
+        if side == constants.USER
+        else (opponent_pokemon, pokemon)
     )
-    if same_encounter:
-        if side != constants.USER:
-            return None
-        foe_active = state.opponent.active
-        if (
-            foe_active.hp <= 0
-            or constants.TRANSFORM in foe_active.volatile_status
-            or constants.SUBSTITUTE in foe_active.volatile_status
-        ):
-            return None
-        if foe_active.ability == "neutralizinggas" and item != "abilityshield":
-            return None
-        return _engine_move_ids(foe_active.moves)
-
-    opp_ability = normalize_name(str(getattr(opponent_pokemon, "ability", "") or ""))
-    if opp_ability == "neutralizinggas" and item != "abilityshield":
+    if not (
+        hasattr(main_pkmn, "to_poke_engine_Pokemon")
+        and hasattr(enemy_pkmn, "to_poke_engine_Pokemon")
+    ):
         return None
-    if opp_ability == "imposter":
-        # On a fresh encounter, opponent wins speed ties and enters first in
-        # _apply_switch_in_effects, blocking the slower side's Imposter.
-        user_spe = int(
-            (getattr(pokemon, "stats", None) or {}).get("spe") or 0
-            if side == constants.USER
-            else (getattr(opponent_pokemon, "stats", None) or {}).get("spe") or 0
-        )
-        opp_spe = int(
-            (getattr(opponent_pokemon, "stats", None) or {}).get("spe") or 0
-            if side == constants.USER
-            else (getattr(pokemon, "stats", None) or {}).get("spe") or 0
-        )
-        opp_first = opp_spe >= user_spe
-        if (side == constants.USER and opp_first) or (
-            side == constants.OPPONENT and not opp_first
-        ):
-            return None
+    preview = prepare_battle_state(
+        main_pkmn,
+        enemy_pkmn,
+        copy.deepcopy(state),
+        mutator_full_reset,
+    )
+    active = preview.user.active if side == constants.USER else preview.opponent.active
+    if constants.TRANSFORM not in getattr(active, "volatile_status", ()):
+        return None
+    return _engine_move_ids(active.moves)
 
-    copied = [
-        normalize_name(move)
-        for move in (getattr(opponent_pokemon, "attacks", None) or ())
-        if isinstance(move, str) and is_engine_move(move)
-    ]
-    return copied or ["struggle"]
+
+def random_battle_moves(attacks, opponent_attacks=None):
+    """Filter moves for random selection so Transform does not soft-lock on status-only foes."""
+    moves = list(attacks or [])
+    if not moves:
+        return moves
+    has_other = any(normalize_name(str(m)) != constants.TRANSFORM for m in moves)
+    if not has_other or opponent_attacks is None:
+        return moves
+    from ..poke_engine.data import all_move_json
+
+    has_damaging = any(
+        (data := all_move_json.get(normalize_name(str(move))))
+        and data.get(constants.CATEGORY) in (constants.PHYSICAL, constants.SPECIAL)
+        for move in opponent_attacks
+    )
+    if not has_damaging:
+        return [m for m in moves if normalize_name(str(m)) != constants.TRANSFORM]
+    return moves
 
 
 def active_battle_moves(
@@ -705,6 +710,8 @@ def transformed_appearance(
         if (
             not _continues_battle(state, main_pokemon, mutator_full_reset)
             or constants.TRANSFORM not in state.user.active.volatile_status
+            or _pokemon_hp(main_pokemon) <= 0
+            or state.user.active.hp <= 0
         ):
             return None
         return appearances.get(constants.USER)
@@ -712,6 +719,8 @@ def transformed_appearance(
         if (
             mutator_full_reset not in (0, COMPANION_SWITCH)
             or constants.TRANSFORM not in state.opponent.active.volatile_status
+            or _pokemon_hp(enemy_pokemon) <= 0
+            or state.opponent.active.hp <= 0
         ):
             return None
         return appearances.get(constants.OPPONENT)

@@ -40,6 +40,7 @@ from .poke_engine_hooks import (
     round_interrupts_status_rest,
     locked_in_moves,
     pending_two_turn_moves,
+    random_battle_moves,
     sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
     switch_out_ability,
@@ -619,7 +620,10 @@ def on_review_card(*args):
             if lost_turn_to_swap:
                 user_attack = "splash"
             else:
-                user_attack = user_forced or random.choice(user_attacks or ["splash"])
+                user_random_moves = random_battle_moves(user_attacks, enemy_attacks)
+                user_attack = user_forced or random.choice(
+                    user_random_moves or ["splash"]
+                )
 
             if enemy_active and main_pokemon.hp > 0:
                 if not lost_turn_to_swap and not user_forced:

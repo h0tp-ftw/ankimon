@@ -27,6 +27,8 @@ from .battle_state import (
     active_battle_moves,
     diff_states,
     prepare_battle_state,
+    random_battle_moves,
+    reset_stat_boosts,
 )
 from .ankimon_mechanics import _review_damage_fallback
 from .patches.conditions import _track_paradox_field_changes
@@ -103,12 +105,20 @@ def simulate_battle_with_poke_engine(
         user_moves = active_battle_moves(
             state, constants.USER, main_pokemon, enemy_pokemon, mutator_full_reset
         )
+        enemy_moves_for_filter = active_battle_moves(
+            state, constants.OPPONENT, enemy_pokemon, main_pokemon, mutator_full_reset
+        )
+        user_moves = random_battle_moves(user_moves, enemy_moves_for_filter)
         if user_moves:
             main_move = random.choice(user_moves)
     if enemy_move is None:
         enemy_moves = active_battle_moves(
             state, constants.OPPONENT, enemy_pokemon, main_pokemon, mutator_full_reset
         )
+        user_moves_for_filter = active_battle_moves(
+            state, constants.USER, main_pokemon, enemy_pokemon, mutator_full_reset
+        )
+        enemy_moves = random_battle_moves(enemy_moves, user_moves_for_filter)
         if enemy_moves:
             enemy_move = random.choice(enemy_moves)
     if not main_move:
@@ -245,6 +255,14 @@ def simulate_battle_with_poke_engine(
             and instr[0] == MUTATOR_TRANSFORM
         }
         if transformed_sides:
+            if (
+                constants.USER in transformed_sides
+                and state_before.user.future_sight[0] > 0
+                and state_before.user.future_sight[1] == state_before.user.active.id
+            ):
+                mutator.state._ankimon_future_sight_user = reset_stat_boosts(
+                    copy.deepcopy(state_before.user.active)
+                )
             _cure_what_abilities_keep_off(mutator.state)
             battle_abilities._refresh_booster_energy(mutator)
         # Recovery can produce fractional HP (e.g. half of an odd maximum).
@@ -254,6 +272,7 @@ def simulate_battle_with_poke_engine(
         for side in (mutator.state.user, mutator.state.opponent):
             side.active.hp = max(0, min(int(side.active.hp), int(side.active.maxhp)))
         state_after = mutator.state
+        entry_change_count = len(entry_changes)
         battle_info_changes = diff_states(
             state_before, state_after, changes=entry_changes
         )
@@ -301,6 +320,12 @@ def simulate_battle_with_poke_engine(
         elif not hasattr(enemy_pokemon, "volatile_status"):
             enemy_pokemon.volatile_status = set()
 
+        entry_transform_copied_boosts = dict(
+            getattr(state, "_ankimon_entry_transform_boosts", None) or {}
+        )
+        if hasattr(state, "_ankimon_entry_transform_boosts"):
+            state._ankimon_entry_transform_boosts = {}
+
         new_state = copy.deepcopy(state)
 
         mutator_full_reset = (
@@ -337,20 +362,20 @@ def simulate_battle_with_poke_engine(
             and acted.get(side)
             and side not in transformed_sides
         }
-        transform_copied_boosts = dict(
-            getattr(state, "_ankimon_entry_transform_boosts", None) or {}
-        )
-        if hasattr(state, "_ankimon_entry_transform_boosts"):
-            state._ankimon_entry_transform_boosts = {}
+        turn_transform_copied_boosts = {}
         for instr in instrs:
             if (
                 isinstance(instr, (list, tuple))
                 and len(instr) >= 3
                 and instr[0] == MUTATOR_TRANSFORM
             ):
-                transform_copied_boosts[instr[1]] = _copied_boosts_from_payload(
+                turn_transform_copied_boosts[instr[1]] = _copied_boosts_from_payload(
                     instr[2]
                 )
+        transform_copied_boosts = {
+            **entry_transform_copied_boosts,
+            **turn_transform_copied_boosts,
+        }
 
         battle_info = {
             "battle_header": battle_header,
@@ -372,8 +397,16 @@ def simulate_battle_with_poke_engine(
             "acted": acted,
             "state": new_state,
         }
+        if entry_change_count > 0:
+            battle_info["entry_change_count"] = entry_change_count
         if transform_failed:
             battle_info["transform_failed"] = transform_failed
+        if entry_transform_copied_boosts:
+            battle_info["entry_transform_copied_boosts"] = (
+                entry_transform_copied_boosts
+            )
+        if turn_transform_copied_boosts:
+            battle_info["turn_transform_copied_boosts"] = turn_transform_copied_boosts
         if transform_copied_boosts:
             battle_info["transform_copied_boosts"] = transform_copied_boosts
         if main_move_normalized == ME_FIRST:

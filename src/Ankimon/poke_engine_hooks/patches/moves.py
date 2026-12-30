@@ -1164,8 +1164,16 @@ def _transform_instructions(mutator, attacking_side_string):
         else None
     )
 
-    old_payload = _transform_payload(attacker, old_appearance)
-    new_payload = _copied_transform_payload(defender, defender_appearance)
+    view = getattr(mutator, "_view", None)
+    if view is not None:
+        view.lift()
+    try:
+        old_payload = _transform_payload(attacker, old_appearance)
+        new_payload = _copied_transform_payload(defender, defender_appearance)
+        copied_ability = defender.ability
+    finally:
+        if view is not None:
+            view.show()
     instrs = [
         (MUTATOR_TRANSFORM, attacking_side_string, new_payload, old_payload),
         (
@@ -1175,7 +1183,6 @@ def _transform_instructions(mutator, attacking_side_string):
         ),
     ]
 
-    copied_ability = defender.ability
     if copied_ability and copied_ability not in ("imposter", "trace"):
         mutator.apply(instrs)
         try:
