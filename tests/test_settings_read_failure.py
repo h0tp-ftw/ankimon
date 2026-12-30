@@ -426,3 +426,45 @@ def test_shared_readonly_warning_fires_once_across_startup_settings_and_badges(
     assert len(warnings) == 1
     assert "badge progress" not in warnings[0]
 
+
+def test_headless_early_readonly_warning_does_not_suppress_gui_warning(
+    save, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from Ankimon.pyobj.database_manager import (
+        READONLY_SAVE_WARNING_MESSAGE,
+        report_readonly_save_warning,
+        save_identity,
+        warned_readonly_saves,
+    )
+    from Ankimon.ui_port import HeadlessPresenter
+
+    monkeypatch.setattr(services, "_warned_readonly_saves", set(), raising=False)
+    monkeypatch.setattr(services, "ui", HeadlessPresenter())
+    readonly_err = sqlite3.OperationalError("attempt to write a readonly database")
+
+    # Early core/migration failures before QtPresenter is wired must not consume
+    # the once-per-save GUI warning slot.
+    assert (
+        report_readonly_save_warning(save, readonly_err, "early settings failure")
+        is False
+    )
+    assert save_identity(save) not in warned_readonly_saves()
+
+    warnings = []
+    monkeypatch.setattr(services, "ui", SimpleNamespace(warn=warnings.append))
+    assert (
+        report_readonly_save_warning(save, readonly_err, "later settings failure")
+        is True
+    )
+    assert warnings == [READONLY_SAVE_WARNING_MESSAGE]
+    assert save_identity(save) in warned_readonly_saves()
+
+    # A second GUI warning on the same save identity stays suppressed.
+    assert (
+        report_readonly_save_warning(save, readonly_err, "duplicate failure")
+        is False
+    )
+    assert len(warnings) == 1
+

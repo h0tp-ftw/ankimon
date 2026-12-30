@@ -195,10 +195,17 @@ def report_readonly_save_warning(
     warned = warned_readonly_saves()
     if identity in warned:
         return False
-    warned.add(identity)
 
     ui = getattr(services, "ui", None)
     if ui is None or not callable(getattr(ui, "warn", None)):
+        return False
+    from ..ui_port import HeadlessPresenter
+
+    if isinstance(ui, HeadlessPresenter):
+        try:
+            ui.warn(READONLY_SAVE_WARNING_MESSAGE)
+        except Exception:
+            pass
         return False
     try:
         run_on_main = getattr(ui, "run_on_main", None)
@@ -208,6 +215,7 @@ def report_readonly_save_warning(
             ui.warn(READONLY_SAVE_WARNING_MESSAGE)
     except Exception:
         return False
+    warned.add(identity)
     return True
 
 

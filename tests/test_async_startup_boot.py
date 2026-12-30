@@ -792,7 +792,7 @@ def test_real_probe_save_writable_detects_readonly_file_and_cleans_up(
     finally:
         db.close()
 
-    if os.geteuid() != 0:
+    if os.name == "posix" and os.geteuid() != 0:
         os.chmod(db_path, 0o444)
         ro_db = AnkimonDB(db_path=db_path)
         try:
