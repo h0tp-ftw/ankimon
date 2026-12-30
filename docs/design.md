@@ -488,6 +488,38 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   (`get_gift_note`), so it needs nothing from the code that saves a Pokémon.
 - What can't be done to the Pokémon in battle is turned off, and a tip says why. So is
   **Trade** for a gift that the giver wants the player to keep.
+- **Trade** opens [a pop-up](screenshots/pc/trade.png) that goes through a trade one step at
+  a time: swap codes, swap passwords, say yes (`trade.js`).
+  - The title says what to do next. The two Pokémon face each other all the time, and each
+    button stands under the Pokémon that it is about. Blue is what comes next.
+  - The codes and passwords are never on the page, because nobody has to read them. The
+    player copies and pastes. A whole message from a chat will do, and pasting works
+    anywhere in the window. `functions/trading.py` finds the code in it.
+  - The last title is the warning: **Trade Ember away for good?** An item that it holds
+    stands under it, as the player keeps that. As one grey line over the buttons, both were
+    easy to miss.
+  - One line over the buttons always has its place, for the item, a problem or a note, so
+    the window doesn't jump. Only a Pokémon that has grown since its code was copied can
+    need a second one at the end.
+  - A trade can wait for the partner. The codes stay in the save (`unfinished_trades`), and
+    a Pokémon that has grown since still arrives at the partner as it was in the code. The
+    button says **Trading** once the player has pasted the partner's code.
+  - `trade_data.py` decides everything, and the page can't agree to a trade on its own: it
+    has to send back what the question was about. A second click on the last button right
+    after a new question is no answer to it.
+- A show plays over the whole window at the end of a trade (`trade_shows`), and its last
+  picture stays behind the words. There are 21, and they take turns: the first trade always
+  ends with [the four seasons](screenshots/pc/trade-seasons.png), and none comes again before
+  all of them were there (`ENDINGS` in `trade.js`, `finished_trades` in the save).
+  - `engine.js` runs a show, and says at its top how one is made. Only the script of the
+    show that plays is loaded.
+  - It takes 7 seconds at most, and a click or any key skips to the end. Escape closes the
+    pop-up. The trade is saved before the show begins, so one that fails never costs a
+    Pokémon, and a message tells a player who didn't wait for the end.
+  - One whose world or camera moves asks for 60 pictures a second (`rate`). With 24, that
+    looked messy. Too much movement does, too, so the camera moves rarely and evenly.
+  - With reduced motion or **Disable animations** there is no show, and the new Pokémon
+    simply stands in the pop-up. If a show can't be loaded, it comes out of a Poké Ball there.
 - A gift that waits for a trainer level is in the chains of the Ankidex (`px-chains`), on
   its tile and in the details. They shake under the mouse. It earns no XP, so in place of
   that a bar goes from Lv 1 to the level that it waits for, with the Ankidex's ball where

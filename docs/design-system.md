@@ -227,6 +227,8 @@ A `px-box` over the dimmed page, with its title at the top and no line under it.
   AnkiSync, has the system's own X instead.
 - One that asks a question has its buttons at the bottom right. **Cancel** comes first
   and the main action last.
+- One that goes through several steps closes with the pixel X at the top right, because its
+  buttons at the bottom belong to the steps.
 - A side panel closes with the pixel X, and with Escape.
 
 ### Tips
@@ -383,7 +385,7 @@ the example page to compare them.
   happens to the player, not how it works.
 - **A warning is one prompt with calm sentences** about what can happen and what to do.
   No "Warning:", colored bars or exclamation marks, and no second prompt that says the
-  same.
+  same. What can't be undone belongs in the question itself: "Trade Ember away for good?"
 - Names are one to four words in sentence case: "Heal on switch".
 - Name choices by their effect: "Owned now" and "Ever caught", not "Mode 1". A section
   is named after what the player sees in it.

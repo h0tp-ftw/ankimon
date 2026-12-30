@@ -131,7 +131,7 @@ python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on e
 python -m harness.checks.probe_real_ankisync   # every AnkiSync step by mouse and keyboard + the strip in the reviewer
 python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, gift codes, live updates and arrow keys
 python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
-python -m harness.checks.probe_real_pc         # Pokémon PC: boxes, details, moves, locks, items, release
+python -m harness.checks.probe_real_pc         # Pokémon PC: boxes, details, moves, locks, items, release, trades and their endings
 python -m harness.checks.probe_real_menu_selector  # title menu with real keys on every web screen
 python -m harness.checks.probe_real_help_guide  # Help Guide: slow, missing or late download, and every way to close it
 python -m harness.checks.probe_real_mobile_replay  # mobile replay Defeat clicks: commit once, stale refusal
@@ -389,6 +389,7 @@ for _ in range(50):
 | `faint` | a Pokémon faints | who (`enemy`/`main`), pokemon |
 | `catch` / `defeat` | resolution | pokemon, id, tier (catch also: shiny, nickname) |
 | `release` | a Pokémon is released in the PC | pokemon, id, individual_id |
+| `trade` | a trade in the PC is saved | pokemon, id, level, shiny, individual_id, gave, gave_id |
 | `levelup` | the main levels up | pokemon, level |
 | `gift` | a gift code is opened | pokemon, id, level, shiny, individual_id |
 | `reward` | the reward for a new Anki is opened | pokemon, id, level, shiny, individual_id |
