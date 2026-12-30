@@ -775,3 +775,35 @@ def test_a_new_look_from_settings_repaints_the_hud(key, value):
     before = _painted(mgr)
     mgr.settings.values[key] = value
     assert _painted(mgr) != before
+
+
+def test_flipping_view_main_front_repaints_gif_player_sprite():
+    _, mgr, _, _ = _manager()
+    mgr.settings.values.update(
+        {
+            "gui.show_mainpkmn_in_reviewer": 1,
+            "gui.hud_player_sprite": True,
+            "gui.reviewer_image_gif": True,
+            "gui.view_main_front": True,
+        }
+    )
+    mgr.settings.compute_special_variable = lambda key: (
+        -1
+        if key == "view_main_front"
+        and mgr.settings.get("gui.view_main_front", True)
+        and mgr.settings.get("gui.reviewer_image_gif", False)
+        else 1
+    )
+    mgr.main_pokemon.get_sprite_path = (
+        lambda side, fmt: f"/tmp/user_files/sprites/{side}.{fmt}"
+    )
+
+    front_html = _painted(mgr)
+    assert "user_files/sprites/front.gif" in front_html
+    assert 'class="force-flip"' in front_html
+
+    mgr.settings.values["gui.view_main_front"] = False
+    back_html = _painted(mgr)
+    assert "user_files/sprites/back.gif" in back_html
+    assert "ankimon-shake-flipped" in back_html
+    assert 'class="force-flip"' not in back_html
