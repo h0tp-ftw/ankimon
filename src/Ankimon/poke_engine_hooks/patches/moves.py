@@ -1040,14 +1040,24 @@ def _burn_multiplier_for(ability, attack, special_attack, move_entries):
 
 def _copied_transform_payload(defender, defender_appearance):
     move_entries = _copied_transform_moves(defender)
+    shown_stats = {}
+    if getattr(defender, "ability", None) == "shieldsdown":
+        from ..ability_rules.shields_down import _stats_shown
+
+        shown_stats = _stats_shown(defender)
+    attack = shown_stats.get("attack", defender.attack)
+    defense = shown_stats.get("defense", defender.defense)
+    special_attack = shown_stats.get("special_attack", defender.special_attack)
+    special_defense = shown_stats.get("special_defense", defender.special_defense)
+    speed = shown_stats.get("speed", defender.speed)
     return (
         defender.id,
         tuple(defender.types),
-        defender.attack,
-        defender.defense,
-        defender.special_attack,
-        defender.special_defense,
-        defender.speed,
+        attack,
+        defense,
+        special_attack,
+        special_defense,
+        speed,
         defender.attack_boost,
         defender.defense_boost,
         defender.special_attack_boost,
@@ -1058,7 +1068,7 @@ def _copied_transform_payload(defender, defender_appearance):
         defender.ability,
         move_entries,
         _burn_multiplier_for(
-            defender.ability, defender.attack, defender.special_attack, move_entries
+            defender.ability, attack, special_attack, move_entries
         ),
         defender_appearance,
     )

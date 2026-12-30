@@ -77,7 +77,11 @@ def _stats_shown(pokemon):
     the stats, as the raw base-stat ratios suggest, would let one stat's
     training drag the others along.
     """
-    if pokemon.ability != SHIELDS_DOWN or not pokemon.id.startswith(_CORE):
+    if (
+        pokemon.ability != SHIELDS_DOWN
+        or not pokemon.id.startswith(_CORE)
+        or constants.TRANSFORM in getattr(pokemon, "volatile_status", ())
+    ):
         return {}
     shields_up = in_meteor_form(pokemon)
     if shields_up == (pokemon.id == _METEOR):

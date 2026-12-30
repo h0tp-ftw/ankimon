@@ -596,10 +596,12 @@ def _entry_imposter_moves(state, side, pokemon, opponent_pokemon, mutator_full_r
     if _pokemon_hp(pokemon) <= 0 or _pokemon_hp(opponent_pokemon) <= 0:
         return None
     item = normalize_name(str(getattr(pokemon, "held_item", "") or ""))
+    encounter_pokemon = opponent_pokemon if side == constants.USER else pokemon
     same_encounter = (
         state is not None
         and mutator_full_reset == COMPANION_SWITCH
-        and getattr(state, "_ankimon_enemy_key", None) == _enemy_key(opponent_pokemon)
+        and getattr(state, "_ankimon_enemy_key", None)
+        == _enemy_key(encounter_pokemon)
     )
     if same_encounter:
         if side != constants.USER:
