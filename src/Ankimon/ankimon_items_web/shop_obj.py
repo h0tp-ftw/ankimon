@@ -4182,10 +4182,14 @@ class AnkimonItemsWeb(QDialog):
                     continue
                 if (
                     key == "leaderboard.api_key"
-                    and bool(working_config.get("leaderboard.api_key"))
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
+                if (
+                    key in ("leaderboard.username", "leaderboard.api_key")
+                    and isinstance(raw_val, str)
+                ):
+                    raw_val = raw_val.strip()
                 # A saved volume of 1 or UTC offset of 0 can come back as
                 # an int. Keep fractional edits like 45% and UTC+5.5.
                 default = DEFAULT_CONFIG.get(key)
@@ -4260,6 +4264,36 @@ class AnkimonItemsWeb(QDialog):
                 pass
             return {"ok": False, "message": f"Save failed: {e}"}
 
+        leaderboard_keys = {
+            "misc.leaderboard",
+            "leaderboard.username",
+            "leaderboard.api_key",
+        }
+        leaderboard_touched = any(str(k) in leaderboard_keys for k in payload)
+        leaderboard_toast = None
+        if leaderboard_touched:
+            join_seq = getattr(self, "_leaderboard_join_seq", 0) + 1
+            self._leaderboard_join_seq = join_seq
+            if final_config.get("misc.leaderboard"):
+                username = str(final_config.get("leaderboard.username", "") or "").strip()
+                api_key = str(final_config.get("leaderboard.api_key", "") or "").strip()
+                if not username or not api_key:
+                    msg, is_error = self._leaderboard_join_message(
+                        "credentials_missing"
+                    )
+                    leaderboard_toast = {"message": msg, "is_error": is_error}
+                else:
+                    trainer_card = getattr(services, "trainer_card", None)
+                    if trainer_card is not None and callable(
+                        getattr(trainer_card, "sync_leaderboard", None)
+                    ):
+                        trainer_card.sync_leaderboard(
+                            force=True,
+                            on_result=lambda outcome, seq=join_seq: (
+                                self._notify_leaderboard_join_from_thread(outcome, seq)
+                            ),
+                        )
+
         self.apply_theme()
         # Apply sprite visibility to web views and then refresh hotkeys.
         self._apply_sprite_visibility(
@@ -4278,90 +4312,62 @@ class AnkimonItemsWeb(QDialog):
             if logger:
                 logger.log("error", f"Failed to emit settings_changed event: {e}")
 
-        leaderboard_changed = (
-            bool(original_config.get("misc.leaderboard"))
-            != bool(final_config.get("misc.leaderboard"))
-            or str(original_config.get("leaderboard.username") or "")
-            != str(final_config.get("leaderboard.username") or "")
-            or str(original_config.get("leaderboard.api_key") or "")
-            != str(final_config.get("leaderboard.api_key") or "")
-        )
-        if final_config.get("misc.leaderboard") and leaderboard_changed:
-            username = final_config.get("leaderboard.username", "")
-            api_key = final_config.get("leaderboard.api_key", "")
-            if not str(username or "").strip() or not str(api_key or "").strip():
-                self._notify_leaderboard_join("credentials_missing")
-            else:
-                trainer_card = getattr(services, "trainer_card", None)
-                if trainer_card is not None and callable(
-                    getattr(trainer_card, "sync_leaderboard", None)
-                ):
-                    trainer_card.sync_leaderboard(
-                        force=True,
-                        on_result=self._notify_leaderboard_join_from_thread,
-                    )
-
+        response = {"ok": True, "message": "Settings saved."}
         if adjustments:
-            return {
-                "ok": True,
-                "message": "Saved (with adjustments).",
-                "adjustments": adjustments,
-            }
-        return {"ok": True, "message": "Settings saved."}
+            response["message"] = "Saved (with adjustments)."
+            response["adjustments"] = adjustments
+        if leaderboard_toast is not None:
+            response["leaderboard_toast"] = leaderboard_toast
+        return response
 
     @staticmethod
     def _leaderboard_join_message(outcome):
-        messages = {
-            "ok": "Joined the Ankimon leaderboard.",
-            "credentials_missing": (
-                "Leaderboard join skipped: username or API key missing."
-            ),
-            "network": "Leaderboard join failed: network error.",
-            "error": "Leaderboard join failed. See the console for details.",
-        }
-        if outcome in messages:
-            return messages[outcome]
+        if outcome == "ok":
+            return "Connected to the Ankimon leaderboard.", False
+        if outcome == "credentials_missing":
+            return "Add your username and API key to join the leaderboard.", True
+        if outcome == "network":
+            return "Leaderboard sync failed: could not reach the server.", True
         if isinstance(outcome, str) and outcome.startswith("http:"):
             status = outcome.split(":", 1)[1]
-            return f"Leaderboard join failed (server responded {status})."
-        return messages["error"]
+            if status in ("401", "403"):
+                return (
+                    f"Leaderboard sync failed (server responded {status}). "
+                    "Check your username and API key."
+                ), True
+            return f"Leaderboard sync failed (server responded {status}).", True
+        return "Leaderboard sync failed.", True
 
-    @classmethod
-    def _notify_leaderboard_join(cls, outcome):
-        message = cls._leaderboard_join_message(outcome)
-
-        ui = getattr(services, "ui", None)
-        tooltip_fn = getattr(ui, "tooltip", None)
-        if callable(tooltip_fn):
-            tooltip_fn(message)
+    def _notify_leaderboard_join(self, outcome, seq=None):
+        if seq is not None and seq != getattr(self, "_leaderboard_join_seq", 0):
             return
-        try:
-            from aqt.utils import tooltip
+        message, is_error = self._leaderboard_join_message(outcome)
+        webview = getattr(self, "webview_settings", None)
+        if not is_alive(webview):
+            return
+        page = webview.page() if callable(getattr(webview, "page", None)) else None
+        run_js = getattr(page, "runJavaScript", None)
+        if callable(run_js):
+            run_js(
+                "if (window.showSettingsToast) "
+                f"window.showSettingsToast({json.dumps(message)}, {json.dumps(is_error)});"
+            )
 
-            tooltip(message)
-        except Exception:
-            print(f"[Ankimon Tooltip] {message}")
-
-    @classmethod
-    def _notify_leaderboard_join_from_thread(cls, outcome):
-        import threading
-
+    def _notify_leaderboard_join_from_thread(self, outcome, seq=None):
         def notify():
-            cls._notify_leaderboard_join(outcome)
+            self._notify_leaderboard_join(outcome, seq)
 
-        taskman = getattr(mw, "taskman", None)
-        if taskman is not None and callable(getattr(taskman, "run_on_main", None)):
-            taskman.run_on_main(notify)
-            return
         ui = getattr(services, "ui", None)
         run_on_main = getattr(ui, "run_on_main", None)
         if callable(run_on_main):
             run_on_main(notify)
             return
+        taskman = getattr(mw, "taskman", None)
+        if taskman is not None and callable(getattr(taskman, "run_on_main", None)):
+            taskman.run_on_main(notify)
+            return
         if threading.current_thread() is threading.main_thread():
             notify()
-            return
-        print(f"[Ankimon Tooltip] {cls._leaderboard_join_message(outcome)}")
 
     def _on_settings_changed(self, data):
         """React to a settings_changed event from any source (web settings

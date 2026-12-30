@@ -34,9 +34,9 @@ def sync_data_to_leaderboard(data, on_result=None):
         return
 
     try:
-        username = services.settings.get("leaderboard.username", "")
-        api_key = services.settings.get("leaderboard.api_key", "")
-        if not str(username or "").strip() or not str(api_key or "").strip():
+        username = str(services.settings.get("leaderboard.username", "") or "").strip()
+        api_key = str(services.settings.get("leaderboard.api_key", "") or "").strip()
+        if not username or not api_key:
             print("Ankimon: Leaderboard sync skipped - credentials missing in settings")
             _report_result(on_result, "credentials_missing")
             return

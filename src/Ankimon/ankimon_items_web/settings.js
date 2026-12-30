@@ -1600,12 +1600,17 @@
             if (!result) { if (done) done(); return; }
             if (result.ok) {
                 const adj = (result.adjustments || []).join('\n');
+                const lbToast = result.leaderboard_toast;
                 if (adj) showToast(result.message + '\n' + adj);
                 // Re-fetch fresh data so the UI reflects what was actually
                 // persisted (including any clamping).
                 bridge.getSettings(function (fresh) {
                     if (fresh) window.initializeSettings(fresh);
-                    if (!adj) confirmAction('Saved');
+                    if (lbToast && lbToast.message) {
+                        showToast(lbToast.message, !!lbToast.is_error);
+                    } else if (!adj) {
+                        confirmAction('Saved');
+                    }
                     if (done) done();
                 });
             } else {
@@ -1697,6 +1702,7 @@
         clearTimeout(toast._timer);
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
     }
+    window.showSettingsToast = showToast;
 
     // Sections opened with the arrow keys. Seeing them all earns a hidden badge.
     const toured = new Set();
