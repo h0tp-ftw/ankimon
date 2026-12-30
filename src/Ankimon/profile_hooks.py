@@ -59,6 +59,12 @@ _REVIEW_END_HANDLER_RECORD = "_wishlist_review_end_handler"
 
 def _on_profile_close():
     """Clear profile caches while retaining the bundled evolution table."""
+    try:
+        from .pyobj.error_handler import on_profile_will_close
+
+        on_profile_will_close()
+    except Exception:
+        pass
     # Closing a profile can dismiss a modal. That isn't a decision to decline.
     services._offering_mobile_moves = False
     clear_waiting()
@@ -111,6 +117,12 @@ def _register_save_sync(backup_manager):
 
 def _on_profile_did_open(online_connectivity, backup_manager=None):
     def handler():
+        try:
+            from .pyobj.error_handler import on_profile_did_open
+
+            on_profile_did_open()
+        except Exception:
+            pass
         profile_col = getattr(mw, "col", None)
         generation = getattr(services, "_background_generation", 0)
         if services.tracker is not None:
