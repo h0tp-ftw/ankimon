@@ -1137,6 +1137,7 @@ def _mobile_transaction(db, *, kind=None, expected=None):
     conn = db._get_connection()
     conn._disable_commit = True
     conn._moves_before_rewards = {}
+    conn._in_mobile_transaction = True
     # sync_resolutions_to_other_db commits on a separate connection, so firing
     # it inside this transaction would leave the mirror DB resolved=1 even if
     # this transaction later rolls back.
@@ -1156,12 +1157,17 @@ def _mobile_transaction(db, *, kind=None, expected=None):
                     )
             else:
                 yield conn
+        # Primary transaction committed; clear mobile flags before mirror sync so
+        # desktop battles during flush_deferred_mirror_sync() are never suppressed.
+        conn._in_mobile_transaction = False
+        utils.in_bulk_resolve = was_bulk
         if kind:
             # Undo can restore the exact queue IDs of a previous preview.
             # An old window must never be able to spend them again.
             db._mobile_action = object()
         db.flush_deferred_mirror_sync()
     finally:
+        conn._in_mobile_transaction = False
         conn._disable_commit = False
         conn._moves_before_rewards = None
         # Drop mirror resolutions that were not flushed (rolled back).

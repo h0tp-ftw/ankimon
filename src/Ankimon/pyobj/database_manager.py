@@ -139,6 +139,9 @@ class ConnectionWrapper:
         self._disable_commit = False
         # Each Pokémon's moves before its first reward in a mobile transaction.
         self._moves_before_rewards = None
+        # True while this connection is inside _mobile_transaction(), so
+        # desktop counter helpers only suppress double-counting for that op.
+        self._in_mobile_transaction = False
         self._db_mgr = db_mgr
         self._db_path = db_mgr.db_path if db_mgr is not None else None
         self._txn_depth = 0

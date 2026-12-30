@@ -201,6 +201,25 @@ def _in_bulk_resolve() -> bool:
     return bool(getattr(utils, "in_bulk_resolve", False))
 
 
+def _in_mobile_transaction(db) -> bool:
+    """True while the current thread's connection is inside ``_mobile_transaction``.
+
+    Uses connection-local state instead of the process-wide ``in_bulk_resolve``
+    flag so concurrent desktop battles and battles during mirror sync still
+    record their lifetime encounter and defeat counters.
+    """
+    if db is None:
+        return False
+    get_conn = getattr(db, "_get_connection", None)
+    if not callable(get_conn):
+        return False
+    try:
+        conn = get_conn()
+    except Exception:
+        return False
+    return getattr(conn, "_in_mobile_transaction", False) is True
+
+
 _percentages_cache = {
     "percentages": None,
     "total_reviews": None,
@@ -1543,7 +1562,7 @@ def new_pokemon(
     # Track lifetime wild encounters separately from unique Pokedex species.
     if (
         db is not None
-        and not _in_bulk_resolve()
+        and not _in_mobile_transaction(db)
         and hasattr(db, "increment_metadata_counters")
     ):
         try:
@@ -1671,7 +1690,7 @@ def save_main_pokemon_progress(
     record = moves_before = None
     try:
         reward_kwargs = {"expected_db_identity": db.identity_token()}
-        if hasattr(db, "increment_metadata_counters") and not _in_bulk_resolve():
+        if hasattr(db, "increment_metadata_counters") and not _in_mobile_transaction(db):
             reward_kwargs["defeated_count"] = len(rewards)
         with db.pokemon_reward_transaction(individual_id, **reward_kwargs) as stored:
             if stored is not None:
@@ -1721,7 +1740,7 @@ def save_main_pokemon_progress(
     if hasattr(db, "get_total_defeated"):
         try:
             _sync_trainer_card_counters(total_defeated=db.get_total_defeated())
-            if not in_bulk:
+            if not _in_mobile_transaction(db):
                 try:
                     from ..singletons import notify_stats_changed
 
