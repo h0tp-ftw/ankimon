@@ -1,4 +1,4 @@
-"""Data, caching, and reward logic for the Friends web screen (aqt-free).
+"""Data, caching, profile sync, and reward logic for the Friends web screen (aqt-free).
 
 All network calls are triggered strictly on user demand (opening the Friends
 screen or clicking an action inside it) — never on Anki startup.
@@ -46,6 +46,7 @@ META_ETAG = "friends_etag"
 META_ACTIVE_INVITES = "friends_active_invites"
 META_SENT_TODAY = "friends_sent_today"
 META_REWARD_LOG = "friends_reward_log"
+META_SYNCED_PROFILE = "friends_synced_profile"
 
 SENSITIVE_METADATA_KEYS = (
     META_CACHED_STATE,
@@ -53,44 +54,46 @@ SENSITIVE_METADATA_KEYS = (
     META_ACTIVE_INVITES,
     META_SENT_TODAY,
     META_REWARD_LOG,
+    META_SYNCED_PROFILE,
 )
 
 MAX_REWARD_LOG = 20
 _DISPLAY_NAME_RE = re.compile(r"^[A-Za-z0-9_ -]{2,24}$")
+_SPRITE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,48}$")
+_POKEMON_NAME_RE = re.compile(r"[^A-Za-z0-9 _.'♀♂-]")
 
-# Client-side gift reward pools (used while backend returns reward == {}).
+# Fallback client-side gift reward pools (used only if an older backend returns {}).
 # Every item identifier is verified against ``data_files/items.csv``.
 _DAILY_GIFT_POOLS = {
     "standard": (
-        ("item", "poke-ball", 2, "2× Poké Ball"),
-        ("item", "poke-ball", 3, "3× Poké Ball"),
-        ("item", "great-ball", 1, "1× Great Ball"),
-        ("item", "super-potion", 1, "1× Super Potion"),
-        ("item", "oran-berry", 2, "2× Oran Berry"),
-        ("cash", None, 150, "150¥"),
-        ("cash", None, 250, "250¥"),
+        ("item", "poke-ball", 1, "1× Poké Ball", "common"),
+        ("item", "oran-berry", 1, "1× Oran Berry", "common"),
+        ("item", "potion", 1, "1× Potion", "uncommon"),
+        ("cash", None, 25, "25¥", "common"),
     ),
     "streak_7": (
-        ("item", "great-ball", 2, "2× Great Ball"),
-        ("item", "ultra-ball", 1, "1× Ultra Ball"),
-        ("item", "hyper-potion", 1, "1× Hyper Potion"),
-        ("item", "sitrus-berry", 2, "2× Sitrus Berry"),
-        ("cash", None, 350, "350¥"),
-        ("cash", None, 500, "500¥"),
+        ("item", "great-ball", 1, "1× Great Ball", "uncommon"),
+        ("item", "sitrus-berry", 1, "1× Sitrus Berry", "common"),
+        ("item", "super-potion", 1, "1× Super Potion", "rare"),
+        ("cash", None, 35, "35¥", "common"),
     ),
     "streak_30": (
-        ("item", "ultra-ball", 2, "2× Ultra Ball"),
-        ("item", "rare-candy", 1, "1× Rare Candy"),
-        ("item", "hyper-potion", 2, "2× Hyper Potion"),
-        ("item", "sitrus-berry", 3, "3× Sitrus Berry"),
-        ("cash", None, 750, "750¥"),
+        ("item", "ultra-ball", 1, "1× Ultra Ball", "rare"),
+        ("item", "rare-candy", 1, "1× Rare Candy", "jackpot"),
+        ("item", "hyper-potion", 1, "1× Hyper Potion", "rare"),
+        ("cash", None, 55, "55¥", "common"),
     ),
 }
 
 HYPER_FRIEND_BUNDLE = (
-    ("item", "master-ball", 1, "1× Master Ball"),
-    ("item", "rare-candy", 3, "3× Rare Candy"),
-    ("cash", None, 2500, "2,500¥"),
+    ("item", "master-ball", 1, "1× Master Ball", "jackpot"),
+    ("item", "rare-candy", 3, "3× Rare Candy", "rare"),
+    ("cash", None, 2500, "2,500¥", "uncommon"),
+)
+
+LUCKY_FRIEND_BUNDLE = (
+    ("item", "rare-candy", 1, "1× Rare Candy", "jackpot"),
+    ("cash", None, 75, "75¥", "rare"),
 )
 
 
@@ -116,8 +119,105 @@ def _sanitize_default_display_name(raw: str) -> str:
     return cleaned if len(cleaned) >= 2 else "Trainer"
 
 
+def _friendship_tier_for_days(days: int) -> str:
+    if days >= 100:
+        return "hyper"
+    if days >= 30:
+        return "ultra"
+    if days >= 7:
+        return "great"
+    return "good"
+
+
+def _pretty_item_name(item_slug: str) -> str:
+    return " ".join(part.capitalize() for part in str(item_slug or "").split("-") if part) or "Item"
+
+
+def _normalize_buddy(raw: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        species_id = int(raw.get("species_id") or 0)
+    except (TypeError, ValueError):
+        return None
+    if species_id <= 0 or species_id > 30_000:
+        return None
+    name = _POKEMON_NAME_RE.sub("", str(raw.get("name") or "").strip())[:32].strip()
+    if not name:
+        name = f"Pokemon #{species_id}"
+    try:
+        level = max(1, min(100, int(raw.get("level") or 1)))
+    except (TypeError, ValueError):
+        level = 1
+    return {
+        "species_id": species_id,
+        "name": name,
+        "shiny": bool(raw.get("shiny", False)),
+        "level": level,
+    }
+
+
+def _aggregate_reward_chips(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse individual granted rewards into compact UI reward chips."""
+    total_cash = 0
+    cash_rarity = "common"
+    rarity_rank = {"common": 0, "uncommon": 1, "rare": 2, "jackpot": 3, "lucky": 3}
+    items: dict[str, dict[str, Any]] = {}
+
+    for entry in entries:
+        kind = entry.get("kind")
+        rar = str(entry.get("rarity") or "common")
+        if kind == "cash":
+            amt = int(entry.get("amount") or 0)
+            if amt > 0:
+                total_cash += amt
+                if rarity_rank.get(rar, 0) > rarity_rank.get(cash_rarity, 0):
+                    cash_rarity = rar
+        elif kind == "item":
+            slug = str(entry.get("item") or "").strip().lower()
+            qty = max(1, int(entry.get("amount") or 1))
+            if not slug:
+                continue
+            cur = items.get(slug)
+            if cur is None:
+                items[slug] = {"item": slug, "amount": qty, "rarity": rar}
+            else:
+                cur["amount"] += qty
+                if rarity_rank.get(rar, 0) > rarity_rank.get(cur["rarity"], 0):
+                    cur["rarity"] = rar
+
+    chips: list[dict[str, Any]] = []
+    if total_cash > 0:
+        chips.append(
+            {
+                "kind": "cash",
+                "item": "amulet-coin",
+                "amount": total_cash,
+                "short": f"{total_cash}",
+                "item_name": "Pokédollars",
+                "label": f"{total_cash:,} Pokédollars",
+                "rarity": cash_rarity,
+            }
+        )
+    for slug, info in items.items():
+        pretty = _pretty_item_name(slug)
+        qty = info["amount"]
+        chips.append(
+            {
+                "kind": "item",
+                "item": slug,
+                "amount": qty,
+                "short": f"{qty}×",
+                "item_name": pretty,
+                "label": f"{qty}× {pretty}",
+                "rarity": info["rarity"],
+            }
+        )
+    return chips
+
+
 class FriendsData:
-    """Owns Friends persistence, API calls, ETag caching, and reward grants."""
+    """Owns Friends persistence, API calls, ETag caching, profile sync, and reward grants."""
 
     def __init__(
         self,
@@ -188,15 +288,68 @@ class FriendsData:
         except Exception:
             pass
 
-    def _client(self) -> FriendsApiClient:
-        url = str(self._setting(KEY_API_URL, DEFAULT_LOCAL_API_URL) or DEFAULT_LOCAL_API_URL)
-        header = str(
-            self._setting(KEY_CLIENT_HEADER, DEFAULT_CLIENT_HEADER) or ""
-        )
-        return self._client_factory(url, header)
-
     def _token(self) -> str:
         return str(self._setting(KEY_BEARER_TOKEN, "") or "").strip()
+
+    def _local_trainer_sprite(self) -> Optional[str]:
+        raw = str(self._setting("trainer.sprite", "") or "").strip()
+        if raw.endswith(".png"):
+            raw = raw[:-4]
+        return raw if _SPRITE_NAME_RE.match(raw) else None
+
+    def _local_buddy_pokemon(self) -> Optional[dict[str, Any]]:
+        mp = services.main_pokemon
+        if mp is None:
+            return None
+        try:
+            species_id = int(getattr(mp, "id", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        if species_id <= 0 or species_id > 30_000:
+            return None
+        raw_name = (
+            getattr(mp, "display_name", None)
+            or getattr(mp, "name", None)
+            or ""
+        )
+        name = _POKEMON_NAME_RE.sub("", str(raw_name).strip())[:32].strip()
+        if not name:
+            name = f"Pokemon #{species_id}"
+        try:
+            level = max(1, min(100, int(getattr(mp, "level", 1) or 1)))
+        except (TypeError, ValueError):
+            level = 1
+        return {
+            "species_id": species_id,
+            "name": name,
+            "shiny": bool(getattr(mp, "shiny", False)),
+            "level": level,
+        }
+
+    def local_profile_payload(self) -> dict[str, Any]:
+        """Current Ankimon trainer sprite and active buddy for PATCH /v1/profile."""
+        out: dict[str, Any] = {}
+        sprite = self._local_trainer_sprite()
+        if sprite:
+            out["trainer_sprite"] = sprite
+        buddy = self._local_buddy_pokemon()
+        if buddy:
+            out["buddy_pokemon"] = buddy
+        return out
+
+    def pending_profile_sync(self) -> Optional[dict[str, Any]]:
+        """Return fields that differ from the last synced local trainer/buddy."""
+        current = self.local_profile_payload()
+        if not current:
+            return None
+        last = self._meta_get(META_SYNCED_PROFILE, None)
+        if isinstance(last, dict) and last == current:
+            return None
+        return current
+
+    def mark_profile_synced(self, payload: dict[str, Any]) -> None:
+        if payload:
+            self._meta_set(META_SYNCED_PROFILE, payload)
 
     def _active_invites(self) -> list[dict[str, str]]:
         raw = self._meta_get(META_ACTIVE_INVITES, [])
@@ -275,23 +428,69 @@ class FriendsData:
             or self._setting(KEY_USER_ID, "")
             or ""
         )
+        my_sprite = (
+            self._local_trainer_sprite()
+            or str((cached or {}).get("trainer_sprite") or "").strip()
+            or "steven-gen3"
+        )
+        my_buddy = (
+            self._local_buddy_pokemon()
+            or _normalize_buddy((cached or {}).get("buddy_pokemon"))
+        )
 
-        friends = list((cached or {}).get("friends") or [])
+        sent_local = set(self._sent_today_ids())
+        raw_friends = list((cached or {}).get("friends") or [])
+        normalized_friends: list[dict[str, Any]] = []
+        friend_by_id: dict[str, dict[str, Any]] = {}
+        for f in raw_friends:
+            if not isinstance(f, dict):
+                continue
+            uid = str(f.get("user_id") or "")
+            days = int(f.get("friendship_days", f.get("streak_days", 0)) or 0)
+            tier = str(f.get("friendship_tier") or "").lower()
+            if tier not in ("good", "great", "ultra", "hyper"):
+                tier = _friendship_tier_for_days(days)
+            sprite = str(f.get("trainer_sprite") or "").strip()
+            if sprite.endswith(".png"):
+                sprite = sprite[:-4]
+            if not _SPRITE_NAME_RE.match(sprite):
+                sprite = ""
+            gift_sent = bool(f.get("gift_sent_today", False)) or (uid in sent_local)
+            if gift_sent:
+                sent_local.add(uid)
+            norm = {
+                "user_id": uid,
+                "display_name": str(f.get("display_name") or "Friend"),
+                "tag_code": str(f.get("tag_code") or "0000"),
+                "trainer_sprite": sprite,
+                "buddy_pokemon": _normalize_buddy(f.get("buddy_pokemon")),
+                "streak_days": days,
+                "friendship_days": days,
+                "friendship_tier": tier,
+                "flame_days": int(f.get("flame_days", days) or 0),
+                "flame_at_risk": bool(f.get("flame_at_risk", False)),
+                "is_hyper_friend": bool(f.get("is_hyper_friend", days >= 100)),
+                "is_lucky_friend": bool(f.get("is_lucky_friend", False)),
+                "gift_sent_today": gift_sent,
+            }
+            normalized_friends.append(norm)
+            friend_by_id[uid] = norm
+
         unclaimed_gifts = list((cached or {}).get("unclaimed_gifts") or [])
-        friend_lookup = {
-            str(f.get("user_id", "")): f"{f.get('display_name', 'Friend')}#{f.get('tag_code', '0000')}"
-            for f in friends
-            if isinstance(f, dict)
-        }
         enriched_gifts = []
         for gift in unclaimed_gifts:
             if not isinstance(gift, dict):
                 continue
             sid = str(gift.get("sender_id", ""))
+            sender = friend_by_id.get(sid)
+            sname = sender["display_name"] if sender else (sid[:8] or "Friend")
+            stag = sender["tag_code"] if sender else "0000"
             enriched_gifts.append(
                 {
                     **gift,
-                    "sender_label": friend_lookup.get(sid, sid[:8] or "Friend"),
+                    "sender_name": sname,
+                    "sender_sprite": sender["trainer_sprite"] if sender else "",
+                    "sender_label": f"{sname}#{stag}" if sender else sname,
                 }
             )
 
@@ -312,6 +511,8 @@ class FriendsData:
                 "display_name": display_name,
                 "tag_code": tag_code,
                 "full_tag": f"{display_name}#{tag_code}" if display_name and tag_code else "",
+                "trainer_sprite": my_sprite,
+                "buddy_pokemon": my_buddy,
             },
             "state": {
                 "state_version": int((cached or {}).get("state_version", 0) or 0),
@@ -319,12 +520,15 @@ class FriendsData:
                 "daily_gift_send_cap": int(
                     (cached or {}).get("daily_gift_send_cap", 5) or 5
                 ),
-                "friends": friends,
+                "friends": normalized_friends,
                 "unclaimed_gifts": enriched_gifts,
                 "unclaimed_hyper_rewards": int(
                     (cached or {}).get("unclaimed_hyper_rewards", 0) or 0
                 ),
-                "sent_today_ids": self._sent_today_ids(),
+                "unclaimed_lucky_rewards": int(
+                    (cached or {}).get("unclaimed_lucky_rewards", 0) or 0
+                ),
+                "sent_today_ids": sorted(sent_local),
                 "etag": self._meta_get(META_ETAG, "") or "",
                 "synced": cached is not None,
             },
@@ -346,10 +550,14 @@ class FriendsData:
         self._set_setting(KEY_API_URL, normalized)
         self._set_setting(KEY_CLIENT_HEADER, cleaned_header)
 
-        # Switching servers invalidates the old ETag/cached state (and warns if
-        # an account from another server is still stored).
         if normalized != prev_url:
-            self._meta_delete(META_CACHED_STATE, META_ETAG, META_ACTIVE_INVITES, META_SENT_TODAY)
+            self._meta_delete(
+                META_CACHED_STATE,
+                META_ETAG,
+                META_ACTIVE_INVITES,
+                META_SENT_TODAY,
+                META_SYNCED_PROFILE,
+            )
             note = (
                 f"Switched server to {normalized}. If your account was registered "
                 "on a different server, use Reset Local Account to register here."
@@ -363,7 +571,9 @@ class FriendsData:
         for key in SENSITIVE_CONFIG_KEYS:
             self._set_setting(key, "")
         self._meta_delete(*SENSITIVE_METADATA_KEYS)
-        return self.snapshot(message="Local Friends profile cleared. You can register a fresh profile now.")
+        return self.snapshot(
+            message="Local Friends profile cleared. You can register a fresh profile now."
+        )
 
     # ------------------------------------------------------------------
     # Thread-safe split: capture connection context on main thread, run
@@ -393,6 +603,8 @@ class FriendsData:
             "client_header": header,
             "token": self._token(),
             "etag": None if force else (self._meta_get(META_ETAG, "") or None),
+            "pending_profile": self.pending_profile_sync(),
+            "local_profile": self.local_profile_payload(),
         }
 
     def build_client(self, api_url: str, client_header: str) -> FriendsApiClient:
@@ -405,6 +617,7 @@ class FriendsData:
         api_url: Optional[str] = None,
         client_header: Optional[str] = None,
         initial_sync: Optional[Any] = None,
+        synced_profile: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         if api_url is not None:
             self._set_setting(KEY_API_URL, normalize_base_url(api_url))
@@ -416,6 +629,8 @@ class FriendsData:
         self._set_setting(KEY_DISPLAY_NAME, str(res.get("display_name", "")))
         self._set_setting(KEY_TAG_CODE, str(res.get("tag_code", "")))
         self._meta_delete(*SENSITIVE_METADATA_KEYS)
+        if synced_profile:
+            self.mark_profile_synced(synced_profile)
 
         full_tag = f"{res.get('display_name', '')}#{res.get('tag_code', '')}"
         if initial_sync is not None:
@@ -426,7 +641,15 @@ class FriendsData:
         events.emit("friends_registered", user_id=res.get("user_id"), tag=full_tag)
         return snap
 
-    def apply_sync(self, result: Any, *, message: Optional[str] = None) -> dict[str, Any]:
+    def apply_sync(
+        self,
+        result: Any,
+        *,
+        message: Optional[str] = None,
+        synced_profile: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        if synced_profile:
+            self.mark_profile_synced(synced_profile)
         if getattr(result, "etag", None):
             self._meta_set(META_ETAG, result.etag)
         if not getattr(result, "not_modified", False) and getattr(result, "state", None) is not None:
@@ -439,6 +662,22 @@ class FriendsData:
                 self._meta_delete(META_SENT_TODAY)
         default_msg = "Up to date." if getattr(result, "not_modified", False) else "Friends synced."
         return self.snapshot(message=default_msg if message is None else message)
+
+    def apply_profile_update(
+        self,
+        profile_res: dict[str, Any],
+        sync_result: Optional[Any] = None,
+        synced_profile: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        if profile_res.get("display_name"):
+            self._set_setting(KEY_DISPLAY_NAME, str(profile_res["display_name"]))
+        if profile_res.get("tag_code"):
+            self._set_setting(KEY_TAG_CODE, str(profile_res["tag_code"]))
+        if synced_profile:
+            self.mark_profile_synced(synced_profile)
+        if sync_result is not None:
+            return self.apply_sync(sync_result, message="Profile updated.")
+        return self.snapshot(message="Profile updated.")
 
     def apply_create_invite(self, inv: dict[str, Any]) -> dict[str, Any]:
         code = str(inv.get("invite_code", "")).strip()
@@ -455,18 +694,22 @@ class FriendsData:
     ) -> dict[str, Any]:
         self._record_sent_today(recipient_id)
         snap = self.apply_sync(sync_result) if sync_result is not None else self.snapshot()
-        streak = int(res.get("streak_days", 0) or 0)
+        days = int(res.get("friendship_days", res.get("streak_days", 0)) or 0)
+        flame = int(res.get("flame_days", days) or 0)
         hyper = bool(res.get("hyper_unlocked"))
+        lucky = bool(res.get("lucky_unlocked"))
         sent = int(res.get("gifts_sent_today", 0) or 0)
         cap = int(res.get("daily_gift_send_cap", 5) or 5)
-        if hyper:
-            msg = f"Gift sent ({sent}/{cap})! Hyper-Friend unlocked at {streak} days!"
-        elif streak > 0:
-            msg = f"Gift sent ({sent}/{cap})! Streak: {streak}d."
+        if lucky:
+            msg = f"Gift sent ({sent}/{cap})! Lucky Friend triggered!"
+        elif hyper:
+            msg = f"Gift sent ({sent}/{cap})! Hyper Friend unlocked at {days} days!"
+        elif flame > 0:
+            msg = f"Gift sent ({sent}/{cap})! Streak: {flame}d."
         else:
             msg = f"Gift sent ({sent}/{cap})!"
         snap["message"] = msg
-        events.emit("friends_gift_sent", recipient_id=recipient_id, streak_days=streak)
+        events.emit("friends_gift_sent", recipient_id=recipient_id, streak_days=days)
         return snap
 
     def apply_claim_gifts(
@@ -481,21 +724,30 @@ class FriendsData:
             )
 
         granted_labels: list[str] = []
+        raw_grants: list[dict[str, Any]] = []
+        sender_ids: list[str] = []
         hyper_unlocked_any = False
-        broken_count = 0
+        lucky_unlocked_any = False
+
         for item in claimed:
-            streak = int(item.get("new_streak", 0) or 0)
+            days = int(item.get("friendship_days", item.get("new_streak", 0)) or 0)
+            sid = str(item.get("sender_id") or "")
+            if sid and sid not in sender_ids:
+                sender_ids.append(sid)
             if item.get("hyper_unlocked"):
                 hyper_unlocked_any = True
-            if item.get("streak_broken"):
-                broken_count += 1
-            reward_summary = self._grant_daily_gift_reward(streak, item.get("reward"))
+            if item.get("lucky_unlocked"):
+                lucky_unlocked_any = True
+            reward_summary, grant_entries = self._grant_daily_gift_reward(
+                days, item.get("reward")
+            )
             granted_labels.append(reward_summary)
+            raw_grants.extend(grant_entries)
             self._append_reward_log(
                 {
                     "kind": "daily_gift",
                     "reward": reward_summary,
-                    "new_streak": streak,
+                    "new_streak": days,
                     "streak_broken": bool(item.get("streak_broken")),
                     "claimed_at": _utc_now_iso(),
                 }
@@ -506,15 +758,20 @@ class FriendsData:
         summary = ", ".join(granted_labels[:4])
         if len(granted_labels) > 4:
             summary += f" (+{len(granted_labels) - 4} more)"
-        extra = " Hyper-Friend unlocked!" if hyper_unlocked_any else ""
-        if broken_count:
-            extra += f" ({broken_count} streak expired after 24h.)"
+        extra = ""
+        if hyper_unlocked_any:
+            extra += " Hyper Friend unlocked!"
+        if lucky_unlocked_any:
+            extra += " Lucky Friend unlocked!"
         snap["message"] = f"Opened {len(claimed)} gift(s): {summary}.{extra}"
+        snap["claimed_rewards"] = _aggregate_reward_chips(raw_grants)
+        snap["claimed_sender_ids"] = sender_ids
         events.emit(
             "friends_gifts_claimed",
             count=len(claimed),
             rewards=granted_labels,
             hyper_unlocked=hyper_unlocked_any,
+            lucky_unlocked=lucky_unlocked_any,
         )
         return snap
 
@@ -531,8 +788,12 @@ class FriendsData:
                 else self.snapshot(message="No Hyper-Friend rewards waiting right now.")
             )
 
-        for _ in rewards:
-            labels = self._grant_hyper_bundle()
+        raw_grants: list[dict[str, Any]] = []
+        all_labels: list[str] = []
+        for payload in rewards:
+            labels, entries = self._grant_milestone_payload(payload, HYPER_FRIEND_BUNDLE)
+            all_labels.extend(labels)
+            raw_grants.extend(entries)
             self._append_reward_log(
                 {
                     "kind": "hyper_friend",
@@ -545,9 +806,50 @@ class FriendsData:
         snap = self.apply_sync(sync_result) if sync_result is not None else self.snapshot()
         snap["message"] = (
             f"Claimed {len(rewards)} Hyper-Friend reward(s): "
-            "Master Ball, 3× Rare Candy, and 2,500¥ each!"
+            + ", ".join(all_labels[:4])
+            + "!"
         )
+        snap["claimed_rewards"] = _aggregate_reward_chips(raw_grants)
         events.emit("friends_hyper_claimed", count=len(rewards))
+        return snap
+
+    def apply_claim_lucky_rewards(
+        self, res: dict[str, Any], sync_result: Optional[Any] = None
+    ) -> dict[str, Any]:
+        rewards = list(res.get("rewards") or [])
+        if not rewards:
+            return (
+                self.apply_sync(
+                    sync_result, message="No Lucky-Friend rewards waiting right now."
+                )
+                if sync_result is not None
+                else self.snapshot(message="No Lucky-Friend rewards waiting right now.")
+            )
+
+        raw_grants: list[dict[str, Any]] = []
+        all_labels: list[str] = []
+        for item in rewards:
+            payload = item.get("reward") if isinstance(item, dict) else item
+            labels, entries = self._grant_milestone_payload(payload, LUCKY_FRIEND_BUNDLE)
+            all_labels.extend(labels)
+            raw_grants.extend(entries)
+            self._append_reward_log(
+                {
+                    "kind": "lucky_friend",
+                    "reward": " + ".join(labels),
+                    "claimed_at": _utc_now_iso(),
+                }
+            )
+
+        self._notify_stats_changed()
+        snap = self.apply_sync(sync_result) if sync_result is not None else self.snapshot()
+        snap["message"] = (
+            f"Claimed {len(rewards)} Lucky-Friend reward(s): "
+            + ", ".join(all_labels[:4])
+            + "!"
+        )
+        snap["claimed_rewards"] = _aggregate_reward_chips(raw_grants)
+        events.emit("friends_lucky_claimed", count=len(rewards))
         return snap
 
     # ------------------------------------------------------------------
@@ -568,7 +870,16 @@ class FriendsData:
             ctx = self.request_context(api_url=api_url, client_header=client_header, force=True)
             client = self.build_client(ctx["api_url"], ctx["client_header"])
             res = client.register(cleaned_name)
-            initial_sync = client.get_social_state(str(res["bearer_token"]))
+            token = str(res["bearer_token"])
+            synced_profile = None
+            local_profile = ctx.get("local_profile") or {}
+            if local_profile and hasattr(client, "update_profile"):
+                try:
+                    client.update_profile(token, **local_profile)
+                    synced_profile = local_profile
+                except FriendsApiError:
+                    pass
+            initial_sync = client.get_social_state(token)
         except FriendsApiError as exc:
             return self.snapshot(error=exc.message)
         return self.apply_register(
@@ -576,6 +887,7 @@ class FriendsData:
             api_url=ctx["api_url"],
             client_header=ctx["client_header"],
             initial_sync=initial_sync,
+            synced_profile=synced_profile,
         )
 
     def sync_state(self, *, force: bool = False) -> dict[str, Any]:
@@ -584,12 +896,46 @@ class FriendsData:
             return self.snapshot()
         try:
             ctx = self.request_context(force=force)
-            result = self.build_client(ctx["api_url"], ctx["client_header"]).get_social_state(
-                token, if_none_match=ctx["etag"]
-            )
+            client = self.build_client(ctx["api_url"], ctx["client_header"])
+            synced_profile = None
+            pending = ctx.get("pending_profile")
+            etag = ctx["etag"]
+            if pending and hasattr(client, "update_profile"):
+                try:
+                    client.update_profile(token, **pending)
+                    synced_profile = pending
+                    etag = None
+                except FriendsApiError:
+                    pass
+            result = client.get_social_state(token, if_none_match=etag)
         except FriendsApiError as exc:
             return self.snapshot(error=exc.message)
-        return self.apply_sync(result)
+        return self.apply_sync(result, synced_profile=synced_profile)
+
+    def update_profile(self, display_name: Optional[str] = None) -> dict[str, Any]:
+        token = self._token()
+        if not token:
+            return self.snapshot(error="Register your Friends profile first.")
+        kwargs = dict(self.local_profile_payload())
+        if display_name is not None:
+            cleaned = display_name.strip()
+            if not _DISPLAY_NAME_RE.match(cleaned):
+                return self.snapshot(
+                    error="Display name must be 2–24 characters using letters, numbers, spaces, '_' or '-'."
+                )
+            kwargs["display_name"] = cleaned
+        if not kwargs:
+            return self.snapshot(message="Profile is already up to date.")
+        try:
+            ctx = self.request_context(force=True)
+            client = self.build_client(ctx["api_url"], ctx["client_header"])
+            prof = client.update_profile(token, **kwargs)
+            sync_result = client.get_social_state(token)
+        except FriendsApiError as exc:
+            return self.snapshot(error=exc.message)
+        return self.apply_profile_update(
+            prof, sync_result, synced_profile=self.local_profile_payload()
+        )
 
     def create_invite(self) -> dict[str, Any]:
         token = self._token()
@@ -669,50 +1015,103 @@ class FriendsData:
             return self.snapshot(error=exc.message)
         return self.apply_claim_hyper_rewards(res, sync_result)
 
+    def claim_lucky_rewards(self) -> dict[str, Any]:
+        token = self._token()
+        if not token:
+            return self.snapshot(error="Register your Friends profile first.")
+        try:
+            ctx = self.request_context(force=True)
+            client = self.build_client(ctx["api_url"], ctx["client_header"])
+            res = client.claim_lucky_rewards(token)
+            sync_result = client.get_social_state(token)
+        except FriendsApiError as exc:
+            return self.snapshot(error=exc.message)
+        return self.apply_claim_lucky_rewards(res, sync_result)
+
     # ------------------------------------------------------------------
-    # Client-side reward granting (per backend v1 design split)
+    # Reward granting (honors PR #1 server-side payloads, falls back cleanly)
     # ------------------------------------------------------------------
     def _grant_daily_gift_reward(
-        self, streak_days: int, server_reward: Any = None
-    ) -> str:
-        # Honor server-defined reward payloads when a future backend version sends them.
+        self, friendship_days: int, server_reward: Any = None
+    ) -> tuple[str, list[dict[str, Any]]]:
         if isinstance(server_reward, dict) and server_reward:
+            rarity = str(server_reward.get("rarity") or "common")
             item_name = server_reward.get("item")
             qty = max(1, int(server_reward.get("quantity", 1) or 1))
             cash = int(server_reward.get("cash", 0) or 0)
-            parts = []
+            parts: list[str] = []
+            entries: list[dict[str, Any]] = []
             if item_name:
-                self._grant_item(str(item_name), qty)
-                parts.append(f"{qty}× {item_name}")
+                slug = str(item_name).strip().lower()
+                self._grant_item(slug, qty)
+                parts.append(f"{qty}× {_pretty_item_name(slug)}")
+                entries.append(
+                    {"kind": "item", "item": slug, "amount": qty, "rarity": rarity}
+                )
             if cash > 0:
                 self._grant_cash(cash)
                 parts.append(f"{cash:,}¥")
+                entries.append({"kind": "cash", "amount": cash, "rarity": rarity})
             if parts:
-                return " + ".join(parts)
+                return " + ".join(parts), entries
 
-        if streak_days >= 30:
+        if friendship_days >= 30:
             pool = _DAILY_GIFT_POOLS["streak_30"]
-        elif streak_days >= 7:
+        elif friendship_days >= 7:
             pool = _DAILY_GIFT_POOLS["streak_7"]
         else:
             pool = _DAILY_GIFT_POOLS["standard"]
 
-        kind, item_name, amount, label = self._rng.choice(pool)
+        kind, item_name, amount, label, rarity = self._rng.choice(pool)
         if kind == "item" and item_name:
             self._grant_item(item_name, amount)
-        elif kind == "cash":
-            self._grant_cash(amount)
-        return label
+            return label, [
+                {"kind": "item", "item": item_name, "amount": amount, "rarity": rarity}
+            ]
+        self._grant_cash(amount)
+        return label, [{"kind": "cash", "amount": amount, "rarity": rarity}]
 
-    def _grant_hyper_bundle(self) -> list[str]:
+    def _grant_milestone_payload(
+        self,
+        payload: Any,
+        fallback_bundle: tuple[tuple[str, Optional[str], int, str, str], ...],
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        if isinstance(payload, dict) and (payload.get("items") or payload.get("cash")):
+            labels: list[str] = []
+            entries: list[dict[str, Any]] = []
+            rarity = str(payload.get("rarity") or "rare")
+            for item_entry in payload.get("items") or []:
+                if not isinstance(item_entry, dict):
+                    continue
+                slug = str(item_entry.get("item") or "").strip().lower()
+                qty = max(1, int(item_entry.get("quantity", 1) or 1))
+                if slug:
+                    self._grant_item(slug, qty)
+                    labels.append(f"{qty}× {_pretty_item_name(slug)}")
+                    entries.append(
+                        {"kind": "item", "item": slug, "amount": qty, "rarity": rarity}
+                    )
+            cash = int(payload.get("cash", 0) or 0)
+            if cash > 0:
+                self._grant_cash(cash)
+                labels.append(f"{cash:,}¥")
+                entries.append({"kind": "cash", "amount": cash, "rarity": rarity})
+            if labels:
+                return labels, entries
+
         labels = []
-        for kind, item_name, amount, label in HYPER_FRIEND_BUNDLE:
+        entries = []
+        for kind, item_name, amount, label, rarity in fallback_bundle:
             if kind == "item" and item_name:
                 self._grant_item(item_name, amount)
+                entries.append(
+                    {"kind": "item", "item": item_name, "amount": amount, "rarity": rarity}
+                )
             elif kind == "cash":
                 self._grant_cash(amount)
+                entries.append({"kind": "cash", "amount": amount, "rarity": rarity})
             labels.append(label)
-        return labels
+        return labels, entries
 
     def _grant_item(self, item_name: str, quantity: int) -> None:
         db = services.db

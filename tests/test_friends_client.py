@@ -264,3 +264,150 @@ def test_friends_js_never_uses_html_injection_sinks():
     source = js_path.read_text(encoding="utf-8")
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
         assert sink not in source
+
+
+def test_friends_pr1_profile_sync_server_rewards_and_lucky_claim(monkeypatch):
+    fake_settings = _FakeSettings(
+        {"trainer.name": "Morgan", "trainer.sprite": "steven-gen3", "trainer.cash": 50}
+    )
+    fake_db = _FakeDB()
+    fake_tc = SimpleNamespace(cash=50)
+    fake_main = SimpleNamespace(id=448, name="Lucario", level=52, shiny=True)
+
+    monkeypatch.setattr(services, "settings", fake_settings)
+    monkeypatch.setattr(services, "db", fake_db)
+    monkeypatch.setattr(services, "trainer_card", fake_tc)
+    monkeypatch.setattr(services, "main_pokemon", fake_main)
+
+    class _PR1FakeApi(_FakeApiClient):
+        def __init__(self):
+            super().__init__()
+            self.profile_patches: list[dict] = []
+            self.state["unclaimed_lucky_rewards"] = 1
+            self.state["friends"] = [
+                {
+                    "user_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "display_name": "Alice",
+                    "tag_code": "1337",
+                    "trainer_sprite": "rosa-masters3",
+                    "buddy_pokemon": {
+                        "species_id": 197,
+                        "name": "Umbreon",
+                        "shiny": True,
+                        "level": 64,
+                    },
+                    "streak_days": 104,
+                    "friendship_days": 104,
+                    "friendship_tier": "hyper",
+                    "flame_days": 19,
+                    "flame_at_risk": False,
+                    "is_hyper_friend": True,
+                    "is_lucky_friend": True,
+                    "gift_sent_today": False,
+                }
+            ]
+
+        def update_profile(self, _token: str, **kwargs):
+            self.profile_patches.append(kwargs)
+            return {
+                "user_id": self.state["user_id"],
+                "display_name": kwargs.get("display_name", self.state["display_name"]),
+                "tag_code": self.state["tag_code"],
+                "trainer_sprite": kwargs.get("trainer_sprite"),
+                "buddy_pokemon": kwargs.get("buddy_pokemon"),
+            }
+
+        def claim_gifts(self, _token: str):
+            self.state["unclaimed_gifts"] = []
+            return {
+                "claimed": [
+                    {
+                        "gift_id": "g1",
+                        "sender_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                        "reward": {
+                            "tier": "hyper",
+                            "rarity": "common",
+                            "item": None,
+                            "quantity": 0,
+                            "cash": 60,
+                        },
+                        "new_streak": 105,
+                        "friendship_days": 105,
+                        "friendship_tier": "hyper",
+                        "flame_days": 20,
+                        "streak_broken": False,
+                        "hyper_unlocked": False,
+                        "lucky_unlocked": False,
+                    },
+                    {
+                        "gift_id": "g2",
+                        "sender_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                        "reward": {
+                            "tier": "hyper",
+                            "rarity": "jackpot",
+                            "item": "rare-candy",
+                            "quantity": 1,
+                            "cash": 0,
+                        },
+                        "new_streak": 105,
+                        "friendship_days": 105,
+                        "friendship_tier": "hyper",
+                        "flame_days": 20,
+                        "streak_broken": False,
+                        "hyper_unlocked": False,
+                        "lucky_unlocked": False,
+                    },
+                ]
+            }
+
+        def claim_lucky_rewards(self, _token: str):
+            self.state["unclaimed_lucky_rewards"] = 0
+            return {
+                "rewards": [
+                    {
+                        "reward_id": "lr1",
+                        "partner_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                        "reward": {
+                            "rarity": "lucky",
+                            "items": [{"item": "ultra-ball", "quantity": 2}],
+                            "cash": 75,
+                        },
+                    }
+                ]
+            }
+
+    api = _PR1FakeApi()
+    fd = FriendsData(client_factory=lambda _u, _h: api)
+
+    # Registration automatically syncs local trainer sprite & main Buddy Pokemon.
+    snap = fd.register("Morgan", "http://127.0.0.1:8080", "dev-local")
+    assert snap["ok"] is True
+    assert len(api.profile_patches) == 1
+    assert api.profile_patches[0]["trainer_sprite"] == "steven-gen3"
+    assert api.profile_patches[0]["buddy_pokemon"]["species_id"] == 448
+    assert api.profile_patches[0]["buddy_pokemon"]["shiny"] is True
+    assert snap["account"]["buddy_pokemon"]["name"] == "Lucario"
+
+    # Friend normalization preserves PR #1 fields.
+    alice = snap["state"]["friends"][0]
+    assert alice["friendship_tier"] == "hyper"
+    assert alice["flame_days"] == 19
+    assert alice["is_lucky_friend"] is True
+    assert alice["buddy_pokemon"]["name"] == "Umbreon"
+
+    # Claiming gifts honors server-side reward payloads and emits compact reward chips.
+    claim_snap = fd.claim_gifts()
+    assert claim_snap["ok"] is True
+    assert fake_settings.get("trainer.cash") == 110
+    assert fake_db.items.get("rare-candy") == 1
+    chips = claim_snap["claimed_rewards"]
+    assert any(c["kind"] == "cash" and c["short"] == "60" for c in chips)
+    assert any(c["kind"] == "item" and c["item"] == "rare-candy" and c["short"] == "1×" for c in chips)
+
+    # Claiming Lucky-Friend rewards grants items + cash and returns chips.
+    lucky_snap = fd.claim_lucky_rewards()
+    assert lucky_snap["ok"] is True
+    assert fake_settings.get("trainer.cash") == 185
+    assert fake_db.items.get("ultra-ball") == 2
+    assert lucky_snap["state"]["unclaimed_lucky_rewards"] == 0
+

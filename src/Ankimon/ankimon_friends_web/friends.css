@@ -1,251 +1,869 @@
-/* Layout rules for the Friends screen. Colors and parts come from pixel-ui.css. */
+/* Layout rules for the Friends screen. Colors and parts come from pixel-ui.css.
+ * Never override px-button drawing or round corners (border-radius must stay 0). */
 
-.friends-stack {
+.fr-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.fr-campfire-ico {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    image-rendering: pixelated;
+}
+
+/* Sidebar: Tier list, Sort by, bottom-left You + Buddy Profile preview, + Add friend */
+.fr-sidebar-body {
     display: flex;
     flex-direction: column;
-    gap: 22px;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
 }
 
-.friends-panel {
-    padding: 16px 22px;
+.fr-side-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 
-.friends-panel-head {
+.fr-side-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--value);
+    padding: 0 8px;
+    margin-bottom: 3px;
+}
+
+.fr-nav-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 5px 10px 5px 22px;
+    font-size: 0.86rem;
 }
 
-.friends-panel-head h3 {
-    margin: 0;
-    color: var(--text-bright);
-    font-size: 1.1rem;
-    font-weight: 700;
-}
-
-.friends-count {
-    color: var(--text-muted);
-    font-size: 0.85rem;
-}
-
-.friends-summary {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-    margin: 0;
-}
-
-.friends-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+.fr-nav-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     min-width: 0;
 }
 
-.friends-stat dt {
+.fr-nav-cnt {
+    font-size: 0.78rem;
     color: var(--text-muted);
-    font-size: 0.85rem;
-    margin: 0;
+    font-variant-numeric: tabular-nums;
 }
 
-.friends-stat dd {
-    margin: 0;
-    color: var(--text-bright);
-    font-size: 1.25rem;
-    font-weight: 650;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.fr-nav-item.current .fr-nav-cnt {
+    color: var(--value);
 }
 
-.friends-list {
+.fr-sidebar-foot {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
+    padding: 12px 2px 16px;
 }
 
-.friends-item {
+.fr-self-card {
+    --step: 4px;
+    --plate: var(--bg-darker);
+    background: var(--box);
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    min-height: 52px;
-    padding: 8px 12px;
+    gap: 8px;
+    padding: 8px 9px;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
 }
 
-.friends-item-main {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+.fr-self-card:hover {
+    --plate: var(--selection);
+    --line: var(--accent-blue);
+}
+
+.fr-self-info {
     min-width: 0;
     flex: 1;
 }
 
-.friends-item-name {
+.fr-self-name {
+    font-size: 0.84rem;
+    font-weight: 700;
     color: var(--text-bright);
-    font-size: 1rem;
-    font-weight: 500;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
-.friends-item-tag {
+.fr-self-tag {
+    font-size: 0.74rem;
+    font-weight: 500;
     color: var(--text-muted);
-    font-size: 0.85rem;
-    font-weight: 400;
-    margin-left: 6px;
+    margin-left: 4px;
 }
 
-.friends-item-meta {
+.fr-self-sub {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fr-foot-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.fr-foot-actions .px-button {
+    flex: 1;
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 0.82rem;
+}
+
+.fr-foot-actions .fr-conn-btn {
+    flex: 0 0 auto;
+    padding: 4px 9px;
+}
+
+/* Main Pane */
+.fr-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+.fr-strip-wrap {
+    width: var(--page-width);
+    margin-inline: auto;
+    padding-top: 16px;
+    flex-shrink: 0;
+}
+
+.fr-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.fr-content {
+    padding: 12px 0 24px;
+}
+
+/* Fixed-height 40px top senders strip — ZERO vertical jump on unwrap, Open on LEFT! */
+.fr-gifts-strip {
+    height: 40px;
+    min-height: 40px;
+    max-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    overflow: visible;
+}
+
+.fr-gifts-strip-scroll {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+    flex: 1;
+}
+
+.fr-gifts-strip-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+.fr-sender-btn {
+    --step: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 8px;
+    font-size: 0.82rem;
+    color: var(--text-main);
+    background: transparent;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.fr-sender-btn:hover {
+    background: var(--selection);
+    color: var(--text-bright);
+}
+
+.fr-sender-btn.opened {
+    opacity: 0.62;
+}
+
+.fr-sender-btn.opened:hover {
+    opacity: 1;
+}
+
+.fr-sender-btn.flip-back {
+    color: var(--value);
+    font-weight: 600;
+}
+
+.fr-sender-avatar {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    display: block;
+}
+
+.fr-strip-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.fr-open-btn {
+    min-height: 30px;
+    padding: 4px 12px;
+    font-size: 0.82rem;
+    flex-shrink: 0;
+}
+
+.fr-refresh-mini {
+    min-height: 28px;
+    padding: 3px 9px;
+    font-size: 0.78rem;
+    flex-shrink: 0;
+}
+
+/* Turning + Sparkling Gift Unwrap (fits strictly inside 40px strip!) */
+@keyframes frGiftSpin {
+    0%   { transform: scale(0.72) rotate(0deg); opacity: 0; }
+    20%  { transform: scale(1.02) rotate(-14deg); opacity: 1; }
+    45%  { transform: scale(1.1) rotate(14deg); opacity: 1; }
+    74%  { transform: scale(1.18) rotate(180deg); filter: brightness(1.7); opacity: 1; }
+    100% { transform: scale(0.2) rotate(360deg); opacity: 0; }
+}
+
+@keyframes frSparkBurst {
+    0%   { transform: translate(0, 0) scale(0.4); opacity: 0; }
+    28%  { opacity: 1; }
+    100% { transform: translate(var(--dx), var(--dy)) scale(1.15); opacity: 0; }
+}
+
+@keyframes frLootReveal {
+    0%   { transform: scale(0.82); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes frEmberDrift {
+    0%   { transform: translateY(0); opacity: 0.9; }
+    100% { transform: translateY(-5px); opacity: 0; }
+}
+
+.fr-unwrap-center {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.fr-spin-wrap {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.fr-spin-gift {
+    width: 28px;
+    height: 28px;
+    animation: frGiftSpin 1.05s ease-in-out forwards;
+}
+
+.fr-spin-gift svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.fr-spark {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    background: var(--sc, var(--accent-blue));
+    animation: frSparkBurst 0.8s steps(5) forwards;
+    animation-delay: var(--sd, 0.42s);
+    opacity: 0;
+}
+
+.fr-loot-wrap {
+    display: inline-flex;
+    flex-shrink: 0;
+    opacity: 0;
+    animation: frLootReveal 0.24s ease-out forwards;
+    animation-delay: var(--ld, 0s);
+}
+
+.fr-loot-wrap:hover {
+    transform: translateY(-1px);
+}
+
+.fr-loot-tile {
+    --step: 3px;
+    --plate: var(--bg-card);
+    background: var(--box);
+    height: 30px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.fr-loot-tile.rar-blue {
+    --line: var(--accent-blue);
+}
+
+.fr-loot-tile.rar-rare {
+    --line: var(--badge);
+}
+
+.fr-loot-qty {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-bright);
+    font-variant-numeric: tabular-nums;
+}
+
+.fr-sprites-off-label {
+    display: none;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.ankimon-sprites-hidden .fr-sprite-el {
+    display: none !important;
+}
+
+.ankimon-sprites-hidden .fr-sprites-off-label {
+    display: inline;
+}
+
+.fr-all-done {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    color: var(--text-muted);
+}
+
+.fr-all-done strong {
+    color: var(--text-bright);
+    font-weight: 600;
+}
+
+.fr-ember-a {
+    animation: frEmberDrift 2.2s steps(3) infinite;
+}
+
+.fr-ember-b {
+    animation: frEmberDrift 2.8s steps(3) infinite 1.1s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fr-spin-gift, .fr-spark, .fr-loot-wrap, .fr-ember-a, .fr-ember-b {
+        animation: none;
+        opacity: 1;
+    }
+}
+
+/* ==========================================================================
+   P6 LARGE BORDERLESS PC GRID (Border-only stepped blue selection!)
+   ========================================================================== */
+.fr-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+    gap: 10px;
+}
+
+.fr-cell {
+    --step: 5px;
+    --plate: var(--bg-dark);
+    --line: transparent;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 12px 8px 10px;
+    background: transparent;
+    cursor: pointer;
+    min-width: 0;
+    text-align: center;
+}
+
+.fr-cell:hover {
+    --plate: var(--bg-dark);
+    --line: var(--line-soft);
+    background: var(--box);
+}
+
+.fr-cell.selected {
+    --plate: var(--bg-dark);
+    --line: var(--accent-blue);
+    background: var(--box);
+}
+
+.fr-cell-name {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-bright);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* P6 Trainer (84px) + Buddy (42px) — SAME scale in grid & right drawer! */
+.fr-duo-stage {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 3px;
+}
+
+.fr-duo-stage::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 82%;
+    height: 6px;
+    background: rgba(4, 7, 12, 0.55);
+    clip-path: polygon(
+        0 2px, 3px 2px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 2px, 100% 2px,
+        100% calc(100% - 2px), calc(100% - 3px) calc(100% - 2px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 2px), 0 calc(100% - 2px)
+    );
+    z-index: 0;
+}
+
+.light-mode .fr-duo-stage::after {
+    background: rgba(20, 32, 48, 0.14);
+}
+
+.fr-duo-unit {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: flex-end;
+    flex-shrink: 0;
+}
+
+.fr-trainer-img {
+    width: 84px;
+    height: 84px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    display: block;
+}
+
+.fr-trainer-img.sm {
+    width: 34px;
+    height: 34px;
+}
+
+.fr-buddy-box {
+    width: 42px;
+    height: 42px;
+    margin-left: -16px;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.fr-buddy-box.sm {
+    width: 22px;
+    height: 22px;
+    margin-left: -8px;
+}
+
+.fr-buddy-img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    image-rendering: pixelated;
+    display: block;
+}
+
+/* Icons & quiet non-dominant red flame */
+.fr-ico-18 { width: 18px; height: 18px; display: inline-flex; flex-shrink: 0; }
+.fr-ico-16 { width: 16px; height: 16px; display: inline-flex; flex-shrink: 0; }
+.fr-ico-14 { width: 14px; height: 14px; display: inline-flex; flex-shrink: 0; }
+.fr-ico-18 img, .fr-ico-16 img, .fr-ico-14 img,
+.fr-ico-18 svg, .fr-ico-16 svg, .fr-ico-14 svg {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+    display: block;
+}
+
+.fr-flame {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--danger);
+    font-variant-numeric: tabular-nums;
+}
+
+.fr-flame.off {
+    color: var(--text-muted);
+    opacity: 0.65;
+    font-weight: 500;
+}
+
+.fr-flame svg {
+    width: 11px;
+    height: 13px;
+    display: block;
+}
+
+/* ==========================================================================
+   RIGHT PC PROFILE DRAWER (Exact same 84/42 sprites, centered ring, bottom-right Unfriend)
+   ========================================================================== */
+.fr-drawer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 18px 16px;
+}
+
+.fr-drawer.hidden {
+    display: none;
+}
+
+.fr-drawer-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.fr-drawer-close:hover {
+    color: var(--text-bright);
+    background: var(--selection);
+}
+
+.fr-drawer-portrait {
+    display: flex;
+    justify-content: center;
+    padding: 18px 0 4px;
+}
+
+.fr-drawer-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 2px;
+}
+
+.fr-drawer-name-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.fr-drawer-name {
+    font-size: 1.22rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+
+.fr-drawer-tag {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    font-family: monospace;
+}
+
+.fr-drawer-tier {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.86rem;
+    color: var(--value);
+}
+
+.fr-drawer-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.84rem;
+}
+
+.fr-stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.fr-stat-k {
+    color: var(--text-muted);
+}
+
+.fr-stat-v {
+    color: var(--text-bright);
+    font-weight: 600;
+}
+
+/* Centered Poké Ball progress ring */
+.fr-ring-centered {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 0 4px;
+    text-align: center;
+}
+
+.fr-ring-wrap {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.fr-ring-wrap svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.fr-ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.fr-ring-label {
+    font-size: 0.86rem;
+    font-weight: 650;
+    color: var(--text-bright);
+}
+
+.fr-ring-sub {
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.fr-drawer-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.fr-drawer-actions .fr-send-hero {
+    width: 100%;
+    min-height: 42px;
+    padding: 8px 18px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    justify-content: center;
+}
+
+.fr-drawer-actions .fr-secondary-btn {
+    width: 100%;
+    min-height: 32px;
+}
+
+.fr-drawer-footer {
+    margin-top: auto;
+    padding-top: 10px;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.fr-drawer-footer .px-button {
+    min-height: 30px;
+    padding: 4px 12px;
+    font-size: 0.82rem;
+    color: var(--danger);
+}
+
+/* ==========================================================================
+   SETUP / EMPTY STATES & MODALS (Add friend, Connection, Unfriend)
+   ========================================================================== */
+.fr-setup-card {
+    max-width: 520px;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.fr-setup-card h3 {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+
+.fr-setup-copy {
+    font-size: 0.88rem;
+    color: var(--text-muted);
+}
+
+.fr-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.fr-form-field label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--value);
+}
+
+.fr-input-box {
+    display: flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 11px;
+}
+
+.fr-input-box input {
+    width: 100%;
+    color: var(--text-bright);
+    outline: none;
+    font-size: 0.88rem;
+}
+
+.fr-row-actions {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
 }
 
-.friends-item-actions {
+.fr-row-actions.end {
+    justify-content: flex-end;
+}
+
+.fr-code-row {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 10px;
-    flex-shrink: 0;
+    padding: 8px 11px;
+    background: var(--bg-darker);
 }
 
-.friends-form {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-}
-
-.friends-field-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.friends-field-row label {
-    color: var(--value);
-    font-size: 0.85rem;
-    font-weight: 600;
-}
-
-.friends-field-row input.px-field {
-    width: 100%;
-    height: 38px;
-    padding: 0 12px;
-    color: var(--text-bright);
-    font: inherit;
-    font-size: 0.94rem;
-    outline: none;
-}
-
-.friends-inline-form {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-.friends-inline-form input.px-field {
-    flex: 1;
-    min-width: 180px;
-    height: 38px;
-    padding: 0 12px;
-    color: var(--text-bright);
-    font: inherit;
-    font-size: 0.94rem;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    outline: none;
-}
-
-.friends-actions-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-
-.friends-code-text {
-    color: var(--value);
-    font-size: 1.05rem;
-    font-weight: 650;
-    letter-spacing: 1.5px;
-}
-
-.friends-empty {
-    color: var(--text-muted);
-    font-size: 0.94rem;
-    padding: 10px 0 6px;
-    margin: 0;
-}
-
-.friends-muted {
-    color: var(--text-muted);
-    font-size: 0.85rem;
-    margin: 0;
-}
-
-.friends-hyper-text {
-    color: var(--reward);
+.fr-code-mono {
+    font-family: monospace;
     font-size: 0.94rem;
     font-weight: 600;
-    margin: 0;
-}
-
-.friends-meta-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 20px;
-    margin: 0;
-}
-
-.friends-meta-grid dt {
-    color: var(--text-muted);
-    font-size: 0.82rem;
-    margin: 0;
-}
-
-.friends-meta-grid dd {
     color: var(--text-bright);
-    font-size: 0.92rem;
-    margin: 2px 0 0;
-    word-break: break-all;
+    letter-spacing: 0.04em;
 }
 
-.friends-nav-count {
-    margin-left: auto;
+.fr-empty {
+    padding: 24px 8px;
     color: var(--text-muted);
-    font-size: 0.82rem;
+    font-size: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
 }
 
-.friends-danger-text {
+.fr-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(6, 10, 16, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.fr-modal-backdrop.hidden {
+    display: none;
+}
+
+.fr-modal-card {
+    width: min(440px, 100%);
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.fr-modal-title {
+    font-size: 1.06rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+
+.fr-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.fr-danger-btn {
     color: var(--danger);
 }
 
 @media (max-width: 760px) {
-    .friends-panel {
-        padding: 14px 16px;
-    }
-
-    .friends-summary {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .friends-item {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 10px;
-    }
-
-    .friends-item-actions {
-        justify-content: flex-end;
-    }
-
-    .friends-meta-grid {
-        grid-template-columns: 1fr;
+    .fr-grid {
+        grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
     }
 }

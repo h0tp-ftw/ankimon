@@ -7,7 +7,6 @@ and WebView updates stay strictly on the GUI thread.
 
 from __future__ import annotations
 
-import json
 import threading
 from typing import Any, Callable
 
@@ -113,14 +112,26 @@ class FriendsBridge(QObject):
         client = self._data.build_client(ctx["api_url"], ctx["client_header"])
         token = ctx["token"]
         etag = ctx["etag"]
+        pending_profile = ctx.get("pending_profile")
 
         def worker():
-            return client.get_social_state(token, if_none_match=etag)
+            synced_profile = None
+            req_etag = etag
+            if pending_profile:
+                try:
+                    client.update_profile(token, **pending_profile)
+                    synced_profile = pending_profile
+                    req_etag = None
+                except FriendsApiError:
+                    pass
+            res = client.get_social_state(token, if_none_match=req_etag)
+            return res, synced_profile
 
         def on_main(ok: bool, result: Any):
             if not ok:
                 return self._data.snapshot(error=result.message)
-            return self._data.apply_sync(result)
+            res, synced_profile = result
+            return self._data.apply_sync(res, synced_profile=synced_profile)
 
         return self._dispatch("sync", worker, on_main)
 
@@ -139,24 +150,72 @@ class FriendsBridge(QObject):
             return self._data.snapshot(error=exc.message)
 
         client = self._data.build_client(ctx["api_url"], ctx["client_header"])
+        local_profile = ctx.get("local_profile") or {}
 
         def worker():
             reg = client.register(cleaned_name)
-            initial_sync = client.get_social_state(str(reg["bearer_token"]))
-            return reg, initial_sync
+            token = str(reg["bearer_token"])
+            synced_profile = None
+            if local_profile:
+                try:
+                    client.update_profile(token, **local_profile)
+                    synced_profile = local_profile
+                except FriendsApiError:
+                    pass
+            initial_sync = client.get_social_state(token)
+            return reg, initial_sync, synced_profile
 
         def on_main(ok: bool, result: Any):
             if not ok:
                 return self._data.snapshot(error=result.message)
-            reg, initial_sync = result
+            reg, initial_sync, synced_profile = result
             return self._data.apply_register(
                 reg,
                 api_url=ctx["api_url"],
                 client_header=ctx["client_header"],
                 initial_sync=initial_sync,
+                synced_profile=synced_profile,
             )
 
         return self._dispatch("register", worker, on_main)
+
+    @pyqtSlot(str, result="QVariant")
+    def updateProfile(self, display_name: str):
+        cleaned = (display_name or "").strip()
+        if cleaned and not _DISPLAY_NAME_RE.match(cleaned):
+            return self._data.snapshot(
+                error="Display name must be 2–24 characters using letters, numbers, spaces, '_' or '-'."
+            )
+        try:
+            ctx = self._data.request_context(force=True)
+        except FriendsApiError as exc:
+            return self._data.snapshot(error=exc.message)
+        if not ctx["token"]:
+            return self._data.snapshot(error="Register your Friends profile first.")
+
+        client = self._data.build_client(ctx["api_url"], ctx["client_header"])
+        token = ctx["token"]
+        local_profile = ctx.get("local_profile") or {}
+        kwargs = dict(local_profile)
+        if cleaned:
+            kwargs["display_name"] = cleaned
+        if not kwargs:
+            return self._data.snapshot(message="Profile is already up to date.")
+
+        def worker():
+            prof = client.update_profile(token, **kwargs)
+            sync_result = client.get_social_state(token)
+            return prof, sync_result
+
+        def on_main(ok: bool, result: Any):
+            if not ok:
+                return self._data.snapshot(error=result.message)
+            prof, sync_result = result
+            return self._data.apply_profile_update(
+                prof, sync_result, synced_profile=local_profile or None
+            )
+
+        return self._dispatch("update_profile", worker, on_main)
 
     @pyqtSlot(result="QVariant")
     def createInvite(self):
@@ -303,3 +362,28 @@ class FriendsBridge(QObject):
             return self._data.apply_claim_hyper_rewards(res, sync_result)
 
         return self._dispatch("claim_hyper", worker, on_main)
+
+    @pyqtSlot(result="QVariant")
+    def claimLuckyRewards(self):
+        try:
+            ctx = self._data.request_context(force=True)
+        except FriendsApiError as exc:
+            return self._data.snapshot(error=exc.message)
+        if not ctx["token"]:
+            return self._data.snapshot(error="Register your Friends profile first.")
+
+        client = self._data.build_client(ctx["api_url"], ctx["client_header"])
+        token = ctx["token"]
+
+        def worker():
+            res = client.claim_lucky_rewards(token)
+            sync_result = client.get_social_state(token)
+            return res, sync_result
+
+        def on_main(ok: bool, result: Any):
+            if not ok:
+                return self._data.snapshot(error=result.message)
+            res, sync_result = result
+            return self._data.apply_claim_lucky_rewards(res, sync_result)
+
+        return self._dispatch("claim_lucky", worker, on_main)

@@ -249,10 +249,40 @@ class FriendsApiClient:
             raise FriendsApiError(status, "Could not claim gifts.")
         return data
 
+    def update_profile(
+        self,
+        token: str,
+        *,
+        display_name: Optional[str] = None,
+        trainer_sprite: Optional[str] = None,
+        buddy_pokemon: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if display_name is not None:
+            payload["display_name"] = display_name.strip()
+        if trainer_sprite is not None:
+            payload["trainer_sprite"] = trainer_sprite.strip()
+        if buddy_pokemon is not None:
+            payload["buddy_pokemon"] = buddy_pokemon
+        if not payload:
+            raise FriendsApiError(400, "No profile fields to update.")
+        status, _, data = self._request(
+            "PATCH", "/v1/profile", token=token, payload=payload
+        )
+        if status != 200 or not isinstance(data, dict):
+            raise FriendsApiError(status, "Could not update trainer profile.")
+        return data
+
     def claim_hyper_rewards(self, token: str) -> dict[str, Any]:
         status, _, data = self._request("POST", "/v1/hyper/claim", token=token)
         if status != 200 or not isinstance(data, dict):
             raise FriendsApiError(status, "Could not claim Hyper-Friend rewards.")
+        return data
+
+    def claim_lucky_rewards(self, token: str) -> dict[str, Any]:
+        status, _, data = self._request("POST", "/v1/lucky/claim", token=token)
+        if status != 200 or not isinstance(data, dict):
+            raise FriendsApiError(status, "Could not claim Lucky-Friend rewards.")
         return data
 
 

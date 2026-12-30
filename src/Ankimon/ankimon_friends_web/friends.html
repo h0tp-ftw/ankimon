@@ -9,62 +9,51 @@
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261227.1">
-    <link rel="stylesheet" href="friends.css?v=20261229.1">
+    <link rel="stylesheet" href="friends.css?v=20261230.1">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="dark-mode pixel-ui">
-    <div class="app-container">
+    <div id="friends-app" class="app-container">
 
         <aside class="sidebar">
             <div class="sidebar-header">
                 <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="friends">
                     <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
-                        <img src="../user_files/sprites/items/friend-ball.png" class="app-logo icon-item-sprite" alt="">
+                        <img src="../addon_sprites/items/campfire.png" class="app-logo icon-item-sprite" alt="">
                         <h1>Friends</h1>
                     </button>
                 </div>
             </div>
 
-            <nav id="friends-nav" class="sidebar-nav" aria-label="Friends sections"></nav>
+            <nav id="friends-sidebar" class="sidebar-nav fr-sidebar-body" aria-label="Friends filters and sort"></nav>
 
-            <div class="sidebar-actions">
-                <button id="refresh-btn" class="px-button primary" type="button">Refresh</button>
-            </div>
+            <div id="friends-sidebar-foot" class="fr-sidebar-foot"></div>
         </aside>
 
-        <main class="main-content">
-            <header class="top-bar">
-                <h2 id="section-title" class="page-title">Friends</h2>
-                <select id="section-select" class="page-select" aria-label="Friends section"></select>
-                <div id="search-wrap" class="search-container px-field">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
-                    </svg>
-                    <input id="friends-search" type="text" placeholder="Search friends" aria-label="Search friends" aria-keyshortcuts="/" autocomplete="off">
-                    <kbd class="px-field" aria-hidden="true">/</kbd>
-                    <button id="clear-search" class="hidden" type="button" aria-label="Clear search">×</button>
-                </div>
-            </header>
+        <main class="main-content fr-main">
+            <h2 class="page-title fr-sr-only">Friends</h2>
 
-            <div class="content-scroll">
-                <div id="friends-content" class="page-content"></div>
-            </div>
+            <div id="friends-strip" class="fr-strip-wrap"></div>
 
-            <div id="friends-help" class="page-help px-box px-dialogue" role="status" aria-atomic="true">
-                <img src="../user_files/sprites/items/friend-ball.png" class="icon-item-sprite" alt="">
-                <div>
-                    <p id="help-text">Connect to a Friends server to share daily gifts and build streaks.</p>
-                    <p id="help-detail">Only syncs when you open Friends or click Refresh.</p>
-                </div>
+            <div class="content-scroll fr-scroll">
+                <div id="friends-content" class="page-content fr-content"></div>
             </div>
         </main>
+
+        <aside id="friends-drawer" class="page-panel fr-drawer hidden" aria-label="Friend details"></aside>
     </div>
 
-    <div id="toast" class="shop-toast px-notch" role="status"></div>
+    <div id="friends-modal" class="fr-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fr-modal-title">
+        <div class="px-box fr-modal-card">
+            <h3 id="fr-modal-title" class="fr-modal-title"></h3>
+            <div id="fr-modal-body" class="fr-modal-body"></div>
+        </div>
+    </div>
 
-    <script src="../web/pixel-menu.js?v=20261224"></script>
-    <script src="../ankimon_items_web/nav-switcher.js?v=20261229.1"></script>
-    <script src="friends.js?v=20261229.1"></script>
+    <div id="toast" class="shop-toast px-notch" role="status" aria-live="polite"></div>
+
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261230.1"></script>
+    <script src="friends.js?v=20261230.1"></script>
 </body>
 </html>

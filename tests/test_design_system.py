@@ -153,8 +153,8 @@ def test_shared_layout_loads_between_the_parts_and_the_page(name):
     shell, layout = sheets[pixel + 1 : pixel + 3]
     assert shell.split("/")[-1] == "pixel-shell.css" and layout == LAYOUTS[name]
     assert "page-title" in page
-    # Items and the PC explain things in a panel instead of the dialogue box.
-    assert ("page-panel" if name in ("items", "pc") else "page-help") in page
+    # Items, the PC, and Friends explain things in a panel instead of the dialogue box.
+    assert ("page-panel" if name in ("items", "pc", "friends") else "page-help") in page
 
 
 @pytest.mark.parametrize("name", SCREENS)
