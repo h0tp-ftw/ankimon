@@ -651,3 +651,56 @@ def test_transform_reports_status_cured_by_copied_ability(monkeypatch):
     )
     next_state = bridge.prepare_battle_state(ditto, next_foe, None, 1)
     assert next_state.user.active.status is None
+
+
+def test_mobile_turn_moves_filters_transform_against_status_only_foe(monkeypatch):
+    from Ankimon.functions import mobile_sync
+
+    mew = _battler(
+        "mew",
+        130,
+        ["Transform", "Psychic"],
+        ability="synchronize",
+        types=("psychic",),
+        pokemon_id=151,
+    )
+    magikarp = _battler(
+        "magikarp",
+        50,
+        ["Splash"],
+        ability="swiftswim",
+        types=("water",),
+        pokemon_id=129,
+    )
+    monkeypatch.setattr(mobile_sync.random, "choice", lambda seq: seq[0])
+
+    assert mobile_sync._mobile_turn_moves(mew, magikarp, None, 1, 1.0) == (
+        "Psychic",
+        "Splash",
+    )
+    assert mobile_sync._mobile_turn_moves(magikarp, mew, None, 1, 1.0) == (
+        "Splash",
+        "Psychic",
+    )
+
+    pikachu = _battler(
+        "pikachu",
+        110,
+        ["Thunderbolt"],
+        ability="static",
+        types=("electric",),
+        pokemon_id=25,
+    )
+    assert mobile_sync._mobile_turn_moves(mew, pikachu, None, 1, 1.0) == (
+        "Transform",
+        "Thunderbolt",
+    )
+
+    forced_state = SimpleNamespace(
+        user=SimpleNamespace(active=SimpleNamespace(id="mew", forced_move=lambda: "Transform")),
+        opponent=SimpleNamespace(active=SimpleNamespace(forced_move=lambda: None)),
+    )
+    assert mobile_sync._mobile_turn_moves(mew, magikarp, forced_state, 0, 1.0) == (
+        "Transform",
+        "Splash",
+    )
