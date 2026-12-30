@@ -1110,6 +1110,42 @@ def test_undo_restores_pending_mobile_encounter_on_resolve_and_dismiss(
     assert reopened["enemy_pokemon"].level == 42
 
 
+def test_previewing_next_unfinished_battle_does_not_block_undo(mobile, monkeypatch):
+    s = mobile
+    with s.db._get_connection() as conn:
+        conn.execute("DELETE FROM pending_mobile_battles")
+    _bash_turns(monkeypatch, s, lambda turn: True, win_on=4)
+    wild = s.sync._generate_encounter()
+    levels = iter([42, 77])
+    monkeypatch.setattr(
+        s.sync,
+        "_generate_encounter",
+        lambda *args, **kwargs: {**wild, "level": next(levels)},
+    )
+
+    _queue(s.db, 2, first=600)
+    assert s.preview()["unfinished"]
+    saved_a = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved_a is not None and saved_a["level"] == 42
+
+    _queue(s.db, 3, first=602)
+    battle_a = s.preview()
+    assert not battle_a["unfinished"]
+    before_commit = s.rows()
+    assert s.commit("defeat", battle_a)["success"]
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) is None
+
+    # Previewing the remaining review as an unfinished battle B writes a new
+    # snapshot without awarding anything; A's rewards must remain undoable.
+    assert s.preview()["unfinished"]
+    saved_b = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved_b is not None and saved_b["level"] == 77
+
+    assert s.undo.undo(s.db, s.undo.latest(s.db)["id"]) == 4
+    assert s.rows() == before_commit
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) == saved_a
+
+
 def test_pending_encounter_restores_turn_one_rng_state_across_replay_and_bulk(
     mobile, monkeypatch
 ):

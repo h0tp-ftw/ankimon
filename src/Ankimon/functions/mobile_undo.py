@@ -69,8 +69,14 @@ def _rows(conn, tables, *, subset=None):
 
 def _stamp(action, state):
     # Include the old rows as well. A corrupt receipt must not become an edit.
+    # Previewing another unfinished battle updates the snapshot without
+    # awarding anything, so don't let it block undoing the previous rewards.
     current = {
-        table: [state[table].get(key) for key, _ in rows]
+        table: [
+            state[table].get(key)
+            for key, _ in rows
+            if not (table == "user_data" and key == "pending_mobile_encounter")
+        ]
         for table, rows in action["before"].items()
     }
     return _hash(_encode([action["id"], action["kind"], action["before"], current]))
