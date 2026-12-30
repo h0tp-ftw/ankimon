@@ -461,8 +461,7 @@
         // A paste counts anywhere in the window.
         popUp.addEventListener('paste', (e) => {
             e.preventDefault();
-            const text = e.clipboardData?.getData('text') || '';
-            if (now && text.trim()) paste(text);
+            if (now) paste((e.clipboardData?.getData('text') || '').trim());
         });
         popUp.addEventListener('close', () => {
             const trade = now;

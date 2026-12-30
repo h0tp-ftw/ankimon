@@ -474,6 +474,42 @@ def test_a_partner_can_be_done_with_their_own_earlier_code(desk, restart, renewe
     assert saved(shown(desk.swap("pikachu", view["offer"]))["new"])["level"] == 30
 
 
+VAPOREON = EEVEE.replace("-200,133", "-200,134")
+
+
+@pytest.mark.parametrize("messages", [["{password}"], ["{code} {password}"], ["{code}", "{password}"]])
+def test_a_partner_can_be_done_before_the_own_one_became_the_same(desk, restart, messages):
+    """The own Eevee evolves into a Vaporeon after the trade for one, and the player starts over."""
+    services.db.save_pokemon({**saved("pikachu"), "id": 133, "name": "eevee"})
+    shown(desk.open("pikachu"))
+    own = desk.text("pikachu", "code")
+    view = shown(desk.paste("pikachu", VAPOREON))
+    desk.text("pikachu", "password")
+    password = password_for(view, VAPOREON)
+    services.db.save_pokemon({**saved("pikachu"), "id": 134, "name": "vaporeon"})
+    shown(desk.renew("pikachu"))
+    desk = restart()
+    shown(desk.open("pikachu"))
+    for message in messages:
+        view = shown(desk.paste("pikachu", message.format(code=VAPOREON, password=password)))
+    assert (view["code"], view["their_code"], view["their_password"]) == (own, VAPOREON, password)
+    assert view["leaves"]["name"] == "Vaporeon" and view["grown"] is True
+    assert view == shown(restart().open("pikachu")), "It was not saved."
+    desk.text("pikachu", "password")
+    assert saved(shown(desk.swap("pikachu", view["offer"]))["new"])["id"] == 134
+
+
+def test_two_of_the_same_are_still_refused(desk):
+    """Only a trade that both began before that can go on."""
+    services.db.save_pokemon({**saved("pikachu"), "id": 133, "name": "eevee"})
+    shown(desk.open("pikachu"))
+    desk.text("pikachu", "code")
+    services.db.save_pokemon({**saved("pikachu"), "id": 134, "name": "vaporeon"})
+    shown(desk.renew("pikachu"))
+    assert why(desk.paste("pikachu", VAPOREON)) == "Both are Vaporeon. Trade two different Pokémon."
+    assert why(desk.paste("pikachu", f"{WRONG}02")).startswith("This is a password.")
+
+
 def test_the_earlier_codes_of_a_partner_can_be_damaged(desk, restart):
     shown(desk.open("pikachu"))
     desk.text("pikachu", "code")

@@ -189,7 +189,12 @@ class TradeDesk:
         arriving = received_pokemon(theirs)
         name = self._name(arriving)
         if theirs.species == mine.species:
-            raise Refused(f"Both are {name}. Trade two different Pokémon.")
+            # The own one can have evolved into the same since. The partner can still finish
+            # the trade that both began before that.
+            mine = self._code_from_before(theirs)
+            if not mine:
+                raise Refused(f"Both are {name}. Trade two different Pokémon.")
+            trade["sent"] = True
         # A code without a version comes from Ankimon 2.03 or older. That can't read the
         # normal one: this player would lose the Pokémon and the partner would keep theirs.
         if mine.versioned != theirs.versioned:
@@ -205,6 +210,20 @@ class TradeDesk:
             trade["sent"] = bool(copied)
         self._put_aside(theirs.code)
         trade.update(mine=mine, theirs=theirs, arriving=arriving, password="")
+
+    def _code_from_before(self, theirs):
+        """The last own code that the partner could trade for this one, if it was here already."""
+        trade = self._trade
+        if theirs.code not in trade["their_codes"]:
+            return None
+        for mine in reversed(self._own_codes()):
+            if mine.species != theirs.species and mine.versioned == theirs.versioned:
+                return mine
+        return None
+
+    def _own_codes(self):
+        """All that the player has copied for this Pokémon"""
+        return [_offer(code) for code in (*self._trade["earlier"], *self._trade["codes"])]
 
     def _put_aside(self, new=""):
         """Keep the partner's last code. Messages can cross, and theirs can be made for that one."""
@@ -222,17 +241,21 @@ class TradeDesk:
         if not code and not password:
             what = "password" if trade["theirs"] else "trade code"
             raise Refused(f"That isn't a {what}.")
-        is_new = False
+        theirs = None
         if code:
             own = trade["mine"].code, trade_code(trade["record"])
             if code in (*own, *trade["earlier"], *trade["codes"]):
                 raise Refused("This is your own code. Paste the one from your partner.")
             theirs = self._read(code)
-            is_new = theirs != trade["theirs"]
-            if is_new:
-                self._take(theirs)
-            elif not password and trade["sent"] and not trade["password"]:
-                raise Refused("This is their code again. Now paste their password.")
+        # First of all: whatever has changed here since, a partner who is done can't go back.
+        if password and self._is_for_an_earlier_code(password, theirs):
+            self._remember()
+            return self._view()
+        is_new = theirs is not None and theirs != trade["theirs"]
+        if is_new:
+            self._take(theirs)
+        elif code and not password and trade["sent"] and not trade["password"]:
+            raise Refused("This is their code again. Now paste their password.")
         if password:
             try:
                 self._check(password)
@@ -251,8 +274,6 @@ class TradeDesk:
         mine, theirs = passwords(trade["mine"], trade["theirs"])
         if password == mine:
             raise Refused("This is your own password. Paste the one from your partner.")
-        if self._is_for_an_earlier_code(password):
-            return
         if password[-2:] < theirs[-2:]:
             raise Refused("Your partner needs a newer Ankimon for this trade.")
         if password[-2:] > LOCKED_VERSION:
@@ -264,14 +285,14 @@ class TradeDesk:
             )
         trade.update(password=password, sent=True)
 
-    def _is_for_an_earlier_code(self, password):
+    def _is_for_an_earlier_code(self, password, pasted=None):
         """Whether the partner has used codes from before the last ones, and is done by now.
 
         Without this, the partner would have the Pokémon and this player nothing for it.
         """
         trade = self._trade
-        own = [_offer(code) for code in (*trade["earlier"], *trade["codes"])]
-        for theirs in (trade["theirs"], *self._their_earlier_codes()):
+        own = self._own_codes()
+        for theirs in filter(None, (pasted, trade["theirs"], *self._their_earlier_codes())):
             for mine in reversed(own):
                 # An older Ankimon can't finish a trade with a normal code.
                 if mine.species == theirs.species or (mine.versioned and not theirs.versioned):

@@ -2135,7 +2135,8 @@ def endings(pc):
         window.film = async (name) => {
             window.landed = null;
             await TradeShow.fetch(name);
-            TradeShow.shows[name].rate = 24;  // What a moving show paints depends on the time alone, so fewer will do.
+            const show = TradeShow.shows[name];
+            if (show.rate > 24) show.rate = 12;  // What a moving show paints depends on the time alone, so fewer will do.
             TradeShow.play(name, {
                 view, popUp: document.getElementById('trade-dialog'), typeColor: (type) => `var(--type-${type})`,
                 land: (x, y) => { window.landed = [x, y]; }, sprite: async () => view.theirs.picture,
@@ -2143,7 +2144,7 @@ def endings(pc):
         };
         return true;
     })()""")
-    looks = ((SIZES[0], "dark", False), (SIZES[2], "light", True))
+    looks = ((SIZES[1], "dark", False), (SIZES[2], "light", True))
     for (width, height), theme, hidden in looks:
         pc.window.resize(width, height)
         pc.until(lambda: pc.read("innerWidth"), width, "the size")
@@ -2163,9 +2164,9 @@ def endings(pc):
             pc.read("TradeShow.turn('rest', 4000) && 0")
             assert pc.read(phase) == after, f"{where}: it stops"
             if name == "seasons":  # In another window, its last picture is made again.
-                pc.window.resize(*SIZES[1])
+                pc.window.resize(*SIZES[0])
                 wide = f"(({layers}[0]?.clientWidth ?? 0) - innerWidth) >> 2"
-                pc.until(lambda: (pc.read("innerWidth"), pc.read(wide)), (SIZES[1][0], 0), "the new size")
+                pc.until(lambda: (pc.read("innerWidth"), pc.read(wide)), (SIZES[0][0], 0), "the new size")
                 pc.window.resize(width, height)
                 pc.until(lambda: (pc.read("innerWidth"), pc.read(wide)), (width, 0), "the old size")
             pc.read("TradeShow.end()")
