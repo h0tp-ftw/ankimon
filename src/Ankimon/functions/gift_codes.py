@@ -255,7 +255,7 @@ def giver_name(name):
 def why_not_traded(pokemon):
     """Why the player can't trade the Pokémon with this record, or "" if they can.
 
-    Only this decides it for the PC and the trade window. Both also refuse the one in battle.
+    Only this decides it. The PC also refuses the one in battle.
     """
     gift_id = pokemon.get("gift_id")
     if not gift_id or services.db.is_gift_tradable(gift_id):

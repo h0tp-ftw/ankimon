@@ -1,5 +1,6 @@
 import pytest
 import sys
+import types
 import importlib.util
 from pathlib import Path
 from unittest.mock import MagicMock, patch, call
@@ -29,33 +30,6 @@ pokemon_trade_module = importlib.util.module_from_spec(spec)
 sys.modules["Ankimon.pyobj.pokemon_trade"] = pokemon_trade_module
 spec.loader.exec_module(pokemon_trade_module)
 check_and_award_monthly_pokemon = pokemon_trade_module.check_and_award_monthly_pokemon
-
-
-@pytest.mark.parametrize("legacy", [False, True])
-@pytest.mark.parametrize(
-    "attacks",
-    [
-        ["nihillight", "heatcrash", "kingsshield"],
-        ["Nihil Light", "Heat Crash", "King's Shield"],
-    ],
-)
-def test_trade_codes_preserve_form_moves(legacy, attacks):
-    trade = pokemon_trade_module.PokemonTrade.__new__(pokemon_trade_module.PokemonTrade)
-    trade.moves_file_path = _src / "Ankimon" / "data_files" / "moves.json"
-    trade.attacks = attacks
-    fields = [10301, 50, 0, 0, *([0] * 6), *([31] * 6)]
-    if not legacy:
-        fields = [-200, *fields, 12]
-    code = ",".join([*map(str, fields), trade.attack_ids()])
-    canonical = pokemon_trade_module.parse_to_canonical(code)
-    move_ids = [int(value) for value in canonical.split(",")[-4:]]
-    assert move_ids == [920, 535, 588, 33]
-    assert [trade.find_move_by_num(n)["name"] for n in move_ids[:3]] == [
-        "Nihil Light",
-        "Heat Crash",
-        "King's Shield",
-    ]
-    assert trade.find_move_by_name("missing move") == 33
 
 
 class MockLogger:
@@ -1049,12 +1023,11 @@ def test_cancelling_deferred_monthly_prompt_releases_request(monthly_case, monke
     assert pokemon_trade_module.services._monthly_challenge_request is None
 
 
-def test_monthly_challenge_and_traded_shedinja_have_one_hp():
-    """A Shedinja from a monthly challenge or a trade code has 1 HP (#1109).
+def test_monthly_challenge_shedinja_has_one_hp():
+    """A Shedinja from a monthly challenge has 1 HP (#1109). test_trading.py: from a trade.
 
-    Both calculations ask ``database_manager`` for the species rule, so run
-    them against the genuine module rather than whatever copy of it earlier
-    test files left in ``sys.modules``.
+    It asks ``database_manager`` for the species rule, so run it against the genuine
+    module rather than whatever copy of it earlier test files left in ``sys.modules``.
     """
     with isolated_modules(extra=("Ankimon.pyobj.database_manager",)):
         challenge = pokemon_trade_module.create_monthly_challenge_pokemon(
@@ -1077,25 +1050,19 @@ def test_monthly_challenge_and_traded_shedinja_have_one_hp():
         )
         assert challenge["current_hp"] == 1
 
-        trade = pokemon_trade_module.PokemonTrade.__new__(
-            pokemon_trade_module.PokemonTrade
-        )
-        assert (
-            trade.calculate_max_hp(
-                1,
-                33,
-                {"hp": 252},
-                {"hp": 31},
-                pokemon_id=292,
-                pokemon_name="shedinja",
-            )
-            == 1
-        )
-        # By name alone, and any other species keeps the formula.
-        assert (
-            trade.calculate_max_hp(1, 33, {"hp": 0}, {"hp": 0}, pokemon_name="Shedinja")
-            == 1
-        )
-        assert (
-            trade.calculate_max_hp(61, 33, {"hp": 0}, {"hp": 12}, pokemon_id=291) == 87
-        )
+
+@pytest.mark.parametrize("window_open", [True, False])
+def test_an_award_shows_up_in_an_open_pc(monkeypatch, window_open):
+    told = []
+    singletons = types.ModuleType("Ankimon.singletons")
+    if window_open:
+        singletons.notify_stats_changed = lambda: told.append(True)
+    monkeypatch.setitem(sys.modules, "Ankimon.singletons", singletons)
+    monkeypatch.setattr(
+        pokemon_trade_module,
+        "show_warning_with_traceback",
+        lambda **_: told.append("a message"),
+    )
+    pokemon_trade_module._refresh_collection(lambda: told.append("callback"))
+    # It is saved, so a screen that can't refresh is not worth a message.
+    assert told == (["callback", True] if window_open else ["callback"])

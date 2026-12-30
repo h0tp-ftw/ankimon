@@ -182,7 +182,7 @@ def _pc_action(rng, ask):
             ("takeItem", iid),
             ("makeActive", iid),
             ("evolve", iid, rng.choice([route["id"] for route in routes] + [1])),
-            ("trade", iid),
+            ("openTrade", iid),
             ("release", iid),
         ]
     )

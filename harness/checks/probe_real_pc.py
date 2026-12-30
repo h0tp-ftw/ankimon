@@ -1908,8 +1908,8 @@ def release(pc):
 
 
 def trade(pc):
-    """The trade window opens for the Pokémon on the page, once that has its answer."""
-    from PyQt6.QtWidgets import QDialog
+    """Two codes, two passwords and one question, and the Pokémon from the code is there."""
+    from Ankimon.functions import trading
 
     def claim(**fields):
         """What the save knows about the gift besides its Pokémon."""
@@ -1919,24 +1919,128 @@ def trade(pc):
                    (key, db._obfuscate({"individual_id": key, **fields})))
         db._get_connection().commit()
 
-    opened, stand_in = [], QDialog.exec
-    QDialog.exec = lambda window: opened.append(window.windowTitle()) or 0
-    try:
-        pc.open("filler-15")
-        pc.click("#trade")
-        assert _wait_until(lambda: opened, 5), "no trade window"
-        # A gift is traded like any other, as long as the giver doesn't mind.
-        pc.save("filler-15", gift_id="probe", gift_from=HTML_NAME)
-        claim(gift_tradable=True)
-        pc.window.refresh_live_screen()
-        pc.says("#pc-name .px-gift", pc.name("filler-15"))
-        assert pc.read("document.querySelector('#trade').ariaDisabled") == "false"
-        pc.click("#trade")
-        assert _wait_until(lambda: len(opened) == 2, 5), "no trade window for a gift"
-    finally:
-        QDialog.exec = stand_in
-    assert all(pc.name("filler-15").lower() in title.lower() for title in opened), opened
-    assert pc.saved("filler-15") and pc.text("#pc-name") == pc.name("filler-15")
+    clipboard = QApplication.clipboard()
+    pop_up = "#trade-dialog[open]"
+
+    def paste(text):
+        clipboard.setText(text)
+        pc.press(Key.Key_V, modifier=Qt.KeyboardModifier.ControlModifier)
+
+    def at(step):
+        pc.until(lambda: pc.read("document.querySelector('#trade-dialog > .px-box').dataset.step"), step, "step")
+
+    # No other part looks at a Heracross. From now on, the player has met it.
+    partner = {**pc.saved("riolu"), "id": 214, "level": 41, "gender": "F", "shiny": True, "attacks": ["aurasphere"]}
+    theirs = trading.trade_code(partner)
+    before = pc.saved("tangela")
+    pc.save("tangela", held_item="leftovers", nickname="<b>Vines</b>")
+    leftovers = pc.owned("leftovers")
+    pc.window.refresh_live_screen()
+    pc.open("tangela")
+    pc.says("#trade", "Trade")
+    pc.click("#trade")
+    pc.shows(pop_up)
+    # What isn't a code changes nothing, and the page says what is wrong with it.
+    paste("hello")
+    pc.says(".trade-say", "That isn't a trade code.")
+    pc.says("#trade-title", "Swap codes with your partner")
+    pc.click('[data-key="copy-code"]')
+    pc.until(lambda: clipboard.text()[:8], "-200,114", "own code")
+    mine = clipboard.text()
+    pc.says('[data-key="copy-code"]', "Copied")
+    paste(mine)
+    pc.says(".trade-say", "This is your own code. Paste the one from your partner.")
+    QTest.qWait(800)
+    paste(f"here you go: `{theirs}`")
+    at("passwords")
+    pc.says(".trade-side:last-child .px-shiny", "Heracross")
+    own, needed = trading.passwords(trading.read_code(mine), trading.read_code(theirs))
+    pc.click('[data-key="copy-password"]')
+    pc.until(clipboard.text, own, "own password")
+
+    # The partner can take a day to answer. The Pokémon goes on growing meanwhile.
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.save("tangela", level=60)
+    pc.window.refresh_live_screen()
+    pc.says("#pc-level", "60")
+    pc.says("#trade", "Trading")
+    pc.click("#trade")
+    pc.shows(pop_up)
+    at("passwords")
+    paste(own)
+    pc.says(".trade-say", "This is your own password. Paste the one from your partner.")
+    paste(needed)
+    at("ask")
+    pc.says("#trade-title", "Trade <b>Vines</b> away for good?")
+    pc.says(".trade-item", "You keep Leftovers")
+    # Too soon to be an answer, as after a double click, also when the question comes again
+    for again in (False, True):
+        if again:
+            pc.press(Key.Key_Escape)
+            pc.gone()
+            pc.click("#trade")
+            pc.shows(pop_up)
+        pc.press(Key.Key_Return)
+        QTest.qWait(450)
+        assert pc.saved("tangela"), "It was traded without a yes."
+    pc.press(Key.Key_Return)
+    # An ending plays over the whole window, and a key skips to its last picture.
+    pc.until(lambda: pc.read("TradeShow.state?.phase ?? null"), "play", "the ending")
+    pc.shows(".trade-layer")
+    pc.press(Key.Key_Space)
+    at("done")
+    pc.focused("Done")
+    pc.shows(".trade-landed img")
+    pc.press(Key.Key_Return)
+    pc.gone()
+    assert not pc.visible(".trade-layer, .trade-landed")
+    pc.says("#pc-name .px-shiny", "Heracross")
+    pc.says("#pc-level", "41")
+    assert pc.saved("tangela") is None and pc.owned("leftovers") == leftovers + 1
+    new = next(p["individual_id"] for p in pc.db.get_all_pokemon() if p["id"] == 214)
+    pc.until(pc.chosen, new, "chosen")
+    # Other parts look at the old one.
+    pc.db.delete_pokemon(new)
+    pc.db.save_pokemon(before)
+
+    # A player who closes the pop-up during the ending has the new one, too, and hears about it.
+    pc.window.refresh_live_screen()
+    pc.open("tangela")
+    pc.click("#trade")
+    pc.shows(pop_up)
+    paste(theirs)
+    pc.click('[data-key="copy-code"]')
+    at("passwords")
+    mine = clipboard.text()
+    pc.click('[data-key="copy-password"]')
+    pc.until(clipboard.text, trading.passwords(trading.read_code(mine), trading.read_code(theirs))[0], "own password")
+    paste(trading.passwords(trading.read_code(theirs), trading.read_code(mine))[0])
+    at("ask")
+    QTest.qWait(450)
+    pc.press(Key.Key_Return)
+    pc.until(lambda: pc.read("TradeShow.state?.phase ?? null"), "play", "the next ending")
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.says("#toast.visible", "Heracross is yours now. Everstone is back in your bag.")
+    pc.says("#pc-name .px-shiny", "Heracross")
+    assert not pc.visible(".trade-layer, .trade-landed") and pc.saved("tangela") is None
+    pc.db.delete_pokemon(next(p["individual_id"] for p in pc.db.get_all_pokemon() if p["id"] == 214))
+    pc.db.save_pokemon(before)
+    QTest.qWait(500)  # The message stays for longer than shows() waits.
+    pc.shows("#toast.visible", False)
+
+    # A gift is traded like any other, as long as the giver doesn't mind.
+    pc.open("filler-15")
+    pc.save("filler-15", gift_id="probe", gift_from=HTML_NAME)
+    claim(gift_tradable=True)
+    pc.window.refresh_live_screen()
+    pc.says("#pc-name .px-gift", pc.name("filler-15"))
+    assert pc.read("document.querySelector('#trade').ariaDisabled") == "false"
+    pc.click("#trade")
+    pc.shows(pop_up)
+    pc.press(Key.Key_Escape)
+    pc.gone()
 
     # If they do, it stays: the button is off and says why, also to the keyboard. Its name
     # is purple, and the name of the giver is plain text.
@@ -1960,14 +2064,10 @@ def trade(pc):
     pc.focused("trade")
     pc.says("#tip", why)
     pc.shows("#tip")
-    QDialog.exec = lambda window: opened.append(window.windowTitle()) or 0
-    try:
-        pc.press(Key.Key_Return)
-        pc.click("#trade")
-        QTest.qWait(200)
-    finally:
-        QDialog.exec = stand_in
-    assert len(opened) == 2 and not pc.visible("#toast.visible"), opened
+    pc.press(Key.Key_Return)
+    pc.click("#trade")
+    QTest.qWait(200)
+    assert not pc.visible(pop_up) and not pc.visible("#toast.visible")
     # Who gave it is in the place of when it was caught. Its ID can be copied.
     pc.click("#panel-tabs .px-tab", "About")
     facts = dict(zip(pc.all(".facts dt"), pc.all(".facts dd")))
@@ -2009,6 +2109,68 @@ def trade(pc):
     assert (main.gift_id, main.gift_from) == ("probe", HTML_NAME)
     pc.activate("active")
     assert main.gift_id is main.gift_from is None and "gift_id" not in pc.saved("active")
+
+
+def endings(pc):
+    """Every show at the end of a trade, from its first picture to a while after its last."""
+    folder = pathlib.Path(__file__).resolve().parents[2] / "src/Ankimon/ankimon_pc_web/trade_shows"
+    names = sorted(file.stem for file in folder.glob("*.js") if file.stem != "engine")
+    layers = "document.querySelectorAll('.trade-layer')"
+    phase = "TradeShow.state?.phase ?? null"
+    pc.open("tangela")
+    pc.click("#trade")
+    pc.shows("#trade-dialog[open]")
+    # The probe turns the clock. Two sizes and colors stand in for the Pokémon: CI has no sprites.
+    pc.read("""(() => {
+        const guest = (name, type, width, height, color) => {
+            const canvas = Object.assign(document.createElement('canvas'), {width: 96, height: 96}), pen = canvas.getContext('2d');
+            pen.fillStyle = color;
+            pen.fillRect(48 - width / 2, 90 - height, width, height);
+            return {name, shiny: false, types: [{t: type, n: type}], picture: canvas.toDataURL()};
+        };
+        const view = {mine: guest('Large', 'fire', 90, 84, '#d86a2a'), theirs: guest('Small', 'grass', 24, 30, '#5fb04a')};
+        TradeShow.byHand = true;
+        window.painted = (layer) => layer.toDataURL()
+            !== Object.assign(document.createElement('canvas'), {width: layer.width, height: layer.height}).toDataURL();
+        window.film = async (name) => {
+            window.landed = null;
+            await TradeShow.fetch(name);
+            TradeShow.shows[name].rate = 24;  // What a moving show paints depends on the time alone, so fewer will do.
+            TradeShow.play(name, {
+                view, popUp: document.getElementById('trade-dialog'), typeColor: (type) => `var(--type-${type})`,
+                land: (x, y) => { window.landed = [x, y]; }, sprite: async () => view.theirs.picture,
+            });
+        };
+        return true;
+    })()""")
+    looks = ((SIZES[0], "dark", False), (SIZES[2], "light", True))
+    for (width, height), theme, hidden in looks:
+        pc.window.resize(width, height)
+        pc.until(lambda: pc.read("innerWidth"), width, "the size")
+        pc.read(f"document.documentElement.dataset.theme = '{theme}'")
+        pc.read(f"document.body.classList.toggle('ankimon-sprites-hidden', {json.dumps(hidden)})")
+        for name in names:
+            where = f"{name}, {theme}"
+            pc.read(f"film('{name}') && 0")
+            pc.until(lambda: pc.read(phase), "play", where)
+            for ms in range(1000, 8000, 1000):  # In parts, as one long script would block the page
+                pc.read(f"TradeShow.turn('play', {ms}) && 0")
+            after = pc.read(f"TradeShow.shows['{name}'].rest ? 'rest' : 'over'")
+            assert pc.read(phase) == after, f"{where}: it doesn't end"
+            x, y = pc.read("window.landed")
+            assert abs(x - width / 2) <= 8 and height / 2 < y < height, f"{where}: it ends at {x}, {y}"
+            assert pc.read(f"[...{layers}].some(painted)"), f"{where}: nothing to see"
+            pc.read("TradeShow.turn('rest', 4000) && 0")
+            assert pc.read(phase) == after, f"{where}: it stops"
+            if name == "seasons":  # In another window, its last picture is made again.
+                pc.window.resize(*SIZES[1])
+                wide = f"(({layers}[0]?.clientWidth ?? 0) - innerWidth) >> 2"
+                pc.until(lambda: (pc.read("innerWidth"), pc.read(wide)), (SIZES[1][0], 0), "the new size")
+                pc.window.resize(width, height)
+                pc.until(lambda: (pc.read("innerWidth"), pc.read(wide)), (width, 0), "the old size")
+            pc.read("TradeShow.end()")
+            assert pc.read(f"{layers}.length") == 0, f"{where}: it leaves something"
+    pc.read("TradeShow.byHand = false")
 
 
 def level_lock(pc):
@@ -2887,7 +3049,7 @@ def sizes(pc, look_of):
         look(f"{name}-about")
         pc.click("#panel-tabs .px-tab", "Moves")
         for opener, pop_up in (('[data-key="move-1"]', "move-picker"), ("#held-item", "item-picker"),
-                               ("#rename", "rename-dialog"), ("#release", "confirm")):
+                               ("#rename", "rename-dialog"), ("#trade", "trade-dialog"), ("#release", "confirm")):
             pc.click(opener)
             pc.shows(f"#{pop_up}")
             look(f"{name}-{pop_up}")
@@ -3061,7 +3223,7 @@ def filters_pop_up(pc, look):
 PARTS = (
     boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, slid_by_hand, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
-    items, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
+    items, favorite_cards, favorite_and_name, make_active, release, trade, endings, level_lock, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
     coming_back, another_save, from_narrow_to_wide, odd_sizes, large_windows, sizes_dark, sizes_light, sizes_no_sprites,
 )  # fmt: skip

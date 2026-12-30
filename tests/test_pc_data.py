@@ -611,7 +611,7 @@ def test_a_sprite_is_drawn_from_the_whole_record(pc, monkeypatch):
     """The IVs, gender and nature decide where the spots of a Spinda go."""
     drawn = []
 
-    def sprite(_side, _kind, _species, _shiny, _gender, _name, pokemon=None):
+    def sprite(_side, _kind, _species, _shiny, _gender, _name, pokemon=None, **_):
         drawn.append(pokemon)
         return "user_files/sprites/spinda.png"
 
@@ -635,7 +635,7 @@ def test_disabled_animations_leave_only_still_sprites(
         settings[NO_ANIMATIONS] = still
     drawn = []
 
-    def sprite(_side, kind, species, *_rest):
+    def sprite(_side, kind, species, *_rest, **_):
         drawn.append((kind, species))
         return "user_files/sprites/any"
 
@@ -941,30 +941,17 @@ def test_a_release_that_fails_halfway_changes_nothing(pc, settings, monkeypatch)
     assert pc.release("snorlax")["ok"] is True
 
 
-def test_a_former_active_pokemon_is_found_after_a_trade(pc):
-    """Saving the active Pokémon gives it another row."""
-    pc.add("snorlax", main=True)
-    pc.add("pikachu")
-    pc.ids()
-    services.db.save_main_pokemon({**saved("snorlax"), "xp": 5})
-    services.db.set_main_pokemon("pikachu")
-    record, row = pc.tradable("snorlax")
-    services.db.replace_pokemon({**record, "individual_id": "new"}, "snorlax")
-    assert pc.traded(record, row) == "new"
-
-
 def test_after_a_trade(pc):
+    """test_trade_desk.py has the rest."""
     db = services.db
     pc.add("pikachu", main=True)
     pc.add("snorlax", held_item="leftovers")
     db.save_team([{"individual_id": "pikachu"}, {"individual_id": "snorlax"}])
-    record, row = pc.tradable("snorlax")
-    assert pc.traded(record, row) is None, "nothing was traded"
-    assert db.get_item("leftovers") is None
-    db.replace_pokemon({**record, "individual_id": "new", "held_item": None}, "snorlax")
-    assert pc.traded(record, row) == "new"
+    new = {**saved("snorlax"), "individual_id": "new", "held_item": None}
+    assert pc.swap("snorlax", new) == "Leftovers"
     assert db.get_item("leftovers")["quantity"] == 1
     assert db.get_team() == [{"individual_id": "pikachu"}]
+    assert set(pc.ids()) == {"pikachu", "new"}
     with pytest.raises(pc_data.Refused, match="can't trade it"):
         pc.tradable("pikachu")
 

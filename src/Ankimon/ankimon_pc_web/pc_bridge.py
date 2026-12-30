@@ -2,13 +2,24 @@
 
 from functools import lru_cache
 
-from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtSlot
+from PyQt6.QtCore import (
+    QBuffer,
+    QByteArray,
+    QIODevice,
+    QObject,
+    QTimer,
+    QUrl,
+    pyqtSlot,
+)
 from PyQt6.QtGui import QBitmap, QDesktopServices, QImage, QRegion
 from PyQt6.QtWidgets import QApplication
 
+from ..ankimon_profile_web.card_export import PNG_PREFIX, picture_file
 from ..functions.gift_codes import GIFT_DISCORD_URL
+from ..resources import addon_dir, user_path
 from ..services import services
 from .pc_data import Refused
+from .trade_data import TradeDesk, sprite_of
 
 
 @lru_cache(maxsize=4096)
@@ -27,13 +38,27 @@ def visible_part(path):
     return [part.x(), part.y(), part.width(), part.height(), *size]
 
 
+def first_picture(url):
+    """The first picture of a sprite as a data URL, or "". Only for files of Ankimon."""
+    path = picture_file(url, addon_dir, user_path)
+    image = QImage(str(path)) if path else QImage()
+    if image.isNull():
+        return ""
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
+    return PNG_PREFIX + bytes(data.toBase64()).decode("ascii")
+
+
 class PcBridge(QObject):
-    """Passes calls on to ``PcData``, and opens the Qt windows for a trade or evolution."""
+    """Passes calls on to ``PcData`` and ``TradeDesk``, and opens the evolution window."""
 
     def __init__(self, window):
         super().__init__()
         self._w = window
         self._data = window.pc_data
+        self._desk = TradeDesk(window.pc_data, first_picture)
 
     # Lists come in as JSON: PyQt can fail to unpack a QVariant on the first call.
     @pyqtSlot(str, result="QVariant")
@@ -101,8 +126,30 @@ class PcBridge(QObject):
         return self._data.act(self._make_active, individual_id)
 
     @pyqtSlot(str, result="QVariant")
-    def trade(self, individual_id):
-        return self._data.act(self._trade, individual_id)
+    def openTrade(self, individual_id):
+        return self._desk.open(individual_id)
+
+    @pyqtSlot(str, str, result="QVariant")
+    def copyForTrade(self, individual_id, what):
+        return self._data.answer(self._copy_for_trade, individual_id, what)
+
+    @pyqtSlot(str, str, result="QVariant")
+    def pasteForTrade(self, individual_id, text):
+        """Without a text, what is in the clipboard. The page only gets a code from it."""
+        return self._desk.paste(individual_id, text or QApplication.clipboard().text())
+
+    @pyqtSlot(str, result="QVariant")
+    def renewTrade(self, individual_id):
+        return self._desk.renew(individual_id)
+
+    @pyqtSlot(int, result=str)
+    def spriteOf(self, species):
+        """For the shows at the end of a trade, as a data URL."""
+        return sprite_of(species)
+
+    @pyqtSlot(str, str, result="QVariant")
+    def finishTrade(self, individual_id, offer):
+        return self._desk.swap(individual_id, offer)
 
     @pyqtSlot(str, result="QVariant")
     def copyGiftId(self, individual_id):
@@ -147,36 +194,9 @@ class PcBridge(QObject):
         QApplication.clipboard().setText(str(gift_id))
         return {"message": "The gift ID is copied."}
 
-    def _trade(self, individual_id):
-        record, row = self._data.tradable(individual_id)
-
-        def open_window():
-            from ..pyobj.pokemon_trade import PokemonTrade
-
-            # Its constructor returns when the player closes the window.
-            PokemonTrade(
-                record["name"],
-                record["id"],
-                record["level"],
-                record["ability"],
-                record["iv"],
-                record["ev"],
-                record["gender"],
-                record["attacks"],
-                individual_id,
-                record.get("shiny", False),
-                services.logger,
-                lambda: self._traded(record, row),
-                parent_window=self._w,
-                nature=record.get("nature") or "serious",
-            )
-
-        self._after_the_answer(open_window)
-
-    def _traded(self, record, row):
-        """Show the Pokémon that took the place of the traded one."""
-        self._w.pending_pc_pokemon = self._data.traded(record, row)
-        self._w.push_screen_data()
+    def _copy_for_trade(self, individual_id, what):
+        QApplication.clipboard().setText(self._desk.text(individual_id, what))
+        return {}
 
     def _evolve(self, individual_id, target):
         species, item = self._data.possible_evolution(individual_id, target)

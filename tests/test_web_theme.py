@@ -39,6 +39,7 @@ PIXEL_FILES = (
     "anki_update.",
     "team.",
     "pc.",
+    "trade.",
     "mobile.",
     "history.",
     "menu.",
@@ -180,6 +181,7 @@ def test_fallback_variables_exist():
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
         (SRC / "ankimon_pc_web" / "pc.css", set()),
+        (SRC / "ankimon_pc_web" / "trade.css", set()),
         (SRC / "ankimon_mobile_web" / "mobile.css", set()),
         # Eyes, highlights and shading of the little figures in the animations.
         *(
