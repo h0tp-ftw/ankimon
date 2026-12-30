@@ -1485,12 +1485,39 @@ class AnkimonDB:
                 )
 
             # Developer mode opens the other save here, long after startup tried
-            # its pending import. A missing save with journals that install has not
-            # set aside is refused, as get_db refuses it, before db_path changes.
-            from ..save_import import refuse_to_open_over_journals
+            # its pending import and backup recovery. Resolve any interrupted or
+            # prior-process restore first (refusing the switch if resolution fails),
+            # and refuse missing saves with journals that install has not set aside.
+            from ..functions.save_recovery import (
+                RestoreFinalizationError,
+                resolve_pending_restore,
+            )
+            from ..save_import import (
+                ImportUnsafeToOpenError,
+                refuse_to_open_over_journals,
+            )
+            from ..services import services
 
-            refuse_to_open_over_journals(user_path / db_filename)
-            self.db_path = user_path / db_filename
+            target_path = user_path / db_filename
+            try:
+                resolve_pending_restore(target_path, logger=self.logger)
+            except RestoreFinalizationError as warning:
+                warnings = getattr(services, "_save_import_warnings", [])
+                warnings.append(f"{target_path}: {warning}")
+                services._save_import_warnings = warnings
+                self._log(
+                    "warning",
+                    f"Pending save restore finalization warning: {warning}",
+                )
+            except Exception as error:
+                self._log(
+                    "error",
+                    f"Pending save restore could not complete before switch: {error}",
+                )
+                raise ImportUnsafeToOpenError(str(error)) from error
+
+            refuse_to_open_over_journals(target_path)
+            self.db_path = target_path
             self._connection = None
             try:
                 self._setup_database()

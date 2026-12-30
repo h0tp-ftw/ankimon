@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import threading
 import types
 
 import pytest
@@ -16,11 +17,16 @@ from conftest import isolated_modules
 @contextmanager
 def _headless_ankimon():
     with isolated_modules("Ankimon"), pytest.MonkeyPatch.context() as env:
+        env.delattr(sys, "_ankimon_save_import_process", raising=False)
         env.syspath_prepend(str(Path(__file__).resolve().parents[1]))
         from harness.bootstrap import bootstrap
 
         bootstrap()
         yield env
+
+
+def _simulate_new_process(monkeypatch) -> None:
+    monkeypatch.delattr(sys, "_ankimon_save_import_process", raising=False)
 
 
 def _make_valid_db(path: Path, marker: str) -> None:
@@ -304,6 +310,7 @@ def test_live_session_recovery_stages_for_next_start_without_overwriting_backup(
             save_encounter_on_close(live_db, live_enemy)
 
         # Next startup installs the staged backup before AnkimonDB opens.
+        _simulate_new_process(env)
         resolved = resolve_pending_restore(target)
         assert resolved is not None
         assert resolved["status"] == "installed"
@@ -628,6 +635,7 @@ def test_pending_import_and_backup_recovery_mutually_exclude_and_startup_preserv
 
         # 3. Even if an import record was also present from an earlier state, startup
         #    does not silently install it over the just-installed recovery backup.
+        _simulate_new_process(env)
         monkeypatch.setattr(
             save_import,
             "pending_import_info",
@@ -676,7 +684,7 @@ def test_run_quick_check_uses_unc_safe_sqlite_uri(tmp_path, monkeypatch):
 def test_stage_backup_restore_keeps_staged_file_when_dir_sync_fails_after_publish(
     tmp_path, monkeypatch
 ):
-    with _headless_ankimon():
+    with _headless_ankimon() as env:
         from Ankimon.functions import save_recovery
 
         target = tmp_path / "ankimon.db"
@@ -702,6 +710,7 @@ def test_stage_backup_restore_keeps_staged_file_when_dir_sync_fails_after_publis
         assert staged_path.exists()
 
         monkeypatch.undo()
+        _simulate_new_process(env)
         resolved = save_recovery.resolve_pending_restore(target)
         assert resolved is not None
         assert resolved["status"] == "installed"
@@ -891,6 +900,7 @@ def test_early_startup_restore_protects_against_conflicting_pending_import_in_ge
         singletons_mod = _SingletonsProbe("Ankimon.singletons")
         monkeypatch.setitem(sys.modules, "Ankimon.singletons", singletons_mod)
 
+        _simulate_new_process(monkeypatch)
         with pytest.raises(_StopAfterSingletons):
             Ankimon._start_ankimon(profile_open=False)
 
@@ -950,6 +960,7 @@ def test_restored_saves_mark_import_rebase_pending_without_modifying_backup(tmp_
             ).fetchone()
             assert row is not None and row[0] == "1"
 
+        _simulate_new_process(env)
         resolved = save_recovery.resolve_pending_restore(target_staged)
         assert resolved is not None
         assert resolved["status"] == "installed"
@@ -1057,3 +1068,299 @@ def test_save_recovery_dialog_cancels_pending_import_before_restoring(tmp_path):
                 assert db.get_config_value("trainer.name") == "backup"
         finally:
             dialog.close()
+
+
+def test_save_recovery_dialog_returns_busy_without_blocking_when_staging_lock_held(
+    tmp_path,
+):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        theme_mod = types.ModuleType("aqt.theme")
+        theme_mod.theme_manager = types.SimpleNamespace(night_mode=False)
+        env.setitem(sys.modules, "aqt.theme", theme_mod)
+
+        from Ankimon import save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+        from Ankimon.pyobj.save_recovery_dialog import SaveRecoveryDialog
+
+        target = tmp_path / "ankimon.db"
+        backup_dir = tmp_path / "backups" / "backup_2026-12-29_10-00-00"
+        backup_dir.mkdir(parents=True)
+        backup = backup_dir / "ankimon.db"
+
+        with closing(database_manager.AnkimonDB(db_path=target)) as db:
+            db.set_config_value("trainer.name", "live")
+        with closing(database_manager.AnkimonDB(db_path=backup)) as db:
+            db.set_config_value("trainer.name", "backup")
+
+        valid = save_recovery.ValidBackup(
+            db_file=backup,
+            backup_dir=backup_dir,
+            source="user_files/backups",
+            label="2026-12-29 10:00:00",
+            mtime=0.0,
+            size_bytes=backup.stat().st_size,
+        )
+
+        lock_acquired = threading.Event()
+        release_lock = threading.Event()
+
+        def hold_staging_lock():
+            with save_import._process_staging_lock():
+                lock_acquired.set()
+                release_lock.wait(timeout=5.0)
+
+        worker = threading.Thread(target=hold_staging_lock)
+        worker.start()
+        assert lock_acquired.wait(timeout=5.0)
+
+        dialog = SaveRecoveryDialog(
+            target,
+            [valid],
+            error_message="damaged",
+            db_manager=object(),
+        )
+        try:
+            # Must not block the GUI thread waiting on the worker's staging lock.
+            dialog.restore_button.click()
+            assert dialog.restored_backup is None
+            assert dialog.staged_for_restart is False
+            assert "still loading" in dialog._status_label.text().lower()
+            assert save_recovery.has_pending_restore(target) is False
+
+            release_lock.set()
+            worker.join(timeout=5.0)
+
+            dialog.restore_button.click()
+            assert dialog.restored_backup == valid
+            assert dialog.staged_for_restart is True
+            assert save_recovery.has_pending_restore(target) is True
+        finally:
+            release_lock.set()
+            worker.join(timeout=5.0)
+            dialog.close()
+
+
+def test_staged_backup_restore_stays_pending_across_developer_reload(
+    tmp_path, monkeypatch
+):
+    with isolated_modules("Ankimon"), pytest.MonkeyPatch.context() as env:
+        env.delattr(sys, "_ankimon_save_import_process", raising=False)
+        env.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+
+        class _StopAfterSingletons(Exception):
+            pass
+
+        hooks_obj = types.SimpleNamespace(profile_did_open=[])
+        addons_mod = types.ModuleType("aqt.addons")
+        addons_mod.AbortAddonImport = RuntimeError
+        gui_hooks_mod = types.ModuleType("aqt.gui_hooks")
+        gui_hooks_mod.profile_did_open = hooks_obj.profile_did_open
+        gui_hooks_mod.webview_will_set_content = []
+        webview_mod = types.ModuleType("aqt.webview")
+        webview_mod.WebContent = object
+
+        mw = types.SimpleNamespace(
+            col=None,
+            pm=types.SimpleNamespace(profileFolder=lambda: str(tmp_path)),
+            addonManager=types.SimpleNamespace(
+                addonFromModule=lambda _name: "Ankimon",
+                setWebExports=lambda *_a, **_kw: None,
+            ),
+        )
+        aqt_mod = types.ModuleType("aqt")
+        aqt_mod.gui_hooks = gui_hooks_mod
+        aqt_mod.mw = mw
+        aqt_mod.utils = types.SimpleNamespace(
+            showWarning=lambda *_a: None, showInfo=lambda *_a: None
+        )
+        monkeypatch.setitem(sys.modules, "aqt", aqt_mod)
+        monkeypatch.setitem(sys.modules, "aqt.addons", addons_mod)
+        monkeypatch.setitem(sys.modules, "aqt.gui_hooks", gui_hooks_mod)
+        monkeypatch.setitem(sys.modules, "aqt.webview", webview_mod)
+
+        engine_mod = types.ModuleType("Ankimon.engine_install")
+        engine_mod.MissingEngineError = RuntimeError
+        engine_mod.ensure_engine = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.engine_install", engine_mod)
+
+        ankiweb_mod = types.ModuleType("Ankimon.ankiweb_updates")
+        ankiweb_mod.close_files_while_anki_installs = lambda *_a: None
+        ankiweb_mod.leave_out_of_anki_updates = lambda *_a: None
+        ankiweb_mod.repeat_skipped_check = lambda *_a: None
+        ankiweb_mod.start_failed = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.ankiweb_updates", ankiweb_mod)
+
+        sync_mod = types.ModuleType("Ankimon.pyobj.sync_startup")
+        sync_mod.start_after_sync = lambda *_a: None
+        monkeypatch.setitem(sys.modules, "Ankimon.pyobj.sync_startup", sync_mod)
+
+        older_mod = types.ModuleType("Ankimon.older_anki")
+        older_mod.prepare = lambda: None
+        monkeypatch.setitem(sys.modules, "Ankimon.older_anki", older_mod)
+
+        from Ankimon import resources
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+
+        monkeypatch.setattr(resources, "ensure_ankimon_infrastructure", lambda *_a: None)
+
+        target = tmp_path / "ankimon.db"
+        backup = tmp_path / "backup.db"
+        with closing(database_manager.AnkimonDB(db_path=target)) as db:
+            db.set_config_value("trainer.name", "live")
+        with closing(database_manager.AnkimonDB(db_path=backup)) as db:
+            db.set_config_value("trainer.name", "backup")
+
+        save_recovery.stage_backup_restore(backup, target, label="B")
+        assert save_recovery.has_pending_restore(target) is True
+
+        # Simulate developer reload: purge Ankimon submodules while preserving
+        # Ankimon.services and the process-lifetime identity on sys.
+        for mod_name in list(sys.modules):
+            if mod_name == "Ankimon.services":
+                continue
+            if mod_name == "Ankimon" or mod_name.startswith("Ankimon."):
+                if mod_name in (
+                    "Ankimon.engine_install",
+                    "Ankimon.ankiweb_updates",
+                    "Ankimon.pyobj.sync_startup",
+                    "Ankimon.older_anki",
+                ):
+                    continue
+                del sys.modules[mod_name]
+
+        class _SingletonsProbe(types.ModuleType):
+            def __getattr__(self, name):
+                raise _StopAfterSingletons()
+
+        monkeypatch.setitem(
+            sys.modules, "Ankimon.singletons", _SingletonsProbe("Ankimon.singletons")
+        )
+        import Ankimon as reloaded_ankimon
+        from Ankimon import resources as reloaded_resources
+        from Ankimon.functions import save_recovery as reloaded_recovery
+        from Ankimon.pyobj import database_manager as reloaded_db_mgr
+
+        monkeypatch.setattr(
+            reloaded_resources, "ensure_ankimon_infrastructure", lambda *_a: None
+        )
+
+        with pytest.raises(_StopAfterSingletons):
+            reloaded_ankimon._start_ankimon(profile_open=False)
+
+        assert reloaded_recovery.has_pending_restore(target) is True
+        with closing(reloaded_db_mgr.get_db(db_path=target)) as db:
+            assert db.get_config_value("trainer.name") == "live"
+        reloaded_db_mgr.reset_db()
+
+        # A subsequent new process installs the pending restore before opening.
+        _simulate_new_process(monkeypatch)
+        with closing(reloaded_db_mgr.get_db(db_path=target)) as db:
+            assert db.get_config_value("trainer.name") == "backup"
+        assert reloaded_recovery.has_pending_restore(target) is False
+        reloaded_db_mgr.reset_db()
+
+
+def test_switch_database_resolves_interrupted_restore_and_refuses_on_failure(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon() as env:
+        env.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        from Ankimon import save_import
+        from Ankimon.functions import save_recovery
+        from Ankimon.pyobj import database_manager
+        from Ankimon.services import services
+
+        monkeypatch.setattr(database_manager, "user_path", tmp_path)
+
+        main_db = tmp_path / "ankimon.db"
+        dev_db = tmp_path / "ankimonDEV.db"
+        dev_backup = tmp_path / "dev_backup.db"
+        with closing(database_manager.AnkimonDB(db_path=main_db)) as db:
+            db.set_config_value("trainer.name", "main-live")
+        with closing(database_manager.AnkimonDB(db_path=dev_db)) as db:
+            db.set_config_value("trainer.name", "dev-corrupt")
+        with closing(database_manager.AnkimonDB(db_path=dev_backup)) as db:
+            db.set_config_value("trainer.name", "dev-restored")
+
+        # Simulate an interrupted restore on inactive ankimonDEV.db whose WAL was
+        # already moved aside before os.replace(staged, dev_db).
+        dev_wal = Path(str(dev_db) + "-wal")
+        dev_wal.write_bytes(b"stale-dev-wal")
+        moved_dev_wal = Path(str(dev_wal) + ".damaged-20261229-010203")
+        dev_wal.replace(moved_dev_wal)
+
+        staged = dev_db.with_name(f"{dev_db.name}.restore-abc123.tmp")
+        staged.write_bytes(dev_backup.read_bytes())
+        journal = save_recovery._restore_journal_path(dev_db)
+        journal.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "in_progress",
+                    "target": str(dev_db),
+                    "staged_path": str(staged),
+                    "staged_digest": save_recovery._digest(staged),
+                    "timestamp": "20261229-010203",
+                    "preserved_path": None,
+                    "sidecars": [{"original": str(dev_wal), "moved": str(moved_dev_wal)}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        # Startup cannot resolve ankimonDEV.db while another process holds it open,
+        # so it continues opening ankimon.db with ankimonDEV.db's restore journal active.
+        real_check_locks = save_recovery._release_sqlite_journals_and_check_locks
+        dev_locked = True
+
+        def check_dev_locks(target_arg):
+            if dev_locked and Path(target_arg) == dev_db:
+                raise RuntimeError("Another process is holding ankimonDEV.db open.")
+            return real_check_locks(target_arg)
+
+        monkeypatch.setattr(
+            save_recovery, "_release_sqlite_journals_and_check_locks", check_dev_locks
+        )
+        database_manager.reset_db()
+        services._save_import_errors = []
+        runtime = database_manager.get_db()
+        try:
+            assert runtime.db_path == main_db
+            assert any(
+                "Another process is holding ankimonDEV.db open." in err
+                for err in services._save_import_errors
+            )
+            assert journal.exists()
+
+            # Switching to ankimonDEV.db while its interrupted restore still fails
+            # must be refused before opening or modifying ankimonDEV.db.
+            with pytest.raises(
+                save_import.ImportUnsafeToOpenError,
+                match="Another process is holding ankimonDEV.db open.",
+            ):
+                runtime.switch_database("ankimonDEV.db")
+            assert runtime.db_path == main_db
+            assert runtime.get_config_value("trainer.name") == "main-live"
+            assert journal.exists()
+            with closing(database_manager.AnkimonDB(db_path=dev_db)) as check_dev:
+                assert check_dev.get_config_value("trainer.name") == "dev-corrupt"
+
+            # Once the lock clears, switching resolves the interrupted restore
+            # before opening ankimonDEV.db.
+            dev_locked = False
+            assert runtime.switch_database("ankimonDEV.db") is True
+            assert runtime.db_path == dev_db
+            assert runtime.get_config_value("trainer.name") == "dev-restored"
+            assert not journal.exists()
+        finally:
+            database_manager.reset_db()

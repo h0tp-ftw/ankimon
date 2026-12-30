@@ -296,15 +296,32 @@ class SaveRecoveryDialog(PixelDialog):
     def _restore_selected(self, backup: ValidBackup) -> Optional[Path]:
         if self._on_restore is not None:
             return self._on_restore(backup)
-        if self._db_manager is not None:
-            try:
-                stage_backup_restore(backup.db_file, self.db_path, label=backup.label)
-            except RestoreFinalizationError:
+        from .. import save_import
+
+        reserve = getattr(save_import, "reserve_save_operation", None)
+        operation = reserve() if callable(reserve) else None
+        try:
+            if self._db_manager is not None:
+                try:
+                    stage_backup_restore(
+                        backup.db_file,
+                        self.db_path,
+                        label=backup.label,
+                        wait_for_staging=False,
+                    )
+                except RestoreFinalizationError:
+                    self.staged_for_restart = True
+                    raise
                 self.staged_for_restart = True
-                raise
-            self.staged_for_restart = True
-            return None
-        return restore_backup_atomic(backup.db_file, self.db_path)
+                return None
+            return restore_backup_atomic(
+                backup.db_file,
+                self.db_path,
+                wait_for_staging=False,
+            )
+        finally:
+            if operation is not None:
+                operation.release()
 
     def _handle_restore(self) -> None:
         if not self._rows:

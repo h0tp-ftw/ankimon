@@ -22,6 +22,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import stat
+import sys
 import tempfile
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 import uuid
@@ -583,14 +584,39 @@ def _mark_record_mode_in_place(
             return False
 
 
+def _restore_process_identity() -> str:
+    from .. import save_import
+
+    fn = getattr(save_import, "_process_identity", None)
+    if callable(fn):
+        return str(fn())
+    identity = getattr(sys, "_ankimon_save_import_process", None)
+    if identity is None or identity[0] != os.getpid():
+        identity = (os.getpid(), uuid.uuid4().hex)
+        setattr(sys, "_ankimon_save_import_process", identity)
+    return f"{identity[0]}:{identity[1]}"
+
+
 @contextlib.contextmanager
-def _staging_lock():
+def _staging_lock(*, wait: bool = True):
     from .. import save_import
 
     lock_factory = getattr(save_import, "_process_staging_lock", None)
     if callable(lock_factory):
-        with lock_factory():
-            yield
+        lock = lock_factory()
+        if hasattr(lock, "acquire") and hasattr(lock, "release"):
+            if not lock.acquire(blocking=wait):
+                busy_exc = getattr(save_import, "SaveOperationBusyError", RuntimeError)
+                raise busy_exc(
+                    "Save information is still loading. Please try again shortly."
+                )
+            try:
+                yield
+            finally:
+                lock.release()
+        else:
+            with lock:
+                yield
     else:
         yield
 
@@ -860,6 +886,7 @@ def restore_backup_atomic(
     timestamp: Optional[str] = None,
     logger=None,
     before_replace: Optional[Callable[[], None]] = None,
+    wait_for_staging: bool = True,
     _check_pending_import: bool = True,
     _pending_token: Optional[str] = None,
     _on_replaced: Optional[Callable[[], None]] = None,
@@ -890,7 +917,7 @@ def restore_backup_atomic(
     journal_path = _restore_journal_path(target)
     preserved_path: Optional[Path] = None
 
-    with _staging_lock():
+    with _staging_lock(wait=wait_for_staging):
         if _check_pending_import:
             _ensure_no_pending_import(target)
         try:
@@ -935,6 +962,7 @@ def stage_backup_restore(
     target_db: Path,
     *,
     label: str = "",
+    wait_for_staging: bool = True,
 ) -> Path:
     """Stage a verified backup to be installed at next startup before DB open."""
     source = Path(backup_file)
@@ -944,7 +972,7 @@ def stage_backup_restore(
     if _is_link(source):
         raise ValueError(f"Refusing to stage symlink backup: {source}")
 
-    with _staging_lock():
+    with _staging_lock(wait=wait_for_staging):
         _ensure_no_pending_import(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         pending_path = _pending_restore_path(target)
@@ -969,6 +997,7 @@ def stage_backup_restore(
                 "version": 1,
                 "mode": "pending",
                 "token": uuid.uuid4().hex,
+                "process": _restore_process_identity(),
                 "target": str(target),
                 "staged_path": str(staged_path),
                 "staged_digest": staged_digest,
@@ -1174,6 +1203,9 @@ def resolve_pending_restore(target_db: Path, *, logger=None) -> Optional[Dict[st
         return None
     if not isinstance(record, dict) or record.get("version") != 1:
         raise RuntimeError(f"Invalid pending save restore record: {pending_path}")
+    staged_process = record.get("process")
+    if isinstance(staged_process, str) and staged_process == _restore_process_identity():
+        return None
 
     raw_staged = record.get("staged_path")
     staged_digest = record.get("staged_digest")
