@@ -1511,9 +1511,13 @@ REGIONAL_FORME_GEN: dict[str, int] = {
     "Paldea": 9,
 }
 
-# Flat reverse map: actual_id -> region string
+# Flat reverse map: actual_id -> region string (includes regional sub-forms
+# from FORM_WEIGHTS, e.g. Alolan Totems, without adding them to REGIONAL_FORMS)
 REGIONAL_FORM_REGION: dict[int, str] = {
-    aid: region for region, aids in REGIONAL_FORMS.items() for aid in aids
+    form_id: region
+    for region, aids in REGIONAL_FORMS.items()
+    for aid in aids
+    for form_id in (aid, *FORM_WEIGHTS.get(aid, ()))
 }
 
 # species_id -> {region_name -> [actual_id, ...]}
