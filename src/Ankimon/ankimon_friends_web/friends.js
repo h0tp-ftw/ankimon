@@ -42,6 +42,7 @@
         lastRewards: [],
         lastClaimedSenders: [],
         recentSendersToday: {}, // user_id -> { display_name, trainer_sprite }
+        activeModal: null, // null | 'add_friend' | 'connection' | 'unfriend'
     };
 
     // ------------------------------------------------------------------
@@ -192,11 +193,12 @@
         toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
     }
 
-    function openModal(title, builderFn) {
+    function openModal(title, builderFn, modalKind) {
         const backdrop = document.getElementById('friends-modal');
         const titleEl = document.getElementById('fr-modal-title');
         const bodyEl = document.getElementById('fr-modal-body');
         if (!backdrop || !titleEl || !bodyEl) return;
+        ui.activeModal = modalKind || null;
         titleEl.textContent = title;
         clear(bodyEl);
         builderFn(bodyEl);
@@ -204,6 +206,7 @@
     }
 
     function closeModal() {
+        ui.activeModal = null;
         const backdrop = document.getElementById('friends-modal');
         if (backdrop) backdrop.classList.add('hidden');
     }
@@ -386,6 +389,9 @@
             showToast(next.message, false);
         }
         render();
+        if (ui.activeModal === 'add_friend' || (next.created_invite && !next.error)) {
+            openAddFriendModal();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -684,12 +690,17 @@
     // ------------------------------------------------------------------
     function renderSetupCard(container) {
         const cfg = (payload && payload.config) || {};
+        const officialUrl = cfg.production_preset || 'https://ankimon-backend.nozomi-home.art';
+        const localUrl = cfg.local_preset || 'http://127.0.0.1:8080';
+        const currentUrl = cfg.api_url || officialUrl;
+        const isCustomUrl = currentUrl !== officialUrl;
+
         const card = el('div', 'px-panel fr-setup-card');
-        card.appendChild(el('h3', '', 'Connect to Ankimon Friends'));
+        card.appendChild(el('h3', '', 'Join Ankimon Friends'));
         card.appendChild(el(
             'p',
             'fr-setup-copy',
-            'Create a trainer profile on your Friends server to share daily gifts, streaks, and Buddy Pokémon.'
+            'Pick a trainer name to share daily gifts, streaks, and your Buddy Pokémon with friends.'
         ));
 
         const nameField = el('div', 'fr-form-field');
@@ -706,50 +717,18 @@
         nameField.appendChild(nameBox);
         card.appendChild(nameField);
 
-        const urlField = el('div', 'fr-form-field');
-        const urlLbl = el('label', '', 'Server URL');
-        urlLbl.htmlFor = 'fr-reg-url';
-        const urlBox = el('div', 'px-field fr-input-box');
         const urlInput = document.createElement('input');
         urlInput.id = 'fr-reg-url';
         urlInput.type = 'text';
-        urlInput.value = cfg.api_url || cfg.local_preset || 'http://127.0.0.1:8080';
-        urlBox.appendChild(urlInput);
-        urlField.appendChild(urlLbl);
-        urlField.appendChild(urlBox);
+        urlInput.value = currentUrl;
 
-        const presetRow = el('div', 'fr-row-actions');
-        const localBtn = el('button', 'px-button', 'Local (127.0.0.1:8080)');
-        localBtn.type = 'button';
-        localBtn.addEventListener('click', () => {
-            urlInput.value = cfg.local_preset || 'http://127.0.0.1:8080';
-            hdrInput.value = 'dev-local';
-        });
-        const prodBtn = el('button', 'px-button', 'Official server');
-        prodBtn.type = 'button';
-        prodBtn.addEventListener('click', () => {
-            urlInput.value = cfg.production_preset || 'https://ankimon-backend.nozomi-home.art';
-        });
-        presetRow.appendChild(localBtn);
-        presetRow.appendChild(prodBtn);
-        urlField.appendChild(presetRow);
-        card.appendChild(urlField);
-
-        const hdrField = el('div', 'fr-form-field');
-        const hdrLbl = el('label', '', 'Client header (X-Ankimon-Client)');
-        hdrLbl.htmlFor = 'fr-reg-hdr';
-        const hdrBox = el('div', 'px-field fr-input-box');
         const hdrInput = document.createElement('input');
         hdrInput.id = 'fr-reg-hdr';
         hdrInput.type = 'text';
         hdrInput.value = cfg.client_header || 'dev-local';
-        hdrBox.appendChild(hdrInput);
-        hdrField.appendChild(hdrLbl);
-        hdrField.appendChild(hdrBox);
-        card.appendChild(hdrField);
 
         const submitRow = el('div', 'fr-row-actions');
-        const regBtn = el('button', 'px-button primary', busy ? 'Registering…' : 'Create Friends Profile');
+        const regBtn = el('button', 'px-button primary', busy ? 'Creating profile…' : 'Create Friends Profile');
         regBtn.type = 'button';
         regBtn.disabled = busy;
         regBtn.addEventListener('click', () => {
@@ -757,6 +736,50 @@
         });
         submitRow.appendChild(regBtn);
         card.appendChild(submitRow);
+
+        // Server selection stays hidden for regular players; developers can expand it when testing locally.
+        const adv = document.createElement('details');
+        adv.className = 'fr-dev-details';
+        if (isCustomUrl) adv.open = true;
+        adv.appendChild(el('summary', 'fr-dev-summary', 'Custom server (advanced)'));
+
+        const advBody = el('div', 'fr-dev-body');
+        const urlField = el('div', 'fr-form-field');
+        const urlLbl = el('label', '', 'Server URL');
+        urlLbl.htmlFor = 'fr-reg-url';
+        const urlBox = el('div', 'px-field fr-input-box');
+        urlBox.appendChild(urlInput);
+        urlField.appendChild(urlLbl);
+        urlField.appendChild(urlBox);
+
+        const presetRow = el('div', 'fr-row-actions');
+        const prodBtn = el('button', 'px-button', 'Official server');
+        prodBtn.type = 'button';
+        prodBtn.addEventListener('click', () => {
+            urlInput.value = officialUrl;
+        });
+        const localBtn = el('button', 'px-button', 'Local (127.0.0.1:8080)');
+        localBtn.type = 'button';
+        localBtn.addEventListener('click', () => {
+            urlInput.value = localUrl;
+            hdrInput.value = 'dev-local';
+        });
+        presetRow.appendChild(prodBtn);
+        presetRow.appendChild(localBtn);
+        urlField.appendChild(presetRow);
+        advBody.appendChild(urlField);
+
+        const hdrField = el('div', 'fr-form-field');
+        const hdrLbl = el('label', '', 'Client header (X-Ankimon-Client)');
+        hdrLbl.htmlFor = 'fr-reg-hdr';
+        const hdrBox = el('div', 'px-field fr-input-box');
+        hdrBox.appendChild(hdrInput);
+        hdrField.appendChild(hdrLbl);
+        hdrField.appendChild(hdrBox);
+        advBody.appendChild(hdrField);
+
+        adv.appendChild(advBody);
+        card.appendChild(adv);
 
         container.appendChild(card);
     }
@@ -961,7 +984,8 @@
             body.appendChild(el('p', 'fr-setup-copy', 'Create a 24-hour invite code or enter a friend\'s 10-character code.'));
 
             const activeInvites = (payload && payload.active_invites) || [];
-            const latestCode = activeInvites.length > 0 ? activeInvites[0].invite_code : '';
+            const created = payload && payload.created_invite && payload.created_invite.invite_code;
+            const latestCode = (activeInvites.length > 0 ? activeInvites[0].invite_code : '') || created || '';
 
             const codeRow = el('div', 'px-notch fr-code-row');
             codeRow.appendChild(el('span', 'fr-code-mono', latestCode || 'No active invite yet'));
@@ -976,11 +1000,12 @@
                 });
                 codeBtns.appendChild(copyBtn);
             }
-            const genBtn = el('button', 'px-button', latestCode ? 'New code' : 'Create code');
+            const genBtn = el('button', 'px-button', busy ? 'Creating…' : (latestCode ? 'New code' : 'Create code'));
             genBtn.type = 'button';
             genBtn.disabled = busy;
             genBtn.addEventListener('click', () => {
-                closeModal();
+                genBtn.disabled = true;
+                genBtn.textContent = 'Creating…';
                 callBridge('createInvite', []);
             });
             codeBtns.appendChild(genBtn);
@@ -1013,7 +1038,7 @@
             foot.appendChild(cancelBtn);
             foot.appendChild(addBtn);
             body.appendChild(foot);
-        });
+        }, 'add_friend');
     }
 
     function openUnfriendModal(friend) {
@@ -1038,13 +1063,18 @@
             foot.appendChild(cancelBtn);
             foot.appendChild(confirmBtn);
             body.appendChild(foot);
-        });
+        }, 'unfriend');
     }
 
     function openConnectionModal() {
         const cfg = (payload && payload.config) || {};
         const acct = (payload && payload.account) || {};
-        openModal('Friends server & profile', (body) => {
+        const officialUrl = cfg.production_preset || 'https://ankimon-backend.nozomi-home.art';
+        const localUrl = cfg.local_preset || 'http://127.0.0.1:8080';
+        const currentUrl = cfg.api_url || officialUrl;
+        const isCustomUrl = currentUrl !== officialUrl;
+
+        openModal('Friends profile & settings', (body) => {
             const nameField = el('div', 'fr-form-field');
             nameField.appendChild(el('label', '', 'Display name'));
             const nameBox = el('div', 'px-field fr-input-box');
@@ -1056,15 +1086,37 @@
             nameField.appendChild(nameBox);
             body.appendChild(nameField);
 
+            const adv = document.createElement('details');
+            adv.className = 'fr-dev-details';
+            if (isCustomUrl) adv.open = true;
+            adv.appendChild(el('summary', 'fr-dev-summary', 'Custom server (advanced)'));
+            const advBody = el('div', 'fr-dev-body');
+
             const urlField = el('div', 'fr-form-field');
             urlField.appendChild(el('label', '', 'Server URL'));
             const urlBox = el('div', 'px-field fr-input-box');
             const urlInput = document.createElement('input');
             urlInput.type = 'text';
-            urlInput.value = cfg.api_url || '';
+            urlInput.value = currentUrl;
             urlBox.appendChild(urlInput);
             urlField.appendChild(urlBox);
-            body.appendChild(urlField);
+
+            const presetRow = el('div', 'fr-row-actions');
+            const prodBtn = el('button', 'px-button', 'Official server');
+            prodBtn.type = 'button';
+            prodBtn.addEventListener('click', () => {
+                urlInput.value = officialUrl;
+            });
+            const localBtn = el('button', 'px-button', 'Local (127.0.0.1:8080)');
+            localBtn.type = 'button';
+            localBtn.addEventListener('click', () => {
+                urlInput.value = localUrl;
+                hdrInput.value = 'dev-local';
+            });
+            presetRow.appendChild(prodBtn);
+            presetRow.appendChild(localBtn);
+            urlField.appendChild(presetRow);
+            advBody.appendChild(urlField);
 
             const hdrField = el('div', 'fr-form-field');
             hdrField.appendChild(el('label', '', 'Client header (X-Ankimon-Client)'));
@@ -1074,7 +1126,10 @@
             hdrInput.value = cfg.client_header || '';
             hdrBox.appendChild(hdrInput);
             hdrField.appendChild(hdrBox);
-            body.appendChild(hdrField);
+            advBody.appendChild(hdrField);
+
+            adv.appendChild(advBody);
+            body.appendChild(adv);
 
             const foot = el('div', 'fr-row-actions end');
             const resetBtn = el('button', 'px-button fr-danger-btn', 'Reset local account');
@@ -1105,7 +1160,7 @@
             foot.appendChild(cancelBtn);
             foot.appendChild(saveBtn);
             body.appendChild(foot);
-        });
+        }, 'connection');
     }
 
     function render() {

@@ -7,6 +7,7 @@ screen or clicking an action inside it) — never on Anki startup.
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 from datetime import datetime, timezone
@@ -22,6 +23,11 @@ from .friends_client import (
     FriendsApiError,
     normalize_base_url,
 )
+
+
+def _default_api_url() -> str:
+    env_url = os.environ.get("ANKIMON_FRIENDS_API_URL", "").strip()
+    return env_url or PRODUCTION_API_URL
 
 # Settings keys persisted in Ankimon's Settings table.
 # ``friends.bearer_token`` and identity fields are stripped on portable save
@@ -250,9 +256,19 @@ class FriendsData:
         if db is None:
             return default
         try:
-            row = db.execute_query(
-                "SELECT value FROM metadata WHERE key = ?", (key,), fetch="one"
-            )
+            if hasattr(db, "lease_connection"):
+                with db.lease_connection() as conn:
+                    row = conn.execute(
+                        "SELECT value FROM metadata WHERE key = ?", (key,)
+                    ).fetchone()
+            elif hasattr(db, "execute_query"):
+                row = db.execute_query(
+                    "SELECT value FROM metadata WHERE key = ?", (key,), fetch="one"
+                )
+            else:
+                row = db.execute(
+                    "SELECT value FROM metadata WHERE key = ?", (key,)
+                ).fetchone()
             if not row:
                 return default
             raw = row[0]
@@ -265,11 +281,27 @@ class FriendsData:
         if db is None:
             return
         try:
-            db.execute_query(
-                "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
-                (key, json.dumps(value)),
-                commit=True,
-            )
+            encoded = json.dumps(value)
+            if hasattr(db, "lease_connection"):
+                with db.lease_connection() as conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+                        (key, encoded),
+                    )
+                    conn.commit()
+            elif hasattr(db, "execute_query"):
+                db.execute_query(
+                    "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+                    (key, encoded),
+                    commit=True,
+                )
+            else:
+                cur = db.execute(
+                    "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+                    (key, encoded),
+                )
+                if hasattr(cur, "connection") and cur.connection is not None:
+                    cur.connection.commit()
         except Exception as exc:
             if services.logger is not None:
                 services.logger.log("error", f"Friends metadata save failed ({key}): {exc}")
@@ -280,11 +312,17 @@ class FriendsData:
             return
         try:
             placeholders = ",".join("?" for _ in keys)
-            db.execute_query(
-                f"DELETE FROM metadata WHERE key IN ({placeholders})",
-                tuple(keys),
-                commit=True,
-            )
+            sql = f"DELETE FROM metadata WHERE key IN ({placeholders})"
+            if hasattr(db, "lease_connection"):
+                with db.lease_connection() as conn:
+                    conn.execute(sql, tuple(keys))
+                    conn.commit()
+            elif hasattr(db, "execute_query"):
+                db.execute_query(sql, tuple(keys), commit=True)
+            else:
+                cur = db.execute(sql, tuple(keys))
+                if hasattr(cur, "connection") and cur.connection is not None:
+                    cur.connection.commit()
         except Exception:
             pass
 
@@ -403,9 +441,8 @@ class FriendsData:
         if not isinstance(cached, dict):
             cached = None
 
-        api_url = str(
-            self._setting(KEY_API_URL, DEFAULT_LOCAL_API_URL) or DEFAULT_LOCAL_API_URL
-        )
+        default_url = _default_api_url()
+        api_url = str(self._setting(KEY_API_URL, default_url) or default_url)
         client_header = str(
             self._setting(KEY_CLIENT_HEADER, DEFAULT_CLIENT_HEADER) or ""
         )
@@ -545,7 +582,7 @@ class FriendsData:
         except FriendsApiError as exc:
             return self.snapshot(error=exc.message)
 
-        prev_url = str(self._setting(KEY_API_URL, DEFAULT_LOCAL_API_URL) or "")
+        prev_url = str(self._setting(KEY_API_URL, _default_api_url()) or "")
         cleaned_header = (client_header or "").strip()
         self._set_setting(KEY_API_URL, normalized)
         self._set_setting(KEY_CLIENT_HEADER, cleaned_header)
@@ -586,11 +623,12 @@ class FriendsData:
         client_header: Optional[str] = None,
         force: bool = False,
     ) -> dict[str, Any]:
+        default_url = _default_api_url()
         url = (
             normalize_base_url(api_url)
             if api_url is not None
             else normalize_base_url(
-                str(self._setting(KEY_API_URL, DEFAULT_LOCAL_API_URL) or DEFAULT_LOCAL_API_URL)
+                str(self._setting(KEY_API_URL, default_url) or default_url)
             )
         )
         header = (

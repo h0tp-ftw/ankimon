@@ -759,6 +759,28 @@
     color: var(--text-muted);
 }
 
+.fr-dev-details {
+    margin-top: 2px;
+}
+
+.fr-dev-summary {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
+}
+
+.fr-dev-summary:hover {
+    color: var(--accent-blue);
+}
+
+.fr-dev-body {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
 .fr-form-field {
     display: flex;
     flex-direction: column;

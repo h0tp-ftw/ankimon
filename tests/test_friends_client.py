@@ -411,3 +411,66 @@ def test_friends_pr1_profile_sync_server_rewards_and_lucky_claim(monkeypatch):
     assert fake_db.items.get("ultra-ball") == 2
     assert lucky_snap["state"]["unclaimed_lucky_rewards"] == 0
 
+
+def test_friends_real_ankimon_db_metadata_and_official_default(tmp_path, monkeypatch):
+    """Verify FriendsData works with real AnkimonDB (no execute_query) and defaults to official server."""
+    from Ankimon.ankimon_friends_web.friends_client import PRODUCTION_API_URL
+    from Ankimon.ankimon_friends_web.friends_data import FriendsData
+    from Ankimon.pyobj.database_manager import AnkimonDB
+    from Ankimon.services import services
+
+    class _MemSettings:
+        def __init__(self):
+            self._d = {"trainer.name": "Morgan", "trainer.cash": 0}
+
+        def get(self, k, default=None):
+            return self._d.get(k, default)
+
+        def set(self, k, v):
+            self._d[k] = v
+
+    class _ErrSpyLogger:
+        def __init__(self):
+            self.errors = []
+
+        def log(self, level, msg):
+            if level == "error":
+                self.errors.append(msg)
+
+    logger = _ErrSpyLogger()
+    db = AnkimonDB(logger=logger, db_path=tmp_path / "ankimon.db")
+    settings = _MemSettings()
+    monkeypatch.delenv("ANKIMON_FRIENDS_API_URL", raising=False)
+    monkeypatch.setattr(services, "db", db)
+    monkeypatch.setattr(services, "settings", settings)
+    monkeypatch.setattr(services, "logger", logger)
+
+    try:
+        fd = FriendsData()
+
+        # Default server for players is the official backend.
+        snap = fd.snapshot()
+        assert snap["config"]["api_url"] == PRODUCTION_API_URL
+
+        # Optional env override for local dev testing.
+        monkeypatch.setenv("ANKIMON_FRIENDS_API_URL", "http://127.0.0.1:8080")
+        assert fd.snapshot()["config"]["api_url"] == "http://127.0.0.1:8080"
+        monkeypatch.delenv("ANKIMON_FRIENDS_API_URL", raising=False)
+
+        # Creating an invite persists cleanly in real AnkimonDB.metadata and survives re-read.
+        inv_snap = fd.apply_create_invite(
+            {"invite_code": "ABCDE12345", "expires_at": "2099-01-01T00:00:00Z"}
+        )
+        assert inv_snap["created_invite"]["invite_code"] == "ABCDE12345"
+        assert inv_snap["active_invites"][0]["invite_code"] == "ABCDE12345"
+        assert fd.snapshot()["active_invites"][0]["invite_code"] == "ABCDE12345"
+        assert logger.errors == []
+
+        # Reset clears metadata cleanly without errors.
+        cleared = fd.reset_local_account()
+        assert cleared["active_invites"] == []
+        assert logger.errors == []
+    finally:
+        db.close()
+
+
