@@ -1025,7 +1025,44 @@ def _valid_base_experience(value, level: int) -> bool:
         return False
 
 
-def _serialize_pending_encounter(enemy, *, first_review_id: int | None = None) -> dict:
+def _serialize_rng_state(state) -> list | None:
+    if not isinstance(state, (tuple, list)) or len(state) != 3:
+        return None
+    version, mt_state, gauss_next = state
+    if not _is_plain_int(version) or version != 3:
+        return None
+    if not isinstance(mt_state, (tuple, list)) or len(mt_state) != 625:
+        return None
+    if not all(_is_plain_int(x) for x in mt_state):
+        return None
+    if gauss_next is not None and (
+        isinstance(gauss_next, bool)
+        or not isinstance(gauss_next, (int, float))
+        or not math.isfinite(gauss_next)
+    ):
+        return None
+    return [
+        int(version),
+        [int(x) for x in mt_state],
+        None if gauss_next is None else float(gauss_next),
+    ]
+
+
+def _deserialize_rng_state(raw):
+    serialized = _serialize_rng_state(raw)
+    if serialized is None:
+        return None
+    mt_state = serialized[1]
+    if not (0 <= mt_state[-1] <= 624):
+        return None
+    if not all(0 <= x <= 0xFFFFFFFF for x in mt_state[:-1]):
+        return None
+    return (serialized[0], tuple(mt_state), serialized[2])
+
+
+def _serialize_pending_encounter(
+    enemy, *, first_review_id: int | None = None, rng_state=None
+) -> dict:
     """Build a plain JSON-serialisable snapshot of an unfinished wild encounter."""
     max_hp = getattr(enemy, "max_hp", None)
     hp = getattr(enemy, "hp", None)
@@ -1081,6 +1118,10 @@ def _serialize_pending_encounter(enemy, *, first_review_id: int | None = None) -
                 snapshot[field] = val
     if _is_plain_int(first_review_id):
         snapshot["first_review_id"] = int(first_review_id)
+    if rng_state is not None:
+        serialized_rng = _serialize_rng_state(rng_state)
+        if serialized_rng is not None:
+            snapshot["rng_state"] = serialized_rng
     json.dumps(snapshot, allow_nan=False)
     return snapshot
 
@@ -1189,6 +1230,13 @@ def _load_pending_encounter(
         if isinstance(data.get("iv"), dict)
         else {"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15}
     )
+    if "rng_state" in data and data.get("rng_state") is not None:
+        rng_state = _deserialize_rng_state(data.get("rng_state"))
+        if rng_state is None:
+            return None
+        validated["rng_state"] = rng_state
+    else:
+        validated.pop("rng_state", None)
     return validated
 
 
@@ -1239,13 +1287,21 @@ def _restore_pending_enemy(saved: dict):
 
 
 def _save_pending_encounter(
-    db, enemy, *, first_review_id: int | None = None, conn=None, logger=None
+    db,
+    enemy,
+    *,
+    first_review_id: int | None = None,
+    rng_state=None,
+    conn=None,
+    logger=None,
 ) -> bool:
     """Persist an unfinished mobile battle without ever crashing the battle."""
     if db is None or enemy is None:
         return False
     try:
-        snapshot = _serialize_pending_encounter(enemy, first_review_id=first_review_id)
+        snapshot = _serialize_pending_encounter(
+            enemy, first_review_id=first_review_id, rng_state=rng_state
+        )
         if conn is not None:
             conn.execute("SAVEPOINT pending_mobile_encounter_sp")
             try:
@@ -1868,12 +1924,14 @@ def _run_mobile_battles_impl(
         )
 
         current_enemy_pokemon = None
+        turn_one_rng_state = None
         saved_encounter = _load_pending_encounter(
             db, first_review_id=first_review_key, logger=logger
         )
         if saved_encounter is not None:
             try:
                 current_enemy_pokemon = _restore_pending_enemy(saved_encounter)
+                turn_one_rng_state = saved_encounter.get("rng_state")
             except Exception as error:
                 if logger:
                     logger.log(
@@ -1881,6 +1939,7 @@ def _run_mobile_battles_impl(
                         f"Could not restore unfinished mobile battle: {error}",
                     )
                 current_enemy_pokemon = None
+                turn_one_rng_state = None
 
         if current_enemy_pokemon is None:
             enc_data = _generate_encounter(
@@ -1916,6 +1975,7 @@ def _run_mobile_battles_impl(
                 ev_yield=enc_data["ev_yield"],
                 nature=enc_data["nature"],
             )
+            turn_one_rng_state = random.getstate()
 
         selected_override = None
         if companion_override_id:
@@ -1984,6 +2044,11 @@ def _run_mobile_battles_impl(
         ):
             lucky_egg_boost = 1.5
 
+        if turn_one_rng_state is not None:
+            random.setstate(turn_one_rng_state)
+        else:
+            turn_one_rng_state = random.getstate()
+
         chunk_idx = 0
         while chunk_idx < len(all_unresolved):
             chunk = all_unresolved[chunk_idx : chunk_idx + cards_per_round]
@@ -2036,6 +2101,7 @@ def _run_mobile_battles_impl(
                 db,
                 current_enemy_pokemon,
                 first_review_id=first_review_key,
+                rng_state=turn_one_rng_state,
                 logger=logger,
             )
 
@@ -2281,6 +2347,7 @@ def _run_mobile_battles_impl(
 
     current_enemy_pokemon = None
     current_enemy_first_review_id = None
+    turn_one_rng_state = None
     pending_encounter_cleared = False
     mutator_full_reset = 1
     engine_state = None
@@ -2401,6 +2468,7 @@ def _run_mobile_battles_impl(
                     )
                     _seed_encounter(current_turn_reviews[0])
                     encounter_idx += 1
+                    turn_one_rng_state = None
 
                     saved_encounter = (
                         None
@@ -2416,6 +2484,7 @@ def _run_mobile_battles_impl(
                             current_enemy_pokemon = _restore_pending_enemy(
                                 saved_encounter
                             )
+                            turn_one_rng_state = saved_encounter.get("rng_state")
                         except Exception as error:
                             if logger:
                                 logger.log(
@@ -2423,6 +2492,7 @@ def _run_mobile_battles_impl(
                                     f"Could not restore unfinished mobile battle: {error}",
                                 )
                             current_enemy_pokemon = None
+                            turn_one_rng_state = None
 
                     if current_enemy_pokemon is None:
                         enc_data = _generate_encounter(
@@ -2459,6 +2529,11 @@ def _run_mobile_battles_impl(
                             ev_yield=enc_data["ev_yield"],
                             nature=enc_data["nature"],
                         )
+                        turn_one_rng_state = random.getstate()
+                    if turn_one_rng_state is not None:
+                        random.setstate(turn_one_rng_state)
+                    else:
+                        turn_one_rng_state = random.getstate()
                     main_pokemon_clone = select_best_companion(
                         team_clones, current_enemy_pokemon
                     )
@@ -2762,6 +2837,7 @@ def _run_mobile_battles_impl(
                 db,
                 current_enemy_pokemon,
                 first_review_id=current_enemy_first_review_id,
+                rng_state=turn_one_rng_state,
                 conn=db._get_connection(),
                 logger=logger,
             )
