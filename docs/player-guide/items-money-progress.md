@@ -139,8 +139,8 @@ There is no daily limit on sales.
 
 You get a random item while you review on the computer. It comes after 3 to 385 cards, at random, and the count starts again after each item and each time Anki starts. Phone reviews don't give items.
 
-- Most items can come this way: balls, evolution stones, fossils, held items and healing items.
-- These never do: TMs, Master Ball, Shiny Charm, Rotom Catalog, Fresh-Start Mochi, all incenses, such as Luck Incense, and also Smoke Ball, Light Ball, Iron Ball, Razor Fang, Dragon Fang, Super Repel, Max Repel, Stardust, Star Piece and Big Nugget.
+- Most items can come this way: balls, evolution stones, fossils, held items, healing items and unowned TMs (about 10% of rewards while you still have unowned TMs, except TM Metronome).
+- These never do: owned TMs, TM Metronome, Master Ball, Shiny Charm, Rotom Catalog, Fresh-Start Mochi, all incenses, such as Luck Incense, and also Smoke Ball, Light Ball, Iron Ball, Razor Fang, Dragon Fang, Super Repel, Max Repel, Stardust, Star Piece and Big Nugget.
 - The item always goes to your Bag. If you see no pop-up, look at **Ankimon → Settings… → HUD & reviewer → Messages**. **Review pop-ups** and **Item alert** both have to be on.
 
 ## How do I use an item during a battle?
@@ -240,7 +240,7 @@ Teach it in the Pokémon PC, not from the Bag.
 
 You keep the TM, so you can use it on as many Pokémon as you like. The list shows only TMs that you own and that this Pokémon can learn. If it is empty, the text says whether the Pokémon can't learn from any TM or you don't own a fitting one.
 
-TMs come only from the shop, for 1,000¥ each. You can't get them from reviews and you can't sell them.
+You can buy TMs in the shop for 1,000¥ each, or get unowned TMs as random review rewards (except TM Metronome, which is shop-only). You can't sell TMs.
 
 ## How do I revive a fossil?
 

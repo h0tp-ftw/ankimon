@@ -1424,3 +1424,195 @@ def test_display_item_discards_dialog_ref_when_parent_destroyed(
     qapp.processEvents()
 
     assert win._item_dialogs == {}
+
+
+def test_pokemon_display_item_wraps_long_tm_names_at_96dpi(
+    make_window, tw_module, qapp, monkeypatch
+):
+    import json
+    from pathlib import Path
+
+    from PyQt6.QtCore import QRect, Qt
+    from PyQt6.QtGui import QFont, QFontMetrics, QPainter
+
+    from Ankimon.functions.tm_learnset import get_all_tm_moves
+    from Ankimon.move_names import format_move_name
+
+    win = make_window()
+    recorded_draws = []
+    orig_draw_text = QPainter.drawText
+
+    def _spy_draw_text(self, *args):
+        recorded_draws.append(args)
+        return orig_draw_text(self, *args)
+
+    monkeypatch.setattr(QPainter, "drawText", _spy_draw_text)
+
+    label = win.pokemon_display_item("burningjealousy", item_type="TM")
+    try:
+        pixmap = label.pixmap()
+        assert pixmap is not None and not pixmap.isNull()
+        assert recorded_draws
+        rect, flags, text = recorded_draws[-1]
+        assert isinstance(rect, QRect)
+        assert rect == QRect(16, 254, pixmap.width() - 32, pixmap.height() - 264)
+        assert bool(flags & Qt.TextFlag.TextWordWrap)
+        assert "TM: Burning Jealousy" in text
+
+        # Verify every bundled TM fits inside the wrapped rect at 96 DPI using
+        # each language's actual localized move names.
+        from Ankimon.services import services
+
+        orig_settings = services.settings
+        lang_dir = Path(tw_module.__file__).resolve().parents[1] / "lang"
+        wrap_flags = int(
+            Qt.AlignmentFlag.AlignHCenter
+            | Qt.AlignmentFlag.AlignVCenter
+            | Qt.TextFlag.TextWordWrap
+        )
+        tms = sorted(get_all_tm_moves())
+        try:
+            for lang_file, lang_id in (
+                ("en_text.json", 9),
+                ("de_text.json", 6),
+                ("fr_text.json", 5),
+                ("es_latam_text.json", 7),
+            ):
+                class _LangSettings:
+                    def __init__(self, target_lang):
+                        self._target_lang = target_lang
+
+                    def get(self, key, default=None):
+                        if key == "misc.language":
+                            return self._target_lang
+                        return default
+
+                services.settings = _LangSettings(lang_id)
+                if lang_id == 6:
+                    assert format_move_name("burningjealousy") == "Neidflammen"
+                tmpl = json.loads((lang_dir / lang_file).read_text(encoding="utf-8"))[
+                    "received_an_item"
+                ]
+                font = tw_module.load_custom_font(26, lang_id)
+                font_96 = QFont(font)
+                if font.pointSize() > 0:
+                    font_96.setPixelSize(round(font.pointSize() * 96 / 72))
+                metrics = QFontMetrics(font_96)
+                for tm in tms:
+                    message = f"{tmpl.format(item_name='TM: ' + format_move_name(tm))} !"
+                    bounds = metrics.boundingRect(rect, wrap_flags, message)
+                    assert bounds.width() <= rect.width(), (
+                        lang_file,
+                        tm,
+                        message,
+                        bounds,
+                        rect,
+                    )
+                    assert bounds.height() <= rect.height(), (
+                        lang_file,
+                        tm,
+                        message,
+                        bounds,
+                        rect,
+                    )
+        finally:
+            services.settings = orig_settings
+    finally:
+        label.deleteLater()
+        qapp.processEvents()
+
+
+def test_pokemon_display_item_autodetects_tm_from_db_and_tolerates_bad_extra_data(
+    make_window, tw_module, qapp, monkeypatch
+):
+    from PyQt6.QtGui import QPainter
+
+    from Ankimon.services import services
+
+    win = make_window()
+    recorded_draws = []
+    orig_draw_text = QPainter.drawText
+    monkeypatch.setattr(
+        QPainter,
+        "drawText",
+        lambda self, *args: (recorded_draws.append(args), orig_draw_text(self, *args))[1],
+    )
+
+    class _FakeDb:
+        def __init__(self, row):
+            self._row = row
+
+        def get_item(self, _name):
+            return self._row
+
+    # Production call path: display_item/pokemon_display_item with item_type=None.
+    monkeypatch.setattr(
+        services,
+        "db",
+        _FakeDb({"category_id": 37, "extra_data": "corrupt-non-dict"}),
+    )
+    tm_label = win.pokemon_display_item("flamethrower")
+    try:
+        assert "TM: Flamethrower" in recorded_draws[-1][2]
+    finally:
+        tm_label.deleteLater()
+        qapp.processEvents()
+
+    # Non-TM item with corrupt non-dict extra_data must not raise AttributeError.
+    recorded_draws.clear()
+    monkeypatch.setattr(
+        services,
+        "db",
+        _FakeDb({"category_id": 12, "extra_data": "corrupt-non-dict"}),
+    )
+    item_label = win.pokemon_display_item("potion")
+    try:
+        assert "TM:" not in recorded_draws[-1][2]
+        assert "Potion" in recorded_draws[-1][2]
+    finally:
+        item_label.deleteLater()
+        qapp.processEvents()
+
+
+def test_display_item_forwards_item_type_and_cleans_up(
+    make_window, tw_module, qapp, monkeypatch
+):
+    from PyQt6.QtWidgets import QWidget
+
+    win = make_window()
+    fake_mw = QWidget()
+    fake_mw.show()
+    monkeypatch.setattr(tw_module, "mw", fake_mw)
+
+    seen = []
+    orig_display = win.pokemon_display_item
+
+    def _spy(item, item_type=None):
+        seen.append((item, item_type))
+        return orig_display(item, item_type=item_type)
+
+    monkeypatch.setattr(win, "pokemon_display_item", _spy)
+
+    try:
+        win.display_item("flamethrower", item_type="TM")
+        qapp.processEvents()
+
+        assert seen == [("flamethrower", "TM")]
+        dialogs = _find_item_dialogs(fake_mw)
+        assert len(dialogs) == 1
+        dialogs[0].close()
+        qapp.processEvents()
+        assert win._item_dialogs == {}
+
+        # Rolling a new item must ignore any caller-passed item_type.
+        seen.clear()
+        monkeypatch.setattr(tw_module, "random_item", lambda: "potion")
+        win.display_item(item_name=None, item_type="TM")
+        qapp.processEvents()
+        assert seen == [("potion", None)]
+    finally:
+        for dialog in _find_item_dialogs(fake_mw):
+            dialog.close()
+        fake_mw.close()
+        fake_mw.deleteLater()
+        qapp.processEvents()
