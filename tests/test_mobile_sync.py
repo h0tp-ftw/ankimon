@@ -1954,3 +1954,54 @@ def test_queued_evolution_offer_skips_after_db_switch(friendship_companion, monk
     finally:
         state.services.db = db
         state.sync.clear_pending_evolution_checks()
+
+
+def test_undo_invalidates_open_and_queued_mobile_evolution_offers(
+    friendship_companion, monkeypatch
+):
+    """Undoing a mobile batch closes any bound offer and drops queued checks."""
+    import importlib
+
+    state = friendship_companion
+    mobile_undo = importlib.import_module("Ankimon.functions.mobile_undo")
+    evo_window = _make_serialised_evo_window()
+    evo_window.bound = None
+    evo_window.invalidated = []
+
+    def bind_mobile_offer(db_obj, action):
+        evo_window.bound = (db_obj, action)
+
+    def invalidate_mobile_offer(db_obj, action=None):
+        evo_window.invalidated.append((db_obj, action))
+        if evo_window.bound == (db_obj, action):
+            evo_window.bound = None
+            evo_window.dismiss()
+
+    evo_window.bind_mobile_offer = bind_mobile_offer
+    evo_window.invalidate_mobile_offer = invalidate_mobile_offer
+
+    db, settings = _setup_dual_levelup_batch(state, monkeypatch, evo_window)
+    monkeypatch.setattr(state.services, "evo_window", evo_window)
+    try:
+        result = state.sync.run_mobile_battles(
+            commit=True, db=db, settings_obj=settings, tracker=None,
+            trainer_card=None, main_pokemon=state.services.main_pokemon, day_cutoff=1,
+        )
+        assert result["success"] is True, result
+        assert evo_window.offered == [("COMP", 1, 2)]
+        assert evo_window.active_offer == ("COMP", 1, 2)
+        assert evo_window.bound is not None
+
+        latest = mobile_undo.latest(db)
+        assert latest is not None
+        assert mobile_undo.undo(db, latest["id"]) == 1
+
+        # Both Bulbasaur and Charmander are back to level 15, the active offer
+        # was dismissed, and Charmander's queued check did not open an offer.
+        assert db.get_pokemon("COMP")["level"] == 15
+        assert db.get_pokemon("TARGET")["level"] == 15
+        assert evo_window.active_offer is None
+        assert evo_window.offered == [("COMP", 1, 2)]
+        assert len(evo_window.invalidated) == 1
+    finally:
+        state.sync.clear_pending_evolution_checks()

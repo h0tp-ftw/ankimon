@@ -7,6 +7,7 @@ Nothing here writes to Anki's collection.
 
 import json
 import secrets
+from collections import deque
 from contextlib import contextmanager
 
 from ..events import events
@@ -258,12 +259,15 @@ def undo(db, action_id):
             _restore(conn, action)
             if permission != mobile_permission(db):
                 raise ValueError("The game synced during undo. Refresh and retry.")
+        undone_action = getattr(db, "_mobile_action", None)
         db._mobile_action = object()
+        mark_action_undone(db, undone_action)
 
     count = len(action["before"][_QUEUE])
     events.emit("mobile_action_undone", reviews=count, action=action["kind"])
     if services.db is db:
         try:
+            _invalidate_evolution_offer(db, undone_action)
             _refresh(db, action["before"])
             _publish_mobile_queue(
                 db,
@@ -301,3 +305,50 @@ def _refresh(db, changes):
             from .mobile_sync import refresh_companion
 
             refresh_companion(main, db.get_main_pokemon(), heal=True)
+
+
+def current_mobile_action(db):
+    """Return the live mobile-action token on ``db``, initializing after restart if undoable."""
+    if db is None:
+        return None
+    action = getattr(db, "_mobile_action", None)
+    if action is None and latest(db) is not None:
+        action = object()
+        db._mobile_action = action
+    return action
+
+
+def mark_action_undone(db, action) -> None:
+    """Record ``action`` as undone on ``db`` so stale offers cannot accept later."""
+    if db is None or action is None:
+        return
+    undone = getattr(db, "_undone_mobile_actions", None)
+    if not isinstance(undone, deque):
+        undone = deque(maxlen=32)
+        db._undone_mobile_actions = undone
+    if not any(item is action for item in undone):
+        undone.append(action)
+
+
+def is_action_undone(db, action) -> bool:
+    """Return True once Undo has reversed the mobile action identified by ``action``."""
+    if db is None or action is None:
+        return False
+    undone = getattr(db, "_undone_mobile_actions", None)
+    return isinstance(undone, deque) and any(item is action for item in undone)
+
+
+def _invalidate_evolution_offer(db, undone_action) -> None:
+    from ..utils import is_alive
+
+    evo_window = services.evo_window
+    if evo_window is None:
+        return
+    if hasattr(evo_window, "objectName") and not is_alive(evo_window):
+        return
+    invalidate = getattr(evo_window, "invalidate_mobile_offer", None)
+    if callable(invalidate):
+        try:
+            invalidate(db, undone_action)
+        except RuntimeError:
+            pass

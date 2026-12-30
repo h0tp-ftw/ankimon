@@ -1735,3 +1735,55 @@ def test_evo_window_when_idle_serialises_callbacks_across_close():
         assert len(scheduled) == 1
         scheduled.pop(0)[1]()
         assert called == ["first", "second"]
+
+
+def test_evo_window_rejects_and_closes_mobile_offer_after_undo():
+    import importlib
+
+    evo_mod, _ = _load_evo_window()
+    mobile_undo = importlib.import_module("Ankimon.functions.mobile_undo")
+    win = _make_evo_window(evo_mod)
+    mock_db = MagicMock()
+    mock_db.db_path = "test.db"
+    action = object()
+    other_action = object()
+
+    evo_mod.services.db = mock_db
+    evo_mod.mw.col = "col"
+    request = (mock_db, "test.db", "col")
+    win._display_request = request
+    win._evolution_movies = []
+    win._idle_callbacks = []
+    win._idle_notify_scheduled = False
+    win.bind_mobile_offer(mock_db, action)
+
+    # An unrelated mobile action must not invalidate this offer.
+    with patch.object(evo_mod.QTimer, "singleShot"):
+        win.invalidate_mobile_offer(mock_db, other_action)
+        assert win.is_offering() is True
+        assert win._request_is_current(request) is True
+
+        # Marking the bound action undone closes/invalidates the offer and
+        # prevents evolve_pokemon or cancel_evolution from mutating the DB.
+        mobile_undo.mark_action_undone(mock_db, action)
+        assert win._request_is_current(request) is False
+        assert win.is_offering() is False
+
+        win._display_request = request
+        win.bind_mobile_offer(mock_db, action)
+        win.evolve_pokemon("bulba-1", 1, "bulbasaur", 2, "ivysaur", None)
+        assert win.is_offering() is False
+        mock_db.save_pokemon.assert_not_called()
+
+        win._display_request = request
+        win.bind_mobile_offer(mock_db, action)
+        win.cancel_evolution("bulba-1", "bulbasaur")
+        assert win.is_offering() is False
+        mock_db.save_pokemon.assert_not_called()
+
+        # Direct invalidate_mobile_offer closes an active matching offer too.
+        active_action = object()
+        win._display_request = request
+        win.bind_mobile_offer(mock_db, active_action)
+        win.invalidate_mobile_offer(mock_db, active_action)
+        assert win.is_offering() is False

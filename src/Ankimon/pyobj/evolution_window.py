@@ -155,6 +155,7 @@ class EvoWindow(QWidget):
         super().__init__()
         set_window_icon(self)
         self._display_request = None
+        self._mobile_offer = None
         self._idle_callbacks = []
         self._idle_notify_scheduled = False
         self._evolution_movies = []
@@ -379,8 +380,49 @@ class EvoWindow(QWidget):
                         "warning", f"Could not advance evolution queue: {exc}"
                     )
 
+    def bind_mobile_offer(self, db, mobile_action) -> None:
+        """Bind the active display request to the committed mobile action."""
+        if self._display_request is None or mobile_action is None:
+            return
+        self._mobile_offer = (self._display_request, db, mobile_action)
+
+    def _mobile_offer_is_valid(self, request=None) -> bool:
+        offer = getattr(self, "_mobile_offer", None)
+        if offer is None:
+            return True
+        offer_request, offer_db, offer_action = offer
+        if request is not None and offer_request is not request:
+            return True
+        from ..functions.mobile_undo import is_action_undone
+
+        return services.db is offer_db and not is_action_undone(offer_db, offer_action)
+
+    def _dismiss_display(self) -> None:
+        self.close()
+        self._display_request = None
+        self._mobile_offer = None
+        if hasattr(self, "_evolution_movies"):
+            self._stop_evolution_movies()
+        self._schedule_idle_notify()
+
+    def invalidate_mobile_offer(self, db, mobile_action=None) -> None:
+        """Close an open mobile evolution offer when Undo reverses its action."""
+        offer = getattr(self, "_mobile_offer", None)
+        if offer is None:
+            return
+        offer_request, offer_db, offer_action = offer
+        if offer_db is not db:
+            return
+        if mobile_action is not None and offer_action is not mobile_action:
+            return
+        if self._display_request is offer_request:
+            self._dismiss_display()
+        else:
+            self._mobile_offer = None
+
     def closeEvent(self, event):
         self._display_request = None
+        self._mobile_offer = None
         self._stop_evolution_movies()
         super().closeEvent(event)
         self._schedule_idle_notify()
@@ -391,6 +433,7 @@ class EvoWindow(QWidget):
         # hide() while already minimized (isMinimized() alone misses that).
         if not event.spontaneous() and self.isHidden():
             self._display_request = None
+            self._mobile_offer = None
             self._stop_evolution_movies()
         super().hideEvent(event)
         if self._display_request is None:
@@ -405,8 +448,9 @@ class EvoWindow(QWidget):
             services.db is not db
             or getattr(db, "db_path", None) != db_path
             or mw.col is not collection
+            or not self._mobile_offer_is_valid(request)
         ):
-            self.close()
+            self._dismiss_display()
             return False
         return True
 
@@ -420,6 +464,7 @@ class EvoWindow(QWidget):
         db = services.db
         request = (db, getattr(db, "db_path", None), mw.col)
         self._display_request = request
+        self._mobile_offer = None
         self.setMaximumWidth(width)
         self.setMaximumHeight(height)
         # Without a color, the text would be nearly black in Anki's light mode.
@@ -881,6 +926,13 @@ class EvoWindow(QWidget):
         item_name=None,
     ):
         """Evolve a pokemon and save to database."""
+        if not self._mobile_offer_is_valid():
+            self.logger.log(
+                "info",
+                f"Skipping evolution for {individual_id}: mobile action was undone.",
+            )
+            self._dismiss_display()
+            return
         db = services.db
 
         try:
@@ -1239,6 +1291,13 @@ class EvoWindow(QWidget):
 
     def cancel_evolution(self, individual_id, prevo_name, item_name=None):
         """Cancel evolution and save changes to database."""
+        if not self._mobile_offer_is_valid():
+            self.logger.log(
+                "info",
+                f"Skipping evolution cancel for {individual_id}: mobile action was undone.",
+            )
+            self._dismiss_display()
+            return
         db = services.db
 
         try:

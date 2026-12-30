@@ -1300,20 +1300,24 @@ class _EvolutionCheck(NamedTuple):
     db: object
     identity: tuple
     individual_id: str
+    mobile_action: object = None
 
 
-def _check_committed_evolution(db, identity, individual_id):
+def _check_committed_evolution(db, identity, individual_id, mobile_action=None):
     """Run desktop's level-evolution check on a fresh committed record.
 
     Must run on the GUI thread after the reward transaction exits (so
     ``utils.in_bulk_resolve`` has been restored). Guarded against DB/profile
-    switches, missing records, and headless/dead evolution windows.
+    switches, missing records, undone actions, and headless/dead evolution windows.
     """
     from ..events import events
     from ..services import services
+    from .mobile_undo import is_action_undone
     from .pokedex_functions import check_evolution_for_pokemon
 
     if services.db is not db or db.identity_token() != identity:
+        return None
+    if is_action_undone(db, mobile_action):
         return None
     evo_window = services.ui.get_evolution_window() if services.ui is not None else None
     if evo_window is None:
@@ -1339,6 +1343,10 @@ def _check_committed_evolution(db, identity, individual_id):
         nature=record.get("nature"),
     )
     if evo_id is not None:
+        if mobile_action is not None:
+            bind = getattr(evo_window, "bind_mobile_offer", None)
+            if callable(bind):
+                bind(db, mobile_action)
         events.emit(
             "evolution_offered",
             pokemon=record.get("name"),
@@ -1371,13 +1379,19 @@ def _advance_evolution_queue() -> None:
 
 def _enqueue_evolution_checks(checks, logger=None) -> None:
     from ..services import services
+    from .mobile_undo import is_action_undone
 
     queue = _evolution_queue(services)
+    for idx in range(len(queue) - 1, -1, -1):
+        if is_action_undone(queue[idx].db, queue[idx].mobile_action):
+            del queue[idx]
     queued_keys = {
         (id(item.db), item.identity, str(item.individual_id))
         for item in queue
     }
     for check in checks:
+        if is_action_undone(check.db, check.mobile_action):
+            continue
         key = (id(check.db), check.identity, str(check.individual_id))
         if key not in queued_keys:
             queue.append(check)
@@ -1409,7 +1423,10 @@ def _drain_evolution_checks(logger=None) -> None:
         evo_id = None
         try:
             evo_id = _check_committed_evolution(
-                check.db, check.identity, check.individual_id
+                check.db,
+                check.identity,
+                check.individual_id,
+                mobile_action=check.mobile_action,
             )
         except Exception as error:
             if active_logger:
@@ -1427,7 +1444,7 @@ def _drain_evolution_checks(logger=None) -> None:
             return
 
 
-def _run_after_commit(callbacks, logger=None):
+def _run_after_commit(callbacks, logger=None, *, mobile_action=None):
     """Publish committed mobile rewards to the live game, on the GUI thread.
 
     A callback can return an automatic moveset change to tell the player about
@@ -1452,6 +1469,8 @@ def _run_after_commit(callbacks, logger=None):
                     logger.log("warning", f"Could not refresh a mobile reward: {error}")
                 continue
             if isinstance(change, _EvolutionCheck):
+                if change.mobile_action is None and mobile_action is not None:
+                    change = change._replace(mobile_action=mobile_action)
                 # Deduplicate per individual_id so multi-award batches only
                 # check once against the final committed record.
                 evo_checks[str(change.individual_id)] = change
@@ -1636,9 +1655,10 @@ def run_mobile_battles(
             after_commit = []
             with _mobile_transaction(db, kind="bulk", expected=expected):
                 result = _run_mobile_battles_impl(after_commit=after_commit, **options)
+            committed_action = getattr(db, "_mobile_action", None)
         finally:
             random.setstate(state)
-        _run_after_commit(after_commit, logger)
+        _run_after_commit(after_commit, logger, mobile_action=committed_action)
         return result
 
 
@@ -3013,7 +3033,7 @@ def commit_replay_outcome(
             if db._mobile_action is not action:
                 return result
             try:
-                _run_after_commit(after_commit, logger)
+                _run_after_commit(after_commit, logger, mobile_action=action)
                 _publish_mobile_queue(db, logger, collection_changed=choice == "catch")
             except Exception as e:
                 # The battle is committed; a refresh failure must not make it
@@ -3246,7 +3266,9 @@ def _attribute_xp_and_evs_to_companion(
         from .mobile_moves import offer_mobile_moves
 
         callbacks.append(lambda: offer_mobile_moves(db, identity))
-    _run_after_commit(callbacks, active_logger)
+    _run_after_commit(
+        callbacks, active_logger, mobile_action=getattr(db, "_mobile_action", None)
+    )
 
 
 def _calculate_mobile_reward(

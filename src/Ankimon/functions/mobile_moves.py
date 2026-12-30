@@ -86,13 +86,13 @@ def _offer_recipient(db, identity, rows, same_save):
     for _ in range(2):
         with db.mobile_move_connection() as conn:
             if not same_save() or conn.in_transaction:
-                return
+                return False
             pokemon = db.get_pokemon(individual_id)
         attacks = None
         if pokemon and str(pokemon.get("id")) == pokemon_id:
             attacks = _choose_moves(pokemon, [row["move"] for row in rows])
         if not same_save():
-            return
+            return False
         if not db.settle_mobile_moves(
             rows,
             pokemon,
@@ -124,8 +124,9 @@ def _offer_recipient(db, identity, rows, same_save):
                         saved_pokemon_name(pokemon), saved_moves(pokemon), attacks
                     )
                 )
-        return
+        return attacks is not None
     _warn(f"Mobile moves still pending for {individual_id}: moveset changed")
+    return False
 
 
 def offer_mobile_moves(db, identity):
@@ -146,6 +147,7 @@ def offer_mobile_moves(db, identity):
             and services._offering_mobile_moves
         )
 
+    settled = []
     services._offering_mobile_moves = True
     try:
         if not same_save() or getattr(utils, "in_bulk_resolve", False):
@@ -158,10 +160,25 @@ def offer_mobile_moves(db, identity):
             if not same_save():
                 return
             try:
-                _offer_recipient(db, identity, rows, same_save)
+                if _offer_recipient(db, identity, rows, same_save):
+                    settled.append(individual_id)
             except Exception as error:
                 _warn(f"Mobile moves still pending for {individual_id}: {error}")
     except Exception as error:
         _warn(f"Could not read pending mobile moves: {error}")
     finally:
         services._offering_mobile_moves = False
+    if (
+        settled
+        and services.db is db
+        and db.identity_token() == identity
+        and getattr(services, "_background_generation", 0) == generation
+        and not getattr(utils, "in_bulk_resolve", False)
+    ):
+        from .mobile_sync import _EvolutionCheck, _enqueue_evolution_checks
+        from .mobile_undo import current_mobile_action
+
+        action = current_mobile_action(db)
+        _enqueue_evolution_checks(
+            [_EvolutionCheck(db, identity, cid, action) for cid in settled]
+        )
