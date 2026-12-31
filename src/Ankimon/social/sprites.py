@@ -64,19 +64,19 @@ def build_sprite_map(
     user_path: Path,
 ) -> dict[str, dict[str, str]]:
     """Resolve only the unique sprites needed for the current friends list."""
-    addon_str = str(addon_dir)
-    user_str = str(user_path)
+    addon_dir = Path(addon_dir)
+    user_path = Path(user_path)
 
     trainers: dict[str, str] = {}
     pokemon: dict[str, str] = {}
 
-    default_trainer_uri = _load_trainer_uri(addon_str, _DEFAULT_TRAINER)
+    default_trainer_uri = _load_trainer_uri(addon_dir, _DEFAULT_TRAINER)
 
     for friend in state.get("friends", ()):
         raw_trainer = str(friend.get("trainer_sprite") or "").removesuffix(".png")
         trainer_key = raw_trainer if _SAFE_SPRITE_RE.fullmatch(raw_trainer) else _DEFAULT_TRAINER
         if trainer_key not in trainers:
-            uri = _load_trainer_uri(addon_str, trainer_key) or default_trainer_uri
+            uri = _load_trainer_uri(addon_dir, trainer_key) or default_trainer_uri
             if uri:
                 trainers[trainer_key] = uri
 
@@ -87,7 +87,7 @@ def build_sprite_map(
             if isinstance(sid, int) and 1 <= sid <= 2000:
                 pkmn_key = f"{sid}:{'1' if shiny else '0'}"
                 if pkmn_key not in pokemon:
-                    uri = _load_pokemon_uri(addon_str, user_str, sid, shiny)
+                    uri = _load_pokemon_uri(addon_dir, user_path, sid, shiny)
                     if uri:
                         pokemon[pkmn_key] = uri
 
