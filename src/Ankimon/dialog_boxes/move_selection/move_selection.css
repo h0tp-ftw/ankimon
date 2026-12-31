@@ -1,0 +1,280 @@
+/* The move-selection page's layout: one pop-up with the question, its rows
+ * and its answer. Colors and parts come from pixel-ui.css; this file only
+ * lays them out. Guide: docs/design-system.md
+ */
+
+body {
+    margin: 0;
+    padding: 12px;
+    overflow: hidden; /* The rows scroll, not the window. */
+}
+
+/* The page floats as a bare pop-up in every question: no window behind it,
+ * only the box (the Item Wishlist pop-up does the same). The window is
+ * exactly the size of the body, which Python asks the page for, so the body
+ * keeps the height of its content rather than the window's. */
+body.moveset {
+    padding: 16px;
+}
+
+body.moveset #picker {
+    max-height: none;
+}
+
+#picker {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: auto;
+    max-height: 660px;
+    padding: 10px 16px 14px;
+}
+
+#picker header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+#title {
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-bright);
+}
+
+#lead {
+    margin-top: 8px;
+    line-height: 1.5;
+    white-space: pre-line;
+    color: var(--text-main);
+}
+
+/* The rows scroll under the sticky column labels. */
+#content {
+    flex: 1;
+    min-height: 0;
+    margin-top: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+
+#content::-webkit-scrollbar {
+    display: none;
+}
+
+/* One grid for the labels and every row, so each column is one straight
+ * line. Every column is fixed except the move's name, so nothing wobbles
+ * with the content. The checklist's checkbox stands before the table. */
+.head,
+.moverow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 86px 80px 52px 64px 40px;
+    gap: 10px;
+    align-items: center;
+    padding-inline: 28px 8px;
+}
+
+body.moveset .head,
+body.moveset .moverow {
+    grid-template-columns: 30px minmax(0, 1fr) 86px 80px 52px 64px 40px;
+    padding-inline: 26px 8px; /* Room at the left for the cursor. */
+}
+
+.head {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding-top: 4px;
+    padding-bottom: 6px;
+    background: var(--table-head, #1b2532);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+
+.head .number {
+    text-align: right;
+}
+
+/* A row: the move's name, then the facts about it. A row gets the gold
+ * cursor while it is pointed at or chosen with the keyboard, never a fill.
+ * The row is a button, so it must be told to fill the width its grid
+ * template needs; shrink-to-fit would pull its columns off the header's. */
+.moverow {
+    position: relative;
+    width: 100%;
+    min-height: 46px;
+    text-align: left;
+    color: var(--text-main);
+}
+
+.moverow .px-name {
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 500;
+    color: var(--text-bright);
+}
+
+/* The badge keeps its own width at the left of its column; stretching it
+ * across the Type track would pad its right side out to the next one. */
+.moverow .px-type {
+    justify-self: start;
+}
+
+.moverow .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.moverow.current .px-name {
+    font-weight: 600;
+    color: var(--text-active, white);
+}
+
+.moverow .number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-bright);
+}
+
+/* The checklist is a list of choices like any other: its current row takes
+ * the same gold cursor, hung in the gutter before its checkbox. */
+body.moveset .moverow.current .px-name::before {
+    left: -58px;
+}
+
+/* Fleeing isn't a move; it keeps only its row, a little below the last one. */
+.moverow.extra {
+    margin-top: 10px;
+}
+
+/* The checkbox. Its box is a px-notch (stepped corners, frame, plate); the
+ * tick is the pixel check of the Add to item wishlist button (#1277), and it
+ * lands on the box the same way, in whole pixel steps. */
+.px-check {
+    position: relative;
+    width: 24px;
+    height: 20px;
+    justify-self: start;
+    background: var(--box);
+}
+
+.moverow:is(:hover, :focus-visible) .px-check {
+    --line: var(--line-hover);
+}
+
+.px-check::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 3px;
+    width: 18px;
+    height: 14px;
+    opacity: 0;
+    background: var(--accent-blue);
+    clip-path: polygon(14px 0, 18px 0, 18px 4px, 16px 4px, 16px 6px, 14px 6px, 14px 8px, 12px 8px, 12px 10px, 10px 10px, 10px 12px, 8px 12px, 8px 14px, 6px 14px, 6px 12px, 4px 12px, 4px 10px, 2px 10px, 2px 8px, 0 8px, 0 4px, 4px 4px, 4px 6px, 6px 6px, 6px 8px, 8px 8px, 8px 6px, 10px 6px, 10px 4px, 12px 4px, 12px 2px, 14px 2px);
+}
+
+.moverow[aria-pressed="true"] .px-check::before {
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .moverow[aria-pressed="true"] .px-check::before {
+        animation: check-stamp 0.2s steps(4) backwards;
+    }
+}
+
+@keyframes check-stamp {
+    from {
+        transform: translateY(-6px) scale(3);
+        opacity: 0.2;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+/* An unchecked move keeps its name quiet, so the kept set reads at a glance. */
+.moverow[aria-pressed="false"] .px-name,
+.moverow[aria-pressed="false"] .number {
+    color: var(--text-main);
+    font-weight: 400;
+}
+
+.px-heading {
+    margin-top: 22px;
+}
+
+#new-heading {
+    margin-bottom: 8px;
+}
+
+#empty {
+    padding: 24px 16px;
+    color: var(--text-muted);
+}
+
+footer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 24px;
+    padding-top: 12px;
+}
+
+#help {
+    min-height: 1.4em;
+    line-height: 1.4;
+    font-size: 0.94rem;
+    color: var(--text-bright);
+}
+
+#actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#counter {
+    margin-right: auto;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* A narrow window reads the name and how hard the move hits. Class and PP
+ * leave entirely: their tracks leave the template too, so every remaining
+ * cell keeps its own line instead of sliding into a hidden column. */
+@media (max-width: 560px) {
+    .head,
+    .moverow {
+        grid-template-columns: minmax(0, 1fr) 86px 52px 64px;
+        gap: 8px;
+        padding-inline: 20px 4px;
+    }
+
+    body.moveset .head,
+    body.moveset .moverow {
+        grid-template-columns: 30px minmax(0, 1fr) 86px 52px 64px;
+    }
+
+    .head :is(.cat, .pp),
+    .moverow :is(.cat, .pp) {
+        display: none;
+    }
+
+    #picker {
+        padding: 8px 10px 10px;
+    }
+}

@@ -110,6 +110,10 @@ STATE = {
     "Ankimon.singletons:_items_web_window": (PROCESS, _QT),
     "Ankimon.dialog_boxes.item_wishlist.wishlist_popup:_popup": (PROCESS, _QT),
     "Ankimon.singletons:_ankidex_window": (PROCESS, _QT),
+    # The shared move-selection window: no data between asks (the payload is
+    # pushed fresh and the answers reset on every ask), so it is a Qt handle.
+    "Ankimon.dialog_boxes.move_selection.move_selection_bridge:_dialog": (PROCESS, _QT),
+    "Ankimon.dialog_boxes.move_selection.move_selection_bridge:_theme_handler": (PROCESS, _QT),
     "Ankimon.startup:_file_check_dialog": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:badges": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:merged_pixmap": (PROCESS, _QT),

@@ -181,7 +181,6 @@ def test_declining_prompt_keeps_current_moves(xp_share):
     "bad_answer",
     [
         ["tackle", "hyperbeam", "vinewhip", "sleeppowder"],  # move not offered
-        ["tackle", "vinewhip", "sleeppowder"],  # too few
         ["tackle", "tackle", "vinewhip", "sleeppowder"],  # duplicate
         "tackle",  # wrong type
     ],
@@ -200,6 +199,23 @@ def test_invalid_prompt_answer_keeps_current_moves(xp_share, bad_answer):
     assert holder["level"] == 15
     assert holder["attacks"] == FULL_BULBASAUR_SET
     assert any(call.args[0] == "warning" for call in s.logger.log.call_args_list)
+
+
+def test_a_shorter_choice_forgets_the_rest(xp_share):
+    """Up to four moves may be kept: the player can confirm their way down."""
+    s = xp_share
+    s.save("active", BULBASAUR, 50, ["solarbeam"])
+    s.save("holder", BULBASAUR, 14, FULL_BULBASAUR_SET)
+    s.db.save_team([{"individual_id": "active"}, {"individual_id": "holder"}])
+    s.ui.choose_moveset.return_value = ["tackle", "razorleaf"]
+
+    s.grant(s.xp_to_reach(BULBASAUR, 14, 15))
+
+    holder = s.db.get_pokemon("holder")
+    assert holder["level"] == 15
+    # The retained moves keep their slots; the level-15 move was not kept.
+    assert holder["attacks"] == ["tackle", "razorleaf"]
+    assert not any(call.args[0] == "warning" for call in s.logger.log.call_args_list)
 
 
 def test_prompt_failure_still_saves_the_reward(xp_share):

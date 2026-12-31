@@ -3113,6 +3113,7 @@ def play(directory, names):
             pc.picture(f"failed-{part.__name__}")
             window.show()
         print(f"  {part.__name__}: {time.monotonic() - started:.1f} s", file=sys.stderr)
+    services.db.close()  # Windows cannot delete the database while it is open.
     return failures
 
 

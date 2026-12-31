@@ -26,10 +26,11 @@ def _shown_part(msg, x):
     """The text and lines of a message, without the moves or what came of them if the
     player leaves those out. Only an HP change has an ``x``."""
     settings = services.settings
+    # Headless (before production populates the registry) shows everything.
+    effects = settings.get("gui.battle_log_effects", True) if settings else True
     lines = getattr(msg, "lines", None)
-    effects = settings.get("gui.battle_log_effects", True)
     if lines is not None:
-        moves = settings.get("gui.battle_log_moves", True)
+        moves = settings.get("gui.battle_log_moves", True) if settings else True
         lines = [line for line in lines if (moves if line.move else effects)]
         return "\n".join(lines), lines
     return ("" if x and not effects else msg), None
@@ -46,7 +47,7 @@ def show_message(msg, color, x=0):
         if (
             not text
             or reviewer_popups_muted()
-            or not services.settings.get("gui.reviewer_text_message_box")
+            or not (services.settings or {}).get("gui.reviewer_text_message_box")
         ):
             show = _own_tooltip  # Shows nothing, but writes the log.
         elif text != msg:
@@ -85,14 +86,18 @@ def tooltipWithColour(
         return
 
     settings = services.settings
+    if settings is None:
+        # No settings registry, so no Anki window to draw on either: the
+        # event above is the record of this message.
+        return
     reviewer_text_message_box = settings.get("gui.reviewer_text_message_box")
     if reviewer_popups_muted():
         if reviewer_text_message_box and services.logger is not None:
             services.logger.game_log(msg)
         return
     period = int(
-        settings.get("gui.reviewer_text_message_box_time") * 1000
-    )  # time for pop up message
+        settings.get("gui.reviewer_text_message_box_time", 3) * 1000
+    )  # time for pop up message; the saved default is 3 (0 expires at once)
 
     text, lines = _shown_part(msg, x)  # The log has it all.
 

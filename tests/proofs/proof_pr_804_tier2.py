@@ -24,7 +24,7 @@ def run_proof():
     from Ankimon.functions.mobile_sync import commit_replay_outcome
     from Ankimon.functions.pokemon_functions import find_experience_for_level
     from Ankimon.functions.update_main_pokemon import update_main_pokemon
-    from Ankimon.pyobj.moveset_dialog import MovesetDialog
+    from Ankimon.dialog_boxes.move_selection.move_selection import MovesetDialog
 
     services = driver.services
     db = services.db
