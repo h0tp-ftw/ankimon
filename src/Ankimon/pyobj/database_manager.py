@@ -142,6 +142,8 @@ class ConnectionWrapper:
         self._db_mgr = db_mgr
         self._db_path = db_mgr.db_path if db_mgr is not None else None
         self._txn_depth = 0
+        self._dirty_ownership_cache = False
+        self._ownership_cache_cleared = False
         self._lease_lock = threading.Lock()
         self._lease_count = 0
         self._close_pending = False
@@ -220,24 +222,33 @@ class ConnectionWrapper:
 
     def commit(self):
         self.acquire_lease()
+        committed = False
+        dirty = False
         try:
             if not self._disable_commit:
                 self._commit()
+                committed = True
+                dirty = self._dirty_ownership_cache
+                self._dirty_ownership_cache = False
         except sqlite3.DatabaseError as error:
             if self._db_mgr is not None and (
                 self._pending_repair is not None or _is_corruption(error)
             ):
                 self._remember_corruption(error)
+                self._dirty_ownership_cache = False
                 self._rollback_after_failure()
             # A replacement connection cannot commit this transaction.
             raise
         finally:
             self.release_lease()
+        if committed and dirty and self._db_mgr is not None:
+            self._db_mgr._clear_reviewer_ownership_cache()
 
     def rollback(self):
         self.acquire_lease()
         try:
             self._conn.rollback()
+            self._dirty_ownership_cache = False
         except sqlite3.DatabaseError as error:
             self._remember_corruption(error)
             raise
@@ -345,6 +356,7 @@ class ConnectionWrapper:
         self.acquire_lease()
         try:
             if self._txn_depth == 0:
+                self._ownership_cache_cleared = False
                 self._conn.execute("BEGIN")
             self._txn_depth += 1
             return self
@@ -355,23 +367,33 @@ class ConnectionWrapper:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self._txn_depth -= 1
+        committed = False
+        dirty = False
         try:
             if exc_val is not None:
                 self._remember_corruption(exc_val)
                 if self._txn_depth == 0:
+                    self._dirty_ownership_cache = False
                     self._rollback_after_failure()
             elif self._txn_depth == 0:
                 # Context-managed transactions commit even when bulk callers
                 # have disabled individual commit() calls.
                 try:
                     self._commit()
+                    committed = True
+                    dirty = self._dirty_ownership_cache
+                    self._dirty_ownership_cache = False
                 except BaseException as error:
                     self._remember_corruption(error)
+                    self._dirty_ownership_cache = False
                     self._rollback_after_failure()
                     raise
             return False
         finally:
             self.release_lease()
+            if committed and dirty and self._db_mgr is not None:
+                self._ownership_cache_cleared = True
+                self._db_mgr._clear_reviewer_ownership_cache()
 
 
 def _is_main_thread() -> bool:
@@ -390,10 +412,19 @@ def _is_main_thread() -> bool:
     if qtwidgets is None or qtcore is None:
         return True
     try:
-        app = qtwidgets.QApplication.instance()
-        if not app:
+        app_cls = getattr(qtwidgets, "QApplication", None)
+        qcore_cls = getattr(qtcore, "QCoreApplication", None)
+        qthread_cls = getattr(qtcore, "QThread", None)
+        if not (
+            isinstance(app_cls, type)
+            and isinstance(qcore_cls, type)
+            and isinstance(qthread_cls, type)
+        ):
             return True
-        return qtcore.QThread.currentThread() == app.thread()
+        app = app_cls.instance()
+        if not app or not isinstance(app, qcore_cls):
+            return True
+        return qthread_cls.currentThread() == app.thread()
     except Exception:
         return True
 
@@ -710,6 +741,12 @@ class AnkimonDB:
         self._deferred_mirror_revlog_ids: Optional[list] = None
         self._connection_epoch = 0
         self._connection_epoch_gui = -1
+        self._all_pokemon_ids_lock = threading.Lock()
+        self._owned_id_counts: Optional[Dict[int, int]] = None
+        self._all_pokemon_ids_cache: Optional[frozenset] = None
+        self._all_pokemon_ids_gen = 0
+        self._all_pokemon_ids_populate_seq = 0
+        self._hud_refresh_local = threading.local()
         self._setup_database()
         self._normalize_captured_pokemon_hp_safely()
         self._reconcile_pokedex_history_safely()
@@ -1044,6 +1081,7 @@ class AnkimonDB:
             return False
 
         self._connection_epoch += 1
+        self._reset_all_pokemon_ids_cache()
         self._connection = None
         self._all_connections.clear()
         if hasattr(self, "_local_conn"):
@@ -1433,6 +1471,7 @@ class AnkimonDB:
 
             self._log("info", f"Switched database to {db_filename}")
 
+        self._clear_reviewer_ownership_cache()
         # Deliberately outside ``quiesce``: that holds ``_conn_lock`` for the whole
         # block, and the sweep takes ``_pokedex_lock`` and *then* a connection
         # (i.e. ``_conn_lock``). Running it in there would invert the order every
@@ -2073,18 +2112,37 @@ class AnkimonDB:
 
         conn = self._get_connection()
         cursor = conn.cursor()
+        savepoint = "ankimon_save_pokemon"
+        had_transaction = (
+            conn._in_transaction()
+            if hasattr(conn, "_in_transaction")
+            else conn.in_transaction
+        )
+        owns_tx = not self._is_in_uncommitted_tx(conn)
+        began_tx = False
+        savepoint_active = False
 
         try:
+            if owns_tx:
+                cursor.execute("BEGIN IMMEDIATE")
+                began_tx = True
+            else:
+                cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
+            cursor.execute(f"SAVEPOINT {savepoint}")
+            savepoint_active = True
             pokemon_data = self._carry_locks_and_gift(cursor, pokemon_data)
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
-            # Check if pokemon already exists to preserve is_main flag
+            # Check if pokemon already exists to preserve is_main flag and track species count delta
             cursor.execute(
-                "SELECT is_main FROM captured_pokemon WHERE individual_id = ?",
+                "SELECT is_main, CASE WHEN json_type(data, '$.id') IN ('true', 'false') "
+                "THEN NULL ELSE pokedex_id END FROM captured_pokemon WHERE individual_id = ?",
                 (individual_id,),
             )
             row = cursor.fetchone()
+            old_id = self._coerce_pokedex_id(row[1]) if row else None
+            new_id = self._coerce_pokedex_id(pokemon_data.get("id"))
 
             if row:
                 # Update existing - preserve is_main
@@ -2105,13 +2163,44 @@ class AnkimonDB:
                 self._write_user_data(cursor, key, value)
             if spend_item is not None and not self._spend_item(cursor, spend_item):
                 raise RuntimeError(f"No {spend_item} left to pay with")
+            cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+            savepoint_active = False
+            pre_pop_seq = self._current_owned_ids_populate_seq()
             conn.commit()
+            began_tx = False
+            committed = not self._is_in_uncommitted_tx(conn)
         except Exception:
-            conn.rollback()
+            if savepoint_active:
+                try:
+                    cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                    cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+                except Exception:
+                    if (began_tx or not had_transaction) and not conn._disable_commit:
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+                else:
+                    if began_tx and not conn._disable_commit:
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+            elif began_tx:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             raise
         finally:
             cursor.close()
-        self._clear_reviewer_ownership_cache()
+        self._apply_owned_id_change(
+            old_id,
+            new_id,
+            committed=committed,
+            conn=conn,
+            pre_pop_seq=pre_pop_seq,
+        )
 
         # Automatically mark the pokemon as caught. The row is already committed,
         # so a failure here must not fail the save -- but it is logged as an error
@@ -2228,12 +2317,21 @@ class AnkimonDB:
         """
         conn = self._get_connection()
         previous = conn._disable_commit
+        entered = False
         try:
             with conn:
+                entered = True
                 conn._disable_commit = True
                 yield
         finally:
             conn._disable_commit = previous
+            if (
+                entered
+                and not previous
+                and getattr(conn, "_txn_depth", 0) == 0
+                and not getattr(conn, "_ownership_cache_cleared", False)
+            ):
+                self._clear_reviewer_ownership_cache()
 
     @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
@@ -2244,7 +2342,12 @@ class AnkimonDB:
         work and commit opt-out. Missing, malformed, or switched saves yield None.
         """
         updated = False
+        old_id = None
+        new_id = None
+        committed = False
+        active_conn = None
         with self.lease_connection() as conn:
+            active_conn = conn
             if (
                 expected_db_identity is not None
                 and self.identity_token() != expected_db_identity
@@ -2283,8 +2386,14 @@ class AnkimonDB:
                     pokemon.get("individual_id")
                 ) != str(individual_id):
                     pokemon = None
+                old_id = (
+                    self._coerce_pokedex_id(pokemon.get("id"))
+                    if isinstance(pokemon, dict)
+                    else None
+                )
                 yield pokemon
                 if pokemon is not None:
+                    new_id = self._coerce_pokedex_id(pokemon.get("id"))
                     with contextlib.closing(raw.cursor()) as cursor:
                         cursor.execute(
                             "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
@@ -2295,8 +2404,10 @@ class AnkimonDB:
                     updated = True
                 raw.execute("RELEASE SAVEPOINT ankimon_pokemon_reward")
                 savepoint_open = False
+                pre_pop_seq = self._current_owned_ids_populate_seq()
                 if owns_transaction and not conn._disable_commit:
                     raw.commit()
+                    committed = not self._is_in_uncommitted_tx(conn)
             except BaseException:
                 try:
                     if transaction_started:
@@ -2308,7 +2419,13 @@ class AnkimonDB:
                     pass
                 raise
         if updated:
-            self._clear_reviewer_ownership_cache()
+            self._apply_owned_id_change(
+                old_id,
+                new_id,
+                committed=committed,
+                conn=active_conn,
+                pre_pop_seq=pre_pop_seq,
+            )
 
     def update_pokemon_attacks(
         self,
@@ -2415,8 +2532,6 @@ class AnkimonDB:
                     # Preserve the original write/setup/commit error.
                     pass
                 raise
-        if updated is not None:
-            self._clear_reviewer_ownership_cache()
         return updated
 
     def get_pokemon(self, individual_id: str) -> Optional[Dict[str, Any]]:
@@ -2455,6 +2570,231 @@ class AnkimonDB:
         )
         return cursor.fetchone() is not None
 
+    @staticmethod
+    def _is_in_uncommitted_tx(conn) -> bool:
+        """True when ``conn`` holds an uncommitted or commit-deferred transaction."""
+        if conn is None:
+            return False
+        if getattr(conn, "_disable_commit", False):
+            return True
+        if hasattr(conn, "_in_transaction"):
+            return bool(conn._in_transaction())
+        try:
+            return bool(getattr(conn, "in_transaction", False))
+        except sqlite3.Error:
+            return True
+
+    def _current_owned_ids_populate_seq(self) -> int:
+        with self._all_pokemon_ids_lock:
+            return self._all_pokemon_ids_populate_seq
+
+    @staticmethod
+    def _coerce_pokedex_id(value: Any) -> Optional[int]:
+        """Coerce a single pokedex ID to ``int``, rejecting bool/invalid/overflow."""
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def _reset_all_pokemon_ids_cache(self):
+        """Drop the shared collection count cache and advance the generation guard."""
+        with self._all_pokemon_ids_lock:
+            self._owned_id_counts = None
+            self._all_pokemon_ids_cache = None
+            self._all_pokemon_ids_gen += 1
+
+    def _can_refresh_reviewer_hud(self, reviewer) -> bool:
+        """Return True when it is safe and meaningful to repaint the live HUD."""
+        if not callable(getattr(reviewer, "refresh_hud", None)):
+            return False
+        import sys
+
+        aqt_mod = sys.modules.get("aqt")
+        mw = getattr(aqt_mod, "mw", None) if aqt_mod is not None else None
+        if mw is not None:
+            if getattr(mw, "state", None) != "review":
+                return False
+            active_reviewer = getattr(mw, "reviewer", None)
+            if active_reviewer is None or getattr(active_reviewer, "web", None) is None:
+                return False
+        return True
+
+    def _schedule_ownership_hud_refresh(
+        self,
+        reviewer,
+        *,
+        changed_ids=None,
+        candidate_ids=None,
+        full_clear: bool = False,
+        was_owned_map=None,
+    ):
+        """Repaint the active card HUD on the main thread when ownership flips."""
+        if not self._can_refresh_reviewer_hud(reviewer):
+            return
+        enemy = getattr(reviewer, "enemy_pokemon", None)
+        enemy_id = self._coerce_pokedex_id(getattr(enemy, "id", None))
+        if enemy_id is None:
+            return
+        if changed_ids is not None:
+            should_refresh = enemy_id in changed_ids
+        elif full_clear or (candidate_ids and enemy_id in candidate_ids):
+            now_owned = self.owns_pokemon_id(enemy_id)
+            prev_owned = (
+                was_owned_map.get(enemy_id)
+                if isinstance(was_owned_map, dict)
+                else None
+            )
+            should_refresh = prev_owned is None or now_owned != prev_owned
+        else:
+            should_refresh = False
+        if not should_refresh:
+            return
+
+        def _run_refresh():
+            if not self._can_refresh_reviewer_hud(reviewer):
+                return
+            if getattr(self._hud_refresh_local, "active", False):
+                return
+            self._hud_refresh_local.active = True
+            try:
+                try:
+                    reviewer.refresh_hud(persist_hp=False)
+                except TypeError:
+                    reviewer.refresh_hud()
+            except Exception:
+                pass
+            finally:
+                self._hud_refresh_local.active = False
+
+        if _is_main_thread():
+            _run_refresh()
+        else:
+            import sys
+
+            aqt_mod = sys.modules.get("aqt")
+            mw = getattr(aqt_mod, "mw", None) if aqt_mod is not None else None
+            taskman = getattr(mw, "taskman", None) if mw is not None else None
+            run_on_main = getattr(taskman, "run_on_main", None)
+            if callable(run_on_main):
+                run_on_main(_run_refresh)
+
+    def _notify_reviewer_ownership_change(
+        self,
+        *,
+        changed_ids=None,
+        candidate_ids=None,
+        full_clear: bool = False,
+    ):
+        """Invalidate the reviewer cache and refresh the live HUD if needed."""
+
+        def _deliver():
+            try:
+                from ..services import services
+
+                reviewer = services.reviewer
+                if reviewer is None:
+                    return
+                was_owned_map = None
+                if (candidate_ids or full_clear) and isinstance(
+                    getattr(reviewer, "_ownership_cache", None), dict
+                ):
+                    was_owned_map = dict(reviewer._ownership_cache)
+                if hasattr(reviewer, "invalidate_hud_cache"):
+                    reviewer.invalidate_hud_cache()
+                if services.db is self:
+                    self._schedule_ownership_hud_refresh(
+                        reviewer,
+                        changed_ids=changed_ids,
+                        candidate_ids=candidate_ids,
+                        full_clear=full_clear,
+                        was_owned_map=was_owned_map,
+                    )
+            except Exception:
+                pass
+
+        if _is_main_thread():
+            _deliver()
+            return
+        import sys
+
+        aqt_mod = sys.modules.get("aqt")
+        mw = getattr(aqt_mod, "mw", None) if aqt_mod is not None else None
+        taskman = getattr(mw, "taskman", None) if mw is not None else None
+        run_on_main = getattr(taskman, "run_on_main", None)
+        if callable(run_on_main):
+            run_on_main(_deliver)
+
+    def _apply_owned_id_change(
+        self,
+        old_id: Any,
+        new_id: Any,
+        *,
+        committed: bool = True,
+        conn=None,
+        pre_pop_seq: Optional[int] = None,
+    ):
+        """Apply a committed single-row species count delta without rescanning."""
+        old_pid = self._coerce_pokedex_id(old_id)
+        new_pid = self._coerce_pokedex_id(new_id)
+        if not committed:
+            if conn is not None and old_pid != new_pid:
+                conn._dirty_ownership_cache = True
+            return
+        if old_pid == new_pid:
+            self._notify_reviewer_ownership_change(changed_ids=set())
+            return
+
+        changed_ids = set()
+        warm = False
+        with self._all_pokemon_ids_lock:
+            self._all_pokemon_ids_gen += 1
+            if (
+                pre_pop_seq is not None
+                and self._all_pokemon_ids_populate_seq != pre_pop_seq
+            ):
+                # A cold-cache read populated after SQLite committed and before
+                # this delta ran; applying the delta would double/under-count.
+                self._owned_id_counts = None
+                self._all_pokemon_ids_cache = None
+                counts = None
+            else:
+                counts = self._owned_id_counts
+            if counts is not None:
+                warm = True
+                cache_mutated = False
+                if old_pid is not None:
+                    prev = counts.get(old_pid, 0)
+                    if prev == 0:
+                        # Decrement for an absent species means the warm cache is
+                        # out of sync; drop it so the next delta/read rebuilds.
+                        self._owned_id_counts = None
+                        self._all_pokemon_ids_cache = None
+                        counts = None
+                        warm = False
+                        changed_ids.clear()
+                    elif prev == 1:
+                        del counts[old_pid]
+                        changed_ids.add(old_pid)
+                        cache_mutated = True
+                    else:
+                        counts[old_pid] = prev - 1
+                if counts is not None and new_pid is not None:
+                    prev = counts.get(new_pid, 0)
+                    counts[new_pid] = prev + 1
+                    if prev == 0:
+                        changed_ids.add(new_pid)
+                        cache_mutated = True
+                if counts is not None and cache_mutated:
+                    self._all_pokemon_ids_cache = frozenset(counts)
+
+        if warm:
+            self._notify_reviewer_ownership_change(changed_ids=changed_ids)
+        else:
+            candidate_ids = {i for i in (old_pid, new_pid) if i is not None}
+            self._notify_reviewer_ownership_change(candidate_ids=candidate_ids)
+
     def _clear_reviewer_ownership_cache(self):
         """Clears the Reviewer_Manager's ownership cache and the internal Pokémon ID cache when database changes.
 
@@ -2465,24 +2805,61 @@ class AnkimonDB:
         ``services`` import is always available; ``services.reviewer`` is ``None``
         outside of a live Anki session.
         """
-        self._all_pokemon_ids_cache = None
-        try:
-            from ..services import services
-
-            reviewer = services.reviewer
-            if reviewer is not None and hasattr(reviewer, "invalidate_hud_cache"):
-                reviewer.invalidate_hud_cache()
-        except Exception:
-            pass
+        self._reset_all_pokemon_ids_cache()
+        self._notify_reviewer_ownership_change(full_clear=True)
 
     def delete_pokemon(self, individual_id: str) -> bool:
         """Deletes a pokemon from the captured collection."""
-        cursor = self.execute(
-            "DELETE FROM captured_pokemon WHERE individual_id = ?", (individual_id,)
-        )
-        self._get_connection().commit()
-        self._clear_reviewer_ownership_cache()
-        return cursor.rowcount > 0
+        old_id = None
+        deleted = False
+        committed = False
+        active_conn = None
+        pre_pop_seq = None
+        with self.lease_connection() as conn:
+            active_conn = conn
+            owns_tx = not self._is_in_uncommitted_tx(conn)
+            began_tx = False
+            try:
+                with conn.cursor() as cursor:
+                    if owns_tx:
+                        cursor.execute("BEGIN IMMEDIATE")
+                        began_tx = True
+                    cursor.execute(
+                        "SELECT CASE WHEN json_type(data, '$.id') IN ('true', 'false') "
+                        "THEN NULL ELSE pokedex_id END FROM captured_pokemon WHERE individual_id = ?",
+                        (individual_id,),
+                    )
+                    row = cursor.fetchone()
+                    if row is not None:
+                        old_id = self._coerce_pokedex_id(row[0])
+                        cursor.execute(
+                            "DELETE FROM captured_pokemon WHERE individual_id = ?",
+                            (individual_id,),
+                        )
+                        deleted = cursor.rowcount > 0
+                    pre_pop_seq = self._current_owned_ids_populate_seq()
+                    if began_tx:
+                        conn.commit()
+                        began_tx = False
+                    elif not owns_tx:
+                        conn.commit()
+            except Exception:
+                if began_tx:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                raise
+            committed = not self._is_in_uncommitted_tx(conn)
+        if deleted:
+            self._apply_owned_id_change(
+                old_id,
+                None,
+                committed=committed,
+                conn=active_conn,
+                pre_pop_seq=pre_pop_seq,
+            )
+        return deleted
 
     def replace_pokemon(
         self, pokemon_data: Dict[str, Any], old_individual_id: str
@@ -2491,9 +2868,6 @@ class AnkimonDB:
 
         pokemon_data = self._canonicalize_pokemon_hp(pokemon_data)
         obfuscated_data = self._obfuscate(pokemon_data)
-        conn = self._get_connection()
-        cursor = conn.cursor()
-
         new_individual_id = pokemon_data["individual_id"]
 
         # Are we trying to replace ourselves?
@@ -2504,56 +2878,125 @@ class AnkimonDB:
             )
             return False
 
-        # Does the pokemon being replaced exist?
-        cursor.execute(
-            "SELECT is_main FROM captured_pokemon WHERE individual_id = ?",
-            (old_individual_id,),
-        )
-        row = cursor.fetchone()
-
-        if row is None:
-            self._log(
-                "error", f"No Pokémon found with individual_id {old_individual_id}"
+        replaced = False
+        old_id = None
+        new_id = self._coerce_pokedex_id(pokemon_data.get("id"))
+        committed = False
+        pre_pop_seq = None
+        active_conn = None
+        with self.lease_connection() as conn:
+            active_conn = conn
+            savepoint = "ankimon_replace_pokemon"
+            had_transaction = (
+                conn._in_transaction()
+                if hasattr(conn, "_in_transaction")
+                else conn.in_transaction
             )
-            return False
+            owns_tx = not self._is_in_uncommitted_tx(conn)
+            began_tx = False
+            savepoint_active = False
+            try:
+                with conn.cursor() as cursor:
+                    if owns_tx:
+                        cursor.execute("BEGIN IMMEDIATE")
+                        began_tx = True
+                    else:
+                        cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
 
-        is_main = row[0]
-        if is_main and why_locked(pokemon_data, self):
-            self._log("error", "A locked Pokémon can't replace the main one.")
-            return False
+                    # Does the pokemon being replaced exist?
+                    cursor.execute(
+                        "SELECT is_main, CASE WHEN json_type(data, '$.id') IN ('true', 'false') "
+                        "THEN NULL ELSE pokedex_id END FROM captured_pokemon WHERE individual_id = ?",
+                        (old_individual_id,),
+                    )
+                    row = cursor.fetchone()
 
-        # Does the incoming Pokémon already exist somewhere else?
-        cursor.execute(
-            "SELECT 1 FROM captured_pokemon WHERE individual_id = ?",
-            (new_individual_id,),
-        )
-        if cursor.fetchone() is not None:
-            self._log(
-                "error",
-                f"You already have this {pokemon_data['name']} in your collection!",
+                    if row is None:
+                        if began_tx:
+                            conn.rollback()
+                            began_tx = False
+                        self._log(
+                            "error",
+                            f"No Pokémon found with individual_id {old_individual_id}",
+                        )
+                        return False
+
+                    is_main = row[0]
+                    if is_main and why_locked(pokemon_data, self):
+                        if began_tx:
+                            conn.rollback()
+                            began_tx = False
+                        self._log("error", "A locked Pokémon can't replace the main one.")
+                        return False
+                    old_id = self._coerce_pokedex_id(row[1])
+
+                    # Does the incoming Pokémon already exist somewhere else?
+                    cursor.execute(
+                        "SELECT 1 FROM captured_pokemon WHERE individual_id = ?",
+                        (new_individual_id,),
+                    )
+                    if cursor.fetchone() is not None:
+                        if began_tx:
+                            conn.rollback()
+                            began_tx = False
+                        self._log(
+                            "error",
+                            f"You already have this {pokemon_data['name']} in your collection!",
+                        )
+                        return False
+
+                    # You passed all the checks. Full steam ahead!
+                    # Replace the row in-place inside a savepoint so caller tx survives errors.
+                    cursor.execute(f"SAVEPOINT {savepoint}")
+                    savepoint_active = True
+                    cursor.execute(
+                        """
+                        UPDATE captured_pokemon
+                        SET individual_id = ?, is_main = ?, data = ?
+                        WHERE individual_id = ?
+                        """,
+                        (new_individual_id, is_main, obfuscated_data, old_individual_id),
+                    )
+                    replaced = cursor.rowcount > 0
+                    self._note_level_lock(cursor, pokemon_data)
+                    cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+                    savepoint_active = False
+                    pre_pop_seq = self._current_owned_ids_populate_seq()
+                    conn.commit()
+                    began_tx = False
+            except Exception:
+                if savepoint_active:
+                    try:
+                        with conn.cursor() as rb_cursor:
+                            rb_cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                            rb_cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
+                    except Exception:
+                        if (began_tx or not had_transaction) and not conn._disable_commit:
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                pass
+                    else:
+                        if began_tx and not conn._disable_commit:
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                pass
+                elif began_tx:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                raise
+            committed = not self._is_in_uncommitted_tx(conn)
+        if replaced:
+            self._apply_owned_id_change(
+                old_id,
+                new_id,
+                committed=committed,
+                conn=active_conn,
+                pre_pop_seq=pre_pop_seq,
             )
-            return False
-
-        # You passed all the checks. Full steam ahead!
-        # Replace the row in-place
-        try:
-            cursor.execute(
-                """
-                UPDATE captured_pokemon
-                SET individual_id = ?, is_main = ?, data = ?
-                WHERE individual_id = ?
-                """,
-                (new_individual_id, is_main, obfuscated_data, old_individual_id),
-            )
-            # Read before a second statement replaces it.
-            replaced = cursor.rowcount > 0
-            self._note_level_lock(cursor, pokemon_data)
-            conn.commit()
-        except Exception:
-            # A swap left pending would be saved by the next unrelated commit.
-            conn.rollback()
-            raise
-        self._clear_reviewer_ownership_cache()
         # Trades acquire the incoming species just like a catch. Record it now
         # so encounter unlocks and the HUD do not lag until the next startup's
         # reconciliation sweep (or lose it if this Pokemon is traded again).
@@ -2619,17 +3062,57 @@ class AnkimonDB:
     def owns_pokemon_id(self, pokedex_id: int) -> bool:
         """Check the exact species/form in the current collection via its index."""
         cursor = self.execute(
-            "SELECT 1 FROM captured_pokemon WHERE pokedex_id = ? LIMIT 1",
+            "SELECT 1 FROM captured_pokemon WHERE pokedex_id = ? "
+            "AND json_type(data, '$.id') NOT IN ('true', 'false') LIMIT 1",
             (pokedex_id,),
         )
         return cursor.fetchone() is not None
 
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
-        cursor = self.execute(
-            "SELECT pokedex_id FROM captured_pokemon WHERE pokedex_id IS NOT NULL"
-        )
-        return {row[0] for row in cursor.fetchall()}
+        conn = self._get_connection()
+        if self._is_in_uncommitted_tx(conn):
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pokedex_id FROM captured_pokemon "
+                    "WHERE pokedex_id IS NOT NULL "
+                    "AND json_type(data, '$.id') NOT IN ('true', 'false')"
+                )
+                rows = cursor.fetchall()
+            return set(self._coerce_pokedex_id_list([row[0] for row in rows]))
+
+        with self._all_pokemon_ids_lock:
+            cached = self._all_pokemon_ids_cache
+            if cached is not None:
+                return set(cached)
+            gen = self._all_pokemon_ids_gen
+        with self.execute(
+            "SELECT pokedex_id, COUNT(*) FROM captured_pokemon "
+            "WHERE pokedex_id IS NOT NULL "
+            "AND json_type(data, '$.id') NOT IN ('true', 'false') "
+            "GROUP BY pokedex_id"
+        ) as cursor:
+            rows = cursor.fetchall()
+        counts: Dict[int, int] = {}
+        for raw_id, raw_count in rows:
+            coerced = self._coerce_pokedex_id_list([raw_id])
+            if not coerced:
+                continue
+            pid = coerced[0]
+            try:
+                cnt = int(raw_count)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if cnt > 0:
+                counts[pid] = counts.get(pid, 0) + cnt
+        ids = frozenset(counts)
+        if not self._is_in_uncommitted_tx(conn):
+            with self._all_pokemon_ids_lock:
+                if self._all_pokemon_ids_gen == gen:
+                    self._owned_id_counts = counts
+                    self._all_pokemon_ids_cache = ids
+                    self._all_pokemon_ids_populate_seq += 1
+        return set(ids)
 
     # --- Main Pokemon Operations ---
 
@@ -2651,15 +3134,32 @@ class AnkimonDB:
         cursor = conn.cursor()
 
         savepoint = "ankimon_save_main_pokemon"
-        had_transaction = conn.in_transaction
+        had_transaction = conn._in_transaction() if hasattr(conn, "_in_transaction") else conn.in_transaction
+        owns_tx = not self._is_in_uncommitted_tx(conn)
+        began_tx = False
         savepoint_active = False
+        old_id = None
+        new_id = self._coerce_pokedex_id(pokemon_data.get("id"))
+        pre_pop_seq = None
         try:
+            if owns_tx:
+                cursor.execute("BEGIN IMMEDIATE")
+                began_tx = True
+            else:
+                cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
             cursor.execute(f"SAVEPOINT {savepoint}")
             savepoint_active = True
             pokemon_data = self._carry_locks_and_gift(cursor, pokemon_data)
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
+            cursor.execute(
+                "SELECT CASE WHEN json_type(data, '$.id') IN ('true', 'false') "
+                "THEN NULL ELSE pokedex_id END FROM captured_pokemon WHERE individual_id = ?",
+                (individual_id,),
+            )
+            existing_row = cursor.fetchone()
+            old_id = self._coerce_pokedex_id(existing_row[0]) if existing_row else None
             cursor.execute("UPDATE captured_pokemon SET is_main = 0 WHERE is_main = 1")
             cursor.execute(
                 "INSERT OR REPLACE INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 1, ?)",
@@ -2667,21 +3167,33 @@ class AnkimonDB:
             )
             cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
             savepoint_active = False
+            pre_pop_seq = self._current_owned_ids_populate_seq()
             conn.commit()
+            began_tx = False
+            committed = not self._is_in_uncommitted_tx(conn)
         except Exception:
             if savepoint_active:
                 try:
                     cursor.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
                     cursor.execute(f"RELEASE SAVEPOINT {savepoint}")
                 except Exception:
-                    if not had_transaction and not conn._disable_commit:
+                    if (began_tx or not had_transaction) and not conn._disable_commit:
                         conn.rollback()
-            elif conn.in_transaction and not conn._disable_commit:
+                else:
+                    if began_tx and not conn._disable_commit:
+                        conn.rollback()
+            elif began_tx and not conn._disable_commit:
                 conn.rollback()
             raise
         finally:
             cursor.close()
-        self._clear_reviewer_ownership_cache()
+        self._apply_owned_id_change(
+            old_id,
+            new_id,
+            committed=committed,
+            conn=conn,
+            pre_pop_seq=pre_pop_seq,
+        )
 
         # Automatically mark the pokemon as caught (see save_pokemon: logged as an
         # error because the Pokedex is left behind the collection until the next
@@ -3416,6 +3928,8 @@ class AnkimonDB:
                         )
                     if return_held_item is not None:
                         self._restore_item_units(cursor, return_held_item, 1)
+                    old_id = self._coerce_pokedex_id(current_data.get("id"))
+                    new_id = self._coerce_pokedex_id(pokemon_data.get("id"))
                     cursor.execute(
                         "UPDATE captured_pokemon SET data = ? "
                         "WHERE individual_id = ? AND is_main = 1",
@@ -3424,7 +3938,9 @@ class AnkimonDB:
                     if cursor.rowcount != 1:
                         conn.rollback()
                         return False
+                    pre_pop_seq = self._current_owned_ids_populate_seq()
                     conn.commit()
+                    committed = not self._is_in_uncommitted_tx(conn)
             except Exception:
                 if began_transaction:
                     try:
@@ -3434,6 +3950,13 @@ class AnkimonDB:
                         # Our lease defers the close until this operation exits.
                         conn.close()
                 raise
+        self._apply_owned_id_change(
+            old_id,
+            new_id,
+            committed=committed,
+            conn=conn,
+            pre_pop_seq=pre_pop_seq,
+        )
         return True
 
     def _restore_item_units(self, cursor, item, count):
@@ -3727,9 +4250,11 @@ class AnkimonDB:
             return []
         ids: List[int] = []
         for entry in raw:
+            if isinstance(entry, bool):
+                continue
             try:
                 ids.append(int(entry))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
         return ids
 
@@ -3810,11 +4335,9 @@ class AnkimonDB:
         # read-modify-write (save_pokemon also runs on the mobile-sync thread).
         # Catching implies seeing, so both are recorded in the same transaction.
         with self._pokedex_lock:
-            added = self._append_pokedex_ids(
+            self._append_pokedex_ids(
                 {"pokedex_caught": (pokemon_id,), "pokedex_seen": (pokemon_id,)}
             )
-        if added.get("pokedex_caught"):
-            self._clear_reviewer_ownership_cache()
 
     def _reconcile_pokedex_history_safely(self):
         """``_reconcile_pokedex_history`` that can never stop the DB from opening."""
