@@ -37,9 +37,6 @@
         animation: none !important;
         transition: none !important;
       }
-      #hud-root > #ankimon-hud.ankimon-avoid-bottom {
-        padding-bottom: max(6px, var(--ankimon-hud-avoid-bottom, 0px));
-      }
       #hud-root > #ankimon-hud.ankimon-avoid-right {
         padding-right: max(6px, var(--ankimon-hud-avoid-right, 0px));
       }
@@ -105,8 +102,6 @@
     const OVERLAY_MAX_HEIGHT = 220;
     const OVERLAY_STACK_MAX_WIDTH = 120;
     const OVERLAY_STACK_MAX_HEIGHT = 360;
-    const OVERLAY_BOTTOM_LIFT_MAX_HEIGHT = 72;
-    const OVERLAY_NARROW_STRIP_WIDTH = 24;
     const OVERLAY_MAX_VIEWPORT_SHARE = 0.45;
     const SKIP_OVERLAY_TAGS = new Set([
       "HEAD", "SCRIPT", "STYLE", "META", "LINK", "TITLE", "NOSCRIPT", "TEMPLATE"
@@ -124,9 +119,7 @@
       "opacity", "visibility", "transform", "translate", "scale",
       "top", "right", "bottom", "left", "width", "height",
     ]);
-    let lastAvoidBottom = -1;
     let lastAvoidRight = -1;
-    let lastAvoidBottomActive = null;
     let lastAvoidRightActive = null;
     let avoidRaf = 0;
     let avoidTimer = 0;
@@ -250,33 +243,21 @@
     const computeAvoidance = () => {
       const rootEl = document.documentElement;
       if (!rootEl || innerWidth <= 0 || innerHeight <= 0) {
-        return { bottom: 0, right: 0, rects: [] };
+        return { right: 0, rects: [] };
       }
       const maxWidth = Math.min(OVERLAY_MAX_WIDTH, innerWidth * OVERLAY_MAX_VIEWPORT_SHARE);
       const maxHeight = Math.min(OVERLAY_MAX_HEIGHT, innerHeight * OVERLAY_MAX_VIEWPORT_SHARE);
       const maxStackHeight = Math.min(OVERLAY_STACK_MAX_HEIGHT, innerHeight * 0.85);
-      const maxLift = Math.max(0, Math.floor(innerHeight * OVERLAY_MAX_VIEWPORT_SHARE));
       const maxRight = Math.max(0, Math.floor(innerWidth * OVERLAY_MAX_VIEWPORT_SHARE));
       const stack = [];
       for (const child of rootEl.children) stack.push([child, false]);
-      let avoidBottom = 0;
       let avoidRight = 0;
       const rects = [];
 
       const recordOverlay = (rect) => {
         if (!isCornerOverlayRect(rect, maxWidth, maxHeight, maxStackHeight)) return false;
-        const liftNeeded = Math.ceil(innerHeight - rect.top + OVERLAY_GAP);
         const rightNeeded = Math.ceil(innerWidth - rect.left + OVERLAY_GAP);
-        const useRight = (
-          rect.width <= OVERLAY_NARROW_STRIP_WIDTH ||
-          (rect.height > OVERLAY_BOTTOM_LIFT_MAX_HEIGHT && rect.height > rect.width) ||
-          liftNeeded > maxLift
-        );
-        if (useRight) {
-          avoidRight = Math.max(avoidRight, Math.min(rightNeeded, maxRight));
-        } else {
-          avoidBottom = Math.max(avoidBottom, Math.min(liftNeeded, maxLift));
-        }
+        avoidRight = Math.max(avoidRight, Math.min(rightNeeded, maxRight));
         rects.push({
           left: rect.left - OVERLAY_GAP,
           top: rect.top - OVERLAY_GAP,
@@ -319,32 +300,19 @@
         }
         for (const child of el.children) stack.push([child, passTransparentFixed]);
       }
-      return { bottom: avoidBottom, right: avoidRight, rects };
+      return { right: avoidRight, rects };
     };
 
     const applyAvoidance = (force = false) => {
       const hud = hudRoot.firstElementChild;
       if (!hud) return;
       const isFixed = getComputedStyle(hud).position === "fixed";
-      const { bottom, right } = isFixed ? computeAvoidance() : { bottom: 0, right: 0 };
-      const bottomActive = isFixed && bottom > 0;
+      const right = isFixed ? computeAvoidance().right : 0;
       const rightActive = isFixed && right > 0;
-      if (
-        !force &&
-        bottom === lastAvoidBottom &&
-        right === lastAvoidRight &&
-        bottomActive === lastAvoidBottomActive &&
-        rightActive === lastAvoidRightActive
-      ) {
-        return;
-      }
-      lastAvoidBottom = bottom;
+      if (!force && right === lastAvoidRight && rightActive === lastAvoidRightActive) return;
       lastAvoidRight = right;
-      lastAvoidBottomActive = bottomActive;
       lastAvoidRightActive = rightActive;
-      hud.style.setProperty("--ankimon-hud-avoid-bottom", `${bottom}px`);
       hud.style.setProperty("--ankimon-hud-avoid-right", `${right}px`);
-      hud.classList.toggle("ankimon-avoid-bottom", bottomActive);
       hud.classList.toggle("ankimon-avoid-right", rightActive);
     };
 
@@ -412,9 +380,7 @@
       },
       clear: () => {
         try {
-          lastAvoidBottom = -1;
           lastAvoidRight = -1;
-          lastAvoidBottomActive = null;
           lastAvoidRightActive = null;
           hudRoot.textContent = "";
         } catch (_) {}
