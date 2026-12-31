@@ -35,10 +35,27 @@ class RecordingLogger:
 
 
 def _action_without_qt(services):
-    from Ankimon.functions.ev_items import FRESH_START_MOCHI, apply_ev_item
+    from Ankimon.functions.ev_items import (
+        EV_REDUCING_BERRIES,
+        FRESH_START_MOCHI,
+        apply_ev_item,
+        apply_ev_reducing_berry,
+        is_ev_reducing_berry,
+    )
+    from Ankimon.functions.pokedex_functions import get_pretty_name_for_name
+    from Ankimon.functions.status_cures import item_key
 
     filename = ROOT / "src/Ankimon/pyobj/item_window.py"
     tree = ast.parse(filename.read_text(encoding="utf-8"))
+    stat_labels = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "_STAT_LABELS"
+            for target in node.targets
+        )
+    )
     item_class = next(
         node
         for node in tree.body
@@ -54,12 +71,21 @@ def _action_without_qt(services):
         "__package__": "Ankimon.pyobj",
         "copy": copy,
         "services": services,
-        "apply_ev_item": apply_ev_item,
+        "EV_REDUCING_BERRIES": EV_REDUCING_BERRIES,
         "FRESH_START_MOCHI": FRESH_START_MOCHI,
+        "apply_ev_item": apply_ev_item,
+        "apply_ev_reducing_berry": apply_ev_reducing_berry,
+        "get_pretty_name_for_name": get_pretty_name_for_name,
+        "is_ev_reducing_berry": is_ev_reducing_berry,
+        "item_key": item_key,
         "play_effect_sound": lambda *_: None,
     }
     exec(
-        compile(ast.Module(body=[action], type_ignores=[]), str(filename), "exec"),
+        compile(
+            ast.Module(body=[stat_labels, action], type_ignores=[]),
+            str(filename),
+            "exec",
+        ),
         namespace,
     )
     return namespace["_use_ev_item"]
