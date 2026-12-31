@@ -52,7 +52,7 @@ it makes the ui *A LOT* easier, it is generally really clean and ships small pre
 
 * **Reward application hook:** `on_rewards_claimed` in `mount_social_sidebar(...)` is not yet wired to Ankimon's local `items.json` / Pokédollar save layer.
 * **Automatic profile sync:** `PATCH /v1/profile` is not yet triggered automatically when the trainer changes their Buddy Pokémon or trainer sprite in Ankimon.
-* **Production client header:** `DEFAULT_CLIENT_HEADER` in `src/Ankimon/social/client.py` must be set to match the production server's `ANKIMON_CLIENT_HEADER` before release.
+* **Production client header:** `PROD_CLIENT_HEADER` in `src/Ankimon/social/client.py` must match the production server's `ANKIMON_CLIENT_HEADER` before release. Local dev defaults to `DEV_BASE_URL` / `DEV_CLIENT_HEADER` via `resolve_social_config()`, and can be overridden with `ANKIMON_SOCIAL_ENV`, `ANKIMON_SOCIAL_URL`, and `ANKIMON_CLIENT_HEADER`.
 * **Test coverage:** Automated frontend and Python integration tests still need to be written (see below).
 
 ---

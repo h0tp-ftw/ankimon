@@ -7,16 +7,37 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Literal
 
-DEFAULT_BASE_URL = os.environ.get(
-    "ANKIMON_SOCIAL_URL", "https://ankimon-backend.nozomi-home.art"
-)
-# Must match ANKIMON_CLIENT_HEADER on the server (override locally with ANKIMON_CLIENT_HEADER=dev-local)
-# WE NEED TO FIND SOMETHING FOR THIS, so the db is only getting used *IN PRODUCTION*, *NOT* in tests.
-DEFAULT_CLIENT_HEADER = os.environ.get(
-    "ANKIMON_CLIENT_HEADER", "612acd5ad5eaa3c8c2a6dc49dae7de5b"
-)
+# MHMM so maybe someone comes up with a better solution than a bool.
+# We *do not* want to run local tests against my server
+# Also no manual tests.
+PROD_BASE_URL = "https://ankimon-backend.nozomi-home.art"
+PROD_CLIENT_HEADER = "612acd5ad5eaa3c8c2a6dc49dae7de5b"
+
+DEV_BASE_URL = "http://127.0.0.1:8080"
+DEV_CLIENT_HEADER = "dev-local"
+
+def resolve_social_config(
+    env: Literal["prod", "dev"] | None = None,
+) -> tuple[str, str]:
+    """Resolve (base_url, client_header). Fails safe to dev unless prod is selected."""
+    selected = (os.environ.get("ANKIMON_SOCIAL_ENV") or env or "dev").strip().lower()
+    is_prod = selected == "prod"
+
+    env_url = os.environ.get("ANKIMON_SOCIAL_URL", "").strip()
+    base_url = (env_url or (PROD_BASE_URL if is_prod else DEV_BASE_URL)).rstrip("/")
+
+    env_header = os.environ.get("ANKIMON_CLIENT_HEADER", "").strip()
+    if env_header:
+        client_header = env_header
+    elif base_url == PROD_BASE_URL:
+        client_header = PROD_CLIENT_HEADER
+    else:
+        # Avoid sending the production header to a local or custom URL by default
+        client_header = DEV_CLIENT_HEADER
+
+    return base_url, client_header
 
 
 class SocialApiError(Exception):
@@ -47,8 +68,8 @@ def solve_pow(challenge: str, difficulty_bits: int) -> str:
 class SocialClient:
     def __init__(
         self,
-        base_url: str = DEFAULT_BASE_URL,
-        client_header: str = DEFAULT_CLIENT_HEADER,
+        base_url: str,
+        client_header: str,
         bearer_token: str | None = None,
         timeout: float = 10.0,
     ) -> None:

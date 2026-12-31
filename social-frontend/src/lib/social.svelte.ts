@@ -1,4 +1,4 @@
-import { sendToAnki } from "./bridge";
+import { isAnki, sendToAnki } from "./bridge";
 import { formatClaimedSummary } from "./tiers";
 import type {
   FilterTab,
@@ -229,8 +229,19 @@ class SocialStore {
   }
 
   copyText(text: string, label = "Copied"): void {
-    navigator.clipboard?.writeText(text);
-    this.notify(label, "ok");
+    if (!text) return;
+    if (isAnki()) {
+      sendToAnki("copy", { text, label });
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => this.notify(label, "ok"))
+        .catch(() => this.notify("Could not copy to clipboard", "error"));
+    } else {
+      this.notify("Clipboard unavailable", "error");
+    }
   }
 }
 

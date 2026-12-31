@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from aqt import gui_hooks, mw
 from aqt.operations import QueryOp
@@ -24,7 +24,7 @@ from aqt.qt import (
 from aqt.theme import theme_manager
 from aqt.webview import AnkiWebView
 
-from .client import DEFAULT_BASE_URL, SocialApiError, SocialClient
+from .client import SocialApiError, SocialClient, resolve_social_config
 from .sprites import build_sprite_map
 from .storage import SocialStorage
 
@@ -153,13 +153,13 @@ class VerticalTabButton(QPushButton):
         dark = theme_manager.night_mode
 
         if dark:
-            bg = QColor("#2c2823" if self._hovered else "#181d26")
-            border = QColor("#413b33")
-            fg = QColor("#e5ddd0")
+            bg = QColor("#262f40" if self._hovered else "#181d26")
+            border = QColor("#313c50")
+            fg = QColor("#edf2f8")
         else:
-            bg = QColor("#ece4d6" if self._hovered else "#eef3f8")
-            border = QColor("#dfd5c3")
-            fg = QColor("#5d5245")
+            bg = QColor("#dcebff" if self._hovered else "#eef3f8")
+            border = QColor("#cfd9e5")
+            fg = QColor("#4e5d73")
 
         rect = self.rect().adjusted(0, 1, -1, -1)
         p.setBrush(bg)
@@ -431,6 +431,16 @@ class SocialSidebarDock(QObject):
                 }
                 req_fn, success_fn = fn_map[action]
                 self._run_async(req_fn, on_success=success_fn)
+        elif action == "copy":
+            text = str(arg.get("text") or "")
+            label = str(arg.get("label") or "Copied")
+            if text:
+                cb = QApplication.clipboard()
+                if cb is not None:
+                    cb.setText(text)
+                    self.push_to_js("social:toast", {"message": label})
+                else:
+                    self.push_to_js("social:error", {"message": "Clipboard unavailable"})
         return True
 
     def _on_registered(self, data: dict[str, Any]) -> None:
@@ -510,10 +520,17 @@ def mount_social_sidebar(
     user_path: Path,
     addon_pkg: str,
     on_rewards_claimed: Callable[[list[dict[str, Any]]], None] | None = None,
+    *,
+    social_env: Literal["prod", "dev"] | None = None,
 ) -> SocialSidebarDock:
     teardown_social_sidebar(services)
-    storage = SocialStorage(user_path, base_url=DEFAULT_BASE_URL)
-    client = SocialClient(base_url=DEFAULT_BASE_URL, bearer_token=storage.bearer_token)
+    base_url, client_header = resolve_social_config(env=social_env)
+    storage = SocialStorage(user_path, base_url=base_url)
+    client = SocialClient(
+        base_url=base_url,
+        client_header=client_header,
+        bearer_token=storage.bearer_token,
+    )
     dock = SocialSidebarDock(
         client=client,
         storage=storage,
