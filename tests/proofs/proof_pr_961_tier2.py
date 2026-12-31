@@ -41,6 +41,7 @@ def run_proof():
         )
         from harness.fixtures import seed_db, build_pokemon, set_enemy
         from Ankimon.functions import (
+            pokemon_functions,
             trainer_functions as trainer,
             mobile_sync,
             mobile_undo,
@@ -92,7 +93,7 @@ def run_proof():
             holder["everstone"] = True
             db.save_pokemon(holder)
             return (
-                int(trainer.find_experience_for_level(holder["growth_rate"], 14, False))
+                int(pokemon_functions.find_experience_for_level(holder["growth_rate"], 14, False))
                 + 1
             )
 
@@ -189,7 +190,7 @@ def run_proof():
             )
             db.save_pokemon(holder)
             earned = (
-                int(trainer.find_experience_for_level(holder["growth_rate"], 3, False))
+                int(pokemon_functions.find_experience_for_level(holder["growth_rate"], 3, False))
                 + 1
             )
             with patch.object(
