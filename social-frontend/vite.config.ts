@@ -11,6 +11,7 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       output: {
+        emptyOutDir: true,
         entryFileNames: "social.js",
         chunkFileNames: "social-[name].js",
         assetFileNames: (asset) =>
