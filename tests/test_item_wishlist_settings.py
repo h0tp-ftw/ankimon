@@ -235,3 +235,331 @@ def test_the_bridge_exposes_exactly_the_two_picker_calls():
     settings_bridge = bridge.split("class SettingsBridge(QObject):", 1)[1].split("\nclass ", 1)[0]
     assert "def getWishlistItems(self):" in settings_bridge
     assert "def searchWishlistItems(self, query):" in settings_bridge
+
+
+def test_handle_buy_aborts_without_stock_or_item_when_cash_write_fails(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+    given = []
+    counted = []
+    batch_events = []
+
+    class _FakeBatch:
+        def __enter__(self):
+            batch_events.append("enter")
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            batch_events.append("rollback" if exc_type else "commit")
+            return False
+
+    monkeypatch.setattr(shop_obj, "give_item", lambda name, item_type=None: given.append(name))
+    monkeypatch.setattr(
+        shop_obj.services,
+        "db",
+        SimpleNamespace(write_batch=lambda: _FakeBatch(), get_user_data=lambda key: None),
+    )
+    host.shop_manager = SimpleNamespace(
+        get_callback=lambda key: 9999,
+        set_callback=lambda key, value: False,
+        count_purchase=counted.append,
+    )
+    host._find_serialized = lambda name: item
+
+    res = host.handle_buy("antidote", False)
+    assert res["ok"] is False
+    assert given == []
+    assert batch_events == ["enter", "rollback"]
+
+
+def test_handle_buy_refuses_when_settings_have_load_error(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+    calls = []
+    monkeypatch.setattr(shop_obj, "give_item", lambda *a, **kw: calls.append("give"))
+    host.shop_manager = SimpleNamespace(
+        settings_obj=SimpleNamespace(load_error=OSError("database is locked")),
+        get_callback=lambda key: 9999,
+        set_callback=lambda key, value: calls.append("cash") or False,
+        count_purchase=lambda name: calls.append("stock"),
+    )
+    host._find_serialized = lambda name: item
+
+    res = host.handle_buy("antidote", False)
+    assert res["ok"] is False
+    assert "Restart Anki" in res["message"]
+    assert calls == []
+
+
+def test_handle_buy_debits_after_stock_and_reports_failed_refund_when_give_item_raises(
+    shop_obj, monkeypatch
+):
+    from types import SimpleNamespace
+
+    def _run(refund_mode):
+        host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+        item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+        order = []
+        calls = []
+
+        def count_stock(name):
+            order.append("stock")
+
+        def set_cash(key, value):
+            order.append("cash")
+            calls.append(value)
+            if len(calls) == 1:
+                return True
+            if refund_mode == "false":
+                return False
+            raise RuntimeError("refund db locked")
+
+        def fail_give(*a, **kw):
+            order.append("give")
+            raise RuntimeError("items db locked")
+
+        monkeypatch.setattr(shop_obj, "give_item", fail_give)
+        host.shop_manager = SimpleNamespace(
+            get_callback=lambda key: 9999,
+            set_callback=set_cash,
+            count_purchase=count_stock,
+        )
+        host._find_serialized = lambda name: item
+        return host.handle_buy("antidote", False), calls, order
+
+    res_false, calls_false, order_false = _run("false")
+    assert res_false["ok"] is False
+    assert order_false[:3] == ["stock", "cash", "give"]
+    assert "could not be refunded" in res_false["message"]
+    assert "200¥" in res_false["message"]
+    assert calls_false == [9799, 9999]
+
+    res_exc, calls_exc, order_exc = _run("raise")
+    assert res_exc["ok"] is False
+    assert order_exc[:3] == ["stock", "cash", "give"]
+    assert "items db locked" in res_exc["message"]
+    assert "could not be refunded" in res_exc["message"]
+    assert calls_exc == [9799, 9999]
+
+
+def test_battle_loop_cash_reward_writes_cash_before_daily_cap(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from Ankimon import battle_loop
+    from Ankimon.pyobj import settings as settings_module
+    from Ankimon.pyobj.database_manager import AnkimonDB
+    from Ankimon.pyobj.settings import Settings
+    from Ankimon.services import services
+
+    monkeypatch.setattr(settings_module, "addon_dir", tmp_path)
+    monkeypatch.setattr(settings_module, "user_path", tmp_path)
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    prev_db = services.db
+    services.db = db
+    try:
+        settings = Settings()
+        settings.set("trainer.cash", 100)
+        settings.set("trainer.cash_earned_today", 0)
+        settings.set("trainer.last_cash_reward_date", "2026-12-30")
+        trainer_card = SimpleNamespace(cash=100)
+
+        written_keys = []
+        orig_set = settings.set
+
+        def _spy_set(key, value, *args, **kwargs):
+            written_keys.append(key)
+            return orig_set(key, value, *args, **kwargs)
+
+        monkeypatch.setattr(settings, "set", _spy_set)
+        assert battle_loop._award_cash_reward(settings, trainer_card, 40, "2026-12-30") is True
+        assert written_keys.index("trainer.cash") < written_keys.index("trainer.cash_earned_today")
+        assert settings.get("trainer.cash") == 140
+        assert settings.get("trainer.cash_earned_today") == 40
+        assert trainer_card.cash == 140
+    finally:
+        services.db = prev_db
+        db.close()
+
+
+def test_handle_save_settings_commits_atomically_via_save_config(shop_obj):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    saved_full = []
+    set_calls = []
+    config = {"audio.volume": 50, "battle.cards_per_round": 1}
+    fake_settings = SimpleNamespace(
+        config=config,
+        load_config=lambda: dict(config),
+        set=lambda *args, **kwargs: set_calls.append(args),
+        save_config=lambda cfg, explicit_overrides=None: saved_full.append(dict(cfg)) or False,
+    )
+    host.shop_manager = SimpleNamespace(settings_obj=fake_settings)
+
+    res = host.handle_save_settings({"audio.volume": 75, "battle.cards_per_round": 2})
+    assert res["ok"] is False
+    assert set_calls == []
+    assert len(saved_full) == 1
+    assert saved_full[0]["audio.volume"] == 75
+    assert saved_full[0]["battle.cards_per_round"] == 2
+
+
+def test_battle_loop_cash_reward_batches_date_and_recovers_on_commit_error(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+    from types import SimpleNamespace
+
+    from Ankimon import battle_loop
+    from Ankimon.pyobj import settings as settings_module
+    from Ankimon.pyobj.database_manager import AnkimonDB
+    from Ankimon.pyobj.settings import Settings
+    from Ankimon.services import services
+
+    monkeypatch.setattr(settings_module, "addon_dir", tmp_path)
+    monkeypatch.setattr(settings_module, "user_path", tmp_path)
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    prev_db = services.db
+    services.db = db
+    try:
+        settings = Settings()
+        settings.set("trainer.cash", 100)
+        settings.set("trainer.cash_earned_today", 350)
+        settings.set("trainer.last_cash_reward_date", "2026-12-29")
+        trainer_card = SimpleNamespace(cash=100)
+
+        # Case 1: inner write fails on trainer.cash_earned_today -> entire batch
+        # (including date rollover and cash credit) rolls back in DB and memory.
+        orig_set_val = db.set_config_value
+
+        def _fail_earned(key, value):
+            if key == "trainer.cash_earned_today":
+                raise sqlite3.OperationalError("attempt to write a readonly database")
+            return orig_set_val(key, value)
+
+        monkeypatch.setattr(db, "set_config_value", _fail_earned)
+        assert battle_loop._award_cash_reward(settings, trainer_card, 40, "2026-12-30") is False
+        assert settings.get("trainer.cash") == 100
+        assert settings.get("trainer.cash_earned_today") == 350
+        assert settings.get("trainer.last_cash_reward_date") == "2026-12-29"
+        assert trainer_card.cash == 100
+        stored = db.get_all_config()
+        assert stored["trainer.cash"] == 100
+        assert stored["trainer.cash_earned_today"] == 350
+        assert stored["trainer.last_cash_reward_date"] == "2026-12-29"
+
+        # Case 2: commit itself raises at write_batch exit -> memory & DB stay rolled back.
+        monkeypatch.setattr(db, "set_config_value", orig_set_val)
+        conn = db._get_connection()
+        monkeypatch.setattr(
+            conn,
+            "_commit",
+            lambda: (_ for _ in ()).throw(
+                sqlite3.OperationalError("attempt to write a readonly database")
+            ),
+        )
+        assert battle_loop._award_cash_reward(settings, trainer_card, 40, "2026-12-30") is False
+        assert settings.get("trainer.cash") == 100
+        assert settings.get("trainer.cash_earned_today") == 350
+        assert settings.get("trainer.last_cash_reward_date") == "2026-12-29"
+        assert trainer_card.cash == 100
+        stored = db.get_all_config()
+        assert stored["trainer.cash"] == 100
+        assert stored["trainer.cash_earned_today"] == 350
+        assert stored["trainer.last_cash_reward_date"] == "2026-12-29"
+    finally:
+        services.db = prev_db
+        db.close()
+
+
+def test_handle_buy_defers_wishlist_drop_until_after_batch_commit(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    item = {"in_shop": True, "ui_name": "Antidote", "price": 200, "owned_quantity": 0, "left": 1}
+    events_order = []
+
+    class _FakeBatch:
+        def __enter__(self):
+            events_order.append("enter")
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            events_order.append("rollback" if exc_type else "commit")
+            return False
+
+    def _give(name, item_type=None, *, check_wishlist=True):
+        events_order.append(f"give:{check_wishlist}")
+
+    _give._supports_deferred_wishlist = True
+    monkeypatch.setattr(shop_obj, "give_item", _give)
+    monkeypatch.setattr(
+        shop_obj.services,
+        "db",
+        SimpleNamespace(write_batch=lambda: _FakeBatch(), get_user_data=lambda key: None),
+    )
+    import Ankimon.functions.item_wishlist as item_wishlist
+
+    monkeypatch.setattr(
+        item_wishlist, "drop_reached_goal", lambda name: events_order.append(f"drop:{name}")
+    )
+    host.shop_manager = SimpleNamespace(
+        settings_obj=SimpleNamespace(config={"trainer.cash": 9999}),
+        get_callback=lambda key: 9999,
+        set_callback=lambda key, value: True,
+        count_purchase=lambda name: events_order.append("stock"),
+    )
+    host._find_serialized = lambda name: item
+
+    res = host.handle_buy("antidote", False)
+    assert res["ok"] is True
+    assert events_order == ["enter", "stock", "give:False", "commit", "drop:antidote"]
+
+
+def test_handle_reroll_rolls_back_and_keeps_stock_when_cash_write_fails(shop_obj, monkeypatch):
+    from types import SimpleNamespace
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    batch_events = []
+
+    class _FakeBatch:
+        def __enter__(self):
+            batch_events.append("enter")
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            batch_events.append("rollback" if exc_type else "commit")
+            return False
+
+    fake_settings = SimpleNamespace(
+        config={"trainer.cash": 1000}, compute_gui_config=lambda: None, load_error=None
+    )
+    sm = SimpleNamespace(
+        settings_obj=fake_settings,
+        daily_items_reroll_cost=500,
+        todays_daily_items=["potion"],
+        todays_daily_tms=["tm01"],
+        get_callback=lambda key: 1000,
+        set_callback=lambda key, val: False,
+        pick_items=lambda rng: ["ultra-ball"],
+        get_tm_pool=lambda: ["tm02"],
+        number_of_daily_items=1,
+        bought_today=lambda today: {},
+    )
+    monkeypatch.setattr(
+        shop_obj.services,
+        "db",
+        SimpleNamespace(write_batch=lambda: _FakeBatch(), set_user_data=lambda *a, **kw: None),
+    )
+    host.shop_manager = sm
+
+    res = host.handle_reroll()
+    assert res["ok"] is False
+    assert batch_events == ["enter", "rollback"]
+    assert sm.todays_daily_items == ["potion"]
+    assert sm.todays_daily_tms == ["tm01"]
+    assert fake_settings.config["trainer.cash"] == 1000

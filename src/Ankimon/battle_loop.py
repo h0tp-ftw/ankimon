@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import random
 from dataclasses import dataclass, field
@@ -328,6 +329,82 @@ def _resolve_main_faint_for_enemy(main, enemy):
         pass
 
 
+class _RewardRollback(Exception):
+    pass
+
+
+def _award_cash_reward(
+    settings_obj, trainer_card_obj, cash_amount: int, today_str: str, logger_obj=None
+) -> bool:
+    """Award and persist review cash atomically with daily-cap and date tracking."""
+    old_date = settings_obj.get("trainer.last_cash_reward_date", "")
+    old_earned = settings_obj.get("trainer.cash_earned_today", 0)
+    day_changed = old_date != today_str
+    cash_earned_today = 0 if day_changed else old_earned
+    if cash_earned_today >= 400:
+        return False
+    allowed_amount = min(cash_amount, 400 - cash_earned_today)
+    if allowed_amount <= 0:
+        return False
+
+    old_cash = settings_obj.get("trainer.cash")
+    new_cash = old_cash + allowed_amount
+    new_earned = cash_earned_today + allowed_amount
+    batch = (
+        getattr(services.db, "write_batch", None) if services.db is not None else None
+    )
+    use_batch = callable(batch)
+    reward_saved = False
+    try:
+        with batch() if use_batch else contextlib.nullcontext():
+            date_ok = True
+            if day_changed:
+                date_ok = (
+                    settings_obj.set("trainer.last_cash_reward_date", today_str)
+                    is not False
+                )
+            cash_ok = date_ok and (
+                settings_obj.set("trainer.cash", new_cash) is not False
+            )
+            earned_ok = cash_ok and (
+                settings_obj.set("trainer.cash_earned_today", new_earned) is not False
+            )
+            if not earned_ok:
+                if use_batch:
+                    raise _RewardRollback()
+                if cash_ok:
+                    settings_obj.set("trainer.cash", old_cash)
+                if day_changed and date_ok:
+                    settings_obj.set("trainer.last_cash_reward_date", old_date)
+        if earned_ok:
+            reward_saved = True
+    except Exception as reward_err:
+        reward_saved = False
+        cfg = getattr(settings_obj, "config", None)
+        if isinstance(cfg, dict):
+            cfg["trainer.cash"] = old_cash
+            cfg["trainer.cash_earned_today"] = old_earned
+            cfg["trainer.last_cash_reward_date"] = old_date
+        if hasattr(settings_obj, "compute_gui_config"):
+            settings_obj.compute_gui_config()
+        if not isinstance(reward_err, _RewardRollback):
+            report_failure = getattr(settings_obj, "_report_save_failure", None)
+            if callable(report_failure):
+                report_failure(reward_err.with_traceback(None), "save cash reward")
+            elif logger_obj is not None:
+                logger_obj.log("warning", f"Could not save cash reward: {reward_err}")
+    if reward_saved:
+        if trainer_card_obj is not None:
+            trainer_card_obj.cash = settings_obj.get("trainer.cash")
+        try:
+            from .singletons import notify_stats_changed
+
+            notify_stats_changed()
+        except Exception:
+            pass
+    return reward_saved
+
+
 reviewer_obj = None
 ankimon_tracker_obj = None
 test_window = None
@@ -496,30 +573,9 @@ def on_review_card(*args):
         if getattr(main_pokemon, "held_item", None) in ("amulet-coin", "luck-incense"):
             cash_amount *= 2
         if cash_interval > 0 and total_reviews % cash_interval == 0:
-            last_reward_date = settings_obj.get("trainer.last_cash_reward_date", "")
-            cash_earned_today = settings_obj.get("trainer.cash_earned_today", 0)
-
-            if last_reward_date != today_str:
-                cash_earned_today = 0
-                settings_obj.set("trainer.last_cash_reward_date", today_str)
-
-            if cash_earned_today < 400:
-                allowed_amount = min(cash_amount, 400 - cash_earned_today)
-                if allowed_amount > 0:
-                    settings_obj.set(
-                        "trainer.cash_earned_today", cash_earned_today + allowed_amount
-                    )
-                    settings_obj.set(
-                        "trainer.cash",
-                        settings_obj.get("trainer.cash") + allowed_amount,
-                    )
-                    trainer_card.cash = settings_obj.get("trainer.cash")
-                    try:
-                        from .singletons import notify_stats_changed
-
-                        notify_stats_changed()
-                    except Exception:
-                        pass
+            _award_cash_reward(
+                settings_obj, trainer_card, cash_amount, today_str, logger
+            )
 
         if (
             battle_sounds == True

@@ -112,6 +112,113 @@ def _is_busy(error):
     )
 
 
+READONLY_SAVE_WARNING_MESSAGE = (
+    "Ankimon cannot write to your save file, so catches and progress "
+    "will not be saved until it is writable again. Check the file and "
+    "folder permissions for your Ankimon save, then restart Anki."
+)
+
+
+def is_readonly_or_unwritable_error(error) -> bool:
+    """Return whether ``error`` indicates a read-only or otherwise unwritable save."""
+    if isinstance(error, PermissionError):
+        return True
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None and (code & 0xFF) in (
+        3,  # SQLITE_PERM
+        8,  # SQLITE_READONLY
+        10,  # SQLITE_IOERR
+        13,  # SQLITE_FULL
+        14,  # SQLITE_CANTOPEN
+    ):
+        return True
+    text = str(error).lower()
+    return any(
+        marker in text
+        for marker in (
+            "readonly",
+            "read-only",
+            "permission denied",
+            "unable to open database",
+        )
+    )
+
+
+def save_identity(db):
+    """Return a stable per-save token for deduplicating session-wide warnings."""
+    identity_fn = getattr(db, "identity_token", None)
+    if callable(identity_fn):
+        try:
+            return identity_fn()
+        except Exception:
+            pass
+    return (str(getattr(db, "db_path", "")), id(db))
+
+
+def warned_readonly_saves():
+    """Shared per-session set on ``services`` keyed by :func:`save_identity`."""
+    from ..services import services
+
+    warned = getattr(services, "_warned_readonly_saves", None)
+    if warned is None:
+        warned = set()
+        services._warned_readonly_saves = warned
+    return warned
+
+
+def clear_readonly_save_warning(db) -> None:
+    """Allow the read-only save warning to fire again if a later write fails."""
+    if db is None:
+        return
+    warned_readonly_saves().discard(save_identity(db))
+
+
+def report_readonly_save_warning(
+    db, error, detail: str, *, use_logging: bool = False
+) -> bool:
+    """Log ``detail`` and warn the player at most once per save identity if unwritable."""
+    from ..services import services
+
+    if use_logging:
+        import logging
+
+        logging.error(detail)
+    logger = getattr(services, "logger", None)
+    if logger is not None and callable(getattr(logger, "log", None)):
+        logger.log("error", detail)
+    elif not use_logging:
+        print(f"Ankimon: {detail}")
+
+    if db is None or not is_readonly_or_unwritable_error(error):
+        return False
+    identity = save_identity(db)
+    warned = warned_readonly_saves()
+    if identity in warned:
+        return False
+
+    ui = getattr(services, "ui", None)
+    if ui is None or not callable(getattr(ui, "warn", None)):
+        return False
+    from ..ui_port import HeadlessPresenter
+
+    if isinstance(ui, HeadlessPresenter):
+        try:
+            ui.warn(READONLY_SAVE_WARNING_MESSAGE)
+        except Exception:
+            pass
+        return False
+    try:
+        run_on_main = getattr(ui, "run_on_main", None)
+        if callable(run_on_main):
+            run_on_main(lambda msg=READONLY_SAVE_WARNING_MESSAGE: ui.warn(msg))
+        else:
+            ui.warn(READONLY_SAVE_WARNING_MESSAGE)
+    except Exception:
+        return False
+    warned.add(identity)
+    return True
+
+
 def _is_corruption(error):
     if not isinstance(error, sqlite3.DatabaseError):
         return False
@@ -137,6 +244,7 @@ class ConnectionWrapper:
     def __init__(self, conn, db_mgr=None):
         self._conn = conn
         self._disable_commit = False
+        self._after_batch_commit = None
         # Each Pokémon's moves before its first reward in a mobile transaction.
         self._moves_before_rewards = None
         self._db_mgr = db_mgr
@@ -307,16 +415,17 @@ class ConnectionWrapper:
             return True  # Unknown state: leave it to the owner.
 
     def _drop_busy_implicit_transaction(self, was_in_transaction, error):
-        """Roll back the transaction Python opened for a write that found the
-        save busy. Nothing ran in it, but in rollback-journal mode it keeps
-        the read lock its statement took, so another writer's commit (a
-        mobile Resolve All on its worker) would wait on it until that failed
-        too. A transaction someone else owns is left alone."""
+        """Roll back the implicit transaction Python opened for a write that
+        found the save busy or unwritable. Nothing ran in it, but in
+        rollback-journal mode it keeps the read lock its statement took, and
+        leaving it open causes subsequent ``with conn:`` blocks to fail with
+        ``cannot start a transaction within a transaction`` once the save is
+        writable again. A transaction someone else owns is left alone."""
         if (
             not was_in_transaction
             and not self._txn_depth
             and not self._disable_commit
-            and _is_busy(error)
+            and (_is_busy(error) or is_readonly_or_unwritable_error(error))
             and self._in_transaction()
         ):
             self._rollback_after_failure()
@@ -2220,6 +2329,25 @@ class AnkimonDB:
         """Whether the giver lets it be traded. They do unless they said no."""
         return self._gift_claim(gift_id).get("gift_tradable") is not False
 
+    def in_write_batch(self) -> bool:
+        """Whether this thread's connection is inside ``write_batch()``."""
+        conn = self._get_connection()
+        return bool(getattr(conn, "_disable_commit", False))
+
+    def after_write_batch(self, callback) -> bool:
+        """Run ``callback`` once the enclosing ``write_batch()`` commits.
+
+        Returns ``True`` if deferred to the active batch, ``False`` when no
+        batch is open (so the caller should run it immediately).
+        """
+        conn = self._get_connection()
+        callbacks = getattr(conn, "_after_batch_commit", None)
+        if not getattr(conn, "_disable_commit", False) or callbacks is None:
+            return False
+        if callback not in callbacks:
+            callbacks.append(callback)
+        return True
+
     @contextlib.contextmanager
     def write_batch(self):
         """Save many records in one transaction, although each save commits itself.
@@ -2228,12 +2356,27 @@ class AnkimonDB:
         """
         conn = self._get_connection()
         previous = conn._disable_commit
+        callbacks = None
+        if not previous:
+            callbacks = []
+            conn._after_batch_commit = callbacks
         try:
             with conn:
                 conn._disable_commit = True
                 yield
+        except BaseException:
+            if callbacks is not None:
+                conn._after_batch_commit = None
+            raise
         finally:
             conn._disable_commit = previous
+        if callbacks is not None:
+            conn._after_batch_commit = None
+            for callback in callbacks:
+                try:
+                    callback()
+                except Exception as e:
+                    self._log("error", f"Post-batch callback failed: {e}")
 
     @contextlib.contextmanager
     def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
@@ -3475,16 +3618,30 @@ class AnkimonDB:
 
     # --- Badge Operations ---
 
+    def _rollback_if_started(self, conn, was_in_transaction: bool) -> None:
+        if was_in_transaction:
+            return
+        try:
+            if getattr(conn, "in_transaction", False):
+                conn.rollback()
+        except Exception:
+            pass
+
     def save_badge(self, badge_id: str, badge_data: Dict[str, Any]):
         """Saves or updates a badge."""
         achieved = badge_data.get("achieved", "false")
         conn = self._get_connection()
-        with conn.cursor() as cursor:
-            cursor.execute(
-                "INSERT OR REPLACE INTO badges (badge_id, achieved) VALUES (?, ?)",
-                (badge_id, achieved),
-            )
-        conn.commit()
+        was_in_transaction = bool(getattr(conn, "in_transaction", False))
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "INSERT OR REPLACE INTO badges (badge_id, achieved) VALUES (?, ?)",
+                    (badge_id, achieved),
+                )
+            conn.commit()
+        except Exception:
+            self._rollback_if_started(conn, was_in_transaction)
+            raise
         return True
 
     def get_badge(self, badge_id: str) -> Optional[Dict[str, Any]]:
@@ -4006,19 +4163,26 @@ class AnkimonDB:
     def save_all_config(self, config_dict: Dict[str, Any]):
         """Saves all config settings from a dictionary."""
         conn = self._get_connection()
-        cursor = conn.cursor()
-        for key, value in config_dict.items():
-            if isinstance(value, bool):
-                str_value = "true" if value else "false"
-            else:
-                str_value = (
-                    json.dumps(value) if isinstance(value, (dict, list)) else str(value)
-                )
-            cursor.execute(
-                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
-                (key, str_value),
-            )
-        conn.commit()
+        was_in_transaction = bool(getattr(conn, "in_transaction", False))
+        try:
+            with conn.cursor() as cursor:
+                for key, value in config_dict.items():
+                    if isinstance(value, bool):
+                        str_value = "true" if value else "false"
+                    else:
+                        str_value = (
+                            json.dumps(value)
+                            if isinstance(value, (dict, list))
+                            else str(value)
+                        )
+                    cursor.execute(
+                        "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                        (key, str_value),
+                    )
+            conn.commit()
+        except Exception:
+            self._rollback_if_started(conn, was_in_transaction)
+            raise
         return True
 
     def set_config_value(self, key: str, value: Any) -> bool:
@@ -4032,11 +4196,16 @@ class AnkimonDB:
                 json.dumps(value) if isinstance(value, (dict, list)) else str(value)
             )
         conn = self._get_connection()
-        conn.execute(
-            "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
-            (key, str_value),
-        )
-        conn.commit()
+        was_in_transaction = bool(getattr(conn, "in_transaction", False))
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                (key, str_value),
+            )
+            conn.commit()
+        except Exception:
+            self._rollback_if_started(conn, was_in_transaction)
+            raise
         return True
 
     def delete_config_value(self, key: str) -> bool:

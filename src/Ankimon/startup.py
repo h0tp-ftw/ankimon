@@ -111,9 +111,11 @@ def run_startup_background_checks(backup_manager=None):
     else:
         logger.log("info", "Skipping background backups during hot-reload.")
 
-    # 2. Read-only DB checks.
+    # 2. Read-only DB checks and write-probe off the GUI thread (so waiting on
+    #    busy_timeout cannot stall Anki's interface).
     is_migrated = ankimon_db.is_migrated()
     collected_pokemon_ids = load_collected_pokemon_ids()
+    readonly_error = _probe_save_writable(ankimon_db)
 
     # 3. Config migration (legacy exp key -> F28 per-tier keys).
     _migrate_auto_catch_settings()
@@ -194,6 +196,7 @@ def run_startup_background_checks(backup_manager=None):
         "enemy_info": enemy_info,
         "needs_starter": needs_starter,
         "needs_rating": needs_rating,
+        "readonly_error": readonly_error,
     }
 
 
@@ -203,6 +206,67 @@ def _main_window_deleted():
     from PyQt6 import sip
 
     return isinstance(mw, sip.wrapper) and sip.isdeleted(mw)
+
+
+from .pyobj.database_manager import (
+    READONLY_SAVE_WARNING_MESSAGE,
+    is_readonly_or_unwritable_error,
+    save_identity,
+    warned_readonly_saves,
+)
+
+
+def _probe_save_writable(db):
+    """Return the error if ``db`` cannot accept a write, else ``None``.
+
+    In rollback-journal mode ``BEGIN IMMEDIATE`` alone succeeds on a read-only
+    file or folder, so execute a real write against ``metadata`` and always roll
+    it back so nothing is left behind on a writable save.
+    """
+    if db is None:
+        return None
+    db_path = getattr(db, "db_path", None)
+    if db_path is None or str(db_path) == ":memory:":
+        return None
+    get_conn = getattr(db, "_get_connection", None)
+    if not callable(get_conn):
+        return None
+    try:
+        conn = get_conn()
+    except Exception as error:
+        return (
+            error.with_traceback(None)
+            if is_readonly_or_unwritable_error(error)
+            else None
+        )
+    if getattr(conn, "in_transaction", False):
+        return None
+
+    def _run(sql, params=()):
+        cursor = conn.execute(sql, params)
+        close = getattr(cursor, "close", None)
+        if callable(close):
+            close()
+
+    try:
+        _run("BEGIN IMMEDIATE")
+        _run(
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+            ("__ankimon_write_probe__", "1"),
+        )
+        return None
+    except Exception as error:
+        return (
+            error.with_traceback(None)
+            if is_readonly_or_unwritable_error(error)
+            else None
+        )
+    finally:
+        try:
+            if getattr(conn, "in_transaction", False):
+                conn.rollback()
+        except Exception:
+            pass
 
 
 def run_startup_ui_callbacks(results):
@@ -233,6 +297,21 @@ def run_startup_ui_callbacks(results):
         # The next start still needs them.
         if not migrated or _main_window_deleted():
             return None
+
+    # Warn once per save identity when the database or its folder cannot be written.
+    readonly_error = results.get("readonly_error")
+    if readonly_error is not None:
+        warned = warned_readonly_saves()
+        identity = save_identity(ankimon_db)
+        if identity not in warned:
+            warned.add(identity)
+            message = READONLY_SAVE_WARNING_MESSAGE
+            logger.log("warning", f"{message} ({readonly_error})")
+            show_warning_with_traceback(
+                parent=mw, exception=readonly_error, message=message
+            )
+            if _main_window_deleted():
+                return None
 
     # Database migration dialog.
     if not results["is_migrated"]:

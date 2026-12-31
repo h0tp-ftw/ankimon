@@ -46,6 +46,19 @@ SIGHTING_BADGES = {
 }
 
 
+from ..pyobj.database_manager import (
+    clear_readonly_save_warning,
+    report_readonly_save_warning,
+)
+
+
+def _report_badge_write_failure(db, target, error):
+    """Log badge/metadata write errors and warn once per save identity if unwritable."""
+    report_readonly_save_warning(
+        db, error, f"Failed to save badge {target}: {error}", use_logging=True
+    )
+
+
 def badge_sprite(badge_num) -> str:
     """The picture of a badge, as a path from the folder of a web page."""
     folder = "addon_sprites" if badge_num in OWN_BADGES else "user_files/sprites"
@@ -55,12 +68,16 @@ def badge_sprite(badge_num) -> str:
 def get_achieved_badges() -> List[int]:
     """Gets list of achieved badge IDs from the database."""
     db = services.db
-    
+
     if db.is_migrated():
         badges = db.get_all_badges()
         # Filter for only achieved badges
-        return [int(b["badge_id"]) for b in badges if b.get("achieved") in [True, 1, "true", "True"]]
-    
+        return [
+            int(b["badge_id"])
+            for b in badges
+            if b.get("achieved") in [True, 1, "true", "True"]
+        ]
+
     # Fallback to JSON for backwards compatibility
     try:
         with open(badgebag_path, "r", encoding="utf-8") as json_file:
@@ -86,7 +103,7 @@ def check_for_badge(achievements, rec_badge_num):
 def save_badges(badges_collection: List[int]):
     """Saves badges collection to the database."""
     db = services.db
-    
+
     # Clear existing badges and save new ones
     # Each badge is saved with its ID as the key
     for badge_num in badges_collection:
@@ -101,13 +118,13 @@ def receive_badge(badge_num, achievements):
         if achievements.get(str(num)) is True:
             badges_collection.append(int(num))
     badges_collection.append(badge_num)
-    
+
     db = services.db
     if db is None:
         # No database - just update memory (fallback)
         achievements[str(badge_num)] = True
         return achievements
-    
+
     # Use existing db methods if available
     try:
         # First clear existing badges
@@ -117,15 +134,17 @@ def receive_badge(badge_num, achievements):
         for badge in current_badges:
             # Delete each badge (or implement a clear method)
             pass
-        
+
         # Then save all badges
         for badge_num_to_save in badges_collection:
-            db.save_badge(str(badge_num_to_save), {"id": badge_num_to_save, "achieved": True})
+            db.save_badge(
+                str(badge_num_to_save), {"id": badge_num_to_save, "achieved": True}
+            )
+        clear_readonly_save_warning(db)
     except Exception as e:
-        import logging
-        logging.error(f"Failed to save badge {badge_num}: {e}")
+        _report_badge_write_failure(db, badge_num, e)
         return achievements
-    
+
     achievements[str(badge_num)] = True
     return achievements
 
@@ -178,6 +197,7 @@ def handle_review_count_achievement(review_count, achievements):
 
     return achievements
 
+
 def get_pending_badge_11_candidates(db) -> Set[str]:
     """
     Retrieves stored note IDs that are candidates for Badge 11.
@@ -187,7 +207,9 @@ def get_pending_badge_11_candidates(db) -> Set[str]:
     But haven't been reviewed yet.
     """
     try:
-        row = db.execute("SELECT value FROM metadata WHERE key = 'badge_11_candidates'").fetchone()
+        row = db.execute(
+            "SELECT value FROM metadata WHERE key = 'badge_11_candidates'"
+        ).fetchone()
         if row and row[0]:
             return set(json.loads(row[0]))
     except Exception:
@@ -197,21 +219,34 @@ def get_pending_badge_11_candidates(db) -> Set[str]:
 
 def save_pending_badge_11_candidates(db, candidates: Set[str]):
     """Saves pending Badge 11 candidates to metadata."""
-    _save_metadata(db, 'badge_11_candidates', list(candidates))
+    _save_metadata(db, "badge_11_candidates", list(candidates))
 
 
 def _save_metadata(db, key: str, value):
     """Helper to upsert a key-value pair into the metadata table."""
+    conn = None
+    was_in_transaction = False
     try:
         value_str = json.dumps(value) if not isinstance(value, str) else value
         conn = db._get_connection()
+        was_in_transaction = bool(getattr(conn, "in_transaction", False))
         conn.execute(
             "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
             (key, value_str),
         )
         conn.commit()
-    except Exception:
-        pass
+        clear_readonly_save_warning(db)
+    except Exception as e:
+        try:
+            if (
+                conn is not None
+                and not was_in_transaction
+                and getattr(conn, "in_transaction", False)
+            ):
+                conn.rollback()
+        except Exception:
+            pass
+        _report_badge_write_failure(db, f"metadata:{key}", e)
 
 
 def _get_metadata(db, key: str, default=None):
@@ -250,9 +285,7 @@ def check_unleeched_cards(col, db, achievements):
     try:
         # Get suspended card IDs with their note IDs in a single query
         # This replaces the N+1 pattern of listing all cids then querying each nid
-        suspended_rows = col.db.all(
-            "SELECT id, nid FROM cards WHERE queue = -1"
-        )
+        suspended_rows = col.db.all("SELECT id, nid FROM cards WHERE queue = -1")
         suspended_nids = {str(row[1]) for row in suspended_rows if row[1] is not None}
 
         # Get current cards with leech tag
@@ -267,9 +300,7 @@ def check_unleeched_cards(col, db, achievements):
         # an unrelated manual suspension earn the leech achievement.
         prev_suspended = _get_metadata(db, "prev_suspended_leech_nids", set())
         prev_suspended_leech_nids = (
-            set(prev_suspended)
-            if isinstance(prev_suspended, (list, set))
-            else set()
+            set(prev_suspended) if isinstance(prev_suspended, (list, set)) else set()
         )
 
         newly_unsuspended = prev_suspended_leech_nids - suspended_nids
@@ -278,10 +309,14 @@ def check_unleeched_cards(col, db, achievements):
         if newly_unsuspended:
             # Verify notes still exist with a single query
             nid_list = [int(nid) for nid in newly_unsuspended]
-            placeholders = ','.join('?' * len(nid_list))
-            existing_rows = col.db.all(
-                f"SELECT id FROM notes WHERE id IN ({placeholders})", *nid_list
-            ) if nid_list else []
+            placeholders = ",".join("?" * len(nid_list))
+            existing_rows = (
+                col.db.all(
+                    f"SELECT id FROM notes WHERE id IN ({placeholders})", *nid_list
+                )
+                if nid_list
+                else []
+            )
             existing_nids = {str(row[0]) for row in existing_rows}
 
             for nid in newly_unsuspended:
@@ -298,8 +333,10 @@ def check_unleeched_cards(col, db, achievements):
         # --- Check for newly untagged cards (Condition 2) ---
         # Load previously leeched cards from metadata
         # Ensure we always work with sets by coercing the result
-        prev_leech = _get_metadata(db, 'prev_leech_nids', set())
-        prev_leech_nids = set(prev_leech) if isinstance(prev_leech, (list, set)) else set()
+        prev_leech = _get_metadata(db, "prev_leech_nids", set())
+        prev_leech_nids = (
+            set(prev_leech) if isinstance(prev_leech, (list, set)) else set()
+        )
 
         # Find cards that WERE leeched but ARE NOT leeched anymore
         newly_untagged = prev_leech_nids - current_leech_nids
@@ -308,10 +345,14 @@ def check_unleeched_cards(col, db, achievements):
         if newly_untagged:
             # Verify notes still exist with a single query
             nid_list = [int(nid) for nid in newly_untagged]
-            placeholders = ','.join('?' * len(nid_list))
-            existing_rows = col.db.all(
-                f"SELECT id FROM notes WHERE id IN ({placeholders})", *nid_list
-            ) if nid_list else []
+            placeholders = ",".join("?" * len(nid_list))
+            existing_rows = (
+                col.db.all(
+                    f"SELECT id FROM notes WHERE id IN ({placeholders})", *nid_list
+                )
+                if nid_list
+                else []
+            )
             existing_nids = {str(row[0]) for row in existing_rows}
 
             for nid in newly_untagged:
@@ -319,7 +360,7 @@ def check_unleeched_cards(col, db, achievements):
                     stored_candidates.add(str(nid))
 
         # Save current leech IDs for next comparison
-        _save_metadata(db, 'prev_leech_nids', list(current_leech_nids))
+        _save_metadata(db, "prev_leech_nids", list(current_leech_nids))
 
         # Save updated candidates
         save_pending_badge_11_candidates(db, stored_candidates)

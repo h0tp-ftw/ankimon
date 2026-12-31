@@ -418,8 +418,10 @@ def test_background_checks_do_no_ui_work_and_return_contract(startup_env):
         "enemy_info",
         "needs_starter",
         "needs_rating",
+        "readonly_error",
     }
     assert results["backup_error"] is None
+    assert results["readonly_error"] is None
     assert results["is_migrated"] is True
     assert results["collected_pokemon_ids"] == {1, 4, 7}
     assert results["database_complete"] is True
@@ -729,6 +731,78 @@ def test_unreadable_settings_hold_the_migration_back(startup_env, monkeypatch):
     assert _called(env, "show_migration_dialog_if_needed") == []
     (warning,) = _called(env, "show_warning_with_traceback")
     assert "did not import your old save yet" in warning[2]["message"]
+
+
+def test_readonly_save_probe_runs_in_background_and_warns_once_on_ui(
+    startup_env, monkeypatch
+):
+    import sqlite3
+
+    env = startup_env
+    services = sys.modules["Ankimon.services"].services
+    monkeypatch.setattr(services, "_warned_readonly_saves", set(), raising=False)
+
+    err = sqlite3.OperationalError("attempt to write a readonly database")
+    probe_calls = []
+
+    def fake_probe(db):
+        probe_calls.append(db)
+        return err
+
+    monkeypatch.setattr(env.mod, "_probe_save_writable", fake_probe)
+
+    results = env.mod.run_startup_background_checks()
+    assert results["readonly_error"] is err
+    assert probe_calls == [env.db]
+    # The background half must never display the warning itself.
+    assert _called(env, "show_warning_with_traceback") == []
+
+    # The UI half reads the background result without re-probing on the GUI thread.
+    env.mod.run_startup_ui_callbacks(results)
+    assert probe_calls == [env.db]
+    warnings = _called(env, "show_warning_with_traceback")
+    assert len(warnings) == 1
+    assert warnings[0][2]["exception"] is err
+    assert "cannot write to your save file" in warnings[0][2]["message"]
+
+    # A second boot on the same save identity does not repeat the warning.
+    env.mod.run_startup_ui_callbacks(results)
+    assert len(_called(env, "show_warning_with_traceback")) == 1
+
+
+def test_real_probe_save_writable_detects_readonly_file_and_cleans_up(
+    startup_env, tmp_path
+):
+    import os
+    import sqlite3
+
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    probe = startup_env.mod._probe_save_writable
+    db_path = tmp_path / "ankimon.db"
+    db = AnkimonDB(db_path=db_path)
+    try:
+        # Writable database passes and rolls back its probe row cleanly.
+        assert probe(db) is None
+        row = db.execute(
+            "SELECT value FROM metadata WHERE key = '__ankimon_write_probe__'"
+        ).fetchone()
+        assert row is None
+        assert db._get_connection().in_transaction is False
+    finally:
+        db.close()
+
+    if os.name == "posix" and os.geteuid() != 0:
+        os.chmod(db_path, 0o444)
+        ro_db = AnkimonDB(db_path=db_path)
+        try:
+            err = probe(ro_db)
+            assert isinstance(err, sqlite3.OperationalError)
+            assert err.__traceback__ is None
+            assert ro_db._get_connection().in_transaction is False
+        finally:
+            ro_db.close()
+            os.chmod(db_path, 0o644)
 
 
 def test_migration_dialog_shown_only_when_not_migrated(startup_env):

@@ -193,6 +193,26 @@ def test_a_failing_goal_check_never_undoes_the_gift(wishlist):
     assert wishlist.wished_items() == ["potion"]
 
 
+def test_failed_wishlist_removal_keeps_goal_and_skips_event(wishlist):
+    from Ankimon.events import events
+
+    _wish(wishlist, "potion", potion=10)
+    wishlist.set_goal("potion", 10)
+    wishlist.services.settings.set = lambda key, value: False
+
+    events.enable()
+    try:
+        events.drain()
+        wishlist.drop_reached_goal("potion")
+        emitted = events.drain()
+    finally:
+        events.disable()
+
+    assert wishlist.wished_items() == ["potion"]
+    assert wishlist.goals() == {"potion": 10}
+    assert [e for e in emitted if e.get("type") == "wishlist_goal"] == []
+
+
 def test_received_message_names_the_item(wishlist):
     message = wishlist.received_message("linking-cord")
     assert re.fullmatch(

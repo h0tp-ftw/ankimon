@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import os
@@ -6,6 +7,7 @@ from pathlib import Path
 from ..resources import addon_dir, user_path
 from ..services import services
 from ..functions.hp_recovery import regenerates
+from .database_manager import clear_readonly_save_warning, report_readonly_save_warning
 
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
@@ -253,6 +255,12 @@ class Settings:
     # restarted: the defaults in use would replace the player's cash and trainer level.
     load_error = None
     _loaded_from = None
+
+    def _report_save_failure(self, error, action):
+        """Log a settings persistence failure and warn at most once per save."""
+        report_readonly_save_warning(
+            services.db, error, f"Failed to {action}: {error}"
+        )
 
     def __init__(self):
         self.config = self.load_config()
@@ -613,14 +621,20 @@ class Settings:
                 config, previous_gif_value, explicit_overrides
             )
 
+        had_config = hasattr(self, "config") and self.config is not None
+        previous_config = dict(self.config) if had_config else None
+
         # 1. Always save to database if available
         persisted = False
+        db_error = None
         if services.db is not None and self.load_error is None:
             try:
                 services.db.save_all_config(_stored_config(config))
                 persisted = True
+                clear_readonly_save_warning(services.db)
             except Exception as e:
-                print(f"Ankimon: Failed to save config to database: {e}")
+                # Drop the traceback so CursorWrapper leases are released immediately.
+                db_error = e.with_traceback(None)
 
         # 2. Also save to obfuscated file if it exists (legacy support).
         # Preserve the identity of ``self.config`` (clear/update in place) so
@@ -630,7 +644,19 @@ class Settings:
         if self.config is not config:
             self.config.clear()
             self.config.update(config)
-        persisted = self._save_legacy_obf_if_present() or persisted
+        if db_error is not None:
+            if self._can_fallback_to_legacy_obf() and self._save_legacy_obf_if_present():
+                print(f"Ankimon: Failed to save config to database: {db_error}")
+                persisted = True
+            else:
+                if had_config:
+                    self.config.clear()
+                    self.config.update(previous_config)
+                self.compute_gui_config()
+                self._report_save_failure(db_error, "save settings")
+                return False
+        else:
+            persisted = self._mirror_legacy_obf() or persisted
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
@@ -648,6 +674,36 @@ class Settings:
         from ..functions.mobile_moves import schedule_mobile_moves
 
         schedule_mobile_moves(services.db)
+
+    def _mirror_legacy_obf(self) -> bool:
+        """Mirror ``self.config`` into legacy ``config.obf`` when present,
+        deferring until commit if a SQLite ``write_batch`` is open so a
+        rolled-back batch never leaves stale state in ``config.obf``."""
+        db = services.db
+        defer = getattr(db, "after_write_batch", None) if db is not None else None
+        if callable(defer) and defer(self._save_legacy_obf_if_present):
+            return False
+        return self._save_legacy_obf_if_present()
+
+    def _can_fallback_to_legacy_obf(self) -> bool:
+        """Whether ``config.obf`` is still the profile's readable settings
+        source and safe to use as a standalone fallback when SQLite fails."""
+        if self.load_error is not None or not (user_path / "config.obf").is_file():
+            return False
+        db = services.db
+        if db is None:
+            return True
+        in_batch = getattr(db, "in_write_batch", None)
+        if callable(in_batch) and in_batch():
+            return False
+        has_config = getattr(db, "has_config", None)
+        if callable(has_config):
+            try:
+                if has_config():
+                    return False
+            except Exception:
+                return False
+        return True
 
     def _save_legacy_obf_if_present(self) -> bool:
         """Mirror self.config into a legacy config.obf, only if one still exists
@@ -696,6 +752,7 @@ class Settings:
         previous_gif_value = self.config.get("gui.gif_in_collection", True)
         previous_sprite_mode = self.config.get("ankidex.spriteMode")
         was_regenerating = regenerates(self.config)
+        previous_config = dict(self.config)
         self.config[key] = value
         changed_keys = []
         if key == "ankidex.spriteMode" and value != previous_sprite_mode:
@@ -719,23 +776,46 @@ class Settings:
         # entire config (~60 rows + a commit) on every set; the battle loop awards
         # cash per review, so a single battle rewrote all of config dozens of times.
         persisted = False
+        db_error = None
         if services.db is not None and self.load_error is None:
             try:
-                if key == "controls.pokemon_buttons":
-                    # Upsert both parts of the choice in one transaction.
-                    services.db.save_all_config(_stored_config({key: value}))
-                else:
-                    services.db.set_config_value(key, value)
-                for changed_key in changed_keys:
-                    services.db.set_config_value(changed_key, self.config[changed_key])
+                batch_ctx = (
+                    services.db.write_batch()
+                    if changed_keys
+                    and callable(getattr(services.db, "write_batch", None))
+                    else contextlib.nullcontext()
+                )
+                with batch_ctx:
+                    if key == "controls.pokemon_buttons":
+                        # Upsert both parts of the choice in one transaction.
+                        services.db.save_all_config(_stored_config({key: value}))
+                    else:
+                        services.db.set_config_value(key, value)
+                    for changed_key in changed_keys:
+                        services.db.set_config_value(
+                            changed_key, self.config[changed_key]
+                        )
                 persisted = True
+                clear_readonly_save_warning(services.db)
             except Exception as e:
-                print(f"Ankimon: Failed to save config key '{key}': {e}")
+                # Drop the traceback so CursorWrapper leases are released immediately.
+                db_error = e.with_traceback(None)
         else:
             # No DB yet (very early boot / legacy), or its settings could not be
             # read — fall back to the full save, which then only changes the memory.
             return self.save_config(self.config, explicit_overrides)
-        persisted = self._save_legacy_obf_if_present() or persisted
+        if db_error is not None:
+            if self._can_fallback_to_legacy_obf() and self._save_legacy_obf_if_present():
+                print(f"Ankimon: Failed to save config key '{key}': {db_error}")
+                persisted = True
+            else:
+                self.config.clear()
+                self.config.update(previous_config)
+                self.compute_gui_config()
+                self._report_save_failure(db_error, f"save setting '{key}'")
+                return False
+        else:
+            persisted = self._mirror_legacy_obf() or persisted
         self.compute_gui_config()
         self._restart_rest_clocks_if_toggled(was_regenerating)
         return persisted

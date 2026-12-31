@@ -6,6 +6,7 @@ window close/open flicker; the dropdown switcher in either screen calls back
 through QWebChannel to swap content in place.
 """
 
+import contextlib
 import json
 import random
 import math
@@ -3463,18 +3464,72 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": f"{ui_name} is sold out until tomorrow."}
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
+        settings_obj = getattr(self.shop_manager, "settings_obj", None)
+        if getattr(settings_obj, "load_error", None) is not None:
+            return {
+                "ok": False,
+                "message": "Your settings could not be read. Restart Anki to buy items.",
+            }
 
         from ..functions.item_wishlist import goals, is_wished
 
         goal = goals().get(item_name)
+        db = getattr(services, "db", None)
+        batch = getattr(db, "write_batch", None) if db is not None else None
+        use_batch = callable(batch)
+        defer_wishlist = (
+            use_batch
+            and getattr(give_item, "_supports_deferred_wishlist", False) is True
+        )
+        debited = False
         try:
-            if "left" in item:
-                self.shop_manager.count_purchase(item_name)
-            self.shop_manager.set_callback("trainer.cash", int(cash - price))
-            give_item(item_name, item.get("item_type") if is_tm else None)
+            with batch() if use_batch else contextlib.nullcontext():
+                # Record stock before debiting and commit stock, cash, and item
+                # together so an interruption never charges without delivering.
+                if "left" in item:
+                    self.shop_manager.count_purchase(item_name)
+                if (
+                    self.shop_manager.set_callback("trainer.cash", int(cash - price))
+                    is False
+                ):
+                    raise RuntimeError("could not update money.")
+                debited = True
+                if defer_wishlist:
+                    give_item(
+                        item_name,
+                        item.get("item_type") if is_tm else None,
+                        check_wishlist=False,
+                    )
+                else:
+                    give_item(item_name, item.get("item_type") if is_tm else None)
         except Exception as e:
-            self.shop_manager.set_callback("trainer.cash", cash)
+            refund_failed = False
+            if debited:
+                if use_batch:
+                    cfg = getattr(settings_obj, "config", None)
+                    if isinstance(cfg, dict):
+                        cfg["trainer.cash"] = cash
+                        if hasattr(settings_obj, "compute_gui_config"):
+                            settings_obj.compute_gui_config()
+                else:
+                    try:
+                        refund_failed = (
+                            self.shop_manager.set_callback("trainer.cash", cash)
+                            is False
+                        )
+                    except Exception:
+                        refund_failed = True
+            if refund_failed:
+                return {
+                    "ok": False,
+                    "message": f"Purchase failed: {e} ({price:,}¥ could not be refunded.)",
+                }
             return {"ok": False, "message": f"Purchase failed: {e}"}
+
+        if defer_wishlist:
+            from ..functions.item_wishlist import drop_reached_goal
+
+            drop_reached_goal(item_name)
 
         message = f"Bought {ui_name} for {price:,}¥"
         if goal and is_wished(item_name):
@@ -3489,6 +3544,12 @@ class AnkimonItemsWeb(QDialog):
         cash = int(sm.get_callback("trainer.cash") or 0)
         if cash < cost:
             return {"ok": False, "message": "Not enough money to reroll."}
+        settings_obj = getattr(sm, "settings_obj", None)
+        if getattr(settings_obj, "load_error", None) is not None:
+            return {
+                "ok": False,
+                "message": "Your settings could not be read. Restart Anki to reroll.",
+            }
 
         # Compute new stock + write to DB first; only deduct cash once the
         # write succeeds. Otherwise a DB failure could swallow the reroll
@@ -3502,23 +3563,34 @@ class AnkimonItemsWeb(QDialog):
         new_tms = random.sample(tm_pool, num_tms)
 
         today = study_day_key()
+        db = getattr(services, "db", None)
+        batch = getattr(db, "write_batch", None) if db is not None else None
+        use_batch = callable(batch)
         try:
-            services.db.set_user_data(
-                "todays_shop",
-                {
-                    "items": new_items,
-                    "technical_machines": new_tms,
-                    "date": today,
-                    # Or a reroll would refill what is sold out.
-                    "bought": sm.bought_today(today),
-                },
-            )
-            sm.todays_daily_items = new_items
-            sm.todays_daily_tms = new_tms
-            sm.set_callback("trainer.cash", int(cash - cost))
+            with batch() if use_batch else contextlib.nullcontext():
+                services.db.set_user_data(
+                    "todays_shop",
+                    {
+                        "items": new_items,
+                        "technical_machines": new_tms,
+                        "date": today,
+                        # Or a reroll would refill what is sold out.
+                        "bought": sm.bought_today(today),
+                    },
+                )
+                if sm.set_callback("trainer.cash", int(cash - cost)) is False:
+                    raise RuntimeError("could not update money.")
         except Exception as e:
+            if use_batch:
+                cfg = getattr(settings_obj, "config", None)
+                if isinstance(cfg, dict):
+                    cfg["trainer.cash"] = cash
+                    if hasattr(settings_obj, "compute_gui_config"):
+                        settings_obj.compute_gui_config()
             return {"ok": False, "message": f"Reroll failed: {e}"}
 
+        sm.todays_daily_items = new_items
+        sm.todays_daily_tms = new_tms
         return {"ok": True, "message": f"Rerolled stock for {cost:,}¥"}
 
     def _wishlist_setting_ids(self):
@@ -4215,18 +4287,28 @@ class AnkimonItemsWeb(QDialog):
                 if original_config.get(key) != val:
                     save_order.append(key)
 
-            # Only write to the live settings object after all validation has passed
             if save_order:
-                for key in save_order:
-                    settings_obj.set(key, working_config[key], explicit_overrides)
+                if "controls.pokemon_buttons" in save_order:
+                    from ..pyobj.settings import reviewer_button_mode
+
+                    working_config["controls.pokemon_buttons"] = reviewer_button_mode(
+                        working_config["controls.pokemon_buttons"]
+                    )
+                if "ankidex.spriteMode" in save_order:
+                    previous_gif_value = working_config.get(
+                        "gui.gif_in_collection", True
+                    )
+                    expected_mode = "animated" if previous_gif_value else "static"
+                    working_config["gui.gif_mode_override"] = (
+                        working_config["ankidex.spriteMode"] != expected_mode
+                    )
                 changed = True
 
             if changed:
-                # Persist the live settings object, not the original payload dict.
-                # The live object may have been updated by auto-sync logic in
-                # Settings.set() for dependent HUD toggles.
+                # Persist once via save_config() so a write failure rolls back
+                # atomically instead of committing earlier keys in a loop.
                 persisted = settings_obj.save_config(
-                    settings_obj.config, explicit_overrides
+                    working_config, explicit_overrides
                 )
                 # Reload the final config state from the live object
                 final_config = dict(settings_obj.config)
