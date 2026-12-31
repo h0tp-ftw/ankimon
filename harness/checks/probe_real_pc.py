@@ -238,6 +238,15 @@ class Player:
         """How many Pokémon a box holds in this window."""
         return self.read("document.querySelectorAll('.mon').length")
 
+    def box_has_its_size(self):
+        """Whether the box has the tiles for this window. It gets others when the details open or close."""
+        return self.read("""(() => {
+            const style = getComputedStyle(document.body);
+            const isBeside = document.body.matches('.panel-open') && !matchMedia('(max-width: 760px)').matches;
+            const columns = style.getPropertyValue(isBeside ? '--beside' : '--columns');
+            return columns * style.getPropertyValue('--rows') === document.querySelectorAll('.mon').length;
+        })()""")
+
     def box(self, expected):
         self.until(self.ids, list(expected), "Pokémon in the box")
 
@@ -282,8 +291,11 @@ class Player:
     def spot(self, selector, containing=""):
         """The middle of an element, which the mouse has to be able to reach.
 
-        What the last click opens can come a moment later.
+        What the last click opens can come a moment later, and so can the new size of the
+        box, which puts another Pokémon there.
         """
+        if ".mon" in selector:
+            _wait_until(self.box_has_its_size, 3)
         found = []
         look = (
             f"const element = [...document.querySelectorAll({json.dumps(selector)})]"
@@ -998,6 +1010,7 @@ def gold_frame(pc):
     def looks(key):
         """How a tile and everything on it is drawn, with the mouse somewhere else."""
         pc.point(".page-title")
+        pc.until(pc.box_has_its_size, True, "the box has its size")
         return pc.js(f"""
             const tile = document.querySelector({json.dumps(tile(key))});
             const parts = [[tile], [tile, '::after'], ...['.card', '.name', '.numbers', '.marks'].map(part => [tile.querySelector(part)])];
@@ -1313,7 +1326,7 @@ def commands(pc):
     corner = pc.ids()[-1]
     pc.click(f'.mon[data-id="{corner}"]', button=RIGHT)
     pc.shows("#menu")
-    assert pc.js(PROBLEMS) == []
+    assert pc.problems() == []
     pc.click(".page-title")
     pc.shows("#menu", False)
     pc.click(f'.mon[data-id="{corner}"]', button=RIGHT)
@@ -2411,7 +2424,7 @@ def chart(pc, record):
         assert found["arrows"] == [[way, tip] for _stat, way, tip in marks], found
         said = {stat: f", {tip.split()[0].lower()}" for stat, _way, tip in marks}
         assert found["label"] == ", ".join(f"{stat} {n}{said.get(stat, '')}" for stat, n in numbers), found
-        assert pc.js(PROBLEMS) == []
+        assert pc.problems() == []
 
     # Clockwise from the top, as in the games
     order = (("HP", "hp"), ("Attack", "atk"), ("Defense", "def"),
@@ -3076,7 +3089,8 @@ def team(pc):
     assert pc.read("document.activeElement.matches('.slot')"), "the keyboard left the team"
 
     # A member is in no box. It comes back when it leaves, also while its details are open.
-    assert "snorlax" not in pc.ids() and len(pc.ids()) == pc.room()
+    pc.box(box)
+    assert "snorlax" not in box and len(box) == pc.room()
     pc.search("Naps")
     pc.says("#empty p", "No Pokémon in the boxes match, but 1 on your team does.")
     pc.click("#clear-search")
@@ -3249,6 +3263,7 @@ def play(directory, names):
             failures.append((part.__name__, traceback.format_exc()))
             pc.picture(f"failed-{part.__name__}")
             window.show()
+            pc.db.save_team([])  # A member would be missing in the boxes of the next parts.
         print(f"  {part.__name__}: {time.monotonic() - started:.1f} s", file=sys.stderr)
     return failures
 
