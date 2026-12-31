@@ -51,7 +51,7 @@ from .functions.hp_recovery import (
     swap_heals,
 )
 from .functions.smart_battle import smart_battle_enabled
-from .functions.smart_move_selection import choose_best_move
+from .functions.smart_move_selection import choose_best_move, expected_attack
 from .functions.condition_evolutions import (
     add_hp_lost,
     flush_unsaved_move_uses,
@@ -588,9 +588,10 @@ def on_review_card(*args):
             enemy_active = (
                 ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
             )
+            enemy_acts = enemy_active and (opponent_forced or multiplier < 1)
             enemy_attack = "splash"
             color_move = None
-            if enemy_active and (opponent_forced or multiplier < 1):
+            if enemy_acts:
                 enemy_attack = (
                     opponent_forced
                     or opponent_locked
@@ -608,12 +609,24 @@ def on_review_card(*args):
                 )
 
             if enemy_active and main_pokemon.hp > 0:
-                if not lost_turn_to_swap and not user_forced:
-                    if smart_battle_enabled(settings_obj):
+                if smart_battle_enabled(settings_obj):
+                    enemy_smart = (
+                        enemy_acts
+                        and not opponent_forced
+                        and not opponent_locked
+                    )
+                    if not lost_turn_to_swap and not user_forced:
+                        preview_enemy_move = (
+                            expected_attack(
+                                enemy_pokemon.attacks, fallback=enemy_attack
+                            )
+                            if enemy_smart
+                            else enemy_attack
+                        )
                         user_attack = choose_best_move(
                             main_pokemon,
                             enemy_pokemon,
-                            enemy_attack,
+                            preview_enemy_move,
                             live_state=s.new_state,
                             mutator_full_reset=s.mutator_full_reset,
                             fallback=user_attack,
@@ -622,15 +635,36 @@ def on_review_card(*args):
                             if is_review_based_damage_enabled
                             else None,
                         )
-                    elif settings_obj.get("controls.allow_to_choose_moves") == True:
-                        chosen = services.ui.choose_move(main_pokemon.attacks)
-                        if chosen == FLEE_CHOICE:
-                            if not _trapped_from_fleeing():
-                                _flee_from_battle()
-                                return
-                            # Trapped: the turn goes ahead with the move it had.
-                            chosen = None
-                        user_attack = chosen or user_attack
+                    if enemy_smart:
+                        preview_user_move = (
+                            user_attack
+                            if (lost_turn_to_swap or user_forced)
+                            else expected_attack(
+                                main_pokemon.attacks, fallback=user_attack
+                            )
+                        )
+                        enemy_attack = choose_best_move(
+                            main_pokemon,
+                            enemy_pokemon,
+                            preview_user_move,
+                            live_state=s.new_state,
+                            mutator_full_reset=s.mutator_full_reset,
+                            fallback=enemy_attack,
+                            attacker="opponent",
+                        )
+                elif (
+                    not lost_turn_to_swap
+                    and not user_forced
+                    and settings_obj.get("controls.allow_to_choose_moves") == True
+                ):
+                    chosen = services.ui.choose_move(main_pokemon.attacks)
+                    if chosen == FLEE_CHOICE:
+                        if not _trapped_from_fleeing():
+                            _flee_from_battle()
+                            return
+                        # Trapped: the turn goes ahead with the move it had.
+                        chosen = None
+                    user_attack = chosen or user_attack
                 color_move = user_attack
 
             color = "#F0B27A"

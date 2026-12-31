@@ -307,7 +307,6 @@
 
     const WARNINGS = {
         'controls.allow_to_choose_moves': 'Half XP',
-        'battle.smart_battle': 'Half XP',
         'misc.ssh': 'Restart Anki',
         'controls.key_for_opening_closing_ankimon': 'Restart Anki',
     };

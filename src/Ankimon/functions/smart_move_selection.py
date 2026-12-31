@@ -1,8 +1,9 @@
-"""Smart Battle: pick the strongest move out of the active Pokémon's moveset.
+"""Smart Battle: pick the strongest move out of a Pokémon's moveset.
 
-Used by battle_loop.on_review_card when ``battle.smart_battle`` is on.
-Every move the active Pokémon knows is scored by its expected damage against the
-current enemy, using poke_engine's own damage calculator. That covers type
+Used by battle_loop.on_review_card for both the active Pokémon and the wild
+Pokémon when ``battle.smart_battle`` is on.
+Every move the acting Pokémon knows is scored by its expected damage against the
+defender, using poke_engine's own damage calculator. That covers type
 effectiveness, STAB, power, physical/special vs the right stats, abilities,
 items, stat boosts and weather. The score is multiplied by accuracy, so a
 reliable move can beat a slightly stronger one that often misses.
@@ -56,6 +57,32 @@ def has_damaging_move(attacks):
         ):
             return True
     return False
+
+
+def expected_attack(attacks, fallback="splash"):
+    """Likely move category/priority for a side that has not chosen yet.
+
+    Prefers a priority-0 damaging move (skipping self-KO moves), then any
+    other damaging move, then ``fallback``.
+    """
+    first_damaging = None
+    for move_name in attacks or ():
+        move_id = normalize_name(move_name)
+        if move_id in SELF_KO_MOVES:
+            continue
+        move_dict = get_move(move_id)
+        if not move_dict or move_dict.get(constants.CATEGORY) not in (
+            constants.PHYSICAL,
+            constants.SPECIAL,
+        ):
+            continue
+        if (move_dict.get(constants.PRIORITY) or 0) == 0:
+            return move_name
+        if first_damaging is None:
+            first_damaging = move_name
+    if first_damaging is not None:
+        return first_damaging
+    return fallback
 
 
 def _hit_count(move_dict):
@@ -133,8 +160,15 @@ def score_moves(
     review_multiplier=None,
     *,
     tiebreaks=None,
+    attacker=constants.USER,
 ):
-    """Score direct HP damage. Optionally record shield breaks and raw damage for ties."""
+    """Score direct HP damage. Optionally record shield breaks and raw damage for ties.
+
+    ``attacker`` selects which side of the battle is being scored:
+    ``constants.USER`` (default, the player's ``main_pokemon``) or
+    ``constants.OPPONENT`` (the wild ``enemy_pokemon``). ``enemy_move`` is the
+    defending side's move.
+    """
     from ..poke_engine_hooks import (
         move_hit_probability,
         review_blocks_ohko,
@@ -142,11 +176,17 @@ def score_moves(
     )
     from ..poke_engine_hooks.patches.moves import _scale_review_damage
 
-    attacks = list(getattr(main_pokemon, "attacks", None) or [])
+    if attacker not in (constants.USER, constants.OPPONENT):
+        raise ValueError(f"Unsupported attacker side: {attacker!r}")
+    is_opponent = attacker == constants.OPPONENT
+    acting_pokemon = enemy_pokemon if is_opponent else main_pokemon
+    attacks = list(getattr(acting_pokemon, "attacks", None) or [])
     if not attacks:
         return []
 
     state = _build_state(main_pokemon, enemy_pokemon, live_state, mutator_full_reset)
+    if is_opponent:
+        state.user, state.opponent = state.opponent, state.user
     enemy_move_id = normalize_name(enemy_move or "splash")
     if get_move(enemy_move_id) is None:
         enemy_move_id = "splash"
@@ -169,7 +209,7 @@ def score_moves(
         if is_status:
             results.append((move_name, 0.0, True))
             continue
-        if move_dict.get("ohko") and review_blocks_ohko(review_grade):
+        if not is_opponent and move_dict.get("ohko") and review_blocks_ohko(review_grade):
             results.append((move_name, 0.0, False))
             continue
 
@@ -200,16 +240,20 @@ def score_moves(
         # No multi-hit multiplier: Ankimon's engine resolves Rock Blast,
         # Bullet Seed, Population Bomb etc. as a single hit, so the damage
         # calculator's one-hit number is what actually lands.
-        attacker, defender = turn_state.user.active, turn_state.opponent.active
-        scaled_damage = _scale_review_damage(damage, resolved, review_multiplier)
-        hp_damage = min(scaled_damage, defender.hp)
+        attacker_pkmn, defender_pkmn = turn_state.user.active, turn_state.opponent.active
+        scaled_damage = (
+            damage
+            if is_opponent
+            else _scale_review_damage(damage, resolved, review_multiplier)
+        )
+        hp_damage = min(scaled_damage, defender_pkmn.hp)
         break_chance = 0.0
-        if substitute_absorbs_hit(attacker, defender, resolved):
+        if substitute_absorbs_hit(attacker_pkmn, defender_pkmn, resolved):
             hp_damage = 0
             # The engine removes a Substitute on a single quarter-max-HP hit.
             # An OHKO always breaks it, even when the owner's HP is lower.
             if scaled_damage > 0 and (
-                resolved.get("ohko") or scaled_damage >= defender.maxhp / 4
+                resolved.get("ohko") or scaled_damage >= defender_pkmn.maxhp / 4
             ):
                 break_chance = accuracy
         elif hp_damage > 0:
@@ -234,13 +278,16 @@ def choose_best_move(
     fallback=None,
     review_grade=None,
     review_multiplier=None,
+    *,
+    attacker=constants.USER,
 ):
-    """Name of the strongest move in main_pokemon.attacks.
+    """Name of the strongest move in the acting Pokémon's moveset.
 
     Damaging moves always win over status moves; a status move is only used if
     no move can deal damage at all (e.g. every move hits an immunity). Returns
     ``fallback`` if nothing usable is found or anything goes wrong.
     """
+    is_opponent = attacker == constants.OPPONENT
     tiebreaks = {}
     try:
         scored = score_moves(
@@ -252,13 +299,14 @@ def choose_best_move(
             review_grade,
             review_multiplier,
             tiebreaks=tiebreaks,
+            attacker=attacker,
         )
     except Exception:
         return fallback
     if not scored:
         return fallback
 
-    # First damage the opponent, then break a Substitute if it blocks every
+    # First damage the defender, then break a Substitute if it blocks every
     # attack. For equally reliable knockouts keep the stronger strike.
     ranked = [
         (name, (score, *tiebreaks.get(name, (0.0, 0.0))))
@@ -271,10 +319,14 @@ def choose_best_move(
             return best
     from ..poke_engine_hooks import review_blocks_ohko
 
-    if review_blocks_ohko(review_grade) and any(
-        (get_move(normalize_name(name)) or {}).get("ohko")
-        for name, _, is_status in scored
-        if not is_status
+    if (
+        not is_opponent
+        and review_blocks_ohko(review_grade)
+        and any(
+            (get_move(normalize_name(name)) or {}).get("ohko")
+            for name, _, is_status in scored
+            if not is_status
+        )
     ):
         status_moves = [
             name
