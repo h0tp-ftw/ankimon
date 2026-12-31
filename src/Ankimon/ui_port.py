@@ -188,6 +188,33 @@ class HeadlessPresenter:
         """A would-be info/warning/error popup. Recorded, not shown."""
         events.emit("notify", level=level, message=message)
 
+    def show_rare_encounter_alert(
+        self,
+        name: str,
+        *,
+        shiny: bool = False,
+        groups: Sequence[str] = (),
+        pokemon_id: int = 0,
+        pokemon_name=None,
+        gender: str = "N",
+        individual=None,
+    ) -> bool:
+        """A would-be Rare Encounter Alert pop-up. Recorded, not shown.
+
+        ``name`` is the display name the sentence names, ``groups`` the alert
+        group keys it matched, in the order the pop-up names them. Returns
+        True: the record is the delivery, so the caller may count the alert
+        as out.
+        """
+        events.emit(
+            "dialog",
+            dialog="rare_encounter_alert",
+            pokemon=name,
+            shiny=shiny,
+            groups=list(groups),
+        )
+        return True
+
     def show_anki_update(self, news: dict) -> None:
         """A would-be window about updating Anki, with what
         ``functions.anki_update.status()`` said. Recorded, not shown."""

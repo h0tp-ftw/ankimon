@@ -312,6 +312,34 @@ class QtPresenter:
         else:
             showInfo(str(message))
 
+    def show_rare_encounter_alert(
+        self,
+        name,
+        *,
+        shiny=False,
+        groups=(),
+        pokemon_id=0,
+        pokemon_name=None,
+        gender="N",
+        individual=None,
+    ):
+        """Show the Rare Encounter Alert pop-up (dialog_boxes/rare_encounter_alerts)."""
+        from .dialog_boxes.rare_encounter_alerts.rare_encounter_alerts import (
+            show_rare_encounter_alert,
+        )
+
+        return bool(
+            show_rare_encounter_alert(
+                name,
+                shiny=shiny,
+                groups=groups,
+                pokemon_id=pokemon_id,
+                pokemon_name=pokemon_name,
+                gender=gender,
+                individual=individual,
+            )
+        )
+
     def show_anki_update(self, news):
         """Open the window about updating Anki. Its page loads first."""
         from .dialog_boxes.anki_update.anki_update_window import AnkiUpdateWindow

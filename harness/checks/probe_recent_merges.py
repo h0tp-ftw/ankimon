@@ -27,6 +27,9 @@ def run_probe():
 
     # Force every tier and a shiny ordinary encounter so RNG cannot bypass the
     # comparison or leave the notification side of the regression untested.
+    # The alert is now the pixel pop-up: the headless presenter records a
+    # rare_encounter_alert dialog event for exactly the rare tiers, and the
+    # plain info dialog stays out of the way.
     from Ankimon.functions import encounter_functions
 
     generated = list(
@@ -57,7 +60,14 @@ def run_probe():
             ) as notification:
                 events = driver.encounter()
         assert not [event for event in events if event["type"] == "error"], events
-        assert notification.call_count == int(popup), (
+        alerts = [
+            event
+            for event in events
+            if event["type"] == "dialog"
+            and event.get("dialog") == "rare_encounter_alert"
+        ]
+        assert bool(alerts) == popup, (tier, shiny, alerts)
+        assert notification.call_count == 0, (
             tier,
             shiny,
             notification.call_args_list,

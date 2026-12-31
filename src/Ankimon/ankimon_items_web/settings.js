@@ -198,8 +198,9 @@
         'gui.show_missed_and_blocked_attacks': 'notifications messages log',
         'gui.reviewer_text_message_box_time': 'notifications popup seconds longer shorter disappear fast slow',
         'gui.pop_up_dialog_message_on_defeat': 'notifications message kill win',
-        'gui.pop_up_dialog_message_on_encounter': 'notifications message legendary spawn appear',
+        'gui.pop_up_dialog_message_on_encounter': 'notifications message legendary spawn appear legendary mythical ultra beast paradox mega gigantamax regional new wishlist rare',
         'gui.pop_up_dialog_message_on_item': 'notifications message drop loot reward',
+        '__chips__rare_encounter_customisation': 'legendary mythical ultra beasts paradox mega gigantamax gmax regional forms new uncollected wishlist spawn alert rare customisation',
         'gui.pop_up_dialog_message_wishlist_override': 'notifications message drop loot reward wishlist item received wish',
         '__chips__hud_element_toggles': 'hide show remove clutter gender level health interface display overlay',
         'gui.hud_player_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge mine own',
@@ -318,6 +319,20 @@
         'gui.hud_hp_bars': ['gui.hud_styling', 'Please enable Styling for bars to show'],
         'gui.battle_log_moves': ['gui.reviewer_text_message_box', 'Please enable Battle Log to show moves'],
         'gui.battle_log_effects': ['gui.reviewer_text_message_box', 'Please enable Battle Log to show effects'],
+    };
+
+    // The Rare encounter customisation switches do nothing while the alert
+    // itself is off: [that one, why].
+    const ALERT_NEEDS = {
+        'gui.encounter_alert_legendary': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_mythical': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_ultra': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_paradox': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_mega': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_gmax': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_regional': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_new': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
+        'gui.encounter_alert_wishlist': ['gui.pop_up_dialog_message_on_encounter', 'Please enable Rare encounter alert to customise'],
     };
 
     // [parent, required value, dependent]. Search keeps the parent reachable.
@@ -761,7 +776,7 @@
                 return;
             }
             btn.addEventListener('click', () => {
-                const [needed, reason] = HUD_NEEDS[chip.key] || [];
+                const [needed, reason] = HUD_NEEDS[chip.key] || ALERT_NEEDS[chip.key] || [];
                 if (needed && !getSettingValue(needed)) {
                     showToast(reason, false, true);
                     return;
@@ -1179,6 +1194,7 @@
                 }
             }
             paintToggle(toggle, nextValue);
+            updateDependentHudSwitches();
             afterChoice(setting);
         });
         toggle.setAttribute('role', 'switch');
@@ -1368,13 +1384,15 @@
     }
 
     function updateDependentHudSwitches() {
-        for (const [key, [needed, reason]] of Object.entries(HUD_NEEDS)) {
-            const toggle = document.querySelector(`.setting-chip[data-key="${key}"]`);
-            if (!toggle) continue;
-            const available = !!getSettingValue(needed);
-            toggle.classList.toggle('unavailable', !available);
-            toggle.setAttribute('aria-disabled', String(!available));
-            toggle.title = available ? '' : reason;
+        for (const needs of [HUD_NEEDS, ALERT_NEEDS]) {
+            for (const [key, [needed, reason]] of Object.entries(needs)) {
+                const toggle = document.querySelector(`.setting-chip[data-key="${key}"]`);
+                if (!toggle) continue;
+                const available = !!getSettingValue(needed);
+                toggle.classList.toggle('unavailable', !available);
+                toggle.setAttribute('aria-disabled', String(!available));
+                toggle.title = available ? '' : reason;
+            }
         }
 
         const stylingEnabled = !!getSettingValue('gui.hud_styling');

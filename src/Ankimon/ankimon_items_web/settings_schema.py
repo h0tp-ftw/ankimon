@@ -222,6 +222,28 @@ GROUPS = [
                     {"heading": "Alerts"},
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
+                    # Same checklist layout as Enabled Generations: one row of
+                    # switches for what the rare encounter alert covers.
+                    {
+                        "chip_group": {
+                            "label": "Rare encounter customisation",
+                            "description": (
+                                "Choose which wild Pokémon get the rare encounter alert.\n"
+                                "Shiny Pokémon always alert."
+                            ),
+                            "keys": [
+                                ("gui.encounter_alert_legendary", "Legendary"),
+                                ("gui.encounter_alert_mythical", "Mythical"),
+                                ("gui.encounter_alert_ultra", "Ultra Beast"),
+                                ("gui.encounter_alert_paradox", "Paradox"),
+                                ("gui.encounter_alert_mega", "Mega"),
+                                ("gui.encounter_alert_gmax", "Gigantamax"),
+                                ("gui.encounter_alert_regional", "Regional Form"),
+                                ("gui.encounter_alert_new", "New Encounters"),
+                                ("gui.encounter_alert_wishlist", "Always Catch Wishlist"),
+                            ],
+                        }
+                    },
                     "Pop-Up on Item Receive",
                     "Pop-Up on Wishlist Item Receive",
                 ],

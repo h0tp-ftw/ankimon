@@ -22,6 +22,7 @@ EXPECTED_BRIDGES = {
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),
     "update_manager": ("update", "nav"),
+    "rare_encounter_alerts": ("popup",),
     # The pop-up reaches no screen of the shell: only itself and the shop.
     "wishlist_popup": ("popup",),
     # It only opens the download, the reward and the Pokémon PC.
