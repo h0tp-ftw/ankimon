@@ -1308,9 +1308,50 @@ FORM_WEIGHTS: dict[int, dict[int, int]] = {
     # squawkabilly: green, blue, yellow, white
     931: {931: 1, 10260: 1, 10261: 1, 10262: 1},
     978: {978: 1, 10258: 1, 10259: 1},  # tatsugiri: curly, droopy, stretchy
+    # Special, cosmetic, gender, and Totem forms (#1199). Base form stays
+    # clearly favored while every special form is obtainable in the wild.
+    25: {
+        25: 15,
+        10080: 1,  # pikachu-rock-star
+        10081: 1,  # pikachu-belle
+        10082: 1,  # pikachu-pop-star
+        10083: 1,  # pikachu-phd
+        10084: 1,  # pikachu-libre
+        10085: 1,  # pikachu-cosplay
+        10094: 1,  # pikachu-original
+        10095: 1,  # pikachu-hoenn
+        10096: 1,  # pikachu-sinnoh
+        10097: 1,  # pikachu-unova
+        10098: 1,  # pikachu-kalos
+        10099: 1,  # pikachu-alola
+        10148: 1,  # pikachu-partner
+        10158: 1,  # pikachu-starter
+        10160: 1,  # pikachu-world
+    },
+    133: {133: 4, 10159: 1},  # eevee, eevee-starter
+    670: {670: 9, 10061: 1},  # floette, floette-eternal
+    # Non-regional Totem forms
+    735: {735: 9, 10121: 1},  # gumshoos, gumshoos-totem
+    738: {738: 9, 10122: 1},  # vikavolt, vikavolt-totem
+    743: {743: 9, 10150: 1},  # ribombee, ribombee-totem
+    752: {752: 9, 10153: 1},  # araquanid, araquanid-totem
+    754: {754: 9, 10128: 1},  # lurantis, lurantis-totem
+    758: {758: 9, 10129: 1},  # salazzle, salazzle-totem
+    777: {777: 9, 10154: 1},  # togedemaru, togedemaru-totem
+    778: {778: 9, 10144: 1},  # mimikyu, mimikyu-totem
+    784: {784: 9, 10146: 1},  # kommo-o, kommo-o-totem
+    # Alolan Totems roll under their Alolan base forms so they do not inflate
+    # the 7% regional variant chance.
+    10092: {10092: 9, 10093: 1},  # raticate-alola, raticate-alola-totem
+    10115: {10115: 9, 10149: 1},  # marowak-alola, marowak-alola-totem
+    876: {876: 1, 10186: 1},  # indeedee: male, female
+    893: {893: 4, 10192: 1},  # zarude, zarude-dada
+    901: {901: 9, 10272: 1},  # ursaluna, ursaluna-bloodmoon
+    999: {999: 4, 10263: 1},  # gimmighoul: chest, roaming
 }
+_FORM_BASE_SPECIES = {10092: 20, 10115: 105}
 FORM_SPECIES = {
-    form_id: species_id
+    form_id: _FORM_BASE_SPECIES.get(species_id, species_id)
     for species_id, forms in FORM_WEIGHTS.items()
     for form_id in forms
 }
@@ -1352,77 +1393,47 @@ UNAVAILABLE = [
     881,
     882,  # dracozolt, arctozolt, dracovish
     883,  # arctovish
-    # Alolan Forms (10093 = raticatealolatotem, 10149 = marowakalolatotem: stay UNAVAILABLE)
-    10093,
-    10149,
-    10099,  # raticatealolatotem, marowakalolatotem, pikachualola
-    # Special & Battle-Only Forms
-    10117,
-    10121,  # greninjaash, gumshoostotem
-    10122,
-    10128,
-    10129,  # vikavolttotem, lurantistotem, salazzletotem
-    10144,
-    10145,
-    10146,  # mimikyutotem, mimikyubustedtotem, kommoototem
-    10150,
-    10153,
-    10154,  # ribombeetotem, araquanidtotem, togedemarutotem
+    # Battle-Only Transformations (battleOnly in pokedex.json)
+    10013,
+    10014,
+    10015,  # castformsunny, castformrainy, castformsnowy
+    10017,
+    10178,  # darmanitanzen, darmanitangalarzen
+    10117,  # greninjaash
+    10127,  # wishiwashischool
+    10143,
+    10145,  # mimikyubusted, mimikyubustedtotem
+    10182,
+    10183,  # cramorantgulping, cramorantgorging
+    10185,  # eiscuenoice
+    10187,  # morpekohangry
     10256,  # palafinhero
-    # Alternate Species Forms (the Rotom Catalog makes the first five)
+    10273,
+    10274,
+    10275,  # ogerponwellspringtera, ogerponhearthflametera, ogerponcornerstonetera
+    # Item Form-Change Targets (the Rotom Catalog makes these)
     10008,
     10009,  # rotomheat, rotomwash
     10010,
     10011,
     10012,  # rotomfrost, rotomfan, rotommow
-    10013,
-    10014,
-    10015,  # castform sunny, castformrainy, castformsnowy
-    10017,  # darmanitanzen
+    # Evolution Targets (already obtainable via evolution)
     10025,  # meowsticf
-    10061,  # floetteeternal
-    10080,  # pikachurockstar
-    10081,
-    10082,
-    10083,  # pikachubelle, pikachupopstar, pikachuphd
-    10084,
-    10085,  # pikachulibre, pikachucosplay
-    10094,
-    10095,
-    10096,  # pikachuoriginal, pikachuhoenn, pikachusinnoh
-    10097,
-    10098,
-    10116,  # pikachuunova, pikachukalos, greninjabond
-    10126,
-    10127,  # lycanrocmidnight, wishiwashischool
-    10143,
-    10148,  # mimikyubusted, pikachupartner
-    10158,
-    10159,
-    10160,  # pikachustarter, eeveestarter, pikachuworld
-    10182,
-    10183,
-    10184,  # cramorantgulping, cramorantgorging, toxtricitylowkey
-    10185,
-    10186,
-    10187,  # eiscuenoice, indeedeef, morpekohangry
-    10191,  # urshifurapidstrike
-    10192,  # zarudedada
+    10126,  # lycanrocmidnight
+    10184,  # toxtricitylowkey
+    10191,  # urshifurapidstrike (also pinned in test_encounter_tier_data.py)
     10254,  # oinkolognef
-    10255,
-    10257,  # dudunsparcethreesegment, maushold
-    10263,
-    10272,  # gimmighoulroaming, ursalunabloodmoon
-    10273,
-    10274,
-    10275,  # ogerponwellspringtera, ogerponhearthflametera, ogerponcornerstonetera
-    10178,  # darmanitan-galar-zen
+    10255,  # dudunsparcethreesegment
+    10257,  # maushold
+    # Starter-only base species (658 Greninja is in STARTERS, never wild)
+    10116,  # greninjabond
 ]
 
 # =============================================================
 # REGIONAL FORMS
 # Maps region name -> list of encounterable regional form actual_ids.
-# Totem variants (10093, 10149) are intentionally excluded.
+# Totem variants (10093, 10149) roll under 10092/10115 via FORM_WEIGHTS
+# instead of here, so they do not inflate the 7% regional roll rate.
 # =============================================================
 REGIONAL_FORMS: dict[str, list[int]] = {
     "alola": [
@@ -1500,9 +1511,13 @@ REGIONAL_FORME_GEN: dict[str, int] = {
     "Paldea": 9,
 }
 
-# Flat reverse map: actual_id -> region string
+# Flat reverse map: actual_id -> region string (includes regional sub-forms
+# from FORM_WEIGHTS, e.g. Alolan Totems, without adding them to REGIONAL_FORMS)
 REGIONAL_FORM_REGION: dict[int, str] = {
-    aid: region for region, aids in REGIONAL_FORMS.items() for aid in aids
+    form_id: region
+    for region, aids in REGIONAL_FORMS.items()
+    for aid in aids
+    for form_id in (aid, *FORM_WEIGHTS.get(aid, ()))
 }
 
 # species_id -> {region_name -> [actual_id, ...]}

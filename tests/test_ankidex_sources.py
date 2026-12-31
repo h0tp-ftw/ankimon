@@ -257,7 +257,10 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
         "../addon_sprites/pokemon/front_default_gif/20001.gif",
         "../user_files/sprites/front_default_gif/412.gif",
     ]
-    from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
+    from Ankimon.functions.pokedex_functions import (
+        _ONE_NAME_SPECIES,
+        get_pretty_name_for_id,
+    )
 
     from Ankimon.functions.encounter_data import FORM_WEIGHTS
     from Ankimon.functions.rotom import DEVICES
@@ -265,6 +268,8 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
     # The games give these forms no names of their own.
     for base, forms in {**FORM_WEIGHTS, 479: DEVICES}.items():
         name = get_pretty_name_for_id(base)
+        if name not in _ONE_NAME_SPECIES:
+            continue
         assert "-" not in name and " " not in name
         for id_ in forms:
             assert page["names"][str(id_)] == name == get_pretty_name_for_id(id_), id_

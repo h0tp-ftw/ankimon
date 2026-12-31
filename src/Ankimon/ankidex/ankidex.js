@@ -271,6 +271,8 @@ function formatLoreName(name) {
 
   if (hasOneName(name)) return name.split("-")[0];
 
+  if (name === "Pikachu-Original" || name === "Pikachu-Alola") return name;
+
   if (name.includes("-Mega-X"))
     return "Mega " + name.replace("-Mega-X", "") + " X";
   if (name.includes("-Mega-Y"))
@@ -286,6 +288,7 @@ function formatLoreName(name) {
     "-Paldea": "Paldean ",
     "-Hisui": "Hisuian ",
     "-Primal": "Primal ",
+    "-Original": "Original Color ",
     "-Origin": "Origin ",
     "-Therian": "Therian ",
     "-Attack": "Attack ",
@@ -305,7 +308,6 @@ function formatLoreName(name) {
     "-Dawn-Wings": "Dawn Wings ",
     "-Ultra": "Ultra ",
     "-Unbound": "Unbound ",
-    "-Original": "Original Color ",
     "-Rapid-Strike": "Rapid Strike ",
     "-10%": "10% ",
     "-Complete": "Complete ",

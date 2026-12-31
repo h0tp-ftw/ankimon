@@ -1122,3 +1122,64 @@ def test_a_catch_that_could_not_be_saved_can_be_tried_again(monkeypatch):
 
     press_catch()
     assert save.call_count == 2, "a saved catch must not be saved again"
+
+
+@pytest.mark.parametrize(
+    ("totem_id", "totem_name"),
+    [
+        (10093, "Raticate-Alola-Totem"),
+        (10149, "Marowak-Alola-Totem"),
+    ],
+)
+def test_alolan_totems_protected_by_auto_catch_regional(
+    monkeypatch, totem_id, totem_name
+):
+    assert ef.encounter_data.REGIONAL_FORM_REGION[totem_id] == "alola"
+    assert totem_id not in ef.encounter_data.REGIONAL_FORMS["alola"]
+
+    settings = mock.Mock()
+
+    def _get(key, default=None):
+        if key == "battle.automatic_battle":
+            return 3
+        if key == "battle.auto_catch_regional":
+            return True
+        if key == "battle.auto_catch_wishlist":
+            return []
+        if key.startswith("battle.auto_catch_"):
+            return False
+        return default
+
+    settings.get.side_effect = _get
+    tracker = mock.Mock(faint_processed=False)
+    catch = mock.Mock()
+    kill = mock.Mock()
+    new = mock.Mock()
+    monkeypatch.setattr(ef, "settings_obj", settings)
+    monkeypatch.setattr(ef, "ankimon_tracker_obj", tracker)
+    monkeypatch.setattr(ef, "catch_pokemon", catch)
+    monkeypatch.setattr(ef, "kill_pokemon", kill)
+    monkeypatch.setattr(ef, "new_pokemon", new)
+    monkeypatch.setattr(ef, "_auto_battle_override", None)
+    monkeypatch.setattr(ef, "load_collected_pokemon_ids", lambda: {totem_id})
+
+    enemy = types.SimpleNamespace(
+        id=totem_id, name=totem_name, tier="Normal", shiny=False
+    )
+    assert (
+        ef.handle_enemy_faint(
+            mock.Mock(),
+            enemy,
+            {totem_id},
+            mock.Mock(),
+            mock.Mock(),
+            mock.Mock(),
+            mock.Mock(),
+            {},
+        )
+        is True
+    )
+    catch.assert_called_once()
+    kill.assert_not_called()
+    new.assert_called_once()
+    assert tracker.faint_processed is True
