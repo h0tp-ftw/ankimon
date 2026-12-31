@@ -9,7 +9,7 @@ from __future__ import annotations
 import csv
 import math
 from types import MappingProxyType
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from ..resources import poke_species_path
 from ..services import services
@@ -126,16 +126,20 @@ def get_pokemon_iv_total(pokemon: Any) -> Optional[int]:
 
 
 def _db_cache_key(db: Any) -> Optional[tuple]:
-    """Return a cache key only when the DB provides both identity and write tokens."""
+    """Return a cache key only when the DB provides identity and collection revision tokens."""
     if db is None:
         return None
     try:
         identity = db.identity_token()
-        write = db.write_token()
+        revision = db.collection_iv_revision()
     except Exception:
         return None
-    if isinstance(identity, tuple) and isinstance(write, tuple):
-        return (identity, write)
+    if (
+        isinstance(identity, tuple)
+        and isinstance(revision, int)
+        and not isinstance(revision, bool)
+    ):
+        return (identity, revision)
     return None
 
 
@@ -190,6 +194,64 @@ def get_best_owned_iv_for_line(pokemon_id: Any, db: Any = None) -> Optional[int]
     return get_owned_max_iv_by_chain(db).get(chain_id)
 
 
+def _extract_pokemon_id(pokemon: Any) -> Any:
+    if isinstance(pokemon, dict):
+        return pokemon.get("id")
+    return getattr(pokemon, "id", None)
+
+
+def is_better_iv_than_best_map(
+    enemy_pokemon: Any, best_owned_by_chain: Mapping[int, int]
+) -> bool:
+    """Return True iff the wild Pokémon strictly beats the mapped max IV for its line."""
+    wild_total = get_pokemon_iv_total(enemy_pokemon)
+    if wild_total is None:
+        return False
+    chain_id = get_evolution_chain_id(_extract_pokemon_id(enemy_pokemon))
+    if chain_id is None:
+        return False
+    best_owned = best_owned_by_chain.get(chain_id)
+    if best_owned is None:
+        return False
+    return wild_total > best_owned
+
+
+def record_caught_iv(best_owned_by_chain: dict[int, int], pokemon: Any) -> None:
+    """Update a mutable batch-local ``{chain_id: max_iv}`` map after catching ``pokemon``."""
+    total = get_pokemon_iv_total(pokemon)
+    if total is None:
+        return
+    chain_id = get_evolution_chain_id(_extract_pokemon_id(pokemon))
+    if chain_id is None:
+        return
+    prev = best_owned_by_chain.get(chain_id)
+    if prev is None or total > prev:
+        best_owned_by_chain[chain_id] = total
+
+
+def auto_catch_better_iv_enabled(auto_battle_setting: Any, settings_obj: Any) -> bool:
+    """Return True when better-IV auto-catching applies to ``auto_battle_setting``."""
+    return auto_battle_setting in (2, 3) and bool(
+        settings_obj and settings_obj.get("battle.auto_catch_better_iv", False)
+    )
+
+
+def should_auto_catch_better_iv(
+    enemy_pokemon: Any,
+    auto_battle_setting: Any,
+    settings_obj: Any,
+    db: Any = None,
+    *,
+    best_owned_by_chain: Optional[Mapping[int, int]] = None,
+) -> bool:
+    """Shared better-IV auto-catch rule for desktop battles and mobile resolution."""
+    if not auto_catch_better_iv_enabled(auto_battle_setting, settings_obj):
+        return False
+    if best_owned_by_chain is not None:
+        return is_better_iv_than_best_map(enemy_pokemon, best_owned_by_chain)
+    return is_better_iv_than_owned(enemy_pokemon, db=db)
+
+
 def is_better_iv_than_owned(enemy_pokemon: Any, db: Any = None) -> bool:
     """Return True iff the wild Pokémon strictly beats every owned member of its evolution line.
 
@@ -200,12 +262,7 @@ def is_better_iv_than_owned(enemy_pokemon: Any, db: Any = None) -> bool:
     if wild_total is None:
         return False
 
-    enemy_id = (
-        enemy_pokemon.get("id")
-        if isinstance(enemy_pokemon, dict)
-        else getattr(enemy_pokemon, "id", None)
-    )
-    best_owned = get_best_owned_iv_for_line(enemy_id, db=db)
+    best_owned = get_best_owned_iv_for_line(_extract_pokemon_id(enemy_pokemon), db=db)
     if best_owned is None:
         return False
     return wild_total > best_owned

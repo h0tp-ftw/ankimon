@@ -65,7 +65,7 @@ from ..utils import (
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
-from .iv_comparison import is_better_iv_than_owned
+from .iv_comparison import should_auto_catch_better_iv
 from .encounter_persistence import (
     ENCOUNTER_KEY,
     encounter_to_dict,
@@ -2369,9 +2369,11 @@ def handle_enemy_faint(
     # without it), so compute it here rather than unconditionally at the
     # top of the function.
     should_catch_always = _enemy_protected_by_auto_catch(enemy_pokemon)
-    should_catch_better_iv = auto_battle_setting in (2, 3) and bool(
-        settings_obj.get("battle.auto_catch_better_iv", False)
-        and is_better_iv_than_owned(enemy_pokemon, services.db)
+    should_catch_better_iv = should_auto_catch_better_iv(
+        enemy_pokemon,
+        auto_battle_setting,
+        settings_obj,
+        db=services.db,
     )
 
     # --- Normal auto-battle logic (no override) ---
