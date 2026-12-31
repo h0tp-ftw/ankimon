@@ -233,7 +233,9 @@ def save_claim(db, **claim):
     )
 
 
-@pytest.mark.parametrize("name", ["Oura", "Oura & co", "<b>Oura</b> & co", "&lt;3 Oura"])
+@pytest.mark.parametrize(
+    "name", ["Oura", "Oura & co", "<b>Oura</b> & co", "&lt;3 Oura"]
+)
 def test_a_gift_is_refused_however_old_the_window_is(trade, name):
     from PyQt6.QtGui import QTextDocumentFragment
 
@@ -266,6 +268,178 @@ def test_a_gift_shows_up_in_an_open_pc(trade, monkeypatch, window_open):
     assert told == (["callback", True] if window_open else ["callback"])
     # The gift is saved, so a screen that can't refresh is not worth a message.
     assert trade.messages == []
+
+
+def _make_code(
+    *,
+    legacy=False,
+    species_id=133,
+    level=30,
+    gender=0,
+    shiny=0,
+    evs=(0, 0, 0, 0, 0, 0),
+    ivs=(31, 31, 31, 31, 31, 31),
+    nature=12,
+    moves=(33, 39, 45, 98),
+):
+    fields = [species_id, level, gender, shiny, *evs, *ivs]
+    if not legacy:
+        fields = [-200, *fields, nature]
+    return [*fields, *moves]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_validate_trade_numbers_accepts_normal_limits(trade, legacy):
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    valid = _make_code(
+        legacy=legacy,
+        level=100,
+        gender=2,
+        shiny=1,
+        evs=(252, 252, 6, 0, 0, 0),
+        ivs=(0, 15, 31, 31, 31, 31),
+        nature=24,
+        moves=(33, 39, 45, 98),
+    )
+    assert module.validate_trade_numbers(valid, remove_level_cap=False) is None
+    over_cap = _make_code(legacy=legacy, level=150)
+    assert module.validate_trade_numbers(over_cap, remove_level_cap=False)
+    assert module.validate_trade_numbers(over_cap, remove_level_cap=True) is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({"species_id": 0}, "species ID"),
+        ({"species_id": -5}, "species ID"),
+        ({"level": 0}, "level"),
+        ({"level": -5}, "level"),
+        ({"level": 250}, "level"),
+        ({"gender": 3}, "gender"),
+        ({"gender": -1}, "gender"),
+        ({"shiny": 2}, "shiny"),
+        ({"evs": (999, 0, 0, 0, 0, 0)}, "EV"),
+        ({"evs": (256, 0, 0, 0, 0, 0)}, "EV"),
+        ({"evs": (-1, 0, 0, 0, 0, 0)}, "EV"),
+        ({"ivs": (999, 31, 31, 31, 31, 31)}, "IV"),
+        ({"ivs": (33, 31, 31, 31, 31, 31)}, "IV"),
+        ({"ivs": (-1, 31, 31, 31, 31, 31)}, "IV"),
+        ({"nature": 25}, "nature"),
+        ({"nature": -1}, "nature"),
+        ({"moves": (33, 39, 45, 98, 53)}, "4 moves"),
+    ],
+)
+def test_validate_trade_numbers_rejects_out_of_range_and_absurd_values(
+    trade, overrides, expected
+):
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    numbers = _make_code(**overrides)
+    error = module.validate_trade_numbers(numbers, remove_level_cap=False)
+    assert error is not None
+    assert error.startswith("Invalid trade code:")
+    assert expected in error
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_legacy_iv_32_and_over_cap_evs_are_accepted_and_clamped_on_trade(trade, legacy):
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    numbers = _make_code(
+        legacy=legacy,
+        evs=(255, 255, 10, 0, 0, 0),
+        ivs=(32, 31, 32, 0, 15, 32),
+    )
+    code = ",".join(map(str, numbers))
+    assert module.validate_trade_numbers(numbers) is None
+    # parse_to_canonical keeps legacy numbers so hashes stay compatible with older clients.
+    canonical = module.parse_to_canonical(code)
+    assert canonical is not None
+    canonical_parts = [int(part) for part in canonical.split(",")]
+    assert canonical_parts[4:10] == [255, 255, 10, 0, 0, 0]
+    assert canonical_parts[10:16] == [32, 31, 32, 0, 15, 32]
+
+    trade.window.trade_code_input.setText(code)
+    trade.window.generate_and_show_passwords(trade.window.trade_window)
+    trade.window.other_password_input.setText(trade.window._their_password_part)
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    (eevee,) = trade.db.get_all_pokemon()
+    assert eevee["iv"] == {
+        "hp": 31,
+        "atk": 31,
+        "def": 31,
+        "spa": 0,
+        "spd": 15,
+        "spe": 31,
+    }
+    assert eevee["ev"] == {
+        "hp": 252,
+        "atk": 252,
+        "def": 6,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0,
+    }
+    assert sum(eevee["ev"].values()) == 510
+
+
+def test_ev_sum_511_is_accepted_and_clamped_to_510(trade):
+    numbers = _make_code(evs=(252, 252, 4, 1, 1, 1), ivs=(31, 31, 31, 31, 31, 31))
+    trade.window.trade_code_input.setText(",".join(map(str, numbers)))
+    trade.window.generate_and_show_passwords(trade.window.trade_window)
+    trade.window.other_password_input.setText(trade.window._their_password_part)
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    (eevee,) = trade.db.get_all_pokemon()
+    assert eevee["ev"] == {
+        "hp": 252,
+        "atk": 252,
+        "def": 4,
+        "spa": 1,
+        "spd": 1,
+        "spe": 0,
+    }
+
+
+def test_own_pokemon_error_is_distinct_from_partner_trade_code_error(trade):
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    bad_numbers = _make_code(evs=(999, 0, 0, 0, 0, 0))
+    own_error = module.validate_trade_numbers(bad_numbers, is_own_pokemon=True)
+    partner_error = module.validate_trade_numbers(bad_numbers, is_own_pokemon=False)
+    assert own_error.startswith("Cannot trade your Pokémon:")
+    assert "Invalid trade code" not in own_error
+    assert partner_error.startswith("Invalid trade code:")
+
+    # Drive the real window: invalid own code vs invalid partner code.
+    bad_code = ",".join(map(str, bad_numbers))
+    trade.window.trade_code_display.setText(bad_code)
+    trade.window.trade_code_input.setText(THEIR_CODE)
+    trade.window.generate_and_show_passwords(trade.window.trade_window)
+    assert trade.messages[-1].startswith("Cannot trade your Pokémon:")
+    assert "Invalid trade code" not in trade.messages[-1]
+
+    trade.window.trade_code_display.setText("not-a-code")
+    trade.window.generate_and_show_passwords(trade.window.trade_window)
+    assert trade.messages[-1].startswith("Your Pokémon's data")
+    assert "Invalid trade code" not in trade.messages[-1]
+
+    good_own_code = ",".join(map(str, _make_code(species_id=25)))
+    trade.window.trade_code_display.setText(good_own_code)
+    trade.window.trade_code_input.setText(bad_code)
+    trade.window.generate_and_show_passwords(trade.window.trade_window)
+    assert trade.messages[-1].startswith("Invalid trade code:")
+
+
+def test_own_legacy_pokemon_with_iv_32_can_generate_password(trade):
+    own_legacy = ",".join(
+        map(str, _make_code(species_id=25, ivs=(32, 31, 31, 31, 31, 31)))
+    )
+    trade.window.trade_code_display.setText(own_legacy)
+    trade.window.trade_code_input.setText(THEIR_CODE)
+    trade.window.generate_and_show_passwords(trade.window.trade_window)
+    assert trade.messages == []
+    assert hasattr(trade.window, "password_button")
 
 
 # ---------------- A gift that waits for a trainer level (#1435) ----------------
