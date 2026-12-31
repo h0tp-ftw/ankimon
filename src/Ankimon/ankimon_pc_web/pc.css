@@ -39,6 +39,19 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .slot:disabled { --line: var(--line-soft, #26303b); --plate: var(--bg-side); cursor: default; background: var(--box); }
 .slot:disabled .picture { visibility: hidden; }
 .slot:disabled .name { font-weight: 400; color: var(--text-muted); }
+/* What the mouse holds, and where it can go */
+#ghost { position: fixed; z-index: 600; top: 0; left: 0; pointer-events: none; }
+#ghost img { display: block; width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
+body:not(.ankimon-sprites-hidden) #ghost span, .ankimon-sprites-hidden #ghost img { display: none; }
+#ghost span { padding: 2px 8px; font-size: 0.85rem; font-weight: 500; white-space: nowrap; color: var(--text-bright); }
+.dragging, .dragging * { cursor: grabbing !important; }
+.dragged > * { opacity: 0.35; }
+.dragging .slot { --line: var(--line-hover); }
+.slot.slot.drop { --plate: var(--selection); --line: var(--accent-blue); background: var(--box); }
+/* A colored card too, as its own color hides a blue line */
+.mon.mon.mon.drop { --plate: var(--selection); --line: var(--accent-blue); background: var(--box); }
+.mon.mon.mon.drop .card, .mon.mon.mon.drop::before, .mon.mon.mon.drop::after { visibility: hidden; }
+.main-content.drop { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
 #team-note { font-size: 0.88rem; line-height: 1.4; color: var(--text-muted); }
 
 /* Order and filters, in a pop-up under the funnel (placeFilters in pc.js) */

@@ -353,6 +353,21 @@ class Player:
         self.mouse(kinds.MouseButtonRelease, spot, held=NO_BUTTON)
         QTest.qWait(80)
 
+    def drag(self, start, end, look=None, let_go=True):
+        """Hold the mouse on ``start``, move to ``end`` in steps, and let go. ``look`` comes before that."""
+        first, kinds = self.spot(start), QEvent.Type
+        self.mouse(kinds.MouseButtonPress, first)
+        last = self.spot(end) if isinstance(end, str) else end
+        for step in range(1, 7):
+            self.mouse(kinds.MouseMove, first + (last - first) * step / 6, NO_BUTTON)
+            QTest.qWait(15)
+        if look:
+            look()
+        if let_go:
+            self.mouse(kinds.MouseButtonRelease, last, held=NO_BUTTON)
+        QTest.qWait(80)
+        return last
+
     def move(self, spot):
         self.mouse(QEvent.Type.MouseMove, spot, NO_BUTTON, NO_BUTTON)
         QTest.qWait(40)
@@ -3209,8 +3224,181 @@ def team(pc):
         pc.db.save_team([])
 
 
+def dragging(pc):
+    """The mouse carries a Pokémon into the team, around in it, and back to the box."""
+
+    def member(key):
+        """The slot that has this Pokémon."""
+        return f'.slot[data-id="{key}"]'
+
+    def tile(key):
+        """Its tile in the box."""
+        return f'.mon[data-id="{key}"]'
+
+    def shown(*keys):
+        """The page and the save have this team, and nothing is left of the drag."""
+        pc.until(lambda: pc.all(".slot:not(:disabled)", "data-id"), list(keys), "team on the page")
+        assert [slot["individual_id"] for slot in pc.db.get_team()] == list(keys)
+        pc.shows("#ghost", False)
+        pc.until(lambda: pc.read("document.querySelectorAll('.drop, .dragged, .dragging').length"), 0, "marks of the drag")
+        assert not set(keys) & set(pc.ids())
+
+    def fill(*keys):
+        """Start with this team."""
+        pc.db.save_team([{"individual_id": key} for key in keys])
+        pc.load()
+        shown(*keys)
+
+    for size in SIZES:
+        pc.window.resize(*size)
+        fill("active", "ember")
+
+        def held():
+            """The mouse holds a picture, and one place has a frame."""
+            pc.shows("#ghost")
+            pc.until(lambda: pc.all(".drop", "data-place"), ["2"], "framed place")
+            pc.picture(f"dragging-{size[0]}")
+
+        pc.drag(tile("mewtwo"), ".slot:disabled", held)
+        pc.says("#toast", "Mewtwo joined your team.")
+        shown("active", "ember", "mewtwo")
+        assert not pc.visible("#panel"), "letting go was a click"
+        pc.drag(tile("mew"), member("ember"))
+        pc.says("#toast", "Mew took the place of Ember.")
+        shown("active", "mew", "mewtwo")
+        pc.until(lambda: "ember" in pc.ids(), True, "Ember in the box")
+        pc.drag(member("mewtwo"), member("active"))
+        pc.says("#toast", f"Mewtwo and {pc.name('active')} changed places.")
+        shown("mewtwo", "mew", "active")
+        pc.drag(member("mewtwo"), ".slot:disabled")
+        shown("mew", "active", "mewtwo")
+
+        # A member and one in the box, whose card lights up, and not the whole box
+        def swapping():
+            """The card of the other one lights up, and not the whole box."""
+            pc.until(lambda: pc.all(".drop", "data-id"), ["ember"], "framed tile")
+            pc.picture(f"swapping-{size[0]}")
+
+        pc.drag(member("active"), tile("ember"), swapping)
+        pc.says("#toast", f"Ember took the place of {pc.name('active')}.")
+        shown("mew", "ember", "mewtwo")
+        # Just beside a tile still means that one.
+        first = pc.ids()[0]
+        width = pc.read(f"document.querySelector('.mon[data-id=\"{first}\"]').offsetWidth")
+        beside = pc.spot(tile(first)) + QPoint(round(width / 2) + 1, 0)
+        pc.drag(member("ember"), beside, lambda: pc.shows(".mon.drop"))
+        pc.until(lambda: "ember" in pc.ids(), True, "Ember in the box")
+        assert len(pc.db.get_team()) == 3
+        fill("mew", "mewtwo", "active")
+
+        def leaving():
+            """The whole box has the frame."""
+            pc.shows(".main-content.drop")
+            pc.picture(f"leaving-{size[0]}")
+
+        pc.drag(member("active"), "#box-title", leaving)
+        pc.says("#toast", f"{pc.name('active')} left your team.")
+        shown("mew", "mewtwo")
+
+    # Nowhere to go, Escape, and a mouse that was let go outside the window
+    pc.window.resize(*SIZES[0])
+    fill("active", "ember")
+    box = pc.ids()
+    pc.drag(tile(box[0]), tile(box[3]))
+    pc.drag(tile(box[0]), "#count")
+    pc.drag(member("ember"), pc.spot(member("ember")) + QPoint(30, 5))  # Its own place
+    shown("active", "ember")
+    assert not pc.visible("#panel"), "letting go was a click"
+    end = pc.drag(tile(box[0]), member("ember"), let_go=False)
+    pc.press(Key.Key_Escape)
+    pc.shows("#ghost", False)
+    pc.mouse(QEvent.Type.MouseButtonRelease, end, held=NO_BUTTON)
+    QTest.qWait(200)
+    assert not pc.visible("#panel"), "letting go after Escape was a click"
+    # The page never hears of a button that was let go outside. The mouse comes back without it.
+    pc.drag(tile(box[0]), member("ember"), let_go=False)
+    pc.move(end)
+    pc.shows("#ghost", False)
+    QTest.qWait(200)
+    shown("active", "ember")
+    assert pc.ids() == box and not pc.visible("#panel")
+
+    # The first click after that counts, also on something else.
+    pc.click("#open-filters")
+    pc.shows("#filters")
+    pc.press(Key.Key_Escape)
+    pc.drag(tile(box[0]), member("ember"), lambda: pc.js("window.dispatchEvent(new Event('blur'))"), let_go=False)
+    pc.shows("#ghost", False)
+    pc.click("#open-filters")
+    pc.shows("#filters")
+    pc.press(Key.Key_Escape)
+    pc.mouse(QEvent.Type.MouseButtonRelease, end, held=NO_BUTTON)
+
+    # A catch paints the box again on the way. The mouse still holds the same one.
+    level = pc.saved(box[20])["level"]
+
+    def caught():
+        """Another one gets stronger, which changes the order of the box."""
+        pc.save(box[20], level=100)
+        pc.window.refresh_live_screen()
+        pc.until(lambda: pc.ids().index(box[20]) < 20, True, "its new place")
+        pc.shows("#ghost")
+        pc.until(lambda: pc.all(".dragged", "data-id"), [box[15]], "what the mouse holds")
+
+    pc.drag(tile(box[15]), ".slot:disabled", caught)
+    shown("active", "ember", box[15])
+    pc.save(box[20], level=level)
+
+    # When it puts another one under the mouse, letting go does nothing.
+    fill("active", "ember")
+    under = pc.ids()[8]
+
+    def overtaken():
+        """The box has another Pokémon in the framed place by now."""
+        pc.save(box[20], level=100)
+        pc.window.refresh_live_screen()
+        pc.until(lambda: pc.ids()[8] != under, True, "another one in its place")
+
+    pc.drag(member("ember"), tile(under), overtaken)
+    QTest.qWait(200)
+    shown("active", "ember")
+    pc.save(box[20], level=level)
+
+    # Without sprites, the mouse holds the name.
+    pc.services.settings.set("gui.show_sprites_across_ankimon", False)
+    pc.window.apply_theme()
+    fill("active", "ember")
+    pc.drag(tile(box[0]), ".slot:disabled", lambda: pc.shows("#ghost span"))
+    shown("active", "ember", box[0])
+    pc.services.settings.set("gui.show_sprites_across_ankimon", True)
+    pc.window.apply_theme()
+    fill("active", "ember")
+
+    # A hand that shakes a little still clicks, and the next click counts after a drag.
+    spot = pc.spot(tile(box[1]))
+    pc.mouse(QEvent.Type.MouseButtonPress, spot)
+    pc.mouse(QEvent.Type.MouseMove, spot + QPoint(3, 2), NO_BUTTON)
+    pc.mouse(QEvent.Type.MouseButtonRelease, spot + QPoint(3, 2), held=NO_BUTTON)
+    pc.says("#pc-name", pc.name(box[1]))
+    # Beside the details, which stay open
+    pc.until(pc.room, 30, "places beside the details")
+    pc.drag(tile(box[1]), ".slot:disabled")
+    shown("active", "ember", box[1])
+    assert pc.text("#pc-name") == pc.name(box[1])
+    pc.click(member("active"))
+    pc.says("#pc-name", pc.name("active"))
+    pc.press(Key.Key_Escape)
+
+    # The team has changed behind the page: nobody loses a place by mistake.
+    pc.db.save_team([{"individual_id": key} for key in ("ember", "active")])
+    pc.drag(tile(box[0]), '.slot[data-place="0"]')
+    pc.says("#toast", "Your team has changed. Try it again.")
+    shown("ember", "active")
+    pc.db.save_team([])
+
+
 PARTS = (
-    boxes, another_size, pictures_stay, animations, sorting, filters, funnel, long_menu, chosen_in_sight, beside_the_details, choosing, gold_frame, double_clicks, in_a_narrow_window, commands, team,
+    boxes, another_size, pictures_stay, animations, sorting, filters, funnel, long_menu, chosen_in_sight, beside_the_details, choosing, gold_frame, double_clicks, in_a_narrow_window, commands, team, dragging,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
     items, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,

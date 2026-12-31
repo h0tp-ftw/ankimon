@@ -255,6 +255,7 @@
     }
 
     function flip(offset) {
+        if (drag?.ghost) return;  // The mouse holds one of this box.
         const {box, boxes} = state.page || {boxes: 0};
         if (boxes > 1) loadBox({box: (box + offset + boxes) % boxes});
     }
@@ -443,7 +444,7 @@
             const name = slot.querySelector('.name');
             slot.dataset.tip = mon?.damaged ? 'Its data is damaged. Click it to remove it from the team.'
                 : mon ? tipOf(mon, name)
-                    : 'Right-click a Pokémon in the box to add it to your team.';
+                    : 'Drag a Pokémon here, or right-click it in the box.';
             fitPicture(slot.firstElementChild, mon?.art, 4);
         }
     }
@@ -461,6 +462,8 @@
         const tiles = [...grid.children];
         paintTeam(page.team);
         tiles.forEach((tile, slot) => paintTile(tile, page.pokemon[slot]));
+        if (!page.team) endDrag();  // It can't be read any more.
+        markDragged();
         // The tile of the open commands can have another Pokémon now.
         if (commands && (commands.tile.dataset.id !== commands.id || !commands.tile.isConnected)) closeMenu();
         markChosen();
@@ -1195,6 +1198,142 @@
     }
 
     const refresh = () => loadBox();
+
+    // ---------------- Drag and drop ----------------
+    // With the mouse, from a box to the team, in the team, and back to the box. These are
+    // pointer events, as the drag and drop of the browser looks different on each system.
+    let drag = null;  // {mon, isMember, x, y, ghost, target}. Without a ghost it can still be a click.
+    let dropped = false;  // Letting go is no click then, also after Escape.
+
+    function startDrag(e) {
+        const tile = e.target.closest('.mon:not(.vacant), .slot:not(:disabled)');
+        if (!tile || e.button || e.pointerType === 'touch' || state.busy) return;
+        const isMember = tile.matches('.slot');
+        const mon = isMember ? state.page.team[tile.dataset.place] : state.page.pokemon[tile.dataset.slot];
+        if (mon) drag = {mon, isMember, x: e.clientX, y: e.clientY, ghost: null, target: null};
+    }
+
+    // The place in the team under the mouse. For a member also a Pokémon in the box, to
+    // change places with it, or else the box itself, to leave the team.
+    function dropTarget({clientX, clientY}) {
+        const part = document.elementFromPoint(clientX, clientY);
+        const slot = part?.closest('.slot');
+        if (slot) return slot.dataset.id === drag.mon.id ? null : slot;
+        const main = drag.isMember && part?.closest('.main-content');
+        if (!main) return null;
+        // Between two tiles it is one of them, or a near miss would take the member off the team.
+        return part.closest('.mon') || tiles().find((tile) => {
+            const {left, right, top, bottom} = tile.getBoundingClientRect();
+            return clientX > left - 8 && clientX < right + 8 && clientY > top - 8 && clientY < bottom + 8;
+        }) || main;
+    }
+
+    function moveDrag(e) {
+        if (!drag) return;
+        if (!(e.buttons & 1)) return endDrag();  // It was let go outside the window.
+        if (!drag.ghost) {
+            if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+            closeMenu();
+            tipFor(null);
+            const image = el('img', {alt: '', src: drag.mon.sprite || NO_SPRITE});
+            drag.ghost = el('div', {id: 'ghost', 'aria-hidden': 'true'}, image, el('span', {class: 'px-box', text: drag.mon.n}));
+            document.body.append(drag.ghost);
+            document.body.classList.add('dragging');
+            markDragged();
+            if (!drag) return;  // It has left the box since the press.
+            // Without this, an empty place is a button that is off and hides the mouse. The
+            // tile can get another Pokémon on the way, but the page stays.
+            $('page').setPointerCapture(e.pointerId);
+            drag.pointer = e.pointerId;
+        }
+        drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
+        const target = dropTarget(e);
+        drag.targetId = target?.dataset.id;
+        if (target === drag.target) return;
+        drag.target?.classList.remove('drop');
+        target?.classList.add('drop');
+        drag.target = target;
+    }
+
+    // The box and the team can be painted again on the way. Without the Pokémon it ends.
+    function markDragged() {
+        if (!drag?.ghost) return;
+        const tile = drag.isMember ? slotFor(drag.mon.id) : tileFor(drag.mon.id);
+        for (const part of document.querySelectorAll('.dragged')) part.classList.toggle('dragged', part === tile);
+        tile?.classList.add('dragged');
+        if (!tile) endDrag();
+    }
+
+    function endDrag() {
+        if (!drag) return;
+        dropped = Boolean(drag.ghost);
+        // Or the next click goes to the page and not to what is under the mouse.
+        if (drag.ghost && $('page').hasPointerCapture(drag.pointer)) $('page').releasePointerCapture(drag.pointer);
+        drag.ghost?.remove();
+        drag.target?.classList.remove('drop');
+        document.querySelector('.dragged')?.classList.remove('dragged');
+        document.body.classList.remove('dragging');
+        drag = null;
+    }
+
+    async function drop(e) {
+        setTimeout(() => { dropped = false; });  // The click comes before that.
+        if (!drag) return;
+        const {mon, ghost} = drag;
+        const target = ghost && dropTarget(e);
+        // A catch can put another Pokémon under the mouse just before that.
+        const isFramed = target === drag.target && target?.dataset.id === drag.targetId;
+        endDrag();
+        if (!target || !isFramed) return;
+        // For the messages, which have its name in foil.
+        const named = (one) => ({...one, name: one.n, shiny: one.s, gift: one.g});
+        const ids = state.page.team.map(({id}) => id);
+        if (target.matches('.main-content')) {
+            const member = named(mon);
+            await act(member, 'removeFromTeam');
+        } else {
+            // In the box, that one comes to the place of the member.
+            const isTile = target.matches('.mon');
+            const comes = named(isTile ? state.page.pokemon[target.dataset.slot] : mon);
+            const place = isTile ? ids.indexOf(mon.id) : Number(target.dataset.place);
+            await act(comes, 'placeInTeam', place, JSON.stringify(ids));
+        }
+        refresh();
+    }
+
+    function bindDrag() {
+        // Another press means that the last one has ended, also if the page didn't hear of it.
+        document.addEventListener('pointerdown', endDrag, true);
+        // Not with the one above: if the page missed the end of a press, the next has no pointerdown.
+        document.addEventListener('mousedown', () => { dropped = false; }, true);
+        document.addEventListener('contextmenu', (e) => {
+            if (!drag?.ghost) return;
+            e.preventDefault();
+            e.stopPropagation();
+        }, true);
+        document.addEventListener('visibilitychange', endDrag);
+        for (const list of [$('box'), $('slots')]) {
+            list.addEventListener('pointerdown', startDrag);
+            list.addEventListener('dragstart', (e) => e.preventDefault());  // Of a picture
+        }
+        document.addEventListener('pointermove', moveDrag);
+        document.addEventListener('pointerup', drop);
+        document.addEventListener('pointercancel', endDrag);
+        addEventListener('blur', endDrag);
+        document.addEventListener('click', (e) => {
+            if (!dropped || !e.detail) return;  // The keyboard's clicks have no detail.
+            dropped = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }, true);
+        document.addEventListener('keydown', (e) => {
+            if (!drag?.ghost) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.key === 'Escape') endDrag();
+        }, true);
+    }
+
     const toggleTeam = (mon) => (mon.team ? act(mon, 'removeFromTeam') : act(mon, 'addToTeam')).then(refresh);
     const toggleFavorite = (mon) => act(mon, 'setFavorite', !mon.favorite).then(refresh);
 
@@ -1512,6 +1651,7 @@
             if (slot?.matches('.damaged')) openCommands(slot);  // It has no details to show.
             else if (slot) choose(slot);
         });
+        bindDrag();
         $('slots').addEventListener('focusin', (e) => enterTeamAt(e.target.closest('.slot')));
         for (const list of [$('box'), $('slots')]) {
             list.addEventListener('contextmenu', (e) => {

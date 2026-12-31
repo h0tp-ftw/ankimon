@@ -401,6 +401,13 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   A click opens a member. **Add to team** and **Remove from team** are in the menu of a right click or Shift+F10,
   on a slot and in the box. Unlike on Team they are saved at once, as everything here. In a
   narrow window the slots are a row above the box, with only the pictures.
+- The mouse can also carry a Pokémon. From the box it takes the place of a member, which goes
+  to the box, or it joins in an empty slot. Two members change places, and so
+  do a member and the Pokémon in the box that it is dropped on. On the rest of the box it
+  leaves the team. A frame shows where it would go, and Escape puts it back. The
+  page sends the team that it shows, so nobody loses a place that has changed by then. The
+  title and the search belong to that rest, as a full box has little room. It needs a mouse:
+  a finger scrolls, and without a mouse the menu adds and removes, and Team has the order.
 - `_change_team` in `pc_data.py` reads and saves the team in one transaction. A team that
   can't be read has a line that says so instead of six empty slots, and is never saved. A
   member with a damaged record keeps its slot, so that the player can remove it. So does a

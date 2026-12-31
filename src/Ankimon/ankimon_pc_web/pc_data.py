@@ -278,6 +278,10 @@ class PcData:
         """Put a Pokémon on the team, if there is room."""
         return self.act(self._add_to_team, individual_id)
 
+    def place_in_team(self, individual_id, place, shown):
+        """Put a Pokémon in this place of the team, counted from 0."""
+        return self.act(self._place_in_team, individual_id, place, shown)
+
     def remove_from_team(self, individual_id):
         """Take a Pokémon off the team. It stays in the PC."""
         return self.act(self._remove_from_team, individual_id)
@@ -1032,12 +1036,74 @@ class PcData:
         self._change_team(add)
         return f"{entry.shown} joined your team."
 
-    def _remove_from_team(self, individual_id):
-        """Take a Pokémon off the team, also one whose record is damaged."""
+    def _name_on_team(self, individual_id):
+        """What to call a member, also one whose record is damaged."""
         entry = self._safely(
             None, self._entry, 0, individual_id, services.db.get_pokemon(individual_id)
         )
-        name = entry.shown if entry else "The unreadable Pokémon"
+        return entry.shown if entry else "The unreadable Pokémon"
+
+    def _place_in_team(self, individual_id, place, shown):
+        """Put a Pokémon in a place of the team.
+
+        A member changes places with the one that is there. A Pokémon from a box takes
+        its place, and that one goes to the box. In an empty place it comes last, as the
+        team has no gaps.
+
+        Parameters
+        ----------
+        individual_id : str
+            The Pokémon that moves.
+        place : int
+            The place on the page, from 0 to 5.
+        shown : str
+            The ids that the page shows, as JSON. With another team by now, a different
+            Pokémon could lose its place, so the change is refused.
+        """
+        shown = json.loads(shown)
+        if not 0 <= place < TEAM_SIZE:
+            raise Refused("There is no such place on your team.")
+        message = ""
+
+        def put(ids):
+            """The team after the change, for ``_change_team``."""
+            nonlocal message
+            if ids[:TEAM_SIZE] != shown:
+                raise Refused("Your team has changed. Try it again.")
+            ids = list(ids)
+            there = ids[place] if place < len(ids) else None
+            if individual_id in ids:
+                name = self._name_on_team(individual_id)
+                at = ids.index(individual_id)
+                if there is None:
+                    ids.append(ids.pop(at))
+                    message = f"{name} is last on your team now."
+                elif there != individual_id:
+                    ids[at], ids[place] = there, individual_id
+                    other = self._name_on_team(there)
+                    # A seventh member is in a box on the page, and so is the other one now.
+                    message = (
+                        f"{name} and {other} changed places."
+                        if at < TEAM_SIZE
+                        else f"{name} took the place of {other}."
+                    )
+                return ids
+            record, entry = self._record(individual_id)
+            if locked := why_locked(record, services.db, entry.shown):
+                raise Refused(locked)
+            if there is None:
+                message = f"{entry.shown} joined your team."
+                return [*ids, individual_id]
+            ids[place] = individual_id
+            message = f"{entry.shown} took the place of {self._name_on_team(there)}."
+            return ids
+
+        self._change_team(put)
+        return message
+
+    def _remove_from_team(self, individual_id):
+        """Take a Pokémon off the team, also one whose record is damaged."""
+        name = self._name_on_team(individual_id)
         is_owned = any(self._rows([individual_id]))
 
         def remove(ids):

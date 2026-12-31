@@ -1257,6 +1257,105 @@ def test_a_locked_gift_cannot_join_but_keeps_its_place(pc, seven):
     assert team() == ["pikachu", "mew"]
 
 
+@pytest.mark.parametrize(
+    ("key", "place", "after", "message"),
+    [
+        ("mew", 1, ["pikachu", "mew", "eevee"], "Mew took the place of Charizard."),
+        ("mew", 4, ["pikachu", "charizard", "eevee", "mew"], "Mew joined your team."),
+        (
+            "eevee",
+            0,
+            ["eevee", "charizard", "pikachu"],
+            "Eevee and Pikachu changed places.",
+        ),
+        (
+            "pikachu",
+            5,
+            ["charizard", "eevee", "pikachu"],
+            "Pikachu is last on your team now.",
+        ),
+        ("eevee", 2, ["pikachu", "charizard", "eevee"], ""),
+    ],
+)
+def test_a_pokemon_takes_a_place_in_the_team(pc, seven, key, place, after, message):
+    """From a box it replaces a member, and in the team the two change places."""
+    before = ["pikachu", "charizard", "eevee"]
+    make_team(*before)
+    answer = pc.place_in_team(key, place, json.dumps(before))
+    assert answer["ok"] and (answer.get("message") or "") == message
+    assert team() == after
+    assert sorted(pc.ids() + after) == sorted(seven)
+
+
+def test_a_place_is_refused_when_the_page_is_not_up_to_date(pc, seven):
+    """Or a Pokémon that the player didn't mean would lose its place."""
+    make_team("pikachu", "charizard")
+    pc.add("gengar", unlock_level=999)
+    now = json.dumps(["pikachu", "charizard"])
+    for key, place, shown in (
+        ("mew", 0, json.dumps(["charizard", "pikachu"])),
+        ("mew", 6, now),
+        ("mew", -1, now),
+        ("gengar", 0, now),
+        ("nobody", 0, now),
+    ):
+        answer = pc.place_in_team(key, place, shown)
+        assert not answer["ok"] and answer["message"], (key, place)
+        assert team() == ["pikachu", "charizard"]
+
+
+def test_a_full_or_larger_team_keeps_its_size(pc, seven):
+    """A replacement leaves the number of members as it is, also with a seventh."""
+    make_team(*seven)
+    pc.add("gengar")
+    assert pc.place_in_team("gengar", 5, json.dumps(seven[:6]))["ok"]
+    assert team() == [*seven[:5], "gengar", seven[6]]
+
+
+def test_a_seventh_member_takes_a_place(pc, seven):
+    """It is in a box on the page. Nobody is lost when it changes places."""
+    make_team(*seven)
+    answer = pc.place_in_team("riolu", 0, json.dumps(seven[:6]))
+    assert answer["message"] == "Riolu took the place of Pikachu."
+    assert team() == ["riolu", *seven[1:6], "pikachu"]
+
+
+def test_damaged_and_locked_members_can_be_moved(pc, seven):
+    """A gift that waits for a level can't join, but it keeps a place that it has."""
+    pc.add("gengar", unlock_level=999)
+    make_team("pikachu", "gengar", "eevee")
+    with services.db.lease_connection() as conn:
+        conn.execute(
+            "UPDATE captured_pokemon SET data = '{}' WHERE individual_id = 'eevee'"
+        )
+        conn.commit()
+    now = ["pikachu", "gengar", "eevee"]
+    assert pc.place_in_team("gengar", 0, json.dumps(now))["ok"]
+    assert pc.place_in_team("eevee", 0, json.dumps(["gengar", "pikachu", "eevee"]))[
+        "ok"
+    ]
+    assert team() == ["eevee", "pikachu", "gengar"]
+    answer = pc.place_in_team("mew", 0, json.dumps(team()))
+    assert answer["message"] == "Mew took the place of The unreadable Pokémon."
+    assert team() == ["mew", "pikachu", "gengar"]
+
+
+def test_a_place_that_cannot_be_saved_changes_nothing(pc, seven, monkeypatch):
+    """The old team is still there after a failure halfway."""
+    make_team("pikachu", "eevee")
+    save = services.db.save_team
+
+    def fail(*args, **kwargs):
+        """Save, and then break."""
+        save(*args, **kwargs)
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(services.db, "save_team", fail)
+        assert not pc.place_in_team("mew", 0, json.dumps(["pikachu", "eevee"]))["ok"]
+    assert team() == ["pikachu", "eevee"]
+
+
 def test_the_team_of_another_save_stays_as_it_is(pc, seven, monkeypatch):
     """The page can still show the save that was open before."""
     make_team("pikachu")
