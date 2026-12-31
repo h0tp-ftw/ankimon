@@ -1943,8 +1943,10 @@ def _run_mobile_battles_impl(
                     include_history=not auto_catch_uses_collection(settings_obj),
                     raise_on_error=True,
                 )
-            except Exception:
-                auto_catch_cosmetic_forms = False
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Could not read owned cosmetic forms: {exc}"
+                ) from exc
 
     temp_tracker = TempTracker(initial_reviews + resolved_count)
     team_clones = load_active_team_clones(db, settings_obj, main_pokemon)

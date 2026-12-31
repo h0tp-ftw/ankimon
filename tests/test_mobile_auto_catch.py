@@ -239,7 +239,7 @@ def test_which_wild_pokemon_get_a_rare_entrance(tier, shiny, rare):
     assert is_rare_encounter(SimpleNamespace(tier=tier, shiny=shiny)) is rare
 
 
-def test_mobile_cosmetic_auto_catch_disables_on_query_error(
+def test_mobile_cosmetic_auto_catch_aborts_on_query_error(
     friendship_companion, monkeypatch
 ):
     state = friendship_companion
@@ -262,10 +262,6 @@ def test_mobile_cosmetic_auto_catch_disables_on_query_error(
     conn = db._get_connection()
     conn.execute(
         "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
-        ("owned-unown-b", db._obfuscate({"id": 201, "special_form": "b"})),
-    )
-    conn.execute(
-        "INSERT INTO pokemon_history (individual_id, data) VALUES (?, ?)",
         ("corrupt-history", "{not valid json"),
     )
     conn.commit()
@@ -281,6 +277,8 @@ def test_mobile_cosmetic_auto_catch_disables_on_query_error(
     )
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a: enemy.copy())
 
-    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
-    assert result["success"], result
-    assert result["catches"] == 0
+    with pytest.raises(RuntimeError, match="Could not read owned cosmetic forms"):
+        state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+    assert db.get_pending_mobile_count() == 1
+    assert db.get_all_pokemon_ids() == {25}
+    assert db.get_main_pokemon()["xp"] == 0
