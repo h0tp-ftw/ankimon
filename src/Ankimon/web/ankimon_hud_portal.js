@@ -34,8 +34,15 @@
       }
       *, *::before, *::after {
         box-sizing: border-box !important;
-        animation: none !important;
         transition: none !important;
+      }
+      *:not(:where(#PokeImage > img, #MyPokeImage > img)), *::before, *::after {
+        animation: none !important;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #PokeImage > img, #MyPokeImage > img {
+          animation: none !important;
+        }
       }
     `;
     const hudStyle = document.createElement("style");

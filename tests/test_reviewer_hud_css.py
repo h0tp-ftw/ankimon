@@ -208,3 +208,24 @@ def test_styling_off_emits_css_only_to_be_readable_in_dark_mode():
     assert create_css(False, False) == ""
     assert "!important" in PLAIN_DARK  # The status has its own inline color.
     assert len(_rules(PLAIN_DARK)) == 1
+
+
+def test_sprite_shake_respects_reduced_motion():
+    """Reduced motion stops inline shake animations in both the stylesheet and
+    the portal's base rules."""
+    reduced = re.search(
+        r"@media \(prefers-reduced-motion: reduce\)\s*\{([^{}]*\{[^{}]*\})\s*\}",
+        STYLED,
+    )
+    assert reduced, "missing prefers-reduced-motion: reduce block in HUD CSS"
+    assert "#ankimon-hud .sprite img" in reduced.group(1)
+    assert "animation: none !important;" in reduced.group(1)
+
+    portal = (SRC / "web" / "ankimon_hud_portal.js").read_text(encoding="utf-8")
+    portal_reduced = re.search(
+        r"@media \(prefers-reduced-motion: reduce\)\s*\{([^{}]*\{[^{}]*\})\s*\}",
+        portal,
+    )
+    assert portal_reduced, "missing prefers-reduced-motion: reduce block in HUD portal"
+    assert "#PokeImage > img, #MyPokeImage > img" in portal_reduced.group(1)
+    assert "animation: none !important;" in portal_reduced.group(1)
