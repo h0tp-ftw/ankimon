@@ -1,47 +1,106 @@
-# Svelte + TS + Vite
+# Ankimon Friends — Social Sidebar Frontend
 
-This template should help get you started developing with Svelte and TypeScript in Vite.
+**First things first**
+I think especiall now that anki is written with svelte, we could use svelte + tailwindcss + vite like in this PR
 
-## Recommended IDE Setup
+it makes the ui *A LOT* easier, it is generally really clean and ships small prebuild files that then get "imported" into anki. Those can be very responsive bc. of svelte. it would be greate to generally migrate to it.
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode).
+> **Status: Work in Progress (not fully implemented yet)**  
+> This directory holds the **dev-only** Svelte 5 + Tailwind CSS v4 source for the Ankimon Friends sidebar. The compiled static bundle is written to `src/Ankimon/social/web/` (`social.js` and `social.css`) so Anki users and CI never need Node.js or `npm`.
 
-## Need an official Svelte framework?
+---
 
-Check out [SvelteKit](https://github.com/sveltejs/kit#readme), which is also powered by Vite. Deploy anywhere with its serverless-first approach and adapt to various platforms, with out of the box support for TypeScript, SCSS, and Less, and easily-added support for mdsvex, GraphQL, PostCSS, Tailwind CSS, and more.
+## Architecture
 
-## Technical considerations
+### High-Level Flow
 
-**Why use this over SvelteKit?**
+```text
+[Svelte 5 UI]  <── window.pycmd("social:...") ──>  [sidebar.py: SocialSidebarDock]
+(AnkiWebView)  ── window.dispatchEvent(...)  ──>   ├─ _GlobalZoomSync (Ctrl+Wheel / ±)
+                                                   ├─ VerticalTabButton (floating handle)
+                                                   ├─ sprites.py (LRU base64 hydration)
+                                                   ├─ storage.py (per-URL auth/ETag cache)
+                                                   └─ client.py (stdlib HTTP + PoW solver)
+                                                             │
+                                                             ▼
+                                                   [ankimon-api (Rust + PostgreSQL)]
+```
 
-- It brings its own routing solution which might not be preferable for some users.
-- It is first and foremost a framework that just happens to use Vite under the hood, not a Vite app.
+### Key Design Decisions
 
-This template contains as little as possible to get started with Vite + TypeScript + Svelte, while taking into account the developer experience with regards to HMR and intellisense. It demonstrates capabilities on par with the other `create-vite` templates and is a good starting point for beginners dipping their toes into a Vite + Svelte project.
+* **Dev-only source vs. shipped bundle:** `social-frontend/` lives at the repository root (outside `src/Ankimon/`) so release zips never ship `node_modules/` or source files. `vite build` outputs deterministic filenames (`social.js`, `social.css`) directly into `src/Ankimon/social/web/`.
+* **Tight `setWebExports` + Python sprite hydration:** Instead of exposing all of `addon_sprites/trainers/` and `items/` to Anki's local web server, `sprites.py` resolves only the unique sprites needed for the current friends list (max 50), validates paths, LRU-caches PNG data URIs in memory, and sends them in a deduplicated `sprites` map.
+* **Zero Anki CSS bleed:** `src/main.ts` strips Anki's unlayered `/_anki/` stylesheets inside the sidebar WebView so Tailwind v4 `@layer utilities` always win, while preserving `window.pycmd` and `body.nightMode`.
+* **Frameless overlay + synced zoom:** `SocialSidebarDock` mounts directly on `mw.centralWidget()` (no `QDockWidget`, no white gap when collapsed, no resize splitter). `_GlobalZoomSync` listens on `QApplication` so `Ctrl+Wheel` / `Ctrl+±/0` zoom Anki's main WebView and the sidebar in lockstep.
+* **Per-URL storage isolation:** `SocialStorage` (`user_files/social_auth.json`, gitignored) namespaces tokens, ETags, and cached state by `base_url` so local dev, mock previews, and production never overwrite each other.
+* **No mock data in production builds:** `DEV_MOCK_STATE` in `src/lib/bridge.ts` is strictly gated behind `import.meta.env.DEV` and tree-shaken out of `npm run build`.
 
-Should you later need the extended capabilities and extensibility provided by SvelteKit, the template has been structured similarly to SvelteKit so that it is easy to migrate.
+### Project Layout
 
-**Why `global.d.ts` instead of `compilerOptions.types` inside `jsconfig.json` or `tsconfig.json`?**
+| Path | Responsibility |
+| :--- | :--- |
+| `social-frontend/src/App.svelte` | Main UI (friend cards, filters, claim banners, Add Friend modal, onboarding) |
+| `social-frontend/src/lib/bridge.ts` | `window.pycmd` wrapper + `import.meta.env.DEV`-only mock fallback |
+| `social-frontend/src/lib/types.ts` | TypeScript interfaces matching `ankimon-api` payloads |
+| `social-frontend/src/app.css` | Theme variables (`:root` + `body.nightMode`) and Tailwind v4 entry |
+| `social-frontend/vite.config.ts` | Fixed-filename build into `../src/Ankimon/social/web` |
+| `src/Ankimon/social/` | Python client, storage, sprite resolver, and frameless Qt overlay |
 
-Setting `compilerOptions.types` shuts out all other types not explicitly listed in the configuration. Using triple-slash references keeps the default TypeScript setting of accepting type information from the entire workspace, while also adding `svelte` and `vite/client` type information.
+---
 
-**Why include `.vscode/extensions.json`?**
+## Known Gaps / Not Yet Implemented
 
-Other templates indirectly recommend extensions via the README, but this file allows VS Code to prompt the user to install the recommended extension upon opening the project.
+* **Reward application hook:** `on_rewards_claimed` in `mount_social_sidebar(...)` is not yet wired to Ankimon's local `items.json` / Pokédollar save layer.
+* **Automatic profile sync:** `PATCH /v1/profile` is not yet triggered automatically when the trainer changes their Buddy Pokémon or trainer sprite in Ankimon.
+* **Production client header:** `DEFAULT_CLIENT_HEADER` in `src/Ankimon/social/client.py` must be set to match the production server's `ANKIMON_CLIENT_HEADER` before release.
+* **Test coverage:** Automated frontend and Python integration tests still need to be written (see below).
 
-**Why enable `allowJs` in the TS template?**
+---
 
-While `allowJs: false` would indeed prevent the use of `.js` files in the project, it does not prevent the use of JavaScript syntax in `.svelte` files. In addition, it would force `checkJs: false`, bringing the worst of both worlds: not being able to guarantee the entire codebase is TypeScript, and also having worse typechecking for the existing JavaScript. In addition, there are valid use cases in which a mixed codebase may be relevant.
+## Testing — Important Requirements
 
-**Why is HMR not preserving my local component state?**
+> **Never run tests against the production server (`https://ankimon-backend.nozomi-home.art`) or your real database.** Always isolate tests so a real save or live Postgres instance cannot be wiped or polluted.
 
-HMR state preservation comes with a number of gotchas! It has been disabled by default in both `svelte-hmr` and `@sveltejs/vite-plugin-svelte` due to its often surprising behavior. You can read the details [here](https://github.com/rixo/svelte-hmr#svelte-hmr).
+### What Needs to Be Written
 
-If you have state that's important to retain within a component, consider creating an external store which would not be replaced by HMR.
+1. **Python unit & integration tests (`tests/`):**
+   * `SocialClient`: PoW solver correctness, `ETag` / `304 Not Modified` handling, error mapping (`401`, `404`, `409`, `429`, network timeout).
+   * `SocialStorage`: per-`base_url` namespacing, atomic writes, `clear_auth()` only removing the active URL's entry (not wiping other environments).
+   * `sprites.py`: path traversal rejection, `_SAFE_SPRITE_RE` filtering, missing sprite fallback, LRU cache deduplication.
+   * Mocked HTTP responses (e.g., `unittest.mock` or ephemeral local test server on `127.0.0.1:0`) — **never** hitting the live backend.
+2. **Backend test isolation (`ankimon-api`):**
+   * Keep automated tests strictly on the ephemeral, RAM-only (`tmpfs`) PostgreSQL container via `./scripts/test.sh` (port `5433`), which uses isolated `#[sqlx::test]` databases and tears down automatically.
+   * Ensure local dev/demo scripts cannot target `DATABASE_URL` pointing at production.
+3. **Frontend checks:**
+   * Component/logic tests (e.g. Vitest) for filter tabs (`All`, `Streaks`, `Gifts`), gift cap disabling, and claim-summary formatting.
+   * Keep `svelte-check` and `vite build` green with 0 errors and 0 warnings.
+4. **Anki & Repo CI gates:**
+   * Verify `make verify` (`ruff`, Tier-1 headless harness, `pytest`) passes with lazy/safe `aqt` imports.
+   * Check `.github/workflows/privacy_check.yml` and `.github/workflows/integrity_tests.yml` for outbound HTTP and `setWebExports` compliance.
 
-```ts
-// store.ts
-// An extremely simple external store
-import { writable } from 'svelte/store'
-export default writable(0)
+---
+
+## Development Commands
+
+```bash
+# Install dependencies (one-time)
+make social-install
+
+# Preview UI in browser with dev-only mock data
+make social-dev
+
+# Auto-rebuild into src/Ankimon/social/web/ on save
+make social-watch
+
+# Type-check and build production bundle (zero mocks)
+cd social-frontend
+npx svelte-check --tsconfig ./tsconfig.app.json && npm run build
+```
+
+To test inside Anki against a **local** `ankimon-api` instance:
+
+```bash
+ANKIMON_SOCIAL_URL=http://127.0.0.1:8080 \
+ANKIMON_CLIENT_HEADER=dev-local \
+anki
 ```

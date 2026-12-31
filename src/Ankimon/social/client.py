@@ -8,8 +8,14 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-DEFAULT_BASE_URL = os.environ.get("ANKIMON_SOCIAL_URL", "http://127.0.0.1:8080")
-DEFAULT_CLIENT_HEADER = os.environ.get("ANKIMON_CLIENT_HEADER", "dev-local")
+DEFAULT_BASE_URL = os.environ.get(
+    "ANKIMON_SOCIAL_URL", "https://ankimon-backend.nozomi-home.art"
+)
+# Must match ANKIMON_CLIENT_HEADER on the server (override locally with ANKIMON_CLIENT_HEADER=dev-local)
+# WE NEED TO FIND SOMETHING FOR THIS, so the db is only getting used *IN PRODUCTION*, *NOT* in tests.
+DEFAULT_CLIENT_HEADER = os.environ.get(
+    "ANKIMON_CLIENT_HEADER", "612acd5ad5eaa3c8c2a6dc49dae7de5b"
+)
 
 
 class SocialApiError(Exception):
@@ -65,7 +71,7 @@ class SocialClient:
         }
         if auth:
             if not self.bearer_token:
-                raise SocialApiError(401, "Missing bearer token")
+                raise SocialApiError(401, "Not registered yet")
             headers["Authorization"] = f"Bearer {self.bearer_token}"
         if if_none_match:
             headers["If-None-Match"] = if_none_match
@@ -83,11 +89,26 @@ class SocialClient:
             if e.code == 304:
                 return 304, dict(e.headers), None
             raw = e.read()
-            try:
-                msg = json.loads(raw.decode("utf-8")).get("error", str(e))
-            except Exception:
-                msg = raw.decode("utf-8", errors="replace") or str(e)
+            msg = ""
+            if raw:
+                try:
+                    msg = str(json.loads(raw.decode("utf-8")).get("error", ""))
+                except Exception:
+                    msg = raw.decode("utf-8", errors="replace").strip()
+            if not msg:
+                if e.code == 404:
+                    msg = "Server rejected request (check client header or invite code)"
+                elif e.code == 429:
+                    msg = "Too many requests — please wait a moment and try again"
+                elif e.code == 409:
+                    msg = "Action already completed or limit reached"
+                else:
+                    msg = f"HTTP {e.code}"
             raise SocialApiError(e.code, msg) from e
+        except urllib.error.URLError as e:
+            raise SocialApiError(0, f"Cannot reach {self.base_url}") from e
+        except TimeoutError as e:
+            raise SocialApiError(0, f"Timed out contacting {self.base_url}") from e
 
     # --- Auth ---
     def register(self, display_name: str) -> dict[str, Any]:
@@ -107,7 +128,9 @@ class SocialClient:
         return data
 
     # --- State & Profile ---
-    def get_social_state(self, etag: str | None = None) -> tuple[str | None, dict[str, Any] | None]:
+    def get_social_state(
+        self, etag: str | None = None
+    ) -> tuple[str | None, dict[str, Any] | None]:
         status, headers, data = self._request(
             "GET", "/v1/social/state", if_none_match=etag
         )
@@ -146,7 +169,9 @@ class SocialClient:
 
     # --- Gifts & Rewards ---
     def send_gift(self, recipient_id: str) -> dict[str, Any]:
-        _, _, data = self._request("POST", "/v1/gifts/send", {"recipient_id": recipient_id})
+        _, _, data = self._request(
+            "POST", "/v1/gifts/send", {"recipient_id": recipient_id}
+        )
         return data
 
     def claim_gifts(self) -> dict[str, Any]:

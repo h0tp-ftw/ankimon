@@ -1,41 +1,47 @@
 @import "tailwindcss";
 
 :root {
-  --bg-panel: #f4efe6;
-  --bg-card: #fcfaf5;
+  --bg-panel: #f6f1e7;
+  --bg-card: #fdfbf7;
   --bg-card-hover: #ffffff;
-  --bg-input: #faf7f0;
-  --bg-pill: #e9e1d2;
-  --bg-footer: #f0eadf;
-  --border-subtle: #e4dccd;
-  --border-strong: #d5cab7;
+  --bg-input: #faf6ee;
+  --bg-pill: #eae2d3;
+  --bg-footer: #f1ebdf;
+  --border-subtle: #e5dccb;
+  --border-strong: #d4c8b3;
   --text-main: #2d251d;
-  --text-secondary: #685d50;
-  --text-muted: #8f8272;
-  --accent-flame: #d8603c;
-  --accent-flame-soft: rgba(216, 96, 60, 0.12);
-  --accent-lucky: #c88a14;
-  --accent-lucky-soft: rgba(200, 138, 20, 0.14);
-  --shadow-card: 0 1px 2px rgba(61, 47, 28, 0.05);
+  --text-secondary: #685c4f;
+  --text-muted: #938575;
+  --accent-flame: #de5b38;
+  --accent-flame-soft: rgba(222, 91, 56, 0.11);
+  --accent-lucky: #c98912;
+  --accent-lucky-soft: rgba(201, 137, 18, 0.13);
+  --accent-sage: #48865f;
+  --accent-sage-soft: rgba(72, 134, 95, 0.12);
+  --shadow-card: 0 1px 2px rgba(61, 47, 28, 0.05), 0 0 0 0.5px rgba(61, 47, 28, 0.02);
+  --shadow-card-hover: 0 3px 10px rgba(61, 47, 28, 0.07);
 }
 
 body.nightMode {
-  --bg-panel: #1d1b18;
-  --bg-card: #26231f;
-  --bg-card-hover: #2d2a25;
-  --bg-input: #22201c;
+  --bg-panel: #1c1a17;
+  --bg-card: #25221e;
+  --bg-card-hover: #2c2924;
+  --bg-input: #211f1b;
   --bg-pill: #34302a;
-  --bg-footer: #221f1c;
-  --border-subtle: #35312b;
-  --border-strong: #464037;
-  --text-main: #f2ece1;
-  --text-secondary: #bfb5a6;
-  --text-muted: #8d8477;
-  --accent-flame: #ee7853;
-  --accent-flame-soft: rgba(238, 120, 83, 0.16);
-  --accent-lucky: #f0bc47;
-  --accent-lucky-soft: rgba(240, 188, 71, 0.16);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --bg-footer: #211e1b;
+  --border-subtle: #353029;
+  --border-strong: #494238;
+  --text-main: #f3ede2;
+  --text-secondary: #c1b7a7;
+  --text-muted: #8c8274;
+  --accent-flame: #ef7752;
+  --accent-flame-soft: rgba(239, 119, 82, 0.16);
+  --accent-lucky: #f2be49;
+  --accent-lucky-soft: rgba(242, 190, 73, 0.16);
+  --accent-sage: #6ab586;
+  --accent-sage-soft: rgba(106, 181, 134, 0.16);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.36);
 }
 
 html,
@@ -58,9 +64,8 @@ body,
   image-rendering: crisp-edges;
 }
 
-/* Subtle warm scrollbar */
 .friends-scroll::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 .friends-scroll::-webkit-scrollbar-track {
   background: transparent;
@@ -68,7 +73,4 @@ body,
 .friends-scroll::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 999px;
-}
-.friends-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
 }

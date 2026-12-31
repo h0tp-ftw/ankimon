@@ -5,43 +5,137 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from aqt import mw
+from aqt import gui_hooks, mw
 from aqt.operations import QueryOp
 from aqt.qt import (
+    QApplication,
     QColor,
-    QDockWidget,
+    QEvent,
     QFont,
-    QHBoxLayout,
+    QObject,
     QPainter,
     QPen,
     QPushButton,
     QRect,
     Qt,
+    QTimer,
     QWidget,
 )
 from aqt.theme import theme_manager
 from aqt.webview import AnkiWebView
 
-from .client import SocialApiError, SocialClient
+from .client import DEFAULT_BASE_URL, SocialApiError, SocialClient
 from .sprites import build_sprite_map
 from .storage import SocialStorage
 
-SIDEBAR_WIDTH = 290
+SIDEBAR_WIDTH = 296
+TAB_WIDTH = 24
+TAB_HEIGHT = 96
+
+
+class _GlobalZoomSync(QObject):
+    """Keeps Anki's main WebView and the Friends sidebar zooming in lockstep."""
+
+    def __init__(self, sidebar_web: AnkiWebView, on_zoom_changed: Callable[[float], None]) -> None:
+        super().__init__(sidebar_web)
+        self._sidebar_web = sidebar_web
+        self._on_zoom_changed = on_zoom_changed
+        self._app = QApplication.instance()
+        if self._app is not None:
+            self._app.installEventFilter(self)
+
+    def teardown(self) -> None:
+        if self._app is not None:
+            try:
+                self._app.removeEventFilter(self)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _is_descendant(obj: QObject, ancestor: QWidget | None) -> bool:
+        if ancestor is None or not isinstance(obj, QWidget):
+            return False
+        return obj is ancestor or ancestor.isAncestorOf(obj)
+
+    def _apply_step(self, step: float | None) -> None:
+        main_web = getattr(mw, "web", None)
+        if main_web is None:
+            return
+        if step is None:
+            target_zoom = 1.0
+        else:
+            target_zoom = max(0.6, min(2.0, round(main_web.zoomFactor() + step, 2)))
+        main_web.setZoomFactor(target_zoom)
+        self._sidebar_web.setZoomFactor(target_zoom)
+        self._on_zoom_changed(target_zoom)
+
+    def sync_from_anki(self) -> None:
+        main_web = getattr(mw, "web", None)
+        if main_web is None:
+            return
+        z = max(0.6, min(2.0, round(main_web.zoomFactor(), 2)))
+        if abs(self._sidebar_web.zoomFactor() - z) > 0.01:
+            self._sidebar_web.setZoomFactor(z)
+        self._on_zoom_changed(z)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        etype = event.type()
+        if etype not in (QEvent.Type.Wheel, QEvent.Type.KeyPress):
+            return False
+
+        mods = event.modifiers()  # type: ignore[attr-defined]
+        if not (mods & Qt.KeyboardModifier.ControlModifier):
+            return False
+
+        in_sidebar = self._is_descendant(watched, self._sidebar_web)
+        in_main = self._is_descendant(watched, getattr(mw, "web", None))
+        if not (in_sidebar or in_main):
+            return False
+
+        if etype == QEvent.Type.Wheel:
+            delta = event.angleDelta().y()  # type: ignore[attr-defined]
+            if delta != 0:
+                self._apply_step(0.1 if delta > 0 else -0.1)
+                return True
+            return False
+
+        # KeyPress with Ctrl
+        key = event.key()  # type: ignore[attr-defined]
+        if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+            self._apply_step(0.1)
+            return True
+        if key == Qt.Key.Key_Minus:
+            self._apply_step(-0.1)
+            return True
+        if key == Qt.Key.Key_0:
+            self._apply_step(None)
+            return True
+
+        return False
 
 
 class VerticalTabButton(QPushButton):
-    """Paints a sleek rotated 'Collapse' / 'Friends' handle matching Anki's theme."""
+    """Floating edge tab that sits flush against Anki when collapsed and fuses into the panel when open."""
 
-    def __init__(self, label: str = "▼  Collapse", parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        self._label = label
+        self._collapsed = False
         self._hovered = False
-        self.setFixedSize(22, 92)
+        self._has_badge = False
+        self.setFixedSize(TAB_WIDTH, TAB_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setStyleSheet("QPushButton { border: none; background: transparent; }")
 
-    def set_label(self, label: str) -> None:
-        self._label = label
+    def set_collapsed(self, collapsed: bool) -> None:
+        self._collapsed = collapsed
+        self.setToolTip("Open Ankimon Friends" if collapsed else "Collapse Ankimon Friends")
         self.update()
+
+    def set_badge(self, has_badge: bool) -> None:
+        if self._has_badge != has_badge:
+            self._has_badge = has_badge
+            self.update()
 
     def enterEvent(self, event: Any) -> None:
         self._hovered = True
@@ -59,31 +153,42 @@ class VerticalTabButton(QPushButton):
         dark = theme_manager.night_mode
 
         if dark:
-            bg = QColor("#2a2621" if self._hovered else "#221f1c")
-            border = QColor("#3d3830")
-            fg = QColor("#d6cdc0")
+            bg = QColor("#2c2823" if self._hovered else "#221f1c")
+            border = QColor("#413b33")
+            fg = QColor("#e5ddd0")
         else:
-            bg = QColor("#ebe4d7" if self._hovered else "#f2ede3")
-            border = QColor("#dfd7c8")
-            fg = QColor("#5c5246")
+            bg = QColor("#ece4d6" if self._hovered else "#f6f1e7")
+            border = QColor("#dfd5c3")
+            fg = QColor("#5d5245")
 
-        rect = self.rect().adjusted(0, 0, -1, -1)
+        rect = self.rect().adjusted(0, 1, -1, -1)
         p.setBrush(bg)
         p.setPen(QPen(border, 1))
-        p.drawRoundedRect(rect.adjusted(-6, 0, 0, 0), 7, 7)
+        p.drawRoundedRect(rect.adjusted(-8, 0, 0, 0), 8, 8)
 
+        if self._collapsed and self._has_badge:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#e05a3a"))
+            p.drawEllipse(self.width() // 2 - 3, 9, 6, 6)
+
+        label = "▲  Friends" if self._collapsed else "▼  Collapse"
         p.save()
-        p.translate(self.width() / 2, self.height() / 2)
+        p.translate(
+            self.width() / 2,
+            self.height() / 2 + (3 if (self._collapsed and self._has_badge) else 0),
+        )
         p.rotate(90)
         p.setPen(fg)
-        font = QFont("Sans Serif", 9)
-        font.setWeight(QFont.Weight.Medium)
+        font = QFont("Sans Serif", 8)
+        font.setWeight(QFont.Weight.DemiBold)
         p.setFont(font)
-        p.drawText(QRect(-44, -10, 88, 20), Qt.AlignmentFlag.AlignCenter, self._label)
+        p.drawText(QRect(-44, -10, 88, 20), Qt.AlignmentFlag.AlignCenter, label)
         p.restore()
 
 
-class SocialSidebarDock(QDockWidget):
+class SocialSidebarDock(QObject):
+    """Seamless frameless overlay sidebar parented to mw.centralWidget()."""
+
     def __init__(
         self,
         client: SocialClient,
@@ -93,7 +198,9 @@ class SocialSidebarDock(QDockWidget):
         user_path: Path,
         on_rewards_claimed: Callable[[list[dict[str, Any]]], None] | None = None,
     ) -> None:
-        super().__init__(mw)
+        self._host: QWidget = mw.centralWidget() or mw
+        super().__init__(self._host)
+
         self.client = client
         self.storage = storage
         self.addon_pkg = addon_pkg
@@ -102,30 +209,58 @@ class SocialSidebarDock(QDockWidget):
         self.on_rewards_claimed = on_rewards_claimed
         self._collapsed = False
         self._etag: str | None = storage.etag
+        self._zoom: float = 1.0
 
-        # Seamless dock: no native Qt title bar or floating chrome
-        self.setObjectName("AnkimonSocialSidebarDock")
-        self.setTitleBarWidget(QWidget(self))
-        self.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
-        self.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea)
-        self.setStyleSheet("QDockWidget { border: none; background: transparent; }")
-
-        container = QWidget(self)
-        layout = QHBoxLayout(container)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        self.web = AnkiWebView(parent=container)
-        self.web.setFixedWidth(SIDEBAR_WIDTH)
+        self.web = AnkiWebView(parent=self._host, title="ankimon-social")
         self.web.set_bridge_command(self._on_bridge_cmd, self)
-        layout.addWidget(self.web)
+        self._zoom_sync = _GlobalZoomSync(self.web, self._on_zoom_changed)
+        self.web.loadFinished.connect(lambda _ok: QTimer.singleShot(0, self._zoom_sync.sync_from_anki))
 
-        self.toggle_btn = VerticalTabButton("▼  Collapse", container)
+        self.toggle_btn = VerticalTabButton(self._host)
+        self.toggle_btn.set_collapsed(False)
         self.toggle_btn.clicked.connect(self.toggle_collapse)
-        layout.addWidget(self.toggle_btn, alignment=Qt.AlignmentFlag.AlignVCenter)
 
-        self.setWidget(container)
+        self._host.installEventFilter(self)
+        gui_hooks.theme_did_change.append(self._on_theme_changed)
+
         self._load_ui()
+        self._zoom_sync.sync_from_anki()
+        self._reposition()
+        self.web.show()
+        self.toggle_btn.show()
+
+    def _on_zoom_changed(self, zoom: float) -> None:
+        self._zoom = zoom
+        self._reposition()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self._host and event.type() in (
+            QEvent.Type.Resize,
+            QEvent.Type.Show,
+            QEvent.Type.LayoutRequest,
+        ):
+            self._reposition()
+        return False
+
+    def _reposition(self) -> None:
+        h = max(200, self._host.height())
+        w_host = max(400, self._host.width())
+        panel_w = min(int(round(SIDEBAR_WIDTH * self._zoom)), int(w_host * 0.42))
+        tab_y = max(12, (h - TAB_HEIGHT) // 2)
+        if self._collapsed:
+            self.web.hide()
+            self.toggle_btn.move(0, tab_y)
+        else:
+            self.web.setGeometry(0, 0, panel_w, h)
+            self.web.show()
+            self.web.raise_()
+            self.toggle_btn.move(panel_w - 1, tab_y)
+        self.toggle_btn.raise_()
+
+    def _on_theme_changed(self) -> None:
+        self.toggle_btn.update()
+        dark = "true" if theme_manager.night_mode else "false"
+        self.web.eval(f"document.body.classList.toggle('nightMode', {dark});")
 
     def _load_ui(self) -> None:
         base = f"/_addons/{self.addon_pkg}/social/web"
@@ -138,19 +273,43 @@ class SocialSidebarDock(QDockWidget):
 
     def toggle_collapse(self) -> None:
         self._collapsed = not self._collapsed
-        self.web.setVisible(not self._collapsed)
-        self.toggle_btn.set_label("▲  Friends" if self._collapsed else "▼  Collapse")
+        self.toggle_btn.set_collapsed(self._collapsed)
+        self._reposition()
         if not self._collapsed and self.client.bearer_token:
             self.refresh_state()
 
-    # --- Sprite hydration (runs off the Qt main thread) ---
+    def teardown(self) -> None:
+        self._zoom_sync.teardown()
+        try:
+            self._host.removeEventFilter(self)
+        except Exception:
+            pass
+        try:
+            gui_hooks.theme_did_change.remove(self._on_theme_changed)
+        except Exception:
+            pass
+        for widget in (self.toggle_btn, self.web):
+            try:
+                widget.hide()
+                widget.close()
+                widget.deleteLater()
+            except Exception:
+                pass
+
     def _with_sprites(self, state: dict[str, Any]) -> dict[str, Any]:
         return {
             **state,
             "sprites": build_sprite_map(state, self.addon_dir, self.user_path),
         }
 
-    # --- Python -> Svelte ---
+    def _update_badge(self, state: dict[str, Any]) -> None:
+        pending = (
+            len(state.get("unclaimed_gifts", ()))
+            + int(state.get("unclaimed_hyper_rewards", 0) or 0)
+            + int(state.get("unclaimed_lucky_rewards", 0) or 0)
+        )
+        self.toggle_btn.set_badge(pending > 0)
+
     def push_to_js(self, event: str, payload: Any) -> None:
         data = json.dumps(payload)
         self.web.eval(
@@ -158,10 +317,34 @@ class SocialSidebarDock(QDockWidget):
         )
 
     def _push_error(self, exc: Exception) -> None:
-        msg = exc.message if isinstance(exc, SocialApiError) else str(exc)
-        self.push_to_js("social:error", {"message": msg})
+        if isinstance(exc, SocialApiError):
+            if exc.status == 401:
+                self.storage.clear_auth()
+                self.client.bearer_token = None
+                self._etag = None
+                self.push_to_js(
+                    "social:unregistered",
+                    {
+                        "reason": "Session expired or server was reset. Create a trainer profile to reconnect."
+                    },
+                )
+                return
+            if exc.status == 0:
+                self.push_to_js(
+                    "social:offline",
+                    {"message": exc.message, "base_url": self.client.base_url},
+                )
+                return
+            self.push_to_js("social:error", {"message": exc.message})
+            return
+        self.push_to_js("social:error", {"message": str(exc)})
 
-    # --- Svelte -> Python ---
+    def _require_auth(self) -> bool:
+        if self.client.bearer_token:
+            return True
+        self.push_to_js("social:unregistered", {})
+        return False
+
     def _on_bridge_cmd(self, cmd: str) -> Any:
         if not cmd.startswith("social:"):
             return None
@@ -169,11 +352,13 @@ class SocialSidebarDock(QDockWidget):
         arg = json.loads(raw_arg) if raw_arg else {}
 
         if action == "ready":
+            self._on_theme_changed()
             if not self.client.bearer_token:
                 self.push_to_js("social:unregistered", {})
             else:
                 cached = self.storage.get_cached_state()
                 if cached:
+                    self._update_badge(cached)
                     self._run_async(
                         lambda: self._with_sprites(cached),
                         on_success=lambda hydrated: self.push_to_js("social:state", hydrated),
@@ -182,62 +367,71 @@ class SocialSidebarDock(QDockWidget):
         elif action == "collapse":
             self.toggle_collapse()
         elif action == "refresh":
-            self.refresh_state()
+            if self._require_auth():
+                self.refresh_state(force=True)
         elif action == "register":
             self._run_async(
                 lambda: self.client.register(arg["display_name"]),
                 on_success=self._on_registered,
             )
         elif action == "update_profile":
-            self._run_async(
-                lambda: self.client.update_profile(
-                    display_name=arg.get("display_name"),
-                    trainer_sprite=arg.get("trainer_sprite"),
-                    buddy_pokemon=arg.get("buddy_pokemon"),
-                ),
-                on_success=lambda _: self.refresh_state(force=True),
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.update_profile(
+                        display_name=arg.get("display_name"),
+                        trainer_sprite=arg.get("trainer_sprite"),
+                        buddy_pokemon=arg.get("buddy_pokemon"),
+                    ),
+                    on_success=lambda _: self.refresh_state(force=True),
+                )
         elif action == "create_invite":
-            self._run_async(
-                lambda: self.client.create_invite(),
-                on_success=lambda res: self.push_to_js("social:invite", res),
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.create_invite(),
+                    on_success=lambda res: self.push_to_js("social:invite", res),
+                )
         elif action == "redeem_invite":
-            self._run_async(
-                lambda: self.client.redeem_invite(arg["invite_code"].strip().upper()),
-                on_success=lambda _: (
-                    self.push_to_js("social:toast", {"message": "Friend added!"}),
-                    self.refresh_state(force=True),
-                ),
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.redeem_invite(arg["invite_code"].strip().upper()),
+                    on_success=lambda _: (
+                        self.push_to_js("social:toast", {"message": "Friend added!"}),
+                        self.refresh_state(force=True),
+                    ),
+                )
         elif action == "remove_friend":
-            self._run_async(
-                lambda: self.client.remove_friend(arg["friend_id"]),
-                on_success=lambda _: self.refresh_state(force=True),
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.remove_friend(arg["friend_id"]),
+                    on_success=lambda _: self.refresh_state(force=True),
+                )
         elif action == "send_gift":
-            self._run_async(
-                lambda: self.client.send_gift(arg["recipient_id"]),
-                on_success=lambda res: (
-                    self.push_to_js("social:gift_sent", res),
-                    self.refresh_state(force=True),
-                ),
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.send_gift(arg["recipient_id"]),
+                    on_success=lambda res: (
+                        self.push_to_js("social:gift_sent", res),
+                        self.refresh_state(force=True),
+                    ),
+                )
         elif action == "claim_gifts":
-            self._run_async(
-                lambda: self.client.claim_gifts(),
-                on_success=self._on_gifts_claimed,
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.claim_gifts(),
+                    on_success=self._on_gifts_claimed,
+                )
         elif action == "claim_hyper":
-            self._run_async(
-                lambda: self.client.claim_hyper_rewards(),
-                on_success=self._on_bonus_claimed,
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.claim_hyper_rewards(),
+                    on_success=self._on_bonus_claimed,
+                )
         elif action == "claim_lucky":
-            self._run_async(
-                lambda: self.client.claim_lucky_rewards(),
-                on_success=self._on_bonus_claimed,
-            )
+            if self._require_auth():
+                self._run_async(
+                    lambda: self.client.claim_lucky_rewards(),
+                    on_success=self._on_bonus_claimed,
+                )
         return True
 
     def _on_registered(self, data: dict[str, Any]) -> None:
@@ -280,11 +474,14 @@ class SocialSidebarDock(QDockWidget):
             self._etag = new_etag
             if raw_state is not None and hydrated is not None:
                 self.storage.save_state_cache(new_etag, raw_state)
+                self._update_badge(raw_state)
                 self.push_to_js("social:state", hydrated)
 
         self._run_async(op, on_success=on_success)
 
-    def _run_async(self, fn: Callable[[], Any], on_success: Callable[[Any], None]) -> None:
+    def _run_async(
+        self, fn: Callable[[], Any], on_success: Callable[[Any], None]
+    ) -> None:
         QueryOp(
             parent=mw,
             op=lambda _col: fn(),
@@ -293,13 +490,11 @@ class SocialSidebarDock(QDockWidget):
 
 
 def teardown_social_sidebar(services: Any) -> None:
-    """Reload-safe cleanup so Ctrl+Shift+R never stacks duplicate docks."""
+    """Reload-safe cleanup so Ctrl+Shift+R never stacks duplicate overlays."""
     old: SocialSidebarDock | None = getattr(services, "_social_sidebar_dock", None)
     if old is not None:
         try:
-            mw.removeDockWidget(old)
-            old.close()
-            old.deleteLater()
+            old.teardown()
         except Exception:
             pass
         services._social_sidebar_dock = None
@@ -313,8 +508,8 @@ def mount_social_sidebar(
     on_rewards_claimed: Callable[[list[dict[str, Any]]], None] | None = None,
 ) -> SocialSidebarDock:
     teardown_social_sidebar(services)
-    storage = SocialStorage(user_path)
-    client = SocialClient(bearer_token=storage.bearer_token)
+    storage = SocialStorage(user_path, base_url=DEFAULT_BASE_URL)
+    client = SocialClient(base_url=DEFAULT_BASE_URL, bearer_token=storage.bearer_token)
     dock = SocialSidebarDock(
         client=client,
         storage=storage,
@@ -323,6 +518,5 @@ def mount_social_sidebar(
         user_path=user_path,
         on_rewards_claimed=on_rewards_claimed,
     )
-    mw.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
     services._social_sidebar_dock = dock
     return dock
