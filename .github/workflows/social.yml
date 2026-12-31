@@ -55,6 +55,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
-      - run: pip install pytest
-      - run: PYTHONPATH=src pytest tests/test_social.py -v
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest requests
+
+      - name: Run social unit tests
+        run: PYTHONPATH=src pytest tests/test_social.py -v
