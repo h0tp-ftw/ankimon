@@ -282,6 +282,8 @@ def teardown_ankimon(addon_package):
     """
     from .services import services
     from .background_ops import cancel_pending_callbacks
+    from .social import teardown_social_sidebar
+    teardown_social_sidebar(services)
 
     cancel_pending_callbacks()
 

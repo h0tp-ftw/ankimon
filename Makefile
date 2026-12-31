@@ -1,7 +1,7 @@
 # Ankimon dev harness — one-command setup, verify, and tooling.
 # Dev-only: the shipped .ankiaddon is built from src/Ankimon/ only; none of this ships.
 .DEFAULT_GOAL := help
-.PHONY: help setup check doctor tier2 verify
+.PHONY: help setup check doctor tier2 verify social-install social-build social-watch social-dev
 PYTHON ?= python3
 
 help: ## show available commands
@@ -23,3 +23,15 @@ verify: setup ## run ruff, Tier-1 harness, and full pytest suite before committi
 	ruff check --config ci_ruff_check.toml src/ tests/ harness/
 	$(PYTHON) harness/check.py
 	$(PYTHON) -m pytest tests/
+
+social-install: ## one-time: install npm deps for the social sidebar UI
+	cd social-frontend && npm ci
+
+social-build: ## build Svelte/Tailwind bundle into src/Ankimon/social/web/
+	cd social-frontend && npm run build
+
+social-watch: ## auto-rebuild social sidebar bundle on file save
+	cd social-frontend && npm run watch
+
+social-dev: ## preview the social sidebar UI in browser with mock data
+	cd social-frontend && npm run dev
