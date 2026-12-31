@@ -36,9 +36,30 @@ from .move_tracking import (
     _track_user_move,
 )
 from .patches import abilities as battle_abilities
+from .ability_rules.traits import IDLE, trait
+from .ability_rules.turns import disabled_move
+from .pokemon_conversion import is_engine_move
 
 ankimon_tracker_obj = None
 settings_obj = None
+
+
+def _move_instead(chosen, attacks, active):
+    """The move a Pokémon uses when the one chosen for it cannot be, or None.
+
+    ``chosen`` came from its own moves. Cursed Body may have disabled that one, and
+    Imposter gave it those of the Pokémon it copied.
+    """
+    known = [normalize_name(name) for name in attacks or ()]
+    if chosen not in known or active.forced_move():
+        return None
+    moves = trait(active, "_ankimon_copied") or known
+    disabled = disabled_move(active)
+    if chosen in moves and chosen != disabled:
+        return None
+    usable = [move for move in moves if move != disabled and is_engine_move(move)]
+    return random.choice(usable) if usable else None
+
 
 def simulate_battle_with_poke_engine(
     main_pokemon: Pokemon,
@@ -147,6 +168,18 @@ def simulate_battle_with_poke_engine(
             main_move_normalized = normalize_name(main_move)
             enemy_move_normalized = normalize_name(enemy_move)
 
+        replaced_moves = {}
+        instead = _move_instead(
+            main_move_normalized, main_pokemon.attacks, state.user.active
+        )
+        if instead:
+            main_move_normalized = replaced_moves[constants.USER] = instead
+        instead = _move_instead(
+            enemy_move_normalized, enemy_pokemon.attacks, state.opponent.active
+        )
+        if instead:
+            enemy_move_normalized = replaced_moves[constants.OPPONENT] = instead
+
         # Get all possible outcomes
         mutator.block_player_ohko = review_blocks_ohko(review_grade)
         # After the Splash override above: a move swapped out is never used.
@@ -203,12 +236,17 @@ def simulate_battle_with_poke_engine(
             side: marker in chosen_outcome.instructions
             for side, marker in _ACTED.items()
         }
+        idle = {
+            instr[1]: instr[2]
+            for instr in chosen_outcome.instructions
+            if instr[0] == IDLE
+        }
         chosen_outcome.instructions = [
             instr
             for instr in chosen_outcome.instructions
             if instr not in _ALL_MOVE_MARKERS
             and instr not in _ACTED.values()
-            and instr[0] != _MOVE_OUTCOME
+            and instr[0] not in (_MOVE_OUTCOME, IDLE)
         ]
 
         instrs = chosen_outcome.instructions
@@ -324,6 +362,10 @@ def simulate_battle_with_poke_engine(
             # Per side, whether it acted rather than being stopped by full
             # paralysis, sleep, freeze or a flinch.
             "acted": acted,
+            # Per side, the ability or status that kept it from using its move.
+            "idle": idle,
+            # Per side, the move it used when the chosen one could not be.
+            "replaced_moves": replaced_moves,
             "state": new_state,
         }
         if main_move_normalized == ME_FIRST:

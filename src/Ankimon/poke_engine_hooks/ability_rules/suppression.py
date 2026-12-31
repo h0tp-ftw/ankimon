@@ -23,6 +23,7 @@ from contextvars import ContextVar
 from ...poke_engine import constants, find_state_instructions
 from ...poke_engine import instruction_generator
 from .layering import layer, layer_damage
+from .traits import changes_ability
 
 NEUTRALIZING_GAS = "neutralizinggas"
 ABILITY_SHIELD = "abilityshield"
@@ -66,6 +67,7 @@ _BREAKABLE_SINCE = frozenset(
         "mindseye",
         "mirrorarmor",
         "purifyingsalt",
+        "terashell",
         "thermalexchange",
         "wellbakedbody",
         "windrider",
@@ -89,6 +91,8 @@ _CURES = {
 }
 #: The Pokémon the move being resolved is aimed at, and its ability once that is over.
 _target = ContextVar("ankimon_move_target", default=(None, None))
+#: The abilities both have while a move is resolved, whatever the engine is shown.
+_held = ContextVar("ankimon_held_abilities", default={})
 # Volatile statuses that exist only to carry an ability's effect. The engine
 # names the Paradox ones after the stat they raise (items.on_switch_in).
 _CARRIED_VOLATILES = {
@@ -169,6 +173,11 @@ def effective_weather(first, second, weather):
     return weather
 
 
+def real_ability(pokemon):
+    """``pokemon``'s own ability, also while the engine is shown it without."""
+    return _held.get().get(pokemon, pokemon.ability)
+
+
 def keeps_off(ability, status):
     """Whether a working ``ability`` leaves its holder without ``status``, whatever causes it."""
     return status in _CURES.get(ability, ())
@@ -221,8 +230,8 @@ def shown_as(obj, **changes):
 def _suppresses(first, second, items):
     """Whether anything on the field can switch a trait off at all.
 
-    No engine instruction changes an ability, so for most battles this settles
-    the question for the whole turn.
+    Only what a hit does changes an ability within a turn (``changes_ability``), so
+    for most battles this settles the question for the whole turn.
     """
     return any(
         pokemon is not None
@@ -392,6 +401,7 @@ def _action(original):
             mutator.state.user.reserve
             or mutator.state.opponent.reserve
             or _suppresses(*_actives(mutator.state, attacker, defender), False)
+            or changes_ability(instructions.instructions)
         ):
             return original(
                 mutator,
@@ -412,6 +422,7 @@ def _action(original):
             user, target = _actives(mutator.state, attacker, defender)
             found = masks(user, target)
             token = _target.set((target, effective_ability(target, user)))
+            held = _held.set({user: user.ability, target: target.ability})
         finally:
             mutator.reverse(instructions.instructions)
         try:
@@ -426,6 +437,7 @@ def _action(original):
                     instructions,
                 )
         finally:
+            _held.reset(held)
             _target.reset(token)
 
     return resolve

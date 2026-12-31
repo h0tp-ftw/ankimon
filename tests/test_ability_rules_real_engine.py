@@ -6,6 +6,8 @@
   Neutralizing Gas reaches every one of them.
 * probe_move_type_abilities: Pixilate and its like, and Normalize, change the moves
   that they should, and their boost and the same-type bonus multiply.
+* probe_all_abilities: every ability in the Pokédex is handled or has a reason to do
+  nothing, and the ones the engine had no rule for behave as the games say.
 """
 
 import subprocess
@@ -18,7 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
-    "probe", ["probe_ability_rules.py", "probe_move_type_abilities.py"]
+    "probe",
+    [
+        "probe_ability_rules.py",
+        "probe_all_abilities.py",
+        "probe_move_type_abilities.py",
+    ],
 )
 def test_ability_rules_probe(probe):
     proc = subprocess.run(
