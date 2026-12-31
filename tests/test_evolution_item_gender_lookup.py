@@ -261,6 +261,37 @@ def test_a_female_kirlia_is_refused_gallade(item_window):
     )
 
 
+def test_item_evolution_queues_when_evo_window_supports_queue(item_window):
+    class _QueueingEvoWindow:
+        def __init__(self):
+            self.queued = []
+            self.direct = []
+
+        def objectName(self):
+            return "evo_window"
+
+        def queue_pokemon_evo(self, individual_id, prevo_id, evo_id, item_name=None):
+            self.queued.append((individual_id, prevo_id, evo_id, item_name))
+
+        def ask_pokemon_evo(self, individual_id, prevo_id, evo_id, item_name=None):
+            self.direct.append((individual_id, prevo_id, evo_id, item_name))
+
+    bag = _Bag()
+    bag.evo_window = _QueueingEvoWindow()
+    db = mock.MagicMock()
+    db.get_pokemon.return_value = {"gender": "M"}
+    with (
+        mock.patch.object(item_window, "services", mock.MagicMock(db=db)),
+        mock.patch.object(
+            item_window, "show_warning_with_traceback", mock.MagicMock()
+        ) as warned,
+    ):
+        item_window.ItemWindow.Check_Evo_Item(bag, "kirlia-1", _KIRLIA_ID, _DAWN_STONE)
+    assert not warned.called
+    assert bag.evo_window.direct == []
+    assert bag.evo_window.queued == [("kirlia-1", _KIRLIA_ID, _GALLADE_ID, _DAWN_STONE)]
+
+
 # --------------------------------------------------------------------------- #
 # The caller-supplied record.
 # --------------------------------------------------------------------------- #

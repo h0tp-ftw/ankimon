@@ -58,7 +58,7 @@ from ..functions.pokedex_functions import (
     return_name_for_id,
     search_pokedex,
     search_pokedex_by_id,
-    maybe_grant_shiny_charm
+    maybe_grant_shiny_charm,
 )
 from ..functions.pokemon_functions import (
     get_evolution_moves_for_pokemon,
@@ -153,6 +153,11 @@ class EvoWindow(QWidget):
         super().__init__()
         set_window_icon(self)
         self._display_request = None
+        self._pending_evolutions = []
+        self._pending_offer_retries = {}
+        self._pending_offer_request = None
+        self._current_offer = None
+        self._next_offer_scheduled = False
         self._evolution_movies = []
         self._evolution_canvas = None
         self._evolution_base_pixmap = None
@@ -337,18 +342,203 @@ class EvoWindow(QWidget):
         self._evolution_base_pixmap = None
         self._evolution_instruction = None
 
-    def closeEvent(self, event):
+    _MAX_OFFER_READ_RETRIES = 3
+    _OFFER_RETRY_DELAY_MS = 100
+
+    def _pending_evolution_queue(self) -> list:
+        queue = getattr(self, "_pending_evolutions", None)
+        if not isinstance(queue, list):
+            queue = []
+            self._pending_evolutions = queue
+        return queue
+
+    def _pending_offer_retry_counts(self) -> dict:
+        retries = getattr(self, "_pending_offer_retries", None)
+        if not isinstance(retries, dict):
+            retries = {}
+            self._pending_offer_retries = retries
+        return retries
+
+    @staticmethod
+    def _offer_key(individual_id, prevo_id, evo_id, item_name):
+        return (str(individual_id), str(prevo_id), str(evo_id), item_name)
+
+    @staticmethod
+    def _current_save_context():
+        db = services.db
+        return (db, getattr(db, "db_path", None), getattr(mw, "col", None))
+
+    @staticmethod
+    def _same_save_context(left, right) -> bool:
+        return left[0] is right[0] and left[1] == right[1] and left[2] is right[2]
+
+    def _schedule_next_evolution(self, delay_ms: int = 0):
+        queue = self._pending_evolution_queue()
+        if (
+            not queue
+            or getattr(self, "_next_offer_scheduled", False)
+            or getattr(self, "_pending_offer_request", None) is not None
+        ):
+            return
+        self._next_offer_scheduled = True
+        QTimer.singleShot(delay_ms, self._show_next_evolution)
+
+    def _show_next_evolution(self):
+        self._next_offer_scheduled = False
+        if (
+            not is_alive(self)
+            or getattr(self, "_display_request", None) is not None
+            or getattr(self, "_pending_offer_request", None) is not None
+        ):
+            return
+        queue = self._pending_evolution_queue()
+        retries = self._pending_offer_retry_counts()
+        current_context = self._current_save_context()
+        while queue:
+            entry = queue[0]
+            db, db_path, queued_col, individual_id, prevo_id, evo_id, item_name = entry
+            offer_key = self._offer_key(individual_id, prevo_id, evo_id, item_name)
+            if not self._same_save_context((db, db_path, queued_col), current_context):
+                queue.pop(0)
+                retries.pop(offer_key, None)
+                continue
+            if db is None:
+                queue.pop(0)
+                retries.pop(offer_key, None)
+                continue
+
+            request = (entry, object())
+            self._pending_offer_request = request
+
+            def load(_col, _db=db, _individual_id=individual_id):
+                return _db.get_pokemon(_individual_id)
+
+            def finish(pokemon, _exc=None):
+                if getattr(self, "_pending_offer_request", None) is not request:
+                    return
+                self._pending_offer_request = None
+                if (
+                    not is_alive(self)
+                    or getattr(self, "_display_request", None) is not None
+                ):
+                    return
+                if not queue or queue[0] is not entry:
+                    self._schedule_next_evolution()
+                    return
+                if not self._same_save_context(
+                    (db, db_path, queued_col), self._current_save_context()
+                ):
+                    queue.pop(0)
+                    retries.pop(offer_key, None)
+                    self._show_next_evolution()
+                    return
+                if _exc is not None:
+                    logger = getattr(self, "logger", None)
+                    if logger is not None:
+                        logger.log(
+                            "warning",
+                            f"Could not read queued evolution offer for {individual_id}: {_exc}",
+                        )
+                    attempt = retries.get(offer_key, 0) + 1
+                    if attempt <= self._MAX_OFFER_READ_RETRIES:
+                        retries[offer_key] = attempt
+                        self._schedule_next_evolution(self._OFFER_RETRY_DELAY_MS)
+                        return
+                    queue.pop(0)
+                    retries.pop(offer_key, None)
+                    self._show_next_evolution()
+                    return
+
+                queue.pop(0)
+                retries.pop(offer_key, None)
+                if pokemon is None:
+                    self._show_next_evolution()
+                    return
+                if isinstance(pokemon, dict):
+                    if str(pokemon.get("id")) != str(prevo_id) and not is_same_burmy(
+                        pokemon.get("id"), prevo_id
+                    ):
+                        self._show_next_evolution()
+                        return
+                    if item_name is None and (
+                        pokemon.get("everstone") is True
+                        or pokemon.get("evolution_rejected") is True
+                    ):
+                        self._show_next_evolution()
+                        return
+                self.ask_pokemon_evo(individual_id, prevo_id, evo_id, item_name)
+
+            try:
+                QueryOp(
+                    parent=mw,
+                    op=load,
+                    success=lambda pokemon: finish(pokemon),
+                ).failure(
+                    lambda exc: finish(None, exc)
+                ).without_collection().run_in_background()
+            except Exception as exc:
+                finish(None, exc)
+            return
+        retries.clear()
+
+    def queue_pokemon_evo(
+        self,
+        individual_id: int,
+        prevo_id: int,
+        evo_id: int,
+        item_name: Optional[str] = None,
+    ):
+        """Show an evolution offer, or queue it until the current display closes."""
+        offer_key = self._offer_key(individual_id, prevo_id, evo_id, item_name)
+        queue = self._pending_evolution_queue()
+        context = self._current_save_context()
+        display_request = getattr(self, "_display_request", None)
+        if display_request is None:
+            queue[:] = [
+                entry
+                for entry in queue
+                if not (
+                    self._same_save_context(entry[:3], context)
+                    and self._offer_key(entry[3], entry[4], entry[5], entry[6])
+                    == offer_key
+                )
+            ]
+            self._pending_offer_retry_counts().pop(offer_key, None)
+            self._pending_offer_request = None
+            self.ask_pokemon_evo(individual_id, prevo_id, evo_id, item_name)
+            return
+        if (
+            isinstance(display_request, tuple)
+            and len(display_request) >= 3
+            and self._same_save_context(display_request, context)
+            and offer_key == getattr(self, "_current_offer", None)
+        ) or any(
+            self._same_save_context(entry[:3], context)
+            and self._offer_key(entry[3], entry[4], entry[5], entry[6]) == offer_key
+            for entry in queue
+        ):
+            return
+        queue.append((*context, individual_id, prevo_id, evo_id, item_name))
+
+    def _clear_active_display(self):
         self._display_request = None
+        self._current_offer = None
         self._stop_evolution_movies()
+
+    def closeEvent(self, event):
+        self._clear_active_display()
         super().closeEvent(event)
+        self._schedule_next_evolution()
 
     def hideEvent(self, event):
         # Minimize/exposure notifications can leave the widget logically
         # visible. Only an explicit hide dismisses the request, including a
         # hide() while already minimized (isMinimized() alone misses that).
         if not event.spontaneous() and self.isHidden():
-            self._display_request = None
-            self._stop_evolution_movies()
+            self._clear_active_display()
+            super().hideEvent(event)
+            self._schedule_next_evolution()
+            return
         super().hideEvent(event)
 
     def _request_is_current(self, request) -> bool:
@@ -372,6 +562,7 @@ class EvoWindow(QWidget):
     def _start_display(self, load, render, width, height):
         """Prepare plain image data off-thread and keep all widget work on Qt."""
         self._stop_evolution_movies()
+        self._pending_offer_request = None
         db = services.db
         request = (db, getattr(db, "db_path", None), mw.col)
         self._display_request = request
@@ -450,11 +641,14 @@ class EvoWindow(QWidget):
             evo_id (int): The identifier (National Pokedex Number) of the evolved Pokémon.
             is_shiny (bool): Shiny status from the successfully saved Pokémon.
         """
+        self._current_offer = None
         load = None
         if self._should_show_sprites():
-            load = lambda _col: _load_evolution_sprite(
-                evo_id, is_shiny, self._should_show_gifs()
-            )
+
+            def load(_col):
+                return _load_evolution_sprite(
+                    evo_id, is_shiny, self._should_show_gifs()
+                )
         self._start_display(
             load,
             lambda sprite: self._show_evo_complete(prevo_id, evo_id, sprite),
@@ -566,6 +760,9 @@ class EvoWindow(QWidget):
         """
 
         db = services.db
+        self._current_offer = self._offer_key(
+            individual_id, prevo_id, evo_id, item_name
+        )
         load = None
         if self._should_show_sprites():
 
@@ -585,9 +782,7 @@ class EvoWindow(QWidget):
                     _load_evolution_sprite(
                         prevo_id, is_shiny, self._should_show_gifs()
                     ),
-                    _load_evolution_sprite(
-                        evo_id, is_shiny, self._should_show_gifs()
-                    ),
+                    _load_evolution_sprite(evo_id, is_shiny, self._should_show_gifs()),
                 )
 
         self._start_display(
@@ -650,9 +845,7 @@ class EvoWindow(QWidget):
 
         # Merge the background image and the Pokémon image
         merged_pixmap = QPixmap(pixmap_bckg.size())
-        merged_pixmap.fill(
-            QColor(0, 0, 0, 0) if show_sprites else QColor(44, 44, 44)
-        )
+        merged_pixmap.fill(QColor(0, 0, 0, 0) if show_sprites else QColor(44, 44, 44))
         # merged_pixmap.fill(Qt.transparent)
         # merge both images together
         painter = QPainter(merged_pixmap)
@@ -718,10 +911,24 @@ class EvoWindow(QWidget):
             # bottom blue bands (y=66..166 and y=288..388), clear of the central
             # Evolution logo (y=167..284) and the bottom prompt text (y=430).
             self._add_evolution_sprite(
-                evo_image_label, sprites[0], 247, 66, 100, 100, upscale=True, center=True
+                evo_image_label,
+                sprites[0],
+                247,
+                66,
+                100,
+                100,
+                upscale=True,
+                center=True,
             )
             self._add_evolution_sprite(
-                evo_image_label, sprites[1], 247, 288, 100, 100, upscale=True, center=True
+                evo_image_label,
+                sprites[1],
+                247,
+                288,
+                100,
+                100,
+                upscale=True,
+                center=True,
             )
 
         return evo_image_label, evolve_button, dont_evolve_button
