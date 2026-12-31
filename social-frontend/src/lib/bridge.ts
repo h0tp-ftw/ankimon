@@ -18,7 +18,6 @@ function dispatchToPycmd(cmd: string, retries = 10): void {
   }
 }
 
-// Dev-only browser preview mock (tree-shaken out of `npm run build`)
 const DEV_MOCK_STATE: SocialState = {
   user_id: "me",
   display_name: "liwoe",
@@ -26,10 +25,49 @@ const DEV_MOCK_STATE: SocialState = {
   state_version: 1,
   gifts_sent_today: 2,
   daily_gift_send_cap: 5,
-  unclaimed_gifts: [],
+  unclaimed_gifts: [
+    {
+      gift_id: "g1",
+      sender_id: "u1",
+      utc_day: "2026-12-31",
+      created_at: new Date().toISOString(),
+      streak_expires_at: new Date(Date.now() + 3600e3 * 8).toISOString(),
+    },
+  ],
   unclaimed_hyper_rewards: 0,
   unclaimed_lucky_rewards: 0,
-  friends: [],
+  friends: [
+    {
+      user_id: "u1",
+      display_name: "Morganite",
+      tag_code: "4991",
+      trainer_sprite: "acetrainer-gen3",
+      buddy_pokemon: { species_id: 4, name: "Charmander", shiny: false, level: 14 },
+      streak_days: 4,
+      friendship_days: 4,
+      friendship_tier: "good",
+      flame_days: 4,
+      flame_at_risk: false,
+      is_hyper_friend: false,
+      is_lucky_friend: false,
+      gift_sent_today: true,
+    },
+    {
+      user_id: "u2",
+      display_name: "Sarah",
+      tag_code: "8812",
+      trainer_sprite: "lass-gen4",
+      buddy_pokemon: { species_id: 197, name: "Umbreon", shiny: true, level: 52 },
+      streak_days: 108,
+      friendship_days: 108,
+      friendship_tier: "hyper",
+      flame_days: 19,
+      flame_at_risk: true,
+      is_hyper_friend: true,
+      is_lucky_friend: true,
+      gift_sent_today: false,
+    },
+  ],
 };
 
 export function sendToAnki(action: string, payload?: Record<string, unknown>): void {
@@ -43,7 +81,6 @@ export function sendToAnki(action: string, payload?: Record<string, unknown>): v
     return;
   }
 
-  // Only used when running `npm run dev` in a standalone browser
   if (import.meta.env.DEV) {
     if (action === "ready" || action === "refresh") {
       window.dispatchEvent(
@@ -58,10 +95,17 @@ export function sendToAnki(action: string, payload?: Record<string, unknown>): v
           },
         })
       );
+    } else if (action === "send_gift") {
+      window.dispatchEvent(new CustomEvent("social:gift_sent"));
+    } else if (action === "claim_gifts") {
+      window.dispatchEvent(
+        new CustomEvent("social:claimed", {
+          detail: { claimed: [{ reward: { pokedollars: 500, item: "Friend Ball" } }] },
+        })
+      );
     }
     return;
   }
 
-  // Production inside Anki: retry briefly if pycmd is still attaching
   dispatchToPycmd(cmd);
 }

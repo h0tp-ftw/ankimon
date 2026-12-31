@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -19,10 +20,11 @@ DEFAULT_CLIENT_HEADER = os.environ.get(
 
 
 class SocialApiError(Exception):
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, *, used_token: str | None = None,) -> None:
         super().__init__(f"HTTP {status}: {message}")
         self.status = status
         self.message = message
+        self.used_token = used_token
 
 
 def solve_pow(challenge: str, difficulty_bits: int) -> str:
@@ -69,10 +71,12 @@ class SocialClient:
             "X-Ankimon-Client": self.client_header,
             "Content-Type": "application/json",
         }
+        used_token: str | None = None
         if auth:
-            if not self.bearer_token:
-                raise SocialApiError(401, "Not registered yet")
-            headers["Authorization"] = f"Bearer {self.bearer_token}"
+            used_token = self.bearer_token
+            if not used_token:
+                raise SocialApiError(401, "Not registered yet", used_token=None)
+            headers["Authorization"] = f"Bearer {used_token}"
         if if_none_match:
             headers["If-None-Match"] = if_none_match
 
@@ -104,7 +108,7 @@ class SocialClient:
                     msg = "Action already completed or limit reached"
                 else:
                     msg = f"HTTP {e.code}"
-            raise SocialApiError(e.code, msg) from e
+            raise SocialApiError(e.code, msg, used_token=used_token) from e
         except urllib.error.URLError as e:
             raise SocialApiError(0, f"Cannot reach {self.base_url}") from e
         except TimeoutError as e:
@@ -165,7 +169,8 @@ class SocialClient:
         self._request("POST", "/v1/friends/redeem", {"invite_code": invite_code})
 
     def remove_friend(self, friend_id: str) -> None:
-        self._request("DELETE", f"/v1/friends/{friend_id}")
+        encoded = urllib.parse.quote(friend_id, safe="")
+        self._request("DELETE", f"/v1/friends/{encoded}")
 
     # --- Gifts & Rewards ---
     def send_gift(self, recipient_id: str) -> dict[str, Any]:

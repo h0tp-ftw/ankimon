@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +14,28 @@ class SocialStorage:
         self.path = Path(user_path) / "social_auth.json"
         self.base_url = base_url.rstrip("/")
 
-    def _load_root(self) -> dict[str, Any]:
+    def _load_root(self, *, strict: bool = False) -> dict[str, Any]:
         if not self.path.exists():
             return {}
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-            return raw if isinstance(raw, dict) else {}
-        except Exception:
+            raw_text = self.path.read_text(encoding="utf-8")
+        except OSError:
+            if strict:
+                raise
+            return {}
+        try:
+            raw = json.loads(raw_text)
+            if isinstance(raw, dict):
+                return raw
+            raise ValueError("social_auth.json root is not a JSON object")
+        except (json.JSONDecodeError, ValueError):
+            if strict:
+                backup = self.path.with_name(f"{self.path.name}.corrupt-{int(time.time())}")
+                try:
+                    self.path.replace(backup)
+                except OSError:
+                    pass
+                return {}
             return {}
 
     def _save_root(self, root: dict[str, Any]) -> None:
@@ -37,7 +53,7 @@ class SocialStorage:
         return {}
 
     def save(self, data: dict[str, Any]) -> None:
-        root = self._load_root()
+        root = self._load_root(strict=True)
         profiles = root.get("profiles")
         if not isinstance(profiles, dict):
             profiles = {}

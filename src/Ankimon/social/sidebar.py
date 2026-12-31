@@ -153,11 +153,11 @@ class VerticalTabButton(QPushButton):
         dark = theme_manager.night_mode
 
         if dark:
-            bg = QColor("#2c2823" if self._hovered else "#221f1c")
+            bg = QColor("#2c2823" if self._hovered else "#181d26")
             border = QColor("#413b33")
             fg = QColor("#e5ddd0")
         else:
-            bg = QColor("#ece4d6" if self._hovered else "#f6f1e7")
+            bg = QColor("#ece4d6" if self._hovered else "#eef3f8")
             border = QColor("#dfd5c3")
             fg = QColor("#5d5245")
 
@@ -319,6 +319,8 @@ class SocialSidebarDock(QObject):
     def _push_error(self, exc: Exception) -> None:
         if isinstance(exc, SocialApiError):
             if exc.status == 401:
+                if exc.used_token is not None and exc.used_token != self.client.bearer_token:
+                    return  # Stale 401 from a superseded token; ignore
                 self.storage.clear_auth()
                 self.client.bearer_token = None
                 self._etag = None
@@ -414,24 +416,21 @@ class SocialSidebarDock(QObject):
                         self.refresh_state(force=True),
                     ),
                 )
-        elif action == "claim_gifts":
-            if self._require_auth():
-                self._run_async(
-                    lambda: self.client.claim_gifts(),
-                    on_success=self._on_gifts_claimed,
+        elif action in ("claim_gifts", "claim_hyper", "claim_lucky"):
+            if self.on_rewards_claimed is None:
+                self.push_to_js(
+                    "social:error",
+                    {"message": "Reward claiming is disabled until local inventory sync is connected."},
                 )
-        elif action == "claim_hyper":
+                return True
             if self._require_auth():
-                self._run_async(
-                    lambda: self.client.claim_hyper_rewards(),
-                    on_success=self._on_bonus_claimed,
-                )
-        elif action == "claim_lucky":
-            if self._require_auth():
-                self._run_async(
-                    lambda: self.client.claim_lucky_rewards(),
-                    on_success=self._on_bonus_claimed,
-                )
+                fn_map = {
+                    "claim_gifts": (self.client.claim_gifts, self._on_gifts_claimed),
+                    "claim_hyper": (self.client.claim_hyper_rewards, self._on_bonus_claimed),
+                    "claim_lucky": (self.client.claim_lucky_rewards, self._on_bonus_claimed),
+                }
+                req_fn, success_fn = fn_map[action]
+                self._run_async(req_fn, on_success=success_fn)
         return True
 
     def _on_registered(self, data: dict[str, Any]) -> None:
@@ -473,7 +472,12 @@ class SocialSidebarDock(QObject):
             new_etag, raw_state, hydrated = res
             self._etag = new_etag
             if raw_state is not None and hydrated is not None:
-                self.storage.save_state_cache(new_etag, raw_state)
+                # Try catch not that clean I know I know...
+                # temp tho
+                try:
+                    self.storage.save_state_cache(new_etag, raw_state)
+                except OSError:
+                    pass
                 self._update_badge(raw_state)
                 self.push_to_js("social:state", hydrated)
 
