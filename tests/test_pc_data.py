@@ -921,6 +921,21 @@ def test_release_retains_special_form_in_history(pc):
     assert owned_cosmetic_forms(services.db, include_history=False) == {}
 
 
+def test_replace_pokemon_preserves_outgoing_cosmetic_form_on_trade(pc):
+    from Ankimon.functions.cosmetic_forms import owned_cosmetic_forms
+
+    pc.add("vivillon", key="viv-elegant", id=666, special_form="Elegant")
+    incoming = {
+        "individual_id": "traded-pika",
+        "id": 25,
+        "name": "pikachu",
+        "level": 5,
+    }
+    assert services.db.replace_pokemon(incoming, "viv-elegant") is True
+    assert owned_cosmetic_forms(services.db, include_history=True) == {666: {"elegant"}}
+    assert owned_cosmetic_forms(services.db, include_history=False) == {}
+
+
 def test_update_stats_clears_stale_special_form_on_species_or_individual_switch():
     from Ankimon.pyobj.pokemon_obj import PokemonObject
 

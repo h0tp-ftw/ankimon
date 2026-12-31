@@ -2536,7 +2536,7 @@ class AnkimonDB:
 
         # Does the pokemon being replaced exist?
         cursor.execute(
-            "SELECT is_main FROM captured_pokemon WHERE individual_id = ?",
+            "SELECT is_main, data FROM captured_pokemon WHERE individual_id = ?",
             (old_individual_id,),
         )
         row = cursor.fetchone()
@@ -2548,6 +2548,7 @@ class AnkimonDB:
             return False
 
         is_main = row[0]
+        previous_raw = row[1]
         if is_main and why_locked(pokemon_data, self):
             self._log("error", "A locked Pokémon can't replace the main one.")
             return False
@@ -2567,6 +2568,7 @@ class AnkimonDB:
         # You passed all the checks. Full steam ahead!
         # Replace the row in-place
         try:
+            self._preserve_cosmetic_form_on_replace(cursor, previous_raw, pokemon_data)
             cursor.execute(
                 """
                 UPDATE captured_pokemon
