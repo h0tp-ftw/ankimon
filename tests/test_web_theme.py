@@ -161,10 +161,19 @@ def test_fallback_variables_exist():
         ),
         (SRC / "ankidex" / "ankidex.css", set()),
         # The shade over an element that is off in the HUD picture, and the
-        # orange notice about HP bars.
+        # orange notice about HP bars. The plain HUD preview keeps the
+        # reviewer's dark card, its text and its outline shadows in both page
+        # themes, as the styled screenshots do.
         (
             SRC / "ankimon_items_web" / "settings.css",
-            {"#2c2c2ce0", "#ff9d32", "rgba(255, 157, 50, 0.25)"},
+            {
+                "#2c2c2ce0",
+                "#ff9d32",
+                "rgba(255, 157, 50, 0.25)",
+                "#2c2c2c",
+                "#f1f5fb",
+                "#000",
+            },
         ),
         (SRC / "ankimon_items_web" / "items.css", set()),
         (SRC / "ankimon_items_web" / "pixel-shell.css", set()),

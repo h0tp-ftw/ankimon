@@ -168,17 +168,28 @@ RENAMED_KEYS = {
     ),
 }
 
-HUD_TOGGLE_AUTO_SYNC_KEYS = (
+# What "Show Sprites Across Ankimon" mirrors into the reviewer HUD depends on
+# Styling: with Styling on the markers are pictures (the Pokéball icon, colored
+# condition boxes, the gold shiny name), so they follow it and the sprites and
+# bars keep their own switches. With Styling off the markers are plain text and
+# stay as they are, while the sprites and the bars (which are graphics of that
+# HUD) still follow.
+HUD_SPRITE_SYNC_KEYS = (
     "gui.hud_player_sprite",
     "gui.hud_enemy_sprite",
     "gui.hud_xp_bar",
     "gui.hud_hp_bars",
+)
+HUD_MARKER_SYNC_KEYS = (
     "gui.hud_player_status_badge",
     "gui.hud_enemy_status_badge",
     "gui.hud_owned_indicator",
     "gui.hud_enemy_shiny_indicator",
     "gui.hud_player_shiny_indicator",
 )
+# Every key Show Sprites may touch — the union above. An explicit edit of any
+# of them counts as an override, whichever way Styling is set.
+HUD_TOGGLE_AUTO_SYNC_KEYS = (*HUD_SPRITE_SYNC_KEYS, *HUD_MARKER_SYNC_KEYS)
 
 GIF_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.reviewer_image_gif",
@@ -529,8 +540,18 @@ class Settings:
 
         explicit_overrides = set(explicit_overrides or ())
 
+        # The Styling switch decides which HUD toggles are sprite-like: on, the
+        # markers are pictures; off, they are text and only the sprites and bars
+        # follow. Read the value this save carries, so Styling and Show Sprites
+        # changed together agree.
+        sync_keys = (
+            HUD_MARKER_SYNC_KEYS
+            if config.get("gui.hud_styling", DEFAULT_CONFIG.get("gui.hud_styling", True))
+            else HUD_SPRITE_SYNC_KEYS
+        )
+
         changed_keys = []
-        for key in HUD_TOGGLE_AUTO_SYNC_KEYS:
+        for key in sync_keys:
             if key in explicit_overrides:
                 continue
             if config.get(key, True) != current_value:

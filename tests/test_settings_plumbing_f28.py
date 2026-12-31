@@ -422,6 +422,7 @@ def test_sprite_visibility_autosync_honors_explicit_same_save_override(isolated_
     player_key = "gui.hud_player_sprite"
     config = {
         "gui.show_sprites_across_ankimon": False,
+        "gui.hud_styling": False,
         "gui.hud_xp_values": True,
         **{key: True for key in settings_mod.HUD_TOGGLE_AUTO_SYNC_KEYS},
     }
@@ -436,9 +437,39 @@ def test_sprite_visibility_autosync_honors_explicit_same_save_override(isolated_
     assert player_key not in changed
     assert config["gui.hud_xp_values"] is True
     assert "gui.hud_xp_values" not in changed
-    for key in settings_mod.HUD_TOGGLE_AUTO_SYNC_KEYS:
+    # Styling off: the sprites and bars follow Show Sprites, but the markers
+    # are plain text there, not pictures, so they keep their own switches.
+    for key in settings_mod.HUD_SPRITE_SYNC_KEYS:
         if key != player_key:
             assert config[key] is False
+            assert key in changed
+    for key in settings_mod.HUD_MARKER_SYNC_KEYS:
+        assert config[key] is True
+        assert key not in changed
+
+
+def test_sprite_visibility_autosync_with_styling_on_moves_only_markers(
+    isolated_env,
+):
+    settings_mod = isolated_env["settings_mod"]
+    settings = object.__new__(settings_mod.Settings)
+    config = {
+        "gui.show_sprites_across_ankimon": False,
+        "gui.hud_styling": True,
+        **{key: True for key in settings_mod.HUD_TOGGLE_AUTO_SYNC_KEYS},
+    }
+
+    changed = settings._apply_hud_toggle_autosync(config, previous_value=True)
+
+    # Styling on: the markers are pictures (the Pokéball icon, the condition
+    # boxes, the gold shiny names), so only they follow Show Sprites. The
+    # sprites and bars keep their own switches either way.
+    for key in settings_mod.HUD_MARKER_SYNC_KEYS:
+        assert config[key] is False
+        assert key in changed
+    for key in settings_mod.HUD_SPRITE_SYNC_KEYS:
+        assert config[key] is True
+        assert key not in changed
 
 
 def test_gif_visibility_autosync_and_explicit_reviewer_override(isolated_env):
@@ -617,7 +648,8 @@ def test_gif_visibility_ui_and_setting_copy_are_wired():
         "Use GIFs in the Pokémon PC, reviews and other windows."
     )
     assert descriptions["gui.show_sprites_across_ankimon"] == (
-        "Turn off to hide sprites, GIFs and HP/XP bars.\n"
+        "Turn off to hide sprites and GIFs. With Styling off, the HP/XP bars "
+        "follow it; with Styling on, the reviewer's markers do.\n"
         "The Ankimon battle window keeps them."
     )
     assert "syncGifTogglesForGifVisibility()" in settings_js

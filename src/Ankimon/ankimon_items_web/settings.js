@@ -22,6 +22,24 @@
     let nav = null;
     let unsavedGuardOpen = false;
 
+    // What Show Sprites mirrors depends on Styling: on, the markers are
+    // pictures, so they follow it; off, they are text and stay as they are,
+    // while the sprites and the bars follow.
+    const HUD_SPRITE_SYNC_KEYS = [
+        'gui.hud_player_sprite',
+        'gui.hud_enemy_sprite',
+        'gui.hud_xp_bar',
+        'gui.hud_hp_bars',
+    ];
+    const HUD_MARKER_SYNC_KEYS = [
+        'gui.hud_player_status_badge',
+        'gui.hud_enemy_status_badge',
+        'gui.hud_owned_indicator',
+        'gui.hud_enemy_shiny_indicator',
+        'gui.hud_player_shiny_indicator',
+    ];
+    // Every key Show Sprites may touch, so an edit of any of it counts as an
+    // explicit override, whichever way Styling is set.
     const HUD_TOGGLE_AUTO_SYNC_KEYS = [
         'gui.hud_player_sprite',
         'gui.hud_enemy_sprite',
@@ -804,12 +822,94 @@
         for (const [key, chip] of chips) {
             if (!chip.isConnected && !switches.contains(chip)) switches.firstChild.append(chip);
         }
+        picture.append(buildPlainHud());
         return wrap;
+    }
+
+    // While Styling is off the reviewer draws plain text with no font of its
+    // own, so the picture above the switches becomes a live display of those
+    // lines instead of a screenshot: the same battle, both Pokémon, the page's
+    // default font, and every switch dimming or highlighting its own words.
+    // The sprites are the exception: a switch that is off takes its picture
+    // away, so the two sprite toggles make four different pictures. A mark's
+    // square hugs its words, so the dashes and pipes around them dim beside
+    // them without a square of their own.
+    function buildPlainHud() {
+        const live = node('div', 'hud-live');
+        const words = (parent, key, text) => {
+            // The dimming belongs to the words, not to the switch: a pointing
+            // square fades nothing of itself.
+            const span = node('span', '', parent);
+            span.dataset.part = key;
+            node('span', '', span).textContent = text;
+        };
+        const apart = (parent, key, text) => {
+            const span = node('span', 'sep', parent);
+            span.dataset.sepFor = key;
+            span.textContent = text;
+        };
+        // The paths the reviewer would try for a shiny, one after another,
+        // then the plain ones and the substitute, so that a pack without the
+        // shiny folders still shows the Pokémon.
+        const sprite = (parent, key, files) => {
+            const img = node('img', 'live-sprite', parent);
+            img.alt = '';
+            img.dataset.part = key;
+            let attempt = 0;
+            img.onerror = () => {
+                attempt += 1;
+                if (attempt < files.length) img.src = files[attempt];
+                else img.style.display = 'none';
+            };
+            img.src = files[0];
+        };
+        const nameLine = (parent, id, name, gender, shinyKey, level, statusKey, status, type, captured) => {
+            const line = node('div', 'live-line', parent);
+            words(line, 'gui.hud_pokemon_id', `[#${id}] `);
+            words(line, 'gui.hud_pokemon_name', name);
+            words(line, 'gui.hud_pokemon_gender', ` ${gender} `);
+            words(line, shinyKey, '⭐ ');
+            words(line, 'gui.hud_pokemon_gen', '(Gen 1) ');
+            words(line, 'gui.hud_pokemon_lvl', `Lv ${level}`);
+            if (type) {
+                apart(line, 'gui.hud_enemy_type', ' - ');
+                words(line, 'gui.hud_enemy_type', type);
+            }
+            if (captured) {
+                apart(line, 'gui.hud_owned_indicator', ' - ');
+                words(line, 'gui.hud_owned_indicator', '[CAPTURED]');
+            }
+            apart(line, statusKey, ' | ');
+            words(line, statusKey, `*${status}`);
+        };
+        words(live, 'gui.hud_xp_values', 'XP: 2398/3997');
+        // The wild Pokémon first, then the player's, as the reviewer stacks them.
+        nameLine(live, 133, 'Eevee', '♀', 'gui.hud_enemy_shiny_indicator', 34,
+            'gui.hud_enemy_status_badge', 'BURNED', 'Normal', true);
+        words(live, 'gui.hud_hp_text', 'HP: 50/91');
+        sprite(live, 'gui.hud_enemy_sprite', [
+            '../user_files/sprites/front_default/shiny/female/133.png',
+            '../user_files/sprites/front_default/shiny/133.png',
+            '../user_files/sprites/front_default/female/133.png',
+            '../user_files/sprites/front_default/133.png',
+            '../user_files/sprites/front_default/0.png',
+        ]);
+        sprite(live, 'gui.hud_player_sprite', [
+            '../user_files/sprites/back_default/shiny/25.png',
+            '../user_files/sprites/back_default/25.png',
+            '../user_files/sprites/front_default/shiny/25.png',
+            '../user_files/sprites/front_default/25.png',
+            '../user_files/sprites/front_default/0.png',
+        ]);
+        nameLine(live, 25, 'Pikachu', '♂', 'gui.hud_player_shiny_indicator', 36,
+            'gui.hud_player_status_badge', 'POISONED', '', false);
+        words(live, 'gui.hud_hp_text', 'HP: 65/82');
+        return live;
     }
 
     function explainPart(key) {
         state.partKey = key;
-        for (const mark of document.querySelectorAll('.hud-picture i')) {
+        for (const mark of document.querySelectorAll('.hud-picture i, .hud-live [data-part]')) {
             mark.classList.toggle('hot', mark.dataset.part === key);
         }
         updateHelp();
@@ -820,12 +920,23 @@
         if (!picture) return;
         picture.classList.toggle('plain', !getSettingValue('gui.hud_styling'));
         picture.classList.toggle('minimal', getSettingValue('gui.hud_status_style') === 'minimal');
-        for (const mark of picture.children) {
+        for (const mark of picture.querySelectorAll(':scope > i')) {
             const off = !getSettingValue(mark.dataset.part);
             // A shiny Pokémon's name loses its gold, not its place.
             const gold = mark.dataset.part.endsWith('shiny_indicator');
             mark.classList.toggle('off', off && !gold);
             mark.style.backdropFilter = off && gold ? 'grayscale(1) contrast(1.06) brightness(1.14)' : '';
+        }
+        // The plain text dims its own words where the reviewer would drop
+        // them, and a sprite switch takes its whole picture away.
+        for (const part of picture.querySelectorAll('.hud-live [data-part]')) {
+            const off = !getSettingValue(part.dataset.part);
+            if (part.classList.contains('live-sprite')) part.classList.toggle('gone', off);
+            else part.classList.toggle('off', off);
+        }
+        // The dashes and pipes dim with the words they lead into.
+        for (const sep of picture.querySelectorAll('.hud-live [data-sep-for]')) {
+            sep.classList.toggle('off', !getSettingValue(sep.dataset.sepFor));
         }
     }
 
@@ -1223,12 +1334,20 @@
         if (toggle) paintToggle(toggle, value);
     }
 
+    // The keys Show Sprites syncs right now: the markers only while Styling
+    // turns them into pictures, the sprites and bars the rest of the time.
+    function hudSyncKeys() {
+        return getSettingValue('gui.hud_styling')
+            ? HUD_MARKER_SYNC_KEYS
+            : HUD_SPRITE_SYNC_KEYS;
+    }
+
     function syncHudTogglesForSpriteVisibility() {
         const mainKey = 'gui.show_sprites_across_ankimon';
         const mainValue = getSettingValue(mainKey);
         if (mainValue === undefined) return;
 
-        HUD_TOGGLE_AUTO_SYNC_KEYS.forEach((key) => {
+        hudSyncKeys().forEach((key) => {
             if (getSettingValue(key) !== mainValue) {
                 // Programmatic synchronization changes dirty state but must not
                 // mark the HUD key as an explicit user override. setEdit also
