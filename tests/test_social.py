@@ -1,5 +1,5 @@
-"""Tests for Ankimon's social client, storage, sprite loader, and sidebar guards."""
-"""This file uses *stubs*, so we do not connect to my databse."""
+"""Tests for Ankimon's social client, storage, sprite loader, and sidebar guards.
+This file uses *stubs*, so we do not connect to my databse."""
 
 from __future__ import annotations
 
