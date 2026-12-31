@@ -50,7 +50,7 @@
   });
 </script>
 
-<div class="flex h-full w-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-main)]">
+<div class="flex h-full w-full flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-main)]">
   <SidebarHeader />
   <ToastBanner />
 

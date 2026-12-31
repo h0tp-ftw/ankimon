@@ -161,10 +161,11 @@ class VerticalTabButton(QPushButton):
             border = QColor("#cfd9e5")
             fg = QColor("#4e5d73")
 
-        rect = self.rect().adjusted(0, 1, -1, -1)
+        # Round the left side instead of the right side
+        rect = self.rect().adjusted(1, 1, 0, -1)
         p.setBrush(bg)
         p.setPen(QPen(border, 1))
-        p.drawRoundedRect(rect.adjusted(-8, 0, 0, 0), 8, 8)
+        p.drawRoundedRect(rect.adjusted(0, 0, 8, 0), 8, 8)
 
         if self._collapsed and self._has_badge:
             p.setPen(Qt.PenStyle.NoPen)
@@ -177,7 +178,7 @@ class VerticalTabButton(QPushButton):
             self.width() / 2,
             self.height() / 2 + (3 if (self._collapsed and self._has_badge) else 0),
         )
-        p.rotate(90)
+        p.rotate(-90)  # Flip orientation for the right edge
         p.setPen(fg)
         font = QFont("Sans Serif", 8)
         font.setWeight(QFont.Weight.DemiBold)
@@ -249,12 +250,13 @@ class SocialSidebarDock(QObject):
         tab_y = max(12, (h - TAB_HEIGHT) // 2)
         if self._collapsed:
             self.web.hide()
-            self.toggle_btn.move(0, tab_y)
+            self.toggle_btn.move(w_host - TAB_WIDTH, tab_y)
         else:
-            self.web.setGeometry(0, 0, panel_w, h)
+            panel_x = w_host - panel_w
+            self.web.setGeometry(panel_x, 0, panel_w, h)
             self.web.show()
             self.web.raise_()
-            self.toggle_btn.move(panel_w - 1, tab_y)
+            self.toggle_btn.move(panel_x - TAB_WIDTH + 1, tab_y)
         self.toggle_btn.raise_()
 
     def _on_theme_changed(self) -> None:

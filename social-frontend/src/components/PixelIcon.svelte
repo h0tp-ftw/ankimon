@@ -52,7 +52,7 @@
   </svg>
 {:else if name === "collapse"}
   <svg class={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
-    <path d="M10 3.5L5.5 8 10 12.5" />
+    <path d="M6 3.5L10.5 8 6 12.5" />
   </svg>
 {:else if name === "close"}
   <svg class={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
