@@ -675,7 +675,7 @@ def test_native_escape_failure_reports_refund_without_exception_details(
     item_window_mod.services.ui.warn.assert_called_once()
     message = item_window_mod.services.ui.warn.call_args.args[0]
     assert "Could not escape" in message
-    assert "Poke Doll" in message
+    assert "Poké Doll" in message
     assert "/private" not in message
     assert "Cannot open" not in message and "Cannot write" not in message
     if refund_fails:
