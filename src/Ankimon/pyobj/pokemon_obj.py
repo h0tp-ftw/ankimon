@@ -277,8 +277,11 @@ class PokemonObject:
         evo_condition=None,
         gift_id=None,
         gift_from=None,
+        monthly_challenge=None,
         **kwargs,
     ):
+        from ..functions.monthly_challenges import normalize_monthly_challenge
+
         # Unique identifier
         self.individual_id = individual_id
         self.name = name
@@ -296,6 +299,7 @@ class PokemonObject:
         # The gift that it came from, and who gave it. AnkimonDB keeps both in the save.
         self.gift_id = gift_id
         self.gift_from = gift_from
+        self.monthly_challenge = normalize_monthly_challenge(monthly_challenge)
         self.pokemon_defeated = pokemon_defeated
 
         if not ability or str(ability).strip().lower() in ("none", "no ability", ""):
@@ -711,6 +715,8 @@ class PokemonObject:
         # Only Pokémon working toward a move-use evolution carry a count.
         if getattr(self, "evo_condition", None) is not None:
             data["evo_condition"] = self.evo_condition
+        if getattr(self, "monthly_challenge", None):
+            data["monthly_challenge"] = self.monthly_challenge
         return data
 
     @classmethod
@@ -832,6 +838,15 @@ class PokemonObject:
         if "gift_id" in kwargs or kwargs.get("individual_id", outgoing_id) != outgoing_id:
             self.gift_id = kwargs.get("gift_id")
             self.gift_from = kwargs.get("gift_from")
+        if (
+            "monthly_challenge" in kwargs
+            or kwargs.get("individual_id", outgoing_id) != outgoing_id
+        ):
+            from ..functions.monthly_challenges import normalize_monthly_challenge
+
+            self.monthly_challenge = normalize_monthly_challenge(
+                kwargs.get("monthly_challenge")
+            )
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
             if bench:
                 bench_outgoing(self)

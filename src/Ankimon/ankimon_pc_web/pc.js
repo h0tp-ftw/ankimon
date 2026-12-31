@@ -34,7 +34,7 @@
         'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
     const TIERS = ['Normal', 'Legendary', 'Mythical', 'Baby', 'Ultra', 'Paradox', 'Fossil', 'Starter', 'Mega', 'Gmax'];
-    const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, gift: false, shiny: false, holding: false};
+    const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, gift: false, shiny: false, holding: false, monthly: false};
 
     const MARKS = {
         ready: ['ready', 'Ready to evolve.'],
@@ -844,7 +844,7 @@
     }
 
     function aboutTab(mon) {
-        const {ability, nature, gift} = mon;
+        const {ability, nature, gift, monthly} = mon;
         const date = mon.caught && !Number.isNaN(+dateOf(mon.caught)) && dateOf(mon.caught).toLocaleDateString('en-US', {dateStyle: 'long'});
         // A value with a tip is a button, so that the keyboard can reach it.
         const facts = [
@@ -854,6 +854,7 @@
             ['Defeated', number(mon.defeated)],
             gift ? [gift.from ? 'Gift from' : 'Gift', gift.from || ago(mon.caught), date && `Opened on ${date}.`]
                 : ['Caught', ago(mon.caught), date && `Caught on ${date}.`],
+            ...(monthly ? [['Challenge', typeof monthly === 'string' ? monthly : 'Monthly']] : []),
         ];
         return [
             el('dl', {class: 'facts'}, ...facts.map(([name, value, tip]) => el('div', {'data-tip': tip || undefined},

@@ -46,7 +46,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 /* A low window with a large collection */
 #sky.low .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* No room for the sky */
-#sky.timeless { padding-block: 10px 18px; }
+#sky.timeless { padding-block: 6px 10px; }
 #sky.timeless :is(canvas, #clock) { display: none; }
 #sky.timeless #count { position: static; color: var(--text-muted); opacity: 1; }
 .idle { visibility: hidden; }
@@ -468,15 +468,21 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
     #pc-xp { margin-top: 8px; }
     #panel-tabs { margin-top: 10px; }
 }
-@media (max-height: 684px), (max-width: 760px) and (max-height: 719px) {
-    #filters { gap: 5px; }
-    #still { margin-top: 7px; }
-    #filters .px-heading ~ .px-heading { margin-top: 12px; }
-    .sidebar .px-switch { min-height: 31px; }
-    .sidebar-actions { gap: 4px; }
+@media (max-height: 740px), (max-width: 760px) and (max-height: 719px) {
+    #filters { gap: 4px; }
+    #still { margin-top: 6px; }
+    #filters .px-heading ~ .px-heading { margin-top: 10px; }
+    .sidebar .px-switch { min-height: 30px; padding-block: 3px; }
+    .sidebar-actions { gap: 4px; padding-top: 8px; }
     #clear-filters { min-height: 34px; padding-block: 5px; }
 }
-@media (max-height: 625px) { .sidebar-actions { padding-top: 6px; } }
+@media (max-height: 645px) {
+    #filters { gap: 2px; }
+    #still { margin-top: 3px; }
+    #filters .px-heading ~ .px-heading { margin-top: 4px; }
+    .sidebar .px-switch { min-height: 26px; padding-block: 2px; }
+    .sidebar-actions { gap: 2px; padding-top: 4px; }
+}
 @media (max-height: 639px) {
     #pc-picture { height: 84px; }
     #panel-tabs .px-tab { padding-bottom: 8px; }
@@ -511,6 +517,8 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
     #filters #sky.timeless { padding-block: 2px 8px; }
     #filters .idle { display: none; }
     .switches { grid-template-columns: 1fr auto; column-gap: 14px; }
+    /* An odd final switch spans both columns so a long label never clips. */
+    .switches > :last-child:nth-child(odd) { grid-column: 1 / -1; }
     :root { --columns: 6; --box-width: calc(100vw - 2 * var(--gutter) + 16px); }
     .panel-open .main-content .top-bar { margin-right: var(--gutter); }
     .panel-open .main-content .content-scroll { margin-right: 0; }
