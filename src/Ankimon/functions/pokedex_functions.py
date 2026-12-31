@@ -1885,16 +1885,18 @@ def check_evolution_for_pokemon(
                                     pkmn_data = None
                                 if pkmn_data and "attacks" in pkmn_data:
                                     p_attacks = pkmn_data["attacks"]
+                            from .move_locks import parse_moves
+
+                            parsed_attacks = parse_moves(p_attacks)
                             if (
                                 required_move
-                                and p_attacks
+                                and parsed_attacks
                                 and any(
-                                    isinstance(a, str)
-                                    and a.lower().replace(" ", "").replace("-", "")
+                                    a.lower().replace(" ", "").replace("-", "")
                                     == required_move.lower()
                                     .replace(" ", "")
                                     .replace("-", "")
-                                    for a in p_attacks
+                                    for a in parsed_attacks
                                 )
                             ):
                                 knows_move = True
