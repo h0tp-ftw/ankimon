@@ -556,7 +556,7 @@ def animations(pc):
         switch(False)
         pc.open("golbat", "Evolution")
         pc.click("#clear-search")
-        pc.until(lambda: len(pc.ids()), pc.room(), "Pokémon in the box")
+        pc.until(lambda: len(pc.ids()), 30, "Pokémon beside the details")
         animated, box = gifs(), pc.ids()
         # Without downloaded sprites there are no animated ones.
         assert animated > 20 or not os.environ.get("ANKIMON_SPRITE_CACHE"), animated
@@ -1134,6 +1134,7 @@ def chosen_in_sight(pc):
     # The chosen one is still there with more rows, as without sprites.
     pc.click(f'.mon[data-id="{second[-1]}"]')
     pc.says("#pc-name", pc.name(second[-1]))
+    pc.until(pc.room, 30, "places beside the details")
     pc.services.settings.set("gui.show_sprites_across_ankimon", False)
     pc.window.apply_theme()
     pc.window.push_screen_data()  # As when the player comes back from Settings
@@ -1149,8 +1150,10 @@ def chosen_in_sight(pc):
     assert pc.text("#box-number") == number
     # Neither do the page keys while the details cover the box in a narrow window.
     pc.press(Key.Key_Escape)
+    pc.until(pc.room, 45, "places in the box")
     pc.window.resize(700, 720)
     pc.until(lambda: pc.read("innerWidth"), 700, "window size")
+    pc.settle()
     # The box gets other Pokémon with its new size.
     fits = ("(style => style.getPropertyValue('--columns') * style.getPropertyValue('--rows')"
             " === document.querySelectorAll('.mon').length)(getComputedStyle(document.querySelector('#box')))")
