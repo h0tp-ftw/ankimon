@@ -552,8 +552,7 @@
             entry: ({id, name}) => ({id: Number(id), name}),
             // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
             tile: (className, id, name) => wishlistTile(className, id, name,
-                `../${id > 20000 ? 'addon_sprites/pokemon' : 'user_files/sprites'}/front_default/${id}.png`,
-                '../user_files/sprites/front_default/0.png'),
+                pokemonSprite(id), pokemonSprite(0)),
             title: ({id, name}) => `${name} (#${id})`,
             picker: 'Catch wishlist',
             search: 'Search any Pokémon',

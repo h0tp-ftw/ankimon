@@ -33,6 +33,7 @@ from .settings import (
     HUD_TOGGLE_AUTO_SYNC_KEYS,
 )
 from ..functions.gui_functions import set_window_icon
+from ..functions.sprite_settings import sprites_shown
 
 
 # create_rounded_pixmap function remains the same
@@ -659,7 +660,7 @@ class SettingsWindow(QMainWindow):
             items_web = singletons._items_web_window
             if is_alive(items_web):
                 items_web.apply_theme()
-                show_sprites = self.config.get("gui.show_sprites_across_ankimon", True)
+                show_sprites = sprites_shown(self.config)
                 # The web shell exposes refresh_content() to rebuild its UI
                 # based on the current sprite setting.
                 if hasattr(items_web, "refresh_content"):

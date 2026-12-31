@@ -18,6 +18,7 @@ PROFILE_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "profile.js"
 TEAM_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "team.js"
 PC_JS = ROOT / "src" / "Ankimon" / "ankimon_pc_web" / "pc.js"
 PC_EVOLUTION_JS = PC_JS.with_name("evolution.js")
+SPRITES_JS = ROOT / "src" / "Ankimon" / "web" / "pokemon-sprites.js"
 HISTORY_JS = ROOT / "src" / "Ankimon" / "ankimon_mobile_web" / "history.js"
 NODE = shutil.which("node")
 
@@ -314,8 +315,9 @@ process.stdout.write(JSON.stringify({
 def test_team_animation_falls_back_to_its_own_static_sprite(static, animated):
     """A missing animation shows the static sprite, then the placeholder."""
     source = TEAM_JS.read_text(encoding="utf-8")
-    start = source.index("const GIF_NAMES")
-    code = source[start : source.index("function num(", start)]
+    start = source.index("function spriteUrl(")
+    code = SPRITES_JS.read_text(encoding="utf-8")
+    code += source[start : source.index("function num(", start)]
     base = "../user_files/sprites/front_default/"
     probe = """
 const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
