@@ -764,6 +764,250 @@ def test_normal_and_developer_mirror_cannot_bypass_pairing(mobile, paired):
         assert dev.get_pending_mobile_count() == 2
 
 
+@pytest.mark.parametrize(
+    "source_name,other_name",
+    [
+        ("ankimon.db", "ankimonDEV.db"),
+        ("ankimonDEV.db", "ankimon.db"),
+    ],
+)
+def test_dismiss_mirrors_resolved_reviews_to_other_save(
+    mobile, source_name, other_name
+):
+    s = mobile
+    db_cls = type(s.db)
+    source_path = s.db.db_path.with_name(source_name)
+    other_path = s.db.db_path.with_name(other_name)
+
+    def _rows_by_revlog(db):
+        return {
+            revlog_id: (resolved, resolved_at)
+            for revlog_id, resolved, resolved_at in db.execute(
+                "SELECT revlog_id, resolved, resolved_at FROM pending_mobile_battles"
+            ).fetchall()
+        }
+
+    with (
+        closing(db_cls(db_path=source_path)) as source,
+        closing(db_cls(db_path=other_path)) as other,
+    ):
+        source.queue_mobile_battles(
+            [
+                {"id": 600, "cid": 1, "ease": 3, "time": 1, "type": 1},
+                {"id": 601, "cid": 2, "ease": 3, "time": 1, "type": 1},
+            ]
+        )
+        other.queue_mobile_battles(
+            [
+                {"id": 600, "cid": 1, "ease": 3, "time": 1, "type": 1},
+                {"id": 601, "cid": 2, "ease": 3, "time": 1, "type": 1},
+                {"id": 602, "cid": 3, "ease": 3, "time": 1, "type": 1},
+            ]
+        )
+        pending_before = source.get_pending_mobile_count()
+        assert pending_before >= 2
+
+        dismissed = s.sync.dismiss_mobile_reviews(source)
+        assert dismissed == pending_before
+        assert source.get_pending_mobile_count() == 0
+
+        source_rows = _rows_by_revlog(source)
+        other_rows = _rows_by_revlog(other)
+        assert other_rows[600] == source_rows[600]
+        assert other_rows[601] == source_rows[601]
+        assert other_rows[600][0] == 1 and other_rows[600][1] is not None
+        assert other_rows[601][0] == 1 and other_rows[601][1] is not None
+        # Unrelated pending review in the sibling save stays pending.
+        assert other_rows[602] == (0, None)
+
+        # Undo stays scoped to the open save (matching bulk/defeat/catch).
+        receipt = s.undo.latest(source)
+        assert receipt is not None
+        assert s.undo.undo(source, receipt["id"]) == pending_before
+        assert source.get_pending_mobile_count() == pending_before
+        other_after_undo = _rows_by_revlog(other)
+        assert other_after_undo[600][0] == 1
+        assert other_after_undo[601][0] == 1
+        assert other_after_undo[602] == (0, None)
+
+
+def test_dismiss_rollback_leaves_other_save_pending(mobile, monkeypatch):
+    s = mobile
+    called = []
+    monkeypatch.setattr(
+        s.db,
+        "sync_resolutions_to_other_db",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+    with closing(type(s.db)(db_path=s.db.db_path.with_name("ankimonDEV.db"))) as dev:
+        _queue(dev, 3)
+        with s.db._get_connection() as conn:
+            conn.execute(
+                "CREATE TRIGGER fail_dismiss_undo BEFORE INSERT ON metadata "
+                "WHEN NEW.key='mobile_undo' "
+                "BEGIN SELECT RAISE(ABORT, 'undo blocked'); END"
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="undo blocked"):
+            s.sync.dismiss_mobile_reviews(s.db)
+        assert s.db.get_pending_mobile_count() == 3
+        assert dev.get_pending_mobile_count() == 3
+        assert called == []
+
+
+@pytest.mark.parametrize("paired", ["normal", "dev"])
+def test_dismiss_does_not_mirror_when_paired(mobile, monkeypatch, paired):
+    s = mobile
+    if paired == "normal":
+        monkeypatch.setattr(
+            s.services,
+            "_save_sync",
+            SimpleNamespace(mobile_permission=lambda _db: ("scan", 1)),
+            raising=False,
+        )
+    with closing(type(s.db)(db_path=s.db.db_path.with_name("ankimonDEV.db"))) as dev:
+        _queue(dev, 3)
+        path = s.game.pairing_path(s.db.db_path if paired == "normal" else dev.db_path)
+        path.parent.mkdir()
+        path.write_text("{}")
+        assert s.sync.dismiss_mobile_reviews(s.db) == 3
+        assert s.db.get_pending_mobile_count() == 0
+        assert dev.get_pending_mobile_count() == 3
+
+
+def test_dismiss_with_no_pending_reviews_skips_mirror(mobile, monkeypatch):
+    s = mobile
+    with s.db._get_connection() as conn:
+        conn.execute("UPDATE pending_mobile_battles SET resolved=1, resolved_at=1")
+    called = []
+    monkeypatch.setattr(
+        s.db,
+        "sync_resolutions_to_other_db",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+    assert s.sync.dismiss_mobile_reviews(s.db) == 0
+    assert called == []
+
+
+def test_dismiss_mirror_chunks_under_constrained_sqlite_variable_limit(
+    mobile, monkeypatch
+):
+    s = mobile
+    db_cls = type(s.db)
+    source_path = s.db.db_path
+    other_path = source_path.with_name("ankimonDEV.db")
+    real_connect = sqlite3.connect
+
+    class _LimitedConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def execute(self, sql, params=()):
+            if len(params) > 999:
+                raise sqlite3.OperationalError("too many SQL variables")
+            return self._inner.execute(sql, params)
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self._inner.__exit__(*exc)
+
+    def limited_connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        if hasattr(conn, "setlimit") and hasattr(
+            sqlite3, "SQLITE_LIMIT_VARIABLE_NUMBER"
+        ):
+            conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+            return conn
+        return _LimitedConn(conn)
+
+    monkeypatch.setattr(sqlite3, "connect", limited_connect)
+    monkeypatch.setattr(s.sync.time, "time", lambda: 1234.567)
+
+    reviews = [
+        {"id": 600 + i, "cid": 1 + i, "ease": 3, "time": 1, "type": 1}
+        for i in range(1005)
+    ]
+    with (
+        closing(db_cls(db_path=source_path)) as source,
+        closing(db_cls(db_path=other_path)) as other,
+    ):
+        source.queue_mobile_battles(reviews)
+        other.queue_mobile_battles(reviews)
+        pending_before = source.get_pending_mobile_count()
+        assert pending_before >= 1005
+
+        dismissed = s.sync.dismiss_mobile_reviews(source)
+        assert dismissed == pending_before
+        assert source.get_pending_mobile_count() == 0
+        assert other.get_pending_mobile_count() == 0
+
+        expected_ts = int(1234.567 * 1000)
+        other_rows = other.execute(
+            "SELECT revlog_id, resolved, resolved_at FROM pending_mobile_battles"
+        ).fetchall()
+        assert len(other_rows) == 1005
+        assert all(resolved == 1 and resolved_at == expected_ts for _, resolved, resolved_at in other_rows)
+
+
+def test_dismiss_mirror_preserves_already_resolved_sibling_undo(mobile, monkeypatch):
+    s = mobile
+    db_cls = type(s.db)
+    source_path = s.db.db_path
+    other_path = source_path.with_name("ankimonDEV.db")
+
+    def _rows_by_revlog(db):
+        return {
+            revlog_id: (resolved, resolved_at)
+            for revlog_id, resolved, resolved_at in db.execute(
+                "SELECT revlog_id, resolved, resolved_at FROM pending_mobile_battles"
+            ).fetchall()
+        }
+
+    with (
+        closing(db_cls(db_path=source_path)) as source,
+        closing(db_cls(db_path=other_path)) as other,
+    ):
+        other.queue_mobile_battles(
+            [
+                {"id": 600, "cid": 1, "ease": 3, "time": 1, "type": 1},
+                {"id": 603, "cid": 4, "ease": 3, "time": 1, "type": 1},
+            ]
+        )
+        monkeypatch.setattr(s.sync.time, "time", lambda: 1000.0)
+        assert s.sync.dismiss_mobile_reviews(other) == 2
+        other_receipt = s.undo.latest(other)
+        assert other_receipt is not None
+
+        source.queue_mobile_battles(
+            [
+                {"id": 600, "cid": 1, "ease": 3, "time": 1, "type": 1},
+                {"id": 601, "cid": 2, "ease": 3, "time": 1, "type": 1},
+            ]
+        )
+        other.queue_mobile_battles(
+            [{"id": 601, "cid": 2, "ease": 3, "time": 1, "type": 1}]
+        )
+
+        monkeypatch.setattr(s.sync.time, "time", lambda: 2000.0)
+        s.sync.dismiss_mobile_reviews(source)
+
+        other_rows = _rows_by_revlog(other)
+        assert other_rows[600] == (1, 1_000_000)
+        assert other_rows[603] == (1, 1_000_000)
+        assert other_rows[601] == (1, 2_000_000)
+
+        assert s.undo.undo(other, other_receipt["id"]) == 2
+        other_after_undo = _rows_by_revlog(other)
+        assert other_after_undo[600] == (0, None)
+        assert other_after_undo[603] == (0, None)
+        assert other_after_undo[601] == (1, 2_000_000)
+
+
 def test_two_computers_can_see_the_same_reviews_without_a_fork(peers):
     from Ankimon.pyobj.database_manager import AnkimonDB
     from Ankimon.functions import mobile_sync, mobile_undo

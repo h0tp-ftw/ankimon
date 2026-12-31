@@ -1285,11 +1285,29 @@ def _pay_trainer(db, settings, card, terms, reviews, xp, after_commit):
 
 
 def dismiss_mobile_reviews(db):
-    with mobile_sync_guard(), _mobile_transaction(db, kind="dismiss") as (conn, _):
-        count = conn.execute(
-            "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0",
-            (int(time.time() * 1000),),
-        ).rowcount
+    now_ms = int(time.time() * 1000)
+    with mobile_sync_guard():
+        with _mobile_transaction(db, kind="dismiss") as (conn, _):
+            revlog_ids = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT revlog_id FROM pending_mobile_battles WHERE resolved=0"
+                ).fetchall()
+            ]
+            count = 0
+            for i in range(0, len(revlog_ids), 500):
+                chunk = revlog_ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                count += conn.execute(
+                    f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? "
+                    f"WHERE resolved=0 AND revlog_id IN ({placeholders})",
+                    (now_ms, *chunk),
+                ).rowcount
+        if revlog_ids:
+            try:
+                db.sync_resolutions_to_other_db(revlog_ids, now_ms)
+            except Exception:
+                pass
     return count
 
 
