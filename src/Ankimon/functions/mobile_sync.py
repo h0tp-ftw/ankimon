@@ -1165,9 +1165,8 @@ def _load_pending_encounter(
         if values is None:
             continue
         if not isinstance(values, dict) or not all(
-            _is_plain_int(v) and v >= 0
-            for s, v in values.items()
-            if s in _PENDING_ENCOUNTER_BASE_STATS
+            _is_plain_int(values.get(s)) and values[s] >= 0
+            for s in _PENDING_ENCOUNTER_BASE_STATS
         ):
             return None
     ability = data.get("ability")
@@ -1241,7 +1240,7 @@ def _load_pending_encounter(
 
 
 def _restore_pending_enemy(saved: dict):
-    """Hydrate a validated pending encounter dict into a PokemonObject with saved HP."""
+    """Hydrate a validated pending encounter dict into a PokemonObject at full HP."""
     from ..pyobj.pokemon_obj import PokemonObject
 
     enemy = PokemonObject(
@@ -2096,7 +2095,7 @@ def _run_mobile_battles_impl(
                 break
 
         # The reviews ran out first. They all stay in the queue, and the wild
-        # Pokémon and its remaining HP are saved so the next sync resumes it.
+        # Pokémon is saved so the next sync replays against it.
         unfinished = comp_hp_after > 0 and enemy_hp_after > 0
         if unfinished:
             _save_pending_encounter(

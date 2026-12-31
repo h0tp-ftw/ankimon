@@ -1246,3 +1246,33 @@ def test_blocked_commit_on_standalone_pending_encounter_rolls_back(mobile):
 
         assert other.set_config_value("trainer.cash", 77)
     assert s.db.get_config_value("trainer.cash") == 77
+
+
+@pytest.mark.parametrize("spread", ["ev", "iv"])
+def test_load_pending_encounter_rejects_partial_ev_or_iv(mobile, spread):
+    """A saved snapshot missing any of the 6 stats must be ignored instead of crashing replay."""
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+    s = mobile
+    enemy = PokemonObject(
+        type=["Normal"],
+        name="eevee",
+        id=133,
+        shiny=False,
+        level=5,
+        ability="Run Away",
+        gender="N",
+        growth_rate="medium-fast",
+        captured_date=None,
+        tier="Normal",
+        individual_id="wild-partial-spread",
+    )
+    assert s.sync._save_pending_encounter(s.db, enemy, first_review_id=700) is True
+    saved = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved is not None
+    assert s.sync._load_pending_encounter(s.db, first_review_id=700) is not None
+
+    corrupted = dict(saved)
+    corrupted[spread] = {"hp": 0}
+    s.db.set_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY, corrupted)
+    assert s.sync._load_pending_encounter(s.db, first_review_id=700) is None

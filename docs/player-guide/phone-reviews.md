@@ -58,7 +58,7 @@ No. **Pause & Save** only leaves the replay. The button is often called "pause a
 
 The battle on the screen isn't saved, so its reviews stay in the queue. Press **Start Replay** to fight again. Battles you already finished keep their rewards.
 
-Normally the same wild Pokémon is waiting. Your levels, team, settings and the day's review count play a part too, so finish a battle against a rare one on the same day, before you change anything.
+An unfinished wild Pokémon is saved with its waiting reviews, so the same wild Pokémon waits for you across syncs, level-ups, and day changes. Your team and settings still play a part in the replay.
 
 A sync doesn't finish a paused replay, even with **Synced battles** set to **Auto-resolve**, as long as it was already set that way when you played. If you switch to Auto-resolve after pausing, finish the replay first. This is safe since 2.8.2-E. Older versions could use up the reviews of an unfinished battle, so update first.
 
@@ -72,7 +72,7 @@ Since 2.8.2-E nothing is lost. The page says that the wild Pokémon is still sta
 2. Review more on your phone or AnkiWeb and sync there.
 3. Press **Sync & Refresh** on your computer, then **Start Replay**.
 
-The battle starts again from its first review and now has more turns. Do this on the same day: later, a different wild Pokémon can appear. You can also pick another attacker, who may win with the reviews you have.
+The battle starts again from its first review and now has more turns, against the same saved wild Pokémon. You can also pick another attacker, who may win with the reviews you have.
 
 **Auto-Resolve All** works the same way: the last battle isn't saved if it can't be finished, and its reviews keep waiting. Reviews on this computer don't help here. They go into your normal battle.
 
