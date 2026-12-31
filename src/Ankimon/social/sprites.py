@@ -25,26 +25,24 @@ def _read_png_data_uri(path: Path, allowed_root: Path) -> str | None:
         return None
 
 
-@lru_cache(maxsize=256)
-def _load_trainer_uri(addon_dir_str: str, sprite_name: str) -> str | None:
+def _load_trainer_uri(addon_dir: Path, sprite_name: str) -> str | None:
     if not _SAFE_SPRITE_RE.fullmatch(sprite_name):
         return None
-    trainers_dir = Path(addon_dir_str) / "addon_sprites" / "trainers"
+    trainers_dir = addon_dir / "addon_sprites" / "trainers"
     return _read_png_data_uri(trainers_dir / f"{sprite_name}.png", trainers_dir)
 
 
-@lru_cache(maxsize=256)
 def _load_pokemon_uri(
-    addon_dir_str: str,
-    user_path_str: str,
+    addon_dir: Path,
+    user_path: Path,
     species_id: int,
     shiny: bool,
 ) -> str | None:
     if not (1 <= species_id <= 2000):
         return None
 
-    addon_pkmn = Path(addon_dir_str) / "addon_sprites" / "pokemon"
-    user_sprites = Path(user_path_str) / "sprites"
+    addon_pkmn = addon_dir / "addon_sprites" / "pokemon"
+    user_sprites = user_path / "sprites"
 
     candidates: list[tuple[Path, Path]] = []
     if shiny:
