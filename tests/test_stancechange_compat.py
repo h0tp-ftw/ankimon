@@ -44,6 +44,7 @@ def hook_env(monkeypatch):
         OPPONENT="opponent",
         MOVE_TARGET_SELF=[],
         MUTATOR_CHANGE_STATS="change_stats",
+        TRANSFORM="transform",
     )
     monkeypatch.setitem(sys.modules, constants.__name__, constants)
 
@@ -168,6 +169,7 @@ def hook_env(monkeypatch):
             "_install_ohko_reversal_flail_logic": lambda: None,
             "_install_ramping_moves": lambda: None,
             "_install_stancechange_compat": lambda: None,
+            "_install_transform": lambda: None,
             "_install_two_turn_release": lambda: None,
         },
         "abilities": {"install": lambda: None},

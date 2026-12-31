@@ -157,6 +157,7 @@ def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
     """Preview the current matchup on a private copy. Never roll or play a turn."""
     from ..poke_engine.find_state_instructions import user_moves_first
     from ..functions.smart_move_selection import _build_state
+    from .battle_state import active_battle_moves
     from .patches.abilities import held_item_works
 
     if not items or not enemy or min(main.current_hp, enemy.hp) <= 0:
@@ -168,7 +169,9 @@ def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
         return {}
     candidates = {key: normalize_name(key) for key in items}
     matches = {}
-    attacks = list(_item_preview_moves(state, attacker.attacks))
+    user_moves = active_battle_moves(state, constants.USER, attacker, defender, 0)
+    enemy_moves = active_battle_moves(state, constants.OPPONENT, defender, attacker, 0)
+    attacks = list(_item_preview_moves(state, user_moves))
     _battle_item_attacks(state, attacks, candidates, matches)
 
     # Compare defenses against the same incoming move before either item
@@ -177,7 +180,7 @@ def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
     incoming.user, incoming.opponent = state.opponent, state.user
     held, player.item = player.item, None
     try:
-        threats = list(_item_preview_moves(incoming, defender.attacks))
+        threats = list(_item_preview_moves(incoming, enemy_moves))
     finally:
         player.item = held
     _battle_item_defenses(state, attacks, threats, candidates, matches)

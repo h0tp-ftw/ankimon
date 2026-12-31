@@ -12,6 +12,7 @@ from .battle import simulate_battle_with_poke_engine
 from .battle_state import (
     COMPANION_SWITCH,
     _AnkimonEngineState,
+    active_battle_moves,
     clear_active_pokemon_confusion,
     clear_active_pokemon_status,
     current_wild_types,
@@ -19,6 +20,7 @@ from .battle_state import (
     locked_in_moves,
     pending_two_turn_moves,
     prepare_battle_state,
+    random_battle_moves,
     reset_side,
     reset_stat_boosts,
     switch_out_ability,
@@ -26,6 +28,7 @@ from .battle_state import (
     sync_active_pokemon_item,
     sync_active_pokemon_stats,
     round_interrupts_status_rest,
+    transformed_appearance,
 )
 from .ankimon_mechanics import (
     BattleItemMatch,
@@ -38,6 +41,8 @@ from .patches.items import _apply_entry_item
 from .battle_state import _apply_switch_in_effects
 from .patches.moves import (
     ME_FIRST,
+    MUTATOR_TRANSFORM,
+    TransformedAppearance,
     _ME_FIRST_BOOST_KEY,
     _me_first_can_copy,
     _resolve_me_first_move,

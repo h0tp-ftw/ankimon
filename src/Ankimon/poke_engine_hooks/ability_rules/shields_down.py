@@ -41,7 +41,11 @@ _shields_up = ContextVar("ankimon_shields_up", default={})
 
 def in_meteor_form(pokemon):
     """Whether ``pokemon`` is a Minior whose shields are up. No one else has any."""
-    if pokemon.ability != SHIELDS_DOWN or not pokemon.id.startswith(_CORE):
+    if (
+        pokemon.ability != SHIELDS_DOWN
+        or not pokemon.id.startswith(_CORE)
+        or constants.TRANSFORM in getattr(pokemon, "volatile_status", ())
+    ):
         return False
     began_up = _shields_up.get().get(pokemon)
     return pokemon.hp * 2 > pokemon.maxhp if began_up is None else began_up
@@ -73,7 +77,11 @@ def _stats_shown(pokemon):
     the stats, as the raw base-stat ratios suggest, would let one stat's
     training drag the others along.
     """
-    if pokemon.ability != SHIELDS_DOWN or not pokemon.id.startswith(_CORE):
+    if (
+        pokemon.ability != SHIELDS_DOWN
+        or not pokemon.id.startswith(_CORE)
+        or constants.TRANSFORM in getattr(pokemon, "volatile_status", ())
+    ):
         return {}
     shields_up = in_meteor_form(pokemon)
     if shields_up == (pokemon.id == _METEOR):

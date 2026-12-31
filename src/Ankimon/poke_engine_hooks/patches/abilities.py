@@ -394,51 +394,80 @@ def _refresh_booster_energy(mutator):
         )
 
 
-def _apply_entry_ability(mutator, side, other):
-    """Apply the entrant's ability, including Ankimon's Intimidate interactions."""
+def _entry_ability_instructions(state, side, other):
+    """Reversible instructions for an entrant's switch-in ability (excluding Trace/Imposter)."""
     from .items import _effective_boost
 
-    entrant = mutator.get_side(side).active
-    foe = mutator.get_side(other).active
-    apply_trace(entrant, foe)
+    entrant = getattr(state, side).active
+    foe = getattr(state, other).active
+    if effective_ability(entrant, foe) is None:
+        return []
     if entrant.ability == "intimidate":
         if constants.SUBSTITUTE in foe.volatile_status:
-            return
+            return []
         if foe.ability == "contrary":
-            mutator.boost(
-                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1)
+            delta = _effective_boost(foe, constants.ATTACK, 1)
+            return (
+                [(constants.MUTATOR_BOOST, other, constants.ATTACK, delta)]
+                if delta
+                else []
             )
-            return
         if foe.attack_boost == -constants.MAX_BOOSTS:
-            return
+            return []
         if foe.ability == "guarddog":
-            mutator.boost(
-                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1)
+            delta = _effective_boost(foe, constants.ATTACK, 1)
+            return (
+                [(constants.MUTATOR_BOOST, other, constants.ATTACK, delta)]
+                if delta
+                else []
             )
-            return
         if foe.ability == "simple":
-            mutator.boost(
-                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, -2)
+            delta = _effective_boost(foe, constants.ATTACK, -2)
+            return (
+                [(constants.MUTATOR_BOOST, other, constants.ATTACK, delta)]
+                if delta
+                else []
             )
-            return
         if (
             foe.ability == "mirrorarmor"
             and foe.item not in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
         ):
-            mutator.boost(
-                side, constants.ATTACK, _effective_boost(entrant, constants.ATTACK, -1)
+            delta = _effective_boost(entrant, constants.ATTACK, -1)
+            return (
+                [(constants.MUTATOR_BOOST, side, constants.ATTACK, delta)]
+                if delta
+                else []
             )
-            return
         if foe.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS:
             if foe.ability == "klutz":
-                mutator.boost(other, constants.ATTACK, -1)
-            return
-    mutator.apply(
+                return [(constants.MUTATOR_BOOST, other, constants.ATTACK, -1)]
+            return []
+    return list(
         instruction_generator.ability_on_switch_in(
-            entrant.ability, mutator.state, side, entrant, other, foe
+            entrant.ability, state, side, entrant, other, foe
         )
         or ()
     )
+
+
+def _apply_entry_ability(mutator, side, other):
+    """Apply the entrant's ability, including Trace, Imposter and Intimidate."""
+    entrant = mutator.get_side(side).active
+    foe = mutator.get_side(other).active
+    if entrant.ability == "imposter" and effective_ability(entrant, foe) == "imposter":
+        from .moves import _copied_boosts_from_payload, _transform_instructions
+
+        instrs = _transform_instructions(mutator, side)
+        if instrs:
+            entry_boosts = getattr(
+                mutator.state, "_ankimon_entry_transform_boosts", None
+            )
+            if isinstance(entry_boosts, dict):
+                entry_boosts[side] = _copied_boosts_from_payload(instrs[0][2])
+            mutator.apply(instrs)
+        return
+    apply_trace(entrant, foe)
+    mutator.apply(_entry_ability_instructions(mutator.state, side, other))
 
 
 # --- Reactions to a landed hit ---------------------------------------------------

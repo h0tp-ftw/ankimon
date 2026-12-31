@@ -198,6 +198,7 @@
   "effect_weather_change": "¡El clima cambió a {weather}!",
   "battle_effect_weather_start": "¡El clima cambió a {weather}!",
   "battle_effect_ability_traced": "¡{pokemon_name} copió la habilidad {ability} de {foe_name}!",
+  "battle_effect_transformed": "¡{pokemon_name} se transformó en {target_name}!",
   "battle_effect_weather_end": "¡El clima {weather} ha terminado!",
   "your_pokemon": "Tu Pokémon",
   "enemy_pokemon": "El Pokémon rival",

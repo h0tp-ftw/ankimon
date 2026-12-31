@@ -198,6 +198,7 @@
   "effect_weather_change": "天気が{weather}になった！",
   "battle_effect_weather_start": "天気が{weather}になった！",
   "battle_effect_ability_traced": "{pokemon_name}は {foe_name}の {ability}を トレースした！",
+  "battle_effect_transformed": "{pokemon_name}は{target_name}に変身した！",
   "battle_effect_weather_end": "{weather}の天気が終わった！",
   "your_pokemon": "あなたのポケモン",
   "enemy_pokemon": "相手のポケモン",

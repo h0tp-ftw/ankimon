@@ -7,6 +7,7 @@ import copy
 import math
 import random
 from functools import partial
+from typing import NamedTuple
 
 from ...poke_engine import constants, instruction_generator
 from ...poke_engine.helpers import normalize_name
@@ -218,14 +219,17 @@ def _me_first_can_copy(move):
     )
 
 
-def sample_me_first_copy_source(enemy_pokemon, user_move):
+def sample_me_first_copy_source(enemy_pokemon, user_move, attacks=None):
     """Choose a copyable move when the opponent's action was suppressed."""
     if normalize_name(str(user_move or "")) != ME_FIRST:
         return None
     from ...poke_engine.find_state_instructions import lookup_move
 
+    source_attacks = (
+        attacks if attacks is not None else getattr(enemy_pokemon, "attacks", None)
+    )
     candidates = []
-    for attack in getattr(enemy_pokemon, "attacks", None) or []:
+    for attack in source_attacks or []:
         try:
             move = lookup_move(normalize_name(attack))
         except KeyError:
@@ -764,6 +768,8 @@ def _install_stancechange_compat():
     def patched_stancechange(
         state, attacking_side, attacking_move, attacking_pokemon, defending_pokemon
     ):
+        if constants.TRANSFORM in getattr(attacking_pokemon, "volatile_status", ()):
+            return None
         original_id = attacking_pokemon.id
         if original_id not in ("aegislashshield", "aegislash", "aegislashblade"):
             return original_stancechange(
@@ -934,3 +940,302 @@ def _install_fixed_damage_moves():
     calculate_damage._ankimon_fixed_damage_moves = True
     damage_calculator._calculate_damage = calculate_damage
     find_state_instructions._calculate_damage = calculate_damage
+
+
+MUTATOR_TRANSFORM = "_ankimon_transform"
+_TRANSFORM_VERSION = 1
+
+
+class TransformedAppearance(NamedTuple):
+    """Visual identity copied by Transform for battle sprites (never persisted)."""
+
+    id: int
+    name: str
+    shiny: bool
+    gender: str
+
+    def get_sprite_path(self, side, sprite_type):
+        from ...functions.sprite_functions import get_sprite_path
+
+        return get_sprite_path(
+            side,
+            sprite_type,
+            self.id,
+            self.shiny,
+            self.gender,
+            pokemon_name=self.name,
+        )
+
+
+def _freeze_moves(moves):
+    return tuple(
+        tuple(sorted(move.items()))
+        for move in (moves or ())
+        if isinstance(move, dict) and move.get(constants.ID)
+    )
+
+
+def _copied_transform_moves(defender):
+    from ...poke_engine.data import all_move_json
+
+    copied = tuple(
+        (
+            (constants.CURRENT_PP, 5),
+            (constants.DISABLED, False),
+            (constants.ID, move[constants.ID]),
+        )
+        for move in (getattr(defender, "moves", None) or ())
+        if isinstance(move, dict) and move.get(constants.ID) in all_move_json
+    )
+    if copied:
+        return copied
+    return (
+        (
+            (constants.CURRENT_PP, 5),
+            (constants.DISABLED, False),
+            (constants.ID, "struggle"),
+        ),
+    )
+
+
+def _transform_payload(pokemon, appearance):
+    return (
+        pokemon.id,
+        tuple(pokemon.types),
+        pokemon.attack,
+        pokemon.defense,
+        pokemon.special_attack,
+        pokemon.special_defense,
+        pokemon.speed,
+        pokemon.attack_boost,
+        pokemon.defense_boost,
+        pokemon.special_attack_boost,
+        pokemon.special_defense_boost,
+        pokemon.speed_boost,
+        pokemon.accuracy_boost,
+        pokemon.evasion_boost,
+        pokemon.ability,
+        _freeze_moves(pokemon.moves),
+        pokemon.burn_multiplier,
+        appearance,
+    )
+
+
+def _burn_multiplier_for(ability, attack, special_attack, move_entries):
+    from ...poke_engine.data import all_move_json
+
+    if ability in ("guts", "marvelscale", "quickfeet"):
+        return -2
+    physical = 0
+    for entry in move_entries:
+        move_id = dict(entry).get(constants.ID)
+        move_data = all_move_json.get(move_id)
+        if move_data and move_data.get(constants.CATEGORY) == constants.PHYSICAL:
+            physical += 1
+    mult = min(4, physical)
+    if special_attack > attack:
+        mult = int(mult / 2)
+    return mult
+
+
+def _copied_transform_payload(defender, defender_appearance):
+    move_entries = _copied_transform_moves(defender)
+    shown_stats = {}
+    if getattr(defender, "ability", None) == "shieldsdown":
+        from ..ability_rules.shields_down import _stats_shown
+
+        shown_stats = _stats_shown(defender)
+    attack = shown_stats.get("attack", defender.attack)
+    defense = shown_stats.get("defense", defender.defense)
+    special_attack = shown_stats.get("special_attack", defender.special_attack)
+    special_defense = shown_stats.get("special_defense", defender.special_defense)
+    speed = shown_stats.get("speed", defender.speed)
+    return (
+        defender.id,
+        tuple(defender.types),
+        attack,
+        defense,
+        special_attack,
+        special_defense,
+        speed,
+        defender.attack_boost,
+        defender.defense_boost,
+        defender.special_attack_boost,
+        defender.special_defense_boost,
+        defender.speed_boost,
+        defender.accuracy_boost,
+        defender.evasion_boost,
+        defender.ability,
+        move_entries,
+        _burn_multiplier_for(
+            defender.ability, attack, special_attack, move_entries
+        ),
+        defender_appearance,
+    )
+
+
+def _apply_transform_payload(mutator, side_name, payload, _other_payload):
+    (
+        pokemon_id,
+        types,
+        attack,
+        defense,
+        special_attack,
+        special_defense,
+        speed,
+        attack_boost,
+        defense_boost,
+        special_attack_boost,
+        special_defense_boost,
+        speed_boost,
+        accuracy_boost,
+        evasion_boost,
+        ability,
+        move_entries,
+        burn_multiplier,
+        appearance,
+    ) = payload
+    active = mutator.get_side(side_name).active
+    active.id = pokemon_id
+    active.types = list(types)
+    active.attack = attack
+    active.defense = defense
+    active.special_attack = special_attack
+    active.special_defense = special_defense
+    active.speed = speed
+    active.attack_boost = attack_boost
+    active.defense_boost = defense_boost
+    active.special_attack_boost = special_attack_boost
+    active.special_defense_boost = special_defense_boost
+    active.speed_boost = speed_boost
+    active.accuracy_boost = accuracy_boost
+    active.evasion_boost = evasion_boost
+    active.ability = ability
+    active.moves = [dict(entry) for entry in move_entries]
+    active.burn_multiplier = burn_multiplier
+    appearances = getattr(mutator.state, "_ankimon_transformed_appearances", None)
+    if isinstance(appearances, dict):
+        if appearance is None:
+            appearances.pop(side_name, None)
+        else:
+            appearances[side_name] = appearance
+
+
+def _reverse_transform_payload(mutator, side_name, _new_payload, old_payload):
+    _apply_transform_payload(mutator, side_name, old_payload, _new_payload)
+
+
+def _can_transform(attacker, defender):
+    """Whether ``attacker`` can transform into ``defender`` right now."""
+    if attacker is None or defender is None:
+        return False
+    if attacker.hp <= 0 or defender.hp <= 0:
+        return False
+    if constants.TRANSFORM in attacker.volatile_status:
+        return False
+    if constants.TRANSFORM in defender.volatile_status:
+        return False
+    if constants.SUBSTITUTE in defender.volatile_status:
+        return False
+    return True
+
+
+def _transform_instructions(mutator, attacking_side_string):
+    """Build reversible mutator instructions for Transform (move or Imposter)."""
+    from .abilities import _entry_ability_instructions
+
+    defending_side_string = instruction_generator.opposite_side[attacking_side_string]
+    attacker = mutator.get_side(attacking_side_string).active
+    defender = mutator.get_side(defending_side_string).active
+    if not _can_transform(attacker, defender):
+        return []
+
+    state = mutator.state
+    transformed_appearances = getattr(state, "_ankimon_transformed_appearances", None)
+    old_appearance = (
+        transformed_appearances.get(attacking_side_string)
+        if isinstance(transformed_appearances, dict)
+        else None
+    )
+    side_appearances = getattr(state, "_ankimon_side_appearances", None)
+    defender_appearance = (
+        side_appearances.get(defending_side_string)
+        if isinstance(side_appearances, dict)
+        else None
+    )
+
+    view = getattr(mutator, "_view", None)
+    if view is not None:
+        view.lift()
+    try:
+        old_payload = _transform_payload(attacker, old_appearance)
+        new_payload = _copied_transform_payload(defender, defender_appearance)
+        copied_ability = defender.ability
+    finally:
+        if view is not None:
+            view.show()
+    instrs = [
+        (MUTATOR_TRANSFORM, attacking_side_string, new_payload, old_payload),
+        (
+            constants.MUTATOR_APPLY_VOLATILE_STATUS,
+            attacking_side_string,
+            constants.TRANSFORM,
+        ),
+    ]
+
+    if copied_ability and copied_ability not in ("imposter", "trace"):
+        mutator.apply(instrs)
+        try:
+            entry_instrs = _entry_ability_instructions(
+                state, attacking_side_string, defending_side_string
+            )
+        finally:
+            mutator.reverse(instrs)
+        if entry_instrs:
+            instrs.extend(entry_instrs)
+
+    return instrs
+
+
+def _move_transform(
+    mutator, attacking_side_string, attacking_side, attacking_pokemon, defending_pokemon
+):
+    return _transform_instructions(mutator, attacking_side_string)
+
+
+def _copied_boosts_from_payload(payload):
+    return {
+        "attack": payload[7],
+        "defense": payload[8],
+        "special_attack": payload[9],
+        "special_defense": payload[10],
+        "speed": payload[11],
+        "accuracy": payload[12],
+        "evasion": payload[13],
+    }
+
+
+def _install_transform():
+    """Register reversible Transform support on StateMutator and move_special_effect."""
+    from ...poke_engine.objects import StateMutator
+    from ...poke_engine.special_effects.moves import move_special_effect
+
+    move_special_effect.transform = _move_transform
+
+    current_init = StateMutator.__init__
+    if getattr(current_init, "_ankimon_transform_version", 0) >= _TRANSFORM_VERSION:
+        return
+    original_init = getattr(current_init, "_ankimon_wrapped_function", current_init)
+
+    def patched_init(self, state):
+        original_init(self, state)
+        self.apply_instructions[MUTATOR_TRANSFORM] = partial(
+            _apply_transform_payload, self
+        )
+        self.reverse_instructions[MUTATOR_TRANSFORM] = partial(
+            _reverse_transform_payload, self
+        )
+
+    patched_init._ankimon_transform_version = _TRANSFORM_VERSION
+    patched_init._ankimon_wrapped_function = original_init
+    StateMutator.__init__ = patched_init

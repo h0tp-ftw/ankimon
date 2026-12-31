@@ -588,6 +588,25 @@ class TestWindow(QWidget):
         # per-round counter; incrementing per render double-counted rounds.
         return self._render_battle_scene(tip_fainted=True)
 
+    def _battle_sprite_source(self, pokemon, side):
+        """Return the transformed target appearance during battle, or ``pokemon``."""
+        try:
+            from ..battle_loop import _state
+            from ..poke_engine_hooks import transformed_appearance
+
+            appearance = transformed_appearance(
+                _state.new_state,
+                side,
+                self.main_pokemon,
+                self.enemy_pokemon,
+                getattr(_state, "mutator_full_reset", 0),
+            )
+            if appearance is not None:
+                return appearance
+        except Exception:
+            pass
+        return pokemon
+
     def _render_battle_scene(self, *, tip_fainted):
         """Composite the battle scene (background, sprites, HP bars, CP/BP,
         message box) into a pixmap for the Ankimon Window.
@@ -610,10 +629,14 @@ class TestWindow(QWidget):
         # Scaled to fit a fixed box, aspect preserved. Reading the dimensions
         # back off the scaled pixmaps keeps the draw offsets correct even when
         # a sprite is missing and cannot be scaled at all.
-        pixmap = self._scaled_sprite(self.enemy_pokemon, "front")
+        pixmap = self._scaled_sprite(
+            self._battle_sprite_source(self.enemy_pokemon, "opponent"), "front"
+        )
 
         # Display the Main Pokémon image
-        pixmap2 = self._scaled_sprite(self.main_pokemon, "back")
+        pixmap2 = self._scaled_sprite(
+            self._battle_sprite_source(self.main_pokemon, "user"), "back"
+        )
 
         new_width, new_height = pixmap.width(), pixmap.height()
         new_width2, new_height2 = pixmap2.width(), pixmap2.height()

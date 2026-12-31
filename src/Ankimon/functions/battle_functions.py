@@ -289,6 +289,45 @@ class BattleLog(str):
         return log
 
 
+def _side_display_name(target_side: str, main_pokemon, enemy_pokemon) -> str:
+    if target_side == "user":
+        return (
+            main_pokemon.display_name
+            if (main_pokemon and hasattr(main_pokemon, "display_name"))
+            else "Your Pokemon"
+        )
+    return (
+        enemy_pokemon.display_name
+        if (enemy_pokemon and hasattr(enemy_pokemon, "display_name"))
+        else "Enemy Pokemon"
+    )
+
+
+def _translate_effect_message(translator, key: str, **kwargs) -> str:
+    try:
+        if translator:
+            result = translator.translate(key, **kwargs)
+            if result and result.strip() and result != key:
+                return result
+    except (KeyError, AttributeError, Exception) as e:
+        print(f"Translation error for key '{key}': {e}")
+
+    if (
+        key == "battle_effect_transformed"
+        and "pokemon_name" in kwargs
+        and "target_name" in kwargs
+    ):
+        return f"{kwargs['pokemon_name']} transformed into {kwargs['target_name']}!"
+    if "pokemon_name" in kwargs and "item" in kwargs:
+        return f"{kwargs['pokemon_name']} used up its {kwargs['item']}!"
+    if "pokemon_name" in kwargs and "status_name" in kwargs:
+        if "apply" in key or "still" in key:
+            return f"{kwargs['pokemon_name']} is affected by {kwargs['status_name']}!"
+        elif "remove" in key:
+            return f"{kwargs['pokemon_name']} recovers from {kwargs['status_name']}!"
+    return f"Battle effect: {key}"
+
+
 def _process_battle_effects(
     instructions: list,  # Keep for compatibility but won't use
     translator,
@@ -297,6 +336,11 @@ def _process_battle_effects(
     current_state=None,
     changes=None,
     stated_status_sides=(),
+    transform_copied_boosts=None,
+    entry_change_count=None,
+    entry_transform_copied_boosts=None,
+    turn_transform_copied_boosts=None,
+    skip_entry_transform=False,
 ) -> list:
     """
     Process battle changes with Pokemon names and persistent effect messages.
@@ -312,47 +356,37 @@ def _process_battle_effects(
         effect_messages.append(BattleLine(message, target_side, short=short))
 
     def get_pokemon_name(target_side: str) -> str:
-        if target_side == "user":
-            return (
-                main_pokemon.display_name
-                if (main_pokemon and hasattr(main_pokemon, "display_name"))
-                else "Your Pokemon"
-            )
-        else:
-            return (
-                enemy_pokemon.display_name
-                if (enemy_pokemon and hasattr(enemy_pokemon, "display_name"))
-                else "Enemy Pokemon"
-            )
+        return _side_display_name(target_side, main_pokemon, enemy_pokemon)
 
     def normalize_status_name(status_name: str) -> str:
         return status_name.lower().replace("_", "").replace(" ", "").replace("-", "")
 
     def safe_translate(key: str, **kwargs) -> str:
-        try:
-            if translator:
-                result = translator.translate(key, **kwargs)
-                if result and result.strip() and result != key:
-                    return result
-        except (KeyError, AttributeError, Exception) as e:
-            print(f"Translation error for key '{key}': {e}")
-
-        if "pokemon_name" in kwargs and "item" in kwargs:
-            return f"{kwargs['pokemon_name']} used up its {kwargs['item']}!"
-        if "pokemon_name" in kwargs and "status_name" in kwargs:
-            if "apply" in key or "still" in key:
-                return (
-                    f"{kwargs['pokemon_name']} is affected by {kwargs['status_name']}!"
-                )
-            elif "remove" in key:
-                return (
-                    f"{kwargs['pokemon_name']} recovers from {kwargs['status_name']}!"
-                )
-        return f"Battle effect: {key}"
+        return _translate_effect_message(translator, key, **kwargs)
 
     # Track newly applied statuses/volatiles from changes
     newly_applied_statuses = set()
     newly_applied_volatiles = set()
+    if entry_change_count is not None:
+        entry_copied_remaining = {
+            side: dict(stages)
+            for side, stages in (entry_transform_copied_boosts or {}).items()
+            if isinstance(stages, dict)
+        }
+        turn_copied_remaining = {
+            side: dict(stages)
+            for side, stages in (turn_transform_copied_boosts or {}).items()
+            if isinstance(stages, dict)
+        }
+        copied_boosts_remaining = None
+    else:
+        entry_copied_remaining = None
+        turn_copied_remaining = None
+        copied_boosts_remaining = {
+            side: dict(stages)
+            for side, stages in (transform_copied_boosts or {}).items()
+            if isinstance(stages, dict)
+        }
 
     # First pass: identify newly applied effects
     for change in changes:
@@ -504,7 +538,7 @@ def _process_battle_effects(
         effect_messages.extend(check_persistent_effects())
 
     # Process changes to generate messages
-    for change in changes:
+    for idx, change in enumerate(changes):
         try:
             key = change["key"]
             before = change["before"]
@@ -583,6 +617,21 @@ def _process_battle_effects(
                     added_volatiles = after - before if before else after
                     for volatile_status in added_volatiles:
                         normalized_status = normalize_status_name(volatile_status)
+                        if normalized_status == constants.TRANSFORM:
+                            if (
+                                skip_entry_transform
+                                and entry_change_count is not None
+                                and idx < entry_change_count
+                            ):
+                                continue
+                            foe = "opponent" if target == "user" else "user"
+                            message = safe_translate(
+                                "battle_effect_transformed",
+                                pokemon_name=pokemon_name,
+                                target_name=get_pokemon_name(foe),
+                            )
+                            say(target, message)
+                            continue
                         translation_key = f"volatile_{normalized_status}_apply"
 
                         if normalized_status in constants.KNOWN_VOLATILE_STATUSES:
@@ -679,7 +728,20 @@ def _process_battle_effects(
                 stat_name = _stat_name(stat_part, stat_part.replace("_", " ").title())
 
                 if isinstance(before, (int, float)) and isinstance(after, (int, float)):
-                    change_amount = after - before
+                    if entry_change_count is not None:
+                        phase_copied = (
+                            entry_copied_remaining
+                            if idx < entry_change_count
+                            else turn_copied_remaining
+                        )
+                    else:
+                        phase_copied = copied_boosts_remaining
+                    side_copied = phase_copied.get(target) if phase_copied else None
+                    if side_copied is not None and stat_part in side_copied:
+                        baseline = side_copied.pop(stat_part)
+                    else:
+                        baseline = before
+                    change_amount = after - baseline
                     if change_amount != 0:
                         direction = safe_translate(
                             "stat_increased" if change_amount > 0 else "stat_decreased"
@@ -993,9 +1055,37 @@ def battle_lines(
                         announcement(copied)
                     else:
                         say(translator.translate("move_failed"))
+                if side in (battle_info.get("transform_failed") or ()):
+                    say(translator.translate("move_failed"))
                 say(outcome_msg)
             if after:
                 end_of_turn_lines.append(BattleLine(after, side))
+
+        entry_change_count = int(battle_info.get("entry_change_count") or 0)
+        if entry_change_count > 0 and isinstance(changes, list):
+            for change in changes[:entry_change_count]:
+                key = change.get("key", "")
+                before = change.get("before")
+                after = change.get("after")
+                if (
+                    key.endswith(".volatile_status")
+                    and isinstance(after, set)
+                    and isinstance(before, set)
+                    and constants.TRANSFORM in (after - before)
+                ):
+                    target = "user" if key.startswith("user.") else "opponent"
+                    foe = "opponent" if target == "user" else "user"
+                    message = _translate_effect_message(
+                        translator,
+                        "battle_effect_transformed",
+                        pokemon_name=_side_display_name(
+                            target, main_pokemon, enemy_pokemon
+                        ),
+                        target_name=_side_display_name(
+                            foe, main_pokemon, enemy_pokemon
+                        ),
+                    )
+                    message_parts.append(BattleLine(message, target))
 
         # 2. Enemy attack section
         if enemy_attack and enemy_attack != constants.DO_NOTHING_MOVE:
@@ -1041,6 +1131,15 @@ def battle_lines(
                     current_state=battle_info.get("state"),
                     changes=changes,
                     stated_status_sides=stated_status_sides,
+                    transform_copied_boosts=battle_info.get("transform_copied_boosts"),
+                    entry_change_count=entry_change_count,
+                    entry_transform_copied_boosts=battle_info.get(
+                        "entry_transform_copied_boosts"
+                    ),
+                    turn_transform_copied_boosts=battle_info.get(
+                        "turn_transform_copied_boosts"
+                    ),
+                    skip_entry_transform=True,
                 )
                 if effects_messages:
                     message_parts.extend(effects_messages)

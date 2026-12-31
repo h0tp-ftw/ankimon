@@ -198,6 +198,7 @@
   "effect_weather_change": "날씨가 {weather}로 바뀌었다!",
   "battle_effect_weather_start": "날씨가 {weather}로 바뀌었다!",
   "battle_effect_ability_traced": "{pokemon_name}은(는) {foe_name}의 {ability}을(를) 트레이스했다!",
+  "battle_effect_transformed": "{pokemon_name}은(는) {target_name}(으)로 변신했다!",
   "battle_effect_weather_end": "{weather} 날씨가 끝났다!",
   "your_pokemon": "당신의 포켓몬",
   "enemy_pokemon": "상대방의 포켓몬",

@@ -32,12 +32,15 @@ from .utils import (
     is_alive,
     random_item,
 )
+from .poke_engine import constants
 from .poke_engine_hooks import (
     COMPANION_SWITCH,
+    active_battle_moves,
     clear_active_pokemon_status,
     round_interrupts_status_rest,
     locked_in_moves,
     pending_two_turn_moves,
+    random_battle_moves,
     sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
     switch_out_ability,
@@ -588,13 +591,27 @@ def on_review_card(*args):
             enemy_active = (
                 ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
             )
+            enemy_attacks = active_battle_moves(
+                s.new_state,
+                constants.OPPONENT,
+                enemy_pokemon,
+                main_pokemon,
+                s.mutator_full_reset,
+            )
+            user_attacks = active_battle_moves(
+                s.new_state,
+                constants.USER,
+                main_pokemon,
+                enemy_pokemon,
+                s.mutator_full_reset,
+            )
             enemy_attack = "splash"
             color_move = None
             if enemy_active and (opponent_forced or multiplier < 1):
                 enemy_attack = (
                     opponent_forced
                     or opponent_locked
-                    or random.choice(enemy_pokemon.attacks or ["splash"])
+                    or random.choice(enemy_attacks or ["splash"])
                 )
                 color_move = enemy_attack
 
@@ -603,8 +620,9 @@ def on_review_card(*args):
             if lost_turn_to_swap:
                 user_attack = "splash"
             else:
+                user_random_moves = random_battle_moves(user_attacks, enemy_attacks)
                 user_attack = user_forced or random.choice(
-                    main_pokemon.attacks or ["splash"]
+                    user_random_moves or ["splash"]
                 )
 
             if enemy_active and main_pokemon.hp > 0:
@@ -623,7 +641,7 @@ def on_review_card(*args):
                             else None,
                         )
                     elif settings_obj.get("controls.allow_to_choose_moves") == True:
-                        chosen = services.ui.choose_move(main_pokemon.attacks)
+                        chosen = services.ui.choose_move(user_attacks)
                         if chosen == FLEE_CHOICE:
                             if not _trapped_from_fleeing():
                                 _flee_from_battle()
@@ -646,7 +664,7 @@ def on_review_card(*args):
             me_first_copy_source = None
             if enemy_active and not (opponent_forced or multiplier < 1):
                 me_first_copy_source = sample_me_first_copy_source(
-                    enemy_pokemon, user_attack
+                    enemy_pokemon, user_attack, attacks=enemy_attacks
                 )
 
             # A new battle, or a switch: also one back to the same Pokemon.
