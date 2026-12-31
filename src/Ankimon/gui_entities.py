@@ -22,9 +22,6 @@ from .resources import (
     icon_path,
     addon_dir,
     addon_ver,
-    eff_chart_html_path,
-    table_gen_id_html_path,
-    nature_chart_html_path,
     mypokemon_path,
 )
 from .texts import terms_text, pokedex_html_template
@@ -33,7 +30,6 @@ from .utils import (
     read_github_file,
     compare_files,
     write_local_file,
-    read_html_file,
 )
 from .pyobj.error_handler import show_warning_with_traceback
 from .services import services
@@ -320,138 +316,6 @@ class HelpWindow(QDialog):
         layout.addWidget(self.text_edit)
         self.setWindowIcon(QIcon(str(icon_path)))
         self.setLayout(layout)
-
-
-class TableWidget(QWidget):
-    def __init__(self):
-        super().__init__()
-        set_window_icon(self)
-        self.initialized = False
-
-    def initUI(self):
-        self.setWindowTitle("Pokémon Type Effectiveness Table")
-        self.setGeometry(100, 100, 800, 600)
-
-        # Create a label and set HTML content
-        label = QLabel()
-        html_content = read_html_file(f"{eff_chart_html_path}")
-        label.setText(html_content)
-        label.setWordWrap(True)
-        label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        label.setStyleSheet("background-color: rgb(44,44,44); padding: 10px;")
-
-        # Create a scroll area
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setStyleSheet("background-color: rgb(44,44,44); border: none;")
-
-        # Container widget for the label
-        container = QWidget()
-        container_layout = QVBoxLayout()
-        container_layout.addWidget(label)
-        container.setLayout(container_layout)
-
-        scroll_area.setWidget(container)
-
-        # Main layout
-        layout = QVBoxLayout()
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll_area)
-        self.setLayout(layout)
-        self.initialized = True
-
-    def show_eff_chart(self):
-        if not self.initialized:
-            self.initUI()
-        self.show()
-
-
-class IDTableWidget(QWidget):
-    def __init__(self):
-        super().__init__()
-        set_window_icon(self)
-        self.initialized = False
-
-    def initUI(self):
-        self.setWindowTitle("Pokémon - Generations and ID")
-        self.setGeometry(100, 100, 800, 600)
-
-        # Create a label and set HTML content
-        label = QLabel()
-        html_content = read_html_file(f"{table_gen_id_html_path}")
-        label.setText(html_content)
-        label.setWordWrap(True)
-        label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        label.setStyleSheet("background-color: rgb(44,44,44); padding: 10px;")
-
-        # Create a scroll area
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setStyleSheet("background-color: rgb(44,44,44); border: none;")
-
-        # Container widget for the label
-        container = QWidget()
-        container_layout = QVBoxLayout()
-        container_layout.addWidget(label)
-        container.setLayout(container_layout)
-
-        scroll_area.setWidget(container)
-
-        # Main layout
-        layout = QVBoxLayout()
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll_area)
-        self.setLayout(layout)
-        self.initialized = True
-
-    def show_gen_chart(self):
-        if not self.initialized:
-            self.initUI()
-        self.show()
-
-
-class NatureTableWidget(QWidget):
-    def __init__(self):
-        super().__init__()
-        set_window_icon(self)
-        self.initialized = False
-
-    def initUI(self):
-        self.setWindowTitle("Pokémon Nature Chart")
-        self.setGeometry(100, 100, 650, 500)
-
-        # Create a label and set HTML content
-        label = QLabel()
-        html_content = read_html_file(f"{nature_chart_html_path}")
-        label.setText(html_content)
-        label.setWordWrap(True)
-        label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        label.setStyleSheet("background-color: rgb(44,44,44); padding: 10px;")
-
-        # Create a scroll area
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setStyleSheet("background-color: rgb(44,44,44); border: none;")
-
-        # Container widget for the label
-        container = QWidget()
-        container_layout = QVBoxLayout()
-        container_layout.addWidget(label)
-        container.setLayout(container_layout)
-
-        scroll_area.setWidget(container)
-
-        # Main layout
-        layout = QVBoxLayout()
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll_area)
-        self.setLayout(layout)
-        self.initialized = True
-
-    def show_nature_chart(self):
-        if not self.initialized:
-            self.initUI()
-        self.show()
 
 
 class Pokedex_Widget(QWidget):

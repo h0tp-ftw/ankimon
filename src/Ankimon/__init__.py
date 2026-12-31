@@ -260,15 +260,15 @@ def _start_ankimon(*, profile_open=False):
 
             # 4. Menu. The window names are F31 lazy factories: first access
             #    constructs them — on the main thread, after the boot work.
+            #    The Charts window is not among them: the menu acquires it when
+            #    a chart entry is clicked, so its web page can never keep the
+            #    saves actions or the reviewer shortcuts from being installed.
             from .singletons import (
                 settings_window,
                 test_window,
                 achievement_bag,
                 ankimon_tracker_window,
                 pokedex_window,
-                eff_chart,
-                gen_id_chart,
-                nature_chart,
                 license,
                 credits,
                 item_window,
@@ -284,9 +284,6 @@ def _start_ankimon(*, profile_open=False):
                 export_to_pkmn_showdown,
                 export_all_pkmn_showdown,
                 flex_pokemon_collection,
-                eff_chart,
-                gen_id_chart,
-                nature_chart,
                 credits,
                 license,
                 open_help_window,

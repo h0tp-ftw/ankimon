@@ -136,6 +136,21 @@ class Popup:
             f".find(node => node.textContent === {json.dumps(text)}).disabled"
         )
 
+    def settled(self):
+        """What was just pasted can have grown the page, and the window is resized
+        to it while the next click is measured. Wait until they agree on a size,
+        as ``drive`` asks of a fresh step."""
+        assert _wait_until(
+            lambda: self.js(
+                "[innerHeight - Math.ceil(document.getElementById('page')"
+                ".getBoundingClientRect().height),"
+                " document.documentElement.scrollWidth - innerWidth]"
+            )
+            == [0, 0],
+            5,
+        ), "the window did not take the size of its page"
+        QTest.qWait(60)
+
     def picture(self, name):
         if self.folder:
             QTest.qWait(150)
@@ -528,6 +543,7 @@ def main(folder=None):
                 " {clipboardData: data, bubbles: true, cancelable: true})); })()"
             )
             assert _wait_until(lambda: not popup.disabled("Join"))
+            popup.settled()
             popup.click("Join")
 
         return act

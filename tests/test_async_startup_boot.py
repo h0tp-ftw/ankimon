@@ -1132,13 +1132,10 @@ def boot_env(monkeypatch):
         achievement_bag=object(),
         ankimon_tracker_window=object(),
         pokedex_window=object(),
-        eff_chart=object(),
-        gen_id_chart=object(),
         license=object(),
         credits=object(),
         item_window=object(),
         version_dialog=object(),
-        nature_chart=object(),
     )
 
     stubs = {
@@ -1296,6 +1293,15 @@ def test_boot_fills_the_gaps_of_an_older_anki_first(boot_env, monkeypatch):
     """Without them, the boot ends at its first QueryOp in Anki 2.1.66."""
     version = _stub_module("anki.buildinfo", version="2.1.66")
     monkeypatch.setitem(sys.modules, "anki.buildinfo", version)
+    # Real old Anki has the module; its MediaSyncer.start takes nothing but self.
+    monkeypatch.setitem(
+        sys.modules,
+        "aqt.mediasync",
+        _stub_module(
+            "aqt.mediasync",
+            MediaSyncer=type("MediaSyncer", (), {"start": lambda self: None}),
+        ),
+    )
     monkeypatch.delattr(SyncQueryOp, "without_collection")
     log = logging.getLogger("Ankimon")
     monkeypatch.setattr(log, "handlers", log.handlers[:])
@@ -1499,8 +1505,11 @@ def test_menu_gets_base_call_shape_no_none_placeholders(boot_env):
 
     menu = _first(boot_env, "create_menu_actions")
     args = menu[1]
-    assert len(args) == 29
+    assert len(args) == 26
     # exp passed 11 None placeholders; the port passes base's real objects.
+    # The Charts window is not among them: the menu acquires it when a chart
+    # entry is clicked, so its web page cannot keep the saves actions from
+    # being installed.
     assert not any(arg is None for arg in args)
     assert args[0] is True  # database_complete
     assert args[1] is boot_env.singletons.item_window
