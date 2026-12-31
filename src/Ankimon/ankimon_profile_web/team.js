@@ -160,12 +160,14 @@
     }
 
     // Favorability keeps chart order for ties; alphabetical is useful when looking for a type.
+    const favorabilityScore = (type) =>
+        fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
+    const bestFoe = () => [...TYPES].sort((a, b) => favorabilityScore(b) - favorabilityScore(a))[0];
     function arenas() {
         if (state.matchupOrder === 'alphabetical') return [...TYPES].sort();
-        const score = (type) => fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
-        return [...TYPES].sort((a, b) => score(b) - score(a));
+        return [...TYPES].sort((a, b) => favorabilityScore(b) - favorabilityScore(a));
     }
-    const currentFoe = () => state.foe || arenas()[0];
+    const currentFoe = () => state.foe || bestFoe();
     function setMatchupOrder(order) {
         if (!state.foe) state.foe = currentFoe();
         state.matchupOrder = order;
@@ -740,8 +742,7 @@
             const cost = ahead + aside * 4 + center / 20;
             if (!best || cost < best.cost) best = { control, cost };
         }
-        // Above the arenas are their order control and then the open tab.
-        if (dy < 0 && from.matches('.foe') && !best) return document.querySelector('.px-tab[aria-current="true"]');
+        if (dy < 0 && from.matches('.foe')) return document.querySelector('.px-tab[aria-current="true"]');
         return best?.control;
     }
 
@@ -859,10 +860,11 @@
     }
 
     // The shell also calls this each time the page is shown again.
-    window.initializeTeam = (data) => {
+    window.initializeTeam = (data, resetMatchupOrder = false) => {
         closeMenu();
         closeUnsaved();
         closePicker();
+        if (resetMatchupOrder) state.matchupOrder = 'favorability';
         const members = data?.team || [];
         state.team = Array.from({ length: data?.max_size || 6 }, (_, slot) => members[slot] || null);
         // A holder that cannot be looked up right now must not get lost in the next save.

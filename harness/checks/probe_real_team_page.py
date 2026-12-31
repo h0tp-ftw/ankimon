@@ -282,6 +282,12 @@ def main() -> int:
     # Matchups: Snorlax, Eevee, Charizard and Lapras against Rock.
     click("[data-tab=matchups]")
     click("#foe-Rock")
+    js("document.getElementById('foe-Rock').focus()")
+    QTest.keyClick(window.webview_team.focusProxy(), Qt.Key.Key_Up)
+    assert js(
+        "return document.activeElement.matches('.px-tab[aria-current=\"true\"]')"
+    ), "Arrow Up from a type tile did not return to the Matchups tab"
+    click("#foe-Rock")
     signs = js(
         "return [...document.querySelectorAll('.fighter')].map((fighter) =>"
         " [...fighter.querySelectorAll('.signs span')].map((s) => s.textContent).join())"
@@ -332,8 +338,62 @@ def main() -> int:
         _run_javascript(settings_page, title),
     )
 
+    # The Matchups header controls stay on one row at the documented phone width,
+    # including when Discard is visible.
+    window.load_screen("team")
+    assert _wait_until(lambda: "team" in window.ready_screens), "Team did not return"
+    window.resize(420, 640)
+    assert _wait_until(lambda: js("return innerWidth") == 420), js("return innerWidth")
+    js(
+        "document.querySelector('[data-tab=matchups]').click();"
+        "document.getElementById('discard-btn').classList.remove('hidden')"
+    )
+    header_fits = js(
+        "const box = (selector) => document.querySelector(selector).getBoundingClientRect();"
+        "const nav = box('#nav-switcher'), order = box('#matchup-order');"
+        "const discard = box('#discard-btn'), save = box('#save-btn');"
+        "const center = (r) => Math.round((r.top + r.bottom) / 2);"
+        "return center(nav) < center(order) && center(order) === center(discard)"
+        " && center(discard) === center(save) && order.right <= innerWidth"
+        " && discard.right <= innerWidth && save.right <= innerWidth"
+    )
+    assert header_fits, "header navigation and actions did not stack cleanly at 420x640"
+
+    for width in (760, 700, 600, 500, 421, 380, 360, 340, 320, 300):
+        window.resize(width, 640)
+        assert _wait_until(lambda: js("return innerWidth") == width), js(
+            "return innerWidth"
+        )
+        header_layout_fits = js(
+            "const box = (selector) => document.querySelector(selector).getBoundingClientRect();"
+            "const nav = box('#nav-switcher'), trigger = box('#nav-trigger');"
+            "const title = document.querySelector('#nav-trigger h1');"
+            "const text = document.createRange(); text.selectNodeContents(title);"
+            "const titleText = text.getBoundingClientRect(), chevron = box('.nav-chevron');"
+            "const order = box('#matchup-order');"
+            "const discard = box('#discard-btn'), save = box('#save-btn');"
+            "const center = (r) => Math.round((r.top + r.bottom) / 2);"
+            "const sameRow = innerWidth > 420 ? center(nav) === center(order) : center(nav) < center(order);"
+            "return sameRow && center(order) === center(discard)"
+            " && center(discard) === center(save) && order.right <= innerWidth"
+            " && discard.right <= innerWidth && save.right <= innerWidth"
+            " && chevron.left >= titleText.right && chevron.right <= trigger.right"
+            " && chevron.left - titleText.right <= 24"
+        )
+        assert header_layout_fits, f"header layout or nav arrow was misplaced at {width}px"
+
+    js("document.querySelector('[data-act=matchup-order-next]').click()")
+    assert _wait_until(lambda: js("return document.getElementById('matchup-order-choice').value") == "alphabetical")
+    window.close()
+    assert _wait_until(lambda: not window.isVisible()), "Team window did not close"
+    window.show()
+    assert _wait_until(
+        lambda: js("return document.getElementById('matchup-order-choice').value")
+        == "favorability"
+    ), "Matchup ordering did not reset to Favorability when the window reopened"
+
     print(
-        "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen, matchups)"
+        "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen, matchups, keyboard, narrow headers, reopen order reset)"
     )
     window.close()
     return 0

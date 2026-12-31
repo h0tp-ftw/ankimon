@@ -102,6 +102,20 @@ def test_matchups_has_a_top_right_type_order_stepper():
     assert re.search(r"\.save-actions\s*\{[^}]*align-items:\s*center", css)
     assert "$('matchup-order').classList.toggle('hidden', tab !== 'matchups')" in script
     assert "$('matchup-order-choice').value = state.matchupOrder" in script
+    assert "if (dy < 0 && from.matches('.foe')) return document.querySelector(" in script
+    mobile = css[css.index("@media (max-width: 760px)") :]
+    assert re.search(r"\.top-bar\s*\{[^}]*display:\s*grid", mobile)
+    assert re.search(r"\.save-actions\s*\{[^}]*flex-wrap:\s*nowrap", mobile)
+    assert re.search(r"\.nav-switcher\s*\{[^}]*width:\s*fit-content", mobile)
+    assert re.search(r"\.nav-trigger\s*\{[^}]*width:\s*auto", mobile)
+    assert re.search(r"\.nav-trigger h1\s*\{[^}]*flex:\s*0 0 auto", mobile)
+    narrow = css[css.index("@media (max-width: 420px)") :]
+    assert re.search(r"\.top-bar\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)", narrow)
+    assert re.search(r"\.nav-switcher\s*\{[^}]*grid-row:\s*1", narrow)
+    assert re.search(r"\.nav-switcher\s*\{[^}]*width:\s*fit-content", narrow)
+    assert re.search(r"\.nav-trigger\s*\{[^}]*width:\s*auto", narrow)
+    assert re.search(r"\.nav-trigger h1\s*\{[^}]*flex:\s*0 0 auto", narrow)
+    assert re.search(r"\.save-actions\s*\{[^}]*grid-row:\s*2", narrow)
     assert re.search(
         r'<select[^>]*id="matchup-order-choice"[^>]*>.*?'
         r'<option value="favorability">Favorability</option>.*?'
@@ -129,12 +143,14 @@ def test_arena_places_the_team_and_sorts_the_types():
         setMatchupOrder('alphabetical');
         const alphabetical = arenas();
         const retained = currentFoe();
+        state.foe = null;
+        const reopened = currentFoe();
         stepMatchupOrder(-1);
         const steppedBack = state.matchupOrder;
         stepMatchupOrder(1);
         const steppedForward = state.matchupOrder;
         console.log(JSON.stringify({{
-            rows, open, favored, alphabetical, retained, steppedBack, steppedForward
+            rows, open, favored, alphabetical, retained, reopened, steppedBack, steppedForward
         }}));
     """
     result = subprocess.run(
@@ -158,6 +174,7 @@ def test_arena_places_the_team_and_sorts_the_types():
     assert answer["favored"] == [type for type, _team in answer["rows"]]
     assert answer["alphabetical"] == sorted(answer["alphabetical"])
     assert answer["retained"] == answer["open"]
+    assert answer["reopened"] == answer["open"]
     assert answer["steppedBack"] == "favorability"
     assert answer["steppedForward"] == "alphabetical"
 

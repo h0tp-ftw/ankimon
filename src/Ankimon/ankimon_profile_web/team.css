@@ -354,10 +354,15 @@ main { flex: 1; min-height: 0; }
 /* One column of small tiles. The tabs get their own line. */
 @media (max-width: 760px) {
     :root { --heading-height: 55px; --side: 18px; }
-    .top-bar { flex-wrap: wrap; }
-    .nav-switcher { width: auto; margin-right: 0; }
-    .save-actions { align-items: center; height: 55px; }
-    .tabs { order: 1; width: 100%; height: 34px; }
+    .top-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 55px 34px; column-gap: 4px; }
+    .nav-switcher { grid-column: 1; grid-row: 1; justify-self: start; width: fit-content; min-width: 0; margin-right: 0; }
+    .nav-trigger { width: auto; }
+    .nav-trigger h1 { flex: 0 0 auto; }
+    .save-actions { grid-column: 2; grid-row: 1; flex-wrap: nowrap; align-items: center; gap: 4px; height: 55px; min-width: 0; }
+    .save-actions #matchup-order { width: clamp(92px, 28vw, 130px); margin-right: 0; }
+    .save-actions #save-btn { min-width: 88px; padding-inline: 5px; }
+    .save-actions #discard-btn { padding-inline: 6px; }
+    .tabs { grid-column: 1 / -1; grid-row: 2; width: 100%; height: 34px; }
     .team-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 104px; gap: 6px; }
     .slot .px-name { font-size: 1rem; }
     .strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 0; padding-top: 20px; }
@@ -386,6 +391,24 @@ main { flex: 1; min-height: 0; }
     .picker-tools #picker-search { flex: 1 0 100%; }
     .picker-tools .dropdown { flex: 1; }
     .picker-foot { min-height: 46px; }  /* Room for two lines */
+}
+@media (max-width: 420px) {
+    :root { --heading-height: 123px; }
+    .top-bar {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 45px 44px 34px;
+        row-gap: 0;
+    }
+    .nav-switcher { grid-column: 1; grid-row: 1; justify-self: start; width: fit-content; margin-left: 0; }
+    .nav-trigger { width: auto; }
+    .nav-trigger h1 { flex: 0 0 auto; }
+    .save-actions { grid-column: 1; grid-row: 2; justify-self: end; height: 44px; }
+    .tabs { grid-column: 1; grid-row: 3; }
+}
+@media (max-width: 360px) {
+    .save-actions #matchup-order { width: 86px; }
+    .save-actions #save-btn { min-width: 76px; padding-inline: 3px; }
+    .save-actions #discard-btn { padding-inline: 4px; }
 }
 @media (max-width: 535px) {
     :root { --side: 13px; }
