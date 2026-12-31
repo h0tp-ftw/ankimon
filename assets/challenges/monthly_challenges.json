@@ -1030,7 +1030,7 @@
         "month": "January 2027",
         "description": "A splashy challenge for January 2027, featuring Squirtle!",
         "previous_challenge_individual_id": "126455ea-f8d7-48e7-9655-d5a7b939ae84",
-        "defeat_threshold": 250,
+        "defeat_threshold": 500,
         "pokemon": {
             "name": "Squirtle",
             "nickname": "",
