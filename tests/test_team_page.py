@@ -70,6 +70,57 @@ def test_released_holder_is_nobody_but_an_unreadable_one_is_kept(monkeypatch):
     assert holder(locked) == ("abc", None)
 
 
+@pytest.mark.parametrize(
+    "move, verdicts",
+    [
+        # Each form has its own TMs, and Ditto has none.
+        ("bodypress", ["cannot", "can", "cannot"]),
+        ("icebeam", ["knows", "cannot", "cannot"]),
+    ],
+)
+def test_who_in_the_team_can_learn_a_tm(monkeypatch, move, verdicts):
+    team = [
+        {"individual_id": "a", "id": 194, "name": "Wooper", "attacks": '["Ice Beam"]'},
+        {"individual_id": "b", "id": 10253, "name": "Wooper-Paldea", "attacks": []},
+        {"individual_id": "c", "id": 132, "name": "Ditto"},
+    ]
+    db = SimpleNamespace(
+        get_team=lambda: [{"individual_id": p["individual_id"]} for p in team],
+        get_pokemons_by_individual_ids=lambda _ids: team,
+    )
+    monkeypatch.setattr(profile_data, "services", SimpleNamespace(db=db))
+    members = profile_data.ProfileData("", None, {}, None).get_tm_team(move)
+    assert [member["tm"] for member in members] == verdicts
+
+
+@pytest.mark.parametrize(
+    "level, attacks, verdict",
+    [(29, [], "can"), (30, [], "level"), (30, ["Fire Fang"], "knows")],
+)
+def test_no_tm_is_needed_for_a_move_that_the_level_gives(
+    monkeypatch, level, attacks, verdict
+):
+    flareon = {"individual_id": "a", "id": 136, "name": "Flareon"}
+    flareon.update(level=level, attacks=attacks)
+    db = SimpleNamespace(
+        get_team=lambda: [{"individual_id": "a"}],
+        get_pokemons_by_individual_ids=lambda _ids: [flareon],
+    )
+    monkeypatch.setattr(profile_data, "services", SimpleNamespace(db=db))
+    (member,) = profile_data.ProfileData("", None, {}, None).get_tm_team("firefang")
+    assert member["tm"] == verdict
+
+
+def test_an_unreadable_team_is_not_an_empty_one(monkeypatch):
+    def locked():
+        raise RuntimeError("locked")
+
+    for get_team, answer in ((list, []), (locked, None)):
+        db = SimpleNamespace(get_team=get_team)
+        monkeypatch.setattr(profile_data, "services", SimpleNamespace(db=db))
+        assert profile_data.ProfileData("", None, {}, None).get_tm_team("surf") == answer
+
+
 def test_type_chart_covers_every_type_and_has_a_label_color():
     script = (TEAM / "team.js").read_text(encoding="utf-8")
     types = re.findall(

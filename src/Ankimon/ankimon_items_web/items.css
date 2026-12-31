@@ -257,6 +257,23 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #picker-count { font-size: 0.88rem; color: var(--text-muted); }
 #picker-count:not(:empty) { padding-top: 12px; }
 
+/* The team, and who of it can learn a TM. The words have one width, so they line up. */
+#team-modal .px-box { width: min(100%, 440px); }
+#team-list { margin-top: 4px; padding-block: 6px; list-style: none; }
+#team-list li { display: grid; grid-template-columns: 64px minmax(0, 1fr) 118px; align-items: center; gap: 12px; min-height: 68px; }
+#team-list img { width: 64px; height: 64px; object-fit: scale-down; image-rendering: pixelated; }
+#team-list img[src*="front_default/"] { width: 72px; height: 72px; margin: -2px -4px; }  /* With a wide empty edge */
+.member-name { overflow-wrap: anywhere; font-weight: 500; color: var(--text-bright); }
+#team-list .px-tag { padding-block: 4px 5px; font-size: 0.85rem; text-align: center; }
+#team-list :is(.can, .cannot) { color: var(--on-accent, #081422); background: var(--verdict); }
+#team-list :is(.can, .cannot)::before { content: none; }
+#team-list .can { --verdict: var(--hp); }
+#team-list .cannot { --verdict: var(--danger); }
+.ankimon-sprites-hidden #team-list { padding-block: 2px; }
+.ankimon-sprites-hidden #team-list img { display: none; }
+.ankimon-sprites-hidden #team-list li { grid-template-columns: minmax(0, 1fr) 118px; min-height: 46px; }
+#team-note:not(:empty) { padding: 10px 0 2px; }
+
 @media (min-width: 761px) {
     .ankimon-sprites-hidden #det-name { padding-right: 36px; }  /* The X is beside the name. */
     #item-text:has(+ #det-stats:empty) #det-description { min-height: 4.5em; }
@@ -270,6 +287,8 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 }
 
 @media (max-height: 625px) {
+    body:not(.ankimon-sprites-hidden) #team-list li { min-height: 60px; }
+    #team-list img[src*="front_default/"] { margin-block: -6px; }
     #item-panel { gap: 14px; }
     #det-sprite { width: 60px; height: 60px; margin: 0 auto 12px; }
 }

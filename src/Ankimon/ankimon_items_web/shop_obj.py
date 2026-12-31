@@ -581,6 +581,11 @@ class ItemsBridge(QObject):
         self._w.push_screen_data()
         return result
 
+    @pyqtSlot(str, result="QVariant")
+    def getTmTeam(self, move):
+        """The team, and whether each member can learn the move of a TM."""
+        return {"team": self._w.profile_data.get_tm_team(move)}
+
     # Back-compat: items.shop.js previously called bridge.openAnkidex; keep
     # it as a passthrough so older cached pages still work.
     @pyqtSlot()

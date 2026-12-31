@@ -306,6 +306,18 @@ def get_all_pokemon_moves(pokemon_name, pokemon_level, generation=9):
     return list(_get_learnset_moves(pokemon_name, pokemon_level, generation).keys())
 
 
+def level_up_choices(record, level):
+    """The moves, by id, that the player can give a saved Pokémon in the PC for free."""
+    from ..localized_text import normalize_key
+
+    moves = get_all_pokemon_moves(str(record["name"]), level)
+    # Older versions saved this list with a Pokémon that isn't in the bundled data.
+    saved = record.get("all_attacks")
+    if not moves and isinstance(saved, list):
+        moves = [move for move in saved if isinstance(move, str)]
+    return {normalize_key(move): move for move in moves}
+
+
 def get_random_moves_for_pokemon(pokemon_name, pokemon_level, generation=9):
     """Return up to 4 shuffled move names learnable at or below *pokemon_level*."""
     moves = list(_get_learnset_moves(pokemon_name, pokemon_level, generation).keys())
