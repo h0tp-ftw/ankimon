@@ -321,6 +321,7 @@ def test_sprites_rejects_traversal_and_oversized_files(tmp_path: Path) -> None:
 # 5. Stale 401 & unwired reward claim safety (no Qt required)
 # ---------------------------------------------------------------------------
 def test_stale_401_does_not_clear_replacement_token(tmp_path: Path) -> None:
+    pytest.importorskip("aqt")
     from Ankimon.social.sidebar import SocialSidebarDock
 
     pushed: list[tuple[str, Any]] = []
