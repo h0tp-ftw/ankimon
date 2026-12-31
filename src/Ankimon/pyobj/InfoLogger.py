@@ -31,6 +31,66 @@ def _drop(_record):
     return False
 
 
+def _find_visible_owner(app_cls):
+    """Return the visible, non-minimized top-level window owning the notice."""
+    try:
+        active_modal = getattr(app_cls, "activeModalWidget", None)
+        active_window = getattr(app_cls, "activeWindow", None)
+        owner = (active_modal() if callable(active_modal) else None) or (
+            active_window() if callable(active_window) else None
+        )
+        if owner is None:
+            return None
+        owner_win = owner.window()
+        if (
+            owner_win is not None
+            and owner_win.isVisible()
+            and not owner_win.isMinimized()
+        ):
+            return owner_win
+    except Exception:
+        return None
+    return None
+
+
+def _clamp_top_left(frame, avail):
+    """Return a top-left point keeping ``frame`` inside ``avail``.
+
+    When ``frame`` is larger than ``avail``, clamp the bottom/right edges last
+    so the OK button stays inside ``avail`` rather than blocking Anki.
+    """
+    max_x = avail.left() + avail.width() - frame.width()
+    max_y = avail.top() + avail.height() - frame.height()
+    return (
+        min(max(frame.left(), avail.left()), max_x),
+        min(max(frame.top(), avail.top()), max_y),
+    )
+
+
+def _position_message_box(msg_box, owner_win, app_cls):
+    """Size, center on ``owner_win`` (if any), and clamp inside the screen."""
+    msg_box.adjustSize()
+    frame = msg_box.frameGeometry()
+    if owner_win is not None:
+        frame.moveCenter(owner_win.frameGeometry().center())
+    screen = owner_win.screen() if owner_win is not None else msg_box.screen()
+    if screen is None:
+        primary_screen = getattr(app_cls, "primaryScreen", None)
+        screen = primary_screen() if callable(primary_screen) else None
+    if screen is not None:
+        avail = screen.availableGeometry()
+        if avail.isValid() and avail.width() > 0 and avail.height() > 0:
+            x, y = _clamp_top_left(frame, avail)
+            if (x, y) != (
+                msg_box.frameGeometry().left(),
+                msg_box.frameGeometry().top(),
+            ):
+                msg_box.move(x, y)
+            return
+    if owner_win is not None:
+        msg_box.move(frame.topLeft())
+
+
 class ShowInfoLogger:
     def __init__(self, name="ShowInfoLogger", log_filename="app.log"):
         # Determine the path of the current script and set log file path
@@ -118,9 +178,27 @@ class ShowInfoLogger:
                     return
 
                 msg_box = QMessageBox()
-                msg_box.setWindowTitle("Log Message")
+                msg_box.setWindowTitle("Ankimon")
                 msg_box.setText(message)
                 msg_box.setIcon(QMessageBox.Icon.Information)
+                try:
+                    owner_win = _find_visible_owner(QApplication)
+                    if owner_win is not None:
+                        msg_box.winId()
+                        box_handle = msg_box.windowHandle()
+                        owner_handle = owner_win.windowHandle()
+                        if owner_handle is None:
+                            owner_win.winId()
+                            owner_handle = owner_win.windowHandle()
+                        if box_handle is not None and owner_handle is not None:
+                            box_handle.setTransientParent(owner_handle)
+                    # QMessageBox computes its wrapped size and default button
+                    # inside showEvent(), so show before adjusting and placing.
+                    msg_box.ensurePolished()
+                    msg_box.show()
+                    _position_message_box(msg_box, owner_win, QApplication)
+                except Exception:
+                    pass
                 msg_box.exec()
             except Exception:
                 pass
