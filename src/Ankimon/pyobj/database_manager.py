@@ -4248,6 +4248,18 @@ class AnkimonDB:
                 (int(revlog_id), card_id),
             )
 
+    def record_desktop_processed_reviews(self, revlog_ids) -> None:
+        """Durably record multiple desktop-processed revlog ids in one transaction."""
+        rows = [(int(r_id),) for r_id in revlog_ids if r_id]
+        if not rows:
+            return
+        conn = self._get_connection()
+        with conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO desktop_processed_reviews (revlog_id, card_id) VALUES (?, NULL)",
+                rows,
+            )
+
     def get_desktop_processed_revlog_ids(self) -> set:
         """Return the durably-recorded desktop-processed revlog ids."""
         try:

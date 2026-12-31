@@ -173,9 +173,9 @@ def test_manual_mode_queues_and_notifies(wired):
     db, build, tooltip, mock_bridge = wired
     hook = build([1, 2, 3, 4, 5], resolution_mode="manual")
     hook()
-    # Reviews were queued into the real DB and the watermark advanced.
+    # Reviews were queued into the real DB; watermark stays back for the lookback window.
     assert db.get_pending_mobile_count() == 5
-    assert db.get_mobile_watermark() == 5
+    assert db.get_mobile_watermark() == 0
     # Manual mode does not auto-resolve.
     assert not mock_bridge.resolveAll.called
     tooltip.assert_called_with(
@@ -374,7 +374,7 @@ def test_unpaired_sibling_can_queue_while_paired_save_awaits_choice(wired, dev_a
         sync.scan.assert_called_once()
         assert active.identity_token() == identity
         assert active.get_mobile_watermark() == active.get_pending_mobile_count() == 0
-        assert sibling.get_mobile_watermark() == 12
+        assert sibling.get_mobile_watermark() == 0
         assert [r["revlog_id"] for r in sibling.get_next_pending_mobile_batch()] == [10]
         sync.resume_reviews()
         assert active.get_pending_mobile_count() == 2
@@ -563,7 +563,7 @@ def test_sync_yields_to_paused_replay_then_retries(
         pass
     scheduled.pop(0)[0]()
     assert db.get_pending_mobile_count() == 3
-    assert db.get_mobile_watermark() == 3
+    assert db.get_mobile_watermark() == 0
     assert scheduled == []
 
 
@@ -802,7 +802,7 @@ def test_contended_profile_initializes_once_before_either_sync_callback(
     # A repeated initializer would clear the new session a fourth time.
     assert clear_session.call_count == 3
     assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [101, 102]
-    assert db.get_mobile_watermark() == 102
+    assert db.get_mobile_watermark() == 100
     assert (
         db.execute(
             "SELECT value FROM metadata WHERE key='import_rebase_pending'"
@@ -862,7 +862,7 @@ def test_contended_initialization_keeps_desktop_answers_during_wait(
         "call_when_anki_idle",
         _record_sync_idles(scheduled),
     )
-    profile, _ = _open_mobile_profile(monkeypatch, [100])
+    profile, sync_hook = _open_mobile_profile(monkeypatch, [100])
     profile.mw.col.db = _FakeCol([100, 101, 102]).db
     # The fallback records the card ID when Anki has not exposed its revlog ID.
     # It can only be resolved after the new row appears in the collection.
@@ -873,5 +873,170 @@ def test_contended_initialization_keeps_desktop_answers_during_wait(
         pass
     scheduled.pop()()
     assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
-    assert db.get_mobile_watermark() == 102
+    assert db.get_mobile_watermark() == 100
+    assert 101 in db.get_desktop_processed_revlog_ids()
+    bridge.resolveAll.assert_called_once()
+
+    # A second sync after the in-memory desktop session is cleared must still
+    # exclude review 101 via the durable desktop_processed_reviews ledger.
+    ms.clear_desktop_session()
+    sync_hook()
+    scheduled.pop()()
+    assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
+    assert db.get_mobile_watermark() == 100
+    bridge.resolveAll.assert_called_once()
+
+
+@pytest.mark.parametrize("start_with_dev", [False, True])
+@pytest.mark.parametrize("create_target_after_first_sync", [False, True])
+def test_desktop_exclusions_survive_save_switches(
+    wired, start_with_dev, create_target_after_first_sync
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, _ = wired
+    dev_path = db.db_path.with_name("ankimonDEV.db")
+    if start_with_dev:
+        first_save = AnkimonDB(_Logger(), db_path=dev_path)
+        second_path = db.db_path
+        if create_target_after_first_sync:
+            db.close()
+            db.db_path.unlink()
+            second_save = None
+        else:
+            second_save = db
+    else:
+        first_save = db
+        second_path = dev_path
+        second_save = (
+            None
+            if create_target_after_first_sync
+            else AnkimonDB(_Logger(), db_path=dev_path)
+        )
+
+    ms.clear_desktop_session()
+    try:
+        first_save.set_mobile_watermark(100)
+        if second_save is not None:
+            second_save.set_mobile_watermark(100)
+        services.db = first_save
+        hook = build([100, 101, 102], resolution_mode="manual")
+        ms.record_desktop_review(101, card_id=1101)
+        hook()
+        assert [
+            r["revlog_id"] for r in first_save.get_next_pending_mobile_batch(10)
+        ] == [102]
+        assert first_save.get_mobile_watermark() == 100
+
+        if second_save is None:
+            second_save = AnkimonDB(_Logger(), db_path=second_path)
+            second_save.set_mobile_watermark(100)
+
+        services.db = second_save
+        hook_after_switch = build([100, 101, 102], resolution_mode="manual")
+        hook_after_switch()
+        assert [
+            r["revlog_id"] for r in second_save.get_next_pending_mobile_batch(10)
+        ] == [102]
+        assert second_save.get_mobile_watermark() == 100
+        assert 101 in second_save.get_desktop_processed_revlog_ids()
+    finally:
+        ms.clear_desktop_session()
+        services.db = db
+        if start_with_dev:
+            first_save.close()
+            if create_target_after_first_sync and second_save is not None:
+                second_save.close()
+        elif second_save is not None:
+            second_save.close()
+
+
+def test_sync_retains_desktop_session_when_fallback_persistence_fails(
+    wired, monkeypatch
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, _ = wired
+    db.set_mobile_watermark(100)
+    monkeypatch.setattr(
+        db,
+        "record_desktop_processed_review",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db write failed")),
+    )
+    ms.clear_desktop_session()
+    try:
+        hook = build([100, 101, 102], resolution_mode="manual")
+        services.col.db.list = lambda query, *cids: [101] if 555 in cids else []
+        ms.record_desktop_review(None, card_id=555)
+        hook()
+        assert ms._desktop_session_card_ids == {555}
+        assert db.get_pending_mobile_count() == 0
+    finally:
+        ms.clear_desktop_session()
+
+
+def test_startup_on_unpaired_dev_merges_unpaired_normal_desktop_ledger(
+    wired, monkeypatch
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, _, _, _ = wired
+    db.record_desktop_processed_review(101, 1001)
+    dev_db = AnkimonDB(_Logger(), db_path=db.db_path.with_name("ankimonDEV.db"))
+    dev_db.set_mobile_watermark(100)
+    services.db = dev_db
+    ms.clear_desktop_session()
+    try:
+        _open_mobile_profile(monkeypatch, [100, 101, 102])
+        assert [
+            r["revlog_id"] for r in dev_db.get_next_pending_mobile_batch(10)
+        ] == [102]
+        assert 101 in dev_db.get_desktop_processed_revlog_ids()
+    finally:
+        ms.clear_desktop_session()
+        services.db = db
+        dev_db.close()
+
+
+def test_contended_initialization_persists_exact_desktop_id_after_inline_failure(
+    wired,
+    monkeypatch,
+    paused_mobile_worker,
+):
+    from Ankimon import background_ops
+    from Ankimon.functions import mobile_sync as ms
+
+    db, _, _, bridge = wired
+    scheduled = []
+    monkeypatch.setattr(
+        background_ops,
+        "call_when_anki_idle",
+        _record_sync_idles(scheduled),
+    )
+    profile, sync_hook = _open_mobile_profile(monkeypatch, [100])
+    profile.mw.col.db = _FakeCol([100, 101, 102]).db
+
+    orig_single = db.record_desktop_processed_review
+    monkeypatch.setattr(
+        db,
+        "record_desktop_processed_review",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("inline write failed")),
+    )
+    ms.record_desktop_review(101, card_id=555)
+    monkeypatch.setattr(db, "record_desktop_processed_review", orig_single)
+    assert 101 not in db.get_desktop_processed_revlog_ids()
+
+    paused_mobile_worker[0].set()
+    with ms._mobile_sync_lock:
+        pass
+    scheduled.pop()()
+    assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
+    assert db.get_mobile_watermark() == 100
+    assert 101 in db.get_desktop_processed_revlog_ids()
+    bridge.resolveAll.assert_called_once()
+
+    ms.clear_desktop_session()
+    sync_hook()
+    scheduled.pop()()
+    assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
     bridge.resolveAll.assert_called_once()

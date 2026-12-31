@@ -331,8 +331,8 @@ def test_desktop_reviews_stay_out_of_the_queue_after_mobile_is_switched_on(mobil
         ms.process_mobile_reviews_after_sync(col, db, settings, _Logger())
         batch = db.get_next_pending_mobile_batch(limit=10)
         assert [r["revlog_id"] for r in batch] == [30]
-        # The list is no longer needed and is emptied.
-        assert db.get_desktop_processed_revlog_ids() == set()
+        # Reviews stay inside the lookback window, so desktop exclusions are kept.
+        assert db.get_desktop_processed_revlog_ids() == {20, 40}
     finally:
         services.settings = prev_settings
 
@@ -383,7 +383,8 @@ def test_process_mobile_reviews_queues_and_advances_watermark(mobile_db):
     queued = ms.process_mobile_reviews_after_sync(col, db, _Settings({"mobile.enabled": True}), _Logger())
     assert queued == 3
     assert db.get_pending_mobile_count() == 3
-    assert db.get_mobile_watermark() == 33
+    # All reviews are inside the 7-day lookback window, so watermark stays at 0.
+    assert db.get_mobile_watermark() == 0
 
 
 def test_process_respects_mobile_disabled(mobile_db):
@@ -1782,3 +1783,129 @@ def test_generate_encounter_passes_levels_explicitly(monkeypatch):
     assert (seen["trainer_level"], seen["main_level"]) == (7, 42)
     assert seen["globals"] == (sentinel_tc, sentinel_mp)
     assert res["name"] == "Pikachu"
+
+
+def test_process_mobile_reviews_retains_session_when_fallback_persistence_fails(
+    mobile_db, monkeypatch
+):
+    db, _ = mobile_db
+    db.set_mobile_watermark(100)
+    col = _FakeCol([(100, 1, 3, 100, 1), (101, 555, 3, 100, 1), (102, 2, 3, 100, 1)])
+    col.db.list = lambda query, *args: [101] if 555 in args else []
+    monkeypatch.setattr(
+        db,
+        "record_desktop_processed_review",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db locked")),
+    )
+    ms.record_desktop_review(None, card_id=555)
+    queued = ms.process_mobile_reviews_after_sync(
+        col, db, _Settings({"mobile.enabled": True}), _Logger()
+    )
+    assert queued == 0
+    assert ms._desktop_session_card_ids == {555}
+    assert db.get_pending_mobile_count() == 0
+
+
+def test_process_mobile_reviews_merges_unpaired_sibling_desktop_ids(mobile_db):
+    db, tmp_path = mobile_db
+    dev_db = AnkimonDB(_Logger(), db_path=str(tmp_path / "ankimonDEV.db"))
+    prev_db = services.db
+    services.db = dev_db
+    try:
+        db.record_desktop_processed_review(101, 1001)
+        dev_db.set_mobile_watermark(100)
+        col = _FakeCol([(100, 1, 3, 100, 1), (101, 2, 3, 100, 1), (102, 3, 3, 100, 1)])
+        queued = ms.process_mobile_reviews_after_sync(
+            col, dev_db, _Settings({"mobile.enabled": True}), _Logger()
+        )
+        assert queued == 1
+        assert [r["revlog_id"] for r in dev_db.get_next_pending_mobile_batch(10)] == [102]
+        assert 101 in dev_db.get_desktop_processed_revlog_ids()
+    finally:
+        services.db = prev_db
+        dev_db.close()
+
+
+@pytest.mark.parametrize("reason", ["sibling_paired_file", "active_paired_file", "pairing_target"])
+def test_process_mobile_reviews_skips_paired_sibling_desktop_ids(mobile_db, reason):
+    from Ankimon.save_sync import pairing_path
+
+    db, tmp_path = mobile_db
+    dev_db = AnkimonDB(_Logger(), db_path=str(tmp_path / "ankimonDEV.db"))
+    prev_db = services.db
+    services.db = dev_db
+    try:
+        db.record_desktop_processed_review(101, 1001)
+        dev_db.set_mobile_watermark(100)
+        save_sync = None
+        if reason == "sibling_paired_file":
+            p = pairing_path(db.db_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}", encoding="utf-8")
+        elif reason == "active_paired_file":
+            p = pairing_path(dev_db.db_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}", encoding="utf-8")
+        else:
+            save_sync = types.SimpleNamespace(
+                pairing=db.db_path,
+                active=lambda: False,
+                paired=lambda _p: False,
+            )
+
+        col = _FakeCol([(100, 1, 3, 100, 1), (101, 2, 3, 100, 1), (102, 3, 3, 100, 1)])
+        queued = ms.process_mobile_reviews_after_sync(
+            col, dev_db, _Settings({"mobile.enabled": True}), _Logger(), save_sync=save_sync
+        )
+        assert queued == 2
+        assert [r["revlog_id"] for r in dev_db.get_next_pending_mobile_batch(10)] == [101, 102]
+    finally:
+        services.db = prev_db
+        dev_db.close()
+
+
+def test_process_mobile_reviews_persists_exact_session_ids_and_retains_on_failure(
+    mobile_db, monkeypatch
+):
+    db, _ = mobile_db
+    db.set_mobile_watermark(100)
+    col = _FakeCol([(100, 1, 3, 100, 1), (101, 2, 3, 100, 1), (102, 3, 3, 100, 1)])
+
+    # Simulate initial inline durable write failing during record_desktop_review
+    orig_single = db.record_desktop_processed_review
+    monkeypatch.setattr(
+        db,
+        "record_desktop_processed_review",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("transient failure")),
+    )
+    ms.record_desktop_review(101, card_id=2)
+    monkeypatch.setattr(db, "record_desktop_processed_review", orig_single)
+    assert 101 not in db.get_desktop_processed_revlog_ids()
+
+    # If batch persistence also fails, the in-memory session is retained and nothing queues
+    orig_batch = db.record_desktop_processed_reviews
+    monkeypatch.setattr(
+        db,
+        "record_desktop_processed_reviews",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db locked")),
+    )
+    assert (
+        ms.process_mobile_reviews_after_sync(
+            col, db, _Settings({"mobile.enabled": True}), _Logger()
+        )
+        == 0
+    )
+    assert ms._desktop_session_revlog_ids == {101}
+    assert db.get_pending_mobile_count() == 0
+
+    # Once persistence recovers, 101 is durably saved before clearing the session
+    monkeypatch.setattr(db, "record_desktop_processed_reviews", orig_batch)
+    assert (
+        ms.process_mobile_reviews_after_sync(
+            col, db, _Settings({"mobile.enabled": True}), _Logger()
+        )
+        == 1
+    )
+    assert ms._desktop_session_revlog_ids == set()
+    assert 101 in db.get_desktop_processed_revlog_ids()
+    assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [102]
