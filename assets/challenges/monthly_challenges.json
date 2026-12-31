@@ -1024,5 +1024,80 @@
             "held_item": null,
             "evos": []
         }
+    },
+    {
+        "code": "MONTHLY-2027-01-SQUIRTLE",
+        "month": "January 2027",
+        "description": "A splashy challenge for January 2027, featuring Squirtle!",
+        "previous_challenge_individual_id": "126455ea-f8d7-48e7-9655-d5a7b939ae84",
+        "defeat_threshold": 250,
+        "pokemon": {
+            "name": "Squirtle",
+            "nickname": "",
+            "id": 7,
+            "level": 5,
+            "ability": "Torrent",
+            "type": [
+                "Water"
+            ],
+            "stats": {
+                "hp": 44,
+                "atk": 48,
+                "def": 65,
+                "spa": 50,
+                "spd": 64,
+                "spe": 43,
+                "xp": 0
+            },
+            "base_stats": {
+                "hp": 44,
+                "atk": 48,
+                "def": 65,
+                "spa": 50,
+                "spd": 64,
+                "spe": 43
+            },
+            "ev": {
+                "hp": 0,
+                "atk": 0,
+                "def": 0,
+                "spa": 0,
+                "spd": 0,
+                "spe": 0
+            },
+            "iv": {
+                "hp": 3,
+                "atk": 7,
+                "def": 27,
+                "spa": 14,
+                "spd": 7,
+                "spe": 3
+            },
+            "attacks": [
+                "Tackle",
+                "Tail whip",
+                "Water gun"
+            ],
+            "growth_rate": "medium-slow",
+            "base_experience": 63,
+            "gender": "M",
+            "shiny": false,
+            "nature": "serious",
+            "xp": 0,
+            "current_hp": 44,
+            "friendship": 70,
+            "pokemon_defeated": 0,
+            "everstone": false,
+            "mega": false,
+            "special_form": null,
+            "special-form": null,
+            "tier": "Starter",
+            "captured_date": "2026-12-30 23:59:56",
+            "capture_date": "2026-12-30 23:59:56",
+            "individual_id": "4beb7d98-e7a8-409c-9b22-804f02795188",
+            "is_favorite": false,
+            "held_item": null,
+            "evos": []
+        }
     }
 ]
