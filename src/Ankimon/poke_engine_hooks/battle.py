@@ -15,8 +15,11 @@ from ..pyobj.error_handler import show_warning_with_traceback
 from ..services import services
 from ..functions import ramping_moves
 from .patches.moves import (
+    CALLER_MOVES,
     ME_FIRST,
+    NATURE_POWER,
     _all_state_instructions,
+    _resolve_called_move,
     _resolve_me_first_move,
     review_blocks_ohko,
 )
@@ -29,6 +32,8 @@ from .move_tracking import (
     _ALL_MOVE_MARKERS,
     _MOVE_MARKERS,
     _MOVE_OUTCOME,
+    _NATURE_POWER_CALLED,
+    _SLEEP_TALK_WOKE,
     _move_landed,
     _move_outcomes,
     _track_move,
@@ -160,31 +165,78 @@ def simulate_battle_with_poke_engine(
         me_first_copy = _resolve_me_first_move(
             state, main_move_normalized, enemy_move_normalized, me_first_copy_source
         )
+        user_called = me_first_copy or (
+            None
+            if main_move_normalized == NATURE_POWER
+            else _resolve_called_move(
+                state,
+                main_move_normalized,
+                constants.USER,
+                attacks=getattr(main_pokemon, "attacks", None),
+            )
+        )
+        enemy_called = (
+            None
+            if enemy_move_normalized == NATURE_POWER
+            else _resolve_called_move(
+                state,
+                enemy_move_normalized,
+                constants.OPPONENT,
+                attacks=getattr(enemy_pokemon, "attacks", None),
+            )
+        )
         # Record the attack that ran for successive-hit power and lock-in.
         # Keep the selection separate for announcements and evolution counters.
         turn_moves = {
             constants.USER: (
-                me_first_copy[constants.ID] if me_first_copy else main_move_normalized
+                user_called[constants.ID] if user_called else main_move_normalized
             ),
-            constants.OPPONENT: enemy_move_normalized,
+            constants.OPPONENT: (
+                enemy_called[constants.ID] if enemy_called else enemy_move_normalized
+            ),
         }
         for side, move_id in turn_moves.items():
             if move_id in ramping_moves.RAMPING_MOVES:
                 _track_move(mutator, side, move_id)
-        if me_first_copy is None:
+        if (
+            user_called is None
+            and enemy_called is None
+            and main_move_normalized != NATURE_POWER
+            and enemy_move_normalized != NATURE_POWER
+        ):
             from . import get_all_state_instructions
             transpose_instructions = get_all_state_instructions(
                 mutator, main_move_normalized, enemy_move_normalized
             )
         else:
             transpose_instructions = _all_state_instructions(
-                mutator, main_move_normalized, enemy_move_normalized, me_first_copy
+                mutator,
+                main_move_normalized,
+                enemy_move_normalized,
+                user_called,
+                enemy_called,
             )
 
         # Randomly select ONE outcome from possible outcomes, using probability weights for the outcomes in actual Pokemon battles
         # e.g. if P(outcome 1):P(outcome 2) = 20% : 80%, then 20% chance to pick outcome 1 (picks randomly)
         weights = [outcome.percentage for outcome in transpose_instructions]
         chosen_outcome = random.choices(transpose_instructions, weights=weights, k=1)[0]
+        sleep_talk_woke = {
+            instr[1]
+            for instr in chosen_outcome.instructions
+            if instr[0] == _SLEEP_TALK_WOKE
+        }
+        nature_power_called = {
+            instr[1]: instr[2]
+            for instr in chosen_outcome.instructions
+            if instr[0] == _NATURE_POWER_CALLED
+        }
+        for side, called_id in nature_power_called.items():
+            turn_moves[side] = called_id
+        if constants.USER in sleep_talk_woke:
+            turn_moves[constants.USER] = main_move_normalized
+        if constants.OPPONENT in sleep_talk_woke:
+            turn_moves[constants.OPPONENT] = enemy_move_normalized
         turn_result = {
             side: (
                 move_id,
@@ -208,7 +260,7 @@ def simulate_battle_with_poke_engine(
             for instr in chosen_outcome.instructions
             if instr not in _ALL_MOVE_MARKERS
             and instr not in _ACTED.values()
-            and instr[0] != _MOVE_OUTCOME
+            and instr[0] not in (_MOVE_OUTCOME, _SLEEP_TALK_WOKE, _NATURE_POWER_CALLED)
         ]
 
         instrs = chosen_outcome.instructions
@@ -234,9 +286,16 @@ def simulate_battle_with_poke_engine(
             state_before, state_after, changes=entry_changes
         )
         # After the diff, so the counters never read as a change to report.
-        ramping_moves.record_turn(
-            mutator.state, turn_result, user_caller=ME_FIRST if me_first_copy else None
+        user_caller = (
+            ME_FIRST
+            if me_first_copy
+            else (
+                main_move_normalized
+                if user_called and constants.USER not in sleep_talk_woke
+                else None
+            )
         )
+        ramping_moves.record_turn(mutator.state, turn_result, user_caller=user_caller)
 
         # Save changes from State to Pokemon objects (enhanced for volatile status)
         main_pokemon.hp = state.user.active.hp
@@ -331,6 +390,30 @@ def simulate_battle_with_poke_engine(
             battle_info["me_first_copied"] = (
                 me_first_copy[constants.ID] if me_first_copy is not None else None
             )
+        called_moves = {}
+        if main_move_normalized in CALLER_MOVES:
+            called_moves[constants.USER] = (
+                nature_power_called.get(constants.USER)
+                if main_move_normalized == NATURE_POWER
+                else (
+                    user_called[constants.ID]
+                    if user_called is not None and constants.USER not in sleep_talk_woke
+                    else None
+                )
+            )
+        if enemy_move_normalized in CALLER_MOVES:
+            called_moves[constants.OPPONENT] = (
+                nature_power_called.get(constants.OPPONENT)
+                if enemy_move_normalized == NATURE_POWER
+                else (
+                    enemy_called[constants.ID]
+                    if enemy_called is not None
+                    and constants.OPPONENT not in sleep_talk_woke
+                    else None
+                )
+            )
+        if called_moves:
+            battle_info["called_moves"] = called_moves
 
         return (
             battle_info,

@@ -44,6 +44,10 @@ def hook_env(monkeypatch):
         OPPONENT="opponent",
         MOVE_TARGET_SELF=[],
         MUTATOR_CHANGE_STATS="change_stats",
+        ELECTRIC_TERRAIN="electricterrain",
+        GRASSY_TERRAIN="grassyterrain",
+        MISTY_TERRAIN="mistyterrain",
+        PSYCHIC_TERRAIN="psychicterrain",
     )
     monkeypatch.setitem(sys.modules, constants.__name__, constants)
 
@@ -147,9 +151,12 @@ def hook_env(monkeypatch):
         "Ankimon.poke_engine_hooks.move_tracking",
         _ACTED={},
         _MOVE_MARKERS={},
+        _NATURE_POWER_CALLED="_ankimon_nature_power_called",
+        _SLEEP_TALK_WOKE="_ankimon_sleep_talk_woke",
         _charging_turn=lambda *a, **k: False,
         _is_tracked_move=lambda *a, **k: False,
         _mark_unfrozen=lambda *a, **k: None,
+        _no_state_change=lambda *a, **k: None,
         _tracks_move_outcomes=lambda *a, **k: False,
     )
     patch_modules = {
@@ -167,15 +174,14 @@ def hook_env(monkeypatch):
             "_install_nihil_light": lambda: None,
             "_install_ohko_reversal_flail_logic": lambda: None,
             "_install_ramping_moves": lambda: None,
+            "_install_sleep_talk": lambda: None,
             "_install_stancechange_compat": lambda: None,
             "_install_two_turn_release": lambda: None,
         },
         "abilities": {"install": lambda: None},
     }
     for module_name, attrs in patch_modules.items():
-        module = _module(
-            f"Ankimon.poke_engine_hooks.patches.{module_name}", **attrs
-        )
+        module = _module(f"Ankimon.poke_engine_hooks.patches.{module_name}", **attrs)
         monkeypatch.setitem(sys.modules, module.__name__, module)
         setattr(patches, module_name, module)
     conversion = _module(
@@ -201,9 +207,7 @@ def hook_env(monkeypatch):
     monkeypatch.setitem(sys.modules, spec.name, hook)
     spec.loader.exec_module(hook)
 
-    services = _module(
-        "Ankimon.services", services=SimpleNamespace(logger=None)
-    )
+    services = _module("Ankimon.services", services=SimpleNamespace(logger=None))
     monkeypatch.setitem(sys.modules, services.__name__, services)
     registry_spec = importlib.util.spec_from_file_location(
         "Ankimon.poke_engine_hooks.patch_registry_under_test",
