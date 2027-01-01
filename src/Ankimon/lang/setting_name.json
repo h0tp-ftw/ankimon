@@ -107,6 +107,7 @@
     "trainer.name": "Trainer Name",
     "trainer.cash_reward_amount": "Cash Reward Per Interval",
     "trainer.cash_reward_interval": "Cards Per Cash Reward",
+    "gui.leaderboard_deck_view": "Leaderboard on Home Screen",
     "leaderboard.username": "Username",
     "leaderboard.api_key": "API Key"
 }

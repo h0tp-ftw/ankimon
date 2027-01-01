@@ -102,7 +102,6 @@ def create_menu_actions(
     pokedex_window: Pokedex,
     ankimon_key,
     join_discord_url: Callable,
-    open_leaderboard_url: Callable,
     settings_obj: Settings,
     addon_dir: Path,
     backup_manager: BackupManager,
@@ -130,6 +129,8 @@ def create_menu_actions(
             w.pending_view = view
         if screen == "profile":
             w._pending_profile_action = action
+        elif screen == "leaderboard":
+            w.pending_trainer = action
         if w.isMinimized():
             w.showNormal()
         if w.current_screen != screen:
@@ -272,7 +273,7 @@ def create_menu_actions(
         )
 
     community_menu = _submenu(root, "ankimon_community_button_title")
-    _action(community_menu, "leaderboard_button", open_leaderboard_url)
+    _action(community_menu, "leaderboard_button", lambda: _open_shell_at("leaderboard"))
     _action(community_menu, "join_discord_button", join_discord_url)
     _action(community_menu, "rate_this_button", rate_addon_url)
 

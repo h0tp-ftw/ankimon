@@ -16,6 +16,7 @@ SHELL_DIRS = (
     "ankidex",
     "ankimon_mobile_web",
     "ankimon_pc_web",
+    "ankimon_leaderboard_web",
     "ankimon_profile_web",
     "ankimon_manager_web",
     "dialog_boxes",  # Pop-ups that are a page of their own
@@ -39,6 +40,7 @@ PIXEL_FILES = (
     "anki_update.",
     "team.",
     "pc.",
+    "leaderboard.",
     "mobile.",
     "history.",
     "menu.",
@@ -180,6 +182,7 @@ def test_fallback_variables_exist():
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
         (SRC / "ankimon_pc_web" / "pc.css", set()),
+        (SRC / "ankimon_leaderboard_web" / "leaderboard.css", set()),
         (SRC / "ankimon_mobile_web" / "mobile.css", set()),
         # Eyes, highlights and shading of the little figures in the animations.
         *(
@@ -258,7 +261,9 @@ def _card_colors(theme):
     """In the Pokémon PC. Its stylesheet has the dark ones, as the page falls back to them."""
     pc = (SRC / "ankimon_pc_web" / "pc.css").read_text("utf-8")
     colors = _variables(PIXEL, ":root")
-    colors.update(re.findall(r"var\((--(?:favorite|friend|gift)-[\w-]+), (#\w{6,8})\)", pc))
+    colors.update(
+        re.findall(r"var\((--(?:favorite|friend|gift)-[\w-]+), (#\w{6,8})\)", pc)
+    )
     if theme == "light":
         colors.update(PIXEL_LIGHT)
     return colors
@@ -358,7 +363,9 @@ def test_the_name_of_a_gift_is_readable_on_the_page(theme):
     colors = _variables(PIXEL, ":root") | (PIXEL_LIGHT if theme == "light" else {})
     for surface in ("bg-darker", "bg-dark", "bg-side", "bg-card", "selection"):
         for name in ("gift", "gift-glint", "gift-gold", "gift-rim"):
-            assert _contrast(colors[f"--{name}"], colors[f"--{surface}"]) >= 4.5, surface
+            assert _contrast(colors[f"--{name}"], colors[f"--{surface}"]) >= 4.5, (
+                surface
+            )
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
@@ -379,7 +386,9 @@ def test_a_name_in_foil_is_as_wide_as_its_text():
     blocks = 0
     for sheet in SRC.rglob("*.css"):
         # Without comments, and without the names that a rule leaves out
-        css = re.sub(r"/\*.*?\*/|:not\([^)]*\)", "", sheet.read_text("utf-8"), flags=re.S)
+        css = re.sub(
+            r"/\*.*?\*/|:not\([^)]*\)", "", sheet.read_text("utf-8"), flags=re.S
+        )
         for selector, body in re.findall(r"([^{}]*\.px-gift[^{}]*){([^{}]*)}", css):
             if re.search(r"display: *(block|flex|grid)", body):
                 blocks += 1
@@ -391,7 +400,9 @@ def test_a_name_in_foil_is_as_wide_as_its_text():
 def test_the_name_of_a_gift_is_readable_in_matchups(theme):
     """The names are on the ground, which has some of the color of the wild type."""
     team = (SRC / "ankimon_profile_web" / "team.css").read_text("utf-8")
-    share = int(re.search(r"#stage:has\(\.px-gift\) { --deep: (\d+)%; }", team)[1]) / 100
+    share = (
+        int(re.search(r"#stage:has\(\.px-gift\) { --deep: (\d+)%; }", team)[1]) / 100
+    )
     shared = _variables(PIXEL, ":root")
     colors = shared | (PIXEL_LIGHT if theme == "light" else {})
     types = {n: c for n, c in shared.items() if re.match("--type-(?!ink|paper)", n)}

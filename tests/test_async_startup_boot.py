@@ -1195,6 +1195,10 @@ def boot_env(monkeypatch):
             "Ankimon.gui_classes.overview_team",
             register_overview_hooks=rec("register_overview_hooks"),
         ),
+        "Ankimon.gui_classes.home_leaderboard": _stub_module(
+            "Ankimon.gui_classes.home_leaderboard",
+            register_home_leaderboard=rec("register_home_leaderboard"),
+        ),
         "Ankimon.card_hooks": _stub_module(
             "Ankimon.card_hooks",
             register_card_hooks=rec("register_card_hooks"),
@@ -1499,7 +1503,7 @@ def test_menu_gets_base_call_shape_no_none_placeholders(boot_env):
 
     menu = _first(boot_env, "create_menu_actions")
     args = menu[1]
-    assert len(args) == 29
+    assert len(args) == 28
     # exp passed 11 None placeholders; the port passes base's real objects.
     assert not any(arg is None for arg in args)
     assert args[0] is True  # database_complete

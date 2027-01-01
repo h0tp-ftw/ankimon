@@ -16,6 +16,7 @@ PAGES = {
     "ankidex": "ankidex/ankidex.html",
     "team": "ankimon_profile_web/team.html",
     "pc": "ankimon_pc_web/pc.html",
+    "leaderboard": "ankimon_leaderboard_web/leaderboard.html",
     "profile": "ankimon_profile_web/profile.html",
     "settings": "ankimon_items_web/settings.html",
     "mobile": "ankimon_mobile_web/mobile.html",

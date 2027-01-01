@@ -1,5 +1,5 @@
 """Unified shell window — Items (Mart + Bag), Ankidex, Profile, Team, Pokémon PC,
-Settings, Mobile, Backup Manager, and Update Manager all live in one QDialog.
+Leaderboard, Settings, Mobile, Backup Manager, and Update Manager all live in one QDialog.
 
 The same QWebEngineView swaps between screens by changing its URL. No
 window close/open flicker; the dropdown switcher in either screen calls back
@@ -172,6 +172,7 @@ SCREEN_SETTINGS = "settings"
 SCREEN_PROFILE = "profile"
 SCREEN_TEAM = "team"
 SCREEN_PC = "pc"
+SCREEN_LEADERBOARD = "leaderboard"
 SCREEN_MOBILE = "mobile"
 SCREEN_HISTORY = "history"
 SCREEN_BACKUP = "backup_manager"
@@ -184,6 +185,7 @@ SPRITE_VISIBILITY_SCREENS = (
     SCREEN_PROFILE,
     SCREEN_TEAM,
     SCREEN_PC,
+    SCREEN_LEADERBOARD,
     SCREEN_MOBILE,
     SCREEN_HISTORY,
     SCREEN_BACKUP,
@@ -249,6 +251,10 @@ class NavBridge(QObject):
     @pyqtSlot()
     def openPc(self):
         self._w.load_screen(SCREEN_PC)
+
+    @pyqtSlot()
+    def openLeaderboard(self):
+        self._w.load_screen(SCREEN_LEADERBOARD)
 
     @pyqtSlot()
     def openMobile(self):
@@ -2249,12 +2255,15 @@ class AnkimonItemsWeb(QDialog):
         # one window and one dropdown. Their data lives in ProfileData.
         self.profile_data = ProfileData(addon_dir, trainer_card, settings_obj, logger)
         self._pending_profile_action = None
+        from ..ankimon_leaderboard_web.leaderboard_bridge import LeaderboardBridge
         from ..ankimon_pc_web.pc_bridge import PcBridge, visible_part
         from ..ankimon_pc_web.pc_data import PcData
 
         self.pc_data = PcData(self._lookup_description, visible_part)
         # The Pokémon that the PC opens at its next push, such as one from a trade.
         self.pending_pc_pokemon = None
+        # The trainer whose pop-up the Leaderboard opens at its next push.
+        self.pending_trainer = None
         # The setting that Settings puts the cursor on at its next push.
         self._pending_setting = None
         # Live updates: map of screen -> bound method that pushes fresh data to
@@ -2337,6 +2346,13 @@ class AnkimonItemsWeb(QDialog):
             SafeWebEnginePage(self.profile, SCREEN_PC, logger, self.webview_pc)
         )
 
+        self.webview_leaderboard = QWebEngineView()
+        self.webview_leaderboard.setPage(
+            SafeWebEnginePage(
+                self.profile, SCREEN_LEADERBOARD, logger, self.webview_leaderboard
+            )
+        )
+
         self.webview_mobile = QWebEngineView()
         self.webview_mobile.setPage(
             SafeWebEnginePage(self.profile, SCREEN_MOBILE, logger, self.webview_mobile)
@@ -2364,6 +2380,7 @@ class AnkimonItemsWeb(QDialog):
             SCREEN_PROFILE: self.webview_profile,
             SCREEN_TEAM: self.webview_team,
             SCREEN_PC: self.webview_pc,
+            SCREEN_LEADERBOARD: self.webview_leaderboard,
             SCREEN_MOBILE: self.webview_mobile,
             SCREEN_HISTORY: self.webview_history,
             SCREEN_BACKUP: self.webview_backup,
@@ -2378,6 +2395,7 @@ class AnkimonItemsWeb(QDialog):
         self.gift_bridge = GiftBridge(self)
         self.team_bridge = TeamBridge(self)
         self.pc_bridge = PcBridge(self)
+        self.leaderboard_bridge = LeaderboardBridge(self, logger)
         self._mobile_bridge = MobileBridge(self)
         self.backup_bridge = BackupBridge(self)
         from ..pyobj.update_manager_web import UpdateManagerBridge
@@ -2393,6 +2411,7 @@ class AnkimonItemsWeb(QDialog):
             "gift": self.gift_bridge,
             "team": self.team_bridge,
             "pc": self.pc_bridge,
+            "leaderboard": self.leaderboard_bridge,
             "mobile": self._mobile_bridge,
             "backup": self.backup_bridge,
             "update": self.update_bridge,
@@ -2542,6 +2561,9 @@ class AnkimonItemsWeb(QDialog):
             elif screen == SCREEN_PC:
                 target_view = self.webview_pc
                 path = self.addon_dir / "ankimon_pc_web" / "pc.html"
+            elif screen == SCREEN_LEADERBOARD:
+                target_view = self.webview_leaderboard
+                path = self.addon_dir / "ankimon_leaderboard_web" / "leaderboard.html"
             elif screen == SCREEN_MOBILE:
                 target_view = self.webview_mobile
                 path = self.addon_dir / "ankimon_mobile_web" / "mobile.html"
@@ -2710,6 +2732,18 @@ class AnkimonItemsWeb(QDialog):
             self.pending_pc_pokemon = None
             js = f"if (window.initializePc) window.initializePc({json.dumps(data)});"
             self.webview_pc.page().runJavaScript(js)
+        elif self.current_screen == SCREEN_LEADERBOARD:
+            from ..ankimon_leaderboard_web.leaderboard_data import (
+                account as leaderboard_account,
+            )
+
+            # A trainer that was clicked on Anki's home screen
+            show, self.pending_trainer = self.pending_trainer, None
+            js = (
+                "if (window.initializeLeaderboard) window.initializeLeaderboard("
+                f"{json.dumps(leaderboard_account())}, {json.dumps(show)});"
+            )
+            self.webview_leaderboard.page().runJavaScript(js)
         elif self.current_screen == SCREEN_MOBILE:
             data = self._mobile_bridge.getMobileStatus()
             js = f"if (window.initializeMobile) window.initializeMobile({json.dumps(data)});"
@@ -2785,7 +2819,9 @@ class AnkimonItemsWeb(QDialog):
             return
         from ..functions.item_wishlist import goals
 
-        owned = {row["item_name"]: row["quantity"] for row in services.db.get_all_items()}
+        owned = {
+            row["item_name"]: row["quantity"] for row in services.db.get_all_items()
+        }
         rest = {
             "throw": self.item_window.throw_state(),
             "cash": int(services.settings.get("trainer.cash") or 0),
@@ -3365,7 +3401,9 @@ class AnkimonItemsWeb(QDialog):
                 name
             ):
                 return "heal"
-            if name in encounter_data.FOSSIL_HALVES or name in getattr(bag, "fossil_pokemon", {}):
+            if name in encounter_data.FOSSIL_HALVES or name in getattr(
+                bag, "fossil_pokemon", {}
+            ):
                 return "fossil"
             if name == rotom.CATALOG:
                 return "form"
@@ -3478,7 +3516,9 @@ class AnkimonItemsWeb(QDialog):
 
         message = f"Bought {ui_name} for {price:,}¥"
         if goal and is_wished(item_name):
-            message += f", you have {item.get('owned_quantity', 0) + 1} now out of {goal}"
+            message += (
+                f", you have {item.get('owned_quantity', 0) + 1} now out of {goal}"
+            )
         elif goal:
             message += ", you have reached your goal"
         return {"ok": True, "message": message}
@@ -3543,7 +3583,11 @@ class AnkimonItemsWeb(QDialog):
         refused. Returns ``{"ok": True, "on": <membership after the toggle>}``
         so the page can paint the button's next state.
         """
-        from ..functions.item_wishlist import SETTING_KEY, clean_wishlist, forget_old_goals
+        from ..functions.item_wishlist import (
+            SETTING_KEY,
+            clean_wishlist,
+            forget_old_goals,
+        )
 
         settings_obj = (
             self.shop_manager.settings_obj if self.shop_manager is not None else None
@@ -3573,7 +3617,10 @@ class AnkimonItemsWeb(QDialog):
         goal = max(0, min(int(goal), MAX_GOAL))
         owned = owned_count(item_name)
         if goal and goal <= owned:
-            return {"ok": False, "message": f"You already have {owned}. Pick a higher goal."}
+            return {
+                "ok": False,
+                "message": f"You already have {owned}. Pick a higher goal.",
+            }
         set_goal(item_name, goal)
         return {"ok": True}
 
@@ -3755,7 +3802,9 @@ class AnkimonItemsWeb(QDialog):
                     evo_list = p_details.get("evos")
                     if evo_list:
                         for target_evo_name in evo_list:
-                            target_data = evolution_target(pokedex_data, target_evo_name)
+                            target_data = evolution_target(
+                                pokedex_data, target_evo_name
+                            )
 
                             if target_data and target_data.get("evoType") in (
                                 "useItem",
@@ -4308,8 +4357,14 @@ class AnkimonItemsWeb(QDialog):
             )
 
     def _refresh_native_windows(self):
+        from ..gui_classes import home_leaderboard
         from ..utils import is_alive
         from .. import singletons
+
+        try:
+            home_leaderboard.settings_saved()
+        except Exception:
+            pass
 
         try:
             if is_alive(services.reviewer):

@@ -140,6 +140,7 @@
         'mobile.resolution_mode': 'Synced battles',
         'misc.leaderboard': 'Sync leaderboard',
         'leaderboard.api_key': 'API key',
+        'gui.leaderboard_deck_view': 'Show under decks',
     };
 
     // Everyday words for each setting, so players can search for what they want
@@ -221,6 +222,7 @@
         'mobile.enabled': 'phone ios android iphone ipad ankidroid ankiweb tablet sync',
         'mobile.resolution_mode': 'phone ios android iphone ipad ankidroid ankiweb tablet replay',
         'misc.leaderboard': 'ranking rank compete compare friends online scores',
+        'gui.leaderboard_deck_view': 'ranking rank home main screen decks friends',
         'leaderboard.username': 'ranking account login name',
         'leaderboard.api_key': 'ranking account login password token credentials',
     };

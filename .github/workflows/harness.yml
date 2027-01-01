@@ -147,6 +147,7 @@ jobs:
           run_probe harness.checks.probe_real_gift_shows
           run_probe harness.checks.probe_real_team_page
           run_probe harness.checks.probe_real_pc
+          run_probe harness.checks.probe_real_leaderboard
           run_probe harness.checks.probe_real_menu_selector
           run_probe harness.checks.probe_real_help_guide
           run_probe harness.checks.probe_real_ankisync

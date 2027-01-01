@@ -50,6 +50,7 @@
     "gui.show_mainpkmn_in_reviewer": 1,
     "gui.hud_hidden_on_startup": false,
     "gui.team_deck_view": true,
+    "gui.leaderboard_deck_view": true,
     "gui.view_main_front": true,
     "gui.xp_bar_location": 2,
     "gui.hud_player_sprite": true,

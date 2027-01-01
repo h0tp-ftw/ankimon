@@ -318,7 +318,12 @@ GROUPS = [
             },
             {
                 "label": "Leaderboard",
-                "settings": ["Enable Leaderboard Sync", "Username", "API Key"],
+                "settings": [
+                    "Enable Leaderboard Sync",
+                    "Username",
+                    "API Key",
+                    "Leaderboard on Home Screen",
+                ],
             },
             {
                 "label": "Discord",

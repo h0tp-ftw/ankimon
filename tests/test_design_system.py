@@ -76,6 +76,13 @@ SCREENS = {
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
         ("pc", "ankimon_pc_web", "pc.html", "pc.js evolution.js", "pc.css"),
         (
+            "leaderboard",
+            "ankimon_leaderboard_web",
+            "leaderboard.html",
+            "leaderboard.js",
+            "leaderboard.css",
+        ),
+        (
             "mobile",
             "ankimon_mobile_web",
             "mobile.html",
@@ -138,7 +145,9 @@ def test_screens_use_the_shared_stylesheet(name):
     assert not re.search(r'(?:href|src)="(?:https?:)?//', page), "Qt can block it"
 
 
-@pytest.mark.parametrize("name", ["settings", "items", "pc", "mobile", "history"])
+@pytest.mark.parametrize(
+    "name", ["settings", "items", "pc", "leaderboard", "mobile", "history"]
+)
 def test_shared_layout_loads_between_the_parts_and_the_page(name):
     page = SCREENS[name][0]
     sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', page)

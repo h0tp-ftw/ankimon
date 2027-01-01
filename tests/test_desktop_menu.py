@@ -168,13 +168,11 @@ def _check_help_and_links(groups):
     with patch.object(QDesktopServices, "openUrl") as open_url:
         groups["Help"]["Report a Bug on GitHub…"].trigger()
         groups["Help"]["Browse Issues on GitHub"].trigger()
-        groups["Community"]["Trainer Leaderboard"].trigger()
         groups["Community"]["Join Discord"].trigger()
         groups["Community"]["Rate Ankimon on AnkiWeb"].trigger()
         urls = [
             report_url,
             tracker_url,
-            "https://leaderboard.ankimon.com/leaderboard",
             "https://discord.gg/hcq53X5mcu",
             "https://ankiweb.net/shared/review/1908235722",
         ]
@@ -221,6 +219,7 @@ def _check_web_destinations(root, groups, singletons):
         for action, screen in (
             (root["Mobile & Web Reviews"], "mobile"),
             (groups["Collection"]["Pokémon Team"], "team"),
+            (groups["Community"]["Trainer Leaderboard"], "leaderboard"),
             (groups["Saves & Backups"]["Backup Manager"], "backup_manager"),
             (root["Settings…"], "settings"),
             (groups["Help"]["Check for Updates"], "update_manager"),

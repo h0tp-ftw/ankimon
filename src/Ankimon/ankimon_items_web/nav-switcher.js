@@ -23,6 +23,7 @@
         {id: 'team', name: 'Team', icon: 'great-ball'},
         {id: 'pc', name: 'Pokémon PC', icon: 'ultra-ball'},
         {id: 'profile', name: 'Profile', icon: 'water-gem'},
+        {id: 'leaderboard', name: 'Leaderboard', icon: 'kings-rock'},
         {id: 'settings', name: 'Settings', icon: 'x-speed'},
         {id: 'mobile', name: 'Mobile & Web Reviews', icon: 'elixir'},
         {id: 'update_manager', name: 'Update Manager', icon: 'up-grade'},

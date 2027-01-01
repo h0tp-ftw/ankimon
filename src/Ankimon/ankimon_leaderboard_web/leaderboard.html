@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon Leaderboard</title>
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222.1">
+    <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261229">
+    <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261224.1">
+    <link rel="stylesheet" href="leaderboard.css?v=20261229">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
+</head>
+<body class="dark-mode pixel-ui">
+    <div class="app-container">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="leaderboard">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
+                        <img src="../user_files/sprites/items/kings-rock.png" class="app-logo icon-item-sprite" alt="">
+                        <h1>Ranking</h1>
+                    </button>
+                </div>
+            </div>
+            <nav id="boards" class="sidebar-nav" aria-label="Rankings"></nav>
+            <div class="sidebar-actions">
+                <button id="website" class="px-button">Website</button>
+                <button id="show-hidden" class="px-button hidden">Hidden</button>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <header class="top-bar">
+                <h2 id="title" class="page-title"></h2>
+                <select id="board-select" class="page-select" aria-label="Ranking"></select>
+                <div class="search-container px-field">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                    </svg>
+                    <input id="search" type="text" placeholder="Find a trainer" aria-label="Find a trainer" aria-keyshortcuts="/" autocomplete="off" maxlength="40">
+                    <kbd class="px-field" aria-hidden="true">/</kbd>
+                </div>
+            </header>
+
+            <div class="content-scroll">
+                <div class="page-content">
+                    <table id="board" class="px-table">
+                        <thead><tr id="headings"></tr></thead>
+                        <tbody id="rows"></tbody>
+                    </table>
+                    <p id="note" role="status"></p>
+                </div>
+            </div>
+            <table id="mine" class="px-table hidden" aria-label="Your place"><tbody></tbody></table>
+
+            <div class="page-help px-box px-dialogue" role="status" aria-atomic="true">
+                <img id="help-icon" class="icon-item-sprite" src="../user_files/sprites/items/kings-rock.png" alt="">
+                <div>
+                    <p id="help-text"></p>
+                    <p id="help-detail"></p>
+                </div>
+                <button id="set-up" class="px-button primary hidden">Set up</button>
+            </div>
+        </main>
+    </div>
+
+    <dialog id="trainer" class="modal-overlay" aria-labelledby="trainer-name">
+        <div class="modal px-box">
+            <div class="modal-head">
+                <h3 id="trainer-name"></h3>
+                <button class="px-button" data-close>Close</button>
+            </div>
+            <div class="trainer-body">
+                <div class="trainer-face"><img id="trainer-sprite" alt=""><p id="trainer-title"></p></div>
+                <table class="px-table"><thead id="stats-head"></thead><tbody id="stats"></tbody></table>
+            </div>
+            <div id="history" class="hidden">
+                <h4 class="px-section">Rank over the last week</h4>
+                <svg viewBox="0 0 200 64" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
+                <div class="history-ends"><span id="history-from"></span><span id="history-to"></span></div>
+            </div>
+            <div class="modal-foot">
+                <button id="hide" class="px-button">Hide</button>
+                <button id="friend" class="px-button primary"></button>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="hidden" class="modal-overlay" aria-labelledby="hidden-title">
+        <div class="modal px-box">
+            <div class="modal-head">
+                <h3 id="hidden-title">Hidden trainers</h3>
+                <button class="px-button" data-close>Close</button>
+            </div>
+            <div id="hidden-list"></div>
+        </div>
+    </dialog>
+
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+    <script src="../web/pixel-menu.js?v=20261224"></script>
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261229.1"></script>
+    <script src="leaderboard.js?v=20261230.1"></script>
+</body>
+</html>

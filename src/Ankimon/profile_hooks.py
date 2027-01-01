@@ -26,6 +26,7 @@ from .functions.encounter_functions import (
     clear_encounter_cache,
     clear_auto_battle_override,
 )
+from .gui_classes.home_leaderboard import forget as forget_home_leaderboard
 from .functions.item_wishlist import (
     on_profile_close as on_wishlist_profile_close,
     on_profile_open as on_wishlist_profile_open,
@@ -70,12 +71,15 @@ def _on_profile_close():
         clear_utils_caches()
     except Exception as e:
         logger.log("error", f"Error clearing caches on profile close: {e}")
+    forget_home_leaderboard()
     # Separate again: a failed cache clear must not leave the next study day's
     # shop check armed for a profile that is gone.
     try:
         on_wishlist_profile_close()
     except Exception as e:
-        logger.log("error", f"Error stopping the Item Wishlist watch on profile close: {e}")
+        logger.log(
+            "error", f"Error stopping the Item Wishlist watch on profile close: {e}"
+        )
     # Separate from the caches: a failed cache clear must not let a status
     # (benched, or the active Pokémon's) cross into the next session.
     try:

@@ -102,6 +102,7 @@
     "trainer.name": "The name on your trainer card.",
     "trainer.cash_reward_amount": "Cash per payout, up to 400¥ a day.\nEach payout is limited to 100¥ per card.",
     "trainer.cash_reward_interval": "Review 5 to 250 cards between payouts. You can earn up to 400¥ a day.",
+    "gui.leaderboard_deck_view": "Show your place and the trainers around you under your decks.",
     "leaderboard.username": "Other players can see this name on the leaderboard.",
     "leaderboard.api_key": "Get your API key at https://leaderboard.ankimon.com/"
 }

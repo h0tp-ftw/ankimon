@@ -77,6 +77,8 @@ DEFAULT_CONFIG = {
     "gui.show_mainpkmn_in_reviewer": 1,
     "gui.hud_hidden_on_startup": False,
     "gui.team_deck_view": True,
+    # The player's place on the leaderboard under Anki's decks
+    "gui.leaderboard_deck_view": True,
     "gui.view_main_front": True,
     "gui.xp_bar_location": 2,
     "gui.hud_player_sprite": True,
@@ -156,6 +158,13 @@ DEFAULT_CONFIG = {
     "mobile.entrances_more_lines": False,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
+    # Usernames, chosen on the Leaderboard screen
+    "leaderboard.friends": [],
+    "leaderboard.hidden": [],
+    # Chosen on the leaderboard under Anki's decks
+    "leaderboard.home_board": "all",
+    "leaderboard.home_sort": "score",
+    "leaderboard.home_rows": 10,
 }
 
 # Switches that got a new name or were split in two. The stored value goes to every

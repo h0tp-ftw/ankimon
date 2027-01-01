@@ -514,6 +514,7 @@ class SettingsWindow(QMainWindow):
                     "Enable Leaderboard Sync",
                     "Username",
                     "API Key",
+                    "Leaderboard on Home Screen",
                 ]
             },
         }
@@ -622,9 +623,15 @@ class SettingsWindow(QMainWindow):
         self._update_auto_catch_scope()
 
     def _refresh_live_windows(self):
-        """Refresh native Ankimon windows that depend on sprite visibility."""
+        """Refresh native Ankimon windows that depend on the settings."""
+        from ..gui_classes import home_leaderboard
         from ..utils import is_alive
         from .. import singletons
+
+        try:
+            home_leaderboard.settings_saved()
+        except Exception:
+            pass
 
         try:
             if is_alive(services.reviewer):

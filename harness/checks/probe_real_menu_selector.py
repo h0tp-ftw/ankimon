@@ -1,9 +1,9 @@
 """Tier-2 WebEngine probe: the menu behind the title, on every web screen (#1216).
 
-Sends real key presses and clicks to all ten screens of the web shell and
+Sends real key presses and clicks to all eleven screens of the web shell and
 checks that:
 
-* each screen shows the same title and the same nine places at 1180 x 720,
+* each screen shows the same title and the same ten places at 1180 x 720,
   840 x 590 and 420 x 640, and neither they nor the menu's frame are cut off;
 * left and right visit every place, and up and down stay in their column, also in
   the shorter one;
@@ -41,6 +41,7 @@ PLACES = [
     "team",
     "pc",
     "profile",
+    "leaderboard",
     "settings",
     "mobile",
     "update_manager",

@@ -70,7 +70,6 @@ def _start_ankimon(*, profile_open=False):
         rate_addon_url,
         report_bug,
         join_discord_url,
-        open_leaderboard_url,
     )
     from .functions.pokemon_showdown_functions import (
         export_to_pkmn_showdown,
@@ -97,6 +96,11 @@ def _start_ankimon(*, profile_open=False):
 
     register_overview_hooks()
 
+    # The leaderboard under the decks. It asks gui.leaderboard_deck_view each time.
+    from .gui_classes.home_leaderboard import register_home_leaderboard
+
+    register_home_leaderboard()
+
     # --- Startup readiness flag (F32 async boot) ---
     # Expressed on the services registry (not mw): reviews that arrive before the
     # background boot finishes are dropped by the gated hook below, exactly like
@@ -108,7 +112,7 @@ def _start_ankimon(*, profile_open=False):
     # --- Web exports for reviewer UI ---
     mw.addonManager.setWebExports(
         __name__,
-        r"(web|user_files|addon_sprites/pokemon)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)",
+        r"(web|user_files|addon_sprites/(pokemon|trainers))/.*\.(css|js|jpg|gif|html|ttf|png|mp3)",
     )
 
     def on_webview_will_set_content(web_content: WebContent, context) -> None:
@@ -301,7 +305,6 @@ def _start_ankimon(*, profile_open=False):
                 pokedex_window,
                 settings_obj.get("controls.key_for_opening_closing_ankimon"),
                 join_discord_url,
-                open_leaderboard_url,
                 settings_obj,
                 addon_dir,
                 backup_manager,
