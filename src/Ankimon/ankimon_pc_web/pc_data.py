@@ -103,6 +103,7 @@ HELD_CATEGORIES = frozenset({1, 36, 43, 44, 45, 46, *range(12, 20)})
 USED_FROM_THE_BAG = BAG_ONLY_ITEMS | UNIMPLEMENTED_ABILITY_ITEMS | {"smoke-ball"}
 
 GONE = "That Pokémon is no longer in your collection."
+TEAM_SIZE = 6
 
 
 class Refused(Exception):
@@ -273,8 +274,20 @@ class PcData:
     def release(self, individual_id):
         return self.act(self._release, individual_id)
 
+    def add_to_team(self, individual_id):
+        """Put a Pokémon on the team, if there is room."""
+        return self.act(self._add_to_team, individual_id)
+
+    def place_in_team(self, individual_id, place, shown):
+        """Put a Pokémon in this place of the team, counted from 0."""
+        return self.act(self._place_in_team, individual_id, place, shown)
+
+    def remove_from_team(self, individual_id):
+        """Take a Pokémon off the team. It stays in the PC."""
+        return self.act(self._remove_from_team, individual_id)
+
     def disable_animations(self, disabled):
-        """Save the switch in the sidebar. The next box says what is saved."""
+        """Save the switch under the funnel. The next box says what is saved."""
 
         def save():
             self._save(services.settings.set, NO_ANIMATIONS, bool(disabled))
@@ -457,11 +470,15 @@ class PcData:
         box = _int(query.get("box"))
         sort = query.get("sort") or "cp"
         records = {}
+        # The team has its own places. One that can't be read hides nobody.
+        team = self._team()
+        members = {member["id"] for member in team or ()}
         # Reading the box again can move a Pokémon to another place, or replace all of
         # them after a trade. Then order them once more.
         for _ in range(3):
             entries = self._collection()
-            shown = _arrange(entries.values(), query, sort)
+            matching = _arrange(entries.values(), query, sort)
+            shown = [entry for entry in matching if entry.id not in members]
             if query.get("show"):
                 places = [entry.id for entry in shown]
                 if query["show"] in places:
@@ -481,15 +498,21 @@ class PcData:
                 break
 
         best = max(entries.values(), key=lambda e: (e.friendship, -e.row), default=None)
+        for member in team or ():
+            if best and best.friendship > 0 and member["id"] == best.id:
+                member["bff"] = 1
         return {
             "total": len(entries),
             "gifts": any(entry.gift for entry in entries.values()),
+            "stored": sum(key not in members for key in entries),
             "shown": len(shown),
+            "on_team": len(matching) - len(shown),
             "box": box,
             "boxes": boxes,
             "size": size,
             "clock": self.clock(),
             "still": self._is_still(),
+            "team": team,
             "pokemon": [
                 self._tile(
                     entry,
@@ -501,6 +524,51 @@ class PcData:
                 if isinstance(records.get(entry.id), dict)
             ],
         }
+
+    def _team(self):
+        """A tile for each team member in order, or None if the team can't be read.
+
+        A member with a damaged record keeps its place, so that it can be removed. An id
+        without a Pokémon has no place.
+        """
+        try:
+            ids = self._team_ids()
+            records = {key: record for _row, key, record in self._rows(ids)}
+            main_id = self._main_id()
+        except Exception as error:
+            self._log("error", f"Pokémon PC: could not read the team: {error!r}")
+            return None
+        team = []
+        for key in ids:
+            if key not in records:
+                continue
+            if len(team) == TEAM_SIZE:
+                break
+            record = records[key]
+            entry = self._safely(None, self._entry, 0, key, record)
+            if entry is None:
+                team.append({"id": key, "n": "Unreadable", "damaged": 1})
+                continue
+            tile = self._tile(entry, record, bff=False, value=None)
+            team.append({**tile, "main": 1} if key == main_id else tile)
+        return team
+
+    @staticmethod
+    def _team_ids(read=None):
+        """The saved team in order. ``read`` runs the query, by default on the save."""
+        rows = (read or services.db.execute)(
+            "SELECT individual_id FROM team ORDER BY slot_position"
+        ).fetchall()
+        # The same Pokémon can't have two places.
+        return list(dict.fromkeys(str(row[0]) for row in rows if row[0]))
+
+    def _on_team(self, individual_id):
+        """Whether a Pokémon is on the team, or None if the team can't be read."""
+        try:
+            return individual_id in self._team_ids()
+        except Exception as error:
+            self._log("error", f"Pokémon PC: could not read the team: {error!r}")
+            return None
 
     def _tile(self, entry, record, bff, value):
         tile = {
@@ -616,6 +684,7 @@ class PcData:
                 ),
             },
             "main": entry.id == self._main_id(),
+            "team": self._on_team(entry.id),
             "favorite": entry.favorite,
             "locks": auto_move_replacement_enabled(services.settings),
             "moves": [
@@ -852,9 +921,7 @@ class PcData:
 
     def _lock(self, individual_id, move, locked):
         with self._editing(individual_id) as pokemon:
-            if normalize_key(move) not in map(
-                normalize_key, known_moves(pokemon)
-            ):
+            if normalize_key(move) not in map(normalize_key, known_moves(pokemon)):
                 shown = self._entry(0, individual_id, pokemon).shown
                 raise Refused(f"{shown} doesn't know {format_move_name(move)} anymore.")
             set_lock(pokemon, move, locked)
@@ -951,6 +1018,132 @@ class PcData:
         PokemonObject.from_dict(record).remove_held_item()
         self._tell_the_battle(individual_id)
         return f"{_item_name(entry.held)} is back in your bag."
+
+    # ---------------- Team ----------------
+    def _add_to_team(self, individual_id):
+        """Put a Pokémon in the first free place of the team."""
+        record, entry = self._record(individual_id)
+        if locked := why_locked(record, services.db, entry.shown):
+            raise Refused(locked)
+
+        def add(ids):
+            if individual_id in ids:
+                raise Refused(f"{entry.shown} is already on your team.")
+            if len(ids) >= TEAM_SIZE:
+                raise Refused("Your team is full. Remove a Pokémon from it first.")
+            return [*ids, individual_id]
+
+        self._change_team(add)
+        return f"{entry.shown} joined your team."
+
+    def _name_on_team(self, individual_id):
+        """What to call a member, also one whose record is damaged."""
+        entry = self._safely(
+            None, self._entry, 0, individual_id, services.db.get_pokemon(individual_id)
+        )
+        return entry.shown if entry else "The unreadable Pokémon"
+
+    def _place_in_team(self, individual_id, place, shown):
+        """Put a Pokémon in a place of the team.
+
+        A member changes places with the one that is there. A Pokémon from a box takes
+        its place, and that one goes to the box. In an empty place it comes last, as the
+        team has no gaps.
+
+        Parameters
+        ----------
+        individual_id : str
+            The Pokémon that moves.
+        place : int
+            The place on the page, from 0 to 5.
+        shown : str
+            The ids that the page shows, as JSON. With another team by now, a different
+            Pokémon could lose its place, so the change is refused.
+        """
+        shown = json.loads(shown)
+        if not 0 <= place < TEAM_SIZE:
+            raise Refused("There is no such place on your team.")
+        message = ""
+
+        def put(ids):
+            """The team after the change, for ``_change_team``."""
+            nonlocal message
+            if ids[:TEAM_SIZE] != shown:
+                raise Refused("Your team has changed. Try it again.")
+            ids = list(ids)
+            there = ids[place] if place < len(ids) else None
+            if individual_id in ids:
+                name = self._name_on_team(individual_id)
+                at = ids.index(individual_id)
+                if there is None:
+                    ids.append(ids.pop(at))
+                    message = f"{name} is last on your team now."
+                elif there != individual_id:
+                    ids[at], ids[place] = there, individual_id
+                    other = self._name_on_team(there)
+                    # A seventh member is in a box on the page, and so is the other one now.
+                    message = (
+                        f"{name} and {other} changed places."
+                        if at < TEAM_SIZE
+                        else f"{name} took the place of {other}."
+                    )
+                return ids
+            record, entry = self._record(individual_id)
+            if locked := why_locked(record, services.db, entry.shown):
+                raise Refused(locked)
+            if there is None:
+                message = f"{entry.shown} joined your team."
+                return [*ids, individual_id]
+            ids[place] = individual_id
+            message = f"{entry.shown} took the place of {self._name_on_team(there)}."
+            return ids
+
+        self._change_team(put)
+        return message
+
+    def _remove_from_team(self, individual_id):
+        """Take a Pokémon off the team, also one whose record is damaged."""
+        name = self._name_on_team(individual_id)
+        is_owned = any(self._rows([individual_id]))
+
+        def remove(ids):
+            if individual_id not in ids:
+                raise Refused(f"{name} isn't on your team." if is_owned else GONE)
+            return [other for other in ids if other != individual_id]
+
+        self._change_team(remove)
+        return f"{name} left your team."
+
+    def _change_team(self, change):
+        """Save ``change(ids)`` as the team. All or nothing.
+
+        The team is read in the same transaction, so a change never undoes another one,
+        and a team that can't be read is never saved as an empty one. Ids without a
+        Pokémon are dropped.
+        """
+        db = services.db
+        with db.lease_connection() as conn:
+            try:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN IMMEDIATE")
+                ids = self._team_ids(conn.execute)
+                owned = conn.execute(
+                    "SELECT individual_id FROM captured_pokemon WHERE individual_id "
+                    f"IN ({','.join('?' * len(ids))})",
+                    tuple(ids),
+                ).fetchall()
+                owned = {str(row[0]) for row in owned}
+                team = change([key for key in ids if key in owned])
+                db.save_team([{"individual_id": key} for key in team], commit=False)
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+        if services.trainer_card is not None:
+            try:
+                services.trainer_card.reload_team()
+            except Exception as error:
+                self._log("warning", f"The trainer card has the old team: {error!r}")
 
     # ---------------- Goodbyes ----------------
     def record(self, individual_id):

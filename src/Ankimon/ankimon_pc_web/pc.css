@@ -2,25 +2,68 @@
  * the layout that screens share is in ../ankimon_items_web/pixel-shell.css. */
 :root {
     /* A box fills the window with whole columns and rows, and pc.js asks for as many
-       Pokémon. The details cover the last three columns, so the others stay in place. */
+       Pokémon. The details take the place of the last three columns. Then the box has
+       `--beside` columns of the same width. */
     --columns: 9;
+    --beside: 6;
     --rows: 5;
-    --covered: 3;
+    --taken: 3;  /* Columns that the details take */
     --gap: 2px;
     --box-width: calc(100vw - var(--sidebar-width) - 2 * var(--gutter) + 16px);
     --column: calc((var(--box-width) + var(--gap)) / var(--columns));  /* With its gap */
-    --panel-width: calc(var(--covered) * var(--column) + var(--gutter) - 18px);
+    --panel-width: calc(var(--taken) * var(--column) + var(--gutter) - 18px);
 }
 
 /* Everything scrolls without a bar. Older Qt versions need the second rule. */
-:is(.sidebar-nav, .content-scroll, #panel-body, .picker-list) { scrollbar-width: none; }
-:is(.sidebar-nav, .content-scroll, #panel-body, .picker-list)::-webkit-scrollbar { display: none; }
+:is(#filters, .content-scroll, #panel-body, .picker-list) { scrollbar-width: none; }
+:is(#filters, .content-scroll, #panel-body, .picker-list)::-webkit-scrollbar { display: none; }
 output, .value, #pc-xp { font-variant-numeric: tabular-nums; }
 svg use { fill: currentColor; shape-rendering: crispEdges; }
 
-/* Order and filters */
-#open-filters { display: none; }
-#filters { display: flex; flex-direction: column; gap: 8px; padding-bottom: 0; }
+/* The team in the sidebar: six places that share its height */
+#team { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#team .px-heading { padding-left: 2px; line-height: 1.3; }
+#slots { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(6, minmax(0, 82px)); gap: 6px; }
+/* Each has a frame, so that it looks like the button that it is. */
+.slot { --plate: var(--bg-side); position: relative; display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 0; padding: 3px 8px 3px 5px; text-align: left; background: var(--box); }
+.slot .picture { position: relative; align-self: stretch; min-height: 0; overflow: hidden; }
+.slot .picture img { position: absolute; image-rendering: pixelated; }
+.slot .words { display: grid; min-width: 0; }
+.slot .name { overflow-x: clip; font-size: 0.85rem; font-weight: 500; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; color: var(--text-bright); }
+.slot .numbers { display: flex; gap: 8px; font-size: 0.78rem; line-height: 1.35; white-space: nowrap; color: var(--text-muted); }
+.slot .numbers b { font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
+.slot .numbers .main { color: var(--accent-blue); }
+.slot .marks { top: 6px; right: 7px; }
+.slot:is(:hover, [aria-expanded="true"]) { --plate: var(--selection); --line: var(--line-hover); background: var(--box); }
+.slot[aria-current="true"] { --plate: var(--selection); --line: var(--selection-line); background: var(--box); }
+.slot:disabled { --line: var(--line-soft, #26303b); --plate: var(--bg-side); cursor: default; background: var(--box); }
+.slot:disabled .picture { visibility: hidden; }
+.slot:disabled .name { font-weight: 400; color: var(--text-muted); }
+/* What the mouse holds, and where it can go */
+#ghost { position: fixed; z-index: 600; top: 0; left: 0; pointer-events: none; }
+#ghost img { display: block; width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
+body:not(.ankimon-sprites-hidden) #ghost span, .ankimon-sprites-hidden #ghost img { display: none; }
+#ghost span { padding: 2px 8px; font-size: 0.85rem; font-weight: 500; white-space: nowrap; color: var(--text-bright); }
+.dragging, .dragging * { cursor: grabbing !important; }
+.dragged > * { opacity: 0.35; }
+.dragging .slot { --line: var(--line-hover); }
+.slot.slot.drop { --plate: var(--selection); --line: var(--accent-blue); background: var(--box); }
+/* A colored card too, as its own color hides a blue line */
+.mon.mon.mon.drop { --plate: var(--selection); --line: var(--accent-blue); background: var(--box); }
+.mon.mon.mon.drop .card, .mon.mon.mon.drop::before, .mon.mon.mon.drop::after { visibility: hidden; }
+.main-content.drop { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+#team-note { font-size: 0.88rem; line-height: 1.4; color: var(--text-muted); }
+
+/* Order and filters, in a pop-up under the funnel (placeFilters in pc.js) */
+#box-title #open-filters { --plate: var(--bg-dark); margin-inline: 8px 0; background: var(--box); }
+#open-filters svg { width: 19.5px; height: 19.5px; }  /* Whole pixels on a sharp screen */
+#box-title #open-filters:is(:hover, [aria-expanded="true"]):not(.lit) { color: var(--text-main); }
+#box-title #open-filters:is(:hover, [aria-expanded="true"]) { --plate: var(--bg-card); }
+#box-title #open-filters:hover:not(:focus-visible) { --line: var(--line-hover); }
+#open-filters.lit { color: var(--accent-blue); }
+#open-filters.lit:not(:hover, :focus-visible) { --line: var(--accent-blue); }
+#filters { display: flex; flex-direction: column; gap: 8px; position: fixed; z-index: 150; width: 250px; max-height: calc(100vh - 16px); padding: 6px 10px; overflow-y: auto; }
+#clear-filters { margin-top: 6px; }
 #filters .px-heading { padding-left: 2px; line-height: 1.3; }
 #still { margin-top: 14px; }  /* It is no filter, so it stands a little apart from them. */
 #filters .px-heading ~ .px-heading { margin-top: 22px; }
@@ -28,8 +71,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 #order { width: 100%; font-size: 0.94rem; }
 .px-stepper .choice { display: grid; place-items: center; pointer-events: none; }  /* Only the arrows light up. */
 .switches { display: grid; gap: 2px; margin-top: 4px; }
-.sidebar .px-switch { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 5px 10px; font-size: 0.94rem; font-weight: 500; text-align: left; white-space: nowrap; color: var(--text-nav, #bbc6d4); }
-.sidebar .px-switch:is(:hover, [aria-pressed="true"]) { color: var(--text-bright); }
+#filters .px-switch { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 5px 10px; font-size: 0.94rem; font-weight: 500; text-align: left; white-space: nowrap; color: var(--text-nav, #bbc6d4); }
+#filters .px-switch:is(:hover, [aria-pressed="true"]) { color: var(--text-bright); }
 .switches svg { width: 13px; height: 13px; margin-left: auto; color: var(--text-muted); }
 .switches [aria-pressed="true"] svg { color: var(--favorite); }
 .switches [data-filter="gift"][aria-pressed="true"] svg { color: var(--gift); }
@@ -49,7 +92,6 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 #sky.timeless { padding-block: 10px 18px; }
 #sky.timeless :is(canvas, #clock) { display: none; }
 #sky.timeless #count { position: static; color: var(--text-muted); opacity: 1; }
-.idle { visibility: hidden; }
 
 /* Disable animations. The sky stops in sky.js, and sprites come as still pictures. */
 .still *, .still ::before, .still ::after { animation: none !important; transition: none !important; }
@@ -61,12 +103,11 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 #box-title .page-title { display: grid; justify-items: center; font-size: 1.15rem; font-weight: 650; letter-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #box-title .page-title::after { content: attr(data-longest); height: 0; overflow: hidden; }
 #box-count { font-size: 0.94rem; font-weight: 500; color: var(--text-muted); }
+#box-title .px-arrow.absent { visibility: hidden; }  /* It keeps its room, so that the funnel never moves. */
 #box-title button { --step: 4px; width: 34px; height: 34px; }
 #box-title button:hover { background: var(--bg-card); color: var(--text-bright); }
 #box-title button:focus-visible { --plate: var(--bg-dark); --line: var(--cursor); background: var(--box); box-shadow: none; }
 
-/* A tile is as wide with the details as without them. The box slides under the edge of
-   its place when the player chooses one that the details cover. */
 .main-content .top-bar { width: auto; margin-inline: var(--gutter); }
 .panel-open .main-content .top-bar { gap: 12px; margin-right: 18px; }
 .search-container, .search-container input { min-width: 0; }
@@ -74,16 +115,13 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .search-container { transition-property: background-color, border-color; }
 .panel-open .search-container { flex: 1; width: auto; max-width: 270px; margin-left: auto; }
 @media (max-width: 1100px) { .panel-open .search-container kbd { display: none; } }
+@media (max-width: 1100px) { .panel-open #box-title #open-filters { margin-left: 2px; } }  /* Room for the hint of the search */
 @media (min-width: 761px) and (max-width: 880px) {  /* Three columns wide */
     .panel-open #box-count { display: none; }
     .panel-open #box-title .page-title::after { content: "Box 88"; }
 }
 .panel-open .main-content .content-scroll { margin-right: 10px; }  /* Ends with a whole column */
 .main-content .content-scroll { display: flex; flex-direction: column; margin-left: calc(var(--gutter) - 8px); overflow-x: hidden; }
-/* A swipe to the side shows the covered ones. Without scroll-snap, which would go against
-   the glide in pc.js. */
-.panel-open .main-content .content-scroll { overflow-x: auto; }
-.main-content { position: relative; }
 #box {
     flex: 1;
     display: grid;
@@ -184,7 +222,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .marks .ready { color: var(--reward); }
 .marks .wait { color: var(--text-muted); }
 /* The chains say it. Without sprites there are none. */
-body:not(.ankimon-sprites-hidden) .marks .locked { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+body:not(.ankimon-sprites-hidden) .mon .marks .locked { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .mon .numbers .level:not(:last-child) { display: none; }  /* One number for each, the one that they are sorted by */
 
 #empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; text-align: center; color: var(--text-bright); }
@@ -419,7 +457,8 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .evo-choice[aria-disabled="true"] :is(b, span) { color: var(--text-muted); }
 
 /* Without sprites */
-.ankimon-sprites-hidden :is(#pc-lock img, .mon .picture, #empty img, #pc-picture, .evo-tile, .evo-choice .picture, .item img, #held-item img) { display: none; }
+.ankimon-sprites-hidden .slot { grid-template-columns: minmax(0, 1fr); padding-left: 10px; }
+.ankimon-sprites-hidden :is(#pc-lock img, .mon .picture, .slot .picture, #empty img, #pc-picture, .evo-tile, .evo-choice .picture, .item img, #held-item img) { display: none; }
 .ankimon-sprites-hidden .evo-choice { justify-content: center; min-height: 84px; }
 .ankimon-sprites-hidden .evo-tree .evo-stage b { grid-column: 2; margin-left: 0; }
 .ankimon-sprites-hidden { --rows: 7; }  /* Lower tiles */
@@ -429,22 +468,27 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .ankimon-sprites-hidden #box .mon .numbers .level { display: inline; }
 .ankimon-sprites-hidden .mon .card::before { -webkit-mask-position: 0 calc(50% - 214px); }  /* It ends behind the words, in the middle. */
 .ankimon-sprites-hidden .marks { --outline: var(--card-deep, var(--bg-dark)); top: calc(50% + 10px); right: max(2px, 50% - 50px); }  /* On the line of the last number */
+.ankimon-sprites-hidden .slot .marks { --outline: var(--bg-side); top: 6px; right: 7px; }
 /* Clear of the line of the card, and on a narrow tile of the number too */
 .ankimon-sprites-hidden :is(.favorite, .friend, .gift) .marks { right: max(4px, min(7px, 50% - 44px), 50% - 50px); }
 .ankimon-sprites-hidden .item { grid-template-columns: minmax(0, 1fr) auto; min-height: 42px; padding-left: 12px; }
 
 /* As many columns as twelve letters leave room for */
-@media (max-width: 1100px) { :root { --columns: 8; } }
-@media (max-width: 1010px) { :root { --columns: 7; } }
-@media (max-width: 880px) { :root { --columns: 6; --gap: 0px; } }
-@media (min-width: 1241px) { :root { --columns: 10; } }
-@media (min-width: 1441px) { :root { --columns: 12; } }
-@media (min-width: 1700px) { :root { --columns: 14; } }
-@media (min-width: 2100px) { :root { --columns: 17; } }
+@media (max-width: 1100px) { :root { --columns: 8; --beside: 5; } }
+@media (max-width: 1010px) { :root { --columns: 7; --beside: 4; } }
+@media (max-width: 880px) { :root { --columns: 6; --beside: 3; --gap: 0px; } }
+@media (min-width: 1241px) { :root { --columns: 10; --beside: 7; } }
+@media (min-width: 1441px) { :root { --columns: 12; --beside: 9; } }
+@media (min-width: 1700px) { :root { --columns: 14; --beside: 11; } }
+@media (min-width: 2100px) { :root { --columns: 17; --beside: 14; } }
 @media (max-height: 579px) { :root { --rows: 4; } .ankimon-sprites-hidden { --rows: 6; } }
 @media (min-height: 860px) { :root { --rows: 6; } .ankimon-sprites-hidden { --rows: 9; } }
 @media (min-height: 1000px) { :root { --rows: 7; } .ankimon-sprites-hidden { --rows: 11; } }
 @media (min-height: 1250px) { :root { --rows: 9; } .ankimon-sprites-hidden { --rows: 14; } }
+/* Beside the details */
+@media (min-width: 761px) {
+    #box.beside { --columns: var(--beside); width: calc(var(--beside) * var(--column) - var(--gap)); }
+}
 
 @media (min-width: 1700px) and (min-height: 900px) {
     #pc-picture { height: 200px; }
@@ -472,9 +516,15 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
     #filters { gap: 5px; }
     #still { margin-top: 7px; }
     #filters .px-heading ~ .px-heading { margin-top: 12px; }
-    .sidebar .px-switch { min-height: 31px; }
+    #filters .px-switch { min-height: 31px; }
     .sidebar-actions { gap: 4px; }
     #clear-filters { min-height: 34px; padding-block: 5px; }
+}
+/* The switches side by side, so that all of them fit without scrolling */
+@media (max-height: 684px), (max-width: 760px) {
+    #filters { width: 344px; }
+    .switches { grid-template-columns: 1fr auto; column-gap: 14px; }
+    #filters .px-switch { gap: 7px; padding-inline: 6px; font-size: 0.86rem; }
 }
 @media (max-height: 625px) { .sidebar-actions { padding-top: 6px; } }
 @media (max-height: 639px) {
@@ -488,29 +538,37 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 }
 @media (max-height: 579px) { #pc-picture { --ground-width: 72px; height: 54px; } }
 
-@media (max-width: 1100px) { .sidebar .px-switch { gap: 7px; padding-inline: 6px; font-size: 0.9rem; } }
 @media (max-width: 950px) {
-    .sidebar .px-switch { font-size: 0.86rem; }
+    .slot { grid-template-columns: 50px minmax(0, 1fr); gap: 6px; }
     #panel { padding-inline: 16px; }
-    .slide { width: 20px; }
-    #slide-left { left: -10px; }
-    #slide-right { right: -10px; }
     /* Twelve letters need the whole width. */
     .mon .name { padding-inline: 0; font-size: 0.75rem; }
     .search-container { gap: 7px; padding-inline: 9px; font-size: 0.84rem; }
     .search-container kbd { display: none; }
     #panel-tabs { gap: 15px; }
 }
-/* Fold the filters into a pop-up, and show the details in place of the box. */
+/* The team is a row above the box, and the details show in place of both. */
 @media (max-width: 760px) {
     #page { position: relative; }
-    #open-filters { display: block; min-height: 34px; padding-block: 5px; }
-    .sidebar-actions, #filters { display: none; }
-    .filters-open #filters { display: flex; position: fixed; z-index: 150; top: calc(var(--heading-height) + 4px); right: var(--gutter); width: 344px; max-height: calc(100vh - var(--heading-height) - 12px); padding: 6px 10px; }
+    .sidebar { flex-wrap: wrap; }
+    .sidebar-header { min-height: var(--heading-height); align-content: center; }
+    #team { flex: 0 0 100%; padding-bottom: 8px; }
+    #team .px-heading { display: none; }
+    #slots { grid-template: 46px / repeat(6, minmax(0, 1fr)); }
+    .slot { display: block; padding: 3px; }
+    .slot .picture { display: block; height: 100%; }
+    /* Only the picture. The name is in the tip and for screen readers. */
+    .slot .words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .ankimon-sprites-hidden #slots { grid-template: repeat(2, 26px) / repeat(3, minmax(0, 1fr)); }
+    .ankimon-sprites-hidden .slot { padding: 3px 6px; text-align: center; }
+    .ankimon-sprites-hidden .slot .words { position: static; width: auto; height: auto; clip-path: none; }
+    .ankimon-sprites-hidden .slot .numbers { display: none; }
+    .ankimon-sprites-hidden .slot .marks { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .slot .marks { top: 4px; right: 4px; }
+    .panel-open #team { visibility: hidden; }  /* Behind the details */
+    .sidebar > .sidebar-actions { display: none; }
     #filters .sidebar-actions { display: flex; margin-top: 8px; padding: 0; }
     #filters #sky.timeless { padding-block: 2px 8px; }
-    #filters .idle { display: none; }
-    .switches { grid-template-columns: 1fr auto; column-gap: 14px; }
     :root { --columns: 6; --box-width: calc(100vw - 2 * var(--gutter) + 16px); }
     .panel-open .main-content .top-bar { margin-right: var(--gutter); }
     .panel-open .main-content .content-scroll { margin-right: 0; }

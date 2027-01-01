@@ -889,7 +889,7 @@ def test_release(pc, settings):
         "message": "Naps was released. Leftovers is back in your bag.",
         "details": None,
     }
-    assert saved("snorlax") is None and pc.ids() == ["pikachu"]
+    assert saved("snorlax") is None and pc.ids() == []
     assert db.get_item("leftovers")["quantity"] == 1
     assert db.get_team() == [{"individual_id": "pikachu"}]
     assert settings["trainer.xp_share"] is None
@@ -1053,3 +1053,338 @@ def test_clock(pc, settings, at, monkeypatch):
     assert pc.clock()["zone"] == "UTC-5"
     settings["evolution.timezone_offset"] = "not-a-number"
     assert pc.clock()["period"] in ("day", "evening", "night")
+
+
+# ---------------- Team ----------------
+def team():
+    """The saved team, in order."""
+    return [
+        member["individual_id"] for member in services.db.get_team(with_locked=True)
+    ]
+
+
+def make_team(*keys):
+    """Save a team behind the back of the PC."""
+    services.db.save_team([{"individual_id": key} for key in keys])
+
+
+@pytest.fixture
+def seven(pc):
+    """Seven Pokémon, of which none is on the team."""
+    names = ("pikachu", "charizard", "snorlax", "eevee", "lapras", "mew", "riolu")
+    return [pc.add(name) for name in names]
+
+
+def test_a_pokemon_joins_and_leaves_the_team(pc, seven):
+    """Both are saved, told to the player, and shown in the details and the slots."""
+    make_team("pikachu", "charizard")
+    answer = pc.add_to_team("eevee")
+    assert answer["ok"] and answer["message"] == "Eevee joined your team."
+    assert answer["details"]["team"] is True
+    assert team() == ["pikachu", "charizard", "eevee"]
+    assert [mon["id"] for mon in pc.ask()["team"]] == team()
+
+    answer = pc.remove_from_team("pikachu")
+    assert answer["ok"] and answer["message"] == "Pikachu left your team."
+    assert answer["details"]["team"] is False
+    assert team() == ["charizard", "eevee"]
+
+
+def test_what_the_team_refuses(pc, seven):
+    """A full team, a member twice, a stranger and a Pokémon that is gone."""
+    make_team(*seven[:6])
+    for change, key, reason in (
+        (pc.add_to_team, "riolu", "Your team is full. Remove a Pokémon from it first."),
+        (pc.add_to_team, "mew", "Mew is already on your team."),
+        (pc.add_to_team, "nobody", pc_data.GONE),
+        (pc.remove_from_team, "riolu", "Riolu isn't on your team."),
+        (pc.remove_from_team, "nobody", pc_data.GONE),
+    ):
+        answer = change(key)
+        assert (answer["ok"], answer["message"]) == (False, reason)
+        assert team() == seven[:6]
+
+
+def test_a_larger_team_only_gets_smaller(pc, seven):
+    """An old save can have seven members. None is lost by looking or by one leaving."""
+    eighth = pc.add("golbat")
+    make_team(*seven)
+    assert len(pc.ask()["team"]) == 6
+    assert not pc.add_to_team(eighth)["ok"] and team() == seven
+    assert pc.remove_from_team("mew")["ok"]
+    assert team() == [key for key in seven if key != "mew"]
+    # An id without a Pokémon takes no slot from one that has it.
+    make_team("gone", *seven[:6])
+    assert [mon["id"] for mon in pc.ask()["team"]] == seven[:6]
+
+
+def test_the_slots_show_the_member_in_battle(pc):
+    """And no slot is kept for an id without a Pokémon, which the next change drops."""
+    pc.add("pikachu", main=True)
+    pc.add("eevee", nickname="Fluffy", shiny=True, level=7)
+    make_team("eevee", "gone", "pikachu")
+    first, second = pc.ask()["team"]
+    assert (first["n"], first["l"], first["s"], first.get("main")) == (
+        "Fluffy",
+        7,
+        1,
+        None,
+    )
+    assert (second["id"], second["main"]) == ("pikachu", 1)
+    assert team() == ["eevee", "gone", "pikachu"], "looking changed the team"
+    pc.add("mew")
+    assert pc.add_to_team("mew")["ok"] and team() == ["eevee", "pikachu", "mew"]
+
+
+@pytest.mark.parametrize("data", ["{}", '{"name": ""}', "[1]", '"text"'])
+def test_a_damaged_member_keeps_its_place_and_can_leave(pc, data):
+    """Its data stays as it is, so a repair can still find it."""
+    for name in ("pikachu", "eevee", "mew"):
+        pc.add(name)
+    make_team("pikachu", "eevee")
+    services.db.execute(
+        "UPDATE captured_pokemon SET data = ? WHERE individual_id = 'eevee'", (data,)
+    )
+    services.db._get_connection().commit()
+    assert pc.ask()["team"][1] == {"id": "eevee", "n": "Unreadable", "damaged": 1}
+    assert pc.add_to_team("mew")["ok"] and team() == ["pikachu", "eevee", "mew"]
+    answer = pc.remove_from_team("eevee")
+    assert answer["ok"] and answer["details"] is None
+    assert team() == ["pikachu", "mew"]
+    row = services.db.execute(
+        "SELECT data FROM captured_pokemon WHERE individual_id = 'eevee'"
+    ).fetchone()
+    assert row["data"] == data
+
+
+def test_a_team_that_cannot_be_read_is_never_saved(pc, seven, monkeypatch):
+    """The boxes still work, and the page says that there is no team to show."""
+    make_team("pikachu", "eevee")
+
+    def broken(read=None):
+        raise RuntimeError("disk I/O error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pc, "_team_ids", broken)
+        answer = pc.ask()
+        assert answer["team"] is None and len(answer["pokemon"]) == 7
+        assert pc.details("pikachu")["team"] is None
+        assert not pc.add_to_team("mew")["ok"]
+        assert not pc.remove_from_team("eevee")["ok"]
+    assert team() == ["pikachu", "eevee"]
+    assert not services.db._get_connection().in_transaction
+
+
+def test_a_team_change_that_fails_halfway_changes_nothing(pc, seven):
+    """And it is not saved later by something else."""
+    make_team("pikachu", "eevee")
+    services.db.execute(
+        "CREATE TEMP TRIGGER broken BEFORE INSERT ON team WHEN NEW.slot_position = 2 "
+        "BEGIN SELECT RAISE(ABORT, 'disk is full'); END"
+    )
+    assert not pc.add_to_team("mew")["ok"]
+    services.db.set_user_data("anything", "else")
+    assert team() == ["pikachu", "eevee"]
+    services.db.execute("DROP TRIGGER broken")
+    assert pc.add_to_team("mew")["ok"] and team() == ["pikachu", "eevee", "mew"]
+
+
+def test_the_trainer_card_follows_and_can_not_stop_a_change(pc, seven, monkeypatch):
+    """The team is saved by then."""
+    calls = []
+
+    def reload_team():
+        calls.append(team())
+        raise RuntimeError("closed")
+
+    card = SimpleNamespace(reload_team=reload_team)
+    monkeypatch.setattr(services, "trainer_card", card)
+    assert pc.add_to_team("mew")["ok"]
+    assert calls == [["mew"]]
+
+
+def test_a_team_member_is_not_in_a_box(pc, seven):
+    """It is in one place at a time, and comes back when it leaves the team."""
+    assert pc.add_to_team("mew")["ok"]
+    page = pc.ask(size=6)
+    assert sorted(mon["id"] for mon in page["pokemon"]) == sorted(set(seven) - {"mew"})
+    assert (page["total"], page["stored"], page["shown"], page["boxes"]) == (7, 6, 6, 1)
+    assert pc.remove_from_team("mew")["ok"]
+    assert sorted(pc.ids()) == sorted(seven)
+
+
+def test_the_best_friend_can_be_on_the_team(pc, seven):
+    """Its slot says so, and no Pokémon in the box takes its place."""
+    pc.add("gengar", friendship=250)
+    make_team("pikachu", "gengar")
+    page = pc.ask()
+    assert [mon.get("bff") for mon in page["team"]] == [None, 1]
+    assert not any(mon.get("bff") for mon in page["pokemon"])
+
+
+def test_the_page_hears_of_matches_on_the_team(pc, seven):
+    """So that a search for a member doesn't look as if it was gone."""
+    make_team("mew")
+    page = pc.ask(search="mew")
+    assert (page["shown"], page["on_team"], page["pokemon"]) == (0, 1, [])
+    assert pc.ask(search="nobody")["on_team"] == 0
+
+
+def test_no_pokemon_is_hidden_without_a_slot(pc, seven, monkeypatch):
+    """A seventh member and a team that can't be read stay in reach in the box."""
+    make_team(*seven)
+    assert pc.ids() == [seven[6]]
+    monkeypatch.setattr(pc, "_team_ids", lambda read=None: 1 / 0)
+    assert sorted(pc.ids()) == sorted(seven)
+
+
+def test_a_locked_gift_cannot_join_but_keeps_its_place(pc, seven):
+    """An older Ankimon let it join. Other changes must not drop it (#1435)."""
+    pc.add("gengar", unlock_level=999)
+    make_team("pikachu")
+    answer = pc.add_to_team("gengar")
+    assert (
+        not answer["ok"]
+        and "locked until your trainer level is 999" in answer["message"]
+    )
+    assert team() == ["pikachu"]
+
+    make_team("pikachu", "gengar")
+    assert [bool(mon.get("unusable")) for mon in pc.ask()["team"]] == [False, True]
+    assert pc.add_to_team("mew")["ok"]
+    assert team() == ["pikachu", "gengar", "mew"]
+    assert pc.remove_from_team("gengar")["ok"]
+    assert team() == ["pikachu", "mew"]
+
+
+@pytest.mark.parametrize(
+    ("key", "place", "after", "message"),
+    [
+        ("mew", 1, ["pikachu", "mew", "eevee"], "Mew took the place of Charizard."),
+        ("mew", 4, ["pikachu", "charizard", "eevee", "mew"], "Mew joined your team."),
+        (
+            "eevee",
+            0,
+            ["eevee", "charizard", "pikachu"],
+            "Eevee and Pikachu changed places.",
+        ),
+        (
+            "pikachu",
+            5,
+            ["charizard", "eevee", "pikachu"],
+            "Pikachu is last on your team now.",
+        ),
+        ("eevee", 2, ["pikachu", "charizard", "eevee"], ""),
+    ],
+)
+def test_a_pokemon_takes_a_place_in_the_team(pc, seven, key, place, after, message):
+    """From a box it replaces a member, and in the team the two change places."""
+    before = ["pikachu", "charizard", "eevee"]
+    make_team(*before)
+    answer = pc.place_in_team(key, place, json.dumps(before))
+    assert answer["ok"] and (answer.get("message") or "") == message
+    assert team() == after
+    assert sorted(pc.ids() + after) == sorted(seven)
+
+
+def test_a_place_is_refused_when_the_page_is_not_up_to_date(pc, seven):
+    """Or a Pokémon that the player didn't mean would lose its place."""
+    make_team("pikachu", "charizard")
+    pc.add("gengar", unlock_level=999)
+    now = json.dumps(["pikachu", "charizard"])
+    for key, place, shown in (
+        ("mew", 0, json.dumps(["charizard", "pikachu"])),
+        ("mew", 6, now),
+        ("mew", -1, now),
+        ("gengar", 0, now),
+        ("nobody", 0, now),
+    ):
+        answer = pc.place_in_team(key, place, shown)
+        assert not answer["ok"] and answer["message"], (key, place)
+        assert team() == ["pikachu", "charizard"]
+
+
+def test_a_full_or_larger_team_keeps_its_size(pc, seven):
+    """A replacement leaves the number of members as it is, also with a seventh."""
+    make_team(*seven)
+    pc.add("gengar")
+    assert pc.place_in_team("gengar", 5, json.dumps(seven[:6]))["ok"]
+    assert team() == [*seven[:5], "gengar", seven[6]]
+
+
+def test_a_seventh_member_takes_a_place(pc, seven):
+    """It is in a box on the page. Nobody is lost when it changes places."""
+    make_team(*seven)
+    answer = pc.place_in_team("riolu", 0, json.dumps(seven[:6]))
+    assert answer["message"] == "Riolu took the place of Pikachu."
+    assert team() == ["riolu", *seven[1:6], "pikachu"]
+
+
+def test_damaged_and_locked_members_can_be_moved(pc, seven):
+    """A gift that waits for a level can't join, but it keeps a place that it has."""
+    pc.add("gengar", unlock_level=999)
+    make_team("pikachu", "gengar", "eevee")
+    with services.db.lease_connection() as conn:
+        conn.execute(
+            "UPDATE captured_pokemon SET data = '{}' WHERE individual_id = 'eevee'"
+        )
+        conn.commit()
+    now = ["pikachu", "gengar", "eevee"]
+    assert pc.place_in_team("gengar", 0, json.dumps(now))["ok"]
+    assert pc.place_in_team("eevee", 0, json.dumps(["gengar", "pikachu", "eevee"]))[
+        "ok"
+    ]
+    assert team() == ["eevee", "pikachu", "gengar"]
+    answer = pc.place_in_team("mew", 0, json.dumps(team()))
+    assert answer["message"] == "Mew took the place of The unreadable Pokémon."
+    assert team() == ["mew", "pikachu", "gengar"]
+
+
+def test_a_place_that_cannot_be_saved_changes_nothing(pc, seven, monkeypatch):
+    """The old team is still there after a failure halfway."""
+    make_team("pikachu", "eevee")
+    save = services.db.save_team
+
+    def fail(*args, **kwargs):
+        """Save, and then break."""
+        save(*args, **kwargs)
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(services.db, "save_team", fail)
+        assert not pc.place_in_team("mew", 0, json.dumps(["pikachu", "eevee"]))["ok"]
+    assert team() == ["pikachu", "eevee"]
+
+
+def test_the_team_of_another_save_stays_as_it_is(pc, seven, monkeypatch):
+    """The page can still show the save that was open before."""
+    make_team("pikachu")
+    pc.ask()
+    monkeypatch.setattr(services.db, "identity_token", lambda: "another save")
+    answer = pc.add_to_team("mew")
+    assert not answer["ok"] and "Another save" in answer["message"]
+    assert team() == ["pikachu"]
+
+
+def test_a_paused_replay_refuses_a_team_change(pc, seven):
+    """As for every other change in the PC."""
+    from Ankimon.functions.mobile_sync import mobile_sync_guard
+    import threading
+
+    held, done = threading.Event(), threading.Event()
+
+    def replay():
+        with mobile_sync_guard():
+            held.set()
+            done.wait(5)
+
+    thread = threading.Thread(target=replay)
+    thread.start()
+    held.wait(5)
+    try:
+        answer = pc.add_to_team("mew")
+    finally:
+        done.set()
+        thread.join()
+    assert not answer["ok"] and "Mobile battles" in answer["message"]
+    assert team() == []

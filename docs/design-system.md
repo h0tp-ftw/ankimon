@@ -100,8 +100,9 @@ at all three window sizes.
   other are mirrored, words included.
 - **Keep the shared frame still.** The sidebar has one width on every screen, so the
   title and its arrow don't move when the player switches.
-- **Opening a panel moves no tile.** It covers the last columns. The list glides just far
-  enough for a tile that is covered, and an arrow stands on each side that has some.
+- **Opening a panel hides no tile for good.** In Items it covers the last column. The list
+  glides just far enough for a tile there, and an arrow stands on each side that has some.
+  In the Pokémon PC the box gets narrower, and its tiles move together.
 - **Keep a minor thing small.** Thick padding makes it look like the main feature.
 - **Keep sprites clear** of frames, names and other sprites. Make the box taller, or
   shrink the sprite in a list.
