@@ -829,8 +829,10 @@ def _monthly_challenge_defeat_goal(monthly_challenges, current_challenge):
     """Return the defeat goal to display for ``current_challenge``, or None.
 
     Checks an explicit next-month/target goal on ``current_challenge`` first,
-    then a published next-month entry pointing back to this Pokémon, and falls
-    back to ``current_challenge["defeat_threshold"]``.
+    then a published next-month entry pointing back to this Pokémon via
+    ``previous_challenge_individual_id``. Never falls back to
+    ``current_challenge["defeat_threshold"]``, which is the threshold for the
+    *previous* month's Pokémon.
     """
     if not isinstance(current_challenge, dict):
         return None
@@ -851,7 +853,7 @@ def _monthly_challenge_defeat_goal(monthly_challenges, current_challenge):
                 next_threshold = _positive_int(entry.get("defeat_threshold"))
                 if next_threshold is not None:
                     return next_threshold
-    return _positive_int(current_challenge.get("defeat_threshold"))
+    return None
 
 
 def _monthly_challenge_tip_html(species_name, individual_id=None):

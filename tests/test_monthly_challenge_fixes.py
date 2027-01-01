@@ -1113,10 +1113,12 @@ def test_monthly_challenge_tip_and_defeat_goal_helpers():
 
     jan = {
         "month": "January 2027",
+        "previous_challenge_individual_id": "dec-id",
         "defeat_threshold": 500,
         "pokemon": {"individual_id": "jan-id", "name": "Squirtle"},
     }
-    assert pokemon_trade_module._monthly_challenge_defeat_goal([jan], jan) == 500
+    # January's defeat_threshold belongs to December's Pokémon, not Squirtle.
+    assert pokemon_trade_module._monthly_challenge_defeat_goal([jan], jan) is None
 
     # If next month is already published pointing back to January, prefer its threshold.
     feb = {
