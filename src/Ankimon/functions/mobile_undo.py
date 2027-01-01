@@ -26,7 +26,11 @@ _KEYS = {
         "trainer.last_mobile_cash_reward_date",
         "trainer.mobile_reviews_resolved_since_payout",
     ),
-    "metadata": ("mobile_resolved_encounters_count",),
+    "metadata": (
+        "mobile_resolved_encounters_count",
+        "total_encounters",
+        "total_defeated",
+    ),
     "user_data": ("pokedex_seen", "pokedex_caught", "ankimon_pity_trackers"),
 }
 _QUEUE = "pending_mobile_battles"
@@ -286,6 +290,8 @@ def _refresh(db, changes):
         refresh_trainer(
             db, services.settings, services.trainer_card, dict(changes["config"])
         )
+    if "metadata" in changes and services.trainer_card is not None:
+        services.trainer_card._load_lifetime_stats()
     if "badges" in changes and services.achievements is not None:
         for key, old in changes["badges"]:
             if old and old[1]:

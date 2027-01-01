@@ -350,6 +350,8 @@ class ProfileData:
             "total_xp": _safe(lambda: int(tc.total_xp), 0),
             "xp_for_next_level": _safe(lambda: int(tc.xp_for_next_level()), 0),
             "cash": _safe(lambda: int(tc.cash), 0),
+            "total_encounters": _safe(lambda: int(tc.total_encounters), 0),
+            "total_defeated": _safe(lambda: int(tc.total_defeated), 0),
             "favorite": self._favorite_stub(),
             "highest": self._highest_stub(),
             "friendship": self._friendship_stub(),

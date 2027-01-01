@@ -1137,6 +1137,7 @@ def _mobile_transaction(db, *, kind=None, expected=None):
     conn = db._get_connection()
     conn._disable_commit = True
     conn._moves_before_rewards = {}
+    conn._in_mobile_transaction = True
     # sync_resolutions_to_other_db commits on a separate connection, so firing
     # it inside this transaction would leave the mirror DB resolved=1 even if
     # this transaction later rolls back.
@@ -1156,12 +1157,17 @@ def _mobile_transaction(db, *, kind=None, expected=None):
                     )
             else:
                 yield conn
+        # Primary transaction committed; clear mobile flags before mirror sync so
+        # desktop battles during flush_deferred_mirror_sync() are never suppressed.
+        conn._in_mobile_transaction = False
+        utils.in_bulk_resolve = was_bulk
         if kind:
             # Undo can restore the exact queue IDs of a previous preview.
             # An old window must never be able to spend them again.
             db._mobile_action = object()
         db.flush_deferred_mirror_sync()
     finally:
+        conn._in_mobile_transaction = False
         conn._disable_commit = False
         conn._moves_before_rewards = None
         # Drop mirror resolutions that were not flushed (rolled back).
@@ -1231,6 +1237,44 @@ def refresh_trainer(db, settings, card, keys):
             "trainer.cash",
         ):
             setattr(card, key.split(".")[1], settings.get(key, 0))
+
+
+def _record_mobile_lifetime_stats(
+    db, card, encounters, defeated, after_commit, *, conn=None
+):
+    """Increment lifetime counters inside the active mobile transaction."""
+    if (
+        db is None
+        or not hasattr(db, "increment_metadata_counters")
+        or (encounters <= 0 and defeated <= 0)
+    ):
+        return
+    db.increment_metadata_counters(
+        encounters=encounters,
+        defeated=defeated,
+        conn=db._get_connection() if conn is None else conn,
+    )
+    identity = db.identity_token()
+
+    def publish():
+        from ..services import services
+
+        if identity != db.identity_token() or services.db is not db:
+            return
+        seen_cards = set()
+        for target in (card, getattr(services, "trainer_card", None)):
+            if target is None or id(target) in seen_cards:
+                continue
+            seen_cards.add(id(target))
+            if hasattr(db, "get_total_encounters"):
+                target.total_encounters = db.get_total_encounters()
+            if hasattr(db, "get_total_defeated"):
+                target.total_defeated = db.get_total_defeated()
+
+    if after_commit is None:
+        publish()
+    else:
+        after_commit.append(publish)
 
 
 def _pay_trainer(db, settings, card, terms, reviews, xp, after_commit):
@@ -2424,6 +2468,14 @@ def _run_mobile_battles_impl(
         if encounters_fought:
             _save_encounter_count(db._get_connection(), encounter_idx)
 
+        mobile_encounters = len(history_entries_to_add)
+        mobile_defeated = sum(
+            1 for entry in history_entries_to_add if entry.get("outcome") == "defeated"
+        )
+        _record_mobile_lifetime_stats(
+            db, trainer_card, mobile_encounters, mobile_defeated, after_commit
+        )
+
         if after_commit is None:
             _publish_mobile_queue(db, logger, collection_changed=bool(caught_count))
         else:
@@ -2830,6 +2882,14 @@ def commit_replay_outcome(
                 }
             ):
                 raise RuntimeError("Could not save mobile battle history.")
+            _record_mobile_lifetime_stats(
+                db,
+                trainer_card,
+                1,
+                1 if outcome_val == "defeated" else 0,
+                trainer_refresh,
+                conn=conn,
+            )
 
         def do_db_work():
             # A bulk run can start before the GUI callback arrives. Calculate

@@ -88,6 +88,9 @@ class TrainerCard:
         self.league = league
         cash = int(settings_obj.get("trainer.cash"))
         self.cash = cash
+        self.total_encounters = 0
+        self.total_defeated = 0
+        self._load_lifetime_stats()
 
         # Startup sync. force=True because a freshly built card means a fresh
         # profile, whose true state must go up even if some previous card in
@@ -128,6 +131,7 @@ class TrainerCard:
             self.favorite_pokemon = self.main_pokemon.name
         else:
             self.favorite_pokemon = "None"
+        self._load_lifetime_stats()
 
         # Every caller of refresh() has just changed something the leaderboard
         # publishes — the active account (swap_ankimon_account), the trainer's
@@ -136,6 +140,24 @@ class TrainerCard:
         # repeated quickly, and the rate limit already guarantees the change
         # goes up within one interval.
         self.sync_leaderboard()
+
+    def _load_lifetime_stats(self):
+        """Reload lifetime encounter and defeat counters from metadata."""
+        db = services.db
+        if db is None:
+            self.total_encounters = 0
+            self.total_defeated = 0
+            return
+        if hasattr(db, "get_total_encounters"):
+            try:
+                self.total_encounters = int(db.get_total_encounters())
+            except Exception:
+                pass
+        if hasattr(db, "get_total_defeated"):
+            try:
+                self.total_defeated = int(db.get_total_defeated())
+            except Exception:
+                pass
 
     # Number of badges the trainer has earned
     def badge_count(self):
@@ -329,6 +351,8 @@ class TrainerCard:
             "achievements": self.achievements,
             "xp_for_next_level": self.xp_for_next_level,
             "league": self.league,
+            "total_encounters": self.total_encounters,
+            "total_defeated": self.total_defeated,
         }
 
     def xp_for_next_level(self):

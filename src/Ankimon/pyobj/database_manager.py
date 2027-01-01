@@ -139,6 +139,9 @@ class ConnectionWrapper:
         self._disable_commit = False
         # Each Pokémon's moves before its first reward in a mobile transaction.
         self._moves_before_rewards = None
+        # True while this connection is inside _mobile_transaction(), so
+        # desktop counter helpers only suppress double-counting for that op.
+        self._in_mobile_transaction = False
         self._db_mgr = db_mgr
         self._db_path = db_mgr.db_path if db_mgr is not None else None
         self._txn_depth = 0
@@ -2236,12 +2239,20 @@ class AnkimonDB:
             conn._disable_commit = previous
 
     @contextlib.contextmanager
-    def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
+    def pokemon_reward_transaction(
+        self,
+        individual_id,
+        *,
+        expected_db_identity=None,
+        defeated_count: int = 0,
+    ):
         """Edit an existing recipient under write intent, without showing UI.
 
         The yielded record is read only after earlier writers finish. Own only
         this transaction/savepoint, so bulk reward callers retain their pending
         work and commit opt-out. Missing, malformed, or switched saves yield None.
+        When ``defeated_count`` is positive and the record is updated, the
+        lifetime defeated counter increments atomically inside the savepoint.
         """
         updated = False
         with self.lease_connection() as conn:
@@ -2292,6 +2303,10 @@ class AnkimonDB:
                         )
                         if cursor.rowcount != 1:
                             raise RuntimeError("Pokemon reward update did not save")
+                    if defeated_count > 0:
+                        self.increment_metadata_counters(
+                            defeated=defeated_count, conn=raw
+                        )
                     updated = True
                 raw.execute("RELEASE SAVEPOINT ankimon_pokemon_reward")
                 savepoint_open = False
@@ -4142,6 +4157,95 @@ class AnkimonDB:
             progress=progress,
             cancelled=cancelled,
         ).run()
+
+    # --- Metadata Lifetime Counters ---
+
+    TOTAL_ENCOUNTERS_KEY = "total_encounters"
+    TOTAL_DEFEATED_KEY = "total_defeated"
+
+    @staticmethod
+    def _parse_nonneg_int(raw: Any, default: int = 0) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return default
+        return value if value >= 0 else default
+
+    def get_metadata_int(self, key: str, default: int = 0) -> int:
+        """Read a non-negative integer value from the metadata table."""
+        row = self.execute(
+            "SELECT value FROM metadata WHERE key = ?", (key,)
+        ).fetchone()
+        if not row:
+            return default
+        return self._parse_nonneg_int(row[0], default)
+
+    def get_total_encounters(self) -> int:
+        """Return lifetime wild encounter count across desktop and mobile."""
+        return self.get_metadata_int(self.TOTAL_ENCOUNTERS_KEY, 0)
+
+    def get_total_defeated(self) -> int:
+        """Return lifetime defeated wild Pokémon count across desktop and mobile."""
+        return self.get_metadata_int(self.TOTAL_DEFEATED_KEY, 0)
+
+    def increment_metadata_counters(
+        self,
+        encounters: int = 0,
+        defeated: int = 0,
+        *,
+        conn=None,
+    ) -> Dict[str, int]:
+        """Atomically increment lifetime encounter/defeat metadata counters.
+
+        When ``conn`` is provided, reads and writes directly on that connection
+        without committing so the caller's transaction/savepoint owns atomicity.
+        Otherwise leases a connection and commits once.
+        """
+        deltas = []
+        if encounters > 0:
+            deltas.append((self.TOTAL_ENCOUNTERS_KEY, int(encounters)))
+        if defeated > 0:
+            deltas.append((self.TOTAL_DEFEATED_KEY, int(defeated)))
+        if not deltas:
+            return {}
+
+        def _apply(target) -> Dict[str, int]:
+            updated: Dict[str, int] = {}
+            updates = []
+            for key, delta in deltas:
+                row = target.execute(
+                    "SELECT value FROM metadata WHERE key = ?", (key,)
+                ).fetchone()
+                current = self._parse_nonneg_int(row[0], 0) if row else 0
+                new_value = current + delta
+                updated[key] = new_value
+                updates.append((key, str(new_value)))
+            target.executemany(
+                "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+                updates,
+            )
+            return updated
+
+        if conn is not None:
+            return _apply(conn)
+
+        with self.lease_connection() as leased:
+            raw = leased._conn
+            owns_transaction = not raw.in_transaction
+            if owns_transaction:
+                raw.execute("BEGIN IMMEDIATE")
+            try:
+                updated = _apply(raw)
+                if owns_transaction and not leased._disable_commit:
+                    raw.commit()
+                return updated
+            except BaseException:
+                if owns_transaction:
+                    try:
+                        raw.rollback()
+                    except Exception:
+                        pass
+                raise
 
     # --- Utility ---
 
