@@ -616,3 +616,86 @@ def test_unavailable_presenter_and_invalid_answer_are_not_declines(mobile, monke
     assert s.choose.call_count == 1
     assert len(s.db.get_pending_mobile_moves()) == 2
     assert s.db.get_main_pokemon()["attacks"] == MOVES
+
+
+def test_settling_pending_move_triggers_move_based_evolution_and_undo_invalidates(
+    mobile, monkeypatch
+):
+    """Yanma learning Ancient Power via pending mobile moves offers Yanmega."""
+    s = mobile
+    functions = importlib.import_module("Ankimon.functions.pokemon_functions")
+    monkeypatch.setattr(
+        functions, "get_levelup_move_for_pokemon", lambda *_: ["ancientpower"]
+    )
+    yanma_xp = int(functions.find_experience_for_level("medium-fast", 32, False))
+    with s.db.pokemon_reward_transaction(s.main.individual_id) as saved:
+        saved.update(
+            id=193,
+            name="Yanma",
+            level=32,
+            xp=yanma_xp,
+            growth_rate="medium-fast",
+            attacks=MOVES.copy(),
+        )
+    s.main.id = 193
+    s.main.name = "Yanma"
+    s.main.level = 32
+    s.main.xp = yanma_xp
+    s.main.growth_rate = "medium-fast"
+    s.main.attacks = MOVES.copy()
+
+    _queue(s.db, 1)
+    _encounter(monkeypatch, s, s.main)
+    _bash_turns(monkeypatch, s, lambda turn: True, win_on=1)
+    settings = s.services.settings
+    settings.set("battle.automatic_battle", 2)
+    settings.set("battle.cards_per_round", 1)
+    settings.set("battle.auto_move_replacement", False)
+
+    from test_mobile_sync import _make_serialised_evo_window
+
+    evo_window = _make_serialised_evo_window()
+    evo_window.bound = None
+    evo_window.bind_mobile_offer = lambda db_obj, action: setattr(
+        evo_window, "bound", (db_obj, action)
+    )
+
+    def invalidate(db_obj, action=None):
+        if evo_window.bound == (db_obj, action):
+            evo_window.bound = None
+            evo_window.dismiss()
+
+    evo_window.invalidate_mobile_offer = invalidate
+    monkeypatch.setattr(s.services, "evo_window", evo_window)
+    monkeypatch.setattr(s.services.ui, "get_evolution_window", lambda: evo_window)
+
+    result = s.sync.run_mobile_battles(
+        commit=True,
+        db=s.db,
+        settings_obj=settings,
+        tracker=None,
+        trainer_card=None,
+        main_pokemon=s.main,
+        day_cutoff=1,
+    )
+    assert result["success"] is True, result
+    assert s.db.get_main_pokemon()["level"] == 33
+    # Ancient Power is still pending, so Yanmega cannot be offered yet.
+    assert evo_window.offered == []
+    assert [r["move"] for r in s.db.get_pending_mobile_moves()] == ["ancientpower"]
+
+    # Choose Ancient Power in the deferred move picker -> Yanmega is offered.
+    s.choose.return_value = [*MOVES[:3], "ancientpower"]
+    (show,) = s.idle
+    show()
+    assert evo_window.offered == [(s.main.individual_id, 193, 469)]
+    assert evo_window.active_offer == (s.main.individual_id, 193, 469)
+
+    # Undoing the battle (which also includes the settled move choice) closes
+    # the Yanmega offer and restores Yanma to level 32 without Ancient Power.
+    undo = importlib.import_module("Ankimon.functions.mobile_undo")
+    assert undo.undo(s.db, undo.latest(s.db)["id"]) == 1
+    assert evo_window.active_offer is None
+    restored = s.db.get_main_pokemon()
+    assert restored["level"] == 32
+    assert restored["attacks"] == MOVES

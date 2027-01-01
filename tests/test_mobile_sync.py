@@ -1782,3 +1782,226 @@ def test_generate_encounter_passes_levels_explicitly(monkeypatch):
     assert (seen["trainer_level"], seen["main_level"]) == (7, 42)
     assert seen["globals"] == (sentinel_tc, sentinel_mp)
     assert res["name"] == "Pikachu"
+
+
+def _make_serialised_evo_window():
+    """Fake EvoWindow modelling single-active-offer semantics and when_idle."""
+
+    class _SerialisedEvoWindow:
+        _supports_evolution_queue = True
+
+        def __init__(self):
+            self.active_offer = None
+            self.offered = []
+            self._callbacks = []
+
+        def is_offering(self):
+            return self.active_offer is not None
+
+        def when_idle(self, callback):
+            if not self.is_offering():
+                callback()
+                return
+            if callback not in self._callbacks:
+                self._callbacks.append(callback)
+
+        def ask_pokemon_evo(self, individual_id, prevo_id, evo_id):
+            assert self.active_offer is None, (
+                f"Overwrote active evolution offer {self.active_offer} with "
+                f"{(individual_id, prevo_id, evo_id)}"
+            )
+            offer = (individual_id, prevo_id, evo_id)
+            self.active_offer = offer
+            self.offered.append(offer)
+
+        def dismiss(self):
+            self.active_offer = None
+            while self.active_offer is None and self._callbacks:
+                cb = self._callbacks.pop(0)
+                cb()
+
+    return _SerialisedEvoWindow()
+
+
+def _setup_dual_levelup_batch(state, monkeypatch, evo_window):
+    """Queue 1 win that levels both a Bulbasaur battler and Charmander XP-Share target to 16."""
+    import importlib
+
+    db = state.db
+    pf = importlib.import_module("Ankimon.functions.pokemon_functions")
+    need_xp = int(pf.find_experience_for_level("medium-slow", 16, False)) + 5
+
+    battler = state.create(individual_id="COMP", active=True)
+    target = state.create(individual_id="TARGET")
+    for pkmn, pid, name in ((battler, 1, "bulbasaur"), (target, 4, "charmander")):
+        record = pkmn.to_dict()
+        record.update(id=pid, name=name, level=15, xp=0, growth_rate="medium-slow")
+        if pkmn is battler:
+            db.save_main_pokemon(record)
+            battler.id, battler.name, battler.level, battler.xp = pid, name, 15, 0
+            battler.growth_rate = "medium-slow"
+        else:
+            db.save_pokemon(record)
+    db.save_team([{"individual_id": "COMP"}, {"individual_id": "TARGET"}])
+    db.queue_mobile_battles([{"id": 1000, "cid": 100, "ease": 3, "time": 5000, "type": 1}])
+
+    settings = _Settings({
+        "battle.cards_per_round": 1,
+        "battle.automatic_battle": 2,
+        "trainer.xp_share": "TARGET",
+        "trainer.xp_share_mode": "classic",
+    })
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+    encounter = battler.to_dict()
+    encounter.update(
+        id=143, name="snorlax", shiny=False, base_experience=need_xp * 2,
+        level=100, battle_status="fighting", ev_yield={},
+    )
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a, **k: encounter.copy())
+    monkeypatch.setattr(state.sync, "select_best_companion", lambda team, enemy: team[0])
+    business = importlib.import_module("Ankimon.business")
+    monkeypatch.setattr(business, "calc_experience", lambda *a, **k: need_xp * 2)
+
+    def win_battle(companion, enemy, *args, **kwargs):
+        enemy.hp = 0
+        return None, None, None, None, 1
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", win_battle)
+    host = types.ModuleType("aqt")
+    host.mw = None
+    sys.modules["aqt"] = host
+    for name, callbacks in (
+        ("Ankimon.menu_buttons", ("update_mobile_badge",)),
+        ("Ankimon.singletons", ("get_evo_window", "notify_stats_changed")),
+    ):
+        stub = types.ModuleType(name)
+        for callback in callbacks:
+            setattr(stub, callback, lambda *args: None)
+        sys.modules[name] = stub
+    monkeypatch.setattr(state.services.ui, "get_evolution_window", lambda: evo_window)
+    return db, settings
+
+
+def test_bulk_level_ups_serialise_evolution_offers(friendship_companion, monkeypatch):
+    """When both battler and XP-Share recipient level up to evolve, offers open one at a time."""
+    state = friendship_companion
+    evo_window = _make_serialised_evo_window()
+    db, settings = _setup_dual_levelup_batch(state, monkeypatch, evo_window)
+    try:
+        result = state.sync.run_mobile_battles(
+            commit=True, db=db, settings_obj=settings, tracker=None,
+            trainer_card=None, main_pokemon=state.services.main_pokemon, day_cutoff=1,
+        )
+        assert result["success"] is True, result
+        assert db.get_pokemon("COMP")["level"] == 16
+        assert db.get_pokemon("TARGET")["level"] == 16
+        # Only the first eligible companion is offered immediately.
+        assert evo_window.offered == [("COMP", 1, 2)]
+        assert evo_window.active_offer == ("COMP", 1, 2)
+
+        # Resolving/dismissing the first offer advances to the XP-Share recipient.
+        evo_window.dismiss()
+        assert evo_window.offered == [("COMP", 1, 2), ("TARGET", 4, 5)]
+        assert evo_window.active_offer == ("TARGET", 4, 5)
+
+        evo_window.dismiss()
+        assert evo_window.active_offer is None
+    finally:
+        state.sync.clear_pending_evolution_checks()
+
+
+def test_queued_evolution_offer_revalidates_committed_record(friendship_companion, monkeypatch):
+    """A queued recipient is re-read from the DB before showing its offer."""
+    state = friendship_companion
+    evo_window = _make_serialised_evo_window()
+    db, settings = _setup_dual_levelup_batch(state, monkeypatch, evo_window)
+    try:
+        result = state.sync.run_mobile_battles(
+            commit=True, db=db, settings_obj=settings, tracker=None,
+            trainer_card=None, main_pokemon=state.services.main_pokemon, day_cutoff=1,
+        )
+        assert result["success"] is True, result
+        assert evo_window.offered == [("COMP", 1, 2)]
+
+        # Give the XP-Share recipient an Everstone while COMP's offer is open.
+        with db.pokemon_reward_transaction("TARGET") as record:
+            record["everstone"] = True
+
+        evo_window.dismiss()
+        assert evo_window.offered == [("COMP", 1, 2)]
+        assert evo_window.active_offer is None
+    finally:
+        state.sync.clear_pending_evolution_checks()
+
+
+def test_queued_evolution_offer_skips_after_db_switch(friendship_companion, monkeypatch):
+    """A profile/DB switch while the first offer is open must cancel queued offers."""
+    state = friendship_companion
+    evo_window = _make_serialised_evo_window()
+    db, settings = _setup_dual_levelup_batch(state, monkeypatch, evo_window)
+    try:
+        result = state.sync.run_mobile_battles(
+            commit=True, db=db, settings_obj=settings, tracker=None,
+            trainer_card=None, main_pokemon=state.services.main_pokemon, day_cutoff=1,
+        )
+        assert result["success"] is True, result
+        assert evo_window.offered == [("COMP", 1, 2)]
+
+        state.services.db = None
+        evo_window.dismiss()
+        assert evo_window.offered == [("COMP", 1, 2)]
+        assert evo_window.active_offer is None
+    finally:
+        state.services.db = db
+        state.sync.clear_pending_evolution_checks()
+
+
+def test_undo_invalidates_open_and_queued_mobile_evolution_offers(
+    friendship_companion, monkeypatch
+):
+    """Undoing a mobile batch closes any bound offer and drops queued checks."""
+    import importlib
+
+    state = friendship_companion
+    mobile_undo = importlib.import_module("Ankimon.functions.mobile_undo")
+    evo_window = _make_serialised_evo_window()
+    evo_window.bound = None
+    evo_window.invalidated = []
+
+    def bind_mobile_offer(db_obj, action):
+        evo_window.bound = (db_obj, action)
+
+    def invalidate_mobile_offer(db_obj, action=None):
+        evo_window.invalidated.append((db_obj, action))
+        if evo_window.bound == (db_obj, action):
+            evo_window.bound = None
+            evo_window.dismiss()
+
+    evo_window.bind_mobile_offer = bind_mobile_offer
+    evo_window.invalidate_mobile_offer = invalidate_mobile_offer
+
+    db, settings = _setup_dual_levelup_batch(state, monkeypatch, evo_window)
+    monkeypatch.setattr(state.services, "evo_window", evo_window)
+    try:
+        result = state.sync.run_mobile_battles(
+            commit=True, db=db, settings_obj=settings, tracker=None,
+            trainer_card=None, main_pokemon=state.services.main_pokemon, day_cutoff=1,
+        )
+        assert result["success"] is True, result
+        assert evo_window.offered == [("COMP", 1, 2)]
+        assert evo_window.active_offer == ("COMP", 1, 2)
+        assert evo_window.bound is not None
+
+        latest = mobile_undo.latest(db)
+        assert latest is not None
+        assert mobile_undo.undo(db, latest["id"]) == 1
+
+        # Both Bulbasaur and Charmander are back to level 15, the active offer
+        # was dismissed, and Charmander's queued check did not open an offer.
+        assert db.get_pokemon("COMP")["level"] == 15
+        assert db.get_pokemon("TARGET")["level"] == 15
+        assert evo_window.active_offer is None
+        assert evo_window.offered == [("COMP", 1, 2)]
+        assert len(evo_window.invalidated) == 1
+    finally:
+        state.sync.clear_pending_evolution_checks()

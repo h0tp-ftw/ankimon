@@ -253,7 +253,11 @@ def test_post_commit_mobile_ui_failure_keeps_exactly_one_reward(
         if "learned" in message:
             raise RuntimeError("tooltip delivery failed")
 
-    monkeypatch.setattr(s.services, "ui", SimpleNamespace(choose_moveset=choose))
+    monkeypatch.setattr(
+        s.services,
+        "ui",
+        SimpleNamespace(choose_moveset=choose, get_evolution_window=lambda: None),
+    )
     monkeypatch.setattr(drawing, "tooltipWithColour", tooltip)
     try:
         s.sync._attribute_xp_and_evs_to_companion(
