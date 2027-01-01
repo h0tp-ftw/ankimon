@@ -1107,8 +1107,8 @@ def test_monthly_challenge_tip_and_defeat_goal_helpers():
         "Squirtle", "4beb7d98-e7a8-409c-9b22-804f02795188"
     )
     assert "4beb7" not in tip
-    assert "<b>M</b>" in tip
-    assert "PC" in tip
+    assert "—" not in tip
+    assert "Look for the <b>Squirtle</b> with the <b>M</b> mark in your PC." in tip
     assert "https://discord.gg/hcq53X5mcu" in tip
 
     jan = {

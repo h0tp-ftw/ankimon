@@ -859,10 +859,8 @@ def _monthly_challenge_tip_html(species_name, individual_id=None):
     del individual_id  # PC marks the challenge Pokémon with M instead of showing raw UUIDs.
     name = escape(str(species_name))
     return (
-        f"<b>Tip:</b> Look for the <b>{name}</b> with the <b>M</b> mark in your PC"
-        f" — defeat wild Pokémon with it as your active Pokémon to progress your"
-        f" Monthly Challenge.<br>"
-        f"For Monthly Challenge news and details, check the "
+        f"<b>Tip:</b> Look for the <b>{name}</b> with the <b>M</b> mark in your PC.<br>"
+        f"For more Monthly Challenge news and details, check the "
         f'<a href="https://discord.gg/hcq53X5mcu" '
         f'style="color: #ffffff; text-decoration: underline;">'
         f"Ankimon Discord</a>!"
