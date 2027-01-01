@@ -43,6 +43,7 @@ from .poke_engine_hooks import (
     switch_out_ability,
     sync_active_pokemon_hp,
 )
+from .poke_engine_hooks.battle_state import choice_locked_move
 from .poke_engine_hooks.patches.abilities import traps_player
 from .functions.hp_recovery import (
     REGEN_TICK_SECONDS,
@@ -583,6 +584,9 @@ def on_review_card(*args):
             user_locked, opponent_locked = locked_in_moves(
                 s.new_state, main_pokemon, enemy_pokemon, s.mutator_full_reset
             )
+            user_choice_locked = choice_locked_move(
+                s.new_state, main_pokemon, s.mutator_full_reset
+            )
             user_forced = user_forced or user_locked
 
             enemy_active = (
@@ -603,14 +607,16 @@ def on_review_card(*args):
             if lost_turn_to_swap:
                 user_attack = "splash"
             else:
-                user_attack = user_forced or random.choice(
-                    main_pokemon.attacks or ["splash"]
+                user_attack = (
+                    user_forced
+                    or user_choice_locked
+                    or random.choice(main_pokemon.attacks or ["splash"])
                 )
 
             if enemy_active and main_pokemon.hp > 0:
                 if not lost_turn_to_swap and not user_forced:
                     if smart_battle_enabled(settings_obj):
-                        user_attack = choose_best_move(
+                        user_attack = user_choice_locked or choose_best_move(
                             main_pokemon,
                             enemy_pokemon,
                             enemy_attack,
@@ -623,14 +629,19 @@ def on_review_card(*args):
                             else None,
                         )
                     elif settings_obj.get("controls.allow_to_choose_moves") == True:
-                        chosen = services.ui.choose_move(main_pokemon.attacks)
+                        available_moves = (
+                            [user_choice_locked]
+                            if user_choice_locked
+                            else main_pokemon.attacks
+                        )
+                        chosen = services.ui.choose_move(available_moves)
                         if chosen == FLEE_CHOICE:
                             if not _trapped_from_fleeing():
                                 _flee_from_battle()
                                 return
                             # Trapped: the turn goes ahead with the move it had.
                             chosen = None
-                        user_attack = chosen or user_attack
+                        user_attack = user_choice_locked or chosen or user_attack
                 color_move = user_attack
 
             color = "#F0B27A"
@@ -670,6 +681,8 @@ def on_review_card(*args):
             enemy_pokemon.battle_rounds = getattr(enemy_pokemon, "battle_rounds", 0) + 1
             battle_info = results[0]
             s.new_state = copy.deepcopy(results[1])
+            if lost_turn_to_swap and hasattr(s.new_state, "_ankimon_choice_lock"):
+                s.new_state._ankimon_choice_lock = None
             s.dmg_from_enemy_move = results[2]
             s.dmg_from_user_move = results[3]
             s.mutator_full_reset = results[4]

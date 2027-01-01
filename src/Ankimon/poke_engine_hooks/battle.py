@@ -20,8 +20,7 @@ from .patches.moves import (
     _resolve_me_first_move,
     review_blocks_ohko,
 )
-from .battle_state import prepare_battle_state
-from .battle_state import diff_states
+from .battle_state import diff_states, prepare_battle_state, update_choice_lock
 from .ankimon_mechanics import _review_damage_fallback
 from .patches.conditions import _track_paradox_field_changes
 from .move_tracking import (
@@ -236,6 +235,12 @@ def simulate_battle_with_poke_engine(
         # After the diff, so the counters never read as a change to report.
         ramping_moves.record_turn(
             mutator.state, turn_result, user_caller=ME_FIRST if me_first_copy else None
+        )
+        update_choice_lock(
+            mutator.state,
+            main_pokemon,
+            ME_FIRST if me_first_copy else main_move_normalized,
+            acted=acted[constants.USER],
         )
 
         # Save changes from State to Pokemon objects (enhanced for volatile status)
