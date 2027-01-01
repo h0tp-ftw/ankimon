@@ -147,9 +147,12 @@ def hook_env(monkeypatch):
         "Ankimon.poke_engine_hooks.move_tracking",
         _ACTED={},
         _MOVE_MARKERS={},
+        _RECHARGE_HIT="_ankimon_recharge_hit",
+        _RECHARGE_HIT_MARKERS={},
         _charging_turn=lambda *a, **k: False,
         _is_tracked_move=lambda *a, **k: False,
         _mark_unfrozen=lambda *a, **k: None,
+        _no_state_change=lambda *a, **k: None,
         _tracks_move_outcomes=lambda *a, **k: False,
     )
     patch_modules = {
@@ -167,6 +170,7 @@ def hook_env(monkeypatch):
             "_install_nihil_light": lambda: None,
             "_install_ohko_reversal_flail_logic": lambda: None,
             "_install_ramping_moves": lambda: None,
+            "_install_recharge_moves": lambda: None,
             "_install_stancechange_compat": lambda: None,
             "_install_two_turn_release": lambda: None,
         },

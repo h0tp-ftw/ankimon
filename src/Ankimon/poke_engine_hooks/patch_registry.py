@@ -20,6 +20,7 @@ from .patches.moves import (
     _install_nihil_light,
     _install_ohko_reversal_flail_logic,
     _install_ramping_moves,
+    _install_recharge_moves,
     _install_stancechange_compat,
     _install_two_turn_release,
 )
@@ -54,6 +55,7 @@ def install_engine_patches():
     for patch in (
         _install_ohko_reversal_flail_logic,
         _install_two_turn_release,
+        _install_recharge_moves,
         _patch_engine_constants,
         _install_form_tolerant_pokedex,
         _install_stancechange_compat,

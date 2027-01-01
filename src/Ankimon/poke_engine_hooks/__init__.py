@@ -7,6 +7,7 @@ from . import patch_registry
 import random
 from ..poke_engine.find_state_instructions import get_all_state_instructions
 from ..poke_engine import constants
+from ..poke_engine.helpers import normalize_name
 from ..poke_engine.objects import Pokemon, Side, State, StateMutator
 from .battle import simulate_battle_with_poke_engine
 from .battle_state import (
@@ -39,7 +40,13 @@ from .battle_state import _apply_switch_in_effects
 from .patches.moves import (
     ME_FIRST,
     _ME_FIRST_BOOST_KEY,
+    _MUST_RECHARGE,
+    _all_state_instructions,
+    _install_recharge_moves,
+    _is_live_recharging,
     _me_first_can_copy,
+    _recharge_move_ids,
+    _recharge_volatile_for,
     _resolve_me_first_move,
     move_hit_probability,
     review_blocks_ohko,

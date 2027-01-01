@@ -310,7 +310,9 @@ def _review_damage_fallback(mutator, instructions):
     return result
 
 
-_DAMAGE_WRAPPER_VERSION = 11
+# Version 11 applies Me First's boost to the attack it copied.
+# Version 12 marks unfrozen damaging hits for recharge moves.
+_DAMAGE_WRAPPER_VERSION = 12
 
 
 def _damage_wrapper_version(fn):
@@ -476,6 +478,15 @@ def _install_damage_mechanics():
 
         if tracked and damage is not None:
             move_tracking._mark_unfrozen(results, hit_marker)
+        if (
+            move_tracking._tracks_recharge_hits(mutator)
+            and damage is not None
+            and damage > 0
+        ):
+            recharge_marker = move_tracking._RECHARGE_HIT_MARKERS[attacker]
+            for outcome in results:
+                if not outcome.frozen and recharge_marker not in outcome.instructions:
+                    outcome.add_instruction(recharge_marker)
         return results
 
     wrapped_get_instructions_from_damage._ankimon_review_wrapped = True
