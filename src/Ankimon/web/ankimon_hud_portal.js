@@ -37,6 +37,9 @@
         animation: none !important;
         transition: none !important;
       }
+      #hud-root > #ankimon-hud.ankimon-avoid-right {
+        padding-right: max(6px, var(--ankimon-hud-avoid-right, 0px));
+      }
     `;
     const hudStyle = document.createElement("style");
     const hudRoot = document.createElement("div");
@@ -90,6 +93,229 @@
       hud.style.setProperty("--card",
         color || (dark ? "rgba(44, 44, 44, 0.75)" : "rgba(255, 255, 255, 0.75)"));
     };
+    // Avoid third-party floating buttons (e.g. AnkiHub AI chatbot / resource stack)
+    // anchored in the bottom-right corner of the viewport.
+    const OVERLAY_GAP = 8;
+    const OVERLAY_CORNER_MAX_OFFSET = 120;
+    const OVERLAY_MIN_SIZE = 14;
+    const OVERLAY_MAX_WIDTH = 280;
+    const OVERLAY_MAX_HEIGHT = 220;
+    const OVERLAY_STACK_MAX_WIDTH = 120;
+    const OVERLAY_STACK_MAX_HEIGHT = 360;
+    const OVERLAY_MAX_VIEWPORT_SHARE = 0.45;
+    const SKIP_OVERLAY_TAGS = new Set([
+      "HEAD", "SCRIPT", "STYLE", "META", "LINK", "TITLE", "NOSCRIPT", "TEMPLATE"
+    ]);
+    const PAINTED_TAGS = new Set([
+      "BUTTON", "IMG", "SVG", "svg", "CANVAS", "IFRAME", "VIDEO", "INPUT", "SELECT"
+    ]);
+    const OVERLAY_OBSERVE_OPTIONS = {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class", "hidden"],
+    };
+    const OVERLAY_TRANSITIONS = new Set([
+      "opacity", "visibility", "transform", "translate", "scale",
+      "top", "right", "bottom", "left", "width", "height",
+    ]);
+    let lastAvoidRight = -1;
+    let lastAvoidRightActive = null;
+    let avoidRaf = 0;
+    let avoidTimer = 0;
+    const watchedRoots = new WeakSet();
+    let overlayObserver = null;
+
+    const hasVisibleColor = (color) =>
+      Boolean(color && color !== "transparent" && !/rgba?\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(color));
+
+    const isVisuallyPainted = (el, style) => {
+      if (PAINTED_TAGS.has(el.tagName)) return true;
+      if (hasVisibleColor(style.backgroundColor)) return true;
+      if (style.backgroundImage !== "none" || style.boxShadow !== "none") return true;
+      if (style.backdropFilter && style.backdropFilter !== "none") return true;
+      return (
+        (parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== "none" && hasVisibleColor(style.borderTopColor)) ||
+        (parseFloat(style.borderRightWidth) > 0 && style.borderRightStyle !== "none" && hasVisibleColor(style.borderRightColor)) ||
+        (parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== "none" && hasVisibleColor(style.borderBottomColor)) ||
+        (parseFloat(style.borderLeftWidth) > 0 && style.borderLeftStyle !== "none" && hasVisibleColor(style.borderLeftColor))
+      );
+    };
+
+    const isCornerOverlayRect = (rect, maxWidth, maxHeight, maxStackHeight) => (
+      rect.width >= OVERLAY_MIN_SIZE &&
+      rect.height >= OVERLAY_MIN_SIZE &&
+      rect.width <= maxWidth &&
+      (rect.height <= maxHeight || (rect.width <= OVERLAY_STACK_MAX_WIDTH && rect.height <= maxStackHeight)) &&
+      rect.right > innerWidth * 0.5 &&
+      rect.bottom > innerHeight * 0.5 &&
+      rect.left < innerWidth &&
+      rect.top < innerHeight &&
+      innerWidth - rect.right <= OVERLAY_CORNER_MAX_OFFSET &&
+      innerHeight - rect.bottom <= OVERLAY_CORNER_MAX_OFFSET
+    );
+
+    const clampVisibleRect = (rect) => {
+      const left = Math.max(0, rect.left);
+      const top = Math.max(0, rect.top);
+      const right = Math.min(innerWidth, rect.right);
+      const bottom = Math.min(innerHeight, rect.bottom);
+      if (right <= left || bottom <= top) return null;
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    };
+
+    const isOnlyHostMutation = (records) =>
+      records.length > 0 && records.every((r) => r.target === host || host.contains(r.target));
+
+    const scheduleAvoidUpdate = () => {
+      if (avoidTimer || avoidRaf) return;
+      avoidTimer = setTimeout(() => {
+        avoidTimer = 0;
+        avoidRaf = requestAnimationFrame(() => {
+          avoidRaf = 0;
+          applyAvoidance(false);
+        });
+      }, 100);
+    };
+
+    const onTransitionEnd = (e) => {
+      if (OVERLAY_TRANSITIONS.has(e.propertyName)) scheduleAvoidUpdate();
+    };
+
+    const ensureOverlayObserver = () => {
+      if (overlayObserver) return overlayObserver;
+      overlayObserver = new MutationObserver((records) => {
+        if (!isOnlyHostMutation(records)) scheduleAvoidUpdate();
+      });
+      return overlayObserver;
+    };
+
+    const watchRoot = (rootNode) => {
+      if (!rootNode || watchedRoots.has(rootNode)) return;
+      watchedRoots.add(rootNode);
+      ensureOverlayObserver().observe(rootNode, OVERLAY_OBSERVE_OPTIONS);
+      rootNode.addEventListener("transitionend", onTransitionEnd, { capture: true, passive: true });
+      rootNode.addEventListener("animationend", scheduleAvoidUpdate, { capture: true, passive: true });
+    };
+
+    // Union the visible, painted descendants of a transparent fixed container
+    // (such as AnkiHub's button wrapper) so off-screen slid buttons are excluded
+    // and multi-button stacks are classified as one group instead of per button.
+    const collectPaintedUnion = (container) => {
+      const stack = [];
+      if (container.shadowRoot) {
+        watchRoot(container.shadowRoot);
+        for (const child of container.shadowRoot.children) stack.push(child);
+      }
+      for (const child of container.children) stack.push(child);
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      while (stack.length) {
+        const el = stack.pop();
+        if (el === host || el.id === "ankimon-hud-host") continue;
+        if (SKIP_OVERLAY_TAGS.has(el.tagName)) continue;
+        if (el.shadowRoot) watchRoot(el.shadowRoot);
+        const style = getComputedStyle(el);
+        if (style.display === "none" || parseFloat(style.opacity) <= 0.01) continue;
+        const hidden = style.visibility === "hidden" || style.visibility === "collapse";
+        if (!hidden && style.pointerEvents !== "none" && isVisuallyPainted(el, style)) {
+          const rect = clampVisibleRect(el.getBoundingClientRect());
+          if (rect && rect.width >= 4 && rect.height >= 4) {
+            left = Math.min(left, rect.left);
+            top = Math.min(top, rect.top);
+            right = Math.max(right, rect.right);
+            bottom = Math.max(bottom, rect.bottom);
+          }
+          if (el.tagName === "SVG" || el.tagName === "svg") continue;
+        }
+        if (el.tagName === "SVG" || el.tagName === "svg") continue;
+        if (el.shadowRoot) {
+          for (const child of el.shadowRoot.children) stack.push(child);
+        }
+        for (const child of el.children) stack.push(child);
+      }
+      if (!Number.isFinite(left)) return null;
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    };
+
+    const computeAvoidance = () => {
+      const rootEl = document.documentElement;
+      if (!rootEl || innerWidth <= 0 || innerHeight <= 0) {
+        return { right: 0, rects: [] };
+      }
+      const maxWidth = Math.min(OVERLAY_MAX_WIDTH, innerWidth * OVERLAY_MAX_VIEWPORT_SHARE);
+      const maxHeight = Math.min(OVERLAY_MAX_HEIGHT, innerHeight * OVERLAY_MAX_VIEWPORT_SHARE);
+      const maxStackHeight = Math.min(OVERLAY_STACK_MAX_HEIGHT, innerHeight * 0.85);
+      const maxRight = Math.max(0, Math.floor(innerWidth * OVERLAY_MAX_VIEWPORT_SHARE));
+      const stack = [];
+      for (const child of rootEl.children) stack.push([child, false]);
+      let avoidRight = 0;
+      const rects = [];
+
+      const recordOverlay = (rect) => {
+        if (!isCornerOverlayRect(rect, maxWidth, maxHeight, maxStackHeight)) return false;
+        const rightNeeded = Math.ceil(innerWidth - rect.left + OVERLAY_GAP);
+        avoidRight = Math.max(avoidRight, Math.min(rightNeeded, maxRight));
+        rects.push({
+          left: rect.left - OVERLAY_GAP,
+          top: rect.top - OVERLAY_GAP,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.right - rect.left + OVERLAY_GAP,
+          height: rect.bottom - rect.top + OVERLAY_GAP,
+        });
+        return true;
+      };
+
+      while (stack.length) {
+        const [el, inTransparentFixed] = stack.pop();
+        if (el === host || el.id === "ankimon-hud-host") continue;
+        if (SKIP_OVERLAY_TAGS.has(el.tagName)) continue;
+        if (el.shadowRoot) watchRoot(el.shadowRoot);
+        const style = getComputedStyle(el);
+        if (style.display === "none" || parseFloat(style.opacity) <= 0.01) continue;
+        const pos = style.position;
+        const hidden = style.visibility === "hidden" || style.visibility === "collapse";
+        const isCandidate = pos === "fixed" || inTransparentFixed;
+
+        if (isCandidate && style.pointerEvents !== "none") {
+          const painted = isVisuallyPainted(el, style);
+          if (painted) {
+            if (!hidden) {
+              const rect = clampVisibleRect(el.getBoundingClientRect());
+              if (rect) recordOverlay(rect);
+            }
+            continue;
+          }
+          const union = collectPaintedUnion(el);
+          if (union && recordOverlay(union)) continue;
+        }
+
+        if (el.tagName === "SVG" || el.tagName === "svg") continue;
+        const passTransparentFixed = inTransparentFixed || pos === "fixed";
+        if (el.shadowRoot) {
+          for (const child of el.shadowRoot.children) stack.push([child, passTransparentFixed]);
+        }
+        for (const child of el.children) stack.push([child, passTransparentFixed]);
+      }
+      return { right: avoidRight, rects };
+    };
+
+    const applyAvoidance = (force = false) => {
+      const hud = hudRoot.firstElementChild;
+      if (!hud) return;
+      const isFixed = getComputedStyle(hud).position === "fixed";
+      const right = isFixed ? computeAvoidance().right : 0;
+      const rightActive = isFixed && right > 0;
+      if (!force && right === lastAvoidRight && rightActive === lastAvoidRightActive) return;
+      lastAvoidRight = right;
+      lastAvoidRightActive = rightActive;
+      hud.style.setProperty("--ankimon-hud-avoid-right", `${right}px`);
+      hud.classList.toggle("ankimon-avoid-right", rightActive);
+    };
+
     let watching = false;
 
     // Public API used by Python to render/update HUD content
@@ -100,6 +326,7 @@
       battleLogPlace: (width, height) => {
         const left = (innerWidth - width) / 2;
         const range = document.createRange();
+        const overlays = computeAvoidance().rects;
         const parts = [...hudRoot.querySelectorAll(".stats, .types, .status, .boost, .sprite, .xp, .Ankimon")]
           .map((part) => {
             if (!part.matches(".Ankimon")) return part.getBoundingClientRect();
@@ -107,6 +334,7 @@
             range.selectNodeContents(part);
             return range.getBoundingClientRect();
           })
+          .concat(overlays)
           .filter((r) => r.width && r.height && r.right > left && r.left < innerWidth - left)
           .sort((a, b) => b.bottom - a.bottom);
         let best = [0, 0];
@@ -125,6 +353,7 @@
           hudRoot.innerHTML = html || "";
           themeIsDark = Boolean(hudRoot.firstElementChild?.matches(".night_mode"));
           matchCard();
+          applyAvoidance(true);
           showChanges();
           // The glint on a name in foil goes on where it was before this card.
           for (const name of hudRoot.querySelectorAll(".foil")) {
@@ -135,6 +364,10 @@
             watching = true;
             new MutationObserver(matchCard)
               .observe(document.body, { attributeFilter: ["class", "style"] });
+            ensureOverlayObserver().observe(document.documentElement, OVERLAY_OBSERVE_OPTIONS);
+            window.addEventListener("resize", scheduleAvoidUpdate, { passive: true });
+            document.addEventListener("transitionend", onTransitionEnd, { capture: true, passive: true });
+            document.addEventListener("animationend", scheduleAvoidUpdate, { capture: true, passive: true });
           }
         } catch (e) {
           try { console.error("Ankimon HUD update failed:", e); } catch (_) {}
@@ -146,7 +379,11 @@
         return showChanges();
       },
       clear: () => {
-        try { hudRoot.textContent = ""; } catch (_) {}
+        try {
+          lastAvoidRight = -1;
+          lastAvoidRightActive = null;
+          hudRoot.textContent = "";
+        } catch (_) {}
       }
     };
   } catch (e) {
