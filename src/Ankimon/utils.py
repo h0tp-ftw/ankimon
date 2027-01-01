@@ -8,7 +8,7 @@ import json
 import random
 import csv
 import base64
-from typing import Any, Optional
+from typing import Optional
 
 from .services import services
 from .events import events
@@ -16,7 +16,6 @@ from .events import events
 from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
-from .functions.battle_functions import calculate_hp
 from .functions.item_usage import (
     KUBFU_SCROLLS,
     ONE_TIME_ITEMS,
@@ -27,7 +26,6 @@ from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
     normalize_item_identifier,
-    search_pokedex,
 )
 
 from .pyobj.error_handler import show_warning_with_traceback
@@ -47,6 +45,7 @@ from .resources import (
     addon_dir,
     POKEMON_TIERS,
     pokedex_path,
+    moves_file_path,
 )
 from .fonts import register_font
 from .move_names import format_move_name
@@ -469,12 +468,16 @@ del _prefix, _suffix
 
 
 _random_item_cache: Optional[list[str]] = None
+_available_tm_types_cache: Optional[frozenset[str]] = None
+_tm_move_types_cache: Optional[dict[str, str]] = None
 
 
 def clear_utils_caches():
     """Clear utils.py performance caches when a profile closes or assets change."""
-    global _random_item_cache
+    global _random_item_cache, _available_tm_types_cache, _tm_move_types_cache
     _random_item_cache = None
+    _available_tm_types_cache = None
+    _tm_move_types_cache = None
 
     from .functions.pokemon_functions import invalidate_shiny_charm_cache
     from .pyobj.ankimon_shop import invalidate_daily_items_pool
@@ -484,16 +487,76 @@ def clear_utils_caches():
     invalidate_daily_items_pool()
 
 
+TM_REWARD_DROP_CHANCE = 0.10
+# TM move identifiers that share a name with a held item (e.g. Metronome) are
+# excluded from random TM drops so returning a held item cannot collide with a
+# TM row in the items table.
+_EXCLUDED_TM_REWARDS = frozenset({"metronome"})
+
+
+def _is_tm_item_row(row: dict) -> bool:
+    extra = row.get("extra_data")
+    return row.get("category_id") == 37 or (
+        isinstance(extra, dict) and extra.get("type") == "TM"
+    )
+
+
+def _lookup_move_details(moves_data: dict, move_name: str) -> Optional[dict]:
+    """Look up move metadata non-interactively without UI warnings or fallbacks."""
+    if not isinstance(move_name, str) or not move_name:
+        return None
+    lowered = move_name.lower()
+    for candidate in (
+        lowered,
+        lowered.replace(" ", ""),
+        lowered.replace(" ", "").replace("-", ""),
+    ):
+        details = moves_data.get(candidate)
+        if isinstance(details, dict):
+            return details
+    return None
+
+
+def _get_tm_move_types() -> dict[str, str]:
+    global _tm_move_types_cache
+    if _tm_move_types_cache is None:
+        from .functions.tm_learnset import get_all_tm_moves
+
+        try:
+            with open(str(moves_file_path), "r", encoding="utf-8") as json_file:
+                moves_data = json.load(json_file)
+            if not isinstance(moves_data, dict):
+                raise ValueError("moves.json must contain a JSON object")
+
+            move_types: dict[str, str] = {}
+            for move in get_all_tm_moves():
+                details = _lookup_move_details(moves_data, move) or {}
+                move_type = details.get("type")
+                if isinstance(move_type, str) and move_type:
+                    move_types[move] = move_type.lower()
+            if not move_types:
+                return move_types
+            _tm_move_types_cache = move_types
+        except Exception as exc:
+            if services.logger is not None:
+                services.logger.log(
+                    "error", f"Failed to load TM data for random item rewards: {exc}"
+                )
+            return {}
+    return _tm_move_types_cache
+
+
 def get_review_item_pool() -> list[str]:
     """Return item identifiers eligible to be granted as review rewards.
 
     The downloaded item directory is scanned once and cached. When downloaded
     item sprites are absent, rewards are limited to available bundled items.
     """
-    global _random_item_cache
-    if _random_item_cache is None:
+    global _random_item_cache, _available_tm_types_cache
+    if _random_item_cache is None or _available_tm_types_cache is None:
         item_names: list[str] = []
         seen_names = set()
+        tm_types: set[str] = set()
 
         def add_item(name):
             if name in seen_names:
@@ -519,26 +582,88 @@ def get_review_item_pool() -> list[str]:
             files = []
         for file in files:
             if file.endswith(".png"):
-                add_item(file[:-4])
+                stem = file[:-4]
+                if stem.startswith("Bag_TM_") and stem.endswith("_SV_Sprite"):
+                    tm_type = stem[len("Bag_TM_") : -len("_SV_Sprite")].lower()
+                    if tm_type:
+                        tm_types.add(tm_type)
+                add_item(stem)
 
         for name, sprite_path in _BUNDLED_ITEM_SPRITES.items():
             if sprite_path.is_file():
                 add_item(name)
 
         _random_item_cache = item_names
+        _available_tm_types_cache = frozenset(tm_types)
     return list(_random_item_cache)
 
 
 def random_item() -> Optional[str]:
-    """Grant and return a random item with an available sprite."""
+    """Grant and return a random item or unowned TM with an available sprite."""
     item_names = get_review_item_pool()
+    available_tm_types = _available_tm_types_cache or frozenset()
 
-    if not item_names:
+    eligible_tms: list[str] = []
+    if available_tm_types:
+        owned_tms: set[str] = set()
+        tm_row_names: set[str] = set()
+        non_tm_row_names: set[str] = set()
+        rows_loaded = False
+        db = services.db
+        if db is not None:
+            try:
+                rows = db.get_all_items() or []
+                rows_loaded = True
+            except Exception as exc:
+                if services.logger is not None:
+                    services.logger.log(
+                        "error",
+                        f"Failed to read items for random item rewards: {exc}",
+                    )
+                rows = []
+            for row in rows:
+                name = row.get("item_name")
+                if not name:
+                    continue
+                if _is_tm_item_row(row):
+                    tm_row_names.add(name)
+                    if (row.get("quantity") or 0) > 0:
+                        owned_tms.add(name)
+                else:
+                    non_tm_row_names.add(name)
+
+        if tm_row_names:
+            # Skip regular items colliding with a TM row (e.g. metronome) so
+            # awarding the held item cannot increment the TM row.
+            item_names = [name for name in item_names if name not in tm_row_names]
+
+        # Skip owned TMs, excluded colliding TMs (e.g. Metronome), and TMs
+        # colliding with any non-TM item row.
+        if rows_loaded:
+            eligible_tms = [
+                move
+                for move, move_type in _get_tm_move_types().items()
+                if move_type in available_tm_types
+                and move.lower() not in _EXCLUDED_TM_REWARDS
+                and move not in owned_tms
+                and move not in non_tm_row_names
+            ]
+
+    if not item_names and not eligible_tms:
         return None
 
-    item_name = random.choice(item_names)
+    if eligible_tms and (not item_names or random.random() < TM_REWARD_DROP_CHANCE):
+        item_name = random.choice(eligible_tms)
+        is_tm = True
+    else:
+        item_name = random.choice(item_names)
+        is_tm = False
+
     # add item to item list
-    give_item(item_name)
+    if is_tm:
+        give_item(item_name, "TM")
+    else:
+        give_item(item_name)
     return item_name
 
 
@@ -643,7 +768,25 @@ def give_item(item_name: str, item_type: Optional[str] = None):
     # Get current item or create new
     existing = db.get_item(item_name)
     if existing:
-        db.update_item_quantity(item_name, 1)
+        if (existing.get("quantity") or 0) > 0:
+            db.update_item_quantity(item_name, 1)
+        else:
+            existing_extra = existing.get("extra_data")
+            extra_data = (
+                dict(existing_extra) if isinstance(existing_extra, dict) else {}
+            )
+            if item_type and "type" not in extra_data:
+                extra_data["type"] = item_type
+            db.save_item(
+                existing.get("id"),
+                item_name,
+                1,
+                extra_data or None,
+                category_id=existing.get("category_id"),
+                cost=existing.get("cost"),
+                fling_power=existing.get("fling_power"),
+                fling_effect_id=existing.get("fling_effect_id"),
+            )
     else:
         extra_data = {"type": item_type} if item_type else None
         db.add_item(item_name, 1, extra_data)

@@ -31,7 +31,12 @@ from PyQt6.QtWidgets import (
     QLineEdit,
 )
 
-from ..utils import get_item_sprite_path, random_item, load_custom_font
+from ..utils import (
+    _is_tm_item_row,
+    get_item_sprite_path,
+    load_custom_font,
+    random_item,
+)
 
 from ..functions.drawing_utils import draw_gender_symbols, draw_stat_boosts
 
@@ -507,7 +512,10 @@ class TestWindow(QWidget):
         if pixmap.width() <= 0 or pixmap.height() <= 0:
             return pixmap
         return pixmap.scaled(
-            max_w, max_h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            max_w,
+            max_h,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
         )
 
     def _load_sprite(self, pokemon, side):
@@ -541,7 +549,9 @@ class TestWindow(QWidget):
             pixmap.load(str(self.default_path))
         return pixmap, bool(loaded)
 
-    def _draw_pokemon_sprite(self, painter, pixmap, x, y, w, h, fainted, tip_direction=1):
+    def _draw_pokemon_sprite(
+        self, painter, pixmap, x, y, w, h, fainted, tip_direction=1
+    ):
         """Draw one battler's sprite at (x, y), tipped over on its side when
         fainted — the classic Game Boy-era faint animation, instead of just
         sitting there at full HP-bar-empty looking no different from normal.
@@ -662,14 +672,24 @@ class TestWindow(QWidget):
 
         # draw pokemon image to a specific pixel
         self._draw_pokemon_sprite(
-            painter, pixmap,
-            (410 - wpkmn_width) + self._enemy_shake_offset[0], (170 - wpkmn_height) + self._enemy_shake_offset[1],
-            new_width, new_height, tip_fainted and enemy_hp <= 0, tip_direction=1,
+            painter,
+            pixmap,
+            (410 - wpkmn_width) + self._enemy_shake_offset[0],
+            (170 - wpkmn_height) + self._enemy_shake_offset[1],
+            new_width,
+            new_height,
+            tip_fainted and enemy_hp <= 0,
+            tip_direction=1,
         )
         self._draw_pokemon_sprite(
-            painter, pixmap2,
-            (144 - mpkmn_width) + self._main_shake_offset[0], (275 - mpkmn_height) + self._main_shake_offset[1],
-            new_width2, new_height2, tip_fainted and main_hp <= 0, tip_direction=-1,
+            painter,
+            pixmap2,
+            (144 - mpkmn_width) + self._main_shake_offset[0],
+            (275 - mpkmn_height) + self._main_shake_offset[1],
+            new_width2,
+            new_height2,
+            tip_fainted and main_hp <= 0,
+            tip_direction=-1,
         )
 
         experience = int(
@@ -763,9 +783,29 @@ class TestWindow(QWidget):
 
         return image_label
 
-    def pokemon_display_item(self, item):
+    def pokemon_display_item(self, item, item_type=None):
         bckgimage_path = addon_dir / "addon_sprites" / "starter_screen" / "bg.png"
-        item_path = get_item_sprite_path(item)
+
+        if item_type is None:
+            from ..services import services
+
+            db = services.db
+            entry = db.get_item(item) if db is not None else None
+            is_tm = bool(isinstance(entry, dict) and _is_tm_item_row(entry))
+        else:
+            is_tm = item_type == "TM"
+
+        if is_tm:
+            from ..functions.pokedex_functions import find_details_move
+            from ..move_names import format_move_name
+
+            move_details = find_details_move(item) or {}
+            move_type = (move_details.get("type") or "Normal").lower()
+            item_path = get_item_sprite_path(f"Bag_TM_{move_type}_SV_Sprite")
+            display_name = f"TM: {format_move_name(item)}"
+        else:
+            item_path = get_item_sprite_path(item)
+            display_name = item.capitalize()
 
         # Load the background image
         pixmap_bckg = QPixmap()
@@ -823,14 +863,28 @@ class TestWindow(QWidget):
         # custom font
         custom_font = load_custom_font(26, int(self.settings_obj.get("misc.language")))
 
-        message_box_text = f"{self.translator.translate('received_an_item', item_name=item.capitalize())} !"
+        message_box_text = (
+            f"{self.translator.translate('received_an_item', item_name=display_name)} !"
+        )
 
         # Draw the text on top of the image
         # Adjust the font size as needed
         painter.setFont(custom_font)
         painter.setPen(QColor(255, 255, 255))  # Text color
 
-        painter.drawText(50, 290, message_box_text)
+        text_rect = QRect(
+            16,
+            254,
+            max(0, merged_pixmap.width() - 32),
+            max(0, merged_pixmap.height() - 264),
+        )
+        painter.drawText(
+            text_rect,
+            Qt.AlignmentFlag.AlignHCenter
+            | Qt.AlignmentFlag.AlignVCenter
+            | Qt.TextFlag.TextWordWrap,
+            message_box_text,
+        )
 
         custom_font = load_custom_font(20, int(self.settings_obj.get("misc.language")))
         painter.setFont(custom_font)
@@ -1186,7 +1240,7 @@ class TestWindow(QWidget):
         for i, offset in enumerate(offsets):
             QTimer.singleShot(step_ms * i, lambda offset=offset: _step(offset))
 
-    def _show_item_dialog(self, item_name):
+    def _show_item_dialog(self, item_name, item_type=None):
         dialog = _ItemRewardDialog(mw, icon=self.windowIcon())
         dialog_id = id(dialog)
         win_ref = weakref.ref(self)
@@ -1200,7 +1254,7 @@ class TestWindow(QWidget):
         dialog.destroyed.connect(_discard_dialog)
 
         layout = QHBoxLayout()
-        item_widget = self.pokemon_display_item(item_name)
+        item_widget = self.pokemon_display_item(item_name, item_type=item_type)
         layout.addWidget(item_widget)
 
         dialog.setStyleSheet("background-color: rgb(44,44,44);")
@@ -1215,15 +1269,16 @@ class TestWindow(QWidget):
     def rate_display_item(self, item):
         self._show_item_dialog(item)
 
-    def display_item(self, item_name=None):
+    def display_item(self, item_name=None, item_type=None):
         # Without an item, roll and grant the reward here. With one, show the
         # item the caller already rolled and granted.
         if item_name is None:
+            item_type = None
             item_name = random_item()
         if item_name is None:
             return
 
-        self._show_item_dialog(item_name)
+        self._show_item_dialog(item_name, item_type=item_type)
 
     def display_pokemon_death(self):
         # Debounce duplicate death renders (same guard as display_battle)

@@ -160,3 +160,29 @@ def test_non_mapping_tm_file_is_rejected_and_retryable(tm_module, monkeypatch):
         module.warm_tm_learnset_cache()
 
     assert module._tm_learnsets_cache is None
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        '{"charizard": [{}]}',
+        '{"charizard": [123]}',
+        '{"charizard": [""]}',
+        '{"charizard": "flamethrower"}',
+    ],
+)
+def test_invalid_learnset_entries_leave_caches_cold_and_retry_after_repair(
+    tm_module, monkeypatch, bad_payload
+):
+    module, _ = tm_module
+    monkeypatch.setattr("builtins.open", mock_open(read_data=bad_payload))
+
+    with pytest.raises(ValueError):
+        module.get_all_tm_moves()
+
+    assert module._tm_learnsets_cache is None
+    assert module._tm_moves_cache is None
+
+    monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps(TM_DATA)))
+    assert "flamethrower" in module.get_all_tm_moves()
+    assert module.get_tm_learnset("Charizard") == ["flamethrower"]
