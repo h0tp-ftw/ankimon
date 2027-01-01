@@ -497,9 +497,15 @@ CP doesn't count moves, ability, nature, type or held item. So of two Pokémon w
 
 You see the CP in **Ankimon → Collection → Pokémon PC**. The **Stats** tab there shows stats, IVs and EVs.
 
+## Do Legendary Pokémon have better IVs?
+
+Yes, in versions after 2.9.2. A new Legendary, Mythical or Ultra Beast has 31 in at least three stats, at random, and so do their Mega and other forms. Most other Pokémon get 0 to 31 in each stat. A Paradox Pokémon only has the three if it is also Legendary, such as Koraidon.
+
+Pokémon you caught before that keep the IVs they have. A Bottle Cap can [raise them](items-money-progress.md#what-do-bottle-caps-do).
+
 ## Why is my legendary weaker than Slaking or a pseudo-legendary like Garchomp?
 
-That is normal. "Legendary" says how rare a Pokémon is, not how strong. Many legendaries have lower base stats than pseudo-legendaries. CP at level 100 with average IVs and no EVs:
+That is normal. "Legendary" says how rare a Pokémon is, not how strong. Many legendaries have lower base stats than pseudo-legendaries. CP at level 100 with an IV of 15 in every stat and no EVs:
 
 | Pokémon | CP |
 |---|---|
@@ -528,7 +534,7 @@ No. The Ankidex shows Truant as Slaking's ability, and in the main games it make
 - **Evolve it.**
 - **Give it an item to hold.**
 
-IVs and nature are set when you catch a Pokémon, and nothing changes them. For better ones, catch another. In the PC you can sort by **IV total**.
+IVs and nature are set when you catch a Pokémon. In versions after 2.9.2, a [Bottle Cap](items-money-progress.md#what-do-bottle-caps-do) makes an IV count as 31. Nothing changes the nature. In the PC you can sort by **IV total**.
 
 How you answer matters too: with **Review-based damage** on, better ratings on your cards mean harder hits.
 
@@ -642,7 +648,7 @@ It doesn't work with your main Pokémon, or if both Pokémon are the same specie
 
 It keeps its species and form, level, gender, shininess, IVs, EVs, nature and moves. A code made with **Legacy Mode** has no nature, so that Pokémon arrives with the Serious nature.
 
-It loses its nickname, its friendship (back to 0), its count of defeated Pokémon and its progress toward the next level. Its ability is picked again at random. A held item stays with the player who gave the Pokémon away, back in their bag.
+It loses what Bottle Caps trained, its nickname, its friendship (back to 0), its count of defeated Pokémon and its progress toward the next level. Its ability is picked again at random. A held item stays with the player who gave the Pokémon away, back in their bag.
 
 Trading doesn't evolve a Pokémon. For Haunter, Kadabra and the like, use a Linking Cord.
 

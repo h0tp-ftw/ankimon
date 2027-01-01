@@ -13,6 +13,7 @@ from .database_manager import canonicalize_pokemon_record, is_shedinja
 # whichever module in it loads first. The lazy import sidesteps that entirely.
 from ..functions.sprite_functions import get_sprite_path
 from ..functions.item_usage import is_non_holdable
+from ..functions.ivs import TRAINED, counted_ivs, trained_stats
 
 from ..poke_engine.objects import Pokemon
 from ..resources import pkmnimgfolder, mainpokemon_path, mypokemon_path
@@ -277,6 +278,7 @@ class PokemonObject:
         evo_condition=None,
         gift_id=None,
         gift_from=None,
+        hyper_trained=None,
         **kwargs,
     ):
         # Unique identifier
@@ -326,6 +328,8 @@ class PokemonObject:
             key: normalize_iv(iv_data.get(key, default))
             for key, default in default_iv.items()
         }
+        # The stats that count as 31 thanks to a Bottle Cap. See functions/ivs.py.
+        self.hyper_trained = trained_stats({TRAINED: hyper_trained})
         self.ev_yield = {
             k: int(v)
             for k, v in (
@@ -375,7 +379,7 @@ class PokemonObject:
         hp_source: dict = {
             "level": self.level,
             "base_stats": self.base_stats,
-            "iv": self.iv,
+            "iv": counted_ivs(self),
             "ev": self.ev,
         }
         if current_hp is not None:
@@ -581,6 +585,7 @@ class PokemonObject:
     @property
     def stats(self) -> dict:
         _dict = {}
+        ivs = counted_ivs(self)
         for key, val in self.base_stats.items():
             if key not in ("hp", "atk", "def", "spa", "spd", "spe"):
                 continue
@@ -588,7 +593,7 @@ class PokemonObject:
                 key,
                 val,
                 self.level,
-                self.iv[key],
+                ivs[key],
                 self.ev[key],
                 self.nature,
                 pokemon_id=self.id,
@@ -611,8 +616,8 @@ class PokemonObject:
         Uses raw stats (base + IV + EV/4) so CPM is the sole level
         multiplier.  See :func:`business.calculate_pokemon_go_cp`.
 
-        Memoized: attribute assignment to ``level``, ``ev``, ``iv``, or
-        ``base_stats`` invalidates the cache via ``__setattr__``. Mutating
+        Memoized: attribute assignment to ``level``, ``ev``, ``iv``, ``base_stats``
+        or ``hyper_trained`` invalidates the cache via ``__setattr__``. Mutating
         those containers in-place (e.g. ``self.ev["atk"] += 1``) does not,
         so call :meth:`invalidate_cp_cache` explicitly at those sites.
         """
@@ -623,7 +628,7 @@ class PokemonObject:
         from ..business import calculate_pokemon_go_cp, pokemon_go_raw_stats
 
         attack, defense, stamina = pokemon_go_raw_stats(
-            self.base_stats, self.iv, self.ev
+            self.base_stats, counted_ivs(self), self.ev
         )
         cp_val = calculate_pokemon_go_cp(attack, defense, stamina, self.level)
         object.__setattr__(self, "_cached_cp", cp_val)
@@ -640,7 +645,7 @@ class PokemonObject:
 
     def __setattr__(self, name, value):
         super().__setattr__(name, value)
-        if name in ("level", "ev", "iv", "base_stats"):
+        if name in ("level", "ev", "iv", "base_stats", TRAINED):
             object.__setattr__(self, "_cached_cp", None)
 
     @classmethod
@@ -711,6 +716,8 @@ class PokemonObject:
         # Only Pokémon working toward a move-use evolution carry a count.
         if getattr(self, "evo_condition", None) is not None:
             data["evo_condition"] = self.evo_condition
+        if self.hyper_trained:
+            data[TRAINED] = list(self.hyper_trained)
         return data
 
     @classmethod
@@ -824,6 +831,9 @@ class PokemonObject:
             self.evo_condition = self._normalize_evo_condition(
                 kwargs.get("evo_condition")
             )
+        # The same goes for what Bottle Caps trained.
+        if "individual_id" in kwargs or TRAINED in kwargs:
+            self.hyper_trained = trained_stats(kwargs)
         # Loading another individual is a switch. A team row stores no status
         # condition or stat stages, so without this the incoming Pokémon would
         # take over the outgoing one's poison, confusion or boosts.
@@ -890,14 +900,14 @@ class PokemonObject:
         """Update battle stats with current stats, EVs, and IVs."""
         self._battle_stats = {}
         # Only update battle stats with valid keys
-        for d in [self.stats, self.iv, self.ev]:
+        for d in [self.stats, counted_ivs(self), self.ev]:
             for key, value in d.items():
                 self._battle_stats[key] = value
 
     def calculate_max_hp(self):
         if is_shedinja(getattr(self, "id", None), getattr(self, "name", None)):
             return 1
-        ev, iv = self.ev.get("hp", 0), self.iv.get("hp", 15)
+        ev, iv = self.ev.get("hp", 0), counted_ivs(self).get("hp", 15)
         hp = (
             10
             + self.level
@@ -922,6 +932,7 @@ class PokemonObject:
     def to_engine_format(self):
         from ..poke_engine.helpers import normalize_name
 
+        ivs = counted_ivs(self)
         return {
             "identifier": normalize_name(self.name),
             "level": self.level,
@@ -945,12 +956,12 @@ class PokemonObject:
             "special_defense": self.stats.get("spd", 0),
             "speed": self.stats.get("spe", 0),
             "ivs": (
-                self.iv.get("hp", 0),
-                self.iv.get("atk", 0),
-                self.iv.get("def", 0),
-                self.iv.get("spa", 0),
-                self.iv.get("spd", 0),
-                self.iv.get("spe", 0),
+                ivs.get("hp", 0),
+                ivs.get("atk", 0),
+                ivs.get("def", 0),
+                ivs.get("spa", 0),
+                ivs.get("spd", 0),
+                ivs.get("spe", 0),
             ),
             "attack_boost": self.stat_stages.get("atk", 0),
             "defense_boost": self.stat_stages.get("def", 0),

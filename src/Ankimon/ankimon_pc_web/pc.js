@@ -50,6 +50,7 @@
         {name: 'IVs', key: 'iv', max: 31, best: 31, all: 186},
         {name: 'EVs', key: 'ev', max: 252, best: 252, all: 510},
     ];
+    const IVS = CHARTS.findIndex(({key}) => key === 'iv');
     const CLOCKWISE = ['hp', 'atk', 'def', 'spe', 'spd', 'spa'];  // From the top, as in the games
 
     const COLUMNS = [
@@ -67,6 +68,7 @@
         picked: null,     // The evolution that the player picked in the tree, by species
         moves: null,      // While the move picker is open: {mon, slot, old, level, tms, source, sort, up}
         items: null,      // While the item picker is open: {mon, list}
+        training: null,   // While that pop-up is open: {mon, pick}, a stat or ALL_SIX
         busy: false,      // An action is waiting for Python
         slot: 0,          // Where the last chosen Pokémon is in its box
         outdated: false,  // The details have to be read again after the open pop-up
@@ -724,11 +726,15 @@
             el('button', {class: 'px-button', 'data-act': 'take-back', 'data-key': 'take-back', text: 'Take back'}))];
     }
 
-    function statsTab() {
+    function statsTab({caps, stats}) {
         return [
             el('button', {id: 'chart-choice', class: 'px-stepper', 'data-act': 'chart', 'data-key': 'chart'},
                 el('span', {class: 'px-arrow solid previous'}), el('span', {class: 'choice'}), el('span', {class: 'px-arrow solid next'})),
-            el('div', {id: 'stat-chart', class: 'px-chart'}),
+            el('div', {class: 'chart-place'}, el('div', {id: 'stat-chart', class: 'px-chart'}),
+                // While a cap in the bag would change something
+                caps.length > 0 && stats.some(canImprove) && el('button', {
+                    id: 'train', class: 'px-button', 'data-act': 'train', 'data-key': 'train', 'data-tip': `Use a ${caps[0].n}.`, text: 'Train',
+                })),
         ];
     }
 
@@ -740,10 +746,13 @@
         const {name, key, max, best, all} = CHARTS[state.chart];
         const {nature, stats} = state.details;
         $('chart-choice').querySelector('.choice').textContent = name;
+        $('train')?.classList.toggle('hidden', key === 'ev');  // It is not about those.
         const shown = CLOCKWISE.map((id) => {
             const stat = stats.find(({k}) => k === id);
             const value = stat[key];
-            if (best) return {name: stat.n, value, mark: value >= best ? 'best' : undefined};
+            const caught = key === 'iv' ? stat.caught_iv : null;
+            const tip = caught === null ? undefined : `Trained with a Bottle Cap. It was ${caught}.`;
+            if (best) return {name: stat.n, value, mark: value >= best ? 'best' : undefined, tip};
             const [mark, words] = {1: ['up', 'Raised'], '-1': ['down', 'Lowered']}[stat.nature] || [];
             return {name: stat.n, value, mark, tip: mark && `${words} by its ${nature.n} nature.`};
         });
@@ -960,6 +969,7 @@
         }
         if (popUp === $('move-picker')) state.moves = null;
         if (popUp === $('item-picker')) state.items = null;
+        if (popUp === $('train-picker')) state.training = null;
         if (document.querySelector('dialog[open]')) return;
         if (state.outdated && state.details) select(state.details.id, true);
         state.outdated = false;
@@ -1080,6 +1090,52 @@
         act(mon, 'giveItem', name).then(refresh);
     }
 
+    // ---------------- Bottle Caps ----------------
+    // One makes a stat count as an IV of 31, and a gold one does that for all six.
+    const GOLD = 'gold-bottle-cap';
+    const ALL_SIX = 'all';
+    const canImprove = ({iv}) => iv < CHARTS[IVS].best;
+    const capFor = ({caps}, pick) => caps.find(({item}) => (item === GOLD) === (pick === ALL_SIX));
+
+    function openTraining() {
+        const mon = state.details;
+        const plain = capFor(mon, null);
+        const gold = capFor(mon, ALL_SIX);
+        const open = mon.stats.filter(canImprove);
+        state.training = {mon, pick: !plain ? ALL_SIX : open.length === 1 && !gold ? open[0].k : null};
+        $('train-title').replaceChildren('Train ', ...nameNodes(mon.name, mon.shiny, mon.gift));
+        $('train-list').replaceChildren(...mon.stats.map((stat) => {
+            const {k, n, iv, value, best} = stat;
+            const improves = canImprove(stat);
+            return el('button', {class: 'stat px-tile', 'data-stat': k, 'aria-disabled': !(plain && improves) && 'true'},
+                el('b', {text: n}), el('span', {class: !improves && 'best', text: `IV ${iv}`}),
+                ...(improves ? [el('span', {class: 'number', text: number(value)}), el('i', {class: 'px-arrow solid'}), el('b', {class: 'number', text: number(best)})] : []));
+        }), ...(plain && gold ? [el('button', {class: 'stat px-tile', 'data-stat': ALL_SIX}, el('b', {text: 'All six'}), el('span', {class: 'cap', text: gold.n}))] : []));
+        paintTraining();
+        openPopUp($('train-picker'), $('train-list').querySelector('button:not([aria-disabled])') || $('train-ok'));
+    }
+
+    function paintTraining() {
+        const {mon, pick} = state.training;
+        for (const tile of $('train-list').children) {
+            const stat = mon.stats.find(({k}) => k === tile.dataset.stat);
+            const isPicked = pick === ALL_SIX ? !stat || canImprove(stat) : pick === stat?.k;
+            tile.classList.toggle('chosen', isPicked);
+            tile.setAttribute('aria-pressed', String(isPicked));
+        }
+        const {n, count} = capFor(mon, pick) || {};
+        $('train-ok').disabled = !pick;
+        $('train-ok').textContent = `Use ${n} ×${count}`;
+    }
+
+    function useCap() {
+        const {mon, pick} = state.training;
+        const {item} = capFor(mon, pick);
+        $('train-picker').close();
+        state.chart = IVS;  // It shows the new 31.
+        act(mon, 'train', item, pick === ALL_SIX ? '' : pick).then(refresh);
+    }
+
     // What the row or tile under the cursor is
     function explain(target) {
         const row = target.closest?.('[data-move]');
@@ -1149,6 +1205,7 @@
         'take-back': () => act(state.details, 'takeBack', expected(state.details)),
         pick: ({species}) => pick(Number(species)),
         'copy-gift-id': () => act(state.details, 'copyGiftId'),
+        train: () => openTraining(),
         chart: (_, target) => turnChart(target.closest('.previous') ? -1 : 1),
     };
 
@@ -1233,6 +1290,12 @@
         if (!from) return scope === $('page') && !document.querySelector('.main-content').inert
             ? tileFor(state.details?.id) || tiles()[0] || scope.querySelector('button')
             : scope.querySelector('input, button:not(:disabled)');
+        // Train is in a corner of the chart, and so not right below the choice of the chart.
+        const train = $('train');
+        if (train && isVisible(train)) {
+            if (from === $('chart-choice') && dy > 0) return train;
+            if (from === train && dy < 0) return $('chart-choice');
+        }
         const start = from.getBoundingClientRect();
         const closest = (controls) => {
             let best = null;
@@ -1568,6 +1631,13 @@
             paintEvolve();
             evolveInto(state.picked);
         });
+        $('train-list').addEventListener('click', (e) => {
+            const tile = e.target.closest('[data-stat]');
+            if (!tile || tile.getAttribute('aria-disabled')) return;
+            state.training.pick = tile.dataset.stat;
+            paintTraining();
+        });
+        onClick('train-ok', useCap);
         onClick('take-item', () => {
             const {mon} = state.items;
             $('item-picker').close();
@@ -1633,7 +1703,8 @@
             visit = request;
             return;
         }
-        const {show = null} = request || {};
+        const {show = null, tab = null} = request || {};
+        if (tab) Object.assign(state, {tab, chart: IVS});
         closeMenu();
         await loadBox({}, show);
         if (show || wanted) await select(show || wanted, true);

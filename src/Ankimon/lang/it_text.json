@@ -48,6 +48,8 @@
   "cures_confusion": "Cura la confusione.",
   "cures_any": "Cura tutti i problemi di stato.",
   "cures_any_and_heals": "Restituisce tutti i PS e cura tutti i problemi di stato.",
+  "trains_one_iv": "Una statistica di un Pokémon conta come se il suo IV fosse 31.",
+  "trains_all_ivs": "Tutte e sei le statistiche di un Pokémon contano come se i loro IV fossero 31.",
   "battle_item_escape": "Fuggi subito",
   "battle_item_ball": "Cattura: {chance}%",
   "battle_item_ball_wait": "Prossimo turno",

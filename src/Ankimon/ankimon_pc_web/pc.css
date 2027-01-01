@@ -286,6 +286,9 @@ body:not(.ankimon-sprites-hidden) .marks .locked { position: absolute; width: 1p
 
 /* Stats, evolution and the rest */
 #chart-choice { width: 190px; margin-inline: auto; font-size: 0.94rem; }
+.chart-place { position: relative; }
+/* In the free corner opposite the total. A wide button squeezed the chart. */
+#train { position: absolute; top: -6px; right: 0; min-height: 30px; padding: 3px 11px; font-size: 0.88rem; }
 
 .friendship { margin-bottom: 14px; }
 .friendship p { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.94rem; }
@@ -418,6 +421,19 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .evo-choice[aria-disabled="true"] .px-silhouette img { opacity: 0.13; }
 .evo-choice[aria-disabled="true"] :is(b, span) { color: var(--text-muted); }
 
+/* What a stat is now, and what it is after a Bottle Cap */
+#train-picker .picker-list { flex: 0 1 auto; margin: 14px -8px 0; }
+#train-list { display: grid; gap: 2px; }
+.stat { display: grid; grid-template-columns: minmax(0, 1fr) 54px 46px 9px 46px; align-items: center; gap: 12px; min-height: 38px; padding: 4px 12px 4px 8px; text-align: left; font-variant-numeric: tabular-nums; color: var(--text-main); }
+.stat b { font-weight: 600; color: var(--text-bright); }
+.stat .best { color: var(--hp); }
+.stat .number { text-align: right; }
+.stat .cap { grid-column: 2 / -1; text-align: right; }
+.stat[aria-disabled="true"] { cursor: default; }
+/* It can't get better, or only the gold one is left, which trains every stat. */
+.stat[aria-disabled="true"]:not(.chosen) { background: none; }
+.stat[aria-disabled="true"]:not(.chosen) b { font-weight: 500; color: var(--text-muted); }
+
 /* Without sprites */
 .ankimon-sprites-hidden :is(#pc-lock img, .mon .picture, #empty img, #pc-picture, .evo-tile, .evo-choice .picture, .item img, #held-item img) { display: none; }
 .ankimon-sprites-hidden .evo-choice { justify-content: center; min-height: 84px; }
@@ -540,6 +556,7 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
     #evolution-picker > * { padding: 12px 14px 14px; }
     #evolution-list { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
     .evo-choice { min-height: 0; padding: 6px 4px 8px; }
+    .stat { gap: 8px; }  /* For the longest names, which are German */
     .evo-choice .picture, .evo-choice img { width: 72px; height: 72px; }
     .search-container { width: 44%; }
     #panel .current .px-name::before { left: -11px; }

@@ -37,6 +37,7 @@ from ..functions.pokedex_functions import (
     is_pokedex_complete,
     maybe_grant_shiny_charm,
 )
+from ..functions.ivs import roll_ivs
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
     is_evening,
@@ -1285,8 +1286,7 @@ def generate_random_pokemon(
         get_ev_spread(random.choice(["random", "pair", "defense", "uniform"])),
         wild_pokemon_lvl,
     )
-    stat_names = ["hp", "atk", "def", "spa", "spd", "spe"]
-    iv = {stat: random.randint(0, 31) for stat in stat_names}
+    iv = roll_ivs(pokemon_id)
     nature = random.choice(encounter_data.ALL_NATURES)
     final_stats = base_stats
 

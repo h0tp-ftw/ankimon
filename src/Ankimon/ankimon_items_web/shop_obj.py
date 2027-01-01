@@ -127,9 +127,11 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
+from ..functions.ivs import BOTTLE_CAPS
 from ..functions.status_cures import cures_status, item_key, status_cure_summary
 from ..functions.item_usage import (
     ONE_TIME_ITEMS,
+    bottle_cap_summary,
     is_unavailable_berry_or_gem,
     is_unavailable_consumable,
 )
@@ -527,6 +529,12 @@ class ItemsBridge(QObject):
     def isFirstCatchOdds(self):
         """True once on each computer, to explain the outline of the bars."""
         return first_times("catch-odds", 1)
+
+    @pyqtSlot()
+    def trainInPc(self):
+        """Open the Pokémon PC where a Bottle Cap is used."""
+        self._w.pending_pc_tab = "stats"
+        self._w.load_screen(SCREEN_PC)
 
     @pyqtSlot(str, result="QVariant")
     def useItem(self, item_name):
@@ -2255,6 +2263,8 @@ class AnkimonItemsWeb(QDialog):
         self.pc_data = PcData(self._lookup_description, visible_part)
         # The Pokémon that the PC opens at its next push, such as one from a trade.
         self.pending_pc_pokemon = None
+        # The tab of its details, such as the one where a Bottle Cap is used.
+        self.pending_pc_tab = None
         # The setting that Settings puts the cursor on at its next push.
         self._pending_setting = None
         # Live updates: map of screen -> bound method that pushes fresh data to
@@ -2706,8 +2716,8 @@ class AnkimonItemsWeb(QDialog):
         elif self.current_screen == SCREEN_PC:
             # The page asks for the box and the Pokémon that it shows.
             self.pc_data.forget()
-            data = {"show": self.pending_pc_pokemon}
-            self.pending_pc_pokemon = None
+            data = {"show": self.pending_pc_pokemon, "tab": self.pending_pc_tab}
+            self.pending_pc_pokemon = self.pending_pc_tab = None
             js = f"if (window.initializePc) window.initializePc({json.dumps(data)});"
             self.webview_pc.page().runJavaScript(js)
         elif self.current_screen == SCREEN_MOBILE:
@@ -3341,9 +3351,10 @@ class AnkimonItemsWeb(QDialog):
             # scale with max HP here. The summary is in English, so other
             # languages keep the flavor text too.
             heal_summary = heal_item_summary(name.lower())
-            cure_summary = status_cure_summary(name)  # In every language
-            if cure_summary:
-                entry["description"] = cure_summary
+            # In every language
+            own_summary = status_cure_summary(name) or bottle_cap_summary(name)
+            if own_summary:
+                entry["description"] = own_summary
             elif heal_summary and _lang_code() == "en":
                 entry["description"] = heal_summary
             elif heal_summary:
@@ -3378,6 +3389,8 @@ class AnkimonItemsWeb(QDialog):
                 return "evolution"
             if name in getattr(bag, "ev_items", set()):
                 return "ev"
+        if item_key(name) in BOTTLE_CAPS:
+            return "iv"
         return "other"
 
     @staticmethod

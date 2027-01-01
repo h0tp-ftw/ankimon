@@ -5,6 +5,7 @@ from math import fsum
 
 from ..localized_text import normalize_key
 from ..move_names import normalize_move_id
+from .ivs import counted_ivs
 from .move_locks import locked_move_ids, saved_moves  # noqa: F401  (re-exported)
 
 MAX_MOVES = 4
@@ -53,7 +54,7 @@ def _own_stats(pokemon, species):
     base = pokemon.get("base_stats")
     if not is_valid_base_stats(base):
         return pokemon.get("stats") or species.get("baseStats") or {}
-    ivs, evs = pokemon.get("iv") or {}, pokemon.get("ev") or {}
+    ivs, evs = counted_ivs(pokemon) or {}, pokemon.get("ev") or {}
     return {
         key: PokemonObject.calc_stat(
             key,

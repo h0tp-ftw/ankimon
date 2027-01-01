@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from ..business import calculate_cp_from_dict
+from ..business import calculate_cp_from_dict, update_saved_cp
 from ..const import gen_ids
 from ..events import events
 from ..ankidex.ankidex_data import caught_and_seen
@@ -40,6 +40,15 @@ from ..functions.item_usage import (
     is_unavailable_in_picker,
 )
 from ..functions.item_wishlist import drop_reached_goal
+from ..functions.ivs import (
+    BEST_IV,
+    BOTTLE_CAPS,
+    GOLD_BOTTLE_CAP,
+    TRAINED,
+    counted_ivs,
+    train,
+    trained_stats,
+)
 from ..functions.learnset_retrieval import get_all_pokemon_moves
 from ..functions.move_locks import (
     change_moves,
@@ -130,6 +139,7 @@ class _Entry:
     level: int
     nature: str
     base: dict
+    # A stat that a Bottle Cap trained has 31.
     iv: dict
     ev: dict
     friendship: int
@@ -155,12 +165,15 @@ class _Entry:
             return self.friendship
         if sort in ("iv", "ev"):
             return sum(getattr(self, sort).values())
+        return self.stat(sort, self.iv[sort])
+
+    def stat(self, key, iv):
         return PokemonObject.calc_stat(
-            sort,
-            self.base.get(sort, 1),
+            key,
+            self.base.get(key, 1),
             self.level,
-            self.iv[sort],
-            self.ev[sort],
+            iv,
+            self.ev[key],
             self.nature,
             pokemon_id=self.species,
             pokemon_name=self.name,
@@ -272,6 +285,9 @@ class PcData:
 
     def take_item(self, individual_id):
         return self.act(self._take_item, individual_id)
+
+    def train(self, individual_id, cap, stat):
+        return self.act(self._train, individual_id, cap, stat)
 
     def release(self, individual_id):
         return self.act(self._release, individual_id)
@@ -585,6 +601,8 @@ class PcData:
         ability = record.get("ability") or "No Ability"
         ability = str(ability[0] if isinstance(ability, list) else ability)
         gender = record.get("gender")
+        caught_ivs = record.get("iv") if isinstance(record.get("iv"), dict) else {}
+        trained = trained_stats(record)
         return {
             "id": entry.id,
             "name": entry.shown,
@@ -634,9 +652,14 @@ class PcData:
                     "iv": entry.iv[key],
                     "ev": entry.ev[key],
                     "nature": _nature_effect(key, entry.nature),
+                    # What it was caught with, if a Bottle Cap trained it since.
+                    "caught_iv": _int(caught_ivs.get(key)) if key in trained else None,
+                    # With a Bottle Cap
+                    "best": entry.stat(key, BEST_IV),
                 }
                 for key, names in STATS.items()
             ],
+            "caps": self._caps(),
             "friendship": {
                 "now": entry.friendship,
                 "goal": readiness.get("min_happiness")
@@ -934,15 +957,23 @@ class PcData:
         return message
 
     @staticmethod
-    def _tell_the_battle(individual_id):
-        """A new item counts from the next turn, as when it is given in the reviewer."""
+    def _tell_the_battle(individual_id, trained=None):
+        """A new item counts from the next turn, as when it is given in the reviewer.
+        So do stats that a Bottle Cap trained."""
         main = services.main_pokemon
         if str(getattr(main, "individual_id", None)) != individual_id:
             return
         from ..battle_loop import _state
-        from ..poke_engine_hooks import sync_active_pokemon_item
+        from ..poke_engine_hooks import (
+            sync_active_pokemon_item,
+            sync_active_pokemon_stats,
+        )
 
-        sync_active_pokemon_item(_state.new_state, main)
+        if trained is None:
+            sync_active_pokemon_item(_state.new_state, main)
+        else:
+            main.update_stats(hyper_trained=trained)
+            sync_active_pokemon_stats(_state.new_state, main)
         if services.reviewer is not None:
             services.reviewer.refresh_hud()
 
@@ -954,6 +985,48 @@ class PcData:
         PokemonObject.from_dict(record).remove_held_item()
         self._tell_the_battle(individual_id)
         return f"{_item_name(entry.held)} is back in your bag."
+
+    # ---------------- Bottle Caps ----------------
+    @staticmethod
+    def _caps():
+        """The Bottle Caps in the bag."""
+        rows = ((cap, services.db.get_item(cap)) for cap in BOTTLE_CAPS)
+        return [
+            {
+                "item": cap,
+                "n": _item_name(cap),
+                "sprite": _url(get_item_sprite_path(cap)),
+                "count": _int(row["quantity"]),
+            }
+            for cap, row in rows
+            if row and _int(row["quantity"]) > 0
+        ]
+
+    def _train(self, individual_id, cap, stat):
+        """Use up a Bottle Cap for one stat, or a gold one for all six."""
+        if cap not in BOTTLE_CAPS:
+            raise Refused(f"{_item_name(cap)} can't train a Pokémon.")
+        wanted = tuple(STATS) if cap == GOLD_BOTTLE_CAP else (stat,)
+        db = services.db
+        with self._editing(individual_id) as pokemon:
+            shown = self._entry(0, individual_id, pokemon).shown
+            trained = train(pokemon, wanted)
+            if not trained:
+                raise Refused(f"That wouldn't change anything for {shown}.")
+            update_saved_cp(pokemon)
+            # In the same transaction, so that a failed save costs neither.
+            with db.lease_connection() as conn, conn.cursor() as cursor:
+                if not db._spend_item(cursor, cap):
+                    raise Refused(f"There is no {_item_name(cap)} left in your bag.")
+                db._note_training(cursor, pokemon)
+        self._saved(individual_id, pokemon)
+        self._tell_the_battle(individual_id, trained=pokemon[TRAINED])
+        events.emit(
+            "stats_changed", source="bottle_cap", pokemon=individual_id, item=cap
+        )
+        if cap == GOLD_BOTTLE_CAP:
+            return f"All of {shown}'s IVs count as 31 now."
+        return f"{shown}'s {stat_name(*STATS[stat])} IV counts as 31 now."
 
     # ---------------- Goodbyes ----------------
     def record(self, individual_id):
@@ -1135,7 +1208,7 @@ def _letters(text):
 
 
 def _stats_of(record, name):
-    """Base stats, IVs and EVs. What can't be read counts as nothing."""
+    """Base stats, the IVs that count, and EVs. What can't be read counts as nothing."""
     # A caught Pokémon has its base stats as "stats".
     found = (record.get("base_stats"), record.get("stats"))
     base = next(filter(is_valid_base_stats, found), None)
@@ -1145,7 +1218,7 @@ def _stats_of(record, name):
         {key: _int(stats.get(key)) for key in STATS}
         if isinstance(stats, dict)
         else dict.fromkeys(STATS, 0)
-        for stats in (record.get("iv"), record.get("ev"))
+        for stats in (counted_ivs(record), record.get("ev"))
     )
     return (base if is_valid_base_stats(base) else {}), iv, ev
 

@@ -1631,6 +1631,151 @@ def items(pc):
     holds(None, "Give an item", 2, 1)
 
 
+def bottle_caps(pc):
+    """Train a stat and then all six, from the Stats tab and from the Bag (#1583)."""
+    from Ankimon.functions.ivs import counted_ivs
+
+    caught = {"hp": 31, "atk": 12, "def": 7, "spa": 20, "spd": 3, "spe": 25}
+
+    def rows():
+        """The words of each row, whether it can be picked, and whether it is."""
+        return pc.read(
+            "[...document.querySelectorAll('#train-list button')].map(row => ["
+            " [...row.children].map(e => e.textContent).filter(Boolean).join(' '),"
+            " !row.ariaDisabled, row.ariaPressed === 'true'])"
+        )
+
+    def picked():
+        return [words.split(" IV ")[0] for words, _, is_picked in rows() if is_picked]
+
+    def ivs():
+        shown = pc.all("#stat-chart .value")
+        return dict(zip(("hp", "atk", "def", "spe", "spd", "spa"), map(int, shown)))
+
+    def bag(bottle_caps, gold_ones):
+        found = pc.owned("bottle-cap"), pc.owned("gold-bottle-cap")
+        assert found == (bottle_caps, gold_ones), found
+
+    pc.save("crab", iv=caught)
+    pc.open("crab", "Stats")
+    assert not pc.visible("#train")  # Nothing to use
+    pc.db.add_item("bottle-cap", 2)
+    pc.db.add_item("gold-bottle-cap", 1)
+    pc.js("window.liveRefreshPc()")
+    pc.says("#train", "Train")
+    assert pc.all("#train", "data-tip") == ["Use a Bottle Cap."]
+    pc.click("#chart-choice .previous")  # The EVs have their own items.
+    pc.shows("#train", False)
+    pc.click("#chart-choice .next")
+    pc.click("#panel-tabs .px-tab", "Moves")
+    pc.shows("#train", False)
+    pc.click("#panel-tabs .px-tab", "Stats")
+    values = [int(words) for words in pc.all("#stat-chart .value")]
+    attack = values[1]
+
+    pc.click("#train")
+    pc.says("#train-title", "Train Crabominable")
+    assert [pick for _, pick, _ in rows()] == [False, True, True, True, True, True, True], rows()
+    assert rows()[0][0] == "HP IV 31" and rows()[6][0] == "All six Gold Bottle Cap", rows()
+    assert rows()[1][0].startswith(f"Attack IV 12 {attack} "), rows()
+    promised = int(rows()[1][0].split()[-1])
+    assert promised > attack and pc.read("document.querySelector('#train-ok').disabled")
+    pc.picture("bottle-cap")
+    # Nothing to gain in HP. A cap is only used with the button.
+    pc.click("#train-list .stat", "HP")
+    assert picked() == []
+    pc.click("#train-list .stat", "All six")
+    assert len(picked()) == 6 and pc.text("#train-ok") == "Use Gold Bottle Cap ×1", rows()
+    pc.picture("bottle-cap-gold")
+    pc.click("#train-list .stat", "Speed")
+    assert picked() == ["Speed"] and pc.text("#train-ok") == "Use Bottle Cap ×2", rows()
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.focused("train")
+    bag(2, 1)
+    assert "hyper_trained" not in pc.saved("crab")
+
+    # With the keyboard, also in a narrow window, where the button is farther to the side
+    for size in (*SIZES[1:], SIZES[0]):
+        pc.window.resize(*size)
+        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.settle()
+        if not pc.visible("#train"):  # The details close when the window gets narrow.
+            pc.click('.mon[data-id="crab"]')
+            pc.shows("#train")
+        pc.js("document.querySelector('#chart-choice').focus()")
+        pc.press(Key.Key_Down)
+        pc.focused("train")
+        pc.press(Key.Key_Up)
+        pc.focused("chart-choice")
+    pc.press(Key.Key_Down)
+    # The first one that can improve, then down to the button
+    pc.press(Key.Key_Return)
+    pc.shows("#train-picker")
+    pc.press(Key.Key_Return)
+    pc.until(picked, ["Attack"], "the picked stat")
+    pc.press(*[Key.Key_Down] * 6)
+    pc.focused("train-ok")
+    pc.press(Key.Key_Return)
+    pc.gone()
+    pc.says("#toast.visible", "Crabominable's Attack IV counts as 31 now.")
+    pc.until(ivs, {**caught, "atk": 31}, "the IVs on the chart")
+    assert pc.text("#chart-choice .choice") == "IVs"
+    pc.focused("train")
+    bag(1, 1)
+    record = pc.saved("crab")
+    assert record["iv"] == caught and record["hyper_trained"] == ["atk"]
+    pc.says("#pc-cp", f"{cp(record):,}")
+    tips = pc.read("[...document.querySelectorAll('#stat-chart text[data-tip]')].map(e => e.dataset.tip)")
+    assert tips == ["Trained with a Bottle Cap. It was 12."], tips
+    pc.click("#chart-choice .previous")
+    assert int(pc.all("#stat-chart .value")[1]) == promised
+
+    pc.click("#train")
+    pc.click("#train-list .stat", "All six")
+    pc.click("#train-ok")
+    pc.gone()
+    pc.says("#toast.visible", "All of Crabominable's IVs count as 31 now.")
+    pc.until(ivs, dict.fromkeys(SIX, 31), "the IVs on the chart")
+    assert pc.text("#stat-chart .total") == "Total186/186"
+    pc.shows("#train", False)  # One cap is left, but there is nothing to gain.
+    pc.focused("Stats")
+    bag(1, 0)
+    assert pc.saved("crab")["iv"] == caught
+    pc.picture("bottle-cap-done")
+
+    # From the Bag, which opens the PC on this tab. The one in battle gets better at once.
+    bag_page = pc.window.webview_items.page()
+    pc.window.pending_view = "owned"
+    pc.window.load_screen("items")
+
+    def in_the_bag(script):
+        return _run_javascript(bag_page, f"(() => {{ {script} }})()")
+
+    tile = "const tile = [...document.querySelectorAll('.item-tile')].find(e => e.textContent.includes('Bottle Cap'));"
+    assert _wait_until(lambda: in_the_bag(f"{tile} tile?.click(); return Boolean(tile);"), 5)
+    use = "document.querySelector('#use-btn')"
+    assert _wait_until(lambda: in_the_bag(f"return {use}.textContent.startsWith('Use in the Pokémon PC');"), 3), in_the_bag(f"return {use}.textContent")
+    pc.picture("bottle-cap-bag")
+    in_the_bag(f"{use}.click();")
+    assert _wait_until(lambda: pc.window.current_screen == "pc", 3), pc.window.current_screen
+    main = pc.services.main_pokemon
+    before = dict(main.stats)
+    pc.open("active")
+    assert pc.read("document.querySelector('#panel-tabs [aria-current=\"true\"]').textContent") == "Stats"
+    pc.click("#train")
+    assert not any("All six" in words for words, _, _ in rows())
+    pc.click("#train-list .stat", "Speed")
+    pc.click("#train-ok")
+    pc.gone()
+    pc.until(lambda: pc.owned("bottle-cap"), 0, "caps")
+    pc.shows("#train", False)
+    saved = pc.saved("active")
+    assert saved["hyper_trained"] == ["spe"] == list(main.hyper_trained)
+    assert counted_ivs(main)["spe"] == 31 and main.stats["spe"] > before["spe"]
+    assert {**main.stats, "spe": 0} == {**before, "spe": 0}
+
+
 def favorite_cards(pc):
     """Favorites, the best friend and gifts are on a card, and one light passes over all cards."""
     def look(key, part=""):
@@ -2842,7 +2987,8 @@ def sizes(pc, look_of):
     # The most that the Moves tab can have, below a gold name
     moves = ["dragonclaw", "swordsdance", "slash", "dragonbreath"]
     change = {"before": ["flamethrower", "airslash", *moves[2:]], "after": moves}
-    pc.save("ember", attacks=moves, locked_moves=["dragonclaw"], last_auto_moves=change)
+    # Another part can have given it 31 everywhere, which leaves nothing to train.
+    pc.save("ember", attacks=moves, locked_moves=["dragonclaw"], last_auto_moves=change, iv=STARS["ember"]["ivs"])
     pc.save("filler-156", level=36)
     settings = pc.services.settings
     settings.set("gui.web_theme", "dark" if look_of == "no-sprites" else look_of)
@@ -2882,6 +3028,20 @@ def sizes(pc, look_of):
         look(f"{name}-stats")
         pc.click("#chart-choice .next")
         look(f"{name}-ivs")
+        # With a button below the chart, and with the most that its pop-up can have
+        for cap in ("bottle-cap", "gold-bottle-cap"):
+            pc.db.add_item(cap, 1)
+        pc.js("window.liveRefreshPc()")
+        pc.shows("#train")
+        look(f"{name}-ivs-cap")
+        pc.click("#train")
+        pc.shows("#train-picker")
+        pc.click("#train-list .stat", "All six")
+        look(f"{name}-train-picker")
+        pc.press(Key.Key_Escape)
+        pc.gone()
+        for cap in ("bottle-cap", "gold-bottle-cap"):
+            pc.db.update_item_quantity(cap, -pc.owned(cap))
         pc.click("#chart-choice .previous")
         pc.click("#panel-tabs .px-tab", "About")
         look(f"{name}-about")
@@ -3061,7 +3221,7 @@ def filters_pop_up(pc, look):
 PARTS = (
     boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, slid_by_hand, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
-    items, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
+    items, bottle_caps, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
     coming_back, another_save, from_narrow_to_wide, odd_sizes, large_windows, sizes_dark, sizes_light, sizes_no_sprites,
 )  # fmt: skip

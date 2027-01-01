@@ -12,6 +12,7 @@ from typing import NamedTuple, Optional
 
 from ..services import services
 from .encryption_constant import constant_decides_evolution, evolution_by_constant
+from .ivs import counted_ivs
 
 TYROGUE, HITMONLEE, HITMONCHAN, HITMONTOP = 236, 106, 107, 237
 TYROGUE_LEVEL = 20
@@ -76,7 +77,7 @@ def _tyrogue_evolution(pokemon) -> int:
             return default
 
     def stat(name):
-        ivs, evs = get("iv"), get("ev")
+        ivs, evs = counted_ivs(pokemon), get("ev")
         return PokemonObject.calc_stat(
             name,
             35,  # Tyrogue's base Attack and Defense are the same.

@@ -38,7 +38,11 @@ from PyQt6.QtWidgets import (
 
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount, heal_item_summary
-from ..functions.item_usage import is_non_holdable, is_unavailable_in_picker
+from ..functions.item_usage import (
+    bottle_cap_summary,
+    is_non_holdable,
+    is_unavailable_in_picker,
+)
 from ..functions.poke_balls import chance_text
 from ..functions.status_cures import curable_statuses, status_cure_summary
 from ..functions.pokedex_functions import (
@@ -170,7 +174,11 @@ def _describe(choice):
         summary = heal_item_summary(key.lower()) if current_lang_code() == "en" else ""
         return status_cure_summary(key) or summary
     row = load_items_cost_index().get(normalize_item_identifier(key), {})
-    return item_description(key) or _english_descriptions().get(row.get("id"), "")
+    return (
+        bottle_cap_summary(key)
+        or item_description(key)
+        or _english_descriptions().get(row.get("id"), "")
+    )
 
 
 def _sprite(choice):

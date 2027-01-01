@@ -230,6 +230,24 @@ A stat can have 252 EVs, and all six together 510. **At the limit the item is st
 
 Fresh-Start Mochi (75¥) sets all EVs back to 0. It asks first.
 
+## What do Bottle Caps do?
+
+They make a Pokémon count as if it had perfect IVs, so its stats and CP go up for good. They are in versions after 2.9.2.
+
+| Item | What it trains | Price |
+| --- | --- | --- |
+| Bottle Cap | One stat that you choose | 5,000¥ |
+| Gold Bottle Cap | All six stats | 30,000¥ |
+
+1. Open **Ankimon → Collection → Pokémon PC**, click the Pokémon and open the **Stats** tab.
+2. Press **Train**. You only see it while you have a cap and the Pokémon has a stat below 31.
+3. Choose a stat, or **All six** for the gold one. With only a Gold Bottle Cap, there is nothing to choose. The list shows what each stat is now and what it will be.
+4. Press the blue button, which says which cap it uses.
+
+It works on any Pokémon at any level, and the cap is used up. You get both from the shop's random stock or as a random item while you review.
+
+Spinda keeps its spots, and a Wurmple still evolves into the same Pokémon. The training is lost in a trade: the other player gets the Pokémon with the IVs you caught it with.
+
 ## How do I use a TM?
 
 Teach it in the Pokémon PC, not from the Bag.

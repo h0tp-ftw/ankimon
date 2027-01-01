@@ -49,6 +49,8 @@
   "cures_confusion": "Cures confusion.",
   "cures_any": "Cures any status condition.",
   "cures_any_and_heals": "Restores all HP and cures any status condition.",
+  "trains_one_iv": "Makes one stat of a Pokémon count as if its IV were 31.",
+  "trains_all_ivs": "Makes all six stats of a Pokémon count as if their IVs were 31.",
   "battle_item_escape": "Flee now",
   "battle_item_ball": "{chance}% catch",
   "battle_item_ball_wait": "Next turn",

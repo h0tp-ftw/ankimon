@@ -450,6 +450,12 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The **Stats** tab has the same chart as the Ankidex. Its arrows change it to the IVs and
   the EVs. IVs of 31 and EVs of 252 are green, as they can't get better, and an arrow
   shows what the nature raises and lowers.
+- **Train** is in the free corner of that chart, opposite the total, because a wide button
+  squeezed the chart. It is only there while a Bottle Cap in the bag would change
+  something, and not beside the EVs. Its pop-up has a row for each stat with what it is
+  now and what it will be. Nothing is used up until the button is pressed, and that says
+  which cap it takes. **All six** picks every row, so what the gold one does can be seen.
+  A trained stat is a green 31, and its tip has the IV it was caught with.
 - The **Evolution** tab is a tree: the stages before this Pokémon, itself, and all that it
   can become (`evolution.js`). It has the tiles, the links, the silhouettes and the
   scrambled names of the Discovery Map. A link is dashed until that step can happen, and

@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from ..study_day import study_day_key, study_day_start
 from .gift_lock import why_locked
+from .ivs import counted_ivs
 
 _mobile_sync_lock = threading.Lock()
 
@@ -3287,12 +3288,13 @@ def _calculate_mobile_reward(
             )
 
     if is_valid_base_stats(base_stats):
+        ivs = counted_ivs(pkmndata)
         pkmndata["stats"] = {
             k: PokemonObject.calc_stat(
                 k,
                 int(val),
                 level,
-                pkmndata["iv"][k],
+                ivs[k],
                 pkmndata["ev"][k],
                 pkmndata.get("nature", "serious"),
                 # Species-aware so the hp entry is a true max HP (Shedinja: 1).
