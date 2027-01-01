@@ -92,7 +92,6 @@
         'battle.auto_catch_scope': 'What counts as a duplicate',
         'battle.team_level_gap': 'Team level gap',
         'battle.auto_catch_wishlist': 'Catch wishlist',
-        'battle.auto_catch_better_iv': 'Always catch stronger Pokémon',
         '__chips__always_catch_tiers': 'Always catch',
         'evolution.friendship_time_enabled': 'Friendship evolutions',
         'evolution.count_missed_move_uses': 'Count missed moves',
@@ -207,6 +206,7 @@
         'gui.hud_player_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge mine own',
         'gui.hud_enemy_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge wild their',
         'gui.hud_enemy_type': 'types element weakness weak strong effective matchup wild their fire water grass',
+        'gui.hud_better_iv': 'iv ivs better stronger stats born upgrade wild their',
         'gui.hud_status_style': 'condition poisoned paralyzed asleep frozen fainted badge boxy label color colour text',
         'gui.battle_log_moves': 'attack attacks names text messages',
         'gui.battle_log_effects': 'damage lost gained healed missed messages',
@@ -296,14 +296,15 @@
             'gui.hud_pokemon_gender': [[803, 94, 13, 18], [99, 94, 13, 18]],
             'gui.hud_pokemon_id': [[716, 94, 33, 18], [4, 94, 28, 18]],
             'gui.hud_pokemon_gen': [[819, 94, 37, 18], [115, 94, 38, 18]],
+            'gui.hud_owned_indicator': [[698, 95, 15, 15]],
         },
         'Markers': {
             'gui.hud_player_shiny_indicator': [[34, 94, 62, 18]],
             'gui.hud_enemy_shiny_indicator': [[751, 94, 48, 18]],
-            'gui.hud_owned_indicator': [[698, 95, 15, 15]],
             'gui.hud_enemy_type': [[738, 68, 51, 18, 'box'], [738, 71, 51, 18, 'minimal']],
+            'gui.hud_better_iv': [[700, 68, 31, 18, 'box'], [700, 71, 31, 18, 'minimal']],
             'gui.hud_player_status_badge': [[111, 65, 83, 24, 'box'], [110, 71, 61, 18, 'minimal']],
-            'gui.hud_enemy_status_badge': [[661, 65, 70, 24, 'box'], [683, 71, 49, 18, 'minimal']],
+            'gui.hud_enemy_status_badge': [[622, 65, 71, 24, 'box'], [644, 71, 50, 18, 'minimal']],
         },
     };
 

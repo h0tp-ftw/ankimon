@@ -1,6 +1,5 @@
 import json
 import os
-import re
 
 from aqt import gui_hooks, mw
 
@@ -12,117 +11,11 @@ from ..functions.create_gui_functions import (
     styled_hud_html,
 )
 from ..functions.hp_values import safe_hp_pair
-from ..functions.iv_comparison import get_iv_total, is_better_iv_than_owned
+from ..functions.iv_comparison import is_stronger
 from ..functions.pokemon_functions import find_experience_for_level
 from ..localized_text import type_name
-from ..pixel_theme import NOTCH, TYPES
+from ..pixel_theme import TYPES
 from ..services import services
-
-_BETTER_IV_BADGE_STYLED = (
-    '<span id="better-iv-badge" class="better-iv-badge" '
-    'title="Higher total IVs than your owned evolution line" '
-    'aria-label="Better IVs">IV+</span>'
-)
-_BETTER_IV_BADGE_PLAIN = (
-    '<span id="better-iv-badge" class="Ankimon better-iv-plain" '
-    'title="Higher total IVs than your owned evolution line" '
-    'aria-label="Better IVs">[IV+]</span>'
-)
-_BETTER_IV_CSS_STYLED = f"""
-#ankimon-hud .better-iv-badge {{
-    --step: 2px;
-    display: inline-block;
-    padding: 1px 5px;
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 14px;
-    letter-spacing: 0.03em;
-    color: var(--type-paper);
-    background: var(--hp);
-    clip-path: {NOTCH};
-    text-shadow: none;
-    box-shadow: none;
-    vertical-align: middle;
-    align-self: center;
-}}
-#ankimon-hud.night_mode .better-iv-badge {{
-    color: var(--type-ink);
-    background: var(--hp);
-}}
-"""
-_BETTER_IV_CSS_PLAIN = """
-#ankimon-hud .better-iv-plain { font-weight: 700; }
-"""
-
-
-def _inject_better_iv_badge(hud_html, styled):
-    """Insert the better-IV badge into the wild Pokémon section without altering owned-ball logic."""
-    if styled:
-        name_line = '<div id="name-display" class="name-line">'
-        if name_line in hud_html:
-            owned_match = re.search(
-                r'(<div id="name-display" class="name-line">\s*<img id="owned-indicator-badge"[^>]*>)',
-                hud_html,
-            )
-            if owned_match:
-                end = owned_match.end()
-                return f"{hud_html[:end]} {_BETTER_IV_BADGE_STYLED}{hud_html[end:]}"
-            return hud_html.replace(
-                name_line, f"{name_line}{_BETTER_IV_BADGE_STYLED} ", 1
-            )
-        info_match = re.search(
-            r'(<div id="enemy-details" class="side wild">.*?<div class="info">)',
-            hud_html,
-            flags=re.S,
-        )
-        if info_match:
-            end = info_match.end()
-            return (
-                f"{hud_html[:end]}"
-                f'<div id="name-display" class="name-line">{_BETTER_IV_BADGE_STYLED}</div>'
-                f"{hud_html[end:]}"
-            )
-        enemy_match = re.search(r'<div id="enemy-details" class="side wild">', hud_html)
-        if enemy_match:
-            end = enemy_match.end()
-            return (
-                f"{hud_html[:end]}"
-                f'<div class="stats"><div class="info">'
-                f'<div id="name-display" class="name-line">{_BETTER_IV_BADGE_STYLED}</div>'
-                f"</div></div>"
-                f"{hud_html[end:]}"
-            )
-        return hud_html
-
-    plain_name = re.search(
-        r'(<div id="name-display" class="Ankimon">.*?)(</div>)',
-        hud_html,
-        flags=re.S,
-    )
-    if plain_name:
-        return (
-            f"{hud_html[: plain_name.start(2)]} {_BETTER_IV_BADGE_PLAIN}"
-            f"{hud_html[plain_name.start(2) :]}"
-        )
-    plain_status = re.search(
-        r'(<div id="pokestatus-container" class="Ankimon">.*?)(</div>)',
-        hud_html,
-        flags=re.S,
-    )
-    if plain_status:
-        return (
-            f"{hud_html[: plain_status.start(2)]} {_BETTER_IV_BADGE_PLAIN}"
-            f"{hud_html[plain_status.start(2) :]}"
-        )
-    root_match = re.search(r'<div id="ankimon-hud"[^>]*>', hud_html)
-    if root_match:
-        end = root_match.end()
-        return (
-            f"{hud_html[:end]}"
-            f'<div id="better-iv-container" class="Ankimon">{_BETTER_IV_BADGE_PLAIN}</div>'
-            f"{hud_html[end:]}"
-        )
-    return hud_html
 
 
 def _anki_night_mode():
@@ -150,6 +43,7 @@ class Reviewer_Manager:
         self.myseconds = 0
         # === PERFORMANCE STATE ===
         self._ownership_cache = {}  # {pokemon_id: bool} — cache HUD ownership DB reads
+        self._stronger_cache = {}  # {(pokemon_id, its IVs): bool} — the same for IV+
         self._last_state = None  # skip redundant HUD repaints when nothing changed
         self._hp_sync_key = None  # live HP already reconciled with the saved row
         self._hp_synced = False  # whether this repaint has saved the live HP
@@ -261,6 +155,7 @@ class Reviewer_Manager:
         self._clear_sync_warning()
         self.life_bar_injected = False
         self._ownership_cache.clear()
+        self._stronger_cache.clear()
         self._last_state = None
         self._hp_sync_key = None
 
@@ -295,6 +190,7 @@ class Reviewer_Manager:
         self._hp_sync_key = None
         if isinstance(self._ownership_cache, dict):
             self._ownership_cache.clear()
+            self._stronger_cache.clear()
         messages = getattr(self, "_battle_messages", None)
         if messages is not None:
             main = self.main_pokemon
@@ -511,6 +407,20 @@ class Reviewer_Manager:
         # A broken save can hold something else, and the engine has "typeless".
         return tuple((key, type_name(key)) for key in keys if key in TYPES)
 
+    def _is_wild_stronger(self):
+        """Whether to show IV+. Like the Poké Ball, this asks the save once for each
+        encounter, and again after the collection changes."""
+        if not self.settings.get("gui.hud_better_iv"):
+            return False
+        wild = self.enemy_pokemon
+        key = wild.id, str(getattr(wild, "iv", None))
+        if key not in self._stronger_cache:
+            try:
+                self._stronger_cache[key] = is_stronger(wild)
+            except Exception:
+                return False
+        return self._stronger_cache[key]
+
     def update_life_bar(self, reviewer, card, ease):
         # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
         # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
@@ -569,14 +479,7 @@ class Reviewer_Manager:
             except Exception:
                 pass
 
-        # Compare total IVs freshly against owned members of this evolution line
-        # so the badge never carries over between encounters of the same species.
-        enemy_iv_total = get_iv_total(getattr(self.enemy_pokemon, "iv", None))
-        is_better_iv = (
-            is_better_iv_than_owned(self.enemy_pokemon, services.db)
-            if enemy_iv_total is not None
-            else False
-        )
+        is_wild_stronger = self._is_wild_stronger()
 
         # Register keydown listener (8) to toggle HUD visibility. Called every
         # time because Anki reloads the webview on card switches; the JS itself
@@ -711,8 +614,7 @@ class Reviewer_Manager:
             # until some other piece of state happens to change.
             _anki_night_mode(),
             xp_at_level_cap,
-            enemy_iv_total,
-            is_better_iv,
+            is_wild_stronger,
         )
         if self._last_state == current_state and card is not None:
             return  # No changes, skip update
@@ -762,6 +664,7 @@ class Reviewer_Manager:
             wild=True,
             owned=is_pokemon_owned,
             types=wild_types,
+            stronger=is_wild_stronger,
         )
         main = None
         if layout > 0:
@@ -796,9 +699,6 @@ class Reviewer_Manager:
         )
         hud_html += "</div>"
         hud_css = create_css_for_reviewer(styled, dark)
-        if is_better_iv:
-            hud_html = _inject_better_iv_badge(hud_html, styled)
-            hud_css += _BETTER_IV_CSS_STYLED if styled else _BETTER_IV_CSS_PLAIN
 
         # Use reviewer.web.eval to call the portal
         # Store HUD data and auto-render if not hidden on startup

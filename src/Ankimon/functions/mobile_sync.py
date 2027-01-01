@@ -1910,12 +1910,7 @@ def _run_mobile_battles_impl(
         save_caught_pokemon,
     )
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
-    from .iv_comparison import (
-        auto_catch_better_iv_enabled,
-        get_owned_max_iv_by_chain,
-        record_caught_iv,
-        should_auto_catch_better_iv,
-    )
+    from .iv_comparison import OwnedIVs
     from ..business import calc_experience, calculate_cp_from_dict
     from ..pyobj.pokemon_obj import PokemonObject
 
@@ -1923,17 +1918,13 @@ def _run_mobile_battles_impl(
     # once per Living Dex batch, including previews where catches aren't saved.
     collected_ids = set(load_collected_pokemon_ids())
     auto_catch_ids = collected_ids
-    collection_db = db if db is not None else services.db
     if auto_battle_setting == 3 and auto_catch_uses_collection(settings_obj):
+        collection_db = db if db is not None else services.db
         if collection_db is not None:
             auto_catch_ids = collection_db.get_all_pokemon_ids()
-    # Snapshot per-chain max IVs once per batch so previews never mutate the
-    # shared cache and earlier catches in the batch protect later comparisons.
-    best_owned_by_chain = (
-        dict(get_owned_max_iv_by_chain(collection_db))
-        if auto_catch_better_iv_enabled(auto_battle_setting, settings_obj)
-        else None
-    )
+    owned_ivs = None
+    if settings_obj and settings_obj.get("battle.auto_catch_better_iv", False):
+        owned_ivs = OwnedIVs(db if db is not None else services.db)
 
     temp_tracker = TempTracker(initial_reviews + resolved_count)
     team_clones = load_active_team_clones(db, settings_obj, main_pokemon)
@@ -2200,42 +2191,28 @@ def _run_mobile_battles_impl(
                         )
                         or (is_regional and "regional" in rare_catches)
                         or is_on_catch_wishlist(current_enemy_pokemon.id, wishlist)
-                    )
-
-                    should_catch_better_iv = should_auto_catch_better_iv(
-                        current_enemy_pokemon,
-                        auto_battle_setting,
-                        settings_obj,
-                        collection_db,
-                        best_owned_by_chain=best_owned_by_chain,
+                        or (owned_ivs and owned_ivs.beaten_by(current_enemy_pokemon))
                     )
 
                     caught = False
                     if auto_battle_setting == 1:
                         caught = True
                     elif auto_battle_setting == 2:
-                        caught = (
-                            current_enemy_pokemon.shiny
-                            or should_catch_always
-                            or should_catch_better_iv
-                        )
+                        caught = current_enemy_pokemon.shiny or should_catch_always
                     elif auto_battle_setting in (0, 3):
                         # Manual mode falls back to catch-if-new for Resolve All.
                         caught = (
                             current_enemy_pokemon.id not in auto_catch_ids
                             or current_enemy_pokemon.shiny
                             or should_catch_always
-                            or should_catch_better_iv
                         )
 
                     if caught:
                         collected_ids.add(current_enemy_pokemon.id)
                         if auto_catch_ids is not collected_ids:
                             auto_catch_ids.add(current_enemy_pokemon.id)
-                        if best_owned_by_chain is not None:
-                            record_caught_iv(
-                                best_owned_by_chain, current_enemy_pokemon
-                            )
+                        if owned_ivs:
+                            owned_ivs.add(current_enemy_pokemon)
 
                     enemy_dict = current_enemy_pokemon.to_dict()
                     enemy_dict.update(

@@ -65,7 +65,7 @@ from ..utils import (
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
-from .iv_comparison import should_auto_catch_better_iv
+from .iv_comparison import always_catches_stronger
 from .encounter_persistence import (
     ENCOUNTER_KEY,
     encounter_to_dict,
@@ -1646,15 +1646,17 @@ def save_main_pokemon_progress(
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
                 for reward_exp, ev_yield, defeated_id in rewards:
-                    reward_notes, _, reward_pending = _calculate_mobile_reward(
-                        record,
-                        reward_exp,
-                        ev_yield,
-                        settings_obj,
-                        1,
-                        xp_share=False,
-                        defeated_id=defeated_id,
-                        moves_before=moves_before,
+                    reward_notes, _, reward_pending = (
+                        _calculate_mobile_reward(
+                            record,
+                            reward_exp,
+                            ev_yield,
+                            settings_obj,
+                            1,
+                            xp_share=False,
+                            defeated_id=defeated_id,
+                            moves_before=moves_before,
+                        )
                     )
                     notes += reward_notes
                     pending += [m for m in reward_pending if m not in pending]
@@ -2368,13 +2370,9 @@ def handle_enemy_faint(
     # the defeat-override branch above already resolved it or returned
     # without it), so compute it here rather than unconditionally at the
     # top of the function.
-    should_catch_always = _enemy_protected_by_auto_catch(enemy_pokemon)
-    should_catch_better_iv = should_auto_catch_better_iv(
-        enemy_pokemon,
-        auto_battle_setting,
-        settings_obj,
-        db=services.db,
-    )
+    should_catch_always = _enemy_protected_by_auto_catch(
+        enemy_pokemon
+    ) or always_catches_stronger(enemy_pokemon, settings_obj)
 
     # --- Normal auto-battle logic (no override) ---
     # Every branch below except the manual-mode else calls new_pokemon(),
@@ -2388,12 +2386,7 @@ def handle_enemy_faint(
             collected = services.db.owns_pokemon_id(enemy_id)
         else:
             collected = enemy_id in load_collected_pokemon_ids()
-        if (
-            not collected
-            or enemy_pokemon.shiny
-            or should_catch_always
-            or should_catch_better_iv
-        ):
+        if not collected or enemy_pokemon.shiny or should_catch_always:
             ankimon_tracker_obj.faint_processed = True
             catch_pokemon(
                 enemy_pokemon,
@@ -2430,7 +2423,7 @@ def handle_enemy_faint(
             enemy_pokemon, test_window, ankimon_tracker_obj, reviewer_obj
         )  # Show a new random Pokémon
     elif auto_battle_setting == 2:  # Existing auto-defeat
-        if enemy_pokemon.shiny or should_catch_always or should_catch_better_iv:
+        if enemy_pokemon.shiny or should_catch_always:
             ankimon_tracker_obj.faint_processed = True
             catch_pokemon(
                 enemy_pokemon,

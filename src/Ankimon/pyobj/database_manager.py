@@ -1320,10 +1320,6 @@ class AnkimonDB:
                 self._log("error", f"Failed to normalize base_stats in repair: {e}")
 
             # Rebuild index and verify
-            if cursor.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='metadata'"
-            ).fetchone():
-                self._ensure_iv_collection_triggers(cursor)
             cursor.execute("REINDEX")
             cursor.execute("PRAGMA integrity_check")
             check_result = cursor.fetchone()[0]
@@ -1662,8 +1658,6 @@ class AnkimonDB:
                 last_used  INTEGER
             )
         """)
-
-        self._ensure_iv_collection_triggers(cursor)
 
         conn.commit()
         self._log("info", "AnkimonDB: Database schema initialized.")
@@ -2630,6 +2624,19 @@ class AnkimonDB:
         )
         return cursor.fetchone() is not None
 
+    def best_iv_total(self, pokedex_ids) -> Optional[int]:
+        """The highest sum of IVs among the owned Pokémon with one of these ids."""
+        total = " + ".join(
+            f"json_extract(data, '$.iv.{stat}')"
+            for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+        )
+        cursor = self.execute(
+            f"SELECT MAX({total}) FROM captured_pokemon "
+            f"WHERE pokedex_id IN ({', '.join('?' * len(pokedex_ids))})",
+            tuple(pokedex_ids),
+        )
+        return cursor.fetchone()[0]
+
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
         cursor = self.execute(
@@ -2711,69 +2718,6 @@ class AnkimonDB:
                 self._canonicalize_pokemon_hp(data) if isinstance(data, dict) else None
             )
         return None
-
-    @staticmethod
-    def _ensure_iv_collection_triggers(cursor) -> None:
-        """Install local metadata triggers that track collection changes affecting IV checks."""
-        bump_sql = """
-            UPDATE metadata
-            SET value = CAST(COALESCE(CAST(value AS INTEGER), 0) + 1 AS TEXT)
-            WHERE key = 'iv_collection_revision';
-            INSERT INTO metadata (key, value)
-            SELECT 'iv_collection_revision', '1'
-            WHERE NOT EXISTS (
-                SELECT 1 FROM metadata WHERE key = 'iv_collection_revision'
-            );
-        """
-        cursor.execute(f"""
-            CREATE TRIGGER IF NOT EXISTS trg_captured_pokemon_iv_rev_insert
-            AFTER INSERT ON captured_pokemon
-            BEGIN
-                {bump_sql}
-            END
-        """)
-        cursor.execute(f"""
-            CREATE TRIGGER IF NOT EXISTS trg_captured_pokemon_iv_rev_delete
-            AFTER DELETE ON captured_pokemon
-            BEGIN
-                {bump_sql}
-            END
-        """)
-        cursor.execute(f"""
-            CREATE TRIGGER IF NOT EXISTS trg_captured_pokemon_iv_rev_update
-            AFTER UPDATE OF data ON captured_pokemon
-            WHEN CASE
-                WHEN json_valid(OLD.data) AND json_valid(NEW.data) THEN
-                    json_extract(OLD.data, '$.id') IS NOT json_extract(NEW.data, '$.id')
-                    OR json_extract(OLD.data, '$.iv') IS NOT json_extract(NEW.data, '$.iv')
-                ELSE 1
-            END
-            BEGIN
-                {bump_sql}
-            END
-        """)
-
-    def collection_iv_revision(self) -> Optional[int]:
-        """Return the revision bumped by captured_pokemon inserts, deletes, and id/iv updates.
-
-        Reads SQLite metadata directly so changes from other connections invalidate
-        cached IV snapshots without reacting to unrelated writes such as card review
-        logs or HP updates. Returns ``None`` inside an uncommitted transaction so
-        callers never cache rolled-back state.
-        """
-        try:
-            with self.lease_connection() as conn:
-                if conn._conn.in_transaction:
-                    return None
-                with contextlib.closing(conn._conn.cursor()) as cursor:
-                    row = cursor.execute(
-                        "SELECT value FROM metadata WHERE key = 'iv_collection_revision'"
-                    ).fetchone()
-                if row is None or row[0] is None:
-                    return 0
-                return int(row[0])
-        except Exception:
-            return None
 
     def write_token(self):
         """Opaque marker that changes whenever this thread's connection writes.

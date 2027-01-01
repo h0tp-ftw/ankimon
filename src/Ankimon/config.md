@@ -82,7 +82,7 @@ The separate battle window uses `controls.key_for_opening_closing_ankimon`. New 
 
 While the opponent still has HP, open **More** (`M`) and choose **Defeat at 0 HP** or **Catch at 0 HP**. Choose the checked action again to clear it. In Manual mode these commands stay disabled until the opponent faints. To do this with one key press, give **Catch** or **Defeat** its own key under **Settings… → Shortcuts**.
 
-**An explicit Defeat can override shiny and wishlist auto-catches.** Enabled **Always Catch Tiers** still protect their Pokémon.
+**An explicit Defeat can override shiny, wishlist and stronger auto-catches.** Enabled **Always Catch Tiers** still protect their Pokémon.
 
 ### Battle items
 
@@ -177,6 +177,7 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_pokemon_lvl` [true/false]: Level.
 - `gui.hud_pokemon_name` [true/false]: Pokémon names.
 - `gui.hud_enemy_type` [true/false] (default: false): The wild Pokémon's types, such as Fire. They change if its type changes in battle, as with Protean.
+- `gui.hud_better_iv` [true/false] (default: false): **IV+** beside the wild Pokémon when its IVs add up to more than those of any you own in its evolution line.
 - `gui.hud_enemy_shiny_indicator` [true/false]: The name of a shiny wild Pokémon in gold. A star if names or Styling are off.
 - `gui.hud_player_shiny_indicator` [true/false]: The name of your shiny main Pokémon in gold. A star if names or Styling are off.
 

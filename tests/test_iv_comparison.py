@@ -1,7 +1,6 @@
-"""Tests for IV comparison cache invalidation and mobile better-IV auto-catch (#1213)."""
+"""Which wild Pokémon count as stronger than what you have, and that Auto-Resolve All
+catches them (#1213). ``probe_stronger_catch`` plays the same rule on the desktop."""
 
-import json
-import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -14,19 +13,27 @@ from test_mobile_sync import (
     friendship_companion as friendship_companion,
 )
 
+STATS = ("hp", "atk", "def", "spa", "spd", "spe")
+RATTATA, ALOLAN_RATTATA, RATICATE, PIKACHU = 19, 10091, 20, 25
+WORMADAM, TRASH_BURMY = 413, 20002
+
 
 def _iv(value):
-    return {stat: value for stat in ("hp", "atk", "def", "spa", "spd", "spe")}
+    return dict.fromkeys(STATS, value)
 
 
-def _rattata(main, individual_id, iv_each, *, pokedex_id=19, name="rattata", shiny=False):
+def _wild(pokemon_id, iv):
+    return SimpleNamespace(id=pokemon_id, iv=iv)
+
+
+def _pokemon(main, individual_id, iv, pokemon_id=RATTATA, name="rattata"):
     data = main.to_dict()
     data.update(
         individual_id=individual_id,
-        id=pokedex_id,
+        id=pokemon_id,
         name=name,
-        shiny=shiny,
-        iv=_iv(iv_each),
+        shiny=False,
+        iv=iv,
         base_experience=7,
         battle_status="fighting",
         ev_yield={},
@@ -34,228 +41,153 @@ def _rattata(main, individual_id, iv_each, *, pokedex_id=19, name="rattata", shi
     return data
 
 
-def test_iv_cache_ignores_review_and_hp_writes_but_tracks_collection_changes(
-    friendship_companion, monkeypatch, tmp_path
-):
-    from Ankimon.functions import iv_comparison
+@pytest.fixture
+def owned(friendship_companion):
+    """A save, and a function that puts a Pokémon into it."""
+    main = friendship_companion.create(active=True)
+    db = friendship_companion.db
 
-    state = friendship_companion
-    db = state.db
-    main = state.create(active=True)
-    db.save_pokemon(_rattata(main, "rat-1", 10))  # total IV = 60
+    def add(name, iv, pokemon_id=RATTATA):
+        assert db.save_pokemon(_pokemon(main, name, iv, pokemon_id))
 
-    calls = 0
-    real_get_all = db.get_all_pokemon
+    return db, add
 
-    def counting_get_all():
-        nonlocal calls
-        calls += 1
-        return real_get_all()
 
-    monkeypatch.setattr(db, "get_all_pokemon", counting_get_all)
-    iv_comparison.clear_iv_comparison_cache()
+def _is_stronger(db, pokemon_id, iv):
+    from Ankimon.functions.iv_comparison import OwnedIVs
 
-    assert iv_comparison.is_better_iv_than_owned(
-        SimpleNamespace(id=19, iv=_iv(20)), db=db
-    ) is True
-    assert calls == 1
+    return OwnedIVs(db).beaten_by(_wild(pokemon_id, iv))
 
-    # Ordinary card review log and HP writes must not invalidate the cached collection.
-    db.record_desktop_processed_review(123456, card_id=99)
-    assert db.update_pokemon_current_hp("rat-1", 5) is True
-    assert iv_comparison.is_better_iv_than_owned(
-        SimpleNamespace(id=19, iv=_iv(20)), db=db
-    ) is True
-    assert calls == 1
 
-    # Catching a stronger member updates the revision and invalidates the cache.
-    db.save_pokemon(_rattata(main, "rat-2", 25))  # total IV = 150
-    assert iv_comparison.is_better_iv_than_owned(
-        SimpleNamespace(id=19, iv=_iv(20)), db=db
-    ) is False
-    assert calls == 2
+def test_only_a_higher_total_than_the_best_of_the_line_counts(owned):
+    db, add = owned
+    assert not _is_stronger(db, RATTATA, _iv(31)), "none of the line is owned"
+    add("weak", _iv(3))
+    add("best", {**_iv(10), "spe": 20}, RATICATE)
+    for pokemon_id in (RATTATA, RATICATE, ALOLAN_RATTATA):
+        assert _is_stronger(db, pokemon_id, {**_iv(10), "hp": 21})
+        assert not _is_stronger(db, pokemon_id, {**_iv(10), "hp": 20}), "a tie"
+        assert not _is_stronger(db, pokemon_id, _iv(4))
+    db.delete_pokemon("best")
+    assert _is_stronger(db, RATTATA, _iv(4)), "the best one was released"
 
-    # Updating IVs from a separate SQLite connection invalidates the cache.
-    other = sqlite3.connect(str(db.db_path))
-    try:
-        rat2 = json.loads(
-            other.execute(
-                "SELECT data FROM captured_pokemon WHERE individual_id = 'rat-2'"
-            ).fetchone()[0]
-        )
-        rat2["iv"] = _iv(5)  # total IV = 30
-        other.execute(
-            "UPDATE captured_pokemon SET data = ? WHERE individual_id = 'rat-2'",
-            (json.dumps(rat2),),
-        )
-        other.commit()
-    finally:
-        other.close()
 
-    assert iv_comparison.is_better_iv_than_owned(
-        SimpleNamespace(id=19, iv=_iv(20)), db=db
-    ) is True
-    assert calls == 3
+def test_a_form_belongs_to_the_line_of_its_species(owned):
+    db, add = owned
+    add("cloak", _iv(5), TRASH_BURMY)
+    assert _is_stronger(db, WORMADAM, _iv(6))
+    assert not _is_stronger(db, WORMADAM, _iv(5))
 
-    # Releasing a Pokémon invalidates the cache.
-    assert db.delete_pokemon("rat-1") is True
-    assert iv_comparison.is_better_iv_than_owned(
-        SimpleNamespace(id=19, iv=_iv(10)), db=db
-    ) is True
-    assert calls == 4
 
-    # Replacing (trading) a Pokémon invalidates the cache.
-    assert db.replace_pokemon(_rattata(main, "rat-3", 28), "rat-2") is True  # total = 168
-    assert iv_comparison.is_better_iv_than_owned(
-        SimpleNamespace(id=19, iv=_iv(20)), db=db
-    ) is False
-    assert calls == 5
+@pytest.mark.parametrize("broken", [None, "31", {}, {"hp": 31}, _iv(None), _iv("x")])
+def test_broken_ivs_never_count(owned, broken):
+    db, add = owned
+    add("fine", _iv(1))
+    assert not _is_stronger(db, RATTATA, broken)
+    add("broken", broken)
+    assert _is_stronger(db, RATTATA, _iv(2)), "the fine one is still compared"
 
-    # Species evolution (changing id without changing iv) invalidates the cache.
-    evolved = _rattata(main, "rat-3", 28, pokedex_id=20, name="raticate")
-    db.save_pokemon(evolved)
-    assert iv_comparison.get_best_owned_iv_for_line(20, db=db) == 168
-    assert calls == 6
 
-    # Uncommitted transactions must not cache rolled-back state.
-    conn = db._get_connection()
-    conn.execute("BEGIN")
-    try:
-        conn.execute(
-            "DELETE FROM captured_pokemon WHERE individual_id = 'rat-3'"
-        )
-        assert db.collection_iv_revision() is None
-        assert iv_comparison.get_best_owned_iv_for_line(20, db=db) is None
-    finally:
-        conn.rollback()
-    assert iv_comparison.get_best_owned_iv_for_line(20, db=db) == 168
+def test_a_weaker_catch_never_lowers_the_best_of_a_line(owned):
+    from Ankimon.functions.iv_comparison import OwnedIVs
 
-    # Switching database files invalidates via identity_token even if revision is 0.
-    other_db_path = tmp_path / "other.db"
-    db.switch_database(str(other_db_path))
-    assert iv_comparison.get_best_owned_iv_for_line(20, db=db) is None
+    db, add = owned
+    add("best", _iv(20))
+    batch = OwnedIVs(db)
+    batch.add(_wild(RATICATE, _iv(5)))  # Caught before anything of the line was compared
+    assert not batch.beaten_by(_wild(RATTATA, _iv(20)))
+    batch.add(_wild(RATTATA, _iv(25)))
+    assert not batch.beaten_by(_wild(RATTATA, _iv(25)))
+    assert batch.beaten_by(_wild(RATTATA, _iv(26)))
+
+
+def test_both_settings_are_off_by_default(friendship_companion):
+    from Ankimon.pyobj.settings import DEFAULT_CONFIG
+
+    assert DEFAULT_CONFIG["battle.auto_catch_better_iv"] is False
+    assert DEFAULT_CONFIG["gui.hud_better_iv"] is False
+
+
+def _mobile(state, monkeypatch, wild, **settings):
+    """Plays ``wild`` with Auto-Resolve All. Returns the preview, the result and the save."""
+    _stub_mobile_host()
+    db, main = state.db, state.create(active=True)
+    db.save_team([{"individual_id": main.individual_id}])
+    db.save_pokemon(_pokemon(main, "owned", _iv(10)))
+    db.set_user_data("pokedex_caught", [PIKACHU, RATTATA])
+    _queue(db, len(wild))
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings(
+        {
+            "battle.cards_per_round": 1,
+            "battle.auto_catch_wishlist": [],
+            "battle.auto_catch_scope": "collection",
+            **settings,
+        }
+    )
+    wild = [
+        _pokemon(main, f"wild-{i}", _iv(iv), *species)
+        for i, (iv, *species) in enumerate(wild)
+    ]
+    # The preview plays them first.
+    encounters = iter([dict(one) for one in wild * 2])
+    monkeypatch.setattr(
+        state.sync, "_generate_encounter", lambda *args: next(encounters)
+    )
+    preview = state.sync.run_mobile_battles(
+        db=db,
+        settings_obj=settings,
+        main_pokemon=main,
+        tracker=None,
+        trainer_card=None,
+        day_cutoff=1,
+        commit=False,
+    )
+    assert len(db.get_all_pokemon()) == 2, "a preview saves nothing"
+    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+    assert result["success"], result
+    assert (result["catches"], result["xp_gained"]) == (
+        preview["catches_count"],
+        preview["xp"],
+    )
+    return result["catches"]
 
 
 @pytest.mark.parametrize(
-    "desktop_mode,mobile_mode,better_iv,expected_catches",
+    "desktop, mobile, on, catches",
     [
-        # Unset mobile mode inherits desktop mode 2: IV 120 beats owned 60; next IV 100 loses; IV 150 beats 120.
         (2, None, True, 2),
-        # Same when better-IV catching is disabled: none caught.
         (2, None, False, 0),
-        # Explicit mobile mode 3 with better-IV enabled behaves identically for already-owned line.
         (0, 3, True, 2),
-        # Manual mode fallback (0) does not enable better-IV auto-catching (matches desktop).
-        (0, None, True, 0),
+        # Manual shows "Catch new" on the page, so it has to catch like it.
+        (0, None, True, 2),
+        (0, None, False, 0),
+        (2, 1, False, 3),
     ],
 )
-def test_mobile_auto_resolve_and_preview_apply_better_iv_rule(
-    friendship_companion,
-    monkeypatch,
-    desktop_mode,
-    mobile_mode,
-    better_iv,
-    expected_catches,
+def test_auto_resolve_all_catches_stronger_ones(
+    friendship_companion, monkeypatch, desktop, mobile, on, catches
 ):
-    from Ankimon.functions import iv_comparison
-
-    state = friendship_companion
-    _stub_mobile_host()
-    db = state.db
-    main = state.create(active=True)
-    db.save_team([{"individual_id": main.individual_id}])
-    db.save_pokemon(_rattata(main, "owned-rat", 10))  # total IV = 60
-    db.set_user_data("pokedex_caught", [25, 19])
-    _queue(db, 3)
-    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
-
-    settings = _Settings(
-        {
-            "battle.cards_per_round": 1,
-            "battle.automatic_battle": desktop_mode,
-            "mobile.automatic_battle": mobile_mode,
-            "battle.auto_catch_better_iv": better_iv,
-            "battle.auto_catch_wishlist": [],
-            "battle.auto_catch_scope": "collection",
-        }
+    # The second one beats yours, but not the first one.
+    assert catches == _mobile(
+        friendship_companion,
+        monkeypatch,
+        [(20,), (16,), (25,)],
+        **{
+            "battle.automatic_battle": desktop,
+            "mobile.automatic_battle": mobile,
+            "battle.auto_catch_better_iv": on,
+        },
     )
 
-    # Sequence of wild non-shiny Rattata: total IVs 120, 96, 150.
-    sequence = [
-        _rattata(main, "w1", 20),  # 120 > 60 -> catch (batch max becomes 120)
-        _rattata(main, "w2", 16),  # 96 <= 120 -> defeat
-        _rattata(main, "w3", 25),  # 150 > 120 -> catch (batch max becomes 150)
-    ]
-    encounters = iter(sequence * 2)
-    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a: next(encounters).copy())
 
-    iv_comparison.clear_iv_comparison_cache()
-    preview = state.sync.run_mobile_battles(
-        db=db,
-        settings_obj=settings,
-        main_pokemon=main,
-        tracker=None,
-        trainer_card=None,
-        day_cutoff=1,
-        commit=False,
-    )
-    assert preview["catches_count"] == expected_catches
-    assert len(preview["defeated"]) == 3 - expected_catches
-    # Preview must not mutate the shared cache or persist catches.
-    assert iv_comparison.get_best_owned_iv_for_line(19, db=db) == 60
-    assert sum(p["id"] == 19 for p in db.get_all_pokemon()) == 1
-
-    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
-    assert result["success"], result
-    assert result["catches"] == expected_catches
-    assert result["xp_gained"] == preview["xp"]
-    assert sum(p["id"] == 19 for p in db.get_all_pokemon()) == 1 + expected_catches
-
-
-def test_mobile_better_iv_tracks_earlier_uncollected_and_evolution_catches_in_batch(
+def test_a_new_evolution_in_the_batch_counts_for_its_line(
     friendship_companion, monkeypatch
 ):
-    state = friendship_companion
-    _stub_mobile_host()
-    db = state.db
-    main = state.create(active=True)
-    db.save_team([{"individual_id": main.individual_id}])
-    db.save_pokemon(_rattata(main, "owned-rat", 10))  # Rattata IV 60
-    db.set_user_data("pokedex_caught", [25, 19])
-    _queue(db, 3)
-    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
-
-    settings = _Settings(
-        {
-            "battle.cards_per_round": 1,
-            "battle.automatic_battle": 3,
-            "battle.auto_catch_better_iv": True,
-            "battle.auto_catch_wishlist": [],
-            "battle.auto_catch_scope": "collection",
-        }
+    # The Raticate is caught because it's new. Only the last Rattata beats it.
+    assert 2 == _mobile(
+        friendship_companion,
+        monkeypatch,
+        [(25, RATICATE, "raticate"), (20,), (26,)],
+        **{"battle.automatic_battle": 3, "battle.auto_catch_better_iv": True},
     )
-
-    sequence = [
-        _rattata(main, "w1", 25, pokedex_id=20, name="raticate"),  # uncollected Raticate (150) -> caught; chain max = 150
-        _rattata(main, "w2", 20),  # Rattata (120) beats initial 60, loses to batch Raticate 150 -> defeated
-        _rattata(main, "w3", 26),  # Rattata (156) beats 150 -> caught
-    ]
-    encounters = iter(sequence * 2)
-    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a: next(encounters).copy())
-
-    preview = state.sync.run_mobile_battles(
-        db=db,
-        settings_obj=settings,
-        main_pokemon=main,
-        tracker=None,
-        trainer_card=None,
-        day_cutoff=1,
-        commit=False,
-    )
-    assert preview["catches_count"] == 2
-    assert len(preview["defeated"]) == 1
-
-    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
-    assert result["success"], result
-    assert result["catches"] == 2
-    assert result["xp_gained"] == preview["xp"]
