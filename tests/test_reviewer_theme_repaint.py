@@ -694,6 +694,82 @@ def test_an_unknown_type_leaves_no_gap(types):
     assert 'class="types"' not in html and 'class="state"' not in html
 
 
+# ---------------------------------------------------------------------------
+# IV+ on a wild Pokémon that is stronger than what you have (gui.hud_better_iv)
+# ---------------------------------------------------------------------------
+
+
+def _iv_manager(stronger=True):
+    """Counts how often the save is asked, in ``mgr.asked``."""
+    mgr = _type_manager("Fire", "Flying")
+    mgr.settings.values["gui.hud_better_iv"] = True
+    mgr.enemy_pokemon.iv = {"hp": 31}
+    mgr.asked = []
+
+    def is_stronger(wild):
+        mgr.asked.append(wild.iv["hp"])
+        return stronger and wild.iv["hp"] > 10
+
+    sys.modules["Ankimon.pyobj.reviewer_obj"].is_stronger = is_stronger
+    return mgr
+
+
+def test_iv_plus_stands_between_the_types_and_a_condition():
+    mgr = _iv_manager()
+    mgr.enemy_pokemon.battle_status = "psn"
+    html = _painted(mgr)
+    assert '</span></span> <span class="better-iv">IV+</span> <span id="pokestatus"' in html
+    assert html.count("IV+") == 1, "only the wild one has it"
+
+
+def test_plain_iv_plus_has_dashes_around_it():
+    mgr = _iv_manager()
+    mgr.settings.values["gui.hud_styling"] = False
+    mgr._ownership_cache[mgr.enemy_pokemon.id] = True
+    mgr.settings.values["battle.automatic_battle"] = 2
+    assert _plain_line(mgr).endswith("Lv 5 - Fire/Flying - [IV+] - [CAPTURED]")
+    mgr.settings.values["gui.hud_enemy_type"] = False
+    assert _plain_line(mgr).endswith("Lv 5 - [IV+] - [CAPTURED]")
+
+
+@pytest.mark.parametrize("styled", [True, False])
+def test_iv_plus_shows_only_when_switched_on(styled):
+    mgr = _iv_manager()
+    mgr.settings.values["gui.hud_styling"] = styled
+    assert "IV+" in _painted(mgr)
+    del mgr.settings.values["gui.hud_better_iv"]  # Off by default.
+    mgr.asked.clear()
+    assert "IV+" not in _painted(mgr)
+    assert not mgr.asked, "switched off, it has no cost"
+
+
+def test_iv_plus_asks_the_save_once_for_each_encounter():
+    mgr = _iv_manager()
+    assert "IV+" in _painted(mgr)
+    mgr.enemy_pokemon.hp -= 1
+    assert "IV+" in _painted(mgr)
+    assert mgr.asked == [31]
+    # The next one of the same species
+    mgr.enemy_pokemon.iv = {"hp": 5}
+    assert "IV+" not in _painted(mgr)
+    assert mgr.asked == [31, 5]
+    # A catch, a release or a trade
+    mgr.invalidate_hud_cache()
+    _painted(mgr)
+    assert mgr.asked == [31, 5, 5]
+
+
+def test_a_save_that_cant_be_read_leaves_the_hud_without_iv_plus():
+    mgr = _iv_manager()
+
+    def locked(wild):
+        raise OSError("database is locked")
+
+    sys.modules["Ankimon.pyobj.reviewer_obj"].is_stronger = locked
+    html = _painted(mgr)
+    assert "Fire" in html and "IV+" not in html
+
+
 def test_a_type_that_changes_in_battle_repaints_the_hud(monkeypatch):
     """The engine knows the types of now. The Pokémon keeps its own for the collection."""
     mgr = _type_manager("Water", "Dark")

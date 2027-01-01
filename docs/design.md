@@ -689,7 +689,8 @@ saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
 The card stays the easiest thing to read, and everything around it looks like part of
 Anki. Put plain text on Anki's own background and line it up. Don't add dark boxes,
 frames or stepped outlines here: over the card they look heavy and restless. The pixel
-UI shows in the font, the bars, the arrows and the cursor. The one box is a condition's.
+UI shows in the font, the bars, the arrows and the cursor. The only boxes are a
+condition's and the small one of **IV+**.
 
 **HUD.** [`create_gui_functions.py`](../src/Ankimon/functions/create_gui_functions.py)
 builds the markup and
@@ -703,10 +704,14 @@ the styles.
   Nothing says that a Pokémon is battling.
 - The wild Pokémon's types are off by default (**Enemy Type**). They stand beside its
   sprite, before a condition. That comes and goes, and the types stay where they are.
-  Each is a word in its own color, not a `px-type`: a condition's box stands out because
-  it is the only one. With **Styling** off, they come after the level. Dashes set them
-  apart from what is beside them on that line: `Lv 48 - Fire/Flying - [CAPTURED]`.
+  Each is a word in its own color, not a `px-type`, so that the two boxes stand out.
+  With **Styling** off, they come after the level. Dashes set them apart from what is
+  beside them on that line: `Lv 48 - Fire/Flying - [CAPTURED]`.
 - A type that changes in battle, as with Protean, changes here too (`current_wild_types`).
+- **IV+** says that the wild Pokémon's IVs add up to more than those of any you own in its
+  evolution line (`iv_comparison.py`). It is off by default (**Enemy IV+**). The small
+  green box stands beyond the types. In the name line it would push the HP or the level
+  of a long name onto another line.
 - By default, a condition is in a small box of its own color, the `--status-` colors in
   `pixel-ui.css`. **Status style** can turn it into plain text like the boosts. Nothing
   else moves between the two.

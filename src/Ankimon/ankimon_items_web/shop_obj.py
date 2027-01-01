@@ -823,6 +823,9 @@ class MobileBridge(QObject):
                 "estimates_loading": estimates_loading,
                 "auto_battle": auto_battle or 3,
                 "catch_new_scope": catch_new_scope,
+                "catch_stronger": bool(
+                    settings_obj.get("battle.auto_catch_better_iv", False)
+                ),
                 "catch_rare": bool(rare_kinds),
                 "rare_kinds": rare_kinds,
                 "main_pokemon_name": main_pokemon_name,

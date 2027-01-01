@@ -41,7 +41,7 @@ class Battler(NamedTuple):
     """One side of the battle. ``sprite`` is the picture, or "" when it's hidden.
 
     ``types`` are the ones it has now, as (key, name to show). Only the wild Pokémon's
-    are shown."""
+    are shown. ``stronger`` puts IV+ beside them."""
 
     pokemon: Any
     hp: int
@@ -50,6 +50,7 @@ class Battler(NamedTuple):
     wild: bool
     owned: bool = False
     types: tuple = ()
+    stronger: bool = False
 
 
 def sprite_html(url, attributes):
@@ -222,7 +223,7 @@ def _type_names(battler, settings):
 
 
 def _side(battler, settings):
-    """One Pokémon's corner: its sprite, its types, status and boosts, its name and HP."""
+    """One Pokémon's corner: its sprite, its types, IV+, status and boosts, its name and HP."""
     sprite_id, side_id, side = (
         ("PokeImage", "enemy-details", "wild")
         if battler.wild
@@ -231,7 +232,10 @@ def _side(battler, settings):
     field = ""
     if battler.sprite:
         field += f'<div id="{sprite_id}" class="sprite">{battler.sprite}</div>'
-    state = _type_names(battler, settings) + _condition(battler, settings)
+    state = _type_names(battler, settings)
+    if battler.stronger:
+        state += '<span class="better-iv">IV+</span> '
+    state += _condition(battler, settings)
     # The boosts belong to the name line: without it there are none.
     boosts = _boosts(battler.pokemon) if _facts(battler, settings) else ()
     for name, _, stage in boosts:
@@ -300,8 +304,9 @@ def _plain_side(battler, settings):
     formats = {"id": "[#{}]", "shiny": "⭐", "gen": "(Gen {})", "level": "Lv {}"}
     parts = [formats.get(key, "{}").format(text) for key, text in facts.items()]
     types = "/".join(escape(name) for _, name in _types(battler, settings))
-    # Dashes set the types apart from what is beside them.
-    line = " - ".join(filter(None, (" ".join(parts), types)))
+    extras = [text for text in (types, battler.stronger and "[IV+]") if text]
+    # Dashes set these apart from what is beside them.
+    line = " - ".join(filter(None, (" ".join(parts), *extras)))
 
     condition = captured = ""
     show_status = _status_shown(battler, settings)
@@ -313,7 +318,7 @@ def _plain_side(battler, settings):
         and battler.owned
         and _shown(settings, "owned_indicator")
     ):
-        captured = (" - " if types else " ") + _CAPTURED.format("")
+        captured = (" - " if extras else " ") + _CAPTURED.format("")
 
     if line:
         line += captured

@@ -66,6 +66,7 @@ def _xp_opportunity(main, enemy, battle):
         get_auto_battle_setting,
         is_on_catch_wishlist,
     )
+    from .iv_comparison import always_catches_stronger
 
     if enemy.hp * 4 > enemy.max_hp:
         return False
@@ -81,7 +82,12 @@ def _xp_opportunity(main, enemy, battle):
         return False
     if not auto:
         return True
-    if auto == 1 or enemy.shiny or _enemy_protected_by_auto_catch(enemy):
+    if (
+        auto == 1
+        or enemy.shiny
+        or _enemy_protected_by_auto_catch(enemy)
+        or always_catches_stronger(enemy, settings)
+    ):
         return False
     if auto == 3:
         # Use existing snapshots only. The final catch decision rechecks

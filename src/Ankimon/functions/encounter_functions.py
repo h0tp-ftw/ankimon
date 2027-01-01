@@ -65,6 +65,7 @@ from ..utils import (
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
+from .iv_comparison import always_catches_stronger
 from .encounter_persistence import (
     ENCOUNTER_KEY,
     encounter_to_dict,
@@ -2369,7 +2370,9 @@ def handle_enemy_faint(
     # the defeat-override branch above already resolved it or returned
     # without it), so compute it here rather than unconditionally at the
     # top of the function.
-    should_catch_always = _enemy_protected_by_auto_catch(enemy_pokemon)
+    should_catch_always = _enemy_protected_by_auto_catch(
+        enemy_pokemon
+    ) or always_catches_stronger(enemy_pokemon, settings_obj)
 
     # --- Normal auto-battle logic (no override) ---
     # Every branch below except the manual-mode else calls new_pokemon(),

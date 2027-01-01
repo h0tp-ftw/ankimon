@@ -171,12 +171,26 @@ _STYLED = f"""
 #ankimon-hud .change i {{ font-style: normal; color: var(--danger); }}
 #ankimon-hud .change .up {{ color: var(--hp); }}
 
-/* The wild one's types, a condition and the boosts, as one line of text beside the
-   sprite. The types come first, as they are always there: nothing moves them. Two long
-   ones wrap, or they would squeeze the sprite in a narrow window. */
+/* The wild one's types and IV+, a condition and the boosts, as one line of text beside
+   the sprite. What stays for the whole battle comes first, so nothing moves it. Two long
+   types wrap, or they would squeeze the sprite in a narrow window. */
 #ankimon-hud .state {{ display: flex; flex: 1; flex-wrap: wrap-reverse; align-items: baseline; gap: 4px 10px; margin-bottom: 5px; }}
 #ankimon-hud .types {{ display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 7px; font-weight: 700; }}
 #ankimon-hud .types span {{ color: var(--type); }}
+#ankimon-hud .better-iv {{
+    --step: 2px;
+    margin: -1px 0;  /* As high as a line of text, so that the types stay where they are */
+    padding: 1px 5px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 14px;
+    letter-spacing: 0.03em;
+    text-shadow: none;
+    color: var(--type-paper);
+    background: var(--hp);
+    clip-path: {NOTCH};
+}}
+#ankimon-hud.night_mode .better-iv {{ color: var(--type-ink); }}
 /* The condition in a box of its own color, with a darker line around it. The line and
    the color are two shapes, so that the line also goes around the stepped corners. */
 #ankimon-hud .status.box {{

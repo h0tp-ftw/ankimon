@@ -45,6 +45,7 @@ STATE = {
     "Ankimon.functions.pokedex_functions:_pokemon_descriptions_cache": (PROFILE, "clear_pokedex_caches"),
     "Ankimon.functions.pokedex_functions:_items_cost_cache": (PROCESS, _BUNDLED),
     "Ankimon.functions.pokedex_functions:_items_cost_index": (PROCESS, _BUNDLED),
+    "Ankimon.functions.iv_comparison:_members": (PROCESS, _BUNDLED),
     "Ankimon.functions.pokedex_functions:_evolution_row_gender_id_cached": (PROFILE, "clear_pokedex_caches"),
     "Ankimon.functions.learnset_retrieval:_learnset_cache": (PROFILE, "clear_learnset_cache"),
     "Ankimon.functions.encounter_functions:_percentages_cache": (PROFILE, "clear_encounter_cache"),
