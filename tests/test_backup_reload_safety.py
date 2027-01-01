@@ -174,6 +174,8 @@ def test_teardown_retires_manager_before_any_event_pump_or_widget_delete(monkeyp
     services_module.services = SimpleNamespace()
     background_module = ModuleType("reload_test_addon.background_ops")
     background_module.cancel_pending_callbacks = lambda: calls.append("cancel_idle")
+    social_module = ModuleType("reload_test_addon.social")
+    social_module.teardown_social_sidebar = lambda services: calls.append("social")
     database_module = ModuleType("reload_test_addon.pyobj.database_manager")
     database_module.reset_db = lambda: calls.append("reset_db")
     aqt = ModuleType("aqt")
@@ -189,6 +191,7 @@ def test_teardown_retires_manager_before_any_event_pump_or_widget_delete(monkeyp
         (addon.__name__, addon),
         (services_module.__name__, services_module),
         (background_module.__name__, background_module),
+        (social_module.__name__, social_module),
         (database_module.__name__, database_module),
         ("aqt", aqt),
         ("PyQt6.QtCore", qtcore),
@@ -217,7 +220,12 @@ def test_teardown_retires_manager_before_any_event_pump_or_widget_delete(monkeyp
         assert calls == [
             "cancel_idle",
             "invalidate",
-            *steps[:-1],
+            "_remove_addon_gui_hooks",
+            "_restore_reviewer_wraps",
+            "_delete_reload_shortcuts",
+            "social",
+            "_teardown_windows",
+            "_flush_deferred_widget_deletes",
             "reset_db",
-            steps[-1],
+            "_purge_addon_modules",
         ]

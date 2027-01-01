@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+:root {
+  /* Ankimon cool slate-and-white palette */
+  --bg-panel: #eef3f8;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f7faff;
+  --bg-input: #f8fafc;
+  --bg-active: #dcebff;
+  --bg-pill: #e3ebf4;
+  --bg-footer: #e7eef6;
+
+  --border-subtle: #cfd9e5;
+  --border-strong: #94a6bc;
+  --border-frame: #475569;
+
+  --text-main: #18212f;
+  --text-secondary: #4e5d73;
+  --text-muted: #7a899f;
+
+  --accent-blue: #2563eb;
+  --accent-blue-soft: rgba(37, 99, 235, 0.11);
+  --accent-flame: #d9532f;
+  --accent-flame-soft: rgba(217, 83, 47, 0.12);
+  --accent-lucky: #c98912;
+  --accent-lucky-soft: rgba(201, 137, 18, 0.15);
+  --accent-sage: #2d8a56;
+  --accent-sage-soft: rgba(45, 138, 86, 0.12);
+  --accent-danger: #dc2626;
+  --accent-danger-soft: rgba(220, 38, 38, 0.11);
+
+  /* 5x5 9-slice stepped pixel borders (1 SVG unit = 1 CSS px) */
+  --px-img-subtle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23cfd9e5' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-strong: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%2394a6bc' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-blue: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%236ba0ef' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-lucky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23d49b24' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-flame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23e37c5e' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23475569' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+}
+
+body.nightMode {
+  --bg-panel: #181d26;
+  --bg-card: #202734;
+  --bg-card-hover: #262f40;
+  --bg-input: #1b212c;
+  --bg-active: rgba(59, 130, 246, 0.22);
+  --bg-pill: #2a3345;
+  --bg-footer: #151a22;
+
+  --border-subtle: #313c50;
+  --border-strong: #4d5d79;
+  --border-frame: #8295b5;
+
+  --text-main: #edf2f8;
+  --text-secondary: #a8b7ce;
+  --text-muted: #73839c;
+
+  --accent-blue: #60a5fa;
+  --accent-blue-soft: rgba(96, 165, 250, 0.16);
+  --accent-flame: #f07651;
+  --accent-flame-soft: rgba(240, 118, 81, 0.18);
+  --accent-lucky: #f4c14e;
+  --accent-lucky-soft: rgba(244, 193, 78, 0.18);
+  --accent-sage: #5ec287;
+  --accent-sage-soft: rgba(94, 194, 135, 0.16);
+  --accent-danger: #f87171;
+  --accent-danger-soft: rgba(248, 113, 113, 0.16);
+
+  --px-img-subtle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23313c50' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-strong: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%234d5d79' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-blue: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%233b82f6' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-lucky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23f4c14e' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-flame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%23f07651' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --px-img-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5' shape-rendering='crispEdges'%3E%3Cpath fill='%238295b5' d='M2 0h1v1H2zM2 4h1v1H2zM0 2h1v1H0zM4 2h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+/* Crisp 1px stepped pixel container (cards, buttons, inputs) */
+.px-box {
+  border: 2px solid transparent;
+  border-image: var(--px-img-subtle) 2 / 2px stretch;
+  clip-path: polygon(
+    2px 0, calc(100% - 2px) 0,
+    calc(100% - 2px) 1px, calc(100% - 1px) 1px, calc(100% - 1px) 2px, 100% 2px,
+    100% calc(100% - 2px), calc(100% - 1px) calc(100% - 2px), calc(100% - 1px) calc(100% - 1px),
+    calc(100% - 2px) calc(100% - 1px), calc(100% - 2px) 100%,
+    2px 100%, 2px calc(100% - 1px), 1px calc(100% - 1px), 1px calc(100% - 2px), 0 calc(100% - 2px),
+    0 2px, 1px 2px, 1px 1px, 2px 1px
+  );
+}
+
+.px-box-strong {
+  border-image-source: var(--px-img-strong);
+}
+
+.px-box-blue {
+  border-image-source: var(--px-img-blue);
+}
+
+.px-box-lucky {
+  border-image-source: var(--px-img-lucky);
+}
+
+.px-box-flame {
+  border-image-source: var(--px-img-flame);
+}
+
+/* Signature 2px stepped RPG dialogue frame (onboarding, empty, modals) */
+.px-dialog {
+  border: 4px solid transparent;
+  border-image: var(--px-img-frame) 2 / 4px stretch;
+  background: var(--bg-card);
+  clip-path: polygon(
+    4px 0, calc(100% - 4px) 0,
+    calc(100% - 4px) 2px, calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px,
+    100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 4px) calc(100% - 2px), calc(100% - 4px) 100%,
+    4px 100%, 4px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 4px), 0 calc(100% - 4px),
+    0 4px, 2px 4px, 2px 2px, 4px 2px
+  );
+}
+
+/* Interactive stepped pixel button */
+.px-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  background: var(--bg-card);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.px-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+  border-image-source: var(--px-img-blue);
+}
+
+.px-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.px-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.px-btn-primary {
+  background: var(--accent-blue);
+  color: #ffffff;
+  border-image-source: var(--px-img-blue);
+}
+
+.px-btn-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+/* Pixel XP / Friendship meter bar */
+.px-meter {
+  position: relative;
+  height: 7px;
+  width: 100%;
+  background: var(--bg-pill);
+  overflow: hidden;
+}
+
+.px-meter-fill {
+  height: 100%;
+  background: var(--accent-blue);
+  transition: width 220ms ease;
+}
+
+/* Gold focus indicator for keyboard navigation (hidden during mouse clicks, matching pc.js) */
+:focus-visible {
+  outline: 2px solid var(--accent-lucky);
+  outline-offset: 1px;
+}
+
+html[data-mouse] :focus-visible {
+  outline: none;
+}
+
+.pixel-sprite {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.friends-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.friends-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.friends-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+}
+.friends-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}

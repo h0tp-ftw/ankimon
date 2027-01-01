@@ -108,7 +108,7 @@ def _start_ankimon(*, profile_open=False):
     # --- Web exports for reviewer UI ---
     mw.addonManager.setWebExports(
         __name__,
-        r"(web|user_files|addon_sprites/pokemon)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)",
+        r"(web|social/web|user_files|addon_sprites/pokemon)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)",
     )
 
     def on_webview_will_set_content(web_content: WebContent, context) -> None:
@@ -340,6 +340,24 @@ def _start_ankimon(*, profile_open=False):
             # with the "Restart Ankimon" menu action by update_dev_actions_visibility().
             _reload_shortcut.setEnabled(is_dev_mode())
             services._reload_shortcuts = [_reload_shortcut]
+
+
+            # 5c. Social Friends Sidebar (inside run_startup_ui_sequence)
+            try:
+                from .social import mount_social_sidebar
+
+                _pkg = mw.addonManager.addonFromModule(__name__)
+                mount_social_sidebar(
+                    services=services,
+                    addon_dir=addon_dir,
+                    user_path=user_path,
+                    addon_pkg=_pkg,
+                )
+            except Exception as exc:
+                try:
+                    logger.log("error", f"Failed to mount social sidebar: {exc}")
+                except Exception:
+                    pass
 
             # 6. Boot finished: open the review gate and signal observers.
             setattr(services, _STARTUP_FINISHED_ATTR, True)

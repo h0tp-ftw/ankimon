@@ -1,0 +1,68 @@
+# Its really important thet on every pr / push the frontend from svelte
+# gets compiled, so we compile the npm files for the userse so they dont
+# have to.
+name: Social Frontend & Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "social-frontend/**"
+      - "src/Ankimon/social/**"
+      - "tests/test_social*.py"
+      - ".github/workflows/social.yml"
+
+jobs:
+  frontend-build:
+    name: Build & Verify Social UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: social-frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: social-frontend/package-lock.json
+
+      - run: npm ci
+      - run: npx svelte-check --tsconfig ./tsconfig.app.json
+      - run: npm run build
+
+      - name: Verify compiled bundle is committed and up to date
+        working-directory: .
+        run: |
+          if [ -n "$(git status --porcelain -- src/Ankimon/social/web)" ]; then
+            echo "::error::Compiled social UI is out of date. Run 'cd social-frontend && npm run build' and commit src/Ankimon/social/web/."
+            git status --short -- src/Ankimon/social/web
+            git diff --stat -- src/Ankimon/social/web
+            exit 1
+          fi
+
+  social-unit-tests:
+    name: Social Unit Tests (No Qt)
+    runs-on: ubuntu-latest
+    env:
+      ANKIMON_SOCIAL_ENV: dev
+      ANKIMON_CLIENT_HEADER: ci-test-header
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest requests
+
+      - name: Run social unit tests
+        run: PYTHONPATH=src pytest tests/test_social.py -v

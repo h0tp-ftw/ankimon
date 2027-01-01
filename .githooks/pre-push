@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Find files changed in the commits being pushed
+if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+  CHANGED="$(git diff --name-only '@{u}'..HEAD)"
+else
+  CHANGED="$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD~1..HEAD)"
+fi
+
+if echo "$CHANGED" | grep -q '^social-frontend/'; then
+  if [ -n "$(git status --porcelain -- social-frontend)" ]; then
+    echo "Error: social-frontend/ has uncommitted changes. Commit or stash them before pushing."
+    exit 1
+  fi
+
+  echo "-> social-frontend/ changed: running svelte-check & build..."
+  (cd social-frontend && npx svelte-check --tsconfig ./tsconfig.app.json && npm run build)
+
+  if [ -n "$(git status --porcelain -- src/Ankimon/social/web)" ]; then
+    echo "Error: src/Ankimon/social/web/ was stale and has just been rebuilt."
+    echo "Stage and commit the updated bundle, then push again:"
+    echo "  git add src/Ankimon/social/web && git commit -m 'chore(social): rebuild UI bundle'"
+    exit 1
+  fi
+fi
+
+if echo "$CHANGED" | grep -qE '^(src/Ankimon/social/|tests/test_social)'; then
+  echo "-> Social Python code changed: running social tests..."
+  PYTHONPATH=src pytest tests/test_social.py -q
+fi

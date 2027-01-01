@@ -282,7 +282,6 @@ def teardown_ankimon(addon_package):
     """
     from .services import services
     from .background_ops import cancel_pending_callbacks
-
     cancel_pending_callbacks()
 
     # Old QueryOp workers can outlive their windows and module generation.
@@ -304,6 +303,10 @@ def teardown_ankimon(addon_package):
     _remove_addon_gui_hooks(addon_package)
     _restore_reviewer_wraps()
     _delete_reload_shortcuts(services)
+
+    from .social import teardown_social_sidebar
+
+    teardown_social_sidebar(services)
     _teardown_windows(addon_package, services)
     _flush_deferred_widget_deletes()
 
