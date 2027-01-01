@@ -89,6 +89,13 @@ SCREENS = {
             "history.js menu.js",
             "mobile.css",
         ),
+        (
+            "friends",
+            "ankimon_friends_web",
+            "friends.html",
+            "friends.js",
+            "friends.css",
+        ),
     )
 }
 # The two pages of Mobile & Web Reviews share one layout.
@@ -138,7 +145,7 @@ def test_screens_use_the_shared_stylesheet(name):
     assert not re.search(r'(?:href|src)="(?:https?:)?//', page), "Qt can block it"
 
 
-@pytest.mark.parametrize("name", ["settings", "items", "pc", "mobile", "history"])
+@pytest.mark.parametrize("name", ["settings", "items", "pc", "mobile", "history", "friends"])
 def test_shared_layout_loads_between_the_parts_and_the_page(name):
     page = SCREENS[name][0]
     sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', page)
@@ -146,8 +153,8 @@ def test_shared_layout_loads_between_the_parts_and_the_page(name):
     shell, layout = sheets[pixel + 1 : pixel + 3]
     assert shell.split("/")[-1] == "pixel-shell.css" and layout == LAYOUTS[name]
     assert "page-title" in page
-    # Items and the PC explain things in a panel instead of the dialogue box.
-    assert ("page-panel" if name in ("items", "pc") else "page-help") in page
+    # Items, the PC, and Friends explain things in a panel instead of the dialogue box.
+    assert ("page-panel" if name in ("items", "pc", "friends") else "page-help") in page
 
 
 @pytest.mark.parametrize("name", SCREENS)

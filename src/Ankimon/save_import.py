@@ -409,8 +409,24 @@ def _prepare_incoming(
                     [
                         ("leaderboard.username",),
                         ("leaderboard.api_key",),
+                        ("friends.bearer_token",),
+                        ("friends.user_id",),
+                        ("friends.display_name",),
+                        ("friends.tag_code",),
                     ],
                 )
+                if "metadata" in tables:
+                    conn.executemany(
+                        "DELETE FROM metadata WHERE key = ?",
+                        [
+                            ("friends_cached_state",),
+                            ("friends_etag",),
+                            ("friends_active_invites",),
+                            ("friends_sent_today",),
+                            ("friends_reward_log",),
+                            ("friends_synced_profile",),
+                        ],
+                    )
                 if "user_data" in tables:
                     conn.execute(
                         "DELETE FROM user_data WHERE key IN ('username', 'api_key')"

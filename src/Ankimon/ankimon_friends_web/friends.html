@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ankimon Friends</title>
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222">
+    <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
+    <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261227.1">
+    <link rel="stylesheet" href="friends.css?v=20261230.1">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="dark-mode pixel-ui">
+    <div id="friends-app" class="app-container">
+
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="friends">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
+                        <img src="../addon_sprites/items/campfire.png" class="app-logo icon-item-sprite" alt="">
+                        <h1>Friends</h1>
+                    </button>
+                </div>
+            </div>
+
+            <nav id="friends-sidebar" class="sidebar-nav fr-sidebar-body" aria-label="Friends filters and sort"></nav>
+
+            <div id="friends-sidebar-foot" class="fr-sidebar-foot"></div>
+        </aside>
+
+        <main class="main-content fr-main">
+            <h2 class="page-title fr-sr-only">Friends</h2>
+
+            <div id="friends-strip" class="fr-strip-wrap"></div>
+
+            <div class="content-scroll fr-scroll">
+                <div id="friends-content" class="page-content fr-content"></div>
+            </div>
+        </main>
+
+        <aside id="friends-drawer" class="page-panel fr-drawer hidden" aria-label="Friend details"></aside>
+    </div>
+
+    <div id="friends-modal" class="fr-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fr-modal-title">
+        <div class="px-box fr-modal-card">
+            <h3 id="fr-modal-title" class="fr-modal-title"></h3>
+            <div id="fr-modal-body" class="fr-modal-body"></div>
+        </div>
+    </div>
+
+    <div id="toast" class="shop-toast px-notch" role="status" aria-live="polite"></div>
+
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261230.1"></script>
+    <script src="friends.js?v=20261230.1"></script>
+</body>
+</html>

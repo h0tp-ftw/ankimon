@@ -176,6 +176,7 @@ SCREEN_MOBILE = "mobile"
 SCREEN_HISTORY = "history"
 SCREEN_BACKUP = "backup_manager"
 SCREEN_UPDATE = "update_manager"
+SCREEN_FRIENDS = "friends"
 
 SPRITE_VISIBILITY_SCREENS = (
     SCREEN_ITEMS,
@@ -188,6 +189,7 @@ SPRITE_VISIBILITY_SCREENS = (
     SCREEN_HISTORY,
     SCREEN_BACKUP,
     SCREEN_UPDATE,
+    SCREEN_FRIENDS,
 )
 
 
@@ -265,6 +267,10 @@ class NavBridge(QObject):
     @pyqtSlot()
     def openUpdateManager(self):
         self._w.load_screen(SCREEN_UPDATE)
+
+    @pyqtSlot()
+    def openFriends(self):
+        self._w.load_screen(SCREEN_FRIENDS)
 
     @pyqtSlot()
     def closeWindow(self):
@@ -2249,10 +2255,13 @@ class AnkimonItemsWeb(QDialog):
         # one window and one dropdown. Their data lives in ProfileData.
         self.profile_data = ProfileData(addon_dir, trainer_card, settings_obj, logger)
         self._pending_profile_action = None
+        from ..ankimon_friends_web.friends_bridge import FriendsBridge
+        from ..ankimon_friends_web.friends_data import FriendsData
         from ..ankimon_pc_web.pc_bridge import PcBridge, visible_part
         from ..ankimon_pc_web.pc_data import PcData
 
         self.pc_data = PcData(self._lookup_description, visible_part)
+        self.friends_data = FriendsData()
         # The Pokémon that the PC opens at its next push, such as one from a trade.
         self.pending_pc_pokemon = None
         # The setting that Settings puts the cursor on at its next push.
@@ -2357,6 +2366,12 @@ class AnkimonItemsWeb(QDialog):
         self.webview_update.setPage(
             SafeWebEnginePage(self.profile, SCREEN_UPDATE, logger, self.webview_update)
         )
+        self.webview_friends = QWebEngineView()
+        self.webview_friends.setPage(
+            SafeWebEnginePage(
+                self.profile, SCREEN_FRIENDS, logger, self.webview_friends
+            )
+        )
         self._views = {
             SCREEN_ITEMS: self.webview_items,
             SCREEN_ANKIDEX: self.webview_ankidex,
@@ -2368,6 +2383,7 @@ class AnkimonItemsWeb(QDialog):
             SCREEN_HISTORY: self.webview_history,
             SCREEN_BACKUP: self.webview_backup,
             SCREEN_UPDATE: self.webview_update,
+            SCREEN_FRIENDS: self.webview_friends,
         }
 
         self.bridge = ItemsBridge(self)
@@ -2383,6 +2399,7 @@ class AnkimonItemsWeb(QDialog):
         from ..pyobj.update_manager_web import UpdateManagerBridge
 
         self.update_bridge = UpdateManagerBridge(self, logger)
+        self.friends_bridge = FriendsBridge(self)
 
         bridges_by_name = {
             "bridge": self.bridge,
@@ -2396,6 +2413,7 @@ class AnkimonItemsWeb(QDialog):
             "mobile": self._mobile_bridge,
             "backup": self.backup_bridge,
             "update": self.update_bridge,
+            "friends": self.friends_bridge,
         }
 
         # Each page gets a separate channel containing only its native bridge
@@ -2564,6 +2582,9 @@ class AnkimonItemsWeb(QDialog):
                     / "update_manager"
                     / "update_manager.html"
                 )
+            elif screen == SCREEN_FRIENDS:
+                target_view = self.webview_friends
+                path = self.addon_dir / "ankimon_friends_web" / "friends.html"
             else:
                 return
 
@@ -2724,6 +2745,18 @@ class AnkimonItemsWeb(QDialog):
             data = db.get_mobile_history() if db is not None else []
             js = f"if (window.initializeHistory) window.initializeHistory({json.dumps(data)});"
             self.webview_history.page().runJavaScript(js)
+        elif self.current_screen == SCREEN_FRIENDS:
+            data = self.friends_data.snapshot()
+            data["action"] = "init"
+            js = f"if (window.initializeFriends) window.initializeFriends({json.dumps(data)});"
+            self.webview_friends.page().runJavaScript(js)
+
+    def push_friends_data(self, payload):
+        """Deliver an async FriendsBridge response to the Friends web view."""
+        if SCREEN_FRIENDS not in self.ready_screens:
+            return
+        js = f"if (window.onFriendsData) window.onFriendsData({json.dumps(payload)});"
+        self.webview_friends.page().runJavaScript(js)
 
     def get_profile_payload(self):
         """Profile data and what the menu asked for: card, sprite, gift or badges."""

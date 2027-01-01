@@ -22,6 +22,7 @@ EXPECTED_BRIDGES = {
     "history": ("mobile", "nav"),
     "backup_manager": ("backup", "nav"),
     "update_manager": ("update", "nav"),
+    "friends": ("friends", "nav"),
     # The pop-up reaches no screen of the shell: only itself and the shop.
     "wishlist_popup": ("popup",),
     # It only opens the download, the reward and the Pokémon PC.
@@ -53,6 +54,7 @@ def test_each_screen_receives_only_its_required_bridges(screen_id, expected_name
             "mobile",
             "backup",
             "update",
+            "friends",
             "popup",
             "anki",
         )

@@ -23,12 +23,14 @@
         {id: 'team', name: 'Team', icon: 'great-ball'},
         {id: 'pc', name: 'Pokémon PC', icon: 'ultra-ball'},
         {id: 'profile', name: 'Profile', icon: 'water-gem'},
+        {id: 'friends', name: 'Friends', icon: 'campfire', bundled: true},
         {id: 'settings', name: 'Settings', icon: 'x-speed'},
         {id: 'mobile', name: 'Mobile & Web Reviews', icon: 'elixir'},
         {id: 'update_manager', name: 'Update Manager', icon: 'up-grade'},
         {id: 'backup_manager', name: 'Backup Manager', icon: 'dubious-disc'},
     ];
     const SPRITES = new URL('../user_files/sprites/items/', document.currentScript.src).href;
+    const BUNDLED_SPRITES = new URL('../addon_sprites/items/', document.currentScript.src).href;
     const ALERT = '<span class="px-alert" role="img" hidden></span>';
 
     const switcher = document.getElementById('nav-switcher');
@@ -43,7 +45,7 @@
         <div id="nav-menu" class="nav-menu px-places hidden" role="menu" aria-label="Ankimon screens">
             ${SCREENS.map(screen => `
             <button type="button" class="nav-menu-item px-nav" role="menuitem" tabindex="-1" data-screen="${screen.id}"${screen.id === section ? ' aria-current="true"' : ''}>
-                <img src="${SPRITES}${screen.icon}.png" class="icon-item-sprite" alt="">
+                <img src="${screen.bundled ? BUNDLED_SPRITES : SPRITES}${screen.icon}.png" class="icon-item-sprite" alt="">
                 <span>${screen.name}</span>${['mobile', 'update_manager'].includes(screen.id) ? ALERT : ''}
             </button>`).join('')}
         </div>`);
