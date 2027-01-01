@@ -410,3 +410,12 @@
     .setting-row.long-choice { flex-direction: column; align-items: stretch; }
     .long-choice .setting-control { width: 100%; max-width: 100%; }
 }
+
+.color-rows { display: grid; gap: 14px; justify-items: start; }
+.color-row { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 6px; }
+.color-theme { width: 44px; line-height: 32px; color: var(--text-bright); }
+.color-field { display: grid; justify-items: center; gap: 6px; width: 62px; text-align: center; font-size: 0.82rem; cursor: pointer; }
+.color-field input { width: 44px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+.color-field input::-webkit-color-swatch-wrapper { padding: 0; }
+.color-field input::-webkit-color-swatch { border: 2px solid var(--border-main); border-radius: 0; }
+.color-field input:focus-visible { outline: 2px solid var(--cursor); outline-offset: 2px; }

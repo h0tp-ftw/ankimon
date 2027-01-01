@@ -22,6 +22,7 @@ const COLUMNS = [
 // Ankimon sends a player's stats every minute or so while they review.
 const ONLINE_MS = 5 * 60 * 1000;
 const FRESH_MS = 60 * 1000;
+const SIZES = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 const byId = id => document.getElementById(id);
 const make = (tag, className = '', text = '') => {
@@ -34,7 +35,7 @@ const count = value => value.toLocaleString('en-US');
 const place = n => count(n) + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
 let bridge = null;
-let account = {username: '', sends: false, friends: [], hidden: []};
+let account = {username: '', sends: false, friends: [], hidden: [], view: {}};
 let board = BOARDS[0];
 let sort = 'rank';
 let order = 'asc';
@@ -48,7 +49,9 @@ let size = 50;
 let busy = false;
 let trainers = new Map();
 let me = null;
-let won = {latest: {}, wins: {}};
+let won = {latest: {}, wins: {}, won: {}, left: {}};
+let active = 0;       // Trainers of the last month
+let toFind = false;    // The search gets the focus once the list is there
 let current = null;
 let opened = null;    // The trainer in the pop-up
 let toOpen = null;    // The one whose pop-up opens once the list is there
@@ -95,17 +98,20 @@ function makeRow(trainer) {
             cell.append(button);
         } else if (column.id === 'who') {
             const box = make('div');
-            const face = make('span', 'face');
-            face.append(sprite(trainer));
-            box.append(face, make('span', 'label', trainer.name));
+            if (account.view.trainers !== false) {
+                const face = make('span', 'face');
+                face.append(sprite(trainer));
+                box.append(face);
+            }
+            box.append(make('span', 'label' + (account.view.blur && !isMe(trainer) ? ' blur' : ''), trainer.name));
             const wins = Object.hasOwn(won.wins, trainer.username) ? won.wins[trainer.username] : 0;
-            if (wins) {
+            if (wins && account.view.medals !== false) {
                 const mark = make('img', 'won');
                 mark.src = ITEMS + 'relic-gold.png';
                 mark.alt = `Won ${wins === 1 ? 'once' : `${wins} times`}`;
                 box.append(mark);
             }
-            if (trainer.seen && Date.now() - Date.parse(trainer.seen) < ONLINE_MS) {
+            if (account.view.online !== false && trainer.seen && Date.now() - Date.parse(trainer.seen) < ONLINE_MS) {
                 const dot = make('span', 'online');
                 dot.setAttribute('role', 'img');
                 dot.setAttribute('aria-label', 'Reviewing now');
@@ -145,6 +151,43 @@ function renderFrame() {
     }));
     byId('show-hidden').classList.toggle('hidden', !account.hidden.length);
     byId('set-up').classList.toggle('hidden', account.sends);
+    document.querySelectorAll('.friends-only').forEach(button => button.classList.toggle('hidden', !board.friends));
+    showView();
+}
+
+// What the player chose about the look: size, font and mini mode
+function showView() {
+    const scale = SIZES.includes(account.view.size) ? account.view.size : 1;
+    for (const table of [byId('board'), byId('mine')]) {
+        table.style.zoom = scale;
+        table.style.fontFamily = account.view.font ? JSON.stringify(account.view.font) : '';
+    }
+    byId('size').replaceChildren(...SIZES.map(value =>
+        new Option(`${Math.round(value * 100)}%`, value, false, value === scale)));
+    document.body.classList.toggle('mini', account.view.mini === true);
+    byId('mini').textContent = account.view.mini ? 'Full size' : 'Mini';
+}
+
+function setView(name, value) {
+    bridge.setView(name, JSON.stringify(value), answer => {
+        account = JSON.parse(answer);
+        showView();
+        showMine();
+    });
+}
+
+function showPages() {
+    byId('page').replaceChildren(...Array.from({length: Math.ceil(total / size)}, (_, i) => new Option(count(i + 1), i + 1)));
+    byId('page').classList.toggle('hidden', total <= size);
+    byId('to-me').classList.toggle('hidden', !me);
+    markPage();
+}
+
+// The page of the first visible row
+function markPage() {
+    const top = list.getBoundingClientRect().top + 40;
+    const at = Array.from(rows.children).findIndex(row => row.getBoundingClientRect().bottom > top);
+    byId('page').value = firstPage + Math.floor(Math.max(0, at) / size);
 }
 
 const fetchPage = page => ask('requestBoard', JSON.stringify(
@@ -202,10 +245,36 @@ async function load(page = 1, username = null) {
         say('Check your connection, then open the ranking again.');
     }
     showMine();
+    showPages();
     openWaiting();
 }
 
+// Opens a ranking where the player wants to start.
+async function start() {
+    const id = run + 1;
+    await load();
+    if (id === run && account.view.startAtMe !== false && me && !toOpen && byRank()) await toMyPlace();
+}
+
+async function toMyPlace() {
+    if (!me) return;
+    const row = byRank() && rowOf(me.username);
+    if (row) {
+        row.scrollIntoView({block: 'center'});
+        point(row);
+        return;
+    }
+    sort = 'rank';
+    order = 'asc';
+    // Friends all fit on the first page, although their ranks are those of the full list.
+    await load(board.friends ? 1 : Math.ceil(me.rank / size), me.username);
+}
+
 function openWaiting() {
+    if (toFind) {
+        toFind = false;
+        byId('search').focus();
+    }
     const trainer = toOpen;
     toOpen = null;
     if (!trainer) return;
@@ -254,7 +323,12 @@ function say(text, detail = '', icon = `${ITEMS}kings-rock.png`) {
 
 function describeBoard() {
     const last = won.latest[board.period];
-    const winner = last ? `${last} won last ${board.period}.` : '';
+    const days = won.left[board.period];
+    const winner = [
+        last && `${last} won last ${board.period}.`,
+        days !== undefined && `${count(days)} ${days === 1 ? 'day' : 'days'} left.`,
+        board.id === 'global' && active && `${count(active)} trainers were active in the last month.`,
+    ].filter(Boolean).join(' ');
     if (!account.username) say('Add your leaderboard name to see your own place.', winner);
     else if (!account.sends) say("Your stats aren't being sent, so your place stays the same.", winner);
     else if (board.friends && !account.friends.length) say('Choose a trainer in Global to add them as a friend.');
@@ -300,6 +374,13 @@ async function open(trainer) {
         return row;
     }));
     byId('history').classList.add('hidden');
+    const wins = Object.hasOwn(won.won, trainer.username) ? won.won[trainer.username] : [];
+    byId('won').classList.toggle('hidden', !wins.length);
+    document.querySelector('#won ul').replaceChildren(...wins.map(win => {
+        const end = new Date(win.end);
+        const day = Number.isNaN(end.getTime()) ? '' : ` that ended on ${end.toLocaleDateString('en-US', {dateStyle: 'medium', timeZone: 'UTC'})}`;
+        return make('li', '', `The ${win.period}${day}`);
+    }));
     document.querySelector('#trainer .modal-foot').classList.toggle('hidden', you);
     nameButtons();
     if (!byId('trainer').open) byId('trainer').showModal();
@@ -347,7 +428,7 @@ function show(id) {
     board = BOARDS.find(item => item.id === id);
     sort = 'rank';
     order = 'asc';
-    load();
+    start();
 }
 
 byId('boards').addEventListener('click', event => {
@@ -378,15 +459,30 @@ rows.addEventListener('click', event => {
     if (row) open(trainers.get(row.dataset.username));
 });
 byId('mine').addEventListener('pointermove', () => { if (me) describe(me); });
-byId('mine').addEventListener('click', () => {
-    if (!me) return;
-    sort = 'rank';
-    order = 'asc';
-    // Friends all fit on the first page, although their ranks are those of the full list.
-    load(board.friends ? 1 : Math.ceil(me.rank / size), me.username);
+byId('mine').addEventListener('click', toMyPlace);
+byId('to-me').addEventListener('click', toMyPlace);
+byId('to-top').addEventListener('click', () => (firstPage > 1 ? load() : list.scrollTo(0, 0)));
+byId('page').addEventListener('change', event => load(Number(event.target.value)));
+byId('size').addEventListener('change', event => setView('size', Number(event.target.value)));
+byId('zoom').addEventListener('click', event => {
+    const arrow = event.target.closest('.px-arrow');
+    const at = byId('size').selectedIndex + (arrow && arrow.classList.contains('next') ? 1 : -1);
+    if (arrow && SIZES[at]) setView('size', SIZES[at]);
 });
+byId('mini').addEventListener('click', () => setView('mini', !account.view.mini));
+byId('import').addEventListener('click', () => ask('importFriends').then(answer => {
+    if (answer.failed) say("That file can't be read.");
+    if (!answer.account) return;
+    account = answer.account;
+    load().then(() => say(`${count(answer.added)} ${answer.added === 1 ? 'friend' : 'friends'} added.`));
+}));
+byId('export').addEventListener('click', () => ask('exportFriends').then(answer => {
+    if (answer.failed) say("That file can't be saved.");
+    if (answer.saved) say('Your friends are saved.');
+}));
 list.addEventListener('scroll', () => {
     showMine();
+    markPage();
     if (list.scrollTop < 300) more(-1);
     if (list.scrollTop + list.clientHeight > list.scrollHeight - 600) more(1);
 });
@@ -453,9 +549,10 @@ byId('set-up').addEventListener('click', () => bridge.openAccount());
 window.initializeLeaderboard = (data, clicked = null) => {
     const changed = JSON.stringify(data) !== JSON.stringify(account);
     account = data;
-    toOpen = clicked && clicked.trainer;
+    toOpen = (clicked && clicked.trainer) || null;
+    toFind = Boolean(clicked && clicked.find);
     // Their numbers are of that ranking, so the player's have to be too.
-    const ranking = clicked && BOARDS.find(item => item.id === (clicked.ranking === 'all' ? 'global' : clicked.ranking));
+    const ranking = clicked && !clicked.find && BOARDS.find(item => item.id === (clicked.ranking === 'all' ? 'global' : clicked.ranking));
     const moved = Boolean(ranking) && ranking !== board;
     if (moved) {
         board = ranking;
@@ -463,7 +560,8 @@ window.initializeLeaderboard = (data, clicked = null) => {
         order = 'asc';
     }
     if (!bridge) return;
-    if (moved || changed || Date.now() - loadedAt >= FRESH_MS) load();
+    if (toFind && board.friends) show('global');
+    else if (moved || changed || Date.now() - loadedAt >= FRESH_MS) start();
     else if (!busy) openWaiting();
 };
 
@@ -473,7 +571,14 @@ new QWebChannel(qt.webChannelTransport, channel => {
     window.wireNavSwitcher(channel.objects.nav);
     bridge.getAccount(answer => {
         account = JSON.parse(answer);
-        load();
+        if (!toOpen && !toFind) {
+            board = BOARDS.find(item => item.id === (account.view.board === 'all' ? 'global' : account.view.board)) || board;
+        }
+        start();
+        ask('requestActive').then(answer => {
+            active = answer;
+            if (!current && loadedAt) describeBoard();
+        }).catch(() => {});
         ask('requestWinners').then(answer => {
             won = answer;
             rows.querySelectorAll('tr').forEach(row => {

@@ -1195,6 +1195,10 @@ def boot_env(monkeypatch):
             "Ankimon.gui_classes.overview_team",
             register_overview_hooks=rec("register_overview_hooks"),
         ),
+        "Ankimon.gui_classes.streak_popup": _stub_module(
+            "Ankimon.gui_classes.streak_popup",
+            register_streak_popup=rec("register_streak_popup"),
+        ),
         "Ankimon.gui_classes.home_leaderboard": _stub_module(
             "Ankimon.gui_classes.home_leaderboard",
             register_home_leaderboard=rec("register_home_leaderboard"),

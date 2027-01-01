@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261229">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261224.1">
-    <link rel="stylesheet" href="leaderboard.css?v=20261229">
+    <link rel="stylesheet" href="leaderboard.css?v=20270101">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
 </head>
 <body class="dark-mode pixel-ui">
@@ -25,6 +25,8 @@
             </div>
             <nav id="boards" class="sidebar-nav" aria-label="Rankings"></nav>
             <div class="sidebar-actions">
+                <button id="import" class="px-button friends-only">Import</button>
+                <button id="export" class="px-button friends-only">Export</button>
                 <button id="website" class="px-button">Website</button>
                 <button id="show-hidden" class="px-button hidden">Hidden</button>
             </div>
@@ -34,6 +36,11 @@
             <header class="top-bar">
                 <h2 id="title" class="page-title"></h2>
                 <select id="board-select" class="page-select" aria-label="Ranking"></select>
+                <div id="places">
+                    <button id="to-top" class="px-button">Top</button>
+                    <button id="to-me" class="px-button">My place</button>
+                    <select id="page" class="px-field" aria-label="Page"></select>
+                </div>
                 <div class="search-container px-field">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
@@ -41,6 +48,12 @@
                     <input id="search" type="text" placeholder="Find a trainer" aria-label="Find a trainer" aria-keyshortcuts="/" autocomplete="off" maxlength="40">
                     <kbd class="px-field" aria-hidden="true">/</kbd>
                 </div>
+                <div class="px-stepper" id="zoom">
+                    <button class="px-arrow previous" aria-label="Smaller"></button>
+                    <select id="size" aria-label="Size"></select>
+                    <button class="px-arrow next" aria-label="Larger"></button>
+                </div>
+                <button id="mini" class="px-button">Mini</button>
             </header>
 
             <div class="content-scroll">
@@ -80,6 +93,10 @@
                 <svg viewBox="0 0 200 64" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
                 <div class="history-ends"><span id="history-from"></span><span id="history-to"></span></div>
             </div>
+            <div id="won" class="hidden">
+                <h4 class="px-section">Won</h4>
+                <ul></ul>
+            </div>
             <div class="modal-foot">
                 <button id="hide" class="px-button">Hide</button>
                 <button id="friend" class="px-button primary"></button>
@@ -100,6 +117,6 @@
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
     <script src="../web/pixel-menu.js?v=20261224"></script>
     <script src="../ankimon_items_web/nav-switcher.js?v=20261229.1"></script>
-    <script src="leaderboard.js?v=20261230.1"></script>
+    <script src="leaderboard.js?v=20270101"></script>
 </body>
 </html>

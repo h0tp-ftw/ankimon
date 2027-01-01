@@ -186,6 +186,10 @@ STATE = {
         "sprite files are shared by every profile",
     ),
     "Ankimon.gui_classes.home_leaderboard:_state": (PROFILE, "forget"),
+    "Ankimon.ankimon_leaderboard_web.leaderboard_data:_rankings": (
+        PROCESS,
+        "a public answer, used only for the same question",
+    ),
     "Ankimon.gui_classes.overview_team:_SPRITE_URI_CACHE": (
         PROCESS,
         "sprite files are shared by every profile",

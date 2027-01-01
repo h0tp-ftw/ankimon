@@ -104,5 +104,21 @@
     "trainer.cash_reward_interval": "Review 5 to 250 cards between payouts. You can earn up to 400¥ a day.",
     "gui.leaderboard_deck_view": "Show your place and the trainers around you under your decks.",
     "leaderboard.username": "Other players can see this name on the leaderboard.",
-    "leaderboard.api_key": "Get your API key at https://leaderboard.ankimon.com/"
+    "leaderboard.api_key": "Get your API key at https://leaderboard.ankimon.com/",
+    "leaderboard.home_style": "Show sprites on the board, or only text.",
+    "leaderboard.home_open": "Turn this off to leave only a checkbox under your decks.",
+    "leaderboard.start_at_me": "Open a ranking at your own place instead of the top.",
+    "leaderboard.recent": "Show only trainers who synced in the last 2 days on the home screen.",
+    "leaderboard.auto_sync": "Send your stats and load the new board when you leave the reviewer.",
+    "leaderboard.home_controls": "Show the menus and buttons of the board on the home screen.",
+    "leaderboard.show_trainers": "Show each trainer's sprite beside their name.",
+    "leaderboard.show_medals": "Mark trainers who won a week or a month.",
+    "leaderboard.show_online": "Mark trainers who synced recently.",
+    "leaderboard.show_discord": "Show the Discord link and the number of active trainers below the board.",
+    "leaderboard.blur_names": "Blur the names of other trainers, for example while you share your screen.",
+    "leaderboard.size": "Make the rankings larger or smaller.",
+    "leaderboard.font": "Choose the font of the rankings.",
+    "leaderboard.streak_popup": "Celebrate after reviewing when your streak reaches 7, 31, 60, every 100 and every 365 days, or a number like 111.",
+    "leaderboard.streak_trainer": "Show your trainer and your main Pokémon in the streak pop-up.",
+    "gui.window_on_top": "Keep the Ankimon window above all other windows."
 }

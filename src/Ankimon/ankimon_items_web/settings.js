@@ -141,6 +141,15 @@
         'misc.leaderboard': 'Sync leaderboard',
         'leaderboard.api_key': 'API key',
         'gui.leaderboard_deck_view': 'Show under decks',
+        'leaderboard.auto_sync': 'Sync after reviews',
+        'leaderboard.home_style': 'Style',
+        'leaderboard.start_at_me': 'Start at my place',
+        'leaderboard.blur_names': 'Blur other trainers',
+        'leaderboard.size': 'Size',
+        'leaderboard.font': 'Font',
+        'leaderboard.streak_popup': 'Streak pop-up',
+        'leaderboard.streak_trainer': 'Show my trainer',
+        'gui.window_on_top': 'Keep window on top',
     };
 
     // Everyday words for each setting, so players can search for what they want
@@ -223,6 +232,8 @@
         'mobile.resolution_mode': 'phone ios android iphone ipad ankidroid ankiweb tablet replay',
         'misc.leaderboard': 'ranking rank compete compare friends online scores',
         'gui.leaderboard_deck_view': 'ranking rank home main screen decks friends',
+        'leaderboard.colors': 'ranking home board rows gold silver bronze friends',
+        'leaderboard.streak_popup': 'days reviews celebrate confetti milestone',
         'leaderboard.username': 'ranking account login name',
         'leaderboard.api_key': 'ranking account login password token credentials',
     };
@@ -433,7 +444,7 @@
         const row = document.createElement('div');
         row.className = 'setting-row px-row';
         row.dataset.key = setting.key;
-        row.classList.toggle('wide', ['chips', 'wishlist', 'keys'].includes(setting.type));
+        row.classList.toggle('wide', ['chips', 'wishlist', 'keys', 'colors'].includes(setting.type));
         if (setting.options?.some(o => (o.menu_label || o.label).length > 10)) row.classList.add('long-choice');
         const info = document.createElement('div');
         info.className = 'setting-info';
@@ -488,6 +499,8 @@
                 return buildKeyRow(setting);
             case 'wishlist':
                 return buildWishlistControl(setting);
+            case 'colors':
+                return buildColors(setting);
             case 'password':
                 return buildPasswordInput(setting);
             default:
@@ -524,6 +537,45 @@
             updateDirtyUI();
         });
         return input;
+    }
+
+    // Two rows of color fields, for light and dark mode. Only the colors that differ
+    // from the usual ones are saved.
+    function buildColors(setting) {
+        const wrap = node('div', 'color-rows');
+        const colors = () => currentValue(setting) || {};
+        function choose(theme, name, color) {
+            const next = JSON.parse(JSON.stringify(colors()));
+            next[theme] = {...next[theme], [name]: color};
+            if (color === setting.usual[theme][name]) delete next[theme][name];
+            if (!Object.keys(next[theme]).length) delete next[theme];
+            setEdit(setting.key, next);
+            restore.disabled = !Object.keys(next).length;
+            updateDirtyUI();
+        }
+        for (const [theme, title] of [['light', 'Light'], ['dark', 'Dark']]) {
+            const line = node('div', 'color-row', wrap);
+            node('span', 'color-theme', line).textContent = title;
+            for (const [name, label] of Object.entries(setting.names)) {
+                const field = node('label', 'color-field', line);
+                const input = node('input', '', field);
+                input.type = 'color';
+                input.value = colors()[theme]?.[name] || setting.usual[theme][name];
+                input.dataset.usual = setting.usual[theme][name];
+                input.setAttribute('aria-label', `${label}, ${title.toLowerCase()} mode`);
+                input.addEventListener('input', () => choose(theme, name, input.value));
+                node('span', '', field).textContent = label;
+            }
+        }
+        const restore = button('px-button', 'Restore colors', () => {
+            setEdit(setting.key, {});
+            wrap.querySelectorAll('input').forEach(input => { input.value = input.dataset.usual; });
+            restore.disabled = true;
+            updateDirtyUI();
+        });
+        restore.disabled = !Object.keys(colors()).length;
+        wrap.append(restore);
+        return wrap;
     }
 
     // A tile of one wished thing: its picture over its name. `fallback` is the

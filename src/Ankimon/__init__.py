@@ -101,6 +101,11 @@ def _start_ankimon(*, profile_open=False):
 
     register_home_leaderboard()
 
+    # The pop-up for a long review streak. It asks leaderboard.streak_popup each time.
+    from .gui_classes.streak_popup import register_streak_popup
+
+    register_streak_popup()
+
     # --- Startup readiness flag (F32 async boot) ---
     # Expressed on the services registry (not mw): reviews that arrive before the
     # background boot finishes are dropped by the gated hook below, exactly like

@@ -429,6 +429,7 @@ class SettingsWindow(QMainWindow):
                     "Show GIFs Across Ankimon",
                     "Show Sprites Across Ankimon",
                     "Color Theme",
+                    "Keep Window on Top",
                 ]
             },
             "HUD and Reviewer": {
@@ -514,7 +515,22 @@ class SettingsWindow(QMainWindow):
                     "Enable Leaderboard Sync",
                     "Username",
                     "API Key",
+                    "Sync After Reviews",
                     "Leaderboard on Home Screen",
+                    "Home Leaderboard Open",
+                    "Home Leaderboard Style",
+                    "Home Leaderboard Buttons",
+                    "Only Recent Trainers",
+                    "Start at My Place",
+                    "Leaderboard Trainer Sprites",
+                    "Leaderboard Medals",
+                    "Leaderboard Online Dots",
+                    "Leaderboard Discord Link",
+                    "Blur Other Trainers",
+                    "Leaderboard Size",
+                    "Leaderboard Font",
+                    "Streak Pop-Up",
+                    "Trainer in Streak Pop-Up",
                 ]
             },
         }

@@ -5,9 +5,11 @@ player's own stats. Names and numbers come from other players, so nothing from t
 server is passed on without a check.
 """
 
+import datetime
 import json
 import math
 import re
+import time
 
 import requests
 
@@ -17,6 +19,7 @@ from ..services import services
 API_URL = "https://leaderboard.ankimon.com/api/v2/"
 WEBSITE_URL = "https://leaderboard.ankimon.com/leaderboard"
 PAGE_SIZE = 50
+KEEP_SECONDS = 30  # The next pages of a ranking come from the same answer.
 TIMEOUT = 15
 MAX_BYTES = 8_000_000
 # Longer lists would not fit in the address that the server is asked for.
@@ -44,6 +47,68 @@ _NUMBERS = (
 )
 _SPRITE = re.compile(r"[\w.-]+\.png")
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z")
+_DAY = re.compile(r"\d{4}-\d\d-\d\d")
+_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+
+SIZES = (0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2)
+
+# Grade: the share of all trainers that is at least this good
+GRADES = (
+    *(("A+", 0.1), ("A", 0.2), ("B+", 0.3), ("B", 0.4), ("C+", 0.5)),
+    *(("C", 0.6), ("D+", 0.7), ("D", 0.8), ("E", 0.9), ("F", 1)),
+)
+# The rows of the home screen's board. The player can change each color.
+COLORS = {
+    "me": ("You", "#51f564", "#0aad1d"),
+    "friend": ("Friends", "#2176ff", "#0058e6"),
+    "first": ("1st", "#ffd700", "#ccac00"),
+    "second": ("2nd", "#c0c0c0", "#999999"),
+    "third": ("3rd", "#bf8970", "#a7684a"),
+    "odd": ("Odd rows", "#ffffff", "#303030"),
+    "even": ("Even rows", "#f5f5f5", "#3c3c3c"),
+}
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def days_ago(days):
+    """A time in the form that the server writes, so that the two can be compared."""
+    return (_now() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def grade(place, total):
+    """The grade of a place, and the share of trainers it belongs to."""
+    share = place / max(total, 1)
+    return next((name, most) for name, most in GRADES if share <= most or most == 1)
+
+
+def default_colors():
+    return {
+        theme: {name: color[at] for name, color in COLORS.items()}
+        for at, theme in ((1, "light"), (2, "dark"))
+    }
+
+
+def clean_colors(saved):
+    """Only known rows with a color like #0aad1d, as the saved value goes into CSS."""
+    saved = saved if isinstance(saved, dict) else {}
+    usual, clean = default_colors(), {}
+    for theme, rows in usual.items():
+        mine = saved.get(theme)
+        for name, color in mine.items() if isinstance(mine, dict) else ():
+            if (
+                name in rows
+                and isinstance(color, str)
+                and _COLOR.fullmatch(color)
+                and color.lower() != rows[name]
+            ):
+                clean.setdefault(theme, {})[name] = color.lower()
+    return clean
+
+
+_rankings = {}  # What was asked: when, and the trainers
 
 
 def _get(path, **query):
@@ -125,7 +190,48 @@ def account():
         ),
         "friends": names("leaderboard.friends"),
         "hidden": names("leaderboard.hidden"),
+        "view": {
+            name: settings.get(f"leaderboard.{key}") if settings else None
+            for name, key in _VIEW.items()
+        },
     }
+
+
+_VIEW = {
+    "board": "home_board",
+    "startAtMe": "start_at_me",
+    "trainers": "show_trainers",
+    "medals": "show_medals",
+    "online": "show_online",
+    "blur": "blur_names",
+    "mini": "mini",
+    "size": "size",
+    "font": "font",
+}
+
+
+def set_view(name, value):
+    """Keep a choice that the Leaderboard page offers itself."""
+    if name == "mini":
+        services.settings.set("leaderboard.mini", value is True)
+    elif name == "size" and value in SIZES:
+        services.settings.set("leaderboard.size", float(value))
+    return account()
+
+
+def friends_text():
+    """The friends as a text file has them, one on each line."""
+    return "".join(f"{name}\n" for name in names("leaderboard.friends"))
+
+
+def add_friends(text):
+    """Add the usernames of such a file. Returns how many were new."""
+    friends = names("leaderboard.friends")
+    found = dict.fromkeys(line.strip() for line in text.lstrip("\ufeff").splitlines())
+    new = [name for name in found if 0 < len(name) <= 200 and name not in friends]
+    new = new[: max(0, MAX_NAMES - len(friends))]
+    services.settings.set("leaderboard.friends", [*friends, *new])
+    return len(new)
 
 
 def set_listed(key, username, listed):
@@ -139,31 +245,69 @@ def set_listed(key, username, listed):
     return account()
 
 
-def board(query, username="", friends=None, everyone=False):
-    """One page of the ranking, or all of it. ``friends`` limits it to these usernames."""
+def _has_played(trainer):
+    """Whether this account ever sent stats. Most of them are empty."""
+    return (
+        trainer["highestLevel"] > 0
+        or trainer["amountPokemon"] > 1
+        or trainer["shinies"] > 0
+    )
+
+
+def ranking(query, username="", friends=None):
+    """Every trainer of a ranking who belongs there, in the order that is asked for.
+
+    The server also sends accounts without any stats, and for a week or a month the
+    trainers without points. It can't leave them out, so all pages come from here.
+    """
     period, sort = query.get("period"), query.get("sort")
     asked = {
         "period": period if period in PERIODS else "all",
         "sort": sort if sort in SORTS else "rank",
         "order": "desc" if query.get("order") == "desc" else "asc",
-        "page": max(1, _number(query.get("page"))),
     }
-    if not everyone:
-        asked["limit"] = PAGE_SIZE  # Without a limit, the server sends every trainer.
     search = _text(query.get("search"))
     if search:
         asked["search"] = search
-    if username:
-        asked["pin"] = username
     if friends is not None:
         # Friends are ranked with the player among them.
         group = dict.fromkeys([*friends, *([username] if username else [])])
         asked["friends"] = json.dumps(list(group), ensure_ascii=False)
-    data = _get("leaderboard", **asked)
+    key = (*asked.items(), username)
+    now = time.monotonic()
+    for old in [
+        k for k, (read, _) in list(_rankings.items()) if now - read > KEEP_SECONDS
+    ]:
+        _rankings.pop(old, None)
+    kept = _rankings.get(key)
+    if kept:
+        return kept[1]
+    # Without a limit, the server sends every trainer.
+    trainers = [
+        trainer
+        for trainer in _trainers(_get("leaderboard", **asked).get("leaderboard"))
+        if (
+            trainer["score"] > 0
+            if asked["period"] != "all"
+            else trainer["username"] == username or _has_played(trainer)
+        )
+    ]
+    _rankings[key] = (now, trainers)
+    return trainers
+
+
+def board(query, username="", friends=None):
+    """One page of a ranking, and the player's own entry if they are in it."""
+    trainers = ranking(query, username, friends)
+    everyone = trainers
+    if username and _text(query.get("search")):
+        # The page still compares other trainers with the player.
+        everyone = ranking({**query, "search": ""}, username, friends)
+    start = (max(1, _number(query.get("page"))) - 1) * PAGE_SIZE
     return {
-        "trainers": _trainers(data.get("leaderboard")),
-        "total": _number(data.get("total")),
-        "me": _trainer(data.get("pinned")),
+        "trainers": trainers[start : start + PAGE_SIZE],
+        "total": len(trainers),
+        "me": next((t for t in everyone if t["username"] == username), None),
         "size": PAGE_SIZE,
     }
 
@@ -179,8 +323,9 @@ def rank_history(username):
 
 def winners():
     """The latest winner of a week and of a month, and how often each trainer won."""
-    entries = _get("events").get("winners")
-    latest, wins = {}, {}
+    events = _get("events")
+    entries, resets = events.get("winners"), events.get("resets")
+    latest, wins, won = {}, {}, {}
     for entry in entries if isinstance(entries, list) else []:
         if not isinstance(entry, dict) or not isinstance(entry.get("username"), str):
             continue
@@ -189,35 +334,66 @@ def winners():
             continue
         wins[name] = wins.get(name, 0) + 1
         end = _text(entry.get("end"))
+        won.setdefault(name, []).append({"period": period, "end": end})
         if period not in latest or end > latest[period][0]:
             latest[period] = (end, _text(name))
     return {
         "latest": {period: name for period, (_, name) in latest.items()},
         "wins": wins,
+        "won": won,
+        "left": days_left(resets),
     }
 
 
-def home_board(ranking, sort, username):
+def days_left(resets):
+    """How many days the weekly and the monthly ranking still run."""
+    today = _now().date()
+    month = (today.replace(day=1) + datetime.timedelta(days=32)).replace(day=1)
+    left = {"month": (month - today).days}
+    if isinstance(resets, str) and _DAY.fullmatch(resets):
+        try:
+            week = datetime.date.fromisoformat(resets)
+        except ValueError:
+            return left
+        left["week"] = max(0, (week - today).days)
+    return left
+
+
+def active_users():
+    """How many trainers sent their stats in the last month."""
+    month = days_ago(31)
+    everyone = ranking({}, str(services.settings.get("leaderboard.username") or ""))
+    return sum(1 for trainer in everyone if (trainer["seen"] or "") > month)
+
+
+def home_board(name, sort, username):
     """A whole ranking for Anki's home screen, with each trainer's place."""
-    friends = names("leaderboard.friends") if ranking == "friends" else None
+    friends = names("leaderboard.friends") if name == "friends" else None
     query = {
-        "period": "all" if ranking == "friends" else ranking,
+        "period": "all" if name == "friends" else name,
         "sort": "rank" if sort == "score" else sort,
         "order": "asc" if sort == "score" else "desc",
     }
-    ranked = board(query, username, friends, everyone=True)["trainers"]
+    ranked = ranking(query, username, friends)
     hidden = set(names("leaderboard.hidden")) - {username}
     try:
-        wins = winners()["wins"]
+        events = winners()
     except (OSError, ValueError):
-        wins = {}  # The ranking is worth showing without the medals.
+        # The ranking is worth showing without the medals.
+        events = {"wins": {}, "left": days_left(None)}
+    try:
+        active = active_users()
+    except (OSError, ValueError):
+        active = 0
     return {
-        "ranking": ranking,
+        "ranking": name,
         "trainers": [
             {**trainer, "place": place}
             for place, trainer in enumerate(ranked, 1)
             if trainer["username"] not in hidden
         ],
         "total": len(ranked),
-        "wins": wins,
+        "active": active,
+        "wins": events["wins"],
+        "left": events["left"].get(name),
     }

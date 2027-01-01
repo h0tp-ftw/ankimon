@@ -2216,6 +2216,8 @@ TITLE_BAR_RESETS = {
 
 
 class AnkimonItemsWeb(QDialog):
+    _full_geometry = None  # Of the window, while it is a mini leaderboard
+
     def __init__(
         self,
         addon_dir,
@@ -2538,6 +2540,7 @@ class AnkimonItemsWeb(QDialog):
 
     def load_screen(self, screen):
         def do_load():
+            self.fit_mini(screen == SCREEN_LEADERBOARD)
             if self.current_screen == SCREEN_BACKUP and screen != SCREEN_BACKUP:
                 self._retire_backup_confirmation()
             if self.current_screen == SCREEN_PROFILE and screen != SCREEN_PROFILE:
@@ -2952,6 +2955,7 @@ class AnkimonItemsWeb(QDialog):
         )
 
     def show(self):
+        self.keep_on_top()
         if self.isMinimized():
             self.showNormal()
         else:
@@ -2967,9 +2971,56 @@ class AnkimonItemsWeb(QDialog):
         except Exception:
             pass
 
+    def keep_on_top(self):
+        """Follow the setting. Changing the flag hides a window, so show it again."""
+        from aqt.qt import Qt
+
+        flag = Qt.WindowType.WindowStaysOnTopHint
+        wanted = services.settings.get("gui.window_on_top") is True
+        if bool(self.windowFlags() & flag) == wanted:
+            return
+        visible, place = self.isVisible(), self.saveGeometry()
+        self.setWindowFlag(flag, wanted)
+        if visible:
+            super().show()
+            self.restoreGeometry(place)
+
+    def fit_mini(self, leaderboard=True):
+        """Make the window small for the mini leaderboard, and large for the rest."""
+        mini = leaderboard and services.settings.get("leaderboard.mini") is True
+        if mini == (self._full_geometry is not None):
+            return
+        if mini:
+            self._full_geometry, self._full_size = self.saveGeometry(), self.size()
+            if self.isMaximized():
+                self.showNormal()
+            self.resize(430, 560)
+        else:
+            place, self._full_geometry = self._full_geometry, None
+            self.restoreGeometry(place)
+            if not self.isMaximized():
+                self.resize(self._full_size)  # Qt may have kept it on a small screen.
+
+    def reset_geometry(self):
+        """Put the window back in the middle of the screen, in its first size."""
+        if self._full_geometry is not None:
+            services.settings.set("leaderboard.mini", False)
+            self._full_geometry = None
+        self.showNormal()
+        self.resize(1180, 720)
+        screen = self.screen().availableGeometry()
+        frame = self.frameGeometry()
+        frame.moveCenter(screen.center())
+        self.move(frame.topLeft().x(), max(screen.top(), frame.top()))
+        self.push_screen_data()
+
     def _save_geometry(self):
         try:
-            if not self.isMinimized():
+            if self._full_geometry is not None:
+                mw.pm.profile["ankimon.items_web_window.geometry"] = base64.b64encode(
+                    bytes(self._full_geometry)
+                ).decode()
+            elif not self.isMinimized():
                 mw.pm.profile["ankimon.items_web_window.geometry"] = base64.b64encode(
                     bytes(self.saveGeometry())
                 ).decode()
@@ -4071,6 +4122,14 @@ class AnkimonItemsWeb(QDialog):
                 key = friendly["key"]
                 if key not in config:
                     continue
+                if friendly.get("type") == "colors":
+                    texts = {key: friendly["description"]}
+                    out.append(
+                        self._serialize_setting(
+                            key, friendly["label"], name_map, texts, config[key]
+                        )
+                    )
+                    continue
                 entry = {
                     "key": key,
                     "label": friendly.get("label", ""),
@@ -4144,6 +4203,31 @@ class AnkimonItemsWeb(QDialog):
 
         if key == "leaderboard.api_key":
             entry.update(settings_schema.serialize_secret_setting(value))
+            return entry
+
+        if key == "leaderboard.colors":
+            from ..ankimon_leaderboard_web import leaderboard_data
+
+            entry["type"] = "colors"
+            entry["value"] = leaderboard_data.clean_colors(value)
+            entry["usual"] = leaderboard_data.default_colors()
+            entry["names"] = {
+                name: color[0] for name, color in leaderboard_data.COLORS.items()
+            }
+            return entry
+
+        if key == "leaderboard.font":
+            from PyQt6.QtGui import QFontDatabase
+
+            entry["type"] = "select"
+            entry["options"] = [
+                {"value": "", "label": "Usual font"},
+                *(
+                    {"value": family, "label": family}
+                    for family in QFontDatabase.families()
+                    if not QFontDatabase.isPrivateFamily(family)
+                ),
+            ]
             return entry
 
         if key == "audio.volume":
@@ -4365,6 +4449,7 @@ class AnkimonItemsWeb(QDialog):
             home_leaderboard.settings_saved()
         except Exception:
             pass
+        self.keep_on_top()
 
         try:
             if is_alive(services.reviewer):
@@ -4395,6 +4480,10 @@ class AnkimonItemsWeb(QDialog):
             from ..functions.item_wishlist import clean_wishlist
 
             return clean_wishlist(incoming, existing)
+        if key == "leaderboard.colors":
+            from ..ankimon_leaderboard_web.leaderboard_data import clean_colors
+
+            return clean_colors(incoming)
         if isinstance(existing, list):
             if isinstance(incoming, list):
                 # Accept only integer IDs; silently drop anything non-numeric.

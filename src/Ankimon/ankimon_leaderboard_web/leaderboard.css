@@ -44,6 +44,25 @@ td.number { white-space: nowrap; color: var(--text-bright); }
 .face img, .won { object-fit: contain; image-rendering: pixelated; }
 .ankimon-sprites-hidden :is(.who .face, .won, #trainer-sprite) { display: none; }
 
+.who .blur { filter: blur(5px); }
+
+#places { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+#places + .search-container { margin-left: 0; }
+#places .px-button { flex: none; white-space: nowrap; }
+#page { width: 72px; height: 37px; }
+.sidebar-actions { flex-wrap: wrap; }
+#zoom select { text-align: center; }
+
+/* Only the ranking itself, in a small window */
+.mini :is(.sidebar, .page-help, .search-container, #places, #zoom) { display: none; }
+.mini .top-bar #mini { margin-left: auto; }
+.mini .page-select { display: block; }
+.mini .page-title { display: none; }
+.mini :is(.level, .caught, .shinies, .dex) { display: none; }
+
+#won { margin-top: 22px; }
+#won ul { margin-top: 8px; list-style: none; max-height: 84px; overflow-y: auto; }
+
 #note { padding: 24px 0; color: var(--text-muted); }
 #note:empty { display: none; }
 .page-help img { object-fit: contain; }
@@ -67,6 +86,9 @@ td.number { white-space: nowrap; color: var(--text-bright); }
 #hidden-list .px-row { min-height: 46px; }
 #hidden-list .label { min-width: 0; overflow-wrap: anywhere; font-weight: 500; color: var(--text-bright); }
 
+@media (max-width: 1100px) {
+    :is(#zoom, #page) { display: none; }
+}
 @media (max-width: 1000px) {
     .shinies { display: none; }
 }
@@ -75,6 +97,10 @@ td.number { white-space: nowrap; color: var(--text-bright); }
     #history { margin-top: 12px; }
     #history svg { height: 44px; }
     .trainer-body td { padding-block: 5px; }
+}
+@media (max-width: 760px) {
+    :is(#places, #mini) { display: none; }
+    .mini #mini { display: block; }
 }
 @media (max-width: 535px) {
     :is(.dex, .caught) { display: none; }

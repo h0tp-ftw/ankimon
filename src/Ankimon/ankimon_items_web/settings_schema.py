@@ -14,6 +14,7 @@ GROUPS = [
             "Trainer Name",
             "Language",
             "Color Theme",
+            "Keep Window on Top",
             {"heading": "When Anki opens"},
             "Allow Background Checks",
             "Allow AnkiWeb Updates",
@@ -322,7 +323,47 @@ GROUPS = [
                     "Enable Leaderboard Sync",
                     "Username",
                     "API Key",
+                    "Sync After Reviews",
+                    {"heading": "Home screen"},
                     "Leaderboard on Home Screen",
+                    "Home Leaderboard Style",
+                    {
+                        "key": "leaderboard.colors",
+                        "label": "Row colors",
+                        "description": "Choose the row colors on the home screen for light and dark mode.",
+                        "type": "colors",
+                    },
+                    {
+                        "chip_group": {
+                            "label": "Home Board Parts",
+                            "description": "Choose what the board on the home screen shows.",
+                            "keys": [
+                                ("leaderboard.home_open", "Board"),
+                                ("leaderboard.home_controls", "Buttons"),
+                                ("leaderboard.show_discord", "Discord"),
+                                ("leaderboard.recent", "Last 2 days only"),
+                            ],
+                        }
+                    },
+                    {"heading": "Every ranking"},
+                    "Start at My Place",
+                    "Blur Other Trainers",
+                    {
+                        "chip_group": {
+                            "label": "Beside Each Trainer",
+                            "description": "Choose what the rankings show beside a name.",
+                            "keys": [
+                                ("leaderboard.show_trainers", "Sprite"),
+                                ("leaderboard.show_medals", "Medal"),
+                                ("leaderboard.show_online", "Online"),
+                            ],
+                        }
+                    },
+                    "Leaderboard Size",
+                    "Leaderboard Font",
+                    {"heading": "Streak"},
+                    "Streak Pop-Up",
+                    "Trainer in Streak Pop-Up",
                 ],
             },
             {
@@ -515,6 +556,22 @@ SELECT_OPTIONS = {
         },
     ],
     "misc.active_region": ACTIVE_REGION_OPTIONS,
+    "leaderboard.home_style": [
+        {
+            "value": "pictures",
+            "label": "Pictures",
+            "description": "Show sprites and items on the home screen's board.",
+        },
+        {
+            "value": "plain",
+            "label": "Plain",
+            "description": "Show only names and numbers on the home screen's board.",
+        },
+    ],
+    "leaderboard.size": [
+        {"value": size, "label": f"{size:.0%}", "description": ""}
+        for size in (0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
+    ],
 }
 
 

@@ -10,7 +10,7 @@ from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QMenu
 
 from .functions import gift_codes
-from .functions.url_functions import browse_issues
+from .functions.url_functions import browse_issues, open_leaderboard_url
 from .gui_classes.check_files import FileCheckerApp
 from .pyobj.download_sprites import show_agreement_and_download_dialog
 from .pyobj.save_transfer import (
@@ -74,6 +74,35 @@ def _action(
     action.triggered.connect(lambda checked=False: callback())
     menu.addAction(action)
     return action
+
+
+def _add_leaderboard_menu(parent: QMenu, open_shell_at: Callable) -> None:
+    from .gui_classes import home_leaderboard, streak_popup
+
+    menu = _submenu(parent, "leaderboard_button")
+    _action(
+        menu,
+        "open_leaderboard_button",
+        lambda: open_shell_at("leaderboard"),
+        "Alt+Shift+L",
+    )
+    _action(menu, "sync_leaderboard_button", home_leaderboard.sync_now, "Alt+Shift+S")
+    _action(
+        menu,
+        "leaderboard_settings_button",
+        lambda: open_shell_at("settings").open_setting(home_leaderboard.SETTING),
+        "Alt+Shift+C",
+    )
+    home = _action(menu, "home_leaderboard_button", home_leaderboard.toggle_home)
+    home.setCheckable(True)
+    menu.aboutToShow.connect(lambda: home.setChecked(home_leaderboard._shown()))
+    _action(menu, "streak_button", streak_popup.show_streak)
+    _action(menu, "leaderboard_website_button", open_leaderboard_url)
+    _action(
+        menu,
+        "reset_window_button",
+        lambda: open_shell_at("leaderboard").reset_geometry(),
+    )
 
 
 def create_menu_actions(
@@ -273,7 +302,7 @@ def create_menu_actions(
         )
 
     community_menu = _submenu(root, "ankimon_community_button_title")
-    _action(community_menu, "leaderboard_button", lambda: _open_shell_at("leaderboard"))
+    _add_leaderboard_menu(community_menu, _open_shell_at)
     _action(community_menu, "join_discord_button", join_discord_url)
     _action(community_menu, "rate_this_button", rate_addon_url)
 

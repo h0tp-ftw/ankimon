@@ -215,17 +215,22 @@ def _check_web_destinations(root, groups, singletons):
     shell.load_screen.side_effect = lambda screen: setattr(
         shell, "current_screen", screen
     )
+    leaderboard = _entries(groups["Community"]["Trainer Leaderboard"].menu())
     with patch.object(singletons, "_items_web_window", shell):
         for action, screen in (
             (root["Mobile & Web Reviews"], "mobile"),
             (groups["Collection"]["Pokémon Team"], "team"),
-            (groups["Community"]["Trainer Leaderboard"], "leaderboard"),
+            (leaderboard["Open Leaderboard"], "leaderboard"),
             (groups["Saves & Backups"]["Backup Manager"], "backup_manager"),
             (root["Settings…"], "settings"),
             (groups["Help"]["Check for Updates"], "update_manager"),
         ):
             action.trigger()
             assert shell.current_screen == screen
+        leaderboard["Leaderboard Settings"].trigger()
+        shell.open_setting.assert_called_with("gui.leaderboard_deck_view")
+        leaderboard["Reset Window Size"].trigger()
+        shell.reset_geometry.assert_called_once_with()
         groups["Profile"]["Choose Trainer Sprite"].trigger()
         assert (
             shell.current_screen == "profile"

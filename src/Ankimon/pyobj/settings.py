@@ -165,6 +165,26 @@ DEFAULT_CONFIG = {
     "leaderboard.home_board": "all",
     "leaderboard.home_sort": "score",
     "leaderboard.home_rows": 10,
+    "leaderboard.home_style": "pictures",  # or "plain"
+    "leaderboard.home_open": True,  # False leaves only the checkbox to show it
+    "leaderboard.home_controls": True,
+    "leaderboard.recent": False,  # Only trainers of the last two days
+    "leaderboard.start_at_me": True,
+    "leaderboard.auto_sync": True,  # When a review session ends
+    "leaderboard.show_trainers": True,
+    "leaderboard.show_medals": True,
+    "leaderboard.show_online": True,
+    "leaderboard.show_discord": True,
+    "leaderboard.blur_names": False,
+    "leaderboard.mini": False,
+    "leaderboard.size": 1.0,
+    "leaderboard.font": "",  # A font family, or "" for the usual one
+    # Only the colors that the player changed: {"dark": {"me": "#0aad1d"}}
+    "leaderboard.colors": {},
+    "leaderboard.streak_popup": True,
+    "leaderboard.streak_trainer": True,
+    "leaderboard.streak_shown": "",  # The last study day with the pop-up
+    "gui.window_on_top": False,
 }
 
 # Switches that got a new name or were split in two. The stored value goes to every
