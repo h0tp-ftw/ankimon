@@ -1,10 +1,13 @@
 """The chance to catch a wild Pokémon with each Poké Ball."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from Ankimon.functions.encounter_data import LEGENDARY, MYTHICAL
 from Ankimon.functions.poke_balls import (
     POKE_BALLS,
+    apply_friendship_bonus,
     ball_bonus,
     catch_chance,
     chance_text,
@@ -102,4 +105,133 @@ def test_no_legendary_is_an_easy_catch():
     rates = {id_: get_capture_rate(id_) for id_ in LEGENDARY + MYTHICAL}
     assert max(rates.values()) == 45  # Rayquaza, Mew and a few others, as in the games
     # Necrozma with a form, Eternatus and Terapagos
-    assert {rates.get(id_, get_capture_rate(id_)) for id_ in (800, 10155, 890, 1024)} == {3}
+    assert {
+        rates.get(id_, get_capture_rate(id_)) for id_ in (800, 10155, 890, 1024)
+    } == {3}
+
+
+@pytest.mark.parametrize(
+    "gain, pokemon, expected",
+    [
+        (1, {"pokeball": "poke-ball"}, 1),
+        (6, {"pokeball": "poke-ball"}, 6),
+        (1, {"pokeball": "luxury-ball"}, 2),
+        (2, {"pokeball": "luxury-ball"}, 3),
+        (6, {"pokeball": " Luxury-Ball "}, 9),
+        (6, {"held_item": "soothe-bell"}, 9),
+        (1, {"held_item": "soothe-bell", "pokeball": "luxury-ball"}, 2),
+        (2, {"held_item": "soothe-bell", "pokeball": "luxury-ball"}, 4),
+        (6, {"held_item": "soothe-bell", "pokeball": "luxury-ball"}, 13),
+    ],
+)
+def test_luxury_ball_friendship_bonus(gain, pokemon, expected):
+    assert apply_friendship_bonus(gain, pokemon) == expected
+
+
+def _catch_with_ball(monkeypatch, ball, *, hp=3, max_hp=40, status="brn"):
+    from Ankimon.functions import encounter_functions, hp_recovery
+    from Ankimon.pyobj import pokemon_obj
+    from Ankimon.services import services
+
+    saved = []
+
+    class _DB:
+        def identity_token(self):
+            return "test-save"
+
+        def get_caught_ids(self):
+            return {25}
+
+        def save_pokemon(self, data, **extra):
+            saved.append((data, extra))
+            return True
+
+    enemy = SimpleNamespace(
+        id=25,
+        name="pikachu",
+        level=10,
+        tier="Normal",
+        hp=hp,
+        battle_status=status,
+        xp=0,
+        shiny=False,
+        gender="M",
+        already_caught=False,
+        base_stats={"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90},
+        iv={"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15},
+        ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        stats={"hp": max_hp, "atk": 20, "def": 20, "spa": 20, "spd": 20, "spe": 20},
+        calculate_max_hp=lambda: max_hp,
+        to_dict=lambda: {
+            "id": 25,
+            "name": "pikachu",
+            "level": 10,
+            "tier": "Normal",
+            "base_stats": {
+                "hp": 35,
+                "atk": 55,
+                "def": 40,
+                "spa": 50,
+                "spd": 50,
+                "spe": 90,
+            },
+            "iv": {"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15},
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "stats": {
+                "hp": max_hp,
+                "atk": 20,
+                "def": 20,
+                "spa": 20,
+                "spd": 20,
+                "spe": 20,
+            },
+            "nature": "Hardy",
+        },
+    )
+    monkeypatch.setattr(services, "db", _DB())
+    monkeypatch.setattr(services, "enemy_pokemon", None)
+    monkeypatch.setattr(hp_recovery, "current_timestamp", lambda: 7000.0)
+    monkeypatch.setattr(
+        encounter_functions, "maybe_grant_shiny_charm", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        encounter_functions, "_shiny_charm_catch_scan_save", "test-save"
+    )
+    encounter_functions.save_caught_pokemon(enemy, spend_item=ball)
+    assert len(saved) == 1
+    record, extra = saved[0]
+    benched = pokemon_obj.benched_status(record["individual_id"])
+    pokemon_obj.bench_status(record["individual_id"], "fighting")
+    return record, extra, benched
+
+
+def test_heal_ball_restores_full_hp_and_clears_status(monkeypatch):
+    record, extra, benched = _catch_with_ball(
+        monkeypatch, "heal-ball", hp=3, max_hp=40, status="psn"
+    )
+    assert record["pokeball"] == "heal-ball"
+    assert record["current_hp"] == 40
+    assert "hp_regen_at" not in record
+    assert benched == "fighting"
+    assert extra == {"spend_item": "heal-ball"}
+
+
+def test_non_heal_ball_keeps_hurt_hp_status_and_starts_rest_clock(monkeypatch):
+    record, extra, benched = _catch_with_ball(
+        monkeypatch, "poke-ball", hp=3, max_hp=40, status="brn"
+    )
+    assert record["pokeball"] == "poke-ball"
+    assert record["current_hp"] == 3
+    assert record["hp_regen_at"] == 7000.0
+    assert benched == "brn"
+    assert extra == {"spend_item": "poke-ball"}
+
+
+def test_luxury_ball_catch_records_ball_and_starts_rest_clock(monkeypatch):
+    record, _, benched = _catch_with_ball(
+        monkeypatch, "luxury-ball", hp=3, max_hp=40, status="par"
+    )
+    assert record["pokeball"] == "luxury-ball"
+    assert record["current_hp"] == 3
+    assert record["hp_regen_at"] == 7000.0
+    assert benched == "par"

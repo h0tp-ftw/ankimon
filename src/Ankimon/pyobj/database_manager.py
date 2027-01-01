@@ -2048,6 +2048,8 @@ class AnkimonDB:
             return pokemon_data
         marks = ("gift_id", "gift_from", UNLOCK_LEVEL)
         gift = {key: stored[key] for key in marks if stored.get(key)}
+        if stored.get("pokeball") and not pokemon_data.get("pokeball"):
+            gift["pokeball"] = stored["pokeball"]
         return carry(stored, {**pokemon_data, **gift})
 
     def save_pokemon(
