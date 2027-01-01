@@ -2487,7 +2487,11 @@ class AnkimonDB:
     def replace_pokemon(
         self, pokemon_data: Dict[str, Any], old_individual_id: str
     ) -> bool:
-        """Replaces a pokemon with the given individual_id with the given pokemon_data."""
+        """Replaces a pokemon with the given individual_id with the given pokemon_data.
+
+        In the same transaction, what the old one held goes back to the bag, and its
+        place on the team and its pending mobile moves are deleted.
+        """
 
         pokemon_data = self._canonicalize_pokemon_hp(pokemon_data)
         obfuscated_data = self._obfuscate(pokemon_data)
@@ -2506,7 +2510,7 @@ class AnkimonDB:
 
         # Does the pokemon being replaced exist?
         cursor.execute(
-            "SELECT is_main FROM captured_pokemon WHERE individual_id = ?",
+            "SELECT is_main, data FROM captured_pokemon WHERE individual_id = ?",
             (old_individual_id,),
         )
         row = cursor.fetchone()
@@ -2521,6 +2525,11 @@ class AnkimonDB:
         if is_main and why_locked(pokemon_data, self):
             self._log("error", "A locked Pokémon can't replace the main one.")
             return False
+
+        old_data = self._deobfuscate(row[1])
+        held_item = old_data.get("held_item") if isinstance(old_data, dict) else None
+        if not isinstance(held_item, str) or not held_item.strip():
+            held_item = None
 
         # Does the incoming Pokémon already exist somewhere else?
         cursor.execute(
@@ -2547,7 +2556,23 @@ class AnkimonDB:
             )
             # Read before a second statement replaces it.
             replaced = cursor.rowcount > 0
-            self._note_level_lock(cursor, pokemon_data)
+            if replaced:
+                if held_item is not None:
+                    cursor.execute(
+                        "UPDATE items SET quantity = quantity + 1 WHERE item_name = ?",
+                        (held_item,),
+                    )
+                    if cursor.rowcount == 0:
+                        self.add_item(held_item, 1, commit=False)
+                cursor.execute(
+                    "DELETE FROM team WHERE individual_id = ?",
+                    (old_individual_id,),
+                )
+                cursor.execute(
+                    "DELETE FROM pending_mobile_moves WHERE individual_id = ?",
+                    (old_individual_id,),
+                )
+                self._note_level_lock(cursor, pokemon_data)
             conn.commit()
         except Exception:
             # A swap left pending would be saved by the next unrelated commit.

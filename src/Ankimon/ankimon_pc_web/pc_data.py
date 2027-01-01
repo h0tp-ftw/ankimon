@@ -63,7 +63,10 @@ from ..functions.pokedex_functions import (
     search_pokedex,
     search_pokedex_by_id,
 )
-from ..functions.pokemon_functions import find_experience_for_level
+from ..functions.pokemon_functions import (
+    find_experience_for_level,
+    invalidate_shiny_charm_cache,
+)
 from ..functions.sprite_functions import get_sprite_path
 from ..functions.tm_learnset import get_tm_learnset
 from ..localized_text import (
@@ -80,7 +83,7 @@ from ..move_names import format_move_description, format_move_name
 from ..pyobj.pokemon_obj import PokemonObject
 from ..resources import addon_dir
 from ..services import services
-from ..utils import get_item_sprite_path, get_tier_by_id, give_item, split_tiers
+from ..utils import get_item_sprite_path, get_tier_by_id, split_tiers
 
 # The stats of a record: the key and the English text of their names.
 STATS = {
@@ -1044,7 +1047,7 @@ class PcData:
                 raise
         db._clear_reviewer_ownership_cache()
         if held:
-            drop_reached_goal(held)
+            _returned_to_bag(held)
         # XP Share would fail with a Pokémon that doesn't exist.
         if str(self._setting("trainer.xp_share", None)) == individual_id:
             services.settings.set("trainer.xp_share", None)
@@ -1063,22 +1066,27 @@ class PcData:
     def traded(self, record, row):
         """Clean up after a trade in the trade window. Return the id of the new Pokémon.
 
-        A code carries no items, so what the old Pokémon held goes back to the bag.
+        The trade itself returns any held item to the bag and removes the traded
+        Pokémon from the team.
         """
         self.forget()
         db, individual_id = services.db, str(record["individual_id"])
         if db.get_pokemon(individual_id) is not None:
             return None
         if record.get("held_item"):
-            give_item(record["held_item"])
-        # get_team() doesn't show a locked gift, so saving that again would drop it.
-        with db.lease_connection() as conn:
-            conn.execute("DELETE FROM team WHERE individual_id = ?", (individual_id,))
-            conn.commit()
+            _returned_to_bag(record["held_item"])
         new = db.execute(
             "SELECT individual_id FROM captured_pokemon WHERE rowid = ?", (row,)
         ).fetchone()
         return new and str(new["individual_id"])
+
+
+def _returned_to_bag(item):
+    """What ``give_item`` does besides the count, once a held item is saved in the bag."""
+    if item == "shiny-charm":
+        # An older save can have a Pokémon that holds it. The odds are cached.
+        invalidate_shiny_charm_cache()
+    drop_reached_goal(item)
 
 
 # ---------------- Reading records ----------------
