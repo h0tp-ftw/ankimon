@@ -91,6 +91,7 @@ class MoveSelectionDialog(PixelDialog):
         can spawn with no stacking/focus cue on some window managers, so
         exec() blocks the calling turn on a dialog nobody can see."""
         super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         translate = services.translator.translate
         self.setWindowTitle(translate("choose_move"))
         self.selected_move = None
@@ -275,6 +276,9 @@ class MoveSelectionDialog(PixelDialog):
         self.current_selection = 0
         self.update_highlight()
         super().showEvent(event)
+        focus_widget = self.focusWidget()
+        if focus_widget is None or focus_widget is self:
+            self.setFocus(Qt.FocusReason.PopupFocusReason)
 
     def reject(self):
         # Cancelling must not leave a latched move behind for any reader that
