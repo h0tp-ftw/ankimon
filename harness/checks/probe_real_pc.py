@@ -602,6 +602,7 @@ def sorting(pc):
         "Name": (None, letters),
         "Number": (None, lambda p: (number(p), p["id"])),
         "Date caught": (None, lambda p: p["captured_date"]),
+        "CP (Lv. 100)": ("CP100 ", lambda p: cp({**p, "level": 100})),
         "CP": ("CP ", cp),
     }
     words = {"Name": ("Z to A", "A to Z"), "Date caught": ("Newest first", "Oldest first")}
@@ -626,6 +627,8 @@ def sorting(pc):
     pc.box(pc.order(descending=False)[: pc.room()])
     pc.press(Key.Key_Up)
     pc.focused("sort")
+    pc.press(Key.Key_Return, Key.Key_Down, Key.Key_Return)
+    pc.box(pc.order(lambda p: cp({**p, "level": 100}))[: pc.room()])
     pc.press(Key.Key_Return, Key.Key_Down, Key.Key_Return)
     pc.box(pc.order(lambda p: p["level"])[: pc.room()])
 

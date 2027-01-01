@@ -76,7 +76,11 @@ def safe_int(value, default=0):
 
 
 def is_valid_base_stats(base_stats) -> bool:
-    """Return whether all six base stats are finite, non-negative numbers."""
+    """Return whether all six base stats are finite, non-negative numbers.
+
+    Kept local (mirroring ``Ankimon.business.is_valid_base_stats``) so isolated
+    tests that stub ``Ankimon.business`` with a ``MagicMock`` keep real checks.
+    """
     if not isinstance(base_stats, dict):
         return False
 

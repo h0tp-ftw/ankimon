@@ -264,6 +264,95 @@ def format_compact_number(value) -> str:
     return f"{n:,}"  # unreachable for n >= 10,000, defensive fallback
 
 
+_LEGACY_STAT_KEYS = {
+    "attack": "atk",
+    "defense": "def",
+    "special-attack": "spa",
+    "special_attack": "spa",
+    "special-defense": "spd",
+    "special_defense": "spd",
+    "speed": "spe",
+}
+
+
+_CP_STAT_KEYS = ("hp", "atk", "def", "spa", "spd")
+_ALL_STAT_KEYS = ("hp", "atk", "def", "spa", "spd", "spe")
+
+
+def normalize_stat_keys(stats):
+    """Map legacy long stat keys to short keys, returning ``stats`` unchanged when already short."""
+    if not isinstance(stats, dict):
+        return stats
+    if not any(key in _LEGACY_STAT_KEYS for key in stats):
+        return stats
+    normalized = {}
+    for key, value in stats.items():
+        short_key = _LEGACY_STAT_KEYS.get(key, key)
+        if short_key not in normalized or key == short_key:
+            normalized[short_key] = value
+    return normalized
+
+
+def _has_valid_stats(stats, keys) -> bool:
+    if not isinstance(stats, dict):
+        return False
+    for key in keys:
+        value = stats.get(key)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            return False
+    return True
+
+
+def is_valid_base_stats(base_stats) -> bool:
+    """Return whether all six base stats are finite, non-negative numbers."""
+    return _has_valid_stats(base_stats, _ALL_STAT_KEYS)
+
+
+def _has_any_stat_key(stats) -> bool:
+    return isinstance(stats, dict) and any(key in _ALL_STAT_KEYS for key in stats)
+
+
+def _resolve_base_stats(pokemon_dict: dict):
+    """Select base stats from ``base_stats`` or ``stats``, normalizing legacy keys.
+
+    Prefers valid ``base_stats`` (6-stat or 5-CP-stat) over ``stats`` so
+    level-scaled ``stats`` in ``to_dict()`` payloads are never used as bases.
+    Falls back to valid ``stats`` when ``base_stats`` is missing, ``None``,
+    empty, or lacks stat keys (e.g. ``{"xp": 0}``), while leaving non-dict
+    malformed values untouched so repair callers still see an error rather than
+    silently clamping to minimum CP.
+    """
+    raw_base_stats = pokemon_dict.get("base_stats")
+    raw_stats = pokemon_dict.get("stats")
+
+    if raw_base_stats is not None and not isinstance(raw_base_stats, dict):
+        return raw_base_stats
+
+    norm_base = normalize_stat_keys(raw_base_stats)
+    norm_stats = normalize_stat_keys(raw_stats)
+
+    if is_valid_base_stats(norm_base) or _has_valid_stats(norm_base, _CP_STAT_KEYS):
+        return norm_base
+    if _has_any_stat_key(norm_base):
+        return norm_base
+    if raw_stats is not None and not isinstance(raw_stats, dict):
+        return raw_stats
+    if is_valid_base_stats(norm_stats) or _has_valid_stats(norm_stats, _CP_STAT_KEYS):
+        return norm_stats
+    if _has_any_stat_key(norm_stats):
+        return norm_stats
+    if isinstance(norm_base, dict) and norm_base:
+        return norm_base
+    if isinstance(norm_stats, dict) and norm_stats:
+        return norm_stats
+    return {}
+
+
 def calculate_cp_from_dict(pokemon_dict):
     """Calculate Combat Power from a raw Pokemon dict using the
     Pokemon GO style formula.
@@ -271,11 +360,10 @@ def calculate_cp_from_dict(pokemon_dict):
     Handles both data formats:
     - Caught Pokemon: "stats" field contains base_stats
     - to_dict() Pokemon: "base_stats" field contains base_stats
+    Also falls back from missing/empty/invalid ``base_stats`` to ``stats``
+    and normalizes legacy long stat keys (e.g. ``special-attack`` -> ``spa``).
     """
-    if "base_stats" in pokemon_dict:
-        base_stats = pokemon_dict["base_stats"]
-    else:
-        base_stats = pokemon_dict.get("stats", {})
+    base_stats = _resolve_base_stats(pokemon_dict)
 
     # Rows restored from JSON can carry the level as a string, and
     # calculate_cpm's max(level, 1) raises TypeError when comparing str/None

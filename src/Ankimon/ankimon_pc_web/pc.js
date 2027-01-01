@@ -15,6 +15,7 @@
     const HIGH = ['Highest first', 'Lowest first'];
     const SORTS = {
         cp: {name: 'CP', short: 'CP', order: HIGH},
+        cp_lv100: {name: 'CP (Lv. 100)', short: 'CP100', order: HIGH},
         level: {name: 'Level', order: HIGH},
         date: {name: 'Date caught', order: ['Newest first', 'Oldest first']},
         name: {name: 'Name', order: ['Z to A', 'A to Z']},
