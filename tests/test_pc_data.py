@@ -969,6 +969,37 @@ def test_after_a_trade(pc):
         pc.tradable("pikachu")
 
 
+def test_a_trade_can_reach_the_goal_of_a_wish(pc, settings):
+    from Ankimon.functions import item_wishlist
+
+    settings["gui.item_wishlist"] = ["leftovers", "potion"]
+    services.db.add_item("leftovers", 1)
+    item_wishlist.set_goal("leftovers", 2)
+    pc.add("snorlax", held_item="leftovers")
+    record, row = pc.tradable("snorlax")
+    new = {**record, "individual_id": "new", "held_item": None}
+    services.db.replace_pokemon(new, "snorlax")
+    assert pc.traded(record, row) == "new"
+    assert settings["gui.item_wishlist"] == ["potion"] and item_wishlist.goals() == {}
+
+
+@pytest.mark.parametrize("way", ["release", "trade"])
+def test_a_shiny_charm_from_an_older_save_counts_once_it_is_back(pc, way):
+    """A Pokémon can't get one to hold any more, but one from an older save can have it."""
+    from Ankimon.functions.pokemon_functions import has_shiny_charm
+
+    pc.add("snorlax", held_item="shiny-charm")
+    assert not has_shiny_charm()
+    if way == "release":
+        assert pc.release("snorlax")["ok"]
+    else:
+        record, row = pc.tradable("snorlax")
+        new = {**record, "individual_id": "new", "held_item": None}
+        services.db.replace_pokemon(new, "snorlax")
+        assert pc.traded(record, row) == "new"
+    assert has_shiny_charm()
+
+
 def test_the_pokedex_text_is_the_one_of_the_ankidex(pc, settings):
     pc.add("dragonite")
     path = Path(pc_data.__file__).parents[1] / "ankidex" / "pokedex_flavor.json"

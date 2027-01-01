@@ -267,6 +267,7 @@ def test_a_gift_shows_up_in_an_open_pc(trade, monkeypatch, window_open):
     # The gift is saved, so a screen that can't refresh is not worth a message.
     assert trade.messages == []
 
+
 def item_quantity_on_disk(db, item_name):
     with closing(sqlite3.connect(db.db_path)) as reader:
         row = reader.execute(
@@ -317,6 +318,38 @@ def test_a_locked_save_does_not_duplicate_or_lose_a_held_item(trade, lock):
     assert item_quantity_on_disk(trade.db, "leftovers") == 1
 
 
+@pytest.mark.parametrize(
+    "step",
+    ["INSERT ON items", "DELETE ON team", "DELETE ON pending_mobile_moves"],
+)
+def test_a_trade_that_fails_halfway_changes_nothing(trade, step):
+    """A locked save stops the first write or the only commit, never the steps between."""
+    db = trade.db
+    db.save_pokemon({**db.get_pokemon("traded"), "held_item": "leftovers"})
+    db.save_team([{"individual_id": "traded"}])
+    with db._get_connection():
+        db.queue_mobile_moves({"individual_id": "traded", "id": 25}, ["thunderbolt"])
+    db._get_connection().execute(
+        f"CREATE TEMP TRIGGER fail BEFORE {step} "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    trade.window.password_button.click()
+
+    assert trade.messages == [NOT_SAVED]
+    db.set_user_data("unrelated", True)  # must not carry a part of the trade along
+    assert_nothing_changed(trade)
+    assert db.get_pokemon("traded")["held_item"] == "leftovers"
+    assert item_quantity_on_disk(db, "leftovers") == 0
+    assert db.get_team() == [{"individual_id": "traded"}]
+    assert len(db.get_pending_mobile_moves()) == 1
+
+    db._get_connection().execute("DROP TRIGGER fail")
+    trade.window.password_button.click()
+    assert trade.messages == [NOT_SAVED, SAVED]
+    assert item_quantity_on_disk(db, "leftovers") == 1
+    assert db.get_team() == [] and not db.get_pending_mobile_moves()
+
+
 def test_a_refused_trade_keeps_the_held_item_on_the_pokemon(trade):
     trade.db.save_main_pokemon(
         {**trade.db.get_pokemon("traded"), "held_item": "leftovers"}
@@ -337,9 +370,7 @@ def test_a_saved_trade_removes_the_traded_pokemon_from_team_and_pending_moves(tr
         trade.db.queue_mobile_moves(
             {"individual_id": "traded", "id": 25}, ["thunderbolt"]
         )
-        trade.db.queue_mobile_moves(
-            {"individual_id": "other", "id": 7}, ["surf"]
-        )
+        trade.db.queue_mobile_moves({"individual_id": "other", "id": 7}, ["surf"])
 
     trade.window.password_button.click()
 
@@ -401,9 +432,7 @@ def test_declining_confirmation_changes_nothing(trade, monkeypatch):
     from PyQt6.QtWidgets import QMessageBox
 
     trade.db.save_pokemon({**trade.db.get_pokemon("traded"), "held_item": "leftovers"})
-    monkeypatch.setattr(
-        QMessageBox, "exec", lambda self: QMessageBox.StandardButton.No
-    )
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.No)
     trade.window.password_button.click()
 
     assert trade.messages == []
@@ -467,6 +496,7 @@ def test_same_species_trade_code_is_refused(trade):
         "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
     ]
     assert_nothing_changed(trade)
+
 
 # ---------------- A gift that waits for a trainer level (#1435) ----------------
 MY_CODE = "-200,25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33"

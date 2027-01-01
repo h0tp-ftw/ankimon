@@ -2674,7 +2674,7 @@ class PokemonTrade:
             ) == str(self.individual_id):
                 settings_obj.set("trainer.xp_share", None)
 
-            # We have to grant shiny charm here (found this bug)
+            # Like a catch, the received species can complete the Pokédex.
             maybe_grant_shiny_charm(services.db)
 
             self.logger.log_and_showinfo(

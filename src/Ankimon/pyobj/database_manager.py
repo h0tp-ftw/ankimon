@@ -2487,7 +2487,11 @@ class AnkimonDB:
     def replace_pokemon(
         self, pokemon_data: Dict[str, Any], old_individual_id: str
     ) -> bool:
-        """Replaces a pokemon with the given individual_id with the given pokemon_data."""
+        """Replaces a pokemon with the given individual_id with the given pokemon_data.
+
+        In the same transaction, what the old one held goes back to the bag, and its
+        place on the team and its pending mobile moves are deleted.
+        """
 
         pokemon_data = self._canonicalize_pokemon_hp(pokemon_data)
         obfuscated_data = self._obfuscate(pokemon_data)
@@ -2523,9 +2527,7 @@ class AnkimonDB:
             return False
 
         old_data = self._deobfuscate(row[1])
-        held_item = (
-            old_data.get("held_item") if isinstance(old_data, dict) else None
-        )
+        held_item = old_data.get("held_item") if isinstance(old_data, dict) else None
         if not isinstance(held_item, str) or not held_item.strip():
             held_item = None
 
