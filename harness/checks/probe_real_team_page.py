@@ -23,7 +23,7 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineCore import qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
@@ -282,12 +282,6 @@ def main() -> int:
     # Matchups: Snorlax, Eevee, Charizard and Lapras against Rock.
     click("[data-tab=matchups]")
     click("#foe-Rock")
-    js("document.getElementById('foe-Rock').focus()")
-    QTest.keyClick(window.webview_team.focusProxy(), Qt.Key.Key_Up)
-    assert js(
-        "return document.activeElement.matches('.px-tab[aria-current=\"true\"]')"
-    ), "Arrow Up from a type tile did not return to the Matchups tab"
-    click("#foe-Rock")
     signs = js(
         "return [...document.querySelectorAll('.fighter')].map((fighter) =>"
         " [...fighter.querySelectorAll('.signs span')].map((s) => s.textContent).join())"
@@ -306,7 +300,84 @@ def main() -> int:
     assert _wait_until(lambda: js(balls) == 4), js(balls)
     window._apply_sprite_visibility(True)
     assert _wait_until(lambda: js(balls) == 0), js(balls)
+
+    # The order of the types. A click on its name changes it, as on XP Share.
+    order = (
+        "return [document.getElementById('matchup-order').textContent,"
+        " ...document.querySelectorAll('.foe')].map((part) => part.dataset?.foe || part)"
+    )
+    opened = "return document.querySelector('.foe[aria-checked=\"true\"]').dataset.foe"
+    window.push_screen_data()  # Opens the best type again.
+    assert _wait_until(lambda: js(opened) != "Rock"), js(opened)
+    best, best_first = js(opened), js(order)
+    assert best_first[:2] == ["Best first", best], best_first
+    middle = js(
+        "const { left, top, width, height } = document.querySelector('#matchup-order .choice')"
+        ".getBoundingClientRect(); return [left + width / 2, top + height / 2].map(Math.round)"
+    )
+    QTest.mouseClick(
+        window.webview_team.focusProxy(), Qt.MouseButton.LeftButton, pos=QPoint(*middle)
+    )
+    assert _wait_until(lambda: js(order) != best_first), "the order did not change"
+    assert js(order) == ["A to Z", *sorted(best_first[1:])] and js(opened) == best
+    window.push_screen_data()
+    QTest.qWait(200)
+    assert js(order)[0] == "A to Z" and js(opened) == best
+    click("#matchup-order")
+    assert js(order) == best_first and js(opened) == best
+
+    # After a change of the team, its new best type is open. Discard shows now.
     click("[data-tab=party]")
+    command(3, "Remove")
+    click("[data-tab=matchups]")
+    assert js(opened) == js(order)[1] != best, js(opened)
+
+    # At every width the words fit, nothing overlaps, and Up goes one row up and from
+    # the first row to the tab.
+    header = (
+        "const parts = ['#nav-trigger', '[data-tab=party]', '[data-tab=matchups]',"
+        " '#matchup-order', '#discard-btn', '#save-btn'].map((part) =>"
+        " document.querySelector(part).getBoundingClientRect());"
+        "const choice = document.querySelector('#matchup-order .choice');"
+        "const word = document.createRange(); word.selectNodeContents(choice);"
+        "const apart = (a, b) => a.right <= b.left || b.right <= a.left"
+        " || a.bottom <= b.top || b.bottom <= a.top;"
+        "return word.getBoundingClientRect().width <= choice.clientWidth"
+        " && parts.every((a, i) => a.left >= 0 && a.right <= innerWidth"
+        " && parts.every((b, j) => i === j || apart(a, b)))"
+    )
+    rows = (
+        "return [...new Set([...document.querySelectorAll('.foe')].map((foe) => foe.offsetTop))]"
+        ".map((top) => [...document.querySelectorAll('.foe')].filter((foe) => foe.offsetTop === top)"
+        ".map((foe) => foe.id))"
+    )
+    focused = "return document.activeElement.id || document.activeElement.dataset.tab"
+    for width in (1180, 840, 761, 760, 600, 440, 421, 420, 360, 320):
+        window.resize(width, 640)
+        assert _wait_until(lambda: js("return innerWidth") == width), width
+        for _ in range(2):
+            assert js(header), f"the header does not fit at {width}px: {js(order)[0]}"
+            click("#matchup-order")
+        if 360 <= width <= 760:
+            height = js("return document.getElementById('top-bar').offsetHeight")
+            assert height == 89, f"the header has more than two rows at {width}px"
+        above = ["matchups"]
+        for row in js(rows):
+            for foe in row:
+                js(f"document.getElementById('{foe}').focus()")
+                QTest.keyClick(window.webview_team.focusProxy(), Qt.Key.Key_Up)
+                assert _wait_until(lambda: js(focused) in above), (width, foe, js(focused))
+            above = row
+    # Discard goes away, and the order moves under the second half of a double click.
+    click("#discard-btn")
+    js(
+        "document.getElementById('matchup-order').dispatchEvent("
+        "new MouseEvent('click', { bubbles: true, detail: 2 }))"
+    )
+    assert js(order) == best_first, "a double click on Discard changed the order"
+    window.resize(1180, 720)
+    click("[data-tab=party]")
+    assert not js("return document.getElementById('matchup-order').checkVisibility()")
 
     # ORAS gives XP to the whole team. It is the same setting as in Settings, and
     # the bridge refuses anything else.
@@ -338,62 +409,8 @@ def main() -> int:
         _run_javascript(settings_page, title),
     )
 
-    # The Matchups header controls stay on one row at the documented phone width,
-    # including when Discard is visible.
-    window.load_screen("team")
-    assert _wait_until(lambda: "team" in window.ready_screens), "Team did not return"
-    window.resize(420, 640)
-    assert _wait_until(lambda: js("return innerWidth") == 420), js("return innerWidth")
-    js(
-        "document.querySelector('[data-tab=matchups]').click();"
-        "document.getElementById('discard-btn').classList.remove('hidden')"
-    )
-    header_fits = js(
-        "const box = (selector) => document.querySelector(selector).getBoundingClientRect();"
-        "const nav = box('#nav-switcher'), order = box('#matchup-order');"
-        "const discard = box('#discard-btn'), save = box('#save-btn');"
-        "const center = (r) => Math.round((r.top + r.bottom) / 2);"
-        "return center(nav) < center(order) && center(order) === center(discard)"
-        " && center(discard) === center(save) && order.right <= innerWidth"
-        " && discard.right <= innerWidth && save.right <= innerWidth"
-    )
-    assert header_fits, "header navigation and actions did not stack cleanly at 420x640"
-
-    for width in (760, 700, 600, 500, 421, 380, 360, 340, 320, 300):
-        window.resize(width, 640)
-        assert _wait_until(lambda: js("return innerWidth") == width), js(
-            "return innerWidth"
-        )
-        header_layout_fits = js(
-            "const box = (selector) => document.querySelector(selector).getBoundingClientRect();"
-            "const nav = box('#nav-switcher'), trigger = box('#nav-trigger');"
-            "const title = document.querySelector('#nav-trigger h1');"
-            "const text = document.createRange(); text.selectNodeContents(title);"
-            "const titleText = text.getBoundingClientRect(), chevron = box('.nav-chevron');"
-            "const order = box('#matchup-order');"
-            "const discard = box('#discard-btn'), save = box('#save-btn');"
-            "const center = (r) => Math.round((r.top + r.bottom) / 2);"
-            "const sameRow = innerWidth > 420 ? center(nav) === center(order) : center(nav) < center(order);"
-            "return sameRow && center(order) === center(discard)"
-            " && center(discard) === center(save) && order.right <= innerWidth"
-            " && discard.right <= innerWidth && save.right <= innerWidth"
-            " && chevron.left >= titleText.right && chevron.right <= trigger.right"
-            " && chevron.left - titleText.right <= 24"
-        )
-        assert header_layout_fits, f"header layout or nav arrow was misplaced at {width}px"
-
-    js("document.querySelector('[data-act=matchup-order-next]').click()")
-    assert _wait_until(lambda: js("return document.getElementById('matchup-order-choice').value") == "alphabetical")
-    window.close()
-    assert _wait_until(lambda: not window.isVisible()), "Team window did not close"
-    window.show()
-    assert _wait_until(
-        lambda: js("return document.getElementById('matchup-order-choice').value")
-        == "favorability"
-    ), "Matchup ordering did not reset to Favorability when the window reopened"
-
     print(
-        "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen, matchups, keyboard, narrow headers, reopen order reset)"
+        "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen, matchups, their order)"
     )
     window.close()
     return 0

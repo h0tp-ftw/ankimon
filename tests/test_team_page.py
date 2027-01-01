@@ -86,45 +86,6 @@ def test_type_chart_covers_every_type_and_has_a_label_color():
     assert {t.lower() for t in types} == colors
 
 
-def test_matchups_has_a_top_right_type_order_stepper():
-    page = (TEAM / "team.html").read_text(encoding="utf-8")
-    css = (TEAM / "team.css").read_text(encoding="utf-8")
-    script = (TEAM / "team.js").read_text(encoding="utf-8")
-    header_start = page.index('<div class="save-actions">')
-    header = page[header_start : page.index("</header>", header_start)]
-    assert 'id="matchup-order"' in header
-    assert 'px-stepper' in header
-    assert 'class="px-arrow previous"' in header
-    assert 'class="px-arrow next"' in header
-    assert 'aria-label="Type order"' in header
-    assert 'px-heading' not in header
-    assert 'matchup-tools' not in page
-    assert re.search(r"\.save-actions\s*\{[^}]*align-items:\s*center", css)
-    assert "$('matchup-order').classList.toggle('hidden', tab !== 'matchups')" in script
-    assert "$('matchup-order-choice').value = state.matchupOrder" in script
-    assert "if (dy < 0 && from.matches('.foe')) return document.querySelector(" in script
-    mobile = css[css.index("@media (max-width: 760px)") :]
-    assert re.search(r"\.top-bar\s*\{[^}]*display:\s*grid", mobile)
-    assert re.search(r"\.save-actions\s*\{[^}]*flex-wrap:\s*nowrap", mobile)
-    assert re.search(r"\.nav-switcher\s*\{[^}]*width:\s*fit-content", mobile)
-    assert re.search(r"\.nav-trigger\s*\{[^}]*width:\s*auto", mobile)
-    assert re.search(r"\.nav-trigger h1\s*\{[^}]*flex:\s*0 0 auto", mobile)
-    narrow = css[css.index("@media (max-width: 420px)") :]
-    assert re.search(r"\.top-bar\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)", narrow)
-    assert re.search(r"\.nav-switcher\s*\{[^}]*grid-row:\s*1", narrow)
-    assert re.search(r"\.nav-switcher\s*\{[^}]*width:\s*fit-content", narrow)
-    assert re.search(r"\.nav-trigger\s*\{[^}]*width:\s*auto", narrow)
-    assert re.search(r"\.nav-trigger h1\s*\{[^}]*flex:\s*0 0 auto", narrow)
-    assert re.search(r"\.save-actions\s*\{[^}]*grid-row:\s*2", narrow)
-    assert re.search(
-        r'<select[^>]*id="matchup-order-choice"[^>]*>.*?'
-        r'<option value="favorability">Favorability</option>.*?'
-        r'<option value="alphabetical">Alphabetical</option>',
-        header,
-        re.DOTALL,
-    )
-
-
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js runs the page's code")
 def test_arena_places_the_team_and_sorts_the_types():
     """Runs the shipped chart for Charizard, Wartortle, Pikachu and an empty slot."""
@@ -137,21 +98,10 @@ def test_arena_places_the_team_and_sorts_the_types():
     )
     code = f"""
         const state = {{team: {team}, foe: null}};{chart}
-        const favored = arenas();
-        const rows = favored.map((type) => [type, fighters().map((m) => matchup(m, type))]);
+        const rows = arenas().map((type) => [type, fighters().map((m) => matchup(m, type))]);
         const open = currentFoe();
-        setMatchupOrder('alphabetical');
-        const alphabetical = arenas();
-        const retained = currentFoe();
-        state.foe = null;
-        const reopened = currentFoe();
-        stepMatchupOrder(-1);
-        const steppedBack = state.matchupOrder;
-        stepMatchupOrder(1);
-        const steppedForward = state.matchupOrder;
-        console.log(JSON.stringify({{
-            rows, open, favored, alphabetical, retained, reopened, steppedBack, steppedForward
-        }}));
+        state.alphabetical = true;
+        console.log(JSON.stringify({{rows, open, sorted: arenas(), openSorted: currentFoe()}}));
     """
     result = subprocess.run(
         ["node", "-e", code], capture_output=True, text=True, check=True
@@ -171,12 +121,8 @@ def test_arena_places_the_team_and_sorts_the_types():
     worth = [sum(m["height"] - 2 for m in team) for _type, team in answer["rows"]]
     assert len(worth) == 18 and worth == sorted(worth, reverse=True)
     assert worth[0] > 0 > worth[-1] and answer["open"] == answer["rows"][0][0]
-    assert answer["favored"] == [type for type, _team in answer["rows"]]
-    assert answer["alphabetical"] == sorted(answer["alphabetical"])
-    assert answer["retained"] == answer["open"]
-    assert answer["reopened"] == answer["open"]
-    assert answer["steppedBack"] == "favorability"
-    assert answer["steppedForward"] == "alphabetical"
+    # From A to Z, the best one still opens first.
+    assert answer["sorted"] == sorted(rows) and answer["openSorted"] == answer["open"]
 
 
 def test_guides_name_the_controls_as_the_page_does():

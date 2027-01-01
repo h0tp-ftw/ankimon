@@ -6,7 +6,7 @@
     <title>Ankimon Team</title>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
-    <link rel="stylesheet" href="team.css?v=20261230">
+    <link rel="stylesheet" href="team.css?v=20270102">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -24,14 +24,7 @@
                 <button class="px-tab" data-act="tab" data-tab="matchups" aria-current="false">Matchups</button>
             </nav>
             <div class="save-actions">
-                <div class="px-stepper hidden" id="matchup-order" role="group" aria-label="Type order" data-part="matchup-order">
-                    <button class="px-arrow previous" type="button" data-act="matchup-order-previous" aria-label="Previous type order"></button>
-                    <select id="matchup-order-choice" aria-label="Type order" tabindex="-1">
-                        <option value="favorability">Favorability</option>
-                        <option value="alphabetical">Alphabetical</option>
-                    </select>
-                    <button class="px-arrow next" type="button" data-act="matchup-order-next" aria-label="Next type order"></button>
-                </div>
+                <button class="px-stepper px-notch hidden" id="matchup-order" data-act="matchup-order"><span class="px-arrow previous"></span><span class="choice"></span><span class="px-arrow next"></span></button>
                 <button id="discard-btn" class="px-button hidden" data-act="discard">Discard</button>
                 <button id="save-btn" class="px-button primary" data-act="save" disabled>Save Team</button>
                 <span id="save-status" class="sr-only" role="status">All saved</span>
@@ -78,7 +71,7 @@
                     <div class="wild" id="wild"></div>
                     <ol class="fighters" id="fighters"></ol>
                 </div>
-                <div class="foes" id="foes" role="radiogroup" aria-label="Type of the wild Pokémon"></div>
+                <div class="foes" id="foes" role="radiogroup"></div>
             </section>
         </main>
     </div>
@@ -135,6 +128,6 @@
 
     <script src="../ankimon_items_web/nav-switcher.js?v=20261225"></script>
     <script src="../web/pixel-chains.js?v=20261227"></script>
-    <script src="team.js?v=20261228"></script>
+    <script src="team.js?v=20270102"></script>
 </body>
 </html>

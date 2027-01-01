@@ -147,13 +147,7 @@ def sprites(monkeypatch):
 
     def path(side, kind, species, shiny, *_args):
         folder = f"{side}_default/shiny" if shiny else f"{side}_default"
-        return str(
-            Path(sprite_functions.addon_dir)
-            / "user_files"
-            / "sprites"
-            / folder
-            / f"{species}.{kind}"
-        )
+        return f"/anki/user_files/sprites/{folder}/{species}.{kind}"
 
     monkeypatch.setattr(sprite_functions, "get_sprite_path", path)
 

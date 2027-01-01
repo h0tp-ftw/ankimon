@@ -2422,7 +2422,6 @@ class AnkimonItemsWeb(QDialog):
         # cleared so later pushes (buy/use/reroll) don't reset the user's view.
         self.pending_view = None
         self._pending_backup_notice = None
-        self._reset_team_matchup_order_on_reopen = False
         # The first show() is fed by the open path; later re-shows refresh data.
         self._shown_once = False
 
@@ -2663,7 +2662,7 @@ class AnkimonItemsWeb(QDialog):
             if view is not None:
                 view.page().runJavaScript(script)
 
-    def push_screen_data(self, *, reset_team_matchup_order=False):
+    def push_screen_data(self):
         # A screen can only receive data once its first load has finished.
         # Pushing earlier is a no-op in JS and would wrongly consume one-shot
         # state like pending_view — the loadFinished handler re-pushes once
@@ -2700,9 +2699,8 @@ class AnkimonItemsWeb(QDialog):
             self.webview_profile.page().runJavaScript(js)
         elif self.current_screen == SCREEN_TEAM:
             data = self.profile_data.get_team_data()
-            reset = ", true" if reset_team_matchup_order else ""
             js = (
-                f"if (window.initializeTeam) window.initializeTeam({json.dumps(data)}{reset});"
+                f"if (window.initializeTeam) window.initializeTeam({json.dumps(data)});"
             )
             self.webview_team.page().runJavaScript(js)
         elif self.current_screen == SCREEN_PC:
@@ -2968,9 +2966,6 @@ class AnkimonItemsWeb(QDialog):
         if self.update_bridge.defer_close_for_sprite_update():
             event.ignore()
             return
-        self._reset_team_matchup_order_on_reopen = (
-            self.current_screen == SCREEN_TEAM
-        )
         self._retire_backup_confirmation()
         self._close_profile_pop_ups()
         if self.current_screen == SCREEN_ANKIDEX:
@@ -3002,14 +2997,7 @@ class AnkimonItemsWeb(QDialog):
                     "if (window.refreshUpdateManager) window.refreshUpdateManager();"
                 )
             else:
-                reset_team_matchup_order = (
-                    self._reset_team_matchup_order_on_reopen
-                    and self.current_screen == SCREEN_TEAM
-                )
-                self._reset_team_matchup_order_on_reopen = False
-                self.push_screen_data(
-                    reset_team_matchup_order=reset_team_matchup_order
-                )
+                self.push_screen_data()
         else:
             self._shown_once = True
         super().showEvent(event)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 from collections import OrderedDict
-from pathlib import Path
 from threading import Lock
 
 from ..services import services
@@ -365,9 +364,9 @@ def get_relative_sprite_path(
     wait: bool = False,
     side: str = "front",
 ) -> str:
-    """Return a web-page URL for a sprite, including external user-data paths."""
+    """Return a sprite path relative to the web pages (../user_files/sprites/...)."""
     try:
-        sprite_path = Path(
+        abs_path = str(
             get_sprite_path(
                 side,
                 sprite_type,
@@ -379,19 +378,11 @@ def get_relative_sprite_path(
                 wait,
             )
         )
-        addon_root = Path(os.path.abspath(addon_dir))
-        if sprite_path.is_absolute() and not Path(
-            os.path.abspath(sprite_path)
-        ).is_relative_to(addon_root):
-            return sprite_path.as_uri()
-
-        norm = sprite_path.as_posix()
+        norm = abs_path.replace("\\", "/")
         for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
             idx = norm.find(marker)
             if idx != -1:
                 return "../" + norm[idx:]
-        if sprite_path.is_absolute():
-            return sprite_path.as_uri()
     except Exception:
         pass
     return "../user_files/sprites/front_default/0.png"

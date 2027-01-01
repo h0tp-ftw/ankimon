@@ -26,7 +26,7 @@
         spriteMode: 'static',
         roster: null,          // null until it is loaded
         tab: 'party',
-        matchupOrder: 'favorability',
+        alphabetical: false,   // The order of the types in Matchups
         foe: null,             // The type to meet in Matchups, or null for the team's best
         picker: null,          // { slot } or { xpShare: true } while the picker is open
         type: 'all',
@@ -119,7 +119,6 @@
         'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison',
         'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
-    const MATCHUP_ORDERS = ['favorability', 'alphabetical'];
     const DARK_TYPES = ['Fighting', 'Poison', 'Ghost', 'Dragon', 'Dark'];  // White is easier to read than black on these.
     const TYPE_FX = {
         Normal: { Rock: .5, Ghost: 0, Steel: .5 },
@@ -159,24 +158,14 @@
         return { strong, takes, height: takes > 2 ? 0 : takes > 1 ? 1 : 2 + strong + (takes < 1) };
     }
 
-    // Favorability keeps chart order for ties; alphabetical is useful when looking for a type.
-    const favorabilityScore = (type) =>
-        fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
-    const bestFoe = () => [...TYPES].sort((a, b) => favorabilityScore(b) - favorabilityScore(a))[0];
-    function arenas() {
-        if (state.matchupOrder === 'alphabetical') return [...TYPES].sort();
-        return [...TYPES].sort((a, b) => favorabilityScore(b) - favorabilityScore(a));
+    // The arenas, from the one where the team stands highest to the one where it sinks
+    // deepest. Equal ones keep the order of the type chart.
+    function bestFirst() {
+        const score = (type) => fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
+        return [...TYPES].sort((a, b) => score(b) - score(a));
     }
-    const currentFoe = () => state.foe || bestFoe();
-    function setMatchupOrder(order) {
-        if (!state.foe) state.foe = currentFoe();
-        state.matchupOrder = order;
-    }
-    function stepMatchupOrder(offset) {
-        const index = MATCHUP_ORDERS.indexOf(state.matchupOrder);
-        const next = MATCHUP_ORDERS[(index + offset + MATCHUP_ORDERS.length) % MATCHUP_ORDERS.length];
-        setMatchupOrder(next);
-    }
+    const arenas = () => state.alphabetical ? [...TYPES].sort() : bestFirst();
+    const currentFoe = () => state.foe || bestFirst()[0];
 
     // ---------------- What each slot is doing ----------------
     // Saving closes gaps, so the rotation counts members and not slots.
@@ -383,7 +372,10 @@
     // choice below it shows the same rocks, small.
     function renderMatchups() {
         const team = fighters();
-        $('matchup-order-choice').value = state.matchupOrder;
+        const order = state.alphabetical ? 'A to Z' : 'Best first';
+        $('matchup-order').querySelector('.choice').textContent = order;
+        $('matchup-order').setAttribute('aria-label', `Type order: ${order}`);
+        $('foes').setAttribute('aria-label', `Type of the wild Pokémon, ${state.alphabetical ? 'from A to Z' : 'your best arena first'}`);
         $('fighters').innerHTML = team.map((m) => `
             <li class="fighter">
                 <span class="rock px-notch"></span>
@@ -688,8 +680,7 @@
         },
         'pick-xp-share': () => { if (!state.wholeTeamXp) openPicker({ xpShare: true }); },
         'xp-share-mode': () => setWholeTeamXp(!state.wholeTeamXp),
-        'matchup-order-previous': () => { stepMatchupOrder(-1); renderMatchups(); },
-        'matchup-order-next': () => { stepMatchupOrder(1); renderMatchups(); },
+        'matchup-order': () => { state.alphabetical = !state.alphabetical; renderMatchups(); },
         animated: () => setSpriteMode(state.spriteMode === 'animated' ? 'static' : 'animated'),
         choose: ({ id }) => choose(id),
         'sort-previous': () => stepSort(-1),
@@ -742,7 +733,8 @@
             const cost = ahead + aside * 4 + center / 20;
             if (!best || cost < best.cost) best = { control, cost };
         }
-        if (dy < 0 && from.matches('.foe')) return document.querySelector('.px-tab[aria-current="true"]');
+        // Above the arenas is the tab they belong to.
+        if (dy < 0 && from.matches('.foe') && !best?.control.matches('.foe')) return document.querySelector('.px-tab[aria-current="true"]');
         return best?.control;
     }
 
@@ -792,8 +784,14 @@
         next.scrollIntoView({ block: 'nearest' });
     }
 
-    // The second half of a double click would land on whatever opened under it.
-    const isRepeat = (event) => event.detail > 1 && !event.target.closest('.px-stepper, input, select');
+    // The second half of a double click would land on whatever opened under it, or on
+    // the order in Matchups, which moves to where Discard was.
+    let first = null;  // The control that the first click was on, if each click on it counts
+    const isRepeat = (event) => {
+        const control = event.target.closest('.px-stepper, input, select');
+        if (event.detail < 2) first = control;
+        return event.detail > 1 && (!control || control !== first);
+    };
 
     let closedBy = null;  // The opener of a menu that this click has just closed
 
@@ -860,11 +858,10 @@
     }
 
     // The shell also calls this each time the page is shown again.
-    window.initializeTeam = (data, resetMatchupOrder = false) => {
+    window.initializeTeam = (data) => {
         closeMenu();
         closeUnsaved();
         closePicker();
-        if (resetMatchupOrder) state.matchupOrder = 'favorability';
         const members = data?.team || [];
         state.team = Array.from({ length: data?.max_size || 6 }, (_, slot) => members[slot] || null);
         // A holder that cannot be looked up right now must not get lost in the next save.
