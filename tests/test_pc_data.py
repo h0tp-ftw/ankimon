@@ -279,6 +279,24 @@ def test_marks_on_a_tile(pc):
     assert not {"s", "fav"} & pikachu.keys()
 
 
+def test_monthly_challenge_mark_on_tile_and_details(pc):
+    monthly_id = pc.add("squirtle", "monthly-squirtle", level=5)
+    regular_id = pc.add("squirtle", "regular-squirtle", level=5)
+
+    services.db.set_monthly_challenge_state(monthly_id, 1)
+    by_id = {mon["id"]: mon for mon in pc.ask()["pokemon"]}
+    assert by_id[monthly_id].get("m") == 1
+    assert "m" not in by_id[regular_id]
+    assert pc.details(monthly_id)["monthly"] is True
+    assert pc.details(regular_id)["monthly"] is False
+
+    # Rejected or unclaimed challenge state never marks a tile.
+    services.db.set_monthly_challenge_state(monthly_id, 2)
+    by_id = {mon["id"]: mon for mon in pc.ask()["pokemon"]}
+    assert "m" not in by_id[monthly_id]
+    assert pc.details(monthly_id)["monthly"] is False
+
+
 @pytest.mark.parametrize(
     "species, fields, hour, mark",
     [

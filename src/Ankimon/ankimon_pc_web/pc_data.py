@@ -484,6 +484,7 @@ class PcData:
                 break
 
         best = max(entries.values(), key=lambda e: (e.friendship, -e.row), default=None)
+        monthly_id = self._monthly_challenge_id()
         return {
             "total": len(entries),
             "gifts": any(entry.gift for entry in entries.values()),
@@ -499,13 +500,28 @@ class PcData:
                     records[entry.id],
                     bff=entry is best and entry.friendship > 0,
                     value=f"{entry.value(sort):,}" if sort in VALUE_SORTS else None,
+                    monthly=bool(monthly_id and entry.id == monthly_id),
                 )
                 for entry in page
                 if isinstance(records.get(entry.id), dict)
             ],
         }
 
-    def _tile(self, entry, record, bff, value):
+    @staticmethod
+    def _monthly_challenge_id():
+        """The active Monthly Challenge Pokémon's individual_id, or None."""
+        db = services.db
+        if db is None:
+            return None
+        try:
+            if str(db.get_user_data("monthly_challenge", 0)) != "1":
+                return None
+            challenge_id = db.get_user_data("monthly_challenge_id")
+            return str(challenge_id) if challenge_id else None
+        except Exception:
+            return None
+
+    def _tile(self, entry, record, bff, value, monthly=False):
         tile = {
             "id": entry.id,
             "n": entry.shown,
@@ -517,6 +533,7 @@ class PcData:
             ("s", entry.shiny),
             ("fav", entry.favorite),
             ("bff", bff),
+            ("m", monthly),
         ):
             if holds:
                 tile[key] = 1
@@ -620,6 +637,7 @@ class PcData:
             },
             "main": entry.id == self._main_id(),
             "favorite": entry.favorite,
+            "monthly": entry.id == self._monthly_challenge_id(),
             "locks": auto_move_replacement_enabled(services.settings),
             "moves": [
                 {**_move(move), "locked": normalize_key(move) in locked}

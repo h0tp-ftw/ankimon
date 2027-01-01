@@ -37,6 +37,7 @@
     const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, gift: false, shiny: false, holding: false};
 
     const MARKS = {
+        monthly: ['monthly', 'Monthly Challenge Pokémon.'],
         ready: ['ready', 'Ready to evolve.'],
         day: ['day', 'Ready to evolve during the day.'],
         evening: ['evening', 'Ready to evolve in the evening.'],
@@ -297,6 +298,7 @@
         marks.replaceChildren(...[
             mon.bff && el('span', {class: 'sr-only', text: 'Best friend'}),
             mon.fav && el('span', {class: 'sr-only', text: 'Favorite'}),
+            mon.m && mark('monthly', 'monthly'),
             mon.unusable ? el('span', {class: 'wait locked', role: 'img', 'aria-label': mon.unusable}, icon('lock'))
                 : mon.evo && mark(mon.evo, mon.evo === 'ready' ? 'ready' : 'wait'),
         ].filter(Boolean));
@@ -852,9 +854,10 @@
             ['Ability', ability.n, ability.text],
             ['Friendship', number(mon.friendship.now)],
             ['Defeated', number(mon.defeated)],
+            mon.monthly && ['Challenge', 'Monthly Challenge'],
             gift ? [gift.from ? 'Gift from' : 'Gift', gift.from || ago(mon.caught), date && `Opened on ${date}.`]
                 : ['Caught', ago(mon.caught), date && `Caught on ${date}.`],
-        ];
+        ].filter(Boolean);
         return [
             el('dl', {class: 'facts'}, ...facts.map(([name, value, tip]) => el('div', {'data-tip': tip || undefined},
                 el('dt', {text: name}),

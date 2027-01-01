@@ -814,21 +814,58 @@ def show_monthly_rejection_dialog(parent_window=None, challenge_pokemon=None):
 # Ankimon > Profile > Monthly Challenge.
 
 
-def _monthly_challenge_tip_html(species_name, individual_id):
-    """Return one of two tips at 50/50. The Discord variant is a clickable link."""
-    import random
+def _positive_int(value):
+    """Return a positive int from ``value``, or None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
 
-    if random.random() < 0.5:
-        short_id = str(individual_id)[:5]
-        return (
-            f"<b>Tip: Look for the {escape(str(species_name))} with the ID "
-            f"{escape(short_id)}... It's the unique one that'll count "
-            f"towards your Monthly Challenge progress!</b>"
-        )
+
+def _monthly_challenge_defeat_goal(monthly_challenges, current_challenge):
+    """Return the defeat goal to display for ``current_challenge``, or None.
+
+    Checks an explicit next-month/target goal on ``current_challenge`` first,
+    then a published next-month entry pointing back to this Pokémon, and falls
+    back to ``current_challenge["defeat_threshold"]``.
+    """
+    if not isinstance(current_challenge, dict):
+        return None
+    for key in ("next_defeat_threshold", "target_defeats"):
+        explicit = _positive_int(current_challenge.get(key))
+        if explicit is not None:
+            return explicit
+    pokemon = current_challenge.get("pokemon")
+    current_id = pokemon.get("individual_id") if isinstance(pokemon, dict) else None
+    if current_id and isinstance(monthly_challenges, list):
+        for entry in monthly_challenges:
+            if (
+                isinstance(entry, dict)
+                and entry is not current_challenge
+                and str(entry.get("previous_challenge_individual_id") or "")
+                == str(current_id)
+            ):
+                next_threshold = _positive_int(entry.get("defeat_threshold"))
+                if next_threshold is not None:
+                    return next_threshold
+    return _positive_int(current_challenge.get("defeat_threshold"))
+
+
+def _monthly_challenge_tip_html(species_name, individual_id=None):
+    """Return helpful tips pointing to the PC M mark and the Ankimon Discord."""
+    del individual_id  # PC marks the challenge Pokémon with M instead of showing raw UUIDs.
+    name = escape(str(species_name))
     return (
-        f"<b>Tip: For more information, please check the "
-        f'<a href="https://discord.gg/hcq53X5mcu" style="text-decoration: none;">'
-        f"Ankimon Discord</a>!</b>"
+        f"<b>Tip:</b> Look for the <b>{name}</b> with the <b>M</b> mark in your PC"
+        f" — defeat wild Pokémon with it as your active Pokémon to progress your"
+        f" Monthly Challenge.<br>"
+        f"For Monthly Challenge news and details, check the "
+        f'<a href="https://discord.gg/hcq53X5mcu" '
+        f'style="color: #ffffff; text-decoration: underline;">'
+        f"Ankimon Discord</a>!"
     )
 
 
@@ -965,7 +1002,11 @@ def _confirm_monthly_reject(species_name, parent_window=None):
 
 
 def _monthly_challenge_info_window(
-    challenge_pokemon, description, owned_pokemon=None, parent_window=None
+    challenge_pokemon,
+    description,
+    owned_pokemon=None,
+    parent_window=None,
+    defeat_goal=None,
 ):
     """Manual Monthly Challenge window (Ankimon > Profile > Monthly Challenge).
 
@@ -1085,18 +1126,21 @@ def _monthly_challenge_info_window(
     body_layout.setSpacing(6)
 
     if owned_pokemon is not None:
-        owned_name = owned_pokemon.get("name", species_name)
+        owned_name = _local_species_name(
+            owned_pokemon.get("name", species_name),
+            owned_pokemon.get("id", pokedex_id),
+        )
         owned_level = owned_pokemon.get("level", 1)
-        owned_defeated = owned_pokemon.get("pokemon_defeated", 5)
-        owned_id = owned_pokemon.get(
-            "individual_id", challenge_pokemon.get("individual_id")
+        owned_defeated = owned_pokemon.get("pokemon_defeated", 0)
+        goal = _positive_int(defeat_goal)
+        defeated_text = (
+            f"{owned_defeated}/{goal}" if goal is not None else f"{owned_defeated}"
         )
         shiny_suffix = " (Shiny)!" if owned_pokemon.get("shiny", False) else "!"
         owned_text = (
             f"You already have this month's <b>{escape(str(owned_name))}</b>{shiny_suffix}<br><br>"
-            f"ID: <b>{escape(str(owned_id))}</b><br>"
             f"Level: <b>{escape(str(owned_level))}</b><br>"
-            f"Pokémon Defeated: <b>{escape(str(owned_defeated))}</b>"
+            f"Pokémon Defeated: <b>{escape(defeated_text)}</b>"
         )
         owned_label = QLabel(f"<div style='margin:0;padding:0;'>{owned_text}</div>")
         owned_label.setObjectName("descLabel")
@@ -1127,15 +1171,13 @@ def _monthly_challenge_info_window(
             body_layout.addWidget(placeholder)
 
     tip_label = QLabel(
-        _monthly_challenge_tip_html(
-            species_name, challenge_pokemon.get("individual_id")
-        )
+        _monthly_challenge_tip_html(_local_species_name(species_name, pokedex_id))
     )
     tip_label.setWordWrap(True)
     tip_label.setOpenExternalLinks(True)
     tip_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     tip_label.setStyleSheet(
-        f"font-size: 0.85rem; background: transparent; padding-top: 6px;"
+        "color: #ffffff; font-size: 0.85rem; background: transparent; padding-top: 6px;"
     )
     body_layout.addWidget(tip_label)
 
@@ -1332,6 +1374,9 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
             return {
                 "current_challenge": current_challenge,
                 "challenge_pokemon_data": challenge_pokemon_data,
+                "defeat_goal": _monthly_challenge_defeat_goal(
+                    monthly_challenges, current_challenge
+                ),
             }
 
         except Exception as e:
@@ -1375,6 +1420,7 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
         current_challenge = result_data["current_challenge"]
         challenge_pokemon_data = result_data["challenge_pokemon_data"]
         challenge_individual_id = challenge_pokemon_data["individual_id"]
+        defeat_goal = result_data.get("defeat_goal")
 
         last_challenge_id = db.get_user_data("monthly_challenge_id")
         monthly_status = db.get_user_data("monthly_challenge", 0)
@@ -1393,6 +1439,7 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
                 current_challenge.get("description", ""),
                 owned_pokemon=owned,
                 parent_window=mw,
+                defeat_goal=defeat_goal,
             )
             if not _session_unchanged(db, db_token, col):
                 logger.log(
@@ -1559,6 +1606,7 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
                 current_challenge.get("description", ""),
                 owned_pokemon=None,
                 parent_window=mw,
+                defeat_goal=defeat_goal,
             )
             if not _session_unchanged(db, db_token, col):
                 logger.log(
