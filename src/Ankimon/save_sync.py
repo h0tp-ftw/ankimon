@@ -52,6 +52,7 @@ _KEYS = {
         "pokedex_seen",
         "pokedex_caught",
         ENCOUNTER_KEY,
+        "pending_mobile_encounter",
         "ankimon_pity_trackers",
         "monthly_challenge_id",
         "monthly_challenge",

@@ -27,7 +27,12 @@ _KEYS = {
         "trainer.mobile_reviews_resolved_since_payout",
     ),
     "metadata": ("mobile_resolved_encounters_count",),
-    "user_data": ("pokedex_seen", "pokedex_caught", "ankimon_pity_trackers"),
+    "user_data": (
+        "pokedex_seen",
+        "pokedex_caught",
+        "ankimon_pity_trackers",
+        "pending_mobile_encounter",
+    ),
 }
 _QUEUE = "pending_mobile_battles"
 _REWARDS = (
@@ -64,8 +69,14 @@ def _rows(conn, tables, *, subset=None):
 
 def _stamp(action, state):
     # Include the old rows as well. A corrupt receipt must not become an edit.
+    # Previewing another unfinished battle updates the snapshot without
+    # awarding anything, so don't let it block undoing the previous rewards.
     current = {
-        table: [state[table].get(key) for key, _ in rows]
+        table: [
+            state[table].get(key)
+            for key, _ in rows
+            if not (table == "user_data" and key == "pending_mobile_encounter")
+        ]
         for table, rows in action["before"].items()
     }
     return _hash(_encode([action["id"], action["kind"], action["before"], current]))
@@ -82,7 +93,7 @@ def _save(conn, action, state):
 @contextmanager
 def record(conn, kind):
     """Capture the before state once, at the first write of the reward transaction."""
-    tables = (_QUEUE,) if kind == "dismiss" else _REWARDS
+    tables = (_QUEUE, "user_data") if kind == "dismiss" else _REWARDS
     before = None
 
     def capture():

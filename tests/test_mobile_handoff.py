@@ -91,15 +91,15 @@ def test_a_battle_without_enough_reviews_waits_for_more(mobile, monkeypatch, cho
     """#1306: it used every waiting review, although nobody had fainted."""
     s = mobile
     _bash_turns(monkeypatch, s, lambda turn: True, win_on=5)
-    before = s.rows()
     shown = s.sync.resolve_next(
         "", s.db, s.settings, None, s.card, s.main, day_cutoff=1
     )
     assert shown["result"]["unfinished"] is True
     assert shown["result"]["remaining"] == 3
+    after_preview = s.rows()
     refused = s.commit(choice, shown["current_pending_outcome"])
     assert refused["success"] is False and "still waiting" in refused["error"]
-    assert s.rows() == before
+    assert s.rows() == after_preview
     assert s.undo.latest(s.db) is None
 
     _queue(s.db, 3, first=503)
@@ -129,16 +129,28 @@ def test_more_reviews_do_not_change_the_wild_pokemon(
 
     monkeypatch.setattr(s.sync, "_generate_encounter", generate)
     _queue(s.db, 1, first=600)
-    assert s.preview()["unfinished"]
+    first_preview = s.preview()
+    assert first_preview["unfinished"]
+    saved = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved is not None
     _queue(s.db, 30, first=601)
     battle = s.preview()
     assert not battle["unfinished"]
-    assert met[0] == met[1]
-    # Auto-Resolve All meets the one that the replay showed.
+    # Persistence keeps the exact saved encounter without re-rolling.
+    assert len(met) == 1
+    assert battle["enemy_pokemon"].id == saved["id"]
+    assert battle["enemy_pokemon"].level == saved["level"]
+    assert battle["enemy_pokemon"].individual_id == saved["individual_id"]
+    # Auto-Resolve All restores encounter #1 without re-rolling it.
     assert s.bulk()["success"]
-    assert met[2][0] == met[0][0]
-    first = s.db.get_mobile_history()[-1]
+    history = s.db.get_mobile_history()
+    saved_after = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    # Every encounter started was generated exactly once (no re-roll on #1).
+    assert len(met) == len(history) + (1 if saved_after is not None else 0)
+    first = history[-1]
     assert first["enemy_level"] == battle["enemy_pokemon"].level
+    if saved_after is not None:
+        assert saved_after["first_review_id"] != saved["first_review_id"]
 
 
 def test_only_a_paused_replay_holds_back_auto_resolve(mobile):
@@ -209,8 +221,8 @@ def test_auto_resolve_all_keeps_a_battle_it_cannot_finish(mobile, monkeypatch):
     s = mobile
     s.settings.set("mobile.resolution_mode", "manual")
     _scripted_battles(monkeypatch, s, 5, 5, 5)
-    before = s.rows()
     assert s.preview()["unfinished"]
+    before = s.rows()
     result = s.bulk()
     assert result["success"], result
     assert result["unfinished_reviews"] == 3
@@ -948,3 +960,319 @@ else:
                 ).fetchone()[0],
             )
             assert actual == expected, (action, phase)
+
+
+def test_save_sync_round_trips_pending_mobile_encounter_and_clears_stale_local(
+    peers, monkeypatch
+):
+    from Ankimon import save_sync
+    from Ankimon.functions import mobile_sync
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    a, b = peers
+    monkeypatch.setattr(
+        mobile_sync,
+        "_generate_encounter",
+        lambda *args, **kwargs: {
+            "name": "pikachu",
+            "id": 25,
+            "level": 12,
+            "ability": "Static",
+            "type": ["Electric"],
+            "base_stats": {
+                "hp": 35,
+                "atk": 55,
+                "def": 40,
+                "spa": 50,
+                "spd": 50,
+                "spe": 90,
+            },
+            "attacks": ["thunder-shock"],
+            "base_experience": 112,
+            "growth_rate": "medium-fast",
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "iv": {"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15},
+            "gender": "M",
+            "nature": "jolly",
+            "battle_status": "Fighting",
+            "tier": "Normal",
+            "ev_yield": {"spe": 2},
+            "shiny": False,
+        },
+    )
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+
+    def simulate(companion, enemy, user_move, enemy_move, reset, state, grade, **_):
+        return {"user_move": user_move}, None, 0, 1, 1, []
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", simulate)
+
+    with closing(AnkimonDB(db_path=a.target)) as db_a:
+        _queue(db_a, 2, first=500)
+        from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+        main_obj = PokemonObject(
+            type=["Normal"],
+            name="eevee",
+            id=133,
+            shiny=False,
+            level=5,
+            ability="Run Away",
+            gender="N",
+            growth_rate="medium-fast",
+            captured_date=None,
+            tier="Normal",
+            individual_id="abc",
+        )
+        db_a.save_main_pokemon(main_obj.to_dict())
+        preview = mobile_sync.resolve_next(
+            "",
+            db_a,
+            _Settings({"battle.cards_per_round": 1}),
+            None,
+            SimpleNamespace(level=1, xp=0, total_xp=0, cash=200),
+            main_obj,
+            day_cutoff=1,
+        )
+        assert preview["result"]["unfinished"] is True
+        saved_on_a = db_a.get_user_data(mobile_sync.PENDING_MOBILE_ENCOUNTER_KEY)
+        assert saved_on_a is not None
+
+    with closing(AnkimonDB(db_path=b.target)) as db_b:
+        db_b.set_user_data(
+            mobile_sync.PENDING_MOBILE_ENCOUNTER_KEY,
+            {"id": 999, "name": "stale-local", "first_review_id": 500},
+        )
+
+    assert a.publish()
+    view = b.inspect()
+    b.choose(view, view.heads[0].id)
+    boot(b)
+    assert save_sync._local(a.target)[0] == save_sync._local(b.target)[0]
+    with closing(AnkimonDB(db_path=b.target)) as db_b:
+        assert (
+            db_b.get_user_data(mobile_sync.PENDING_MOBILE_ENCOUNTER_KEY) == saved_on_a
+        )
+
+    with closing(AnkimonDB(db_path=a.target)) as db_a:
+        assert mobile_sync.dismiss_mobile_reviews(db_a) == 2
+        assert db_a.get_user_data(mobile_sync.PENDING_MOBILE_ENCOUNTER_KEY) is None
+
+    assert a.publish()
+    assert b.receive_at_startup()
+    with closing(AnkimonDB(db_path=b.target)) as db_b:
+        assert db_b.get_user_data(mobile_sync.PENDING_MOBILE_ENCOUNTER_KEY) is None
+
+
+def test_undo_restores_pending_mobile_encounter_on_resolve_and_dismiss(
+    mobile, monkeypatch
+):
+    s = mobile
+    with s.db._get_connection() as conn:
+        conn.execute("DELETE FROM pending_mobile_battles")
+    _bash_turns(monkeypatch, s, lambda turn: True, win_on=4)
+    wild = s.sync._generate_encounter()
+    monkeypatch.setattr(
+        s.sync, "_generate_encounter", lambda *args, **kwargs: {**wild, "level": 42}
+    )
+
+    _queue(s.db, 2, first=600)
+    assert s.preview()["unfinished"]
+    saved_snapshot = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved_snapshot is not None and saved_snapshot["level"] == 42
+
+    # 1. Dismiss clears pending_mobile_encounter; Undo restores it.
+    before_dismiss = s.rows()
+    assert s.sync.dismiss_mobile_reviews(s.db) == 2
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) is None
+    s.undo.undo(s.db, s.undo.latest(s.db)["id"])
+    assert s.rows() == before_dismiss
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) == saved_snapshot
+
+    # 2. Resolve All clears pending_mobile_encounter; Undo restores it even after team edits.
+    _queue(s.db, 2, first=602)
+    before_bulk = s.rows()
+    result = s.bulk()
+    assert result["success"] and result["resolved"] == 1
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) is None
+    s.undo.undo(s.db, s.undo.latest(s.db)["id"])
+    assert s.rows() == before_bulk
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) == saved_snapshot
+
+    # Replaying after Undo still uses the locked encounter without re-rolling.
+    monkeypatch.setattr(
+        s.sync,
+        "_generate_encounter",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("re-rolled")),
+    )
+    reopened = s.preview()
+    assert not reopened["unfinished"]
+    assert reopened["enemy_pokemon"].level == 42
+
+
+def test_previewing_next_unfinished_battle_does_not_block_undo(mobile, monkeypatch):
+    s = mobile
+    with s.db._get_connection() as conn:
+        conn.execute("DELETE FROM pending_mobile_battles")
+    _bash_turns(monkeypatch, s, lambda turn: True, win_on=4)
+    wild = s.sync._generate_encounter()
+    levels = iter([42, 77])
+    monkeypatch.setattr(
+        s.sync,
+        "_generate_encounter",
+        lambda *args, **kwargs: {**wild, "level": next(levels)},
+    )
+
+    _queue(s.db, 2, first=600)
+    assert s.preview()["unfinished"]
+    saved_a = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved_a is not None and saved_a["level"] == 42
+
+    _queue(s.db, 3, first=602)
+    battle_a = s.preview()
+    assert not battle_a["unfinished"]
+    before_commit = s.rows()
+    assert s.commit("defeat", battle_a)["success"]
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) is None
+
+    # Previewing the remaining review as an unfinished battle B writes a new
+    # snapshot without awarding anything; A's rewards must remain undoable.
+    assert s.preview()["unfinished"]
+    saved_b = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved_b is not None and saved_b["level"] == 77
+
+    assert s.undo.undo(s.db, s.undo.latest(s.db)["id"]) == 4
+    assert s.rows() == before_commit
+    assert s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY) == saved_a
+
+
+def test_pending_encounter_restores_turn_one_rng_state_across_replay_and_bulk(
+    mobile, monkeypatch
+):
+    s = mobile
+    s.sync.dismiss_mobile_reviews(s.db)
+    s.main.attacks = ["tackle", "scratch", "bite", "quickattack"]
+    s.db.save_main_pokemon(s.main.to_dict())
+
+    wild = {
+        **s.sync._generate_encounter(),
+        "level": 18,
+        "attacks": ["growl", "leer", "tailwhip", "sandattack"],
+    }
+
+    def generate(*args, **kwargs):
+        # Consume random draws as real encounter generation does.
+        for _ in range(17):
+            random.random()
+        return dict(wild)
+
+    monkeypatch.setattr(s.sync, "_generate_encounter", generate)
+
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+    recorded = []
+
+    def simulate(companion, enemy, user_move, enemy_move, reset, state, grade, **_):
+        turn = (state or 0) + 1
+        roll = random.random()
+        recorded.append((turn, user_move, enemy_move, roll))
+        if turn >= 4:
+            enemy.hp = 0
+        else:
+            enemy.hp = max(1, enemy.max_hp - turn * 3)
+        return {"user_move": user_move, "user_move_landed": True}, turn, 0, 1, 0, []
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", simulate)
+
+    _queue(s.db, 2, first=700)
+    first_shown = s.sync.resolve_next(
+        "", s.db, s.settings, None, s.card, s.main, day_cutoff=1
+    )
+    assert first_shown["result"]["unfinished"] is True
+    first_prefix_turns = list(first_shown["result"]["turns"])
+    first_prefix_rng = list(recorded)
+    assert len(first_prefix_rng) == 2
+    saved = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved is not None and "rng_state" in saved
+
+    _queue(s.db, 2, first=702)
+    recorded.clear()
+    second_shown = s.sync.resolve_next(
+        "", s.db, s.settings, None, s.card, s.main, day_cutoff=1
+    )
+    assert second_shown["result"]["unfinished"] is False
+    assert second_shown["result"]["turns"][:2] == first_prefix_turns
+    assert recorded[:2] == first_prefix_rng
+
+    recorded.clear()
+    bulk_result = s.bulk()
+    assert bulk_result["success"] and bulk_result["resolved"] == 1
+    assert recorded[:2] == first_prefix_rng
+
+
+def test_blocked_commit_on_standalone_pending_encounter_rolls_back(mobile):
+    """A SQLITE_BUSY failure at COMMIT must roll back so later writes are not blocked."""
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+    s = mobile
+    s.db._get_connection()._conn.execute("PRAGMA busy_timeout=50")
+    enemy = PokemonObject(
+        type=["Normal"],
+        name="eevee",
+        id=133,
+        shiny=False,
+        level=5,
+        ability="Run Away",
+        gender="N",
+        growth_rate="medium-fast",
+        captured_date=None,
+        tier="Normal",
+        individual_id="wild-busy-1",
+    )
+    with closing(type(s.db)(db_path=s.db.db_path)) as other:
+        other_conn = other._get_connection()
+        other_conn._conn.execute("PRAGMA busy_timeout=50")
+        # Hold a rollback-journal SHARED lock so COMMIT fails with SQLITE_BUSY
+        # after the INSERT succeeds with a RESERVED lock.
+        other_conn._conn.execute("BEGIN")
+        other_conn._conn.execute("SELECT 1 FROM user_data").fetchone()
+        try:
+            assert (
+                s.sync._save_pending_encounter(s.db, enemy, first_review_id=700)
+                is False
+            )
+            assert not s.db._get_connection()._conn.in_transaction
+        finally:
+            other_conn._conn.rollback()
+
+        assert other.set_config_value("trainer.cash", 77)
+    assert s.db.get_config_value("trainer.cash") == 77
+
+
+@pytest.mark.parametrize("spread", ["ev", "iv"])
+def test_load_pending_encounter_rejects_partial_ev_or_iv(mobile, spread):
+    """A saved snapshot missing any of the 6 stats must be ignored instead of crashing replay."""
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+    s = mobile
+    enemy = PokemonObject(
+        type=["Normal"],
+        name="eevee",
+        id=133,
+        shiny=False,
+        level=5,
+        ability="Run Away",
+        gender="N",
+        growth_rate="medium-fast",
+        captured_date=None,
+        tier="Normal",
+        individual_id="wild-partial-spread",
+    )
+    assert s.sync._save_pending_encounter(s.db, enemy, first_review_id=700) is True
+    saved = s.db.get_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY)
+    assert saved is not None
+    assert s.sync._load_pending_encounter(s.db, first_review_id=700) is not None
+
+    corrupted = dict(saved)
+    corrupted[spread] = {"hp": 0}
+    s.db.set_user_data(s.sync.PENDING_MOBILE_ENCOUNTER_KEY, corrupted)
+    assert s.sync._load_pending_encounter(s.db, first_review_id=700) is None

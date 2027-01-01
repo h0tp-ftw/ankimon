@@ -1000,6 +1000,340 @@ def _save_encounter_count(conn, count):
     )
 
 
+PENDING_MOBILE_ENCOUNTER_KEY = "pending_mobile_encounter"
+_PENDING_ENCOUNTER_BASE_STATS = ("hp", "atk", "def", "spa", "spd", "spe")
+_PENDING_ENCOUNTER_OPTIONAL_FIELDS = ("mega", "special_form")
+
+
+def _is_plain_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _review_seed_id(review) -> int | None:
+    if not isinstance(review, dict):
+        return None
+    val = review.get("revlog_id") or review.get("id")
+    return int(val) if _is_plain_int(val) else None
+
+
+def _valid_base_experience(value, level: int) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return False
+    try:
+        return math.isfinite(value * level)
+    except OverflowError:
+        return False
+
+
+def _serialize_rng_state(state) -> list | None:
+    if not isinstance(state, (tuple, list)) or len(state) != 3:
+        return None
+    version, mt_state, gauss_next = state
+    if not _is_plain_int(version) or version != 3:
+        return None
+    if not isinstance(mt_state, (tuple, list)) or len(mt_state) != 625:
+        return None
+    if not all(_is_plain_int(x) for x in mt_state):
+        return None
+    if gauss_next is not None and (
+        isinstance(gauss_next, bool)
+        or not isinstance(gauss_next, (int, float))
+        or not math.isfinite(gauss_next)
+    ):
+        return None
+    return [
+        int(version),
+        [int(x) for x in mt_state],
+        None if gauss_next is None else float(gauss_next),
+    ]
+
+
+def _deserialize_rng_state(raw):
+    serialized = _serialize_rng_state(raw)
+    if serialized is None:
+        return None
+    mt_state = serialized[1]
+    if not (0 <= mt_state[-1] <= 624):
+        return None
+    if not all(0 <= x <= 0xFFFFFFFF for x in mt_state[:-1]):
+        return None
+    return (serialized[0], tuple(mt_state), serialized[2])
+
+
+def _serialize_pending_encounter(
+    enemy, *, first_review_id: int | None = None, rng_state=None
+) -> dict:
+    """Build a plain JSON-serialisable snapshot of an unfinished wild encounter."""
+    max_hp = getattr(enemy, "max_hp", None)
+    hp = getattr(enemy, "hp", None)
+    if hp is None:
+        hp = getattr(enemy, "current_hp", None)
+    if isinstance(hp, bool) or not isinstance(hp, (int, float)):
+        hp = (
+            max_hp
+            if not isinstance(max_hp, bool) and isinstance(max_hp, (int, float))
+            else 1
+        )
+    hp_int = int(hp)
+    if not isinstance(max_hp, bool) and isinstance(max_hp, (int, float)):
+        max_hp_int = max(1, int(max_hp))
+        hp_int = max(1, min(hp_int, max_hp_int))
+    else:
+        max_hp_int = max(1, hp_int)
+        hp_int = max(1, hp_int)
+
+    def _plain_dict(val):
+        return {str(k): v for k, v in val.items()} if isinstance(val, dict) else {}
+
+    def _plain_list(val):
+        return list(val) if isinstance(val, (list, tuple, set)) else []
+
+    snapshot = {
+        "name": str(getattr(enemy, "name", "")),
+        "id": int(getattr(enemy, "id", 0)),
+        "level": int(getattr(enemy, "level", 1)),
+        "ability": getattr(enemy, "ability", None),
+        "type": _plain_list(getattr(enemy, "type", [])),
+        "base_stats": _plain_dict(getattr(enemy, "base_stats", {})),
+        "attacks": _plain_list(getattr(enemy, "attacks", [])),
+        "base_experience": getattr(enemy, "base_experience", 0),
+        "growth_rate": getattr(enemy, "growth_rate", "medium-fast"),
+        "ev": _plain_dict(getattr(enemy, "ev", {})),
+        "iv": _plain_dict(getattr(enemy, "iv", {})),
+        "gender": getattr(enemy, "gender", "N"),
+        "nature": getattr(enemy, "nature", "serious"),
+        "battle_status": getattr(enemy, "battle_status", "Fighting"),
+        "tier": getattr(enemy, "tier", "Normal"),
+        "ev_yield": _plain_dict(getattr(enemy, "ev_yield", {})),
+        "shiny": bool(getattr(enemy, "shiny", False)),
+        "individual_id": str(getattr(enemy, "individual_id", "") or uuid.uuid4()),
+        "current_hp": hp_int,
+        "remaining_hp": hp_int,
+        "max_hp": max_hp_int,
+    }
+    for field in _PENDING_ENCOUNTER_OPTIONAL_FIELDS:
+        if hasattr(enemy, field):
+            val = getattr(enemy, field)
+            if val is not None:
+                snapshot[field] = val
+    if _is_plain_int(first_review_id):
+        snapshot["first_review_id"] = int(first_review_id)
+    if rng_state is not None:
+        serialized_rng = _serialize_rng_state(rng_state)
+        if serialized_rng is not None:
+            snapshot["rng_state"] = serialized_rng
+    json.dumps(snapshot, allow_nan=False)
+    return snapshot
+
+
+def _load_pending_encounter(
+    db, *, first_review_id: int | None = None, logger=None
+) -> dict | None:
+    """Load and validate a saved unfinished mobile encounter without deleting it."""
+    if db is None:
+        return None
+    try:
+        data = db.get_user_data(PENDING_MOBILE_ENCOUNTER_KEY, None)
+    except Exception as error:
+        if logger:
+            logger.log("warning", f"Could not load unfinished mobile battle: {error}")
+        return None
+    if not isinstance(data, dict):
+        return None
+    saved_review_id = data.get("first_review_id")
+    if saved_review_id is not None and not _is_plain_int(saved_review_id):
+        return None
+    if saved_review_id != first_review_id:
+        return None
+    name = data.get("name")
+    pkmn_id = data.get("id")
+    level = data.get("level")
+    if not isinstance(name, str) or not name:
+        return None
+    if not _is_plain_int(pkmn_id) or pkmn_id <= 0:
+        return None
+    if not _is_plain_int(level) or level < 1:
+        return None
+    base_stats = data.get("base_stats")
+    if not isinstance(base_stats, dict) or not all(
+        _is_plain_int(base_stats.get(s)) and base_stats[s] > 0
+        for s in _PENDING_ENCOUNTER_BASE_STATS
+    ):
+        return None
+    for spread in ("ev", "iv"):
+        values = data.get(spread)
+        if values is None:
+            continue
+        if not isinstance(values, dict) or not all(
+            _is_plain_int(values.get(s)) and values[s] >= 0
+            for s in _PENDING_ENCOUNTER_BASE_STATS
+        ):
+            return None
+    ability = data.get("ability")
+    if ability is not None and not isinstance(ability, str):
+        return None
+    current_hp = data.get("current_hp")
+    if not _is_plain_int(current_hp) or current_hp <= 0:
+        return None
+    max_hp = data.get("max_hp")
+    if max_hp is not None and (not _is_plain_int(max_hp) or max_hp < 1):
+        return None
+    base_experience = data.get("base_experience", 0)
+    if not _valid_base_experience(base_experience, level):
+        return None
+    ev_yield = data.get("ev_yield", {})
+    if not isinstance(ev_yield, dict) or not all(
+        _is_plain_int(v) and v >= 0 for v in ev_yield.values()
+    ):
+        return None
+    for str_field in (
+        "gender",
+        "nature",
+        "growth_rate",
+        "tier",
+        "battle_status",
+        "individual_id",
+    ):
+        val = data.get(str_field)
+        if val is not None and not isinstance(val, str):
+            return None
+    if "shiny" in data and not isinstance(data.get("shiny"), bool):
+        return None
+    try:
+        from ..poke_engine_hooks import is_engine_move, is_engine_type
+    except Exception:
+        return None
+    types = data.get("type")
+    if not isinstance(types, list) or not types:
+        return None
+    if not all(isinstance(t, str) and is_engine_type(t) for t in types):
+        return None
+    attacks = data.get("attacks")
+    if not isinstance(attacks, list) or not attacks:
+        return None
+    if not all(isinstance(m, str) and is_engine_move(m) for m in attacks):
+        return None
+    validated = dict(data)
+    validated["base_stats"] = dict(base_stats)
+    validated["type"] = list(types)
+    validated["attacks"] = list(attacks)
+    validated["base_experience"] = base_experience
+    validated["ev_yield"] = dict(ev_yield)
+    validated["ev"] = (
+        dict(data["ev"])
+        if isinstance(data.get("ev"), dict)
+        else {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+    )
+    validated["iv"] = (
+        dict(data["iv"])
+        if isinstance(data.get("iv"), dict)
+        else {"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15}
+    )
+    if "rng_state" in data and data.get("rng_state") is not None:
+        rng_state = _deserialize_rng_state(data.get("rng_state"))
+        if rng_state is None:
+            return None
+        validated["rng_state"] = rng_state
+    else:
+        validated.pop("rng_state", None)
+    return validated
+
+
+def _restore_pending_enemy(saved: dict):
+    """Hydrate a validated pending encounter dict into a PokemonObject at full HP."""
+    from ..pyobj.pokemon_obj import PokemonObject
+
+    enemy = PokemonObject(
+        type=saved["type"],
+        name=saved["name"],
+        id=saved["id"],
+        shiny=bool(saved.get("shiny", False)),
+        level=saved["level"],
+        ability=saved.get("ability"),
+        gender=saved.get("gender") or "N",
+        growth_rate=saved.get("growth_rate") or "medium-fast",
+        captured_date=None,
+        tier=saved.get("tier") or "Normal",
+        individual_id=saved.get("individual_id") or str(uuid.uuid4()),
+        base_stats=saved["base_stats"],
+        attacks=saved["attacks"],
+        base_experience=saved.get("base_experience", 0),
+        ev=saved["ev"],
+        iv=saved["iv"],
+        battle_status=saved.get("battle_status") or "Fighting",
+        ev_yield=saved["ev_yield"],
+        nature=saved.get("nature") or "serious",
+    )
+    for field in _PENDING_ENCOUNTER_OPTIONAL_FIELDS:
+        if field in saved:
+            setattr(enemy, field, saved[field])
+    max_hp_val = getattr(enemy, "max_hp", saved.get("max_hp", saved["current_hp"]))
+    if (
+        isinstance(max_hp_val, bool)
+        or not isinstance(max_hp_val, (int, float))
+        or max_hp_val < 1
+    ):
+        max_hp_val = max(1, int(saved.get("max_hp", saved["current_hp"])))
+    # Unfinished reviews remain pending in the queue and replay deterministically
+    # from turn 1 (#1451), so restore the locked wild Pokémon at starting max_hp
+    # (never pre-subtracting remaining_hp, which would re-apply prior damage on
+    # repeated preview()/resolve_all() calls).
+    start_hp = max(1, int(max_hp_val))
+    enemy.hp = start_hp
+    if hasattr(enemy, "current_hp"):
+        enemy.current_hp = start_hp
+    return enemy
+
+
+def _save_pending_encounter(
+    db,
+    enemy,
+    *,
+    first_review_id: int | None = None,
+    rng_state=None,
+    conn=None,
+    logger=None,
+) -> bool:
+    """Persist an unfinished mobile battle without ever crashing the battle."""
+    if db is None or enemy is None:
+        return False
+    try:
+        snapshot = _serialize_pending_encounter(
+            enemy, first_review_id=first_review_id, rng_state=rng_state
+        )
+        if conn is not None:
+            conn.execute("SAVEPOINT pending_mobile_encounter_sp")
+            try:
+                db._write_user_data(
+                    conn.cursor(), PENDING_MOBILE_ENCOUNTER_KEY, snapshot
+                )
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK TO SAVEPOINT pending_mobile_encounter_sp")
+                    conn.execute("RELEASE SAVEPOINT pending_mobile_encounter_sp")
+                except Exception:
+                    pass
+                raise
+            conn.execute("RELEASE SAVEPOINT pending_mobile_encounter_sp")
+        else:
+            with db._get_connection() as owned_conn:
+                with owned_conn.cursor() as cursor:
+                    db._write_user_data(cursor, PENDING_MOBILE_ENCOUNTER_KEY, snapshot)
+        return True
+    except Exception as error:
+        if logger:
+            logger.log("warning", f"Could not save unfinished mobile battle: {error}")
+        return False
+
+
+def _clear_pending_encounter(conn) -> None:
+    """Delete any saved unfinished mobile encounter inside the caller's transaction."""
+    conn.execute(
+        "DELETE FROM user_data WHERE key = ?",
+        (PENDING_MOBILE_ENCOUNTER_KEY,),
+    )
+
+
 def _seed_encounter(first_review):
     """Seed from the review that starts the encounter.
 
@@ -1290,6 +1624,7 @@ def dismiss_mobile_reviews(db):
             "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0",
             (int(time.time() * 1000),),
         ).rowcount
+        _clear_pending_encounter(conn)
     return count
 
 
@@ -1582,45 +1917,66 @@ def _run_mobile_battles_impl(
         from ..business import calc_experience
 
         first_review = all_unresolved[0]
+        first_review_key = _review_seed_id(first_review)
         encounter_idx = _encounter_count(db, cards_per_round, resolved_count)
         _seed_encounter(first_review)
         temp_tracker = TempTracker(
             initial_reviews + (encounter_idx + 1) * cards_per_round
         )
 
-        enc_data = _generate_encounter(
-            stable_max_level,
-            temp_tracker,
-            collected_ids,
-            settings_obj,
-            None,
-            trainer_card,
-            main_pokemon,
+        current_enemy_pokemon = None
+        turn_one_rng_state = None
+        saved_encounter = _load_pending_encounter(
+            db, first_review_id=first_review_key, logger=logger
         )
-        adjusted_level = max(
-            1, active_max_level + (enc_data["level"] - stable_max_level)
-        )
-        current_enemy_pokemon = PokemonObject(
-            type=enc_data["type"],
-            name=enc_data["name"],
-            id=enc_data["id"],
-            shiny=enc_data["shiny"],
-            level=adjusted_level,
-            ability=enc_data["ability"],
-            gender=enc_data["gender"],
-            growth_rate=enc_data["growth_rate"],
-            captured_date=None,
-            tier=enc_data["tier"],
-            individual_id=str(uuid.uuid4()),
-            base_stats=enc_data["base_stats"],
-            attacks=enc_data["attacks"],
-            base_experience=enc_data["base_experience"],
-            ev=enc_data["ev"],
-            iv=enc_data["iv"],
-            battle_status=enc_data["battle_status"],
-            ev_yield=enc_data["ev_yield"],
-            nature=enc_data["nature"],
-        )
+        if saved_encounter is not None:
+            try:
+                current_enemy_pokemon = _restore_pending_enemy(saved_encounter)
+                turn_one_rng_state = saved_encounter.get("rng_state")
+            except Exception as error:
+                if logger:
+                    logger.log(
+                        "warning",
+                        f"Could not restore unfinished mobile battle: {error}",
+                    )
+                current_enemy_pokemon = None
+                turn_one_rng_state = None
+
+        if current_enemy_pokemon is None:
+            enc_data = _generate_encounter(
+                stable_max_level,
+                temp_tracker,
+                collected_ids,
+                settings_obj,
+                None,
+                trainer_card,
+                main_pokemon,
+            )
+            adjusted_level = max(
+                1, active_max_level + (enc_data["level"] - stable_max_level)
+            )
+            current_enemy_pokemon = PokemonObject(
+                type=enc_data["type"],
+                name=enc_data["name"],
+                id=enc_data["id"],
+                shiny=enc_data["shiny"],
+                level=adjusted_level,
+                ability=enc_data["ability"],
+                gender=enc_data["gender"],
+                growth_rate=enc_data["growth_rate"],
+                captured_date=None,
+                tier=enc_data["tier"],
+                individual_id=str(uuid.uuid4()),
+                base_stats=enc_data["base_stats"],
+                attacks=enc_data["attacks"],
+                base_experience=enc_data["base_experience"],
+                ev=enc_data["ev"],
+                iv=enc_data["iv"],
+                battle_status=enc_data["battle_status"],
+                ev_yield=enc_data["ev_yield"],
+                nature=enc_data["nature"],
+            )
+            turn_one_rng_state = random.getstate()
 
         selected_override = None
         if companion_override_id:
@@ -1689,6 +2045,11 @@ def _run_mobile_battles_impl(
         ):
             lucky_egg_boost = 1.5
 
+        if turn_one_rng_state is not None:
+            random.setstate(turn_one_rng_state)
+        else:
+            turn_one_rng_state = random.getstate()
+
         chunk_idx = 0
         while chunk_idx < len(all_unresolved):
             chunk = all_unresolved[chunk_idx : chunk_idx + cards_per_round]
@@ -1733,9 +2094,17 @@ def _run_mobile_battles_impl(
             if comp_hp_after <= 0 or enemy_hp_after <= 0:
                 break
 
-        # The reviews ran out first. They all stay in the queue: the encounter is
-        # seeded, so the same battle goes on from here once there are more.
+        # The reviews ran out first. They all stay in the queue, and the wild
+        # Pokémon is saved so the next sync replays against it.
         unfinished = comp_hp_after > 0 and enemy_hp_after > 0
+        if unfinished:
+            _save_pending_encounter(
+                db,
+                current_enemy_pokemon,
+                first_review_id=first_review_key,
+                rng_state=turn_one_rng_state,
+                logger=logger,
+            )
 
         # Calculate rewards
         battle_xp = 0
@@ -1978,6 +2347,9 @@ def _run_mobile_battles_impl(
     utils.load_collected_pokemon_ids = lambda: collected_ids
 
     current_enemy_pokemon = None
+    current_enemy_first_review_id = None
+    turn_one_rng_state = None
+    pending_encounter_cleared = False
     mutator_full_reset = 1
     engine_state = None
 
@@ -2092,42 +2464,77 @@ def _run_mobile_battles_impl(
                     current_encounter_reviews = len(current_turn_reviews)
                     uses_before_battle = {k: list(v) for k, v in move_uses.items()}
 
+                    current_enemy_first_review_id = _review_seed_id(
+                        current_turn_reviews[0]
+                    )
                     _seed_encounter(current_turn_reviews[0])
                     encounter_idx += 1
+                    turn_one_rng_state = None
 
-                    enc_data = _generate_encounter(
-                        stable_max_level,
-                        temp_tracker,
-                        collected_ids,
-                        settings_obj,
-                        None,
-                        trainer_card,
-                        main_pokemon,
+                    saved_encounter = (
+                        None
+                        if pending_encounter_cleared
+                        else _load_pending_encounter(
+                            db,
+                            first_review_id=current_enemy_first_review_id,
+                            logger=logger,
+                        )
                     )
-                    adjusted_level = max(
-                        1, active_max_level + (enc_data["level"] - stable_max_level)
-                    )
-                    current_enemy_pokemon = PokemonObject(
-                        type=enc_data["type"],
-                        name=enc_data["name"],
-                        id=enc_data["id"],
-                        shiny=enc_data["shiny"],
-                        level=adjusted_level,
-                        ability=enc_data["ability"],
-                        gender=enc_data["gender"],
-                        growth_rate=enc_data["growth_rate"],
-                        captured_date=None,
-                        tier=enc_data["tier"],
-                        individual_id=str(uuid.uuid4()),
-                        base_stats=enc_data["base_stats"],
-                        attacks=enc_data["attacks"],
-                        base_experience=enc_data["base_experience"],
-                        ev=enc_data["ev"],
-                        iv=enc_data["iv"],
-                        battle_status=enc_data["battle_status"],
-                        ev_yield=enc_data["ev_yield"],
-                        nature=enc_data["nature"],
-                    )
+                    if saved_encounter is not None:
+                        try:
+                            current_enemy_pokemon = _restore_pending_enemy(
+                                saved_encounter
+                            )
+                            turn_one_rng_state = saved_encounter.get("rng_state")
+                        except Exception as error:
+                            if logger:
+                                logger.log(
+                                    "warning",
+                                    f"Could not restore unfinished mobile battle: {error}",
+                                )
+                            current_enemy_pokemon = None
+                            turn_one_rng_state = None
+
+                    if current_enemy_pokemon is None:
+                        enc_data = _generate_encounter(
+                            stable_max_level,
+                            temp_tracker,
+                            collected_ids,
+                            settings_obj,
+                            None,
+                            trainer_card,
+                            main_pokemon,
+                        )
+                        adjusted_level = max(
+                            1,
+                            active_max_level + (enc_data["level"] - stable_max_level),
+                        )
+                        current_enemy_pokemon = PokemonObject(
+                            type=enc_data["type"],
+                            name=enc_data["name"],
+                            id=enc_data["id"],
+                            shiny=enc_data["shiny"],
+                            level=adjusted_level,
+                            ability=enc_data["ability"],
+                            gender=enc_data["gender"],
+                            growth_rate=enc_data["growth_rate"],
+                            captured_date=None,
+                            tier=enc_data["tier"],
+                            individual_id=str(uuid.uuid4()),
+                            base_stats=enc_data["base_stats"],
+                            attacks=enc_data["attacks"],
+                            base_experience=enc_data["base_experience"],
+                            ev=enc_data["ev"],
+                            iv=enc_data["iv"],
+                            battle_status=enc_data["battle_status"],
+                            ev_yield=enc_data["ev_yield"],
+                            nature=enc_data["nature"],
+                        )
+                        turn_one_rng_state = random.getstate()
+                    if turn_one_rng_state is not None:
+                        random.setstate(turn_one_rng_state)
+                    else:
+                        turn_one_rng_state = random.getstate()
                     main_pokemon_clone = select_best_companion(
                         team_clones, current_enemy_pokemon
                     )
@@ -2275,6 +2682,7 @@ def _run_mobile_battles_impl(
                     reviews_spent_for_resolved += current_encounter_reviews
                     resolved_encounters += 1
                     current_enemy_pokemon = None
+                    pending_encounter_cleared = True
                     for c in team_clones:
                         _heal_to_full(c)
 
@@ -2288,6 +2696,7 @@ def _run_mobile_battles_impl(
                     reviews_spent_for_resolved += current_encounter_reviews
                     resolved_encounters += 1
                     current_enemy_pokemon = None
+                    pending_encounter_cleared = True
                     for c in team_clones:
                         _heal_to_full(c)
 
@@ -2423,6 +2832,18 @@ def _run_mobile_battles_impl(
 
         if encounters_fought:
             _save_encounter_count(db._get_connection(), encounter_idx)
+
+        if current_enemy_pokemon is not None:
+            _save_pending_encounter(
+                db,
+                current_enemy_pokemon,
+                first_review_id=current_enemy_first_review_id,
+                rng_state=turn_one_rng_state,
+                conn=db._get_connection(),
+                logger=logger,
+            )
+        elif resolved_encounters:
+            _clear_pending_encounter(db._get_connection())
 
         if after_commit is None:
             _publish_mobile_queue(db, logger, collection_changed=bool(caught_count))
@@ -2791,6 +3212,7 @@ def commit_replay_outcome(
                     raise StaleMobileReplay("This mobile battle is no longer pending.")
 
                 _save_encounter_count(conn, count + 1)
+                _clear_pending_encounter(conn)
 
             # 5. Save to mobile history
             comp_name = outcome_data.get("companion_name")
