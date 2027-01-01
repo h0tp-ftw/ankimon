@@ -440,16 +440,28 @@ class PokemonObject:
                 ):
                     return self.nickname
 
+            special_form = getattr(self, "special_form", None)
+            if special_form:
+                from ..functions.cosmetic_forms import append_cosmetic_form
+
+                return append_cosmetic_form(pretty_name, special_form)
+
             return pretty_name
         except Exception:
             try:
                 from ..functions.pokedex_functions import get_pretty_name_for_name
 
-                return (
+                base = (
                     self.nickname
                     if self.nickname
                     else get_pretty_name_for_name(self.name)
                 )
+                special_form = getattr(self, "special_form", None)
+                if not self.nickname and special_form:
+                    from ..functions.cosmetic_forms import append_cosmetic_form
+
+                    return append_cosmetic_form(base, special_form)
+                return base
             except Exception:
                 return self.nickname if self.nickname else self.name.title()
 
@@ -828,10 +840,17 @@ class PokemonObject:
         # condition or stat stages, so without this the incoming Pokémon would
         # take over the outgoing one's poison, confusion or boosts.
         outgoing_id = getattr(self, "individual_id", None)
+        outgoing_species = getattr(self, "id", None)
         # to_dict() has neither. For the same Pokémon, that takes nothing away.
         if "gift_id" in kwargs or kwargs.get("individual_id", outgoing_id) != outgoing_id:
             self.gift_id = kwargs.get("gift_id")
             self.gift_from = kwargs.get("gift_from")
+        if (
+            "special_form" in kwargs
+            or kwargs.get("individual_id", outgoing_id) != outgoing_id
+            or kwargs.get("id", outgoing_species) != outgoing_species
+        ):
+            self.special_form = kwargs.get("special_form")
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
             if bench:
                 bench_outgoing(self)

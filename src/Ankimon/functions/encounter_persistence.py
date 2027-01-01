@@ -264,8 +264,9 @@ def apply_saved_encounter(pokemon, data: dict) -> None:
     ``update_stats`` recomputes max HP and clamps ``current_hp`` into
     ``[0, max_hp]``, so a hand-edited value can't produce an impossible HP.
     """
+    payload = {"special_form": None, **data}
     pokemon.update_stats(
-        **data,
+        **payload,
         stat_stages={
             "atk": 0,
             "def": 0,

@@ -1417,6 +1417,8 @@ def new_pokemon(
         is_shiny,
         nature,
     ) = generate_random_pokemon(roll_level, ankimon_tracker_obj, **roll_kwargs)
+    from .cosmetic_forms import roll_cosmetic_form
+
     replaces_spinda = pokemon.id == SPINDA_ID
     pokemon_data = {
         "name": name,
@@ -1449,6 +1451,7 @@ def new_pokemon(
         "tier": tier,
         "ev_yield": ev_yield,
         "shiny": is_shiny,
+        "special_form": roll_cosmetic_form(pkmn_id),
     }
     pokemon.update_stats(**pokemon_data)
     max_hp = pokemon.calculate_max_hp()
@@ -2071,7 +2074,9 @@ def save_caught_pokemon(
             "captured_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "individual_id": str(uuid.uuid4()),
             "mega": False,
-            "special_form": None,
+            "special_form": _normalize_saved_cosmetic_form(
+                getattr(enemy_pokemon, "special_form", None)
+            ),
             "is_favorite": False,
             "held_item": None,
             "current_hp": _max_hp,
@@ -2231,6 +2236,29 @@ def is_on_catch_wishlist(pokemon_id: int, wishlist) -> bool:
     return pokemon_id in wishlist or species_id in wishlist
 
 
+def _normalize_saved_cosmetic_form(value):
+    from .cosmetic_forms import normalize_cosmetic_form
+
+    return normalize_cosmetic_form(value)
+
+
+def _should_auto_catch_cosmetic_form(enemy_pokemon: PokemonObject) -> bool:
+    """True when the cosmetic-form toggle is on and this form isn't owned yet."""
+    if not settings_obj.get("battle.auto_catch_cosmetic_forms", False):
+        return False
+    special_form = getattr(enemy_pokemon, "special_form", None)
+    if not special_form or services.db is None:
+        return False
+    from .cosmetic_forms import is_unowned_cosmetic_form
+
+    return is_unowned_cosmetic_form(
+        services.db,
+        enemy_pokemon.id,
+        special_form,
+        include_history=not auto_catch_uses_collection(settings_obj),
+    )
+
+
 def _enemy_protected_by_auto_catch(enemy_pokemon: PokemonObject) -> bool:
     """Whether enemy_pokemon's tier is covered by an "always auto-catch" setting.
 
@@ -2370,6 +2398,11 @@ def handle_enemy_faint(
     # without it), so compute it here rather than unconditionally at the
     # top of the function.
     should_catch_always = _enemy_protected_by_auto_catch(enemy_pokemon)
+    unowned_cosmetic = (
+        _should_auto_catch_cosmetic_form(enemy_pokemon)
+        if auto_battle_setting in (2, 3)
+        else False
+    )
 
     # --- Normal auto-battle logic (no override) ---
     # Every branch below except the manual-mode else calls new_pokemon(),
@@ -2383,7 +2416,12 @@ def handle_enemy_faint(
             collected = services.db.owns_pokemon_id(enemy_id)
         else:
             collected = enemy_id in load_collected_pokemon_ids()
-        if not collected or enemy_pokemon.shiny or should_catch_always:
+        if (
+            not collected
+            or enemy_pokemon.shiny
+            or should_catch_always
+            or unowned_cosmetic
+        ):
             ankimon_tracker_obj.faint_processed = True
             catch_pokemon(
                 enemy_pokemon,
@@ -2420,7 +2458,7 @@ def handle_enemy_faint(
             enemy_pokemon, test_window, ankimon_tracker_obj, reviewer_obj
         )  # Show a new random Pokémon
     elif auto_battle_setting == 2:  # Existing auto-defeat
-        if enemy_pokemon.shiny or should_catch_always:
+        if enemy_pokemon.shiny or should_catch_always or unowned_cosmetic:
             ankimon_tracker_obj.faint_processed = True
             catch_pokemon(
                 enemy_pokemon,

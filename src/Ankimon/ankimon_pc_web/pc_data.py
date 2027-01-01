@@ -23,6 +23,7 @@ from ..events import events
 from ..ankidex.ankidex_data import caught_and_seen
 from ..functions.auto_move_replacement import auto_move_replacement_enabled
 from ..functions.collection_repair import add_missing_fields
+from ..functions.cosmetic_forms import normalize_cosmetic_form
 from ..functions.evolution_routes import evolution_routes
 from ..functions.friendship_evolution import (
     _format_utc_offset,
@@ -138,6 +139,7 @@ class _Entry:
     gift: bool
     held: str
     caught: str
+    special_form: str = ""
     # Numbers to sort by, worked out when they are first needed.
     values: dict = field(default_factory=dict, compare=False)
     # Of the saved text that this was made from. None if it is newer than that.
@@ -395,12 +397,13 @@ class PcData:
         name = str(record["name"])
         species = _int(record.get("id"))
         nickname = str(record.get("nickname") or "").strip()
+        special_form = normalize_cosmetic_form(record.get("special_form")) or ""
         # Most Pokémon share these with others of their species.
-        key = (species, name, nickname)
+        key = (species, name, nickname, special_form)
         if key not in self._shared:
             self._shared[key] = (
                 *_number_and_generation(species),
-                *_shown_and_search(*key, self._language()),
+                *_shown_and_search(species, name, nickname, self._language(), special_form),
             )
         number, gen, shown, search, letters = self._shared[key]
         base, iv, ev = _stats_of(record, name)
@@ -431,6 +434,7 @@ class PcData:
             held=str(record.get("held_item") or ""),
             # Trades once saved the date under another name.
             caught=str(record.get("captured_date") or record.get("capture_date") or ""),
+            special_form=special_form,
         )
 
     def _update(self, individual_id, record):
@@ -577,7 +581,9 @@ class PcData:
     # ---------------- One Pokémon ----------------
     def _details(self, individual_id):
         record, entry = self._record(individual_id)
-        species = _species_name(entry.species, entry.name, self._language())
+        species = _species_name(
+            entry.species, entry.name, self._language(), entry.special_form
+        )
         moves = known_moves(record)
         locked = locked_move_ids(record)
         change = last_change(record)
@@ -1021,6 +1027,9 @@ class PcData:
                     "individual_id": individual_id,
                     "released_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 }
+                special_form = normalize_cosmetic_form(record.get("special_form"))
+                if special_form:
+                    history["special_form"] = special_form
                 conn.execute(
                     "INSERT OR IGNORE INTO pokemon_history (individual_id, data) "
                     "VALUES (?, ?)",
@@ -1112,16 +1121,25 @@ def _number_and_generation(species):
     return number, next((gen for gen, last in generations if number <= last), 0)
 
 
-def _species_name(species, name, language):
+def _species_name(species, name, language, special_form=""):
     """What a player calls the species, with a form that its name leaves out."""
-    return add_form_to_name(resolve_display_name(species, name, "", language), species)
+    return add_form_to_name(
+        resolve_display_name(
+            species, name, "", language, special_form=special_form or None
+        ),
+        species,
+    )
 
 
-def _shown_and_search(species, name, nickname, language):
+def _shown_and_search(species, name, nickname, language, special_form=""):
     """The name a player sees, and everything the search finds it by."""
-    local = _species_name(species, name, language)
-    shown = resolve_display_name(species, name, nickname, language)
-    if shown == resolve_display_name(species, name, "", language):
+    local = _species_name(species, name, language, special_form)
+    shown = resolve_display_name(
+        species, name, nickname, language, special_form=special_form or None
+    )
+    if shown == resolve_display_name(
+        species, name, "", language, special_form=special_form or None
+    ):
         shown = local
     names = "\n".join({shown, local, name, get_pretty_name_for_name(name)})
     return shown, names.casefold(), "\n".join(map(_letters, names.split("\n")))

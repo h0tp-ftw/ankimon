@@ -10,10 +10,12 @@ const state = {
   i18n: {}, // localized text overlay for the current language (see initializeAnkidex)
   collection: {
     owned: new Set(),
+    caughtForms: {},
     shinies: new Set(),
     seen: new Set(),
     encounterable: new Set(),
   },
+  cosmeticForms: { forms: {}, sprite_ids: {}, labels: {}, gif_aliases: {} },
   collectionHash: "",
   ui: {
     mode: "collection", // 'collection' or 'discovery' (the map)
@@ -147,6 +149,18 @@ const icon = (name, label, className = "") =>
 // Entry point called from Python
 window.initializeAnkidex = async function (data) {
   state.collection.owned = new Set(data.owned);
+  state.collection.caughtForms = Object.fromEntries(
+    Object.entries(data.caught_forms || {}).map(([id, list]) => [
+      String(id),
+      new Set(list),
+    ]),
+  );
+  state.cosmeticForms = data.cosmetic_forms || {
+    forms: {},
+    sprite_ids: {},
+    labels: {},
+    gif_aliases: {},
+  };
   state.collection.shinies = new Set(data.shinies);
   state.collection.seen = new Set(data.seen);
   state.collection.encounterable = new Set(data.encounterable || []);
@@ -182,8 +196,15 @@ window.initializeAnkidex = async function (data) {
     state.ui.fossilDay = state.ui.fossilDay || data.prefs.fossilDay || "";
   }
 
-  // Update collection hash to detect status changes
-  const newHash = `${data.owned.length}-${data.seen.length}-${data.shinies.length}-${data.owned.slice(0, 10).join(",")}`;
+  // Update collection hash to detect status changes (include actual form slugs, not just count)
+  const formsKey = Object.entries(data.caught_forms || {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([id, list]) =>
+        `${id}:${Array.isArray(list) ? [...list].sort().join(",") : ""}`,
+    )
+    .join(";");
+  const newHash = `${data.owned.length}-${data.seen.length}-${data.shinies.length}-${formsKey}-${data.owned.slice(0, 10).join(",")}`;
   const collectionChanged = state.collectionHash !== newHash;
   state.collectionHash = newHash;
 
@@ -1200,6 +1221,26 @@ function miniTileHtml(p, id, label, caption = "") {
   return `<button class="mini-tile px-tile ${STATUS[getVisibilityState(id)]}" data-id="${id}"${current}>${pictureHtml(p, "static")}<span>${label}</span>${caption}</button>`;
 }
 
+function cosmeticSpritePath(speciesId, slug) {
+  const spriteId = (state.cosmeticForms.sprite_ids || {})[
+    `${speciesId}:${slug}`
+  ];
+  if (spriteId) return `../user_files/sprites/front_default/${spriteId}.png`;
+  return `../user_files/sprites/front_default/${speciesId}-${slug}.png`;
+}
+
+function formatCosmeticLabel(slug) {
+  return (
+    (state.cosmeticForms.labels || {})[slug] ||
+    (slug.length === 1
+      ? slug.toUpperCase()
+      : slug
+          .split("-")
+          .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ""))
+          .join(" "))
+  );
+}
+
 function renderForms(p) {
   const forms = state.allPokemon.filter(
     (x) =>
@@ -1211,17 +1252,35 @@ function renderForms(p) {
             x.forme.includes(r),
           ))),
   );
-  byId("det-forms-section").classList.toggle("hidden", forms.length <= 1);
-  byId("det-forms").innerHTML = forms
-    .map((form) => {
-      const isBase = !form.forme || form.forme.toLowerCase() === "base";
-      const known = isBase || getVisibilityState(form.actual_id) >= 1;
-      const label = known
-        ? foilHtml(form.actual_id, form.forme || "Base")
-        : hiddenHtml(form.actual_id);
-      return miniTileHtml(form, form.actual_id, label);
-    })
-    .join("");
+  const cosmeticList =
+    p.actual_id === p.species_id
+      ? (state.cosmeticForms.forms || {})[String(p.species_id)] || []
+      : [];
+  const ownedForms =
+    state.collection.caughtForms[String(p.species_id)] || new Set();
+  byId("det-forms-section").classList.toggle(
+    "hidden",
+    forms.length <= 1 && cosmeticList.length === 0,
+  );
+  const formTiles = forms.map((form) => {
+    const isBase = !form.forme || form.forme.toLowerCase() === "base";
+    const known = isBase || getVisibilityState(form.actual_id) >= 1;
+    const label = known
+      ? foilHtml(form.actual_id, form.forme || "Base")
+      : hiddenHtml(form.actual_id);
+    return miniTileHtml(form, form.actual_id, label);
+  });
+  const cosmeticTiles = cosmeticList.map((slug, idx) => {
+    const caught = ownedForms.has(slug);
+    const status = caught ? "caught" : "unseen px-silhouette";
+    const src = cosmeticSpritePath(p.species_id, slug);
+    const fallback = `../user_files/sprites/front_default/${p.species_id}.png`;
+    const label = caught
+      ? escapeHtml(formatCosmeticLabel(slug))
+      : hiddenHtml(p.species_id * 100 + idx);
+    return `<div class="mini-tile px-tile ${status}" data-cosmetic-form="${escapeHtml(slug)}"><div class="picture"><img src="${src}" alt="" loading="lazy" data-fallback="${fallback}" onerror="this.onerror=null;this.src=this.dataset.fallback"></div><span>${label}</span></div>`;
+  });
+  byId("det-forms").innerHTML = formTiles.concat(cosmeticTiles).join("");
 }
 
 // ============================================================

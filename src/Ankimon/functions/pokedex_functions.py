@@ -1061,7 +1061,11 @@ def get_pokemon_diff_lang_name(pokemon_id: int, language: int):
 
 
 def resolve_display_name(
-    pokemon_id: int, internal_name: str, nickname: str, language: int
+    pokemon_id: int,
+    internal_name: str,
+    nickname: str,
+    language: int,
+    special_form: str = None,
 ) -> str:
     """The name a player should see for one Pokémon: nickname if meaningfully
     custom, else the current-language pretty name.
@@ -1102,6 +1106,11 @@ def resolve_display_name(
         ):
             return nickname
 
+    if special_form:
+        from .cosmetic_forms import append_cosmetic_form
+
+        return append_cosmetic_form(pretty_name, special_form)
+
     return pretty_name
 
 
@@ -1111,7 +1120,13 @@ def saved_pokemon_name(record: dict) -> str:
     language = 9 if settings is None else int(settings.get("misc.language", 9))
     name = str(record.get("name") or "Pokémon")
     nickname = record.get("nickname") or ""
-    return resolve_display_name(safe_int(record.get("id")), name, nickname, language)
+    return resolve_display_name(
+        safe_int(record.get("id")),
+        name,
+        nickname,
+        language,
+        special_form=record.get("special_form"),
+    )
 
 
 def extract_ids_from_file():

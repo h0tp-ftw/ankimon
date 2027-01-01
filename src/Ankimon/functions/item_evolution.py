@@ -172,6 +172,15 @@ def _write_evolution(
             (item_name,),
         )
 
+        from .cosmetic_forms import record_cosmetic_form_discovery
+
+        record_cosmetic_form_discovery(
+            db,
+            expected_pokemon.get("id"),
+            expected_pokemon.get("special_form"),
+            cursor=cursor,
+        )
+
         # DB history helpers commit independently, so use this transaction’s cursor.
         for key in ("pokedex_caught", "pokedex_seen"):
             cursor.execute("SELECT value FROM user_data WHERE key = ?", (key,))

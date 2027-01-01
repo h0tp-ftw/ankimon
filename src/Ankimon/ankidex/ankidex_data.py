@@ -8,6 +8,10 @@ stays cheap to import and easy to stub in tests.
 """
 
 from ..functions import encounter_data, rotom
+from ..functions.cosmetic_forms import (
+    ankidex_cosmetic_metadata,
+    owned_cosmetic_forms,
+)
 from ..study_day import study_day_key
 
 
@@ -191,6 +195,8 @@ def _empty_payload():
     """Empty-but-valid payload so the SPA still renders when the DB is absent."""
     return {
         "owned": [],
+        "caught_forms": {},
+        "cosmetic_forms": ankidex_cosmetic_metadata(),
         "shinies": [],
         "seen": [],
         "encounterable": [],
@@ -322,6 +328,10 @@ def get_ankidex_data(db, settings, tracker=None):
 
     # 2. and 3. Caught and seen
     caught_ids, seen_ids = caught_and_seen(db)
+    caught_forms = {
+        str(pid): sorted(forms)
+        for pid, forms in owned_cosmetic_forms(db, include_history=True).items()
+    }
 
     # 4. Encounterable IDs — gated to exactly what the live roll can produce.
     encounterable_ids = build_encounterable_ids(settings)
@@ -340,6 +350,8 @@ def get_ankidex_data(db, settings, tracker=None):
 
     return {
         "owned": list(caught_ids),
+        "caught_forms": caught_forms,
+        "cosmetic_forms": ankidex_cosmetic_metadata(),
         "shinies": shiny_owned_ids,
         "seen": list(seen_ids),
         "encounterable": list(encounterable_ids),

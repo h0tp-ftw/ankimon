@@ -77,6 +77,7 @@ GROUPS = [
                             },
                         }
                     },
+                    "Auto-catch Unowned Cosmetic Forms",
                     "Always Catch Wishlist",
                 ],
             },

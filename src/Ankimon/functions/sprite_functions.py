@@ -78,12 +78,13 @@ def _get_pokemon_id_from_pokedex(pokemon_name):
     return None
 
 
-def _path_format(back: bool, id: int, gif: bool, shiny: bool, female: bool):
-    root = OWN_SPRITES if id > OWN_FORM_IDS_START else pkmnimgfolder
+def _path_format(back: bool, id: int | str, gif: bool, shiny: bool, female: bool):
+    is_own = isinstance(id, int) and id > OWN_FORM_IDS_START
+    root = OWN_SPRITES if is_own else pkmnimgfolder
     side = "back" if back else "front"
     base_path = f"{side}_default_gif" if gif else f"{side}_default"
     sprite_type = "gif" if gif else "png"
-    if gif:
+    if gif and isinstance(id, int):
         id = _GIF_NAMES.get(id, id)
 
     if shiny and female:
@@ -234,6 +235,7 @@ def get_sprite_path(
     pokemon_name: str = None,
     individual=None,
     wait: bool = False,
+    special_form: str | None = None,
 ):
     """Return the path to the sprite of the Pokémon with robust fallbacks.
 
@@ -243,7 +245,15 @@ def get_sprite_path(
     is not drawn again once a Spinda's animation is painted; it takes about a
     tenth of a second, once. See ``_resolve_sprite_path`` for the rest.
     """
-    path = _resolve_sprite_path(side, sprite_type, id, shiny, gender, pokemon_name)
+    if special_form is None and individual is not None:
+        special_form = (
+            individual.get("special_form")
+            if isinstance(individual, dict)
+            else getattr(individual, "special_form", None)
+        )
+    path = _resolve_sprite_path(
+        side, sprite_type, id, shiny, gender, pokemon_name, special_form
+    )
     return path if individual is None else _spotted_spinda_path(path, individual, wait)
 
 
@@ -254,6 +264,7 @@ def _resolve_sprite_path(
     shiny: bool,
     gender: str,
     pokemon_name: str | None = None,
+    special_form: str | None = None,
 ):
     """Return the path to the sprite of the Pokémon with robust fallbacks.
 
@@ -265,6 +276,7 @@ def _resolve_sprite_path(
         gender: "M" or "F"
         pokemon_name: Optional Pokémon name (used for Mega/Gmax forms to look up
             the correct form-specific sprite ID)
+        special_form: Optional cosmetic form slug (e.g. "b", "elegant", "original-cap")
     """
 
     try:
@@ -288,7 +300,8 @@ def _resolve_sprite_path(
 
     lookup_id = id
 
-    # For Mega/Gmax forms, try to get the form-specific ID from pokedex.
+    # For Mega/Gmax forms, try to get the form-specific ID from pokedex first
+    # so a cosmetic form tag never overrides a Mega/Gmax sprite.
     base_species_id = None
     if pokemon_name and any(
         form in pokemon_name.lower() for form in ["mega", "gmax", "gigantamax"]
@@ -313,6 +326,35 @@ def _resolve_sprite_path(
                 base_species_id = safe_int(entry.get("species_id")) or None
         except Exception:
             pass
+
+    if special_form and lookup_id == id:
+        from .cosmetic_forms import (
+            FORM_SPRITE_IDS,
+            normalize_cosmetic_form,
+            sprite_slug_candidates,
+        )
+
+        form_slug = normalize_cosmetic_form(special_form)
+        if form_slug:
+            form_id = FORM_SPRITE_IDS.get((id, form_slug))
+            if form_id is not None:
+                path = _try_back(back, form_id, gif, shiny, female)
+                if path:
+                    return path
+                if gif:
+                    path = _try_back(back, form_id, False, shiny, female)
+                    if path:
+                        return path
+            else:
+                for slug in sprite_slug_candidates(id, form_slug, gif):
+                    path = _try_back(back, f"{id}-{slug}", gif, shiny, female)
+                    if path:
+                        return path
+                if gif:
+                    for slug in sprite_slug_candidates(id, form_slug, False):
+                        path = _try_back(back, f"{id}-{slug}", False, shiny, female)
+                        if path:
+                            return path
 
     # Try requested format first
     path = _try_back(back, lookup_id, gif, shiny, female)
@@ -363,6 +405,7 @@ def get_relative_sprite_path(
     individual=None,
     wait: bool = False,
     side: str = "front",
+    special_form: str | None = None,
 ) -> str:
     """Return a sprite path relative to the web pages (../user_files/sprites/...)."""
     try:
@@ -376,6 +419,7 @@ def get_relative_sprite_path(
                 pokemon_name,
                 individual,
                 wait,
+                special_form,
             )
         )
         norm = abs_path.replace("\\", "/")

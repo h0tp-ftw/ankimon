@@ -2050,6 +2050,33 @@ class AnkimonDB:
         gift = {key: stored[key] for key in marks if stored.get(key)}
         return carry(stored, {**pokemon_data, **gift})
 
+    def _preserve_cosmetic_form_on_replace(
+        self, cursor, previous_raw: str, new_pokemon_data: Dict[str, Any]
+    ) -> None:
+        """Record an existing row's cosmetic form before an in-place replacement."""
+        previous = self._deobfuscate(previous_raw)
+        if not isinstance(previous, dict) or not previous.get("special_form"):
+            return
+        from ..functions.cosmetic_forms import (
+            normalize_cosmetic_form,
+            record_cosmetic_form_discovery,
+        )
+
+        old_form = normalize_cosmetic_form(previous.get("special_form"))
+        if not old_form:
+            return
+        try:
+            old_id = int(previous.get("id"))
+        except (TypeError, ValueError):
+            return
+        try:
+            new_id = int(new_pokemon_data.get("id"))
+        except (TypeError, ValueError):
+            new_id = None
+        new_form = normalize_cosmetic_form(new_pokemon_data.get("special_form"))
+        if old_id != new_id or old_form != new_form:
+            record_cosmetic_form_discovery(self, old_id, old_form, cursor=cursor)
+
     def save_pokemon(
         self,
         pokemon_data: Dict[str, Any],
@@ -2081,13 +2108,16 @@ class AnkimonDB:
             obfuscated_data = self._obfuscate(pokemon_data)
             # Check if pokemon already exists to preserve is_main flag
             cursor.execute(
-                "SELECT is_main FROM captured_pokemon WHERE individual_id = ?",
+                "SELECT is_main, data FROM captured_pokemon WHERE individual_id = ?",
                 (individual_id,),
             )
             row = cursor.fetchone()
 
             if row:
                 # Update existing - preserve is_main
+                self._preserve_cosmetic_form_on_replace(
+                    cursor, row["data"], pokemon_data
+                )
                 cursor.execute(
                     "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
                     (obfuscated_data, individual_id),
@@ -2522,6 +2552,7 @@ class AnkimonDB:
             return False
 
         is_main = row[0]
+        previous_raw = row[1]
         if is_main and why_locked(pokemon_data, self):
             self._log("error", "A locked Pokémon can't replace the main one.")
             return False
@@ -2546,6 +2577,7 @@ class AnkimonDB:
         # You passed all the checks. Full steam ahead!
         # Replace the row in-place
         try:
+            self._preserve_cosmetic_form_on_replace(cursor, previous_raw, pokemon_data)
             cursor.execute(
                 """
                 UPDATE captured_pokemon
@@ -2685,6 +2717,15 @@ class AnkimonDB:
             pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
+            cursor.execute(
+                "SELECT data FROM captured_pokemon WHERE individual_id = ?",
+                (individual_id,),
+            )
+            existing_row = cursor.fetchone()
+            if existing_row:
+                self._preserve_cosmetic_form_on_replace(
+                    cursor, existing_row["data"], pokemon_data
+                )
             cursor.execute("UPDATE captured_pokemon SET is_main = 0 WHERE is_main = 1")
             cursor.execute(
                 "INSERT OR REPLACE INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 1, ?)",
