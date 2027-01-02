@@ -60,15 +60,52 @@ This Codex workflow runs each time a maintainer invokes it. Codex researches que
 
    For an existing file, check that only your account can read it. On Unix, check for an owner-only regular file with mode `0600` or stricter. On Windows, inspect the file's access rules with `Get-Acl`. Rotate a token that may have been readable by other accounts. [Microsoft Set-Acl documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/set-acl)
 
-4. Run the connection check from the repository root. This lists the active open-thread count without fetching messages or posting.
+4. Run the connection and config health check from the repository root. This lists the active open-thread count and checks `config.json` health (`ok`, `missing`, `partial`, or `invalid`) without fetching messages or posting.
 
    ```shell
    python .agents/skills/ankimon-discord-help/scripts/discord_help.py check
    ```
 
+## Configure batch behavior
+
+Local batch defaults live in `.agents/skills/ankimon-discord-help/config.json`, which is **gitignored** so each maintainer can customize it without merge conflicts or accidentally sharing `mode: "live"`. It is separate from the secret bot token in `.config/discord-bot-token`, which the agent must never read. For first-time setup, copy the committed template `.agents/skills/ankimon-discord-help/config.example.json` to `config.json` and edit it:
+
+**Windows PowerShell**
+
+```powershell
+Copy-Item .agents/skills/ankimon-discord-help/config.example.json .agents/skills/ankimon-discord-help/config.json
+```
+
+**macOS or Linux**
+
+```bash
+cp .agents/skills/ankimon-discord-help/config.example.json .agents/skills/ankimon-discord-help/config.json
+```
+
+To inspect config health offline (no token or network access), run:
+
+```shell
+python .agents/skills/ankimon-discord-help/scripts/discord_help.py config
+```
+
+Fields in `config.json` (`discord_help.py scan` injects the effective values into a top-level `config` block before `threads`, so the agent does not need to read `config.json` separately):
+
+- `mode`: `"live"` to post replies, update tags, and close completed posts by default, or `"dry_run"` to keep drafts in the current conversation. Override for one scan with `--mode dry_run` or `--mode live`.
+- `github.issues`: `true` or `false` — whether live runs may create GitHub issues (`gh issue create`) after checking for duplicates. Override for one scan with `--github-issues` or `--no-github-issues`.
+- `github.draft_prs`: `true` or `false` — whether live runs may branch off `main` and open draft PRs (`gh pr create --draft`) after running relevant checks. A batch only opens draft PRs and never marks one ready for review. Override for one scan with `--github-draft-prs` or `--no-github-draft-prs`.
+- `scan.limit` (`1`–`25`), `scan.history_tokens`, and `scan.thread_tokens` (`768 <= thread_tokens <= history_tokens <= 100000`): default bounds used by `discord_help.py scan` when `--limit`, `--history-tokens`, or `--thread-tokens` are omitted.
+- `reply_footer`: optional text (string or `null`) automatically appended as Discord small text (`-# `) to the end of the final message of every reply sent by `discord_help.py reply`. Each non-empty line is prefixed with `-# ` automatically if it does not already start with `-# `. Set it to `""` or `null` to disable the footer.
+
+Config health states returned by `check`, `config`, and the top of `scan`:
+
+- `ok`: `config.json` exists with every expected key valid — no intervention needed.
+- `partial`: `config.json` is valid JSON, but some keys are listed in `missing_keys`; safe defaults fill them in and `needs_maintainer` is `true` so the bot flags them.
+- `missing`: `config.json` does not exist yet; safe defaults (`mode: "dry_run"`, GitHub disabled, `limit: 8`, `history_tokens: 12000`, `thread_tokens: 3500`, empty footer) apply and `needs_maintainer` is `true`.
+- `invalid`: `config.json` has malformed JSON, unknown keys, wrong types, or out-of-range values. `check` and `config` report the error with exit code 1, and `scan`/`reply` fail closed so a typo cannot silently change `mode` or drop a disclosure footer.
+
 ## Before the first scan
 
-Before reading forum messages or attachments, including during setup previews and dry runs, publish the app's privacy information and disclose its use of AI in the help forum. The setup must explain that excerpts and any selected screenshots enter the invoking Codex conversation. Confirm that your Codex deployment is permitted to process Discord API data under Discord's sharing and service-provider requirements. [Discord Developer Terms](https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service)
+Before reading forum messages or attachments, including during setup previews and dry runs, publish the app's privacy information and disclose its use of AI in the help forum. The setup must explain that excerpts and any selected screenshots enter the invoking Codex conversation. Setting `reply_footer` in `config.json` appends a reminder on each outgoing reply, but does not replace disclosing AI use upfront before scanning. Confirm that your Codex deployment is permitted to process Discord API data under Discord's sharing and service-provider requirements. [Discord Developer Terms](https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service)
 
 Once that setup is in place, run a one-thread scan to check that Discord returns message text.
 
@@ -78,15 +115,15 @@ python .agents/skills/ankimon-discord-help/scripts/discord_help.py scan --limit 
 
 ## Run a support batch
 
-From this repository's Codex workspace, say **“Use `$ankimon-discord-help` for a dry run on the three most recent help posts.”** For a live run, say **“Use `$ankimon-discord-help` for a live support batch.”** You can ask for a single thread by providing its ID. The skill is defined in [`SKILL.md`](../SKILL.md).
+From this repository's Codex workspace, invoke `$ankimon-discord-help` (or `/ankimon-discord-help`) to run with the defaults from `config.json`. You can override them in the prompt, for example **“Use `$ankimon-discord-help` for a dry run on the three most recent help posts.”** or **“Use `$ankimon-discord-help` for a live support batch.”** You can ask for a single thread by providing its ID. The skill is defined in [`SKILL.md`](../SKILL.md).
 
-By default, a run inspects up to eight queued posts in recent activity order and reads at most 50 recent messages per thread plus the original post when needed. Scan output is capped at 12,000 tokens per batch and 3,500 per thread using the UTF-8 byte size of the JSON as a conservative ceiling. Messages that do not fit are omitted and the scan flags incomplete history. Adjust `--history-tokens`, `--thread-tokens`, and `--limit` when a batch needs a different budget. To continue a batch, pass its `next_offset` as `--offset` and its `order_token` as `--order-token`. An order change requires a fresh scan.
+By default, `scan` uses `config.json` (falling back to eight queued posts, 12,000 batch tokens, and 3,500 thread tokens) in recent activity order and reads at most 50 recent messages per thread plus the original post when needed. Scan output is capped using the UTF-8 byte size of the JSON as a conservative ceiling. Messages that do not fit are omitted and the scan flags incomplete history. Adjust `--history-tokens`, `--thread-tokens`, and `--limit` when a batch needs a different budget. To continue a batch, pass its `next_offset` as `--offset` and its `order_token` as `--order-token`. An order change requires a fresh scan.
 
 After the initial scan, Codex handles each post in turn. It aims to answer open questions fully in one reply and close posts whose support issue is clearly complete. A live run sends each verified answer or essential clarification as soon as it is ready. A dry run presents the drafts and proposed closures together. Threads that require further investigation or encounter a thread-specific error are set aside so the rest of the batch can continue.
 
-Scan output uses speaker labels such as `original poster` and `member 1` in place of Discord account names. It also labels staff using the configured admin account ID and Discord's current server role assignments. GitHub issue and pull request creation is permitted during a live run when authorized by the maintainer in the invoking session (checking for duplicates first, branching off `main`, and running relevant checks before opening a draft PR). A batch only opens draft PRs and never marks one ready for review, even when asked; that step is left to a maintainer.
+Scan output starts with a `config` block showing the effective `status`, `mode`, `github`, `scan`, `reply_footer`, and any `missing_keys` or CLI `overrides`. Thread entries use speaker labels such as `original poster` and `member 1` in place of Discord account names. They also label staff using the configured admin account ID and Discord's current server role assignments. GitHub issue and pull request creation is permitted during a live run when the scan output's `config` shows `mode: "live"` with `github.issues` / `github.draft_prs` set to `true` (via `config.json` or prompt-requested CLI overrides). Check for duplicates first, branch off `main`, and run relevant checks before opening a draft PR. A batch only opens draft PRs and never marks one ready for review, even when asked; that step is left to a maintainer.
 
-The `reply` command posts ordinary messages in the original thread. It takes a full answer and splits it into up to four messages of at most 2,000 UTF-16 code units each. If sending stops partway, the helper reports the confirmed links and the delivery error so the maintainer can see what reached the thread.
+The `reply` command appends any configured `reply_footer` as `-# ` small text on the final message and posts ordinary messages in the original thread. It splits the complete reply (including any ping mention and footer) into up to four messages of at most 2,000 UTF-16 code units each. If sending stops partway, the helper reports the confirmed links and the delivery error so the maintainer can see what reached the thread.
 
 To correct or complete a reply when the bot already has the latest message, add `--allow-followup` and pass the latest human message ID from a fresh scan as `--message`. Without the option, the helper refuses a second reply in a row.
 

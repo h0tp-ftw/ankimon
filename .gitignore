@@ -20,6 +20,8 @@ src/Ankimon/user_files/backups
 .agents/skills/.*
 # Local credentials, such as the Discord help bot token. Never commit these.
 /.config/
+# Local non-secret Discord help defaults (copy from config.example.json).
+/.agents/skills/ankimon-discord-help/config.json
 # Temporary Discord help screenshot previews.
 /.ankimon-discord-screenshot-*.png
 scratch/

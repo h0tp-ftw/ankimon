@@ -260,7 +260,7 @@ class DiscordHelpTests(unittest.TestCase):
             )
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        for command in ("check", "scan", "reply", "tag", "close", "screenshot"):
+        for command in ("check", "config", "scan", "reply", "tag", "close", "screenshot"):
             with self.subTest(command=command):
                 self.assertRegex(result.stdout, rf"\b{command}\b")
 
@@ -531,9 +531,10 @@ class DiscordHelpTests(unittest.TestCase):
 
     def test_limits_count_utf8_and_never_offer_an_omitted_question_for_posting(self):
         self.discord.messages.append(make_message(NEXT_MESSAGE, "é😀" * 800))
-        args = help_cli.parser().parse_args(["scan", "--history-tokens", "1000", "--thread-tokens", "768"])
+        args = help_cli.parser().parse_args(["scan", "--history-tokens", "1200", "--thread-tokens", "768"])
         result = help_cli.scan(self.forum, args)
-        self.assertLessEqual(len(help_cli.encode(result).encode("utf-8")) + 1, 1000)
+        self.assertLessEqual(len(help_cli.encode(result).encode("utf-8")) + 1, 1200)
+        self.assertEqual(next(iter(result)), "config")
         view = result["threads"][0]
         self.assertLessEqual(len(help_cli.encode(view).encode("utf-8")) + 1, 768)
         self.assertTrue(view["history_incomplete"])
@@ -647,6 +648,7 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertIsNotNone(constrained)
         self.assertLessEqual(help_cli.size(constrained) + 1, budget)
         self.assertNotIn("author_role", constrained["messages"][0])
+        self.assertTrue(constrained["history_incomplete"])
         self.assertEqual(self.discord.member_requests, [HUMAN])
 
         roomy = self.forum.view(self.discord.thread, 3500)
@@ -764,6 +766,13 @@ class DiscordHelpTests(unittest.TestCase):
             help_cli.encode(thread_ids).encode("utf-8")
         ).hexdigest()
         expected_result = {
+            "config": help_cli._build_scan_config_header(
+                None,
+                help_cli.parser().parse_args([
+                    "scan", "--limit", "10", "--history-tokens", "1600",
+                    "--thread-tokens", "1600",
+                ]),
+            ),
             "threads": [
                 {"thread_id": thread_id, "text": ""}
                 for thread_id in thread_ids[:-1]
@@ -1812,6 +1821,388 @@ class DiscordHelpTests(unittest.TestCase):
         with self.assertRaisesRegex(help_cli.DiscordError, "outside the configured forum"):
             self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four.")
         self.assertEqual(self.discord.posts, [])
+
+
+    def test_shipped_config_example_is_valid_and_local_config_is_gitignored(self):
+        skill_dir = REPO_ROOT / ".agents" / "skills" / "ankimon-discord-help"
+        self.assertEqual(help_cli.CONFIG_FILE, skill_dir / "config.json")
+        self.assertEqual(help_cli.CONFIG_EXAMPLE_FILE, skill_dir / "config.example.json")
+        self.assertNotEqual(help_cli.CONFIG_FILE.parent, help_cli.TOKEN_FILE.parent)
+        self.assertTrue(help_cli.CONFIG_EXAMPLE_FILE.is_file())
+        ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("/.agents/skills/ankimon-discord-help/config.json", ignored)
+        report = help_cli.load_config_report(help_cli.CONFIG_EXAMPLE_FILE)
+        self.assertEqual(report["status"], "ok")
+        self.assertFalse(report["needs_maintainer"])
+        self.assertEqual(report["config"]["mode"], "dry_run")
+        self.assertEqual(report["config"]["github"], {"issues": False, "draft_prs": False})
+        self.assertTrue(
+            all(line.startswith("-# ") for line in report["config"]["reply_footer"].split("\n"))
+        )
+
+    def test_load_config_report_handles_missing_partial_complete_and_invalid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "config.json"
+            missing_report = help_cli.load_config_report(missing)
+            self.assertEqual(missing_report["status"], "missing")
+            self.assertFalse(missing_report["config_exists"])
+            self.assertTrue(missing_report["needs_maintainer"])
+            self.assertEqual(missing_report["config"]["mode"], "dry_run")
+            self.assertEqual(missing_report["config"]["github"], {"issues": False, "draft_prs": False})
+            self.assertEqual(
+                missing_report["config"]["scan"],
+                {"limit": 8, "history_tokens": 12000, "thread_tokens": 3500},
+            )
+            self.assertEqual(missing_report["config"]["reply_footer"], "")
+
+            partial = Path(directory) / "partial.json"
+            partial.write_text(json.dumps({"mode": "live", "github": {"issues": True}}), encoding="utf-8")
+            partial_report = help_cli.load_config_report(partial)
+            self.assertEqual(partial_report["status"], "partial")
+            self.assertTrue(partial_report["needs_maintainer"])
+            self.assertEqual(
+                partial_report["missing_keys"],
+                ["github.draft_prs", "scan.limit", "scan.history_tokens", "scan.thread_tokens", "reply_footer"],
+            )
+            self.assertEqual(partial_report["config"]["mode"], "live")
+            self.assertEqual(partial_report["config"]["github"], {"issues": True, "draft_prs": False})
+
+            complete = Path(directory) / "complete.json"
+            complete.write_text(
+                json.dumps({
+                    "mode": "live",
+                    "github": {"issues": True, "draft_prs": False},
+                    "scan": {"limit": 5, "history_tokens": 9000, "thread_tokens": 2000},
+                    "reply_footer": "AI-assisted reply.\n-# Line two",
+                }),
+                encoding="utf-8",
+            )
+            complete_report = help_cli.load_config_report(complete)
+            self.assertEqual(complete_report["status"], "ok")
+            self.assertFalse(complete_report["needs_maintainer"])
+            self.assertEqual(complete_report["missing_keys"], [])
+            self.assertEqual(
+                complete_report["config"],
+                {
+                    "mode": "live",
+                    "github": {"issues": True, "draft_prs": False},
+                    "scan": {"limit": 5, "history_tokens": 9000, "thread_tokens": 2000},
+                    "reply_footer": "-# AI-assisted reply.\n-# Line two",
+                },
+            )
+
+            # Explicitly null or empty footer still counts as configured.
+            disabled_footer = Path(directory) / "disabled_footer.json"
+            disabled_footer.write_text(
+                json.dumps({
+                    "mode": "dry_run",
+                    "github": {"issues": False, "draft_prs": False},
+                    "scan": {"limit": 8, "history_tokens": 12000, "thread_tokens": 3500},
+                    "reply_footer": None,
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(help_cli.load_config_report(disabled_footer)["status"], "ok")
+
+            invalid_payloads = [
+                "{bad json",
+                "[]",
+                json.dumps({"unknown_key": True}),
+                json.dumps({"mode": "auto"}),
+                json.dumps({"github": "yes"}),
+                json.dumps({"github": {"unknown": True}}),
+                json.dumps({"github": {"issues": 1}}),
+                json.dumps({"scan": []}),
+                json.dumps({"scan": {"extra": 1}}),
+                json.dumps({"scan": {"limit": True}}),
+                json.dumps({"scan": {"limit": 0}}),
+                json.dumps({"scan": {"limit": 26}}),
+                json.dumps({"scan": {"history_tokens": 2000, "thread_tokens": 3000}}),
+                json.dumps({"scan": {"history_tokens": 100001, "thread_tokens": 1000}}),
+                json.dumps({"reply_footer": 123}),
+                json.dumps({"reply_footer": "x" * 2000}),
+            ]
+            bad = Path(directory) / "bad.json"
+            for payload in invalid_payloads:
+                with self.subTest(payload=payload[:40]):
+                    bad.write_text(payload, encoding="utf-8")
+                    with self.assertRaises(help_cli.DiscordError):
+                        help_cli.load_config(bad)
+
+    def test_format_reply_footer_prefixes_lines_as_discord_small_text(self):
+        self.assertEqual(help_cli.format_reply_footer(None), "")
+        self.assertEqual(help_cli.format_reply_footer(""), "")
+        self.assertEqual(help_cli.format_reply_footer("   \n-# \n"), "")
+        self.assertEqual(
+            help_cli.format_reply_footer("Automated reply."),
+            "-# Automated reply.",
+        )
+        self.assertEqual(
+            help_cli.format_reply_footer("-# Already small."),
+            "-# Already small.",
+        )
+        self.assertEqual(
+            help_cli.format_reply_footer("Line one\n\n-# Line two\r\nLine three"),
+            "-# Line one\n-# Line two\n-# Line three",
+        )
+
+    def test_split_reply_content_with_footer_keeps_footer_attached_and_safe(self):
+        footer = "-# AI-assisted reply."
+        single = help_cli.split_reply_content("Hello!\n\n", last_suffix=footer)
+        self.assertEqual(single, ["Hello!\n\n-# AI-assisted reply."])
+
+        # Force a split near 2000 chars and verify the footer stays with the last paragraph.
+        first_paragraph = "a" * 1600
+        second_paragraph = "b" * 390
+        parts = help_cli.split_reply_content(
+            f"{first_paragraph}\n\n{second_paragraph}",
+            last_suffix=footer,
+        )
+        self.assertEqual(parts, [f"{first_paragraph}\n\n", f"{second_paragraph}\n\n{footer}"])
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+
+        # A reply ending with a balanced code block keeps the footer outside the fence.
+        fenced = "```python\nx = 1\n```"
+        fenced_parts = help_cli.split_reply_content(fenced, last_suffix=footer)
+        self.assertEqual(fenced_parts, [f"{fenced}\n\n{footer}"])
+
+        # An indivisible ~1999-char link falls back cleanly so the link stays intact.
+        giant_link = "[" + "a" * 1990 + "](" + "b" * 5 + ")"
+        link_parts = help_cli.split_reply_content(giant_link, last_suffix=footer)
+        self.assertEqual(len(link_parts), 2)
+        self.assertEqual(link_parts[0].strip(), giant_link)
+        self.assertEqual(link_parts[1].strip(), footer)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in link_parts))
+
+        # Unclosed code fences are rejected so small text cannot be swallowed by a code block.
+        with self.assertRaisesRegex(help_cli.DiscordError, "unclosed code fence"):
+            help_cli.split_reply_content("```python\nx = 1", last_suffix=footer)
+
+        # Oversized replies including the footer are rejected before posting.
+        with self.assertRaises(help_cli.DiscordError):
+            help_cli.split_reply_content("x" * 7990, last_suffix=footer)
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "reply_footer is too long"):
+            help_cli.split_reply_content("Hello", last_suffix="-# " + "x" * 2000)
+
+    def test_forum_reply_appends_footer_once_across_single_multipart_ping_and_followup(self):
+        footer = "AI-assisted reply."
+        formatted = f"-# {footer}"
+        forum = help_cli.Forum(self.discord, FORUM_ID, reply_footer=footer)
+        view = forum.view(self.discord.thread, 3500)
+
+        forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four distinct moves.")
+        self.assertEqual(
+            self.discord.posts[0]["content"],
+            f"Select four distinct moves.\n\n{formatted}",
+        )
+
+        # Follow-up also gets the footer.
+        followup_view = forum.view(self.discord.thread, 3500)
+        forum.reply(
+            THREAD,
+            THREAD,
+            followup_view["snapshot"],
+            "Correction: pick four.",
+            allow_followup=True,
+        )
+        self.assertEqual(
+            self.discord.posts[-1]["content"],
+            f"Correction: pick four.\n\n{formatted}",
+        )
+
+        # Multi-part ping reply puts the mention only on part 0 and footer only on the last part.
+        self.discord.messages.append(make_message(str(int(NEXT_MESSAGE) + 20), "More details please."))
+        self.discord.posts.clear()
+        multi_view = forum.view(self.discord.thread, 3500)
+        forum.reply(
+            THREAD,
+            multi_view["reply_to"],
+            multi_view["snapshot"],
+            "word " * 600,
+            ping_message_id=THREAD,
+        )
+        self.assertGreater(len(self.discord.posts), 1)
+        self.assertTrue(self.discord.posts[0]["content"].startswith(f"<@{HUMAN}>\n"))
+        self.assertFalse(self.discord.posts[0]["content"].endswith(formatted))
+        self.assertTrue(self.discord.posts[-1]["content"].endswith(f"\n\n{formatted}"))
+        self.assertEqual(
+            sum(post["content"].count(formatted) for post in self.discord.posts),
+            1,
+        )
+
+    def test_cli_config_check_scan_header_overrides_and_reply_footer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_file = Path(directory) / "config.json"
+            config_file.write_text(
+                json.dumps({
+                    "mode": "live",
+                    "github": {"issues": True, "draft_prs": True},
+                    "scan": {"limit": 3, "history_tokens": 9000, "thread_tokens": 2000},
+                    "reply_footer": "Configured disclosure.",
+                }),
+                encoding="utf-8",
+            )
+
+            # `config` command works offline without loading the bot token.
+            stdout_buf = BytesIO()
+            with (
+                patch.object(help_cli, "CONFIG_FILE", config_file),
+                patch.object(help_cli.sys, "argv", ["discord_help.py", "config"]),
+                patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=stdout_buf)),
+                patch.object(help_cli, "load_token", side_effect=AssertionError("token should not be loaded")),
+            ):
+                help_cli.main()
+            config_out = json.loads(stdout_buf.getvalue().decode("utf-8"))
+            self.assertEqual(config_out["status"], "ok")
+            self.assertFalse(config_out["needs_maintainer"])
+            self.assertEqual(config_out["effective"]["mode"], "live")
+            self.assertEqual(config_out["effective"]["scan"]["limit"], 3)
+            self.assertEqual(config_out["effective"]["reply_footer"], "-# Configured disclosure.")
+
+            # `check` includes Discord status and config health.
+            check_buf = BytesIO()
+            with (
+                patch.object(help_cli, "CONFIG_FILE", config_file),
+                patch.object(help_cli.sys, "argv", ["discord_help.py", "check"]),
+                patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=check_buf)),
+                patch.object(help_cli, "Discord", return_value=self.discord),
+                patch.object(help_cli, "Forum", return_value=self.forum),
+                patch.object(help_cli, "load_token", return_value="test-token"),
+            ):
+                help_cli.main()
+            check_out = json.loads(check_buf.getvalue().decode("utf-8"))
+            self.assertEqual(check_out["active_open_threads"], 1)
+            self.assertEqual(check_out["config"]["status"], "ok")
+            self.assertFalse(check_out["config"]["needs_maintainer"])
+
+            # `scan` puts effective config at the top of output before `threads` and applies CLI overrides.
+            default_scan_buf = BytesIO()
+            override_scan_buf = BytesIO()
+            for buf, argv in (
+                (default_scan_buf, ["discord_help.py", "scan"]),
+                (
+                    override_scan_buf,
+                    [
+                        "discord_help.py", "scan",
+                        "--mode", "dry_run",
+                        "--no-github-issues",
+                        "--no-github-draft-prs",
+                        "--limit", "2",
+                        "--history-tokens", "5000",
+                        "--thread-tokens", "1500",
+                    ],
+                ),
+            ):
+                with (
+                    patch.object(help_cli, "CONFIG_FILE", config_file),
+                    patch.object(help_cli.sys, "argv", argv),
+                    patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=buf)),
+                    patch.object(help_cli, "Discord", return_value=self.discord),
+                    patch.object(help_cli, "Forum", return_value=self.forum),
+                    patch.object(help_cli, "load_token", return_value="test-token"),
+                ):
+                    help_cli.main()
+            default_scan = json.loads(default_scan_buf.getvalue().decode("utf-8"))
+            self.assertEqual(list(default_scan.keys())[0], "config")
+            self.assertEqual(list(default_scan.keys())[1], "threads")
+            self.assertEqual(
+                default_scan["config"],
+                {
+                    "status": "ok",
+                    "mode": "live",
+                    "github": {"issues": True, "draft_prs": True},
+                    "scan": {"limit": 3, "history_tokens": 9000, "thread_tokens": 2000},
+                    "reply_footer": "-# Configured disclosure.",
+                },
+            )
+            override_scan = json.loads(override_scan_buf.getvalue().decode("utf-8"))
+            self.assertEqual(override_scan["config"]["mode"], "dry_run")
+            self.assertEqual(override_scan["config"]["github"], {"issues": False, "draft_prs": False})
+            self.assertEqual(
+                override_scan["config"]["scan"],
+                {"limit": 2, "history_tokens": 5000, "thread_tokens": 1500},
+            )
+            self.assertEqual(
+                override_scan["config"]["overrides"],
+                ["mode", "github.issues", "github.draft_prs", "scan.limit", "scan.history_tokens", "scan.thread_tokens"],
+            )
+
+            # `reply` passes the configured footer to Forum.
+            view = self.forum.view(self.discord.thread, 3500)
+            captured_footer = []
+            real_forum_cls = help_cli.Forum
+
+            def fake_forum(discord, forum_id, *, reply_footer=""):
+                captured_footer.append(reply_footer)
+                return real_forum_cls(discord, forum_id, reply_footer=reply_footer)
+
+            with (
+                patch.object(help_cli, "CONFIG_FILE", config_file),
+                patch.object(
+                    help_cli.sys,
+                    "argv",
+                    [
+                        "discord_help.py", "reply",
+                        "--thread", THREAD,
+                        "--message", view["reply_to"],
+                        "--snapshot", view["snapshot"],
+                    ],
+                ),
+                patch.object(help_cli.sys, "stdin", SimpleNamespace(buffer=BytesIO(b"Answer text."))),
+                patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=BytesIO())),
+                patch.object(help_cli, "Discord", return_value=self.discord),
+                patch.object(help_cli, "Forum", side_effect=fake_forum),
+                patch.object(help_cli, "load_token", return_value="test-token"),
+            ):
+                help_cli.main()
+            self.assertEqual(captured_footer, ["-# Configured disclosure."])
+            self.assertEqual(
+                self.discord.posts[-1]["content"],
+                "Answer text.\n\n-# Configured disclosure.",
+            )
+
+            # Invalid config causes `config` and `check` to report structured JSON and exit 1,
+            # while `--help` still succeeds.
+            config_file.write_text("{invalid", encoding="utf-8")
+            bad_config_buf = BytesIO()
+            with (
+                patch.object(help_cli, "CONFIG_FILE", config_file),
+                patch.object(help_cli.sys, "argv", ["discord_help.py", "config"]),
+                patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=bad_config_buf)),
+            ):
+                with self.assertRaises(SystemExit) as exc:
+                    help_cli.main()
+                self.assertEqual(exc.exception.code, 1)
+            bad_config_out = json.loads(bad_config_buf.getvalue().decode("utf-8"))
+            self.assertEqual(bad_config_out["status"], "invalid")
+            self.assertTrue(bad_config_out["needs_maintainer"])
+            self.assertIn("error", bad_config_out)
+
+            bad_check_buf = BytesIO()
+            with (
+                patch.object(help_cli, "CONFIG_FILE", config_file),
+                patch.object(help_cli.sys, "argv", ["discord_help.py", "check"]),
+                patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=bad_check_buf)),
+                patch.object(help_cli, "Discord", return_value=self.discord),
+                patch.object(help_cli, "Forum", return_value=self.forum),
+                patch.object(help_cli, "load_token", return_value="test-token"),
+            ):
+                with self.assertRaises(SystemExit) as exc:
+                    help_cli.main()
+                self.assertEqual(exc.exception.code, 1)
+            bad_check_out = json.loads(bad_check_buf.getvalue().decode("utf-8"))
+            self.assertEqual(bad_check_out["config"]["status"], "invalid")
+            self.assertEqual(bad_check_out["active_open_threads"], 1)
+
+            with (
+                patch.object(help_cli, "CONFIG_FILE", config_file),
+                patch.object(help_cli.sys, "argv", ["discord_help.py", "--help"]),
+                patch.object(help_cli.sys, "stdout", SimpleNamespace(write=lambda _s: None)),
+            ):
+                with self.assertRaises(SystemExit) as exc:
+                    help_cli.main()
+                self.assertEqual(exc.exception.code, 0)
 
 
 if __name__ == "__main__":

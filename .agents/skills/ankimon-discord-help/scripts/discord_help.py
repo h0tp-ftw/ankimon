@@ -21,12 +21,32 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 FORUM_ID = "1511268531369545869"
 API = "https://discord.com/api/v10"
 REPO_ROOT = Path(__file__).resolve().parents[4]
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_FILE = SKILL_ROOT / "config.json"  # Local, gitignored, bot-readable defaults.
+CONFIG_EXAMPLE_FILE = SKILL_ROOT / "config.example.json"  # Committed template.
 TOKEN_FILE = REPO_ROOT / ".config" / "discord-bot-token"  # Ignored by git.
 MESSAGE_LIMIT = 50
 REPLY_PART_LIMIT = 2000
 REPLY_MAX_PARTS = 4
 REPLY_MAX_INPUT_BYTES = REPLY_PART_LIMIT * REPLY_MAX_PARTS * 3
 RESOLVED_TAG_NAME = "resolved"
+VALID_MODES = ("dry_run", "live")
+DEFAULT_SCAN_LIMIT = 8
+DEFAULT_HISTORY_TOKENS = 12000
+DEFAULT_THREAD_TOKENS = 3500
+DEFAULT_CONFIG = {
+    "mode": "dry_run",
+    "github": {
+        "issues": False,
+        "draft_prs": False,
+    },
+    "scan": {
+        "limit": DEFAULT_SCAN_LIMIT,
+        "history_tokens": DEFAULT_HISTORY_TOKENS,
+        "thread_tokens": DEFAULT_THREAD_TOKENS,
+    },
+    "reply_footer": "",
+}
 ADMIN_USER_ID = "445586026451173377"
 MAINTAINER_ROLE_ID = "1257348182149431298"
 MODERATOR_ROLE_ID = "1241773562629718152"
@@ -66,6 +86,189 @@ def _utf16_units(value):
 
 def _normalize_line_endings(value):
     return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def format_reply_footer(footer):
+    """Format an optional reply footer using Discord small text (-# )."""
+    if footer is None:
+        return ""
+    if not isinstance(footer, str):
+        raise DiscordError("reply_footer in config.json must be a string or null.")
+    normalized = _normalize_line_endings(footer).strip()
+    if not normalized:
+        return ""
+    lines = []
+    for line in normalized.split("\n"):
+        stripped = line.strip()
+        if not stripped or stripped == "-#":
+            continue
+        if stripped.startswith("-# "):
+            lines.append(stripped)
+        else:
+            lines.append(f"-# {stripped}")
+    result = "\n".join(lines)
+    if result and _utf16_units(result) >= REPLY_PART_LIMIT:
+        raise DiscordError(
+            "The configured reply_footer is too long to fit in a Discord message."
+        )
+    return result
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _default_config_copy():
+    return {
+        "mode": DEFAULT_CONFIG["mode"],
+        "github": dict(DEFAULT_CONFIG["github"]),
+        "scan": dict(DEFAULT_CONFIG["scan"]),
+        "reply_footer": DEFAULT_CONFIG["reply_footer"],
+    }
+
+
+def load_config_report(config_path=None):
+    """Load and validate local defaults, reporting whether the file is missing or partial."""
+    path = CONFIG_FILE if config_path is None else Path(config_path)
+    if not path.exists():
+        return {
+            "status": "missing",
+            "config_exists": False,
+            "needs_maintainer": True,
+            "message": (
+                "No config.json found; using safe dry_run defaults. "
+                "Copy config.example.json to config.json to configure defaults."
+            ),
+            "missing_keys": [],
+            "config": _default_config_copy(),
+        }
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError, UnicodeError) as exc:
+        raise DiscordError(f"Could not read config.json: {exc}") from None
+    if not isinstance(raw, dict):
+        raise DiscordError("config.json must contain a JSON object.")
+
+    allowed_top = {"mode", "github", "scan", "reply_footer"}
+    unknown_top = sorted(set(raw) - allowed_top)
+    if unknown_top:
+        raise DiscordError(f"Unknown config.json setting(s): {', '.join(unknown_top)}.")
+
+    missing_keys = []
+    if "mode" not in raw:
+        missing_keys.append("mode")
+    mode = raw.get("mode", DEFAULT_CONFIG["mode"])
+    if not isinstance(mode, str) or mode not in VALID_MODES:
+        raise DiscordError("mode in config.json must be 'dry_run' or 'live'.")
+
+    if "github" not in raw:
+        missing_keys.extend(("github.issues", "github.draft_prs"))
+        github_raw = {}
+    else:
+        github_raw = raw["github"]
+        if not isinstance(github_raw, dict):
+            raise DiscordError("github in config.json must be a JSON object.")
+        unknown_github = sorted(set(github_raw) - {"issues", "draft_prs"})
+        if unknown_github:
+            raise DiscordError(f"Unknown github setting(s) in config.json: {', '.join(unknown_github)}.")
+    github = {}
+    for key in ("issues", "draft_prs"):
+        if "github" in raw and key not in github_raw:
+            missing_keys.append(f"github.{key}")
+        value = github_raw.get(key, DEFAULT_CONFIG["github"][key])
+        if not isinstance(value, bool):
+            raise DiscordError(f"github.{key} in config.json must be a boolean.")
+        github[key] = value
+
+    if "scan" not in raw:
+        missing_keys.extend(("scan.limit", "scan.history_tokens", "scan.thread_tokens"))
+        scan_raw = {}
+    else:
+        scan_raw = raw["scan"]
+        if not isinstance(scan_raw, dict):
+            raise DiscordError("scan in config.json must be a JSON object.")
+        unknown_scan = sorted(set(scan_raw) - {"limit", "history_tokens", "thread_tokens"})
+        if unknown_scan:
+            raise DiscordError(f"Unknown scan setting(s) in config.json: {', '.join(unknown_scan)}.")
+        for key in ("limit", "history_tokens", "thread_tokens"):
+            if key not in scan_raw:
+                missing_keys.append(f"scan.{key}")
+    limit = scan_raw.get("limit", DEFAULT_SCAN_LIMIT)
+    history_tokens = scan_raw.get("history_tokens", DEFAULT_HISTORY_TOKENS)
+    thread_tokens = scan_raw.get("thread_tokens", DEFAULT_THREAD_TOKENS)
+    if not (_is_int(limit) and 1 <= limit <= 25):
+        raise DiscordError("scan.limit in config.json must be an integer from 1 to 25.")
+    if not (
+        _is_int(history_tokens)
+        and _is_int(thread_tokens)
+        and 768 <= thread_tokens <= history_tokens <= 100000
+    ):
+        raise DiscordError(
+            "scan.thread_tokens and scan.history_tokens in config.json must satisfy "
+            "768 <= thread_tokens <= history_tokens <= 100000."
+        )
+
+    if "reply_footer" not in raw:
+        missing_keys.append("reply_footer")
+    reply_footer = format_reply_footer(raw.get("reply_footer", DEFAULT_CONFIG["reply_footer"]))
+
+    status = "partial" if missing_keys else "ok"
+    result = {
+        "status": status,
+        "config_exists": True,
+        "needs_maintainer": bool(missing_keys),
+        "missing_keys": missing_keys,
+        "config": {
+            "mode": mode,
+            "github": github,
+            "scan": {
+                "limit": limit,
+                "history_tokens": history_tokens,
+                "thread_tokens": thread_tokens,
+            },
+            "reply_footer": reply_footer,
+        },
+    }
+    if missing_keys:
+        result["message"] = (
+            f"config.json is missing key(s): {', '.join(missing_keys)}; "
+            "safe defaults filled them in."
+        )
+    return result
+
+
+def load_config(config_path=None):
+    """Load and validate non-secret skill defaults from config.json."""
+    return load_config_report(config_path)["config"]
+
+
+def _inspect_config_health(config_path=None):
+    """Return a structured config health summary without raising on invalid config."""
+    path = CONFIG_FILE if config_path is None else Path(config_path)
+    try:
+        report = load_config_report(path)
+    except DiscordError as exc:
+        return {
+            "status": "invalid",
+            "config_path": str(path),
+            "example_path": str(CONFIG_EXAMPLE_FILE),
+            "config_exists": path.exists(),
+            "needs_maintainer": True,
+            "error": str(exc),
+        }
+    summary = {
+        "status": report["status"],
+        "config_path": str(path),
+        "example_path": str(CONFIG_EXAMPLE_FILE),
+        "config_exists": report["config_exists"],
+        "needs_maintainer": report["needs_maintainer"],
+        "effective": report["config"],
+    }
+    if report["missing_keys"]:
+        summary["missing_keys"] = report["missing_keys"]
+    if "message" in report:
+        summary["message"] = report["message"]
+    return summary
 
 
 def _fence_line_transition(line, active):
@@ -196,23 +399,50 @@ def _reply_boundaries(content, link_spans=None):
     return priorities, inside_link
 
 
-def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PARTS, *, first_prefix=""):
+def split_reply_content(
+    content,
+    limit=REPLY_PART_LIMIT,
+    max_parts=REPLY_MAX_PARTS,
+    *,
+    first_prefix="",
+    last_suffix="",
+):
     """Split a reply into bounded Markdown-safe Discord message parts."""
     if not isinstance(content, str):
         raise DiscordError("Reply text must be a string.")
     if not isinstance(first_prefix, str):
         raise DiscordError("Reply prefix must be a string.")
+    if not isinstance(last_suffix, str):
+        raise DiscordError("Reply footer must be a string.")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise DiscordError("The Discord message limit must be a positive integer.")
     if isinstance(max_parts, bool) or not isinstance(max_parts, int) or max_parts < 1:
         raise DiscordError("The maximum reply part count must be a positive integer.")
 
     first_prefix = _normalize_line_endings(first_prefix)
-    content = first_prefix + _normalize_line_endings(content)
+    body = _normalize_line_endings(content)
+    last_suffix = _normalize_line_endings(last_suffix).strip()
+    content_body_end = None
+    if last_suffix:
+        body = body.rstrip()
+        if not body:
+            raise DiscordError("Provide a non-empty reply.")
+        if _utf16_units(last_suffix) >= limit:
+            raise DiscordError(
+                "The configured reply_footer is too long to fit in a Discord message."
+            )
+        content_body_end = len(first_prefix) + len(body)
+        content = first_prefix + body + "\n\n" + last_suffix
+    else:
+        content = first_prefix + body
     if not content:
         raise DiscordError("Provide a non-empty reply.")
 
     fence_states, marker_interiors = _fence_layout(content)
+    if content_body_end is not None and fence_states[content_body_end + 1] is not None:
+        raise DiscordError(
+            "Reply contains an unclosed code fence; close it before the reply footer."
+        )
 
     # The first post must carry answer text, not just a ping or an empty code block.
     first_body_offset = len(first_prefix)
@@ -272,7 +502,14 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
                 "A Markdown link is too long to keep intact; shorten the URL or use plain text."
             )
 
-    def plan(start, slots, memo):
+    def allowed_offset(offset, allow_orphan_footer):
+        if content_body_end is None:
+            return True
+        if allow_orphan_footer:
+            return offset <= content_body_end + 1
+        return offset < content_body_end
+
+    def plan(start, slots, memo, allow_orphan_footer):
         if start >= len(content):
             return ()
         prefix = prefix_for(fence_states[start])
@@ -296,6 +533,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
                 if (
                     start < offset < len(content)
                     and (start != 0 or offset >= first_chunk_min_end)
+                    and allowed_offset(offset, allow_orphan_footer)
                     and not marker_interiors[offset]
                     and not inside_link[offset]
                     and remainder_units - (units[offset] - units[start]) <= (slots - 1) * limit
@@ -307,7 +545,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
         tried = set()
         for _priority, offset in choices:
             tried.add(offset)
-            tail = plan(offset, slots - 1, memo)
+            tail = plan(offset, slots - 1, memo, allow_orphan_footer)
             if tail is not None:
                 memo[key] = (offset, *tail)
                 return memo[key]
@@ -325,6 +563,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
             if (
                 offset in tried
                 or (start == 0 and offset < first_chunk_min_end)
+                or not allowed_offset(offset, allow_orphan_footer)
                 or marker_interiors[offset]
                 or inside_link[offset]
                 or remainder_units - (units[offset] - units[start]) > (slots - 1) * limit
@@ -332,7 +571,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
                 or not keeps_fences(start, offset)
             ):
                 continue
-            tail = plan(offset, slots - 1, memo)
+            tail = plan(offset, slots - 1, memo, allow_orphan_footer)
             if tail is not None:
                 memo[key] = (offset, *tail)
                 return memo[key]
@@ -340,7 +579,9 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
         memo[key] = None
         return None
 
-    ends = plan(0, max_parts, {})
+    ends = plan(0, max_parts, {}, False)
+    if ends is None and content_body_end is not None:
+        ends = plan(0, max_parts, {}, True)
     if ends is None:
         raise DiscordError(
             f"Reply is too long; it needs more than {max_parts} messages "
@@ -605,9 +846,10 @@ class Discord:
 
 
 class Forum:
-    def __init__(self, discord, forum_id):
+    def __init__(self, discord, forum_id, *, reply_footer=""):
         self.discord = discord
         self.id = forum_id
+        self.reply_footer = format_reply_footer(reply_footer)
         bot = discord.request("/users/@me")
         if not bot.get("bot"):
             raise DiscordError("A Discord bot account is required.")
@@ -1032,6 +1274,7 @@ class Forum:
                     row["author_role"] = role
                     if size(result) + 1 > budget:
                         row.pop("author_role")
+                        result["history_incomplete"] = True
                 continue
             result["messages"].pop()
             result["history_incomplete"] = True
@@ -1045,7 +1288,11 @@ class Forum:
         # Keep the default path's full preflight before any network activity. A ping
         # needs fresh history to resolve its recipient, so split that variant after
         # the stale-snapshot check but still before the first Discord write.
-        parts = split_reply_content(content) if ping_message_id is None else None
+        parts = (
+            split_reply_content(content, last_suffix=self.reply_footer)
+            if ping_message_id is None
+            else None
+        )
         thread = self.discord.request(f"/channels/{thread_id}")
         if not self.is_replyable(thread):
             raise DiscordError("This thread is outside the configured forum or locked.")
@@ -1061,7 +1308,11 @@ class Forum:
         if ping_message_id is not None:
             ping_user_id = self._ping_user_id(messages, thread_id, ping_message_id)
             mention = f"<@{ping_user_id}>"
-            parts = split_reply_content(content, first_prefix=f"{mention}\n")
+            parts = split_reply_content(
+                content,
+                first_prefix=f"{mention}\n",
+                last_suffix=self.reply_footer,
+            )
             if parts[0].strip() == mention:
                 raise DiscordError(
                     "The ping would be sent alone; shorten the opening of your reply so some text fits with the mention."
@@ -1455,7 +1706,52 @@ def _scan_error_text(exc):
     return raw.decode("utf-8", "ignore") or "Thread could not be read."
 
 
-def scan(forum, args):
+def _build_scan_config_header(config_report, args, overrides=()):
+    if config_report is None:
+        status = "default"
+        missing_keys = []
+        base_config = _default_config_copy()
+    else:
+        status = config_report["status"]
+        missing_keys = list(config_report.get("missing_keys", []))
+        base_config = {
+            "mode": config_report["config"]["mode"],
+            "github": dict(config_report["config"]["github"]),
+            "scan": dict(config_report["config"]["scan"]),
+            "reply_footer": config_report["config"]["reply_footer"],
+        }
+    override_list = list(overrides)
+    if getattr(args, "mode", None) is not None:
+        base_config["mode"] = args.mode
+        if "mode" not in override_list:
+            override_list.append("mode")
+    if getattr(args, "github_issues", None) is not None:
+        base_config["github"]["issues"] = args.github_issues
+        if "github.issues" not in override_list:
+            override_list.append("github.issues")
+    if getattr(args, "github_draft_prs", None) is not None:
+        base_config["github"]["draft_prs"] = args.github_draft_prs
+        if "github.draft_prs" not in override_list:
+            override_list.append("github.draft_prs")
+    header = {
+        "status": status,
+        "mode": base_config["mode"],
+        "github": base_config["github"],
+        "scan": {
+            "limit": args.limit,
+            "history_tokens": args.history_tokens,
+            "thread_tokens": args.thread_tokens,
+        },
+        "reply_footer": base_config["reply_footer"],
+    }
+    if missing_keys:
+        header["missing_keys"] = missing_keys
+    if override_list:
+        header["overrides"] = override_list
+    return header
+
+
+def scan(forum, args, *, config_report=None, overrides=()):
     if args.thread:
         thread = forum.discord.request(f"/channels/{args.thread}")
         if not forum.is_scoped(thread):
@@ -1481,6 +1777,7 @@ def scan(forum, args):
             )
 
     result = {
+        "config": _build_scan_config_header(config_report, args, overrides),
         "threads": [],
         "errors": [],
         "next_offset": None,
@@ -1527,18 +1824,41 @@ def snowflake(value):
     return value
 
 
-def parser():
+def parser(scan_defaults=None):
+    defaults = DEFAULT_CONFIG["scan"] if scan_defaults is None else scan_defaults
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="Verify the bot can see the forum and list its active threads.")
+    commands.add_parser("check", help="Verify Discord connectivity and report config.json health.")
+    commands.add_parser("config", help="Validate and print local batch defaults from config.json (offline).")
     read = commands.add_parser("scan", help="Read a limited batch of open and archived support threads.")
     read.add_argument("--thread", type=snowflake, help="Read one scoped forum post, including archived or locked posts.")
     read.add_argument("--tag", help="Filter by one available forum tag name (includes completed posts).")
-    read.add_argument("--limit", type=int, default=8, help="Maximum threads to inspect (default: 8).")
+    read.add_argument(
+        "--mode", choices=VALID_MODES, default=None,
+        help="Override config.json mode for this run (dry_run or live).",
+    )
+    read.add_argument(
+        "--github-issues", action=argparse.BooleanOptionalAction, default=None,
+        help="Override config.json github.issues for this run.",
+    )
+    read.add_argument(
+        "--github-draft-prs", action=argparse.BooleanOptionalAction, default=None,
+        help="Override config.json github.draft_prs for this run.",
+    )
+    read.add_argument(
+        "--limit", type=int, default=defaults["limit"],
+        help="Maximum threads to inspect (default: config.json, or 8).",
+    )
     read.add_argument("--offset", type=int, default=0, help="Start this many threads into the activity order.")
     read.add_argument("--order-token", help="Order token returned by the scan before this offset.")
-    read.add_argument("--history-tokens", type=int, default=12000, help="Conservative token ceiling for the complete batch.")
-    read.add_argument("--thread-tokens", type=int, default=3500, help="Conservative token ceiling for one transcript.")
+    read.add_argument(
+        "--history-tokens", type=int, default=defaults["history_tokens"],
+        help="Conservative token ceiling for the complete batch (default: config.json, or 12000).",
+    )
+    read.add_argument(
+        "--thread-tokens", type=int, default=defaults["thread_tokens"],
+        help="Conservative token ceiling for one transcript (default: config.json, or 3500).",
+    )
     reply = commands.add_parser(
         "reply",
         help="Post a verified thread reply (up to 4 sequential messages). Pass UTF-8 text through stdin.",
@@ -1579,8 +1899,55 @@ def parser():
 
 
 def main():
-    cli = parser()
+    cli = parser(scan_defaults={"limit": None, "history_tokens": None, "thread_tokens": None})
     args = cli.parse_args()
+    if args.command == "config":
+        config_health = _inspect_config_health()
+        sys.stdout.buffer.write(encode(config_health).encode("utf-8") + b"\n")
+        if config_health["status"] == "invalid":
+            raise SystemExit(1)
+        return
+    if args.command == "check":
+        config_health = _inspect_config_health()
+        try:
+            forum = Forum(Discord(load_token()), FORUM_ID)
+            result = {
+                "forum_id": forum.id,
+                "bot_id": forum.bot_id,
+                "active_open_threads": len(forum.active()),
+                "config": config_health,
+            }
+        except (DiscordError, UnicodeError) as exc:
+            cli.exit(1, f"{exc}\n")
+        sys.stdout.buffer.write(encode(result).encode("utf-8") + b"\n")
+        if config_health["status"] == "invalid":
+            raise SystemExit(1)
+        return
+    try:
+        config_report = load_config_report()
+    except DiscordError as exc:
+        cli.exit(1, f"{exc}\n")
+    config = config_report["config"]
+    overrides = []
+    if args.command == "scan":
+        if args.mode is not None:
+            overrides.append("mode")
+        if args.github_issues is not None:
+            overrides.append("github.issues")
+        if args.github_draft_prs is not None:
+            overrides.append("github.draft_prs")
+        if args.limit is None:
+            args.limit = config["scan"]["limit"]
+        else:
+            overrides.append("scan.limit")
+        if args.history_tokens is None:
+            args.history_tokens = config["scan"]["history_tokens"]
+        else:
+            overrides.append("scan.history_tokens")
+        if args.thread_tokens is None:
+            args.thread_tokens = config["scan"]["thread_tokens"]
+        else:
+            overrides.append("scan.thread_tokens")
     if args.command == "scan" and (
         not 1 <= args.limit <= 25 or args.offset < 0 or (args.thread and args.offset)
         or not 768 <= args.thread_tokens <= args.history_tokens <= 100000
@@ -1605,11 +1972,9 @@ def main():
             content = raw_content.decode("utf-8")
             if not content.strip():
                 raise DiscordError("Provide a non-empty reply via UTF-8 stdin.")
-        forum = Forum(Discord(load_token()), FORUM_ID)
-        if args.command == "check":
-            result = {"forum_id": forum.id, "bot_id": forum.bot_id, "active_open_threads": len(forum.active())}
-        elif args.command == "scan":
-            result = scan(forum, args)
+        forum = Forum(Discord(load_token()), FORUM_ID, reply_footer=config["reply_footer"])
+        if args.command == "scan":
+            result = scan(forum, args, config_report=config_report, overrides=overrides)
         elif args.command == "reply":
             result = forum.reply(
                 args.thread,
