@@ -22,6 +22,7 @@ from .functions.item_usage import (
     ONE_TIME_ITEMS,
     is_unavailable_berry_or_gem,
 )
+from .functions.ivs import BOTTLE_CAPS
 from .functions.poke_balls import POKE_BALLS
 from .functions.pokedex_functions import (
     find_details_move,
@@ -444,6 +445,7 @@ _BUNDLED_ITEM_SPRITES = {
         *_BUNDLED_EVOLUTION_ITEMS,
         *_BUNDLED_FOSSILS,
         *_BUNDLED_TREATS,
+        *BOTTLE_CAPS,
         *ONE_TIME_ITEMS,
         *KUBFU_SCROLLS,
     )

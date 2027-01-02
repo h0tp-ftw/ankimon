@@ -319,6 +319,7 @@ python -m harness.scenarios.screenshots     # PNG of the real battle window
 - Forms that share a species' wild encounters (cloaks, sizes) go in `encounter_data.FORM_WEIGHTS`, not in a tier list, so the species doesn't become more common.
 - The games don't name such forms (or Rotom's), so show the species' name: `_ONE_NAME_SPECIES` in `pokedex_functions.py` and `ankidex.js`. Never show a raw `name` like "rotomwash"; use `display_name` or `get_pretty_name_for_id`. Where a player looks at one or chooses one, add its form with `add_form_to_name`.
 - Module-level state (a dict/set/list, a `global`, an `lru_cache`) outlives a profile: Anki switches and reopens profiles without reloading the add-on. Per-profile state must be cleared from `profile_hooks._on_profile_close` or `_on_profile_did_open`.
+- Never calculate a stat, HP or CP with a Pokémon's `iv`. Ask `counted_ivs()` in `functions/ivs.py`: a Bottle Cap makes a stat count as 31, and the saved IVs must never change.
 - Saved data is untrusted: a loader returns `None` for anything the game cannot use, rather than letting it fail later in battle.
 - Lowercase name keys (and strip hyphens where applicable) before DB saves / cache lookups — capitalized-name JSON lookups fail silently.
 
@@ -327,6 +328,10 @@ python -m harness.scenarios.screenshots     # PNG of the real battle window
 Many rules are checked by `tests/test_static_rules.py`, `tests/test_addon_integrity.py`
 and the harness probes, and are not repeated here. Run `python3 harness/check.py` and
 `pytest tests/`; a failing check explains its rule.
+
+## Discord help forum
+
+When a maintainer asks to run the Ankimon Discord help batch, follow `.agents/skills/ankimon-discord-help/SKILL.md`. Connection checks and dry runs are read-only. A batch only opens draft pull requests; a maintainer marks them ready for review.
 
 ## External Repos
 

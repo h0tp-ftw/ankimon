@@ -16,7 +16,7 @@
         {id: 'heal', label: 'Healing', icon: 'potion', types: ['heal']},
         {id: 'pokeball', label: 'Poké Balls', icon: 'poke-ball', types: ['pokeball']},
         {id: 'evolution', label: 'Evolution', icon: 'fire-stone', types: ['evolution']},
-        {id: 'ev', label: 'EV training', icon: 'protein', types: ['ev']},
+        {id: 'ev', label: 'Training', icon: 'protein', types: ['ev', 'iv']},
         {id: 'fossil', label: 'Fossils', icon: 'helix-fossil', types: ['fossil']},
         {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape', 'form']},
         {id: 'tm', label: 'TMs', icon: 'Bag_TM_normal_SV_Sprite', types: ['tm']},
@@ -25,13 +25,13 @@
     // What kind of item this is, under its name in the panel.
     const KINDS = {
         tm: 'TM', heal: 'Healing', pokeball: 'Poké Ball', escape: 'Escape',
-        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training', form: 'Form change',
+        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training', iv: 'IV training', form: 'Form change',
     };
 
     const USE_LABELS = {
         heal: 'Use on active Pokémon', fossil: 'Revive fossil', escape: 'Escape from battle',
         pokeball: 'Throw at wild Pokémon', evolution: 'Evolve a Pokémon', ev: 'Train active Pokémon',
-        form: 'Change a Rotom',
+        iv: 'Use in the Pokémon PC', form: 'Change a Rotom',
     };
 
     const ITEM_SPRITES = '../user_files/sprites/items/';
@@ -651,6 +651,7 @@
         const item = itemNamed(state.selected);
         // These need a Pokémon. The rest act on the active or the wild one.
         if (isPicky(item) || item.category === 'other') openPicker(item);
+        else if (item.category === 'iv') bridge?.trainInPc();
         else request('useItem', item.name);
     }
 

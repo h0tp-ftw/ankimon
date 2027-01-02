@@ -279,6 +279,8 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
         ("Net-Ball", "pokeball"),
         ("Smoke-Ball", "escape"),
         ("Fresh-Start-Mochi", "ev"),
+        ("Bottle-Cap", "iv"),
+        ("Gold Bottle Cap", "iv"),
         ("Leftovers", "other"),
     ],
 )

@@ -32,6 +32,7 @@ from ..services import services
 from ..utils import get_tier_by_id
 from .encounter_data import ALL_NATURES, GMAX
 from .gift_lock import UNLOCK_LEVEL, is_unlock_level
+from .ivs import roll_ivs
 from .learnset_retrieval import get_random_moves_for_pokemon
 from .mobile_sync import MobileSyncBusy, mobile_sync_guard
 from .pokedex_functions import (
@@ -294,7 +295,7 @@ def build_pokemon(species, level, shiny):
         ability=random.choice([abilities[key] for key in abilities if key.isdigit()]),
         nature=random.choice(ALL_NATURES),
         gender=pick_random_gender(name),
-        iv={stat: random.randint(0, 31) for stat in base_stats},
+        iv=roll_ivs(species),
         attacks=get_random_moves_for_pokemon(name, level),
         growth_rate=get_growth_rate(species),
         base_experience=get_base_experience(species),

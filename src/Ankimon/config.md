@@ -22,7 +22,7 @@ For toggle settings, `true` enables the option and `false` disables it. Some cha
 
 Mobile Auto-Resolve All recalculates catches and XP when you confirm. If you release your last copy of a form after viewing the preview, Living Dex can catch it again.
 
-In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist` and those protected by **Always Catch Tiers** are caught automatically. Choosing **Defeat at 0 HP** in **More** can override shiny and wishlist catches for one encounter. Enabled tier protections still apply.
+In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist` and those protected by **Always Catch Tiers** are caught automatically. Turn on `battle.auto_catch_better_iv` (`false` by default) to also catch wild Pokémon whose total IVs beat every member of their evolution line you currently own. Choosing **Defeat at 0 HP** in **More** can override shiny, wishlist and better-IV catches for one encounter. Enabled tier protections still apply.
 
 ### Generations
 
@@ -82,7 +82,7 @@ The separate battle window uses `controls.key_for_opening_closing_ankimon`. New 
 
 While the opponent still has HP, open **More** (`M`) and choose **Defeat at 0 HP** or **Catch at 0 HP**. Choose the checked action again to clear it. In Manual mode these commands stay disabled until the opponent faints. To do this with one key press, give **Catch** or **Defeat** its own key under **Settings… → Shortcuts**.
 
-**An explicit Defeat can override shiny and wishlist auto-catches.** Enabled **Always Catch Tiers** still protect their Pokémon.
+**An explicit Defeat can override shiny, wishlist and stronger auto-catches.** Enabled **Always Catch Tiers** still protect their Pokémon.
 
 ### Battle items
 
@@ -177,6 +177,7 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_pokemon_lvl` [true/false]: Level.
 - `gui.hud_pokemon_name` [true/false]: Pokémon names.
 - `gui.hud_enemy_type` [true/false] (default: false): The wild Pokémon's types, such as Fire. They change if its type changes in battle, as with Protean.
+- `gui.hud_better_iv` [true/false] (default: false): **IV+** beside the wild Pokémon when its IVs add up to more than those of any you own in its evolution line.
 - `gui.hud_enemy_shiny_indicator` [true/false]: The name of a shiny wild Pokémon in gold. A star if names or Styling are off.
 - `gui.hud_player_shiny_indicator` [true/false]: The name of your shiny main Pokémon in gold. A star if names or Styling are off.
 

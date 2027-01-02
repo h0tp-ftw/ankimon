@@ -99,7 +99,9 @@ def test_arena_places_the_team_and_sorts_the_types():
     code = f"""
         const state = {{team: {team}, foe: null}};{chart}
         const rows = arenas().map((type) => [type, fighters().map((m) => matchup(m, type))]);
-        console.log(JSON.stringify({{rows, open: currentFoe()}}));
+        const open = currentFoe();
+        state.alphabetical = true;
+        console.log(JSON.stringify({{rows, open, sorted: arenas(), openSorted: currentFoe()}}));
     """
     result = subprocess.run(
         ["node", "-e", code], capture_output=True, text=True, check=True
@@ -119,6 +121,8 @@ def test_arena_places_the_team_and_sorts_the_types():
     worth = [sum(m["height"] - 2 for m in team) for _type, team in answer["rows"]]
     assert len(worth) == 18 and worth == sorted(worth, reverse=True)
     assert worth[0] > 0 > worth[-1] and answer["open"] == answer["rows"][0][0]
+    # From A to Z, the best one still opens first.
+    assert answer["sorted"] == sorted(rows) and answer["openSorted"] == answer["open"]
 
 
 def test_guides_name_the_controls_as_the_page_does():

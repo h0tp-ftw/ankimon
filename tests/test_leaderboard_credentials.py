@@ -255,3 +255,34 @@ def test_credentials_are_never_printed(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "super-secret-key" not in out
     assert "Nuz" not in out
+
+
+def test_leaderboard_request_strips_credential_whitespace(monkeypatch):
+    values = {
+        "misc.leaderboard": True,
+        "leaderboard.username": "  Nuz  ",
+        "leaderboard.api_key": "  secret-key \n",
+    }
+    services = SimpleNamespace(
+        db=object(),
+        settings=SimpleNamespace(get=lambda key, default=None: values.get(key, default)),
+    )
+    module = _load_leaderboard(monkeypatch, services)
+    _immediate_thread_module(module, monkeypatch)
+
+    calls = []
+
+    def post(url, *, json, timeout):
+        calls.append(json)
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(module.requests, "post", post)
+    module.sync_data_to_leaderboard({"caughtPokemon": 1})
+
+    assert calls == [
+        {
+            "username": "Nuz",
+            "api_key": "secret-key",
+            "stats": {"caughtPokemon": 1},
+        }
+    ]

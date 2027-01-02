@@ -465,6 +465,7 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Level",
                             "Show Pokémon Name",
                             "Show Enemy Type",
+                            "Show Enemy IV+",
                             "Show Player Status",
                             "Show Enemy Status",
                             "Status Style",

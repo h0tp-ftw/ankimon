@@ -117,6 +117,11 @@ class PcBridge(QObject):
     def takeItem(self, individual_id):
         return self._data.take_item(individual_id)
 
+    @pyqtSlot(str, str, str, result="QVariant")
+    def train(self, individual_id, cap, stat):
+        """Use a Bottle Cap. A gold one trains every stat, so ``stat`` is empty."""
+        return self._data.train(individual_id, cap, stat)
+
     @pyqtSlot(str, result="QVariant")
     def release(self, individual_id):
         return self._data.release(individual_id)

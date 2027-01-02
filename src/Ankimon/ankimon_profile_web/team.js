@@ -26,6 +26,7 @@
         spriteMode: 'static',
         roster: null,          // null until it is loaded
         tab: 'party',
+        alphabetical: false,   // The order of the types in Matchups
         foe: null,             // The type to meet in Matchups, or null for the team's best
         picker: null,          // { slot } or { xpShare: true } while the picker is open
         type: 'all',
@@ -159,11 +160,12 @@
 
     // The arenas, from the one where the team stands highest to the one where it sinks
     // deepest. Equal ones keep the order of the type chart.
-    function arenas() {
+    function bestFirst() {
         const score = (type) => fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
         return [...TYPES].sort((a, b) => score(b) - score(a));
     }
-    const currentFoe = () => state.foe || arenas()[0];
+    const arenas = () => state.alphabetical ? [...TYPES].sort() : bestFirst();
+    const currentFoe = () => state.foe || bestFirst()[0];
 
     // ---------------- What each slot is doing ----------------
     // Saving closes gaps, so the rotation counts members and not slots.
@@ -370,6 +372,10 @@
     // choice below it shows the same rocks, small.
     function renderMatchups() {
         const team = fighters();
+        const order = state.alphabetical ? 'A to Z' : 'Best first';
+        $('matchup-order').querySelector('.choice').textContent = order;
+        $('matchup-order').setAttribute('aria-label', `Type order: ${order}`);
+        $('foes').setAttribute('aria-label', `Type of the wild Pokémon, ${state.alphabetical ? 'from A to Z' : 'your best arena first'}`);
         $('fighters').innerHTML = team.map((m) => `
             <li class="fighter">
                 <span class="rock px-notch"></span>
@@ -441,6 +447,7 @@
 
     function openTab(tab) {
         state.tab = tab;
+        $('matchup-order').classList.toggle('hidden', tab !== 'matchups');
         for (const button of document.querySelectorAll('[data-tab]')) {
             button.setAttribute('aria-current', button.dataset.tab === tab);
             $(button.dataset.tab).classList.toggle('hidden', button.dataset.tab !== tab);
@@ -673,6 +680,7 @@
         },
         'pick-xp-share': () => { if (!state.wholeTeamXp) openPicker({ xpShare: true }); },
         'xp-share-mode': () => setWholeTeamXp(!state.wholeTeamXp),
+        'matchup-order': () => { state.alphabetical = !state.alphabetical; renderMatchups(); },
         animated: () => setSpriteMode(state.spriteMode === 'animated' ? 'static' : 'animated'),
         choose: ({ id }) => choose(id),
         'sort-previous': () => stepSort(-1),
@@ -776,8 +784,14 @@
         next.scrollIntoView({ block: 'nearest' });
     }
 
-    // The second half of a double click would land on whatever opened under it.
-    const isRepeat = (event) => event.detail > 1 && !event.target.closest('.px-stepper, input, select');
+    // The second half of a double click would land on whatever opened under it, or on
+    // the order in Matchups, which moves to where Discard was.
+    let first = null;  // The control that the first click was on, if each click on it counts
+    const isRepeat = (event) => {
+        const control = event.target.closest('.px-stepper, input, select');
+        if (event.detail < 2) first = control;
+        return event.detail > 1 && (!control || control !== first);
+    };
 
     let closedBy = null;  // The opener of a menu that this click has just closed
 

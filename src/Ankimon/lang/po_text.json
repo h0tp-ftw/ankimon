@@ -48,6 +48,8 @@
   "cures_confusion": "Cura confusão.",
   "cures_any": "Cura qualquer condição de status.",
   "cures_any_and_heals": "Restaura todos os PS e cura qualquer condição de status.",
+  "trains_one_iv": "Um atributo de um Pokémon conta como se o seu IV fosse 31.",
+  "trains_all_ivs": "Todos os seis atributos de um Pokémon contam como se os seus IVs fossem 31.",
   "battle_item_escape": "Fugir agora",
   "battle_item_ball": "Captura: {chance}%",
   "battle_item_ball_wait": "Próximo turno",

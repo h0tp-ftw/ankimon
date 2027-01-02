@@ -71,9 +71,11 @@ from ..functions.ev_items import (
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..functions.item_usage import (
     BAG_ONLY_ITEMS,
+    bottle_cap_summary,
     is_non_holdable,
     is_unavailable_in_picker,
 )
+from ..functions.ivs import BOTTLE_CAPS
 from ..functions.status_cures import (
     STATUS_CURE_ITEMS,
     STATUS_NAMES,
@@ -90,6 +92,8 @@ from .error_handler import show_warning_with_traceback
 
 # At the moment when I write this line, "UserRole" is defined as UserRole 1000 in the Ankimon __init__.py file. IDK what it's about.
 UserRole = 1000
+
+USED_IN_THE_PC = "Use it in the Pokémon PC."  # Bottle Caps
 
 
 def _item_title(item_name: str) -> str:
@@ -465,6 +469,9 @@ class ItemWindow(QWidget):
             )
             use_item_button = QPushButton(label)
             use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
+        elif name in BOTTLE_CAPS:
+            use_item_button = QLabel(USED_IN_THE_PC)
+            use_item_button.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elif is_unavailable_in_picker(name):
             use_item_button = QLabel(
                 services.translator.translate("battle_item_unavailable")
@@ -726,6 +733,8 @@ class ItemWindow(QWidget):
                     "ok": False,
                     "message": "The Shiny Charm works automatically while in your bag.",
                 }
+            if name in BOTTLE_CAPS:
+                return {"ok": False, "message": USED_IN_THE_PC}
             if is_unavailable_in_picker(name):
                 return {"ok": False, "message": "This item isn't usable yet."}
             self._prompt_and_give_held_item(item_name)
@@ -1994,7 +2003,7 @@ class ItemWindow(QWidget):
         if cures_status(item_name):
             self.logger.log_and_showinfo("info", status_cure_summary(item_name))
             return
-        description = item_description(
+        description = bottle_cap_summary(item_name) or item_description(
             item_name, get_id_and_description_by_item_name(item_name) or ""
         )
         self.logger.log_and_showinfo("info", f"{description}")

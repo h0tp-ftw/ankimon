@@ -127,9 +127,11 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
+from ..functions.ivs import BOTTLE_CAPS
 from ..functions.status_cures import cures_status, item_key, status_cure_summary
 from ..functions.item_usage import (
     ONE_TIME_ITEMS,
+    bottle_cap_summary,
     is_unavailable_berry_or_gem,
     is_unavailable_consumable,
 )
@@ -528,6 +530,12 @@ class ItemsBridge(QObject):
         """True once on each computer, to explain the outline of the bars."""
         return first_times("catch-odds", 1)
 
+    @pyqtSlot()
+    def trainInPc(self):
+        """Open the Pokémon PC where a Bottle Cap is used."""
+        self._w.pending_pc_tab = "stats"
+        self._w.load_screen(SCREEN_PC)
+
     @pyqtSlot(str, result="QVariant")
     def useItem(self, item_name):
         return self._use(item_name, lambda: self._w.handle_use(item_name))
@@ -823,6 +831,9 @@ class MobileBridge(QObject):
                 "estimates_loading": estimates_loading,
                 "auto_battle": auto_battle or 3,
                 "catch_new_scope": catch_new_scope,
+                "catch_stronger": bool(
+                    settings_obj.get("battle.auto_catch_better_iv", False)
+                ),
                 "catch_rare": bool(rare_kinds),
                 "rare_kinds": rare_kinds,
                 "main_pokemon_name": main_pokemon_name,
@@ -2255,6 +2266,8 @@ class AnkimonItemsWeb(QDialog):
         self.pc_data = PcData(self._lookup_description, visible_part)
         # The Pokémon that the PC opens at its next push, such as one from a trade.
         self.pending_pc_pokemon = None
+        # The tab of its details, such as the one where a Bottle Cap is used.
+        self.pending_pc_tab = None
         # The setting that Settings puts the cursor on at its next push.
         self._pending_setting = None
         # Live updates: map of screen -> bound method that pushes fresh data to
@@ -2706,8 +2719,8 @@ class AnkimonItemsWeb(QDialog):
         elif self.current_screen == SCREEN_PC:
             # The page asks for the box and the Pokémon that it shows.
             self.pc_data.forget()
-            data = {"show": self.pending_pc_pokemon}
-            self.pending_pc_pokemon = None
+            data = {"show": self.pending_pc_pokemon, "tab": self.pending_pc_tab}
+            self.pending_pc_pokemon = self.pending_pc_tab = None
             js = f"if (window.initializePc) window.initializePc({json.dumps(data)});"
             self.webview_pc.page().runJavaScript(js)
         elif self.current_screen == SCREEN_MOBILE:
@@ -3341,9 +3354,10 @@ class AnkimonItemsWeb(QDialog):
             # scale with max HP here. The summary is in English, so other
             # languages keep the flavor text too.
             heal_summary = heal_item_summary(name.lower())
-            cure_summary = status_cure_summary(name)  # In every language
-            if cure_summary:
-                entry["description"] = cure_summary
+            # In every language
+            own_summary = status_cure_summary(name) or bottle_cap_summary(name)
+            if own_summary:
+                entry["description"] = own_summary
             elif heal_summary and _lang_code() == "en":
                 entry["description"] = heal_summary
             elif heal_summary:
@@ -3378,6 +3392,8 @@ class AnkimonItemsWeb(QDialog):
                 return "evolution"
             if name in getattr(bag, "ev_items", set()):
                 return "ev"
+        if item_key(name) in BOTTLE_CAPS:
+            return "iv"
         return "other"
 
     @staticmethod
@@ -4185,6 +4201,11 @@ class AnkimonItemsWeb(QDialog):
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
+                if (
+                    key in ("leaderboard.username", "leaderboard.api_key")
+                    and isinstance(raw_val, str)
+                ):
+                    raw_val = raw_val.strip()
                 # A saved volume of 1 or UTC offset of 0 can come back as
                 # an int. Keep fractional edits like 45% and UTC+5.5.
                 default = DEFAULT_CONFIG.get(key)
@@ -4259,6 +4280,33 @@ class AnkimonItemsWeb(QDialog):
                 pass
             return {"ok": False, "message": f"Save failed: {e}"}
 
+        leaderboard_keys = {
+            "misc.leaderboard",
+            "leaderboard.username",
+            "leaderboard.api_key",
+        }
+        leaderboard_touched = any(str(k) in leaderboard_keys for k in payload)
+        leaderboard_toast = None
+        if leaderboard_touched:
+            join_seq = getattr(self, "_leaderboard_join_seq", 0) + 1
+            self._leaderboard_join_seq = join_seq
+            if final_config.get("misc.leaderboard"):
+                username = str(final_config.get("leaderboard.username", "") or "").strip()
+                api_key = str(final_config.get("leaderboard.api_key", "") or "").strip()
+                if not username or not api_key:
+                    msg, is_error = self._leaderboard_join_message(
+                        "credentials_missing"
+                    )
+                    leaderboard_toast = {"message": msg, "is_error": is_error}
+                else:
+                    if services.trainer_card is not None:
+                        services.trainer_card.sync_leaderboard(
+                            force=True,
+                            on_result=lambda outcome, seq=join_seq: (
+                                self._notify_leaderboard_join_from_thread(outcome, seq)
+                            ),
+                        )
+
         self.apply_theme()
         # Apply sprite visibility to web views and then refresh hotkeys.
         self._apply_sprite_visibility(
@@ -4277,13 +4325,45 @@ class AnkimonItemsWeb(QDialog):
             if logger:
                 logger.log("error", f"Failed to emit settings_changed event: {e}")
 
+        response = {"ok": True, "message": "Settings saved."}
         if adjustments:
-            return {
-                "ok": True,
-                "message": "Saved (with adjustments).",
-                "adjustments": adjustments,
-            }
-        return {"ok": True, "message": "Settings saved."}
+            response["message"] = "Saved (with adjustments)."
+            response["adjustments"] = adjustments
+        if leaderboard_toast is not None:
+            response["leaderboard_toast"] = leaderboard_toast
+        return response
+
+    @staticmethod
+    def _leaderboard_join_message(outcome):
+        if outcome == "ok":
+            return "Connected to the Ankimon leaderboard.", False
+        if outcome == "credentials_missing":
+            return "Add your username and API key to join the leaderboard.", True
+        if outcome == "network":
+            return "Leaderboard sync failed: could not reach the server.", True
+        if isinstance(outcome, str) and outcome.startswith("http:"):
+            status = outcome.split(":", 1)[1]
+            if status in ("401", "403"):
+                return "The leaderboard didn't accept your username and API key.", True
+            return f"Leaderboard sync failed (server responded {status}).", True
+        return "Leaderboard sync failed.", True
+
+    def _notify_leaderboard_join(self, outcome, seq=None):
+        if seq is not None and seq != getattr(self, "_leaderboard_join_seq", 0):
+            return
+        message, is_error = self._leaderboard_join_message(outcome)
+        webview = getattr(self, "webview_settings", None)
+        if not is_alive(webview):
+            return
+        webview.page().runJavaScript(
+            "if (window.showSettingsToast) "
+            f"window.showSettingsToast({json.dumps(message)}, {json.dumps(is_error)});"
+        )
+
+    def _notify_leaderboard_join_from_thread(self, outcome, seq=None):
+        services.ui.run_on_main(
+            lambda: self._notify_leaderboard_join(outcome, seq)
+        )
 
     def _on_settings_changed(self, data):
         """React to a settings_changed event from any source (web settings

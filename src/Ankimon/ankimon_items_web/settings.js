@@ -169,6 +169,7 @@
         'battle.smart_battle': 'ai automatic automatically fight bot strongest best easier swap',
         'battle.team_level_gap': 'underleveled overleveled balance grind weak',
         'battle.auto_catch_wishlist': 'favorite favourite specific hunt shiny never miss list',
+        'battle.auto_catch_better_iv': 'iv ivs stats stronger upgrade evolution line better auto catch autocatch',
         '__chips__always_catch_tiers': 'auto rare legendaries mythicals special forms never miss',
         'evolution.friendship_time_enabled': 'evolve happiness day night eevee espeon umbreon',
         'evolution.count_missed_move_uses': 'evolve accuracy primeape annihilape',
@@ -205,6 +206,7 @@
         'gui.hud_player_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge mine own',
         'gui.hud_enemy_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge wild their',
         'gui.hud_enemy_type': 'types element weakness weak strong effective matchup wild their fire water grass',
+        'gui.hud_better_iv': 'iv ivs better stronger stats born upgrade wild their',
         'gui.hud_status_style': 'condition poisoned paralyzed asleep frozen fainted badge boxy label color colour text',
         'gui.battle_log_moves': 'attack attacks names text messages',
         'gui.battle_log_effects': 'damage lost gained healed missed messages',
@@ -294,14 +296,15 @@
             'gui.hud_pokemon_gender': [[803, 94, 13, 18], [99, 94, 13, 18]],
             'gui.hud_pokemon_id': [[716, 94, 33, 18], [4, 94, 28, 18]],
             'gui.hud_pokemon_gen': [[819, 94, 37, 18], [115, 94, 38, 18]],
+            'gui.hud_owned_indicator': [[698, 95, 15, 15]],
         },
         'Markers': {
             'gui.hud_player_shiny_indicator': [[34, 94, 62, 18]],
             'gui.hud_enemy_shiny_indicator': [[751, 94, 48, 18]],
-            'gui.hud_owned_indicator': [[698, 95, 15, 15]],
             'gui.hud_enemy_type': [[738, 68, 51, 18, 'box'], [738, 71, 51, 18, 'minimal']],
+            'gui.hud_better_iv': [[700, 68, 31, 18, 'box'], [700, 71, 31, 18, 'minimal']],
             'gui.hud_player_status_badge': [[111, 65, 83, 24, 'box'], [110, 71, 61, 18, 'minimal']],
-            'gui.hud_enemy_status_badge': [[661, 65, 70, 24, 'box'], [683, 71, 49, 18, 'minimal']],
+            'gui.hud_enemy_status_badge': [[622, 65, 71, 24, 'box'], [644, 71, 50, 18, 'minimal']],
         },
     };
 
@@ -1593,6 +1596,9 @@
             explicit_hud_overrides: Array.from(state.explicitHudOverrides),
             explicit_gif_overrides: Array.from(state.explicitGifOverrides),
         };
+        // Clear any earlier notice before starting a new save so a fast
+        // async leaderboard failure from this save stays visible.
+        hideToast();
         // Stringify so the bridge sees a stable `str` parameter — see the
         // SettingsBridge.saveSettings comment for why we avoid passing the
         // dict directly through QVariant.
@@ -1600,11 +1606,15 @@
             if (!result) { if (done) done(); return; }
             if (result.ok) {
                 const adj = (result.adjustments || []).join('\n');
+                const lbToast = result.leaderboard_toast;
                 if (adj) showToast(result.message + '\n' + adj);
                 // Re-fetch fresh data so the UI reflects what was actually
                 // persisted (including any clamping).
                 bridge.getSettings(function (fresh) {
                     if (fresh) window.initializeSettings(fresh);
+                    if (lbToast && lbToast.message) {
+                        showToast(lbToast.message, !!lbToast.is_error);
+                    }
                     if (!adj) confirmAction('Saved');
                     if (done) done();
                 });
@@ -1672,6 +1682,7 @@
         state.explicitHudOverrides.clear();
         state.explicitGifOverrides.clear();
         renderAll();
+        hideToast();
         confirmAction('Discarded');
     }
 
@@ -1679,12 +1690,17 @@
     function confirmAction(message) {
         const save = document.getElementById('save-btn');
         if (!save.disabled) return;
-        document.getElementById('toast').classList.remove('visible');
         save.textContent = message;
         clearTimeout(save._timer);
         save._timer = setTimeout(() => {
             if (save.disabled) save.textContent = 'Save changes';
         }, 1800);
+    }
+
+    function hideToast() {
+        const toast = document.getElementById('toast');
+        clearTimeout(toast._timer);
+        toast.classList.remove('visible');
     }
 
     function showToast(message, isError, isHudBarsNotice) {
@@ -1697,6 +1713,7 @@
         clearTimeout(toast._timer);
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
     }
+    window.showSettingsToast = showToast;
 
     // Sections opened with the arrow keys. Seeing them all earns a hidden badge.
     const toured = new Set();

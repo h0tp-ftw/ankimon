@@ -50,6 +50,7 @@
         {name: 'IVs', key: 'iv', max: 31, best: 31, all: 186},
         {name: 'EVs', key: 'ev', max: 252, best: 252, all: 510},
     ];
+    const IVS = CHARTS.findIndex(({key}) => key === 'iv');
     const CLOCKWISE = ['hp', 'atk', 'def', 'spe', 'spd', 'spa'];  // From the top, as in the games
 
     const COLUMNS = [
@@ -80,6 +81,7 @@
     const last = (list) => list[list.length - 1];
     const isVisible = (part) => part.getClientRects().length > 0 && getComputedStyle(part).visibility !== 'hidden';
     const isNarrow = () => matchMedia('(max-width: 760px)').matches;
+    const isStill = () => document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     function el(tag, props = {}, ...children) {
         const node = document.createElement(tag);
@@ -505,8 +507,7 @@
         if (Math.abs(left - before) < 1) return;  // Or already on its way there
         glide?.cancel();
         list.scrollLeft = left;
-        const still = document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (!gently || still) return;
+        if (!gently || isStill()) return;
         const way = list.scrollLeft - before;
         glide = $('box').animate([{transform: `translateX(${way}px)`}, {transform: 'none'}], {duration: 220, easing: 'ease-out'});
     }
@@ -630,6 +631,7 @@
         $('make-active').setAttribute('aria-disabled', Boolean(unusable));
         $('make-active').setAttribute('aria-description', unusable);
         paintEvolve();  // It takes some of the room that the tab has.
+        paintCap(mon);
         fitChart();
         fitEntry();
         fitEvolutions();
@@ -730,8 +732,23 @@
         return [
             el('button', {id: 'chart-choice', class: 'px-stepper', 'data-act': 'chart', 'data-key': 'chart'},
                 el('span', {class: 'px-arrow solid previous'}), el('span', {class: 'choice'}), el('span', {class: 'px-arrow solid next'})),
-            el('div', {id: 'stat-chart', class: 'px-chart'}),
+            el('div', {class: 'chart-place'}, el('div', {id: 'stat-chart', class: 'px-chart'})),
         ];
+    }
+
+    // With the stats, and while a cap in the bag would make one better. It is in the corner of
+    // the picture, or of the chart when sprites are hidden.
+    function paintCap({caps: [cap], stats}) {
+        $('use-cap')?.remove();
+        if (state.tab !== 'stats' || !cap || stats.every(({iv}) => iv >= CHARTS[IVS].best)) return;
+        const image = el('img', {alt: ''});
+        setSprite(image, cap.sprite);
+        const isBare = document.body.classList.contains('ankimon-sprites-hidden');
+        const place = isBare ? $('stat-chart').parentElement : $('pc-picture');
+        place.append(el('button', {
+            id: 'use-cap', class: 'px-button', 'data-key': 'use-cap', 'data-tip': `Use a ${cap.n}.`, 'aria-label': `Use a ${cap.n}`,
+            onclick: () => bottleCaps.open(state.details),
+        }, image, el('span', {text: 'Bottle Cap'}), el('b', {text: `×${number(cap.count)}`})));
     }
 
     // As large as the panel allows
@@ -745,7 +762,9 @@
         const shown = CLOCKWISE.map((id) => {
             const stat = stats.find(({k}) => k === id);
             const value = stat[key];
-            if (best) return {name: stat.n, value, mark: value >= best ? 'best' : undefined};
+            const caught = key === 'iv' ? stat.caught_iv : null;
+            const tip = caught === null ? undefined : `Trained with a Bottle Cap. It was ${caught}.`;
+            if (best) return {name: stat.n, value, mark: value >= best ? 'best' : undefined, tip};
             const [mark, words] = {1: ['up', 'Raised'], '-1': ['down', 'Lowered']}[stat.nature] || [];
             return {name: stat.n, value, mark, tip: mark && `${words} by its ${nature.n} nature.`};
         });
@@ -890,16 +909,24 @@
     // ---------------- Actions ----------------
     // Do something to `mon`, the Pokémon that the button or the pop-up is about. Another
     // one can be open by now. One click, one request: ignore more until Python answers.
-    async function act(mon, method, ...args) {
+    async function ask(mon, method, ...args) {
         if (state.busy || !mon) return null;
         state.busy = true;
         const answer = await call(method, mon.id, ...args);
         state.busy = false;
-        if (answer.message) toast(sentence(answer.message, mon, answer.details?.name), !answer.ok);
-        if (mon.id === state.details?.id) {
-            if (answer.details?.ok) setDetails(answer.details);
-            else if (!answer.ok) select(mon.id, true);  // It can be gone.
-        }
+        return answer;
+    }
+
+    function showAnswer(mon, {ok, message, details}) {
+        if (message) toast(sentence(message, mon, details?.name), !ok);
+        if (mon.id !== state.details?.id) return;
+        if (details?.ok) setDetails(details);
+        else if (!ok) select(mon.id, true);  // It can be gone.
+    }
+
+    async function act(mon, method, ...args) {
+        const answer = await ask(mon, method, ...args);
+        if (answer) showAnswer(mon, answer);
         return answer;
     }
 
@@ -943,10 +970,12 @@
     }
 
     let answerConfirm = null;
-    function confirm(title, text, action) {
+    function confirm(title, text, action, isSafe = false) {
         $('confirm-title').replaceChildren(...title);
         $('confirm-text').replaceChildren(...text);
         $('confirm-ok').textContent = action;
+        $('confirm-ok').classList.toggle('danger', !isSafe);
+        $('confirm-ok').classList.toggle('primary', isSafe);
         openPopUp($('confirm'), $('confirm').querySelector('[data-close]'));
         return new Promise((done) => { answerConfirm = done; });
     }
@@ -965,6 +994,7 @@
 
     // ---------------- Pop-ups ----------------
     let returnTo = null;
+    const openedAt = new WeakMap();
     const openPopUps = () => [...document.querySelectorAll('dialog[open]')];
     // They are about the Pokémon that was open when they opened.
     const closePopUps = () => openPopUps().forEach((popUp) => popUp.close());
@@ -977,6 +1007,7 @@
         const box = popUp.firstElementChild;
         box.style.height = '';
         popUp.showModal();
+        openedAt.set(popUp, performance.now());
         if (box.querySelector('.picker-list')) box.style.height = `${box.offsetHeight}px`;
         focus.focus();
     }
@@ -993,7 +1024,8 @@
         state.outdated = false;
         // The panel can have been drawn again in the meantime.
         const key = returnTo?.dataset.key;
-        focusOn(key ? $('panel').querySelector(`[data-key="${CSS.escape(key)}"]`) : returnTo);
+        // The button is gone when there is no use for another Bottle Cap.
+        focusOn(key ? $('panel').querySelector(`[data-key="${CSS.escape(key)}"]`) : returnTo) || focusOn($('panel-tabs').querySelector('[aria-current="true"]'));
     }
 
     // ---------------- Move picker ----------------
@@ -1108,6 +1140,25 @@
         act(mon, 'giveItem', name).then(refresh);
     }
 
+    // ---------------- Bottle Caps ----------------
+    const bottleCaps = window.bottleCaps({
+        popUp: $('cap-picker'), el, setSprite, nameNodes, number, openPopUp, isStill,
+        isSure(cap, stat) {
+            const text = !stat ? `This will make every stat perfect and use up your ${cap.n}.`
+                // At a low level one IV more or less makes no difference yet.
+                : stat.best === stat.value ? `It will stay at ${number(stat.value)} at this level, using up a ${cap.n}.`
+                    : `It will go from ${number(stat.value)} to ${number(stat.best)}, using up a ${cap.n}.`;
+            return confirm([`Train ${stat ? stat.n : 'all six'}?`], [text], 'Train', true);
+        },
+        use: (mon, cap, stat) => ask(mon, 'train', cap, stat),
+        // The player saw what a cap did, so only a refusal needs words.
+        used(mon, answer) {
+            if (!answer) return;
+            showAnswer(mon, answer.ok ? {...answer, message: ''} : answer);
+            if (answer.ok) refreshTile(mon.id);
+        },
+    });
+
     // What the row or tile under the cursor is
     function explain(target) {
         const row = target.closest?.('[data-move]');
@@ -1166,6 +1217,17 @@
     }
 
     const refresh = () => loadBox();
+
+    // It has another number now, and keeps its place until the player opens a box.
+    async function refreshTile(id) {
+        const {pokemon = []} = await call('getBox', JSON.stringify({...state.query, show: id}));
+        const mon = pokemon.find((one) => String(one?.id) === String(id));
+        const tile = tileFor(id);
+        if (!mon || !tile) return;
+        state.page.pokemon[tile.dataset.slot] = mon;
+        paintTile(tile, mon);
+    }
+
     const toggleFavorite = (mon) => act(mon, 'setFavorite', !mon.favorite).then(refresh);
 
     const ACTIONS = {
@@ -1215,7 +1277,7 @@
         box.style.width = `${Math.ceil(width + 2 * (left - box.getBoundingClientRect().left))}px`;
     }
 
-    // Above the part, or below it when there is no room.
+    // Above the part, or below it when there is no room
     function openTip() {
         if (!tipped?.isConnected) return tipFor(null);
         const box = $('tip');
@@ -1286,6 +1348,10 @@
             const near = closest(scope.querySelectorAll(group));
             if (near && (dy || !near.aside)) return near.control;
         }
+        // In the corner of the picture, the caps are far to the side of the tabs under it.
+        const caps = scope.querySelector('#pc-picture #use-cap');
+        if (caps && dy < 0 && from.matches('[data-tab]')) return caps;
+        if (caps && dy > 0 && from === caps) return $('panel-tabs').querySelector('[aria-current="true"]');
         const controls = [...scope.querySelectorAll('button:not(:disabled), select, input')].filter((control) => (
             isVisible(control) && !control.closest('[inert]') && !control.matches('.slide')
             // One way into the box, the lists and the tabs: the current one.
@@ -1561,7 +1627,9 @@
             let pressed = null;
             popUp.addEventListener('pointerdown', (e) => { pressed = e.target; });
             popUp.addEventListener('click', (e) => {
-                if ((e.target === popUp && pressed === popUp) || e.target.closest('[data-close]')) popUp.close();
+                // Nor does the second half of the double click that opened it.
+                const isShade = e.target === popUp && pressed === popUp && performance.now() - openedAt.get(popUp) > 400;
+                if (isShade || e.target.closest('[data-close]')) popUp.close();
             });
             popUp.addEventListener('close', () => onPopUpClosed(popUp));
         }
@@ -1665,7 +1733,8 @@
             visit = request;
             return;
         }
-        const {show = null} = request || {};
+        const {show = null, tab = null} = request || {};
+        if (tab) Object.assign(state, {tab, chart: IVS});
         closeMenu();
         await loadBox({}, show);
         if (show || wanted) await select(show || wanted, true);

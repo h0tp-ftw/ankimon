@@ -70,8 +70,9 @@ class Pokedex(QDialog):
         cursor = db.execute("SELECT DISTINCT pokedex_id FROM captured_pokemon WHERE shiny = 1 AND pokedex_id IS NOT NULL")
         shiny_pokemon_ids = [row[0] for row in cursor.fetchall()]
 
-        # 4. Released count and defeated count from history. The row of a reward is no release.
-        cursor = db.execute("SELECT COUNT(*), SUM(CAST(json_extract(data, '$.pokemon_defeated') AS INTEGER)) FROM pokemon_history WHERE individual_id NOT GLOB 'reward:*'")
+        # 4. Released count and defeated count from history. The rows of a reward and of a
+        # trained Pokémon are no release.
+        cursor = db.execute("SELECT COUNT(*), SUM(CAST(json_extract(data, '$.pokemon_defeated') AS INTEGER)) FROM pokemon_history WHERE individual_id NOT GLOB 'reward:*' AND individual_id NOT GLOB 'hyper-trained:*'")
         row = cursor.fetchone()
         released_count = row[0] or 0
         defeated_released = row[1] or 0

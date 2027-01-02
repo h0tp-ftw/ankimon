@@ -1,0 +1,13 @@
+{
+  "mode": "dry_run",
+  "github": {
+    "issues": false,
+    "draft_prs": false
+  },
+  "scan": {
+    "limit": 8,
+    "history_tokens": 40000,
+    "thread_tokens": 10000
+  },
+  "reply_footer": "-# AI-assisted reply. Thread excerpts and any selected screenshots may be processed by AI to help answer questions."
+}

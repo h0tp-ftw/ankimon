@@ -286,7 +286,12 @@ body:not(.ankimon-sprites-hidden) .marks .locked { position: absolute; width: 1p
 
 /* Stats, evolution and the rest */
 #chart-choice { width: 190px; margin-inline: auto; font-size: 0.94rem; }
-
+.chart-place { position: relative; }
+#use-cap { position: absolute; z-index: 1; top: 8px; right: 0; min-height: 34px; padding: 0 10px 0 8px; }
+/* Beside the largest sprites only 38px are free. */
+@media (min-height: 720px) and (min-width: 761px) {
+    body:not(.ankimon-sprites-hidden) #use-cap { flex-direction: column; gap: 1px; padding: 5px 4px 4px; }
+}
 .friendship { margin-bottom: 14px; }
 .friendship p { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.94rem; }
 .friendship b { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
@@ -418,8 +423,47 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .evo-choice[aria-disabled="true"] .px-silhouette img { opacity: 0.13; }
 .evo-choice[aria-disabled="true"] :is(b, span) { color: var(--text-muted); }
 
+/* The Bottle Caps in the bag, and the chart that they go to. bottle-caps.js draws it, twice
+   as large as its canvas. Each corner has its words outside of the line. */
+:is(#use-cap, .caps > *) { display: flex; align-items: center; gap: 7px; }
+:is(#use-cap, .caps) img, .cap-flying { width: 30px; height: 28px; image-rendering: pixelated; }
+/* Their names, which can be seen when sprites are hidden */
+:is(#use-cap, .caps) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:is(#use-cap, .caps) b { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-bright); }
+#cap-picker > * { width: min-content; }
+/* The caps stay in sight in a low window. */
+@media (max-height: 575px) { .cap-scroll { min-height: 0; margin-inline: -9px; overflow: hidden auto; scrollbar-width: none; } .cap-scroll .cap-chart { margin-inline: 0; } }
+.cap-scroll::-webkit-scrollbar { display: none; }
+#cap-picker[open] ~ #confirm > * { width: min(100%, 396px); }  /* As wide as the pop-up under it */
+#cap-picker h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; overflow-wrap: anywhere; }
+#cap-picker header button { flex: none; }
+.cap-chart { position: relative; flex: none; width: 358px; height: 414px; margin: 4px -9px 0; }
+.cap-chart canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.cap-chart > img { position: absolute; max-width: none; image-rendering: pixelated; pointer-events: none; }
+.cap-chart .cap-flying { top: -14px; left: -15px; }
+.cap-corner { position: absolute; width: 102px; padding: 3px 6px 4px; font-size: 0.94rem; line-height: 1.25; text-align: center; overflow-wrap: anywhere; color: var(--value); transform: translateX(-50%); }
+/* The name is beside the shape, and the number on its other side. */
+.cap-corner.above { display: flex; flex-direction: column-reverse; align-items: center; transform: translate(-50%, -100%); }
+.cap-corner:not(.told) b { visibility: hidden; }
+.cap-corner b { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 1.06rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-bright); }
+.cap-corner b :last-child { color: var(--hp); }
+.cap-corner:not(.aimed) b :not(:first-child) { display: none; }
+#cap-picker [data-stat]:disabled { pointer-events: none; }
+/* Around the mark of a corner, up to its name, so that the mouse is never between the two */
+.cap-dot { position: absolute; width: 56px; height: 56px; transform: translate(-50%, -50%); cursor: pointer; }
+.cap-dot:hover + .cap-corner { background: var(--plate); }
+.cap-corner:disabled { color: var(--text-main); }
+.caps { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 8px; }
+.caps button { min-height: 38px; padding: 0 12px 0 9px; }
+.caps p { position: relative; }
+.caps .none > * { opacity: 0.4; }
+
 /* Without sprites */
 .ankimon-sprites-hidden :is(#pc-lock img, .mon .picture, #empty img, #pc-picture, .evo-tile, .evo-choice .picture, .item img, #held-item img) { display: none; }
+.ankimon-sprites-hidden :is(#use-cap, .caps, .cap-chart) img { display: none; }
+.ankimon-sprites-hidden :is(#use-cap, .caps) span { position: static; width: auto; height: auto; clip-path: none; }
+.ankimon-sprites-hidden #use-cap { padding-left: 10px; }
+.ankimon-sprites-hidden #use-cap b { display: none; }  /* Both don't fit beside the HP. */
 .ankimon-sprites-hidden .evo-choice { justify-content: center; min-height: 84px; }
 .ankimon-sprites-hidden .evo-tree .evo-stage b { grid-column: 2; margin-left: 0; }
 .ankimon-sprites-hidden { --rows: 7; }  /* Lower tiles */

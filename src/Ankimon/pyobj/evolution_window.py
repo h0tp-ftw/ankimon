@@ -40,6 +40,7 @@ from ..functions.auto_move_replacement import (
     saved_moves,
 )
 from ..functions.gift_lock import why_locked
+from ..functions.ivs import counted_ivs
 from ..functions.move_locks import LAST_CHANGE, change_moves
 from ..functions.trainer_functions import (
     auto_learn_moves,
@@ -947,7 +948,7 @@ class EvoWindow(QWidget):
                 )
             pokemon["xp"] = 0
             hp_stat = int(base_stats["hp"])
-            iv = pokemon["iv"]
+            iv = counted_ivs(pokemon)
             ev = pokemon["ev"]
             level = pokemon["level"]
             max_hp = calculate_hp(

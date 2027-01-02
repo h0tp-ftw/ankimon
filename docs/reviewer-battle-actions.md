@@ -53,7 +53,7 @@ For one key press instead, open **Ankimon → Settings… → Shortcuts** and gi
 
 ![Catch is on 7. Defeat has no key yet and waits below the number row.](screenshots/settings/shortcuts.png)
 
-**Defeat at 0 HP can override shiny and wishlist auto-catches.** Pokémon protected by enabled **Always Catch Tiers** are still caught.
+**Defeat at 0 HP can override shiny, wishlist and stronger auto-catches.** Pokémon protected by enabled **Always Catch Tiers** are still caught.
 
 ## Change the buttons and shortcuts
 

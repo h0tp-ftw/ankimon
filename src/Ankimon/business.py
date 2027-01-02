@@ -5,6 +5,7 @@ import json
 import math
 from typing import Optional
 
+from .functions.ivs import counted_ivs
 from .resources import csv_file_items, csv_file_descriptions, effectiveness_chart_file_path
 
 def get_image_as_base64(path):
@@ -286,7 +287,7 @@ def calculate_cp_from_dict(pokemon_dict):
         level = int(pokemon_dict.get("level", 1) or 1)
     except (TypeError, ValueError):
         level = 1
-    iv = pokemon_dict.get("iv") or {}
+    iv = counted_ivs(pokemon_dict) or {}
     ev = pokemon_dict.get("ev") or {}
 
     attack, defense, stamina = pokemon_go_raw_stats(base_stats, iv, ev)

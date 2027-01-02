@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from ..study_day import study_day_key, study_day_start
 from .gift_lock import why_locked
+from .ivs import counted_ivs
 
 _mobile_sync_lock = threading.Lock()
 
@@ -1910,6 +1911,7 @@ def _run_mobile_battles_impl(
         save_caught_pokemon,
     )
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
+    from .iv_comparison import OwnedIVs
     from ..business import calc_experience, calculate_cp_from_dict
     from ..pyobj.pokemon_obj import PokemonObject
 
@@ -1921,6 +1923,9 @@ def _run_mobile_battles_impl(
         collection_db = db if db is not None else services.db
         if collection_db is not None:
             auto_catch_ids = collection_db.get_all_pokemon_ids()
+    owned_ivs = None
+    if settings_obj and settings_obj.get("battle.auto_catch_better_iv", False):
+        owned_ivs = OwnedIVs(db if db is not None else services.db)
 
     temp_tracker = TempTracker(initial_reviews + resolved_count)
     team_clones = load_active_team_clones(db, settings_obj, main_pokemon)
@@ -2187,6 +2192,7 @@ def _run_mobile_battles_impl(
                         )
                         or (is_regional and "regional" in rare_catches)
                         or is_on_catch_wishlist(current_enemy_pokemon.id, wishlist)
+                        or (owned_ivs and owned_ivs.beaten_by(current_enemy_pokemon))
                     )
 
                     caught = False
@@ -2206,6 +2212,8 @@ def _run_mobile_battles_impl(
                         collected_ids.add(current_enemy_pokemon.id)
                         if auto_catch_ids is not collected_ids:
                             auto_catch_ids.add(current_enemy_pokemon.id)
+                        if owned_ivs:
+                            owned_ivs.add(current_enemy_pokemon)
 
                     enemy_dict = current_enemy_pokemon.to_dict()
                     enemy_dict.update(
@@ -3287,12 +3295,13 @@ def _calculate_mobile_reward(
             )
 
     if is_valid_base_stats(base_stats):
+        ivs = counted_ivs(pkmndata)
         pkmndata["stats"] = {
             k: PokemonObject.calc_stat(
                 k,
                 int(val),
                 level,
-                pkmndata["iv"][k],
+                ivs[k],
                 pkmndata["ev"][k],
                 pkmndata.get("nature", "serious"),
                 # Species-aware so the hp entry is a true max HP (Shedinja: 1).

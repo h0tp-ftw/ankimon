@@ -337,9 +337,9 @@ def _check_settings_hud_picture(page):
         "help": "Current and full HP as numbers.",
         "dimmed": ["gui.hud_hp_text"] * 2,
         "plain": True,
-        "grouped": 21,
+        "grouped": 22,
         "after": True,
-        "total": 20,  # Styling has no place of its own.
+        "total": 21,  # Styling has no place of its own.
     }, result
     # A shiny Pokémon's name loses its gold there, but it doesn't disappear.
     result = _run_javascript(
@@ -447,8 +447,12 @@ def _check_settings_hud_picture(page):
     assert result == {
         "box": ["box", "hud-preview", "box left", "box right"],
         "minimal": ["minimal", "hud-preview-minimal", "minimal left", "minimal right"],
-        # Enemy Type is off by default.
-        "off": ["gui.hud_enemy_type", "gui.hud_enemy_status_badge"],
+        # Enemy Type and Enemy IV+ are off by default.
+        "off": [
+            "gui.hud_enemy_type",
+            "gui.hud_better_iv",
+            "gui.hud_enemy_status_badge",
+        ],
         "plain": ["minimal", "hud-preview-plain", True, True],
         "back": ["box", False],
     }, result

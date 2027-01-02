@@ -78,7 +78,7 @@ SCREENS = {
             "pc",
             "ankimon_pc_web",
             "pc.html",
-            "pc.js evolution.js trade.js",
+            "pc.js evolution.js bottle-caps.js trade.js",
             "pc.css trade.css",
         ),
         (

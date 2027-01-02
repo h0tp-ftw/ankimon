@@ -361,10 +361,12 @@ of commands on its tile, and an empty slot opens the picker.
 - Matchups is an arena in the color of the type you choose. A Pokémon stands one
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the
-  same heights. The types run from the team's best arena to its worst. The names
-  are in the ground and what each Pokémon does there is below it. While a gift is on the
-  team, that ground has less of the color, so that a purple name can be read on it. With
-  sprites hidden, the team stays in its Poké Balls.
+  same heights. The names are in the ground and what each Pokémon does there is below
+  it. While a gift is on the team, that ground has less of the color, so that a purple
+  name can be read on it. With sprites hidden, the team stays in its Poké Balls.
+- The types run from the team's best arena to its worst, or from A to Z. The button for
+  that is beside **Discard** and **Save Team**, and in a narrow window at the end of the
+  tabs' line.
 - `openMenu` in `team.js` draws the commands and the lists of the dropdowns,
   because the system would draw its own list for a `<select>`.
 - There is no dialogue box. `data-tip` gives a control a tip, which holds the
@@ -450,6 +452,19 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The **Stats** tab has the same chart as the Ankidex. Its arrows change it to the IVs and
   the EVs. IVs of 31 and EVs of 252 are green, as they can't get better, and an arrow
   shows what the nature raises and lowers.
+- While a Bottle Cap in the bag would make a stat better, the **Stats** tab has the cap in
+  the corner of the Pokémon's picture. Beside the chart and its name it was too cramped, and
+  the tabs leave no room beside **Evolution**. Only 38px are free beside the largest sprites,
+  so the count is under the cap there. Without sprites it is in the corner of the chart.
+- It opens the chart once more, large and with the Pokémon in the middle (`bottle-caps.js`).
+  The first version was a table with seven rows, and too much to read for one small decision.
+  The shape says how perfect each stat is. A number is only there for the stat under the
+  cursor, as the shape and a number for how high a stat is would contradict each other.
+- A click on a stat or its mark on the line, or on the gold cap for all six, asks first,
+  because a cap is rare and can't be taken back. Then the cap flies there, the corner snaps
+  to the edge and the number counts up. The pop-up stays open for the next one. Nothing
+  crosses the Pokémon: bands of light looked like a broken picture.
+- A trained stat is a green 31 on the IVs chart, and its tip has the IV it was caught with.
 - The **Evolution** tab is a tree: the stages before this Pokémon, itself, and all that it
   can become (`evolution.js`). It has the tiles, the links, the silhouettes and the
   scrambled names of the Discovery Map. A link is dashed until that step can happen, and
@@ -721,7 +736,8 @@ saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
 The card stays the easiest thing to read, and everything around it looks like part of
 Anki. Put plain text on Anki's own background and line it up. Don't add dark boxes,
 frames or stepped outlines here: over the card they look heavy and restless. The pixel
-UI shows in the font, the bars, the arrows and the cursor. The one box is a condition's.
+UI shows in the font, the bars, the arrows and the cursor. The only boxes are a
+condition's and the small one of **IV+**.
 
 **HUD.** [`create_gui_functions.py`](../src/Ankimon/functions/create_gui_functions.py)
 builds the markup and
@@ -735,10 +751,14 @@ the styles.
   Nothing says that a Pokémon is battling.
 - The wild Pokémon's types are off by default (**Enemy Type**). They stand beside its
   sprite, before a condition. That comes and goes, and the types stay where they are.
-  Each is a word in its own color, not a `px-type`: a condition's box stands out because
-  it is the only one. With **Styling** off, they come after the level. Dashes set them
-  apart from what is beside them on that line: `Lv 48 - Fire/Flying - [CAPTURED]`.
+  Each is a word in its own color, not a `px-type`, so that the two boxes stand out.
+  With **Styling** off, they come after the level. Dashes set them apart from what is
+  beside them on that line: `Lv 48 - Fire/Flying - [CAPTURED]`.
 - A type that changes in battle, as with Protean, changes here too (`current_wild_types`).
+- **IV+** says that the wild Pokémon's IVs add up to more than those of any you own in its
+  evolution line (`iv_comparison.py`). It is off by default (**Enemy IV+**). The small
+  green box stands beyond the types. In the name line it would push the HP or the level
+  of a long name onto another line.
 - By default, a condition is in a small box of its own color, the `--status-` colors in
   `pixel-ui.css`. **Status style** can turn it into plain text like the boosts. Nothing
   else moves between the two.

@@ -17,6 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "profile.js"
 TEAM_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "team.js"
 PC_JS = ROOT / "src" / "Ankimon" / "ankimon_pc_web" / "pc.js"
+PC_PARTS = [
+    *(PC_JS.with_name(name) for name in ("evolution.js", "bottle-caps.js", "trade.js")),
+    *sorted((PC_JS.parent / "trade_shows").glob("*.js")),
+]
 HISTORY_JS = ROOT / "src" / "Ankimon" / "ankimon_mobile_web" / "history.js"
 NODE = shutil.which("node")
 
@@ -89,16 +93,10 @@ def test_profile_never_builds_html_from_a_string():
 def test_pc_builds_its_page_without_html():
     """Nicknames, item names and moves can all come from an imported save or a trade."""
     source = PC_JS.read_text(encoding="utf-8")
-    others = "".join(
-        PC_JS.with_name(name).read_text(encoding="utf-8")
-        for name in ("evolution.js", "trade.js")
-    ) + "".join(
-        path.read_text(encoding="utf-8")
-        for path in sorted((PC_JS.parent / "trade_shows").glob("*.js"))
-    )
 
+    page = source + "".join(part.read_text(encoding="utf-8") for part in PC_PARTS)
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
-        assert sink not in source + others
+        assert sink not in page
     assert "node.textContent = value" in source
 
 
