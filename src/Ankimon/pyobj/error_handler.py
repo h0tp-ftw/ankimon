@@ -34,7 +34,7 @@ try:
         QSizePolicy,
     )
     from PyQt6.QtGui import QPixmap, QImage
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import Qt, QTimer
     from PyQt6 import sip
 
     _HAVE_QT = True
@@ -56,6 +56,7 @@ _active_dialog: Optional["QDialog"] = None
 _dialog_open: bool = False
 _suppressed_count: int = 0
 _profile_closing: bool = False
+_profile_close_pending: Optional[object] = None
 _quitting: bool = False
 _hooked_app_id: Optional[int] = None
 
@@ -101,8 +102,9 @@ def _dismiss_active_dialog() -> None:
 
 def _on_app_about_to_quit() -> None:
     """Suppress new error dialogs and close any open one during application quit."""
-    global _quitting
+    global _quitting, _profile_close_pending
     _quitting = True
+    _profile_close_pending = None
     _dismiss_active_dialog()
 
 
@@ -127,17 +129,57 @@ def _ensure_quit_hook(app) -> None:
         svc._error_handler_quit_cb = _on_app_about_to_quit
 
 
+def _clear_profile_closing() -> None:
+    """Clear profile-close suppression."""
+    global _profile_closing, _profile_close_pending
+    _profile_closing = False
+    _profile_close_pending = None
+
+
+def _finish_profile_close_pending(token: object) -> None:
+    """Mark the synchronous ``profile_will_close`` phase complete."""
+    global _profile_close_pending
+    if _profile_close_pending is token:
+        _profile_close_pending = None
+
+
+def _profile_close_abandoned(mw) -> bool:
+    """True when the profile stayed open and usable after ``profile_will_close``."""
+    if _profile_close_pending is not None or _quitting:
+        return False
+    closing_down = getattr(QApplication, "closingDown", None)
+    if callable(closing_down) and closing_down():
+        return False
+    if mw is None or _is_deleted(mw) or getattr(mw, "col", None) is None:
+        return False
+    is_visible = getattr(mw, "isVisible", None)
+    if callable(is_visible) and not is_visible():
+        return False
+    is_enabled = getattr(mw, "isEnabled", None)
+    if callable(is_enabled) and not is_enabled():
+        return False
+    active_modal = getattr(QApplication, "activeModalWidget", None)
+    if callable(active_modal) and active_modal() is not None:
+        return False
+    return True
+
+
 def on_profile_will_close() -> None:
     """Dismiss any open error dialog and suppress new ones while closing a profile."""
-    global _profile_closing
+    global _profile_closing, _profile_close_pending
     _profile_closing = True
+    token = object()
+    _profile_close_pending = token
     _dismiss_active_dialog()
+    if _HAVE_QT and isinstance(QApplication.instance(), QApplication):
+        QTimer.singleShot(0, lambda t=token: _finish_profile_close_pending(t))
 
 
 def on_profile_did_open() -> None:
     """Re-enable error dialogs after a profile opens (e.g. after switching profiles)."""
-    global _profile_closing
+    global _profile_closing, _profile_close_pending
     _profile_closing = False
+    _profile_close_pending = None
 
 
 def _record_suppressed_error() -> None:
@@ -479,6 +521,14 @@ def show_warning_with_traceback(
 
     _ensure_quit_hook(app)
 
+    try:
+        from aqt import mw as _mw
+    except Exception:
+        _mw = None
+
+    if _profile_closing and _profile_close_abandoned(_mw):
+        _clear_profile_closing()
+
     closing_down = getattr(QApplication, "closingDown", None)
     if _quitting or _profile_closing or (callable(closing_down) and closing_down()):
         return
@@ -488,10 +538,6 @@ def show_warning_with_traceback(
         _record_suppressed_error()
         return
 
-    try:
-        from aqt import mw as _mw
-    except Exception:
-        _mw = None
     if parent is None:
         if _mw is not None and _is_deleted(_mw):
             return

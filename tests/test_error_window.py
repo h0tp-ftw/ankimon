@@ -305,6 +305,83 @@ def test_profile_close_dismisses_and_blocks_until_reopen(monkeypatch, qapp):
     assert handler._dialog_open is False
 
 
+def test_cancelled_profile_close_restores_error_dialogs(monkeypatch, qapp):
+    from Ankimon.events import events
+
+    handler, host = _fresh_handler(monkeypatch, qapp)
+    host.col = object()
+    host.show()
+    qapp.processEvents()
+    opened = []
+    seen = []
+
+    def fake_exec(dialog):
+        opened.append(dialog)
+        dialog.show()
+        dialog.close()
+
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", fake_exec)
+    events.enable(sink=seen.append)
+    prompt = None
+    try:
+        # Inside profile_will_close (before the event loop yields), still suppressed.
+        handler.on_profile_will_close()
+        handler.show_warning_with_traceback(
+            exception=ValueError("sync-close"), message="During close hook"
+        )
+        assert opened == []
+
+        # While Anki's Discard / Keep editing modal is open, still suppressed.
+        prompt = QtWidgets.QMessageBox(host)
+        prompt.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
+        prompt.open()
+        qapp.processEvents()
+        handler.show_warning_with_traceback(
+            exception=ValueError("prompt-open"), message="During discard prompt"
+        )
+        assert opened == []
+
+        # Cancelling close with Keep editing closes the prompt and leaves mw active.
+        prompt.close()
+        prompt = None
+        qapp.processEvents()
+        handler.show_warning_with_traceback(
+            exception=ValueError("after-cancel"), message="After keep editing"
+        )
+        assert len(opened) == 1
+        assert handler._profile_closing is False
+
+        # A real close disables mw (before_sync), hides mw, or clears mw.col.
+        handler.on_profile_will_close()
+        host.setEnabled(False)
+        qapp.processEvents()
+        handler.show_warning_with_traceback(
+            exception=ValueError("real-close-disabled"), message="Disabled during close"
+        )
+        assert len(opened) == 1
+
+        host.setEnabled(True)
+        host.col = None
+        handler.show_warning_with_traceback(
+            exception=ValueError("real-close-no-col"), message="Collection unloaded"
+        )
+        assert len(opened) == 1
+
+        host.col = object()
+        host.hide()
+        handler.show_warning_with_traceback(
+            exception=ValueError("real-close-hidden"), message="Window hidden"
+        )
+        assert len(opened) == 1
+
+        assert sum(ev.get("type") == "error" for ev in seen) == 6
+    finally:
+        if prompt is not None:
+            prompt.close()
+        host.close()
+        events.disable()
+
+
 def test_shutdown_and_deleted_parent_skip_dialog(monkeypatch, qapp):
     from Ankimon.events import events
 
