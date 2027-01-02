@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 import zipfile
 import zlib
@@ -258,20 +259,29 @@ class DownloadThread(QThread):
 
     def _extract(self):
         """Unpack the ZIP on several threads. Files that exist are left alone."""
+        failed = threading.Event()
         with zipfile.ZipFile(self._final_zip_path, "r") as archive:
             names = archive.namelist()
 
             def extract(name):
                 if self._is_cancelled:
                     raise Cancelled
-                if (self.dest_dir_path / name).exists():
+                if failed.is_set():
+                    return
+                target = self.dest_dir_path / name
+                if target.exists():
                     return
                 try:
                     archive.extract(name, self.dest_dir_path)
                 except OSError as e:
+                    failed.set()
                     self.status_signal.emit(f"Error extracting {name}: {e}")
-                    # Continue with other files, but mark as failure later? Or stop?
-                    # For now, continue and report overall success/failure.
+                    try:
+                        if target.is_file():
+                            target.unlink()
+                    except OSError:
+                        pass
+                    raise
 
             # One file of each folder goes first. Two threads that create the same
             # folder can fail in older versions of Python.
@@ -302,6 +312,7 @@ class DownloadDialog(QDialog):
         ]
         self.dest_dir_path = Path(user_path_sprites)
         self._flag_file_path = self.dest_dir_path / "download_complete.flag"
+        self.download_succeeded = False
 
         self.init_ui()
         self._check_initial_state()
@@ -403,6 +414,7 @@ class DownloadDialog(QDialog):
         self.status_label.setText(status)
 
     def on_download_finished(self, success: bool, message: str):
+        self.download_succeeded = bool(success)
         # A cancelled or failed extraction may still have installed some files.
         from ..functions.sprite_functions import _clear_sprite_cache
         from ..utils import clear_utils_caches
@@ -458,3 +470,5 @@ def show_agreement_and_download_dialog(force_download=False):
         download_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         # Ensure the dialog is modal and blocks execution until download is complete or cancelled.
         download_dialog.exec()  # Show the dialog modally
+        return bool(download_dialog.download_succeeded)
+    return False

@@ -164,3 +164,120 @@ def test_download_dialog_still_runs_when_a_qapplication_exists(
 
     download_sprites.show_agreement_and_download_dialog()
     assert built == [1], "the guard swallowed a legitimate GUI-mode call"
+
+
+@pytest.mark.parametrize(
+    ("agreed", "succeeded", "expected"),
+    [
+        (False, False, False),
+        (True, False, False),
+        (True, True, True),
+    ],
+)
+def test_download_dialog_reports_completion_status(
+    monkeypatch, download_sprites, agreed, succeeded, expected
+):
+    class _Agreement:
+        def exec(self):
+            return (
+                download_sprites.QDialog.DialogCode.Accepted
+                if agreed
+                else download_sprites.QDialog.DialogCode.Rejected
+            )
+
+    class _Download:
+        def __init__(self, force_download=False):
+            self.force_download = force_download
+            self.download_succeeded = False
+
+        def setAttribute(self, _attr):
+            pass
+
+        def exec(self):
+            self.download_succeeded = succeeded
+
+    class _App:
+        @staticmethod
+        def instance():
+            return _app
+
+    _app = _App()
+
+    monkeypatch.setattr(download_sprites, "AgreementDialog", _Agreement)
+    monkeypatch.setattr(download_sprites, "DownloadDialog", _Download)
+    monkeypatch.setattr(download_sprites, "QApplication", _App)
+
+    assert download_sprites.show_agreement_and_download_dialog(True) is expected
+
+
+@pytest.mark.parametrize("success", [False, True])
+def test_on_download_finished_records_completion_flag(
+    monkeypatch, download_sprites, success
+):
+    from unittest import mock
+
+    monkeypatch.setattr(download_sprites, "QMessageBox", mock.Mock())
+    monkeypatch.setattr(
+        importlib.import_module("Ankimon.functions.sprite_functions"),
+        "_clear_sprite_cache",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        importlib.import_module("Ankimon.utils"), "clear_utils_caches", lambda: None
+    )
+    if success:
+        monkeypatch.setattr(
+            importlib.import_module("Ankimon.functions.item_wishlist"),
+            "on_sprites_installed",
+            lambda: None,
+        )
+    dialog = types.SimpleNamespace(
+        download_succeeded=not success,
+        status_label=mock.Mock(),
+        cancel_button=mock.Mock(),
+        start_button=mock.Mock(),
+        progress_bar=mock.Mock(),
+    )
+
+    download_sprites.DownloadDialog.on_download_finished(dialog, success, "done")
+    assert dialog.download_succeeded is success
+
+
+def test_download_thread_fails_and_cleans_partial_file_on_extract_oserror(
+    monkeypatch, download_sprites, tmp_path
+):
+    import zipfile
+
+    dest = tmp_path / "sprites"
+    dest.mkdir()
+    thread = download_sprites.DownloadThread(["https://example.invalid/sprites.zip"], dest)
+    finished = []
+    thread.download_finished_signal.connect(
+        lambda ok, msg: finished.append((ok, msg))
+    )
+
+    def fake_download():
+        with zipfile.ZipFile(thread._temp_zip_path, "w") as archive:
+            archive.writestr("a.png", b"good")
+            archive.writestr("b.png", b"partial-data")
+        return True
+
+    original_extract = zipfile.ZipFile.extract
+
+    def flaky_extract(self, member, path=None, pwd=None):
+        name = member.filename if isinstance(member, zipfile.ZipInfo) else member
+        if name == "b.png":
+            (dest / name).write_bytes(b"part")
+            raise OSError("disk full")
+        return original_extract(self, member, path, pwd)
+
+    monkeypatch.setattr(thread, "_download", fake_download)
+    monkeypatch.setattr(zipfile.ZipFile, "extract", flaky_extract)
+
+    thread.run()
+
+    assert finished == [(False, "Error during file extraction.")]
+    assert not (dest / "b.png").exists()
+    assert not thread._flag_file_path.exists()
+    assert not thread._final_zip_path.exists()
+    assert not thread._temp_zip_path.exists()
