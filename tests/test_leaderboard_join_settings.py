@@ -2,6 +2,8 @@
 
 import importlib
 import json
+import shutil
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -280,12 +282,12 @@ def test_stale_async_callback_is_ignored_after_newer_save(shop_obj, monkeypatch)
         ),
         (
             "http:401",
-            "Leaderboard sync failed (server responded 401). Check your username and API key.",
+            "The leaderboard didn't accept your username and API key.",
             True,
         ),
         (
             "http:403",
-            "Leaderboard sync failed (server responded 403). Check your username and API key.",
+            "The leaderboard didn't accept your username and API key.",
             True,
         ),
         ("http:500", "Leaderboard sync failed (server responded 500).", True),
@@ -301,3 +303,256 @@ def test_leaderboard_join_message_mapping(
         expected_msg,
         expected_is_error,
     )
+
+
+def test_notify_leaderboard_join_from_thread_uses_services_ui(shop_obj, monkeypatch):
+    settings = FakeSettings({"misc.leaderboard": True})
+    shell, js_calls = _make_shell(shop_obj, settings)
+    dispatched = []
+
+    monkeypatch.setattr(shop_obj, "is_alive", lambda _obj: True)
+    monkeypatch.setattr(
+        shop_obj.services,
+        "ui",
+        SimpleNamespace(run_on_main=lambda fn: dispatched.append(fn)),
+    )
+
+    shell._notify_leaderboard_join_from_thread("network", seq=None)
+
+    assert len(dispatched) == 1
+    assert js_calls == []
+    dispatched[0]()
+    assert len(js_calls) == 1
+    assert json.dumps("Leaderboard sync failed: could not reach the server.") in js_calls[0]
+
+
+def _run_settings_js_scenario(scenario_js):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable")
+    settings_js = (
+        _SRC / "Ankimon" / "ankimon_items_web" / "settings.js"
+    ).read_text(encoding="utf-8")
+    hook = """
+    window.__test = {
+        state,
+        setBridge(b) { bridge = b; },
+        onSave,
+        onDiscard,
+        confirmAction,
+        showToast,
+    };
+})();
+"""
+    assert settings_js.rstrip().endswith("})();")
+    instrumented = settings_js.rstrip()[: -len("})();")] + hook
+    runner = f"""
+const fs = require('fs');
+const vm = require('vm');
+const source = fs.readFileSync(0, 'utf8');
+
+function makeClassList(initial = []) {{
+    const set = new Set(initial);
+    return {{
+        contains: c => set.has(c),
+        add: c => set.add(c),
+        remove: c => set.delete(c),
+        toggle: (c, force) => {{
+            if (force === undefined) {{
+                if (set.has(c)) {{ set.delete(c); return false; }}
+                set.add(c); return true;
+            }}
+            if (force) set.add(c); else set.delete(c);
+            return !!force;
+        }},
+    }};
+}}
+
+const toast = {{
+    textContent: '',
+    classList: makeClassList(),
+    _timer: null,
+}};
+const saveBtn = {{
+    disabled: false,
+    textContent: 'Save (1)',
+    _timer: null,
+}};
+const elements = {{
+    '#toast': toast,
+    '#save-btn': saveBtn,
+}};
+const timers = [];
+const sandbox = {{
+    console,
+    JSON,
+    Set,
+    Map,
+    Array,
+    Object,
+    setTimeout(fn, ms) {{
+        const id = timers.length + 1;
+        timers.push({{ id, fn, ms, cleared: false }});
+        return id;
+    }},
+    clearTimeout(id) {{
+        const t = timers.find(item => item.id === id);
+        if (t) t.cleared = true;
+    }},
+    window: {{}},
+    document: {{
+        getElementById(id) {{ return elements['#' + id] || null; }},
+        querySelector() {{ return null; }},
+        addEventListener() {{}},
+    }},
+}};
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(source, sandbox, {{ filename: 'settings.js' }});
+sandbox.window.initializeSettings = () => {{
+    sandbox.window.__test.state.edits = {{}};
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Save changes';
+}};
+const window = sandbox.window;
+const document = sandbox.document;
+{scenario_js}
+"""
+    proc = subprocess.run(
+        [node, "-e", runner],
+        input=instrumented,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node failed:\n{proc.stderr}"
+    return json.loads(proc.stdout)
+
+
+def test_fast_async_network_error_toast_survives_save_confirmation():
+    result = _run_settings_js_scenario(
+        """
+toast.textContent = 'Previous notice';
+toast.classList.add('visible');
+const events = [];
+const t = window.__test;
+t.state.edits = { 'misc.leaderboard': true };
+t.setBridge({
+    saveSettings(_payload, cb) {
+        events.push({ step: 'before_save_visible', visible: toast.classList.contains('visible') });
+        // Fast offline failure arrives before getSettings returns.
+        window.showSettingsToast('Leaderboard sync failed: could not reach the server.', true);
+        cb({ ok: true, message: 'Settings saved.' });
+    },
+    getSettings(cb) {
+        cb({ groups: [] });
+    },
+});
+t.onSave();
+console.log(JSON.stringify({
+    events,
+    toastVisible: toast.classList.contains('visible'),
+    toastError: toast.classList.contains('error'),
+    toastText: toast.textContent,
+    saveText: saveBtn.textContent,
+    toastTimerCleared: !!(timers.find(item => item.id === toast._timer) || {}).cleared,
+}));
+"""
+    )
+
+    assert result == {
+        "events": [{"step": "before_save_visible", "visible": False}],
+        "toastVisible": True,
+        "toastError": True,
+        "toastText": "Leaderboard sync failed: could not reach the server.",
+        "saveText": "Saved",
+        "toastTimerCleared": False,
+    }
+
+
+def test_missing_credentials_toast_still_shows_saved_on_button():
+    result = _run_settings_js_scenario(
+        """
+const t = window.__test;
+t.state.edits = { 'misc.leaderboard': true };
+t.setBridge({
+    saveSettings(_payload, cb) {
+        cb({
+            ok: true,
+            message: 'Settings saved.',
+            leaderboard_toast: {
+                message: 'Add your username and API key to join the leaderboard.',
+                is_error: true,
+            },
+        });
+    },
+    getSettings(cb) {
+        cb({ groups: [] });
+    },
+});
+t.onSave();
+console.log(JSON.stringify({
+    toastVisible: toast.classList.contains('visible'),
+    toastError: toast.classList.contains('error'),
+    toastText: toast.textContent,
+    saveText: saveBtn.textContent,
+}));
+"""
+    )
+
+    assert result == {
+        "toastVisible": True,
+        "toastError": True,
+        "toastText": "Add your username and API key to join the leaderboard.",
+        "saveText": "Saved",
+    }
+
+
+def test_discard_clears_old_toast_and_confirms_discarded():
+    result = _run_settings_js_scenario(
+        """
+toast.textContent = 'Previous notice';
+toast.classList.add('visible');
+const t = window.__test;
+t.state.edits = { 'misc.leaderboard': true };
+// Stub renderAll dependencies minimally by running confirmAction via discard.
+t.state.rows = new Map();
+const emptyEl = () => ({
+    classList: makeClassList(),
+    style: {},
+    dataset: {},
+    textContent: '',
+    innerHTML: '',
+    replaceChildren() {},
+    setAttribute() {},
+    getAttribute() { return null; },
+    addEventListener() {},
+    append() {},
+    appendChild(c) { return c; },
+    querySelector() { return emptyEl(); },
+    querySelectorAll() { return []; },
+    closest() { return null; },
+});
+document.getElementById = (id) => {
+    if (id === 'toast') return toast;
+    if (id === 'save-btn') return saveBtn;
+    if (id === 'settings-empty') return emptyEl();
+    if (id === 'setting-help') return emptyEl();
+    return emptyEl();
+};
+document.createElement = emptyEl;
+document.createDocumentFragment = emptyEl;
+document.querySelectorAll = () => [];
+t.state.data = { groups: [] };
+t.onDiscard();
+console.log(JSON.stringify({
+    toastVisible: toast.classList.contains('visible'),
+    saveText: saveBtn.textContent,
+}));
+"""
+    )
+
+    assert result == {
+        "toastVisible": False,
+        "saveText": "Discarded",
+    }

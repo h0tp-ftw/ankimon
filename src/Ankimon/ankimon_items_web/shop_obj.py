@@ -4283,11 +4283,8 @@ class AnkimonItemsWeb(QDialog):
                     )
                     leaderboard_toast = {"message": msg, "is_error": is_error}
                 else:
-                    trainer_card = getattr(services, "trainer_card", None)
-                    if trainer_card is not None and callable(
-                        getattr(trainer_card, "sync_leaderboard", None)
-                    ):
-                        trainer_card.sync_leaderboard(
+                    if services.trainer_card is not None:
+                        services.trainer_card.sync_leaderboard(
                             force=True,
                             on_result=lambda outcome, seq=join_seq: (
                                 self._notify_leaderboard_join_from_thread(outcome, seq)
@@ -4331,10 +4328,7 @@ class AnkimonItemsWeb(QDialog):
         if isinstance(outcome, str) and outcome.startswith("http:"):
             status = outcome.split(":", 1)[1]
             if status in ("401", "403"):
-                return (
-                    f"Leaderboard sync failed (server responded {status}). "
-                    "Check your username and API key."
-                ), True
+                return "The leaderboard didn't accept your username and API key.", True
             return f"Leaderboard sync failed (server responded {status}).", True
         return "Leaderboard sync failed.", True
 
@@ -4345,29 +4339,15 @@ class AnkimonItemsWeb(QDialog):
         webview = getattr(self, "webview_settings", None)
         if not is_alive(webview):
             return
-        page = webview.page() if callable(getattr(webview, "page", None)) else None
-        run_js = getattr(page, "runJavaScript", None)
-        if callable(run_js):
-            run_js(
-                "if (window.showSettingsToast) "
-                f"window.showSettingsToast({json.dumps(message)}, {json.dumps(is_error)});"
-            )
+        webview.page().runJavaScript(
+            "if (window.showSettingsToast) "
+            f"window.showSettingsToast({json.dumps(message)}, {json.dumps(is_error)});"
+        )
 
     def _notify_leaderboard_join_from_thread(self, outcome, seq=None):
-        def notify():
-            self._notify_leaderboard_join(outcome, seq)
-
-        ui = getattr(services, "ui", None)
-        run_on_main = getattr(ui, "run_on_main", None)
-        if callable(run_on_main):
-            run_on_main(notify)
-            return
-        taskman = getattr(mw, "taskman", None)
-        if taskman is not None and callable(getattr(taskman, "run_on_main", None)):
-            taskman.run_on_main(notify)
-            return
-        if threading.current_thread() is threading.main_thread():
-            notify()
+        services.ui.run_on_main(
+            lambda: self._notify_leaderboard_join(outcome, seq)
+        )
 
     def _on_settings_changed(self, data):
         """React to a settings_changed event from any source (web settings

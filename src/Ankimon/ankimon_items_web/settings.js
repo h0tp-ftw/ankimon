@@ -1593,6 +1593,9 @@
             explicit_hud_overrides: Array.from(state.explicitHudOverrides),
             explicit_gif_overrides: Array.from(state.explicitGifOverrides),
         };
+        // Clear any earlier notice before starting a new save so a fast
+        // async leaderboard failure from this save stays visible.
+        hideToast();
         // Stringify so the bridge sees a stable `str` parameter — see the
         // SettingsBridge.saveSettings comment for why we avoid passing the
         // dict directly through QVariant.
@@ -1608,9 +1611,8 @@
                     if (fresh) window.initializeSettings(fresh);
                     if (lbToast && lbToast.message) {
                         showToast(lbToast.message, !!lbToast.is_error);
-                    } else if (!adj) {
-                        confirmAction('Saved');
                     }
+                    if (!adj) confirmAction('Saved');
                     if (done) done();
                 });
             } else {
@@ -1677,6 +1679,7 @@
         state.explicitHudOverrides.clear();
         state.explicitGifOverrides.clear();
         renderAll();
+        hideToast();
         confirmAction('Discarded');
     }
 
@@ -1684,12 +1687,17 @@
     function confirmAction(message) {
         const save = document.getElementById('save-btn');
         if (!save.disabled) return;
-        document.getElementById('toast').classList.remove('visible');
         save.textContent = message;
         clearTimeout(save._timer);
         save._timer = setTimeout(() => {
             if (save.disabled) save.textContent = 'Save changes';
         }, 1800);
+    }
+
+    function hideToast() {
+        const toast = document.getElementById('toast');
+        clearTimeout(toast._timer);
+        toast.classList.remove('visible');
     }
 
     function showToast(message, isError, isHudBarsNotice) {
