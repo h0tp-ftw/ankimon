@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 import zipfile
 import zlib
@@ -258,20 +259,29 @@ class DownloadThread(QThread):
 
     def _extract(self):
         """Unpack the ZIP on several threads. Files that exist are left alone."""
+        failed = threading.Event()
         with zipfile.ZipFile(self._final_zip_path, "r") as archive:
             names = archive.namelist()
 
             def extract(name):
                 if self._is_cancelled:
                     raise Cancelled
-                if (self.dest_dir_path / name).exists():
+                if failed.is_set():
+                    return
+                target = self.dest_dir_path / name
+                if target.exists():
                     return
                 try:
                     archive.extract(name, self.dest_dir_path)
                 except OSError as e:
+                    failed.set()
                     self.status_signal.emit(f"Error extracting {name}: {e}")
-                    # Continue with other files, but mark as failure later? Or stop?
-                    # For now, continue and report overall success/failure.
+                    try:
+                        if target.is_file():
+                            target.unlink()
+                    except OSError:
+                        pass
+                    raise
 
             # One file of each folder goes first. Two threads that create the same
             # folder can fail in older versions of Python.

@@ -241,3 +241,43 @@ def test_on_download_finished_records_completion_flag(
 
     download_sprites.DownloadDialog.on_download_finished(dialog, success, "done")
     assert dialog.download_succeeded is success
+
+
+def test_download_thread_fails_and_cleans_partial_file_on_extract_oserror(
+    monkeypatch, download_sprites, tmp_path
+):
+    import zipfile
+
+    dest = tmp_path / "sprites"
+    dest.mkdir()
+    thread = download_sprites.DownloadThread(["https://example.invalid/sprites.zip"], dest)
+    finished = []
+    thread.download_finished_signal.connect(
+        lambda ok, msg: finished.append((ok, msg))
+    )
+
+    def fake_download():
+        with zipfile.ZipFile(thread._temp_zip_path, "w") as archive:
+            archive.writestr("a.png", b"good")
+            archive.writestr("b.png", b"partial-data")
+        return True
+
+    original_extract = zipfile.ZipFile.extract
+
+    def flaky_extract(self, member, path=None, pwd=None):
+        name = member.filename if isinstance(member, zipfile.ZipInfo) else member
+        if name == "b.png":
+            (dest / name).write_bytes(b"part")
+            raise OSError("disk full")
+        return original_extract(self, member, path, pwd)
+
+    monkeypatch.setattr(thread, "_download", fake_download)
+    monkeypatch.setattr(zipfile.ZipFile, "extract", flaky_extract)
+
+    thread.run()
+
+    assert finished == [(False, "Error during file extraction.")]
+    assert not (dest / "b.png").exists()
+    assert not thread._flag_file_path.exists()
+    assert not thread._final_zip_path.exists()
+    assert not thread._temp_zip_path.exists()
