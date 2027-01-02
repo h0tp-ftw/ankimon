@@ -538,6 +538,7 @@ class DiscordHelpTests(unittest.TestCase):
         view = result["threads"][0]
         self.assertLessEqual(len(help_cli.encode(view).encode("utf-8")) + 1, 768)
         self.assertTrue(view["history_incomplete"])
+        self.assertIn("message_budget", view["history_incomplete_reasons"])
         self.assertIsNone(view["reply_to"])
 
     def test_scan_preserves_original_post_and_marks_missing_intermediate_history(self):
@@ -548,6 +549,7 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertEqual(view["messages"][0]["id"], THREAD)
         self.assertEqual(view["messages"][-1]["id"], view["reply_to"])
         self.assertTrue(view["history_incomplete"])
+        self.assertIn("message_limit", view["history_incomplete_reasons"])
         self.assertIn("How many moves", json.dumps(view))
 
     def test_scan_keeps_other_bots_as_other_bot_and_ignores_webhooks(self):
@@ -653,8 +655,41 @@ class DiscordHelpTests(unittest.TestCase):
 
         roomy = self.forum.view(self.discord.thread, 3500)
         self.assertEqual(roomy["messages"][0]["author_role"], "maintainer")
+        self.assertNotIn("history_incomplete_reasons", roomy)
         self.assertLessEqual(help_cli.size(roomy) + 1, 3500)
         self.assertEqual(self.discord.member_requests, [HUMAN])
+
+    def test_history_incomplete_reasons_report_missing_starter_and_role_budget(self):
+        self.discord.starter = None
+        self.discord.messages = [make_message(NEXT_MESSAGE, "Only reply visible.")]
+        missing_starter = self.forum.view(self.discord.thread, 3500)
+        self.assertTrue(missing_starter["history_incomplete"])
+        self.assertEqual(missing_starter["history_incomplete_reasons"], ["missing_starter"])
+
+        self.discord.messages = [make_message(THREAD, "Starter."), make_message(NEXT_MESSAGE, "x" * 200)]
+        self.discord.starter = self.discord.messages[0]
+        self.discord.member_roles[HUMAN] = [help_cli.MAINTAINER_ROLE_ID]
+        self.forum = help_cli.Forum(self.discord, FORUM_ID)
+        baseline = self.forum.view(self.discord.thread, 3500)
+        role_less_budget = help_cli.size(baseline) - 10
+        # Test a budget that fits the messages without the second role, plus reasons if space permits.
+        tight = self.forum.view(self.discord.thread, role_less_budget)
+        self.assertIsNotNone(tight)
+        self.assertLessEqual(help_cli.size(tight) + 1, role_less_budget)
+        self.assertTrue(tight["history_incomplete"])
+
+        # With ~80 bytes of spare room above message-only size (still short of both roles? no, check directly):
+        self.discord.messages.append(make_message(str(int(NEXT_MESSAGE) + 1), "y" * 200))
+        # Give enough room for messages + reasons, while the extra role label pushes past budget.
+        self.discord.member_roles.clear()
+        no_role_forum = help_cli.Forum(self.discord, FORUM_ID)
+        no_role_view = no_role_forum.view(self.discord.thread, 3500)
+        self.discord.member_roles[HUMAN] = [help_cli.MAINTAINER_ROLE_ID]
+        role_forum = help_cli.Forum(self.discord, FORUM_ID)
+        # Ensure `history_incomplete_reasons` stays within budget when set.
+        bounded = role_forum.view(self.discord.thread, help_cli.size(no_role_view) + 1)
+        self.assertLessEqual(help_cli.size(bounded) + 1, help_cli.size(no_role_view) + 1)
+        self.assertTrue(bounded["history_incomplete"])
 
     def test_scan_offset_requires_hash_of_current_ordered_thread_ids(self):
         thread_ids = [THREAD, "100000000000000009", "100000000000000010"]

@@ -1208,6 +1208,11 @@ class Forum:
         )
         target = candidate if self.is_replyable(thread) else None
         starter = messages[0] if messages and messages[0]["id"] == thread["id"] else None
+        incomplete_reasons = set()
+        if history_incomplete:
+            incomplete_reasons.add("message_limit")
+        if starter is None:
+            incomplete_reasons.add("missing_starter")
         result = {
             "thread_id": thread["id"],
             "title": thread["name"],
@@ -1225,6 +1230,10 @@ class Forum:
             "history_incomplete": history_incomplete or starter is None,
             "messages": [],
         }
+        if incomplete_reasons:
+            result["history_incomplete_reasons"] = sorted(incomplete_reasons)
+            if size(result) + 1 > budget:
+                result.pop("history_incomplete_reasons")
         members = {}
         ordered = [target] if target is not None else []
         if starter is not None and starter is not target:
@@ -1275,12 +1284,22 @@ class Forum:
                     if size(result) + 1 > budget:
                         row.pop("author_role")
                         result["history_incomplete"] = True
+                        incomplete_reasons.add("role_budget")
                 continue
             result["messages"].pop()
             result["history_incomplete"] = True
+            incomplete_reasons.add("message_budget")
             if target is not None and message is target:
                 result["reply_to"] = None
                 break
+        if incomplete_reasons:
+            previous_reasons = result.get("history_incomplete_reasons")
+            result["history_incomplete_reasons"] = sorted(incomplete_reasons)
+            if size(result) + 1 > budget:
+                if previous_reasons is not None:
+                    result["history_incomplete_reasons"] = previous_reasons
+                else:
+                    result.pop("history_incomplete_reasons")
         result["messages"].sort(key=lambda message: int(message["id"]))
         return result if size(result) + 1 <= budget else None
 
