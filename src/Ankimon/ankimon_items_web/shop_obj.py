@@ -416,11 +416,6 @@ class SettingsBridge(QObject):
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
 
-    @pyqtSlot(str, bool)
-    def queueShellToast(self, message, is_error=False):
-        """Carry a Settings save toast onto the next shell screen when leaving."""
-        self._w.queue_shell_toast(message, is_error)
-
     @pyqtSlot(result=bool)
     def earnTourBadge(self):
         """Award the hidden arrow-key badge. True only when it is new."""
@@ -2427,8 +2422,6 @@ class AnkimonItemsWeb(QDialog):
         # cleared so later pushes (buy/use/reroll) don't reset the user's view.
         self.pending_view = None
         self._pending_backup_notice = None
-        self._pending_shell_toast = None
-        self._save_adjustment_for_seq = None
         # The first show() is fed by the open path; later re-shows refresh data.
         self._shown_once = False
 
@@ -2585,7 +2578,6 @@ class AnkimonItemsWeb(QDialog):
                 )
             else:
                 self.push_screen_data()
-            self._push_shell_toast()
 
         # Save Ankidex prefs before navigating away
         if self.current_screen == SCREEN_ANKIDEX and screen != SCREEN_ANKIDEX:
@@ -2609,100 +2601,6 @@ class AnkimonItemsWeb(QDialog):
             self.push_screen_data()
             if screen == SCREEN_BACKUP:
                 self._push_backup_notice()
-            self._push_shell_toast()
-
-    def queue_shell_toast(self, message, is_error=False):
-        if not message:
-            return
-        self._pending_shell_toast = (str(message), bool(is_error))
-
-    def _push_shell_toast(self):
-        pending = getattr(self, "_pending_shell_toast", None)
-        if pending is None:
-            return
-        screen = getattr(self, "current_screen", None)
-        if screen not in getattr(self, "ready_screens", set()):
-            return
-        self._pending_shell_toast = None
-        message, is_error = pending
-        self.show_shell_toast(message, is_error)
-
-    def show_shell_toast(self, message, is_error=False):
-        if not message:
-            return
-        msg = str(message)
-        err = bool(is_error)
-        screen = getattr(self, "current_screen", None)
-        if screen is None or screen == SCREEN_SETTINGS:
-            webview = getattr(self, "webview_settings", None)
-            if not is_alive(webview):
-                return
-            webview.page().runJavaScript(
-                "if (window.showSettingsToast) "
-                f"window.showSettingsToast({json.dumps(msg)}, {json.dumps(err)});"
-            )
-            return
-        if screen not in getattr(self, "ready_screens", set()):
-            self._pending_shell_toast = (msg, err)
-            return
-        self._display_shell_toast(screen, msg, err)
-
-    def _display_shell_toast(self, screen, message, is_error):
-        view = getattr(self, "_views", {}).get(screen)
-        if not is_alive(view):
-            return
-        script = f"""
-            (() => {{
-                const message = {json.dumps(message)};
-                const isError = {json.dumps(bool(is_error))};
-                if (!message || !document.body) return;
-                let toast = document.getElementById('ankimon-shell-toast');
-                if (!toast) {{
-                    toast = document.createElement('div');
-                    toast.id = 'ankimon-shell-toast';
-                    toast.className = 'px-notch';
-                    toast.setAttribute('role', 'status');
-                    toast.style.cssText = [
-                        'box-sizing: border-box',
-                        'position: fixed',
-                        'top: 10px',
-                        'left: 50%',
-                        'transform: translateX(-50%) translateY(20px)',
-                        'z-index: 1000',
-                        'max-width: 90vw',
-                        'width: max-content',
-                        'padding: 12px 22px',
-                        'font-size: 0.88rem',
-                        'font-weight: 600',
-                        'letter-spacing: 0.3px',
-                        'white-space: pre-line',
-                        'pointer-events: none',
-                        'opacity: 0',
-                        'transition: opacity 0.25s ease, transform 0.25s ease',
-                        '--step: 4px',
-                        '--plate: var(--bg-card)',
-                        'color: var(--text-bright)',
-                        'background: var(--box)',
-                    ].join(';');
-                    document.body.appendChild(toast);
-                }}
-                toast.textContent = message;
-                toast.style.setProperty(
-                    '--line',
-                    isError
-                        ? 'var(--accent-red, var(--danger))'
-                        : 'var(--accent-green, var(--hp))'
-                );
-                toast.style.opacity = '1';
-                toast.style.transform = 'translateX(-50%) translateY(0)';
-                clearTimeout(toast._timer);
-                toast._timer = setTimeout(() => {{
-                    toast.style.opacity = '0';
-                    toast.style.transform = 'translateX(-50%) translateY(20px)';
-                }}, 2800);
-            }})();
-        """
-        view.page().runJavaScript(script)
 
     def show_backup_notice(self, message, is_error=False):
         self._pending_backup_notice = (str(message), bool(is_error))
@@ -3100,7 +2998,6 @@ class AnkimonItemsWeb(QDialog):
                 )
             else:
                 self.push_screen_data()
-            self._push_shell_toast()
         else:
             self._shown_once = True
         super().showEvent(event)
@@ -4377,7 +4274,6 @@ class AnkimonItemsWeb(QDialog):
         if leaderboard_touched:
             join_seq = getattr(self, "_leaderboard_join_seq", 0) + 1
             self._leaderboard_join_seq = join_seq
-            self._save_adjustment_for_seq = None
             if final_config.get("misc.leaderboard"):
                 username = str(final_config.get("leaderboard.username", "") or "").strip()
                 api_key = str(final_config.get("leaderboard.api_key", "") or "").strip()
@@ -4388,12 +4284,6 @@ class AnkimonItemsWeb(QDialog):
                     leaderboard_toast = {"message": msg, "is_error": is_error}
                 else:
                     if services.trainer_card is not None:
-                        if adjustments:
-                            self._save_adjustment_for_seq = (
-                                join_seq,
-                                "Saved (with adjustments).\n" + "\n".join(adjustments),
-                                time.monotonic() + 2.8,
-                            )
                         services.trainer_card.sync_leaderboard(
                             force=True,
                             on_result=lambda outcome, seq=join_seq: (
@@ -4446,18 +4336,13 @@ class AnkimonItemsWeb(QDialog):
         if seq is not None and seq != getattr(self, "_leaderboard_join_seq", 0):
             return
         message, is_error = self._leaderboard_join_message(outcome)
-        screen = getattr(self, "current_screen", None)
-        pending_adj = getattr(self, "_save_adjustment_for_seq", None)
-        if pending_adj is not None and seq is not None and pending_adj[0] == seq:
-            self._save_adjustment_for_seq = None
-            _adj_seq, adj_text, expires_at = pending_adj
-            if (
-                screen is not None
-                and screen != SCREEN_SETTINGS
-                and time.monotonic() <= expires_at
-            ):
-                message = f"{adj_text}\n{message}"
-        self.show_shell_toast(message, is_error)
+        webview = getattr(self, "webview_settings", None)
+        if not is_alive(webview):
+            return
+        webview.page().runJavaScript(
+            "if (window.showSettingsToast) "
+            f"window.showSettingsToast({json.dumps(message)}, {json.dumps(is_error)});"
+        )
 
     def _notify_leaderboard_join_from_thread(self, outcome, seq=None):
         services.ui.run_on_main(
