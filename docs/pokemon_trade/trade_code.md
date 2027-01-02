@@ -62,7 +62,7 @@ A single player is required to enter the trade code of their trading partner to 
 
 | Start | Pokémon | Password ends in |
 | ----- | ------- | ---------------- |
-| `<Pokémon_ID>,` | From Ankimon 2.03 or older, without a nature | `02` |
+| `<Pokémon_ID>,` | From Ankimon 2.03 or older, or made with Legacy Mode. It has no nature | `02` |
 | `-200,` | Any other | `02` |
 | `-201,<level>,` | A gift that needs a trainer level | `03` |
 | `-202,<training>,<level or 0>,` | One that Bottle Caps trained, which can also be such a gift | `04` |
@@ -97,7 +97,7 @@ A list of every Error that users may encounter during this process is listed bel
 | ---------- | ----------- | ------------- |
 | No Input | If the input field is left empty | `Please enter the password part from the other user.` |
 | Code too short | If the input code is less than 34 | `Incorrect password format.` |
-| Different Versions | If both traders have different versions | `Trade incompatible due to Ankimon trade versions. Your version: <my_version>, partner's version: <their_version>. Please get the latest version of Ankimon for both users!` |
+| Different Versions | If both traders have different versions | `Trade incompatible due to Ankimon trade versions. Your version: <my_version>, partner's version: <their_version>. Please get the latest version of Ankimon for both users! If you both have it, one of the Pokémon changed after its code was sent. Copy both codes again.` |
 | Same Pokémon_ID | If both traders exchange the same Pokémon (by ID) | `You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!` |
 | Different password | If the password does not match the initially generated password (See: [here](#trade-password)) | `Incorrect password part. Please check with the other user.` |
 

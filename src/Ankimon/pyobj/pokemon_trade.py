@@ -2267,6 +2267,7 @@ class PokemonTrade:
         if their_version != self.trade_version:
             showWarning(
                 f"Trade incompatible due to Ankimon trade versions. \n\nYour version: {self.trade_version}, partner's version: {their_version}.\n\nPlease get the latest version of Ankimon for both users!"
+                "\n\nIf you both have it, one of the Pokémon changed after its code was sent. Copy both codes again."
             )
             return
 
@@ -2471,7 +2472,9 @@ class PokemonTrade:
     def trade_pokemon_in(self, number_code):
         code, lock, training = split_code(number_code.strip())
         try:
-            numbers = [int(num) for num in code.split(",")]
+            # Like parse_to_canonical, which made the password. If only this failed on a
+            # comma at the end, the partner could finish the trade and this player not.
+            numbers = [int(num) for num in code.split(",") if num.strip()]
             if len(numbers) < 16:
                 showWarning("Code is incomplete.")
                 return

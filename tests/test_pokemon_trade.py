@@ -731,3 +731,24 @@ def test_a_code_with_training_that_cannot_be_is_refused(open_window, start):
     trade = open_window(id=133, name="Eevee")
     assert trade.enter(f"-202,{start},{MY_CODE[5:]}") is None
     assert trade.messages == ["Invalid trade code format. Please check the code."]
+
+
+@pytest.mark.parametrize("end", [",", " , ", ",,"])
+@pytest.mark.parametrize("training", [["atk"], []])
+def test_a_comma_at_the_end_of_a_code_does_not_stop_one_side(trained_players, end, training):
+    """The password fitted, so the partner could finish and this player could not."""
+    mine, theirs = trained_players(hyper_trained=training)
+    for_them, for_me = mine.enter(theirs.code()), theirs.enter(mine.code() + end)
+    assert finish(mine, for_me) == "Successfully traded for Eevee!"
+    assert finish(theirs, for_them) == "Successfully traded for Pikachu!"
+    assert received(theirs, "Pikachu").get("hyper_trained", []) == training
+
+
+def test_training_after_the_code_was_sent_says_that_it_changed(trained_players, open_window):
+    """Both are up to date then, so asking for an update alone would lead nowhere."""
+    mine, theirs = trained_players(hyper_trained=[])
+    for_me = theirs.enter(mine.code())
+    mine.db.save_pokemon({**mine.db.get_pokemon("traded"), "hyper_trained": ["atk"]})
+    later = open_window(iv=mine.window.iv)
+    later.enter(theirs.code())
+    assert "changed after its code was sent" in finish(later, for_me)
