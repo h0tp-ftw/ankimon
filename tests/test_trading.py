@@ -1,10 +1,12 @@
 """The rules of a trade: the codes, the passwords and the Pokémon that arrives.
 
 The trade view and the swap: test_trade_desk.py. What a locked gift is: test_gift_lock.py.
+What Bottle Caps do: test_ivs.py.
 """
 
 import pytest
 
+from Ankimon.business import calculate_cp_from_dict
 from Ankimon.functions.pokedex_functions import _load_pokedex_cache, search_pokedex
 from Ankimon.functions.trading import (
     LATER_SPECIES,
@@ -16,7 +18,7 @@ from Ankimon.functions.trading import (
     passwords,
     read_code,
     received_pokemon,
-    split_lock,
+    split_code,
     trade_code,
     old_format,
     why_not_old_format,
@@ -26,6 +28,9 @@ from Ankimon.pyobj.pokemon_obj import PokemonObject
 PIKACHU = "-200,25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33"
 EEVEE = "-200,133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98"
 LOCKED = PIKACHU.replace("-200,", "-201,50,")
+# Bottle Caps trained Attack and Speed.
+TRAINED = PIKACHU.replace("-200,", "-202,34,0,")
+TRAINED_AND_LOCKED = PIKACHU.replace("-200,", "-202,34,50,")
 # From Ankimon 2.03 or older: without a version and a nature
 OLD_PIKACHU = "25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,33"
 OLD_EEVEE = "133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,33,39,45,98"
@@ -81,6 +86,37 @@ def received(code):
             "0820d0e85c3bfeaed902049d16a6c39e03",
         ),
         (
+            TRAINED,
+            EEVEE,
+            "23a6ee673c12936d31aad8153b36fc2804",
+            "04330ec417ffd84157e0c608e19f375604",
+        ),
+        (
+            TRAINED_AND_LOCKED,
+            EEVEE,
+            "cc5357b2c838b3c2f31a9c7dd4a30c6004",
+            "754711527e20e316647076702ae71e3c04",
+        ),
+        (
+            TRAINED,
+            EEVEE.replace("-200,", "-201,50,"),
+            "4e7cb63657fc093a965ca51059ab303204",
+            "d11ffaad1d82ad40d501feb8c93de7cd04",
+        ),
+        # Made from the numbers, although one of the codes has no start
+        (
+            OLD_EEVEE,
+            TRAINED,
+            "04330ec417ffd84157e0c608e19f375604",
+            "23a6ee673c12936d31aad8153b36fc2804",
+        ),
+        (
+            OLD_EEVEE,
+            LOCKED,
+            "0820d0e85c3bfeaed902049d16a6c39e03",
+            "9defab1c72c6b90a47f24ba99170d10c03",
+        ),
+        (
             OLD_PIKACHU,
             OLD_EEVEE,
             "e170cd89d9c1b5ad84ff0f4c8472d46402",
@@ -94,8 +130,9 @@ def received(code):
         ),
     ],
 )
-def test_passwords_are_those_of_2_9_2(mine, theirs, my_password, their_password):
-    """Players on other versions work them out on their own. Never change these."""
+def test_passwords_never_change(mine, theirs, my_password, their_password):
+    """Players on other versions work them out on their own. Without training, these are
+    the ones of 2.9.2."""
     mine, theirs = read_code(mine), read_code(theirs)
     assert passwords(mine, theirs) == (my_password, their_password)
     assert passwords(theirs, mine) == (their_password, my_password)
@@ -106,6 +143,9 @@ def test_passwords_are_those_of_2_9_2(mine, theirs, my_password, their_password)
     [
         ({}, PIKACHU, OLD_PIKACHU),
         ({"unlock_level": 50}, LOCKED, None),
+        ({"hyper_trained": ["spe", "atk"]}, TRAINED, None),
+        ({"hyper_trained": ["atk", "spe"], "unlock_level": 50}, TRAINED_AND_LOCKED, None),
+        ({"hyper_trained": []}, PIKACHU, OLD_PIKACHU),
         (
             {"gender": "F", "shiny": True, "nature": "Hardy", "attacks": ["swift"]},
             "-200,25,20,1,1,0,0,0,0,0,0,31,31,31,31,31,31,0,129",
@@ -119,7 +159,7 @@ def test_passwords_are_those_of_2_9_2(mine, theirs, my_password, their_password)
         ),
     ],
 )
-def test_a_code_is_the_one_of_2_9_2(fields, code, old_code):
+def test_codes_never_change(fields, code, old_code):
     assert trade_code(pikachu(**fields)) == code
     if old_code:
         assert old_format(read_code(code)) == old_code
@@ -131,7 +171,12 @@ def test_a_code_comes_back_as_the_same_numbers():
     assert (offer.gender, offer.shiny, offer.moves) == (0, 0, (33,))
     assert offer.evs == (0,) * 6 and offer.ivs == (31,) * 6
     assert offer.versioned and not read_code(OLD_PIKACHU).versioned
-    assert split_lock(LOCKED) == (PIKACHU, 50) and split_lock(PIKACHU) == (PIKACHU, 0)
+    assert split_code(LOCKED) == (PIKACHU, 50, 0)
+    assert split_code(PIKACHU) == (PIKACHU, 0, 0)
+    assert split_code(TRAINED) == (PIKACHU, 0, 34)
+    assert split_code(TRAINED_AND_LOCKED) == (PIKACHU, 50, 34)
+    both = read_code(TRAINED_AND_LOCKED)
+    assert (both.species, both.lock, both.training) == (25, 50, 34) and both.versioned
 
 
 # ---------------- The own Pokémon ----------------
@@ -190,6 +235,12 @@ def test_a_partner_with_an_old_version_can_not_get_every_pokemon():
         "Your partner's code is too old for a locked Pokémon. Ask them to update, or to "
         "turn off Legacy Mode."
     )
+    assert reason(hyper_trained=["atk"]) == (
+        "Your partner's code is too old for a Pokémon with Bottle Cap training. Ask them to "
+        "update."
+    )
+    # Up to 2.9.2 it doesn't help to turn off Legacy Mode, whatever else there is.
+    assert reason(hyper_trained=["atk"], unlock_level=50) == reason(hyper_trained=["atk"])
     for form in (10091, 10181, 20001):  # Alolan Rattata, Zygarde 10%, a cloak of Burmy
         assert reason(id=form).startswith("Your partner's code is too old for Buzz.")
 
@@ -223,7 +274,17 @@ def test_impossible_numbers_are_refused(numbers):
 @pytest.mark.parametrize("level", ["0", "1000", "-5", "x", ""])
 def test_a_lock_that_cannot_be_is_refused(level):
     code = LOCKED.replace("50", level, 1)
-    assert split_lock(code) == (code, 0)
+    assert split_code(code) == (code, 0, 0)
+    with pytest.raises(TradeProblem):
+        read_code(code)
+
+
+@pytest.mark.parametrize(
+    "start", ["0,0", "64,0", "-1,0", "x,0", ",0", "34,1000", "34,-1", "34,x", "34,"]
+)
+def test_training_that_cannot_be_is_refused(start):
+    code = PIKACHU.replace("-200,", f"-202,{start},")
+    assert split_code(code) == (code, 0, 0)
     with pytest.raises(TradeProblem):
         read_code(code)
 
@@ -233,6 +294,7 @@ def test_a_lock_that_cannot_be_is_refused(level):
     [
         (PIKACHU.rsplit(",", 2)[0], "Some of this code is missing."),  # No nature
         (LOCKED.rsplit(",", 2)[0], "Some of this code is missing."),
+        (TRAINED.rsplit(",", 2)[0], "Some of this code is missing."),
         (OLD_PIKACHU.rsplit(",", 2)[0], "Some of this code is missing."),
         (f"{PIKACHU},Tackle", "That isn't a trade code."),
         (eevee(species=99999), "Your Ankimon doesn't know this Pokémon."),
@@ -271,7 +333,7 @@ def test_what_older_versions_gave_out_is_cut_off():
 
 
 # ---------------- Codes and passwords in a chat ----------------
-@pytest.mark.parametrize("code", [PIKACHU, EEVEE, LOCKED, OLD_EEVEE])
+@pytest.mark.parametrize("code", [PIKACHU, EEVEE, LOCKED, TRAINED, OLD_EEVEE])
 @pytest.mark.parametrize(
     "message",
     [
@@ -289,7 +351,7 @@ def test_a_code_is_found_in_a_message(message, code):
     assert find_code(message.format(code)) == code
 
 
-@pytest.mark.parametrize("code", [PIKACHU, LOCKED, OLD_EEVEE])
+@pytest.mark.parametrize("code", [PIKACHU, LOCKED, TRAINED, OLD_EEVEE])
 @pytest.mark.parametrize("line_break", [",\n", "\n,", ",\r\n", " , "])
 def test_a_code_in_several_lines_is_one_code(code, line_break):
     start, end = code.split(",31,", 1)
@@ -309,6 +371,7 @@ def test_only_an_old_code_without_moves_keeps_its_last_comma():
     assert find_code(f"{OLD_EEVEE_WITHOUT_MOVES} ok") == OLD_EEVEE_WITHOUT_MOVES
     assert find_code(f"{OLD_EEVEE}, ok") == OLD_EEVEE
     assert find_code(f"{PIKACHU}, ok") == PIKACHU
+    assert find_code(f"{TRAINED}, ok") == TRAINED
 
 
 @pytest.mark.parametrize(
@@ -362,7 +425,7 @@ def test_the_new_pokemon_is_complete():
     assert pokemon["held_item"] is None and pokemon["is_favorite"] is False
     # A code has no place for these.
     assert pokemon["nickname"] == "" and pokemon["xp"] == pokemon["friendship"] == 0
-    assert not {"gift_id", "gift_from", "unlock_level"} & set(pokemon)
+    assert not {"gift_id", "gift_from", "unlock_level", "hyper_trained"} & set(pokemon)
 
     in_battle = PokemonObject.from_dict(pokemon)
     assert in_battle.max_hp == in_battle.current_hp == pokemon["current_hp"] == 82
@@ -371,6 +434,25 @@ def test_the_new_pokemon_is_complete():
 
 def test_the_lock_comes_along():
     assert received(LOCKED)["unlock_level"] == 50
+
+
+def test_what_bottle_caps_trained_comes_along():
+    """With the IVs that it was caught with, as for its first owner."""
+    untrained = "-200,25,20,0,0,0,0,0,0,0,0,9,8,7,6,5,4,12,33"
+    record = received(untrained.replace("-200,", "-202,35,0,"))
+    assert record["hyper_trained"] == ["hp", "atk", "spe"]
+    assert list(record["iv"].values()) == [9, 8, 7, 6, 5, 4]
+    assert "unlock_level" not in record
+    # Its HP is full, and it is as strong as one that was caught with 31 in these.
+    in_battle = PokemonObject.from_dict(record)
+    assert in_battle.current_hp == in_battle.max_hp > received(untrained)["current_hp"]
+    perfect = {**record, "iv": {**record["iv"], "hp": 31, "atk": 31, "spe": 31}}
+    del perfect["hyper_trained"]
+    assert calculate_cp_from_dict(record) == calculate_cp_from_dict(perfect)
+    # It can go on to a third player.
+    assert read_code(trade_code(record)).training == 35
+    both = received(TRAINED_AND_LOCKED)
+    assert (both["unlock_level"], both["hyper_trained"]) == (50, ["atk", "spe"])
 
 
 def test_only_a_move_that_is_unknown_here_is_left_out():
@@ -416,9 +498,10 @@ def test_shedinja_has_one_hp():
     assert received(eevee(species=291, **numbers))["current_hp"] == 87  # Ninjask
 
 
+@pytest.mark.parametrize("code", [PIKACHU, LOCKED, TRAINED])
 @pytest.mark.parametrize("message", ["Lv 30, {}", "{}thanks", "2,{} ok"])
-def test_words_and_numbers_beside_a_code_are_not_part_of_it(message):
-    assert find_code(message.format(PIKACHU)) == PIKACHU
+def test_words_and_numbers_beside_a_code_are_not_part_of_it(message, code):
+    assert find_code(message.format(code)) == code
 
 
 def test_a_species_number_can_not_be_endless():
@@ -437,3 +520,7 @@ def test_a_form_that_older_versions_do_not_have_is_refused_by_them(species):
     assert "unlock_level" not in received_pokemon(offer)
     locked = read_code(trade_code(pikachu(id=species, unlock_level=50)))
     assert received_pokemon(locked)["unlock_level"] == 50
+    # They refuse training, too, so this one needs no mark.
+    trained = trade_code(pikachu(id=species, hyper_trained=["atk"]))
+    assert trained.startswith(f"-202,2,0,{species},")
+    assert received(trained)["hyper_trained"] == ["atk"]

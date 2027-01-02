@@ -19,6 +19,7 @@ from datetime import datetime
 from .collection_repair import add_missing_fields
 from .encounter_data import ALL_NATURES, GMAX, MEGA
 from .gift_lock import UNLOCK_LEVEL, is_unlock_level, unlock_level
+from .ivs import ALL_TRAINED, STATS, add_training, stats_in, training_number
 from .learnset_retrieval import get_random_moves_for_pokemon
 from .pokedex_functions import (
     _load_moves_cache,
@@ -29,14 +30,15 @@ from .pokedex_functions import (
 )
 from ..utils import get_tier_by_id
 
-STATS = ("hp", "atk", "def", "spa", "spd", "spe")
 NATURES = tuple(nature.lower() for nature in ALL_NATURES)
 SERIOUS = NATURES.index("serious")
 TACKLE = 33
 
-# The end of a password. Older versions refuse the one of a locked gift and ask for an update.
+# The end of a password. Older versions refuse the one of a locked gift, and the one of a
+# Pokémon that Bottle Caps trained, and ask for an update.
 VERSION = "02"
 LOCKED_VERSION = "03"
+TRAINED_VERSION = "04"
 
 # Species that Ankimon 2.1 to 2.7.1 don't have. They notice it after the passwords, when
 # this player's trade is done. The code of a lock makes them refuse it before that.
@@ -65,6 +67,7 @@ class Offer:
     code: str
     versioned: bool  # False for a code from Ankimon 2.03 or older, which has no nature
     lock: int  # The trainer level that the Pokémon needs, or 0
+    training: int  # The ``training_number`` of what Bottle Caps trained, or 0
     species: int
     level: int
     gender: int
@@ -78,10 +81,18 @@ class Offer:
     def canonical(self):
         """The numbers in the order that both players' passwords are made from."""
         moves = (*self.moves, *[TACKLE] * MAX_MOVES)[:MAX_MOVES]
+        more = [self.lock, self.training] if self.training else [self.lock] if self.lock else []
         return _join(
             self.species, self.level, self.gender, self.shiny,
-            *self.evs, *self.ivs, self.nature, *moves, *([self.lock] if self.lock else []),
+            *self.evs, *self.ivs, self.nature, *moves, *more,
         )  # fmt: skip
+
+    @property
+    def version(self):
+        """The end that a password needs for this Pokémon."""
+        if self.training:
+            return TRAINED_VERSION
+        return LOCKED_VERSION if self.lock else VERSION
 
 
 def _join(*numbers):
@@ -107,8 +118,13 @@ def trade_code(record):
         *(min(iv, MAX_IV) for iv in _six(record.get("iv"))),
     ]
     moves = [_move_number(move) for move in _moves_of(record)]
-    lock = unlock_level(record) or (1 if numbers[0] in LATER_SPECIES else 0)
-    start = [-201, lock] if lock else [-200]
+    lock, training = unlock_level(record), training_number(record)
+    if training:
+        # Versions without the species can't read this start either.
+        start = [-202, training, lock]
+    else:
+        lock = lock or (1 if numbers[0] in LATER_SPECIES else 0)
+        start = [-201, lock] if lock else [-200]
     nature = str(record.get("nature") or "").lower()
     nature = NATURES.index(nature) if nature in NATURES else SERIOUS
     return _join(*start, *numbers, nature, *moves)
@@ -124,6 +140,8 @@ def old_format(offer):
 
 def why_not_old_format(offer, name):
     """Why a partner with Ankimon 2.03 or older can't get this Pokémon, or ""."""
+    if offer.training:
+        return "Your partner's code is too old for a Pokémon with Bottle Cap training. Ask them to update."
     # A newer version makes the same code when they tick its Legacy Mode.
     update = "Ask them to update, or to turn off Legacy Mode."
     if offer.lock and offer.species not in LATER_SPECIES:
@@ -170,18 +188,25 @@ def _move_number(name):
 
 
 # ---------------- Reading a code ----------------
-def split_lock(code):
-    """The normal code in that of a locked gift, and the trainer level it needs, or 0.
+def split_code(code):
+    """The normal code in one that says more, the trainer level that the Pokémon needs, or
+    0, and the ``training_number`` of what Bottle Caps trained, or 0.
 
-    A locked one has "-201,<level>," in place of "-200,". Older versions of Ankimon can't
-    read that. They would not notice another number at the end, and lose the lock.
+    A locked gift has "-201,<level>," in place of "-200,", and a trained Pokémon has
+    "-202,<training>,<level or 0>,". Older versions of Ankimon can't read that. They would
+    not notice another number at the end, and lose what it says.
     """
-    start, _, rest = str(code).strip().partition(",")
-    level, _, rest = rest.partition(",")
-    if start.strip() == "-201" and level.strip().isdecimal():
-        if is_unlock_level(int(level)):
-            return f"-200,{rest}", int(level)
-    return code, 0
+    start, *rest = (part.strip() for part in str(code).strip().split(","))
+    extra = {"-201": 1, "-202": 2}.get(start)
+    if not extra or len(rest) < extra or not all(n.isdecimal() for n in rest[:extra]):
+        return code, 0, 0
+    *training, level = map(int, rest[:extra])
+    training = training[0] if training else 0
+    if start == "-202" and not 1 <= training <= ALL_TRAINED:
+        return code, 0, 0
+    if not (is_unlock_level(level) or (training and level == 0)):
+        return code, 0, 0
+    return ",".join(["-200", *rest[extra:]]), level, training
 
 
 def find_code(text):
@@ -192,7 +217,7 @@ def find_code(text):
         return ""
     # Spaces and line ends come from the chat. The password needs every other character.
     code = re.sub(r"\s", "", found[0])
-    if start := re.search(r"-20[01],", code):  # After a number of the sentence
+    if start := re.search(r"-20[012],", code):  # After a number of the sentence
         code = code[start.start() :]
     # Older versions end the code of a Pokémon without moves in a comma, and it counts for
     # their password. After anything else, it belongs to the sentence.
@@ -211,7 +236,7 @@ def read_code(code, *, high_levels=False):
 
     ``high_levels`` is whether this player has removed the level cap.
     """
-    normal, lock = split_lock(code)
+    normal, lock, training = split_code(code)
     parts = str(normal).split(",")
     if parts[-1] == "":
         parts.pop()
@@ -247,8 +272,9 @@ def read_code(code, *, high_levels=False):
             f"This Pokémon is Lv {level}. To get it, turn on Remove Level Cap in Settings."
         )
     return Offer(
-        code, versioned, lock, species, level, gender, shiny, evs, ivs, nature, moves
-    )
+        code, versioned, lock, training,
+        species, level, gender, shiny, evs, ivs, nature, moves,
+    )  # fmt: skip
 
 
 def species_data(species):
@@ -263,12 +289,11 @@ def passwords(mine, theirs):
 
     Both players' versions of Ankimon have to work out the same two from the two offers.
     """
-    has_lock = bool(mine.lock or theirs.lock)
+    version = max(mine.version, theirs.version)
     # An older version makes them from the text of the codes, and not from the numbers.
-    as_text = not has_lock and not (mine.versioned and theirs.versioned)
+    as_text = version == VERSION and not (mine.versioned and theirs.versioned)
     a, b = (mine.code, theirs.code) if as_text else (mine.canonical, theirs.canonical)
     digest = hashlib.sha256("|".join(sorted((a, b))).encode()).hexdigest()
-    version = LOCKED_VERSION if has_lock else VERSION
     halves = digest[:32] + version, digest[32:] + version
     return halves if a < b else halves[::-1]
 
@@ -313,6 +338,7 @@ def received_pokemon(offer):
     }
     if offer.lock and not (offer.lock == 1 and offer.species in LATER_SPECIES):
         pokemon[UNLOCK_LEVEL] = offer.lock
+    add_training(pokemon, stats_in(offer.training))
     # It arrives healthy. The same formula as for every other Pokémon in the save.
     from ..pyobj.database_manager import AnkimonDB
 

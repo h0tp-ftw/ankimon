@@ -39,7 +39,7 @@
 .trade-name.waiting { font-size: 0.94rem; font-weight: 450; color: var(--text-muted); }
 .trade-figures { display: flex; gap: 14px; font-size: 0.85rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .trade-figures b { font-size: 0.94rem; font-weight: 600; color: var(--text-bright); }
-.trade-lock { font-size: 0.88rem; line-height: 1.4; color: var(--text-main); text-wrap: balance; }
+.trade-note { font-size: 0.88rem; line-height: 1.4; color: var(--text-main); text-wrap: balance; }
 /* One line that is always there, so nothing moves when it has something to say */
 .trade-say { min-height: 1.5em; font-size: 0.94rem; line-height: 1.5; color: var(--text-main); text-wrap: balance; }
 .trade-say .fault { color: var(--danger); }
@@ -49,7 +49,7 @@
 #trade-dialog .button-row .px-button { min-width: 110px; }
 #trade-dialog .button-row .px-link { font-size: 0.94rem; }
 /* The name comes with the Pokémon. */
-.trade-side:has(.opening) :is(.trade-name, .trade-figures, .trade-lock) { visibility: hidden; }
+.trade-side:has(.opening) :is(.trade-name, .trade-figures, .trade-note) { visibility: hidden; }
 
 /* Three arrows that light up in turn, as when a backup replaces a save */
 .trade-flow { display: flex; gap: 7px; }
@@ -77,7 +77,7 @@
 .trade-pair { margin-top: 4px; }
 .trade-side { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
 .trade-side .trade-name { margin-top: 8px; justify-content: center; }
-.trade-side .trade-lock { margin-top: 4px; }
+.trade-side .trade-note { margin-top: 4px; }
 /* Under the own Pokémon, in the place of the empty line */
 .trade-item { width: calc(50% - 43px); }
 .trade-item img { width: 24px; height: 24px; margin: -6px 6px -4px 0; vertical-align: middle; object-fit: contain; }

@@ -48,32 +48,24 @@ A code is a list of whole numbers with a `,` between them. This is a Pikachu:
 
 The first number says which kind of code it is:
 
-| Start | What it is |
-| ----- | ---------- |
-| `-200,` | The usual code |
-| `-201,<level>,` | The new owner needs this trainer level to use the Pokémon. It is the code of a [locked gift](../player-guide/items-money-progress.md#why-is-my-gift-pokémon-locked). |
-| none | A code from Ankimon 2.03 or older, or from 2.1 to 2.9.2 with **Legacy Mode** ticked. It has no nature. |
+| Start | What it is | Password ends in |
+| ----- | ---------- | ---------------- |
+| `-200,` | The usual code | `02` |
+| `-201,<level>,` | The new owner needs this trainer level to use the Pokémon. It is the code of a [locked gift](../player-guide/items-money-progress.md#why-is-my-gift-pokémon-locked). | `03` |
+| `-202,<training>,<level or 0>,` | [Bottle Caps](../player-guide/items-money-progress.md#what-do-bottle-caps-do) trained the Pokémon, which can also be such a gift. | `04` |
+| none | A code from Ankimon 2.03 or older, or from 2.1 to 2.9.2 with **Legacy Mode** ticked. It has no nature. | `02` |
 
-The [numbers after that](#value-mappings) are the same in all three.
+The [numbers after that](#value-mappings) are the same in all of them. If the two codes differ, the higher ending counts.
+
+`<training>` is the sum of 1 for HP, 2 for Attack, 4 for Defense, 8 for Sp. Atk, 16 for Sp. Def and 32 for Speed. The IVs in the code are still the ones that the Pokémon was caught with.
+
+An older version can't read a start that it doesn't know. It then refuses the password and asks for an update, and both players keep their Pokémon. So give anything new a start and an ending of its own, and never add a number at the end, which an older version would not notice.
 
 The player pastes what the partner sent. `find_code` finds the code in a whole message, with spaces and line breaks in it, too.
 
 > 💡 The code contains everything that the partner gets. What isn't in it starts new: the ability is picked at random, and there is no nickname, friendship or held item.
 
 > 🚨 Note: Anyone who knows the [value mappings](#value-mappings) can write a code of their own. `read_code` only refuses a Pokémon that can't exist.
-
-### How a code starts
-
-| Start | Pokémon | Password ends in |
-| ----- | ------- | ---------------- |
-| `<Pokémon_ID>,` | From Ankimon 2.03 or older, or made with Legacy Mode. It has no nature | `02` |
-| `-200,` | Any other | `02` |
-| `-201,<level>,` | A gift that needs a trainer level | `03` |
-| `-202,<training>,<level or 0>,` | One that Bottle Caps trained, which can also be such a gift | `04` |
-
-If the two codes differ, the higher ending counts. `<training>` is the sum of 1 for HP, 2 for Attack, 4 for Defense, 8 for Sp. Atk, 16 for Sp. Def and 32 for Speed. The level and the training are also part of what the passwords are made from, so a trade stops if one of them was changed.
-
-An older version can't read a start that it doesn't know. It then refuses the password and asks for an update, and both players keep their Pokémon. So give anything new a start and an ending of its own, and never add a number at the end, which an older version would not notice.
 
 ### Errors
 
@@ -87,6 +79,7 @@ An older version can't read a start that it doesn't know. It then refuses the pa
 | It is over level 100, and this player has the level cap | `This Pokémon is Lv <level>. To get it, turn on Remove Level Cap in Settings.` |
 | Both Pokémon are the same species | `Both are <name>. Trade two different Pokémon.` |
 | The partner's version is too old for this Pokémon | `Your partner's code is too old for <name>. Ask them to update, or to turn off Legacy Mode.` |
+| The same, and Bottle Caps trained this Pokémon | `Your partner's code is too old for a Pokémon with Bottle Cap training. Ask them to update.` |
 
 A code is checked in full before the password is shown. One that failed later would cost a player their Pokémon, because the partner can be done by then.
 
@@ -95,11 +88,11 @@ A code is checked in full before the password is shown. One that failed later wo
 
 The password makes sure that both players mean the same two Pokémon, so nobody can change a code in between.
 
-> 💡 `passwords` brings both codes into one form (`Offer.canonical`): without the start, with exactly four moves, where `33` (Tackle) stands for each one that is missing, and with the trainer level of a lock at the end. It sorts the two as text, joins them with a `|` and makes a SHA-256 hash of that. The first half is the password of the player whose code comes first, and the second half is that of the other one. Each player only gets their own, and needs the other one from the partner.
+> 💡 `passwords` brings both codes into one form (`Offer.canonical`): without the start, with exactly four moves, where `33` (Tackle) stands for each one that is missing, and with the trainer level of a lock at the end. A trained Pokémon has its level there, or 0, and then its training. So a trade stops if someone changed one of them. It sorts the two as text, joins them with a `|` and makes a SHA-256 hash of that. The first half is the password of the player whose code comes first, and the second half is that of the other one. Each player only gets their own, and needs the other one from the partner.
 >
-> If one of the two codes has no start and neither has a lock, the text of the codes themselves is hashed, as older versions do.
+> If one of the two codes has no start and neither has a lock or training, the text of the codes themselves is hashed, as older versions do.
 
-At the end of a password is a version: `02`, or `03` if one of the two Pokémon has a lock. An older Ankimon refuses `03` and asks for an update.
+At the end of a password is a version: `02`, `03` if one of the two Pokémon has a lock, or `04` if Bottle Caps trained one of them. An older Ankimon refuses one that it doesn't know and asks for an update.
 
 The trade can only go through when the password fits and the player has copied their own one. After the trade, the partner still needs it.
 
@@ -112,7 +105,7 @@ The trade can only go through when the password fits and the player has copied t
 | It is the code of the partner again | `This is their code again. Now paste their password.` |
 | The partner has a version that is too old | `Your partner needs a newer Ankimon for this trade.` |
 | The partner has a version that is newer | `You need a newer Ankimon for this trade.` |
-| It belongs to two other codes | `This password doesn't fit. Check that you both have the other's latest code.` |
+| It belongs to two other codes, such as one from before the partner used a Bottle Cap | `This password doesn't fit. Check that you both have the other's latest code.` |
 
 
 ## Value Mappings
@@ -137,6 +130,7 @@ After its start, a code has these numbers in this order:
 
 - **2.03 or older** can't read a code with a start. When their code is pasted, the player gets a second one in the old format to send, and the page says so. The same goes for a partner with 2.1 to 2.9.2 who has ticked **Legacy Mode**. They can untick it, and the nature is kept.
 - **2.1 to 2.7.1** don't have a few species that came later, and would only notice it after the passwords. Those are in `LATER_SPECIES` and get the start of a locked code. Its password ends in `03`, which these versions refuse, so the trade stops before anyone's Pokémon is gone. A species that is added later belongs in there, too.
+- **2.1 to 2.9.2** don't know Bottle Caps, and refuse a trained Pokémon in the same way. Codes without a start have no place for training, so a trained Pokémon never gets one.
 
 
 ## Trades that wait

@@ -2226,18 +2226,26 @@ def trade(pc):
     pc.db.save_pokemon(before)
 
     # A player who closes the pop-up during the ending has the new one, too, and hears about it.
+    # This one was trained with Bottle Caps (#1583), which the new owner keeps.
+    theirs = trading.trade_code({**partner, "hyper_trained": ["atk", "spe"]})
     pc.window.refresh_live_screen()
     pc.open("tangela")
     pc.click("#trade")
     pc.shows(pop_up)
     paste(theirs)
+    pc.until(lambda: pc.all(".trade-side .trade-note"), ["It keeps the 2 stats that Bottle Caps trained."], "the training")
+    pc.picture("trade-trained")
     pc.click('[data-key="copy-code"]')
     at("passwords")
     mine = clipboard.text()
     pc.click('[data-key="copy-password"]')
     pc.until(clipboard.text, trading.passwords(trading.read_code(mine), trading.read_code(theirs))[0], "own password")
+    # What changed since the code was copied is neither its name nor its level.
+    pc.save("tangela", attacks=before["attacks"][:1])
     paste(trading.passwords(trading.read_code(theirs), trading.read_code(mine))[0])
     at("ask")
+    pc.says(".trade-say:not(.trade-item)", f"Your partner gets {pc.name('tangela')} as it was when you copied the code.")
+    pc.picture("trade-trained-question")
     QTest.qWait(450)
     pc.press(Key.Key_Return)
     pc.until(lambda: pc.read("TradeShow.state?.phase ?? null"), "play", "the next ending")
@@ -2246,7 +2254,9 @@ def trade(pc):
     pc.says("#toast.visible", "Heracross is yours now. Everstone is back in your bag.")
     pc.says("#pc-name .px-shiny", "Heracross")
     assert not pc.visible(".trade-layer, .trade-landed") and pc.saved("tangela") is None
-    pc.db.delete_pokemon(next(p["individual_id"] for p in pc.db.get_all_pokemon() if p["id"] == 214))
+    new = next(p for p in pc.db.get_all_pokemon() if p["id"] == 214)
+    assert new["hyper_trained"] == ["atk", "spe"]
+    pc.db.delete_pokemon(new["individual_id"])
     pc.db.save_pokemon(before)
     QTest.qWait(500)  # The message stays for longer than shows() waits.
     pc.shows("#toast.visible", False)

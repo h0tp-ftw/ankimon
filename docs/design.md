@@ -513,6 +513,8 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   - The last title is the warning: **Trade Ember away for good?** An item that it holds
     stands under it, as the player keeps that. As one grey line over the buttons, both were
     easy to miss.
+  - Under a Pokémon is what its new owner has to know: the trainer level of a locked gift,
+    and how many stats Bottle Caps trained.
   - One line over the buttons always has its place, for the item, a problem or a note, so
     the window doesn't jump. Only a Pokémon that has grown since its code was copied can
     need a second one at the end.

@@ -644,7 +644,7 @@ You swap codes with each other, for example in a chat. Both of you do this:
 
 You can copy the other player's whole message. Ankimon finds the code in it.
 
-You don't have to be online at the same time. Close the window and go on studying. When you press the button again, everything you copied and pasted is still there. Once you have pasted the other player's code, the button says **Trading** instead of **Trade**. If your Pokémon levels up in the meantime, the other player gets it as it was when you copied the code.
+You don't have to be online at the same time. Close the window and go on studying. When you press the button again, everything you copied and pasted is still there. Once you have pasted the other player's code, the button says **Trading** instead of **Trade**. If your Pokémon levels up or gets a Bottle Cap in the meantime, the other player gets it as it was when you copied the code.
 
 It doesn't work with your main Pokémon, or if both Pokémon are the same species. If one of you has an older Ankimon, it can say who has to update. If the other player has Ankimon 2.03 or older, or has ticked **Legacy Mode** in their trade window, paste their code first and then send the one that Ankimon gives you.
 

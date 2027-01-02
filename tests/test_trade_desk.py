@@ -24,6 +24,7 @@ from test_pc_data import PC, SIX, pc, saved, settings  # noqa: F401
 PIKACHU = "-200,25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33"
 EEVEE = "-200,133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33,39,45,98"
 SQUIRTLE = "-200,7,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33"
+TRAINED_MEW = "-202,34,0,151,30,2,0,0,0,0,0,0,0,9,8,7,6,5,4,12,33"
 LOCKED_MEW = "-201,50,151,30,2,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33"
 OLD_PIKACHU = "25,20,0,0,0,0,0,0,0,0,31,31,31,31,31,31,33"
 OLD_EEVEE = "133,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,33,39,45,98"
@@ -204,6 +205,100 @@ def test_a_lock_that_is_cut_out_of_the_code_stops_the_trade(desk, edited):
     assert on_disk() == before
 
 
+# ---------------- What Bottle Caps trained (#1583) ----------------
+@pytest.mark.parametrize("lock", [0, 50])
+def test_training_goes_to_the_new_owner(pc, desk, lock):  # noqa: F811
+    ivs = dict(zip(SIX, (9, 8, 7, 6, 5, 4)))
+    trained = {"iv": ivs, "hyper_trained": ["atk", "spe"]}
+    services.db.save_pokemon({**saved("pikachu"), **trained, **({"unlock_level": lock} if lock else {})})
+    pc.add("eevee", hyper_trained=list(SIX))
+    partner = TradeDesk(pc)
+    my_code = shown(desk.open("pikachu"))["code"]
+    their_code = shown(partner.open("eevee"))["code"]
+    assert my_code.startswith(f"-202,34,{lock},25,") and their_code.startswith("-202,63,0,133,")
+    mine = shown(desk.paste("pikachu", their_code))
+    theirs = shown(partner.paste("eevee", my_code))
+    assert mine["password"][-2:] == theirs["password"][-2:] == "04"
+    # Each sees what the other one gives them.
+    assert (mine["theirs"]["trained"], theirs["theirs"]["trained"]) == (6, 2)
+    assert theirs["theirs"]["cp"] == mine["mine"]["cp"] and theirs["theirs"]["lock"] == lock
+
+    shown(desk.paste("pikachu", theirs["password"]))
+    shown(partner.paste("eevee", mine["password"]))
+    desk.text("pikachu", "password")
+    eevee = saved(shown(desk.swap("pikachu", mine["offer"]))["new"])
+    partner.text("eevee", "password")
+    pikachu = saved(shown(partner.swap("eevee", theirs["offer"]))["new"])
+    assert (pikachu["hyper_trained"], pikachu["iv"]) == (["atk", "spe"], ivs)
+    assert eevee["hyper_trained"] == list(SIX) and "unlock_level" not in eevee
+    assert pikachu.get("unlock_level", 0) == lock
+    # An older Ankimon can drop it from the record, and the next start gives it back.
+    del pikachu["hyper_trained"]
+    connection = services.db._get_connection()
+    connection.execute(
+        "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+        (services.db._obfuscate(pikachu), pikachu["individual_id"]),
+    )
+    connection.commit()
+    services.db._restore_training()
+    assert saved(pikachu["individual_id"])["hyper_trained"] == ["atk", "spe"]
+
+
+@pytest.mark.parametrize(
+    "edited",
+    [
+        TRAINED_MEW.replace("-202,34,0,", "-200,"),  # Cut out
+        TRAINED_MEW.replace("-202,34,", "-202,63,"),  # More
+        TRAINED_MEW.replace("-202,34,0,", "-202,34,7,"),  # A lock that isn't there
+    ],
+)
+def test_training_that_is_changed_in_the_code_stops_the_trade(desk, edited):
+    for_me = password_for(shown(desk.open("pikachu")), TRAINED_MEW)
+    view = shown(desk.paste("pikachu", edited))
+    before = on_disk()
+    assert why(desk.paste("pikachu", for_me)).startswith("This password doesn't fit.")
+    assert why(desk.paste("pikachu", for_me[:-2] + view["password"][-2:]))
+    assert on_disk() == before
+
+
+@pytest.mark.parametrize("version", ["02", "03"])
+def test_a_partner_before_bottle_caps_is_told_to_update(desk, version):
+    """2.9.2 and older take the code for one from before the versions, or refuse it."""
+    services.db.save_pokemon({**saved("pikachu"), "hyper_trained": ["atk"]})
+    shown(desk.open("pikachu"))
+    shown(desk.paste("pikachu", EEVEE))
+    answer = desk.paste("pikachu", WRONG + version)
+    assert why(answer) == "Your partner needs a newer Ankimon for this trade."
+
+
+def test_a_partner_who_trained_theirs_since_is_not_told_to_update(desk):
+    """Their Ankimon knows training, or their code would have none."""
+    before = password_for(shown(desk.open("pikachu")), TRAINED_MEW.replace("-202,34,0,", "-200,"))
+    assert before.endswith("02")
+    shown(desk.paste("pikachu", TRAINED_MEW))
+    assert why(desk.paste("pikachu", before)).startswith("This password doesn't fit.")
+
+
+@pytest.mark.parametrize("theirs, code", [(EEVEE, PIKACHU), (OLD_EEVEE, OLD_PIKACHU)])
+def test_training_after_the_code_was_copied_stays_out_of_the_trade(desk, restart, theirs, code):
+    """The partner has the code from before, so the trade goes on, and the page says so."""
+    services.db.save_pokemon({**saved("pikachu"), "iv": dict.fromkeys(SIX, 9)})
+    code = code.replace(",31", ",9")
+    shown(desk.open("pikachu"))
+    view = shown(desk.paste("pikachu", theirs))
+    assert (desk.text("pikachu", "code"), view["grown"]) == (code, False)
+    services.db.save_pokemon({**saved("pikachu"), "hyper_trained": list(SIX)})
+    desk = restart()
+    now = shown(desk.open("pikachu"))
+    assert (now["code"], now["grown"], now["mine"]["trained"]) == (code, True, 0)
+    assert now["mine"]["cp"] == view["mine"]["cp"], "The partner gets it without training."
+    now = shown(desk.paste("pikachu", password_for(now, theirs)))
+    desk.text("pikachu", "password")
+    # The question is about the Pokémon as it is now, so a yes to the one before is none.
+    assert why(desk.swap("pikachu", view["offer"])).startswith("The trade has changed.")
+    assert saved(shown(desk.swap("pikachu", now["offer"]))["new"])["name"] == "eevee"
+
+
 # ---------------- A partner with Ankimon 2.03 or older ----------------
 def test_an_old_partner_needs_another_code(desk):
     """They can't read the normal one: this player's Pokémon would be lost."""
@@ -221,22 +316,20 @@ def test_an_old_partner_needs_another_code(desk):
 
 
 @pytest.mark.parametrize(
-    "fields, what",
+    "fields, what, way",
     [
-        ({"unlock_level": 50}, "a locked Pokémon"),
-        ({"id": 10199, "name": "pikachugmax"}, "Gigantamax Pikachu"),
-        ({"id": 10199, "name": "pikachugmax", "nickname": "Buzz"}, "Buzz"),
+        ({"unlock_level": 50}, "a locked Pokémon", ", or to turn off Legacy Mode"),
+        ({"hyper_trained": ["atk"]}, "a Pokémon with Bottle Cap training", ""),
+        ({"id": 10199, "name": "pikachugmax"}, "Gigantamax Pikachu", ", or to turn off Legacy Mode"),
+        ({"id": 10199, "name": "pikachugmax", "nickname": "Buzz"}, "Buzz", ", or to turn off Legacy Mode"),
     ],
 )
-def test_an_old_partner_can_not_get_every_pokemon(desk, fields, what):
+def test_an_old_partner_can_not_get_every_pokemon(desk, fields, what, way):
     services.db.save_pokemon({**saved("pikachu"), **fields})
     code = shown(desk.open("pikachu"))["code"]
     before = on_disk()
     answer = desk.paste("pikachu", OLD_EEVEE)
-    assert why(answer) == (
-        f"Your partner's code is too old for {what}. Ask them to update, or to turn off "
-        "Legacy Mode."
-    )
+    assert why(answer) == f"Your partner's code is too old for {what}. Ask them to update{way}."
     assert on_disk() == before
     # A newer one can still get it.
     assert shown(desk.paste("pikachu", EEVEE))["code"] == code
@@ -301,7 +394,11 @@ def test_a_text_that_is_no_code_for_this_trade(desk, text, reason):
             WRONG + "02",
             "This password doesn't fit. Check that you both have the other's latest code.",
         ),
-        (WRONG + "04", "You need a newer Ankimon for this trade."),
+        (
+            WRONG + "04",
+            "This password doesn't fit. Check that you both have the other's latest code.",
+        ),
+        (WRONG + "05", "You need a newer Ankimon for this trade."),
     ],
 )
 def test_a_text_that_is_no_password_for_this_trade(desk, text, reason):
@@ -472,6 +569,28 @@ def test_a_partner_can_be_done_with_their_own_earlier_code(desk, restart, renewe
     assert view == shown(restart().open("pikachu")), "It was not saved."
     desk.text("pikachu", "password")
     assert saved(shown(desk.swap("pikachu", view["offer"]))["new"])["level"] == 30
+
+
+@pytest.mark.parametrize(
+    "change", [{"hyper_trained": ["atk"]}, {"id": 10199, "name": "pikachugmax"}], ids=["cap", "form"]
+)
+def test_an_old_partner_can_be_done_before_the_own_one_changed(desk, restart, change):
+    """They can't get it as it is now, but they already have it as it was."""
+    shown(desk.open("pikachu"))
+    view = shown(desk.paste("pikachu", OLD_EEVEE))
+    own = desk.text("pikachu", "code")
+    desk.text("pikachu", "password")  # With this one, the partner finishes the trade.
+    password = password_for(view, OLD_EEVEE)
+    shown(desk.renew("pikachu"))
+    shown(desk.paste("pikachu", OLD_EEVEE))
+    services.db.save_pokemon({**saved("pikachu"), **change})
+    desk = restart()
+    view = shown(desk.open("pikachu"))
+    assert view["theirs"] is None and "too old for" in view["fault"]
+    view = shown(desk.paste("pikachu", password))
+    assert (view["code"], view["grown"]) == (own, True)
+    desk.text("pikachu", "password")
+    assert saved(shown(desk.swap("pikachu", view["offer"]))["new"])["name"] == "eevee"
 
 
 VAPOREON = EEVEE.replace("-200,133", "-200,134")
@@ -884,21 +1003,34 @@ def test_a_locked_save_changes_nothing_and_the_trade_can_be_retried(desk, lock):
     assert services.db.get_item("leftovers")["quantity"] == 1
 
 
-def test_a_swap_that_fails_halfway_changes_nothing(desk, monkeypatch):
-    services.db.save_pokemon({**saved("pikachu"), "held_item": "leftovers"})
-    view = agree(desk)
+@pytest.mark.parametrize(
+    "step",
+    ["INSERT ON items", "DELETE ON team", "DELETE ON pending_mobile_moves", "INSERT ON pokemon_history"],
+)
+def test_a_swap_that_fails_halfway_changes_nothing(desk, step):
+    """A locked save stops the first write or the only commit, never the steps between."""
+    db = services.db
+    db.save_pokemon({**saved("pikachu"), "held_item": "leftovers"})
+    db.save_team([{"individual_id": "pikachu"}])
+    with db.lease_connection() as conn:
+        db.queue_mobile_moves({"individual_id": "pikachu", "id": 25}, ["thunder"])
+        conn.commit()
+    view = agree(desk, TRAINED_MEW)
     before = on_disk()
-
-    def full_disk(*_args, **_kwargs):
-        raise OSError("disk full")
-
-    with monkeypatch.context() as patched:
-        patched.setattr(services.db, "add_item", full_disk)
-        assert why(desk.swap("pikachu", view["offer"])) == NOT_SAVED
+    connection = db._get_connection()
+    connection.execute(
+        f"CREATE TEMP TRIGGER fail BEFORE {step} BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    assert why(desk.swap("pikachu", view["offer"])) == NOT_SAVED
     assert any("disk full" in text for _level, text in services.logger.lines)
-    services.db.set_user_data("unrelated", True)
-    assert on_disk()["captured_pokemon"] == before["captured_pokemon"]
+    db.set_user_data("unrelated", True)  # must not carry a part of the trade along
+    after = on_disk()
+    assert after.pop("user_data") != before.pop("user_data") and after == before
+
+    connection.execute("DROP TRIGGER fail")
     assert shown(desk.swap("pikachu", view["offer"]))["returned"]
+    assert team() == [] and not db.get_pending_mobile_moves()
+    assert db.get_item("leftovers")["quantity"] == 1
 
 
 def test_a_paused_replay_is_not_waited_for(desk):

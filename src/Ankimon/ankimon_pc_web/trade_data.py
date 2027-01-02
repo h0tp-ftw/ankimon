@@ -15,9 +15,10 @@ from datetime import datetime
 from pathlib import Path
 
 from ..functions.gift_lock import saved_trainer_level, unlock_level
+from ..functions.ivs import trained_stats
 from ..functions.sprite_functions import get_sprite_path
 from ..functions.trading import (
-    LOCKED_VERSION,
+    TRAINED_VERSION,
     TradeProblem,
     find_code,
     find_password,
@@ -163,6 +164,9 @@ class TradeDesk:
             except TradeProblem:
                 # Or the PC goes on saying that it waits.
                 self._data._safely(None, self._remember)
+            else:
+                # The partner can be done with it, so their password still has to find it.
+                trade["their_codes"] = [*trade["their_codes"], theirs][-MOST_CODES:]
 
     def _at(self, individual_id):
         trade = self._trade
@@ -274,9 +278,11 @@ class TradeDesk:
         mine, theirs = passwords(trade["mine"], trade["theirs"])
         if password == mine:
             raise Refused("This is your own password. Paste the one from your partner.")
-        if password[-2:] < theirs[-2:]:
+        # A partner who sends a trained one has an Ankimon that knows training. They have
+        # trained it since, and this password is for the code from before that.
+        if password[-2:] < theirs[-2:] and not trade["theirs"].training:
             raise Refused("Your partner needs a newer Ankimon for this trade.")
-        if password[-2:] > LOCKED_VERSION:
+        if password[-2:] > TRAINED_VERSION:
             raise Refused("You need a newer Ankimon for this trade.")
         if password != theirs:
             raise Refused(
@@ -351,7 +357,10 @@ class TradeDesk:
         shown = record
         # The partner gets it as it was when the code was copied.
         now = _offer(trade_code(record))
-        grown = mine.code != (now.code if mine.versioned else old_format(now))
+        # A code for an older Ankimon has no place for training, so that is compared, too.
+        grown = mine.training != now.training or mine.code != (
+            now.code if mine.versioned else old_format(now)
+        )
         if grown:
             kept = {key: record.get(key) for key in ("nickname", "gift_id", "gift_from")}
             shown = {**received_pokemon(mine), **kept}
@@ -398,6 +407,7 @@ class TradeDesk:
             "cp": entry.value("cp"),
             "types": [{"t": t, "n": type_name(t, t)} for t in entry.types],
             "lock": unlock_level(record),
+            "trained": len(trained_stats(record)),
             **sprite,
             # Its first picture as a data URL: a page can't read the pixels of a file, and
             # the shows at the end of a trade take them apart.

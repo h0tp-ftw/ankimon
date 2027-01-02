@@ -189,8 +189,10 @@
             if (what === 'done') return done.returned;
             if (what === 'codes' && view.old) return 'Your partner has an older Ankimon, so send them this code.';
             if (!view.grown) return '';
-            // The partner gets it as it was when the code was copied.
-            if (what !== 'ask') return `Your partner gets ${mine.name} as it was when you copied the code.`;
+            // The partner gets it as it was when the code was copied. A Bottle Cap or a new move
+            // changes neither the name nor the level, so there the two would look the same.
+            const looksTheSame = leaves.name === mine.name && leaves.level === mine.level;
+            if (what !== 'ask' || looksTheSame) return `Your partner gets ${mine.name} as it was when you copied the code.`;
             return `You give away ${leaves.name} at Lv ${leaves.level}, and your partner gets ${mine.name} at Lv ${mine.level}.`;
         }
 
@@ -199,6 +201,13 @@
             const {mine, theirs, trainer} = now.view;
             if (side === 'mine') return mine.lock ? `Your partner needs trainer level ${mine.lock} to use it.` : '';
             return theirs?.lock ? `You need trainer level ${theirs.lock} to use it. You are at ${trainer}.` : '';
+        }
+
+        // Only under the new one: whoever gives a Pokémon away knows what they trained.
+        function trainedLine(side) {
+            const count = side === 'theirs' && now.view.theirs?.trained;
+            if (!count) return '';
+            return count > 1 ? `It keeps the ${count} stats that Bottle Caps trained.` : 'It keeps the stat that a Bottle Cap trained.';
         }
 
         // One line is always there, so nothing jumps: what went wrong, what to know, or what the
@@ -379,7 +388,7 @@
                 return el('div', {class: 'trade-side'},
                     el('p', {class: 'trade-head', text: HEADS[which]}), now.sides[which],
                     mon ? nameOf(mon) : nobody(), mon && figures(mon),
-                    lockLine(which) && el('p', {class: 'trade-lock', text: lockLine(which)}));
+                    ...[lockLine(which), trainedLine(which)].filter(Boolean).map((text) => el('p', {class: 'trade-note', text})));
             };
             return [
                 el('div', {class: 'trade-pair'}, side('mine'), flow(), side('theirs')),
