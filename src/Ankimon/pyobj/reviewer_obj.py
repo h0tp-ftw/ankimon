@@ -11,6 +11,7 @@ from ..functions.create_gui_functions import (
     styled_hud_html,
 )
 from ..functions.hp_values import safe_hp_pair
+from ..functions.iv_comparison import is_stronger
 from ..functions.pokemon_functions import find_experience_for_level
 from ..localized_text import type_name
 from ..pixel_theme import TYPES
@@ -42,6 +43,7 @@ class Reviewer_Manager:
         self.myseconds = 0
         # === PERFORMANCE STATE ===
         self._ownership_cache = {}  # {pokemon_id: bool} — cache HUD ownership DB reads
+        self._stronger_cache = {}  # {(pokemon_id, its IVs): bool} — the same for IV+
         self._last_state = None  # skip redundant HUD repaints when nothing changed
         self._hp_sync_key = None  # live HP already reconciled with the saved row
         self._hp_synced = False  # whether this repaint has saved the live HP
@@ -153,6 +155,7 @@ class Reviewer_Manager:
         self._clear_sync_warning()
         self.life_bar_injected = False
         self._ownership_cache.clear()
+        self._stronger_cache.clear()
         self._last_state = None
         self._hp_sync_key = None
 
@@ -187,6 +190,7 @@ class Reviewer_Manager:
         self._hp_sync_key = None
         if isinstance(self._ownership_cache, dict):
             self._ownership_cache.clear()
+            self._stronger_cache.clear()
         messages = getattr(self, "_battle_messages", None)
         if messages is not None:
             main = self.main_pokemon
@@ -403,6 +407,20 @@ class Reviewer_Manager:
         # A broken save can hold something else, and the engine has "typeless".
         return tuple((key, type_name(key)) for key in keys if key in TYPES)
 
+    def _is_wild_stronger(self):
+        """Whether to show IV+. Like the Poké Ball, this asks the save once for each
+        encounter, and again after the collection changes."""
+        if not self.settings.get("gui.hud_better_iv"):
+            return False
+        wild = self.enemy_pokemon
+        key = wild.id, str(getattr(wild, "iv", None))
+        if key not in self._stronger_cache:
+            try:
+                self._stronger_cache[key] = is_stronger(wild)
+            except Exception:
+                return False
+        return self._stronger_cache[key]
+
     def update_life_bar(self, reviewer, card, ease):
         # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
         # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
@@ -460,6 +478,8 @@ class Reviewer_Manager:
                 self._ownership_cache[self.enemy_pokemon.id] = is_pokemon_owned
             except Exception:
                 pass
+
+        is_wild_stronger = self._is_wild_stronger()
 
         # Register keydown listener (8) to toggle HUD visibility. Called every
         # time because Anki reloads the webview on card switches; the JS itself
@@ -594,6 +614,7 @@ class Reviewer_Manager:
             # until some other piece of state happens to change.
             _anki_night_mode(),
             xp_at_level_cap,
+            is_wild_stronger,
         )
         if self._last_state == current_state and card is not None:
             return  # No changes, skip update
@@ -643,6 +664,7 @@ class Reviewer_Manager:
             wild=True,
             owned=is_pokemon_owned,
             types=wild_types,
+            stronger=is_wild_stronger,
         )
         main = None
         if layout > 0:

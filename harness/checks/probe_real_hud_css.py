@@ -140,6 +140,7 @@ SWITCHES = {
     "gui.hud_pokemon_lvl": ("#name-display Lv", "#myname-display Lv"),
     "gui.hud_pokemon_name": ("#name-display b", "#myname-display b"),
     "gui.hud_enemy_type": (".types",),
+    "gui.hud_better_iv": (".better-iv",),
     "gui.hud_enemy_status_badge": ("#pokestatus",),
     "gui.hud_player_status_badge": ("#mypokestatus",),
     "gui.hud_owned_indicator": ("#owned-indicator-badge",),
@@ -157,7 +158,7 @@ MEASURE = """
                 width: r.width, height: r.height};
     };
     const all = selector => [...root.querySelectorAll(selector)];
-    const parts = all('.stats, .types, .status, .boost, .sprite, .xp').map(el => ({
+    const parts = all('.stats, .types, .better-iv, .status, .boost, .sprite, .xp').map(el => ({
         ...box(el), id: el.id, kind: el.classList[0],
         side: el.closest('.side') ? el.closest('.side').id : 'xp',
         text: el.textContent.trim(),
@@ -183,7 +184,7 @@ MEASURE = """
             label: style('#xp_text')?.color, value: style('#hp-display')?.color,
             xp: style('#xp-bar > div')?.backgroundColor,
             // No text has a box. What is behind it has the card's own color. The box of
-            // a condition is drawn over that, see _check_conditions.
+            // a condition is drawn over that, see _check_conditions. IV+ has one, too.
             boxes: all('.stats, .info, .name-line, .name-line > *, .value, .types, .status, .boost, .xp, .label')
                 .map(el => getComputedStyle(el).backgroundColor)
                 .filter(color => color !== 'rgba(0, 0, 0, 0)'
@@ -429,7 +430,8 @@ def _check_conditions(hud):
     """A condition is in a box of its own color, or text that looks like the boosts.
     Both Pokémon have the same one, mirrored, and nothing else moves with the style.
 
-    The types are off here: the wild one's stand between its sprite and its condition."""
+    The types and IV+ are off here: they stand between the wild one's sprite and its
+    condition."""
     from Ankimon.const import status_names
     from Ankimon.pixel_theme import colors
 
@@ -452,6 +454,7 @@ def _check_conditions(hud):
     ink = {False: _rgb(palette["type-ink"]), True: "rgb(255, 255, 255)"}
     hp = hud.enemy.hp, hud.main.hp
     hud.settings.set("gui.hud_enemy_type", False)
+    hud.settings.set("gui.hud_better_iv", False)
     for dark, status in itertools.product((True, False), status_names):
         _set_theme(dark)
         for pokemon in (hud.main, hud.enemy):
@@ -486,7 +489,7 @@ def _check_conditions(hud):
         assert places[0] == places[1], (case, "the style moved something")
     hud.enemy.hp = hp[0]
     _set_theme(True)
-    hud.draw(hud_status_style="box", hud_enemy_type=True)
+    hud.draw(hud_status_style="box", hud_enemy_type=True, hud_better_iv=True)
     return len(status_names)
 
 
@@ -585,6 +588,48 @@ def _check_types(hud):
     reviewer_obj.sprite_html = usual
     hud.draw()
     return len(TYPES)
+
+
+def _check_iv_plus(hud):
+    """IV+ is a small green box beside the sprite. The name, the HP, the bars and the types stay
+    where they are, however long the name and however small the window (#1530)."""
+    from Ankimon.pixel_theme import colors
+
+    look = """(() => {
+        const root = window.testHudRoot, word = root.querySelector('.better-iv');
+        const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+        return {word: word && [word.innerText, getComputedStyle(word).color, getComputedStyle(word).backgroundColor],
+            others: [...root.querySelectorAll('.stats, .sprite, .value, .name-line > *, .bar, .types')].map(box)};
+    })()"""
+    wild = hud.enemy
+    before = wild.nickname, wild.type, wild.level, wild.battle_status, wild.stat_stages
+    wild.battle_status, wild.stat_stages, wild.level = "fighting", {}, 100
+    cases = 0
+    for name, types, width, mode in itertools.product(
+        ("Mew", "Galarian Stunfisk"),
+        (["Water"], ["Fighting", "Electric"]),
+        (400, 420, 480, 640, 840, 1180),  # Anki's window can't get narrower than 400.
+        (0, 1, 2),
+    ):
+        hud.resize(width)
+        wild.nickname, wild.type = name, types
+        found = []
+        for on in (False, True):
+            result = hud.draw(show_mainpkmn_in_reviewer=mode, hud_better_iv=on)
+            _check_layout((name, types, width, mode, on), result)
+            found.append(_run_javascript(hud.page, look))
+        assert found[0]["word"] is None, found
+        assert found[0]["others"] == found[1]["others"], (name, types, width, mode)
+        cases += 1
+    for dark in (False, True):
+        _set_theme(dark)
+        hud.draw()
+        word = _run_javascript(hud.page, look)["word"]
+        ink = _rgb(colors(dark)["type-ink"]) if dark else "rgb(255, 255, 255)"
+        assert word == ["IV+", ink, _rgb(colors(dark)["hp"])], (dark, word)
+    wild.nickname, wild.type, wild.level, wild.battle_status, wild.stat_stages = before
+    hud.draw()
+    return cases
 
 
 def _check_surroundings(hud):
@@ -1245,6 +1290,7 @@ def main():
             "gui.hud_hp_text": True,
             "gui.hud_pokemon_name": True,
             "gui.hud_enemy_type": True,
+            "gui.hud_better_iv": True,
         },
     )
     from Ankimon.functions.pokemon_functions import find_experience_for_level
@@ -1252,6 +1298,7 @@ def main():
     from Ankimon.pyobj import reviewer_obj
 
     reviewer_obj.sprite_html = _sprite
+    reviewer_obj.is_stronger = lambda wild: True
 
     view = QWebEngineView()
     page = CheckedPage(view)
@@ -1415,6 +1462,7 @@ def main():
     switches = _check_switches(hud)
     conditions = _check_conditions(hud)
     types = _check_types(hud)
+    iv_plus = _check_iv_plus(hud)
     _check_surroundings(hud)
     _check_bar_heights(hud)
     _check_hp_changes(hud)
@@ -1431,7 +1479,7 @@ def main():
         f"PASS: Chromium {qWebEngineChromiumVersion()}, Styling off in both themes "
         f"and recovery, {cases} HUD viewport/layout/theme/XP cases, {full_cases} with "
         f"long names and every element, {switches} switches, {conditions} conditions in two "
-        f"styles, {types} types, 4 bar heights, live "
+        f"styles, {types} types, IV+ in {iv_plus} cases, 4 bar heights, live "
         "battle buttons"
     )
     view.close()

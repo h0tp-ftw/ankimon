@@ -2706,6 +2706,19 @@ class AnkimonDB:
         )
         return cursor.fetchone() is not None
 
+    def best_iv_total(self, pokedex_ids) -> Optional[int]:
+        """The highest sum of IVs among the owned Pokémon with one of these ids."""
+        total = " + ".join(
+            f"json_extract(data, '$.iv.{stat}')"
+            for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+        )
+        cursor = self.execute(
+            f"SELECT MAX({total}) FROM captured_pokemon "
+            f"WHERE pokedex_id IN ({', '.join('?' * len(pokedex_ids))})",
+            tuple(pokedex_ids),
+        )
+        return cursor.fetchone()[0]
+
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
         cursor = self.execute(

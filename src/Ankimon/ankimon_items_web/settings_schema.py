@@ -52,7 +52,7 @@ GROUPS = [
                             "label": "Always Catch Tiers",
                             "description": (
                                 "Auto-battle always catches these groups, even if you choose Defeat.\n"
-                                "Defeat can override shiny and wishlist catches for other groups."
+                                "Defeat can override shiny, wishlist and stronger catches for other groups."
                             ),
                             "keys": [
                                 ("battle.auto_catch_legendary", "Legendary"),
@@ -76,6 +76,15 @@ GROUPS = [
                                 ),
                             },
                         }
+                    },
+                    {
+                        "key": "battle.auto_catch_better_iv",
+                        "label": "Always catch stronger Pokémon",
+                        "description": (
+                            "Catch wild Pokémon who are stronger than what you have\n"
+                            "This applies in auto catch and defeat modes, you can still override and manual catch"
+                        ),
+                        "type": "boolean",
                     },
                     "Always Catch Wishlist",
                 ],
@@ -185,6 +194,7 @@ GROUPS = [
                                 ("gui.hud_pokemon_lvl", "Pokémon Level"),
                                 ("gui.hud_pokemon_name", "Pokémon Name"),
                                 ("gui.hud_enemy_type", "Enemy Type"),
+                                ("gui.hud_better_iv", "Enemy IV+"),
                                 ("gui.hud_player_status_badge", "Player Status"),
                                 ("gui.hud_enemy_status_badge", "Enemy Status"),
                                 ("gui.hud_owned_indicator", "Pokéball Icon"),
