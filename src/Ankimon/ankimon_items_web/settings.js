@@ -21,6 +21,9 @@
     let bridge = null;
     let nav = null;
     let unsavedGuardOpen = false;
+    let saveInFlight = false;
+    let saveAdjustmentText = '';
+    let saveEarlyLbToast = null;
 
     const HUD_TOGGLE_AUTO_SYNC_KEYS = [
         'gui.hud_player_sprite',
@@ -1596,21 +1599,59 @@
         // Clear any earlier notice before starting a new save so a fast
         // async leaderboard failure from this save stays visible.
         hideToast();
+        saveInFlight = true;
+        const deferToShell = !!done && typeof bridge.queueShellToast === 'function';
         // Stringify so the bridge sees a stable `str` parameter — see the
         // SettingsBridge.saveSettings comment for why we avoid passing the
         // dict directly through QVariant.
         bridge.saveSettings(JSON.stringify(payload), function (result) {
+            const earlyLb = deferToShell ? null : saveEarlyLbToast;
+            if (!deferToShell || !result || !result.ok) {
+                saveInFlight = false;
+                saveEarlyLbToast = null;
+            }
             if (!result) { if (done) done(); return; }
             if (result.ok) {
                 const adj = (result.adjustments || []).join('\n');
+                const adjMsg = adj ? result.message + '\n' + adj : '';
                 const lbToast = result.leaderboard_toast;
-                if (adj) showToast(result.message + '\n' + adj);
+                if (adjMsg && !deferToShell) {
+                    if (earlyLb) {
+                        showToast(adjMsg + '\n' + earlyLb.message, earlyLb.isError);
+                    } else {
+                        showToast(adjMsg);
+                        saveAdjustmentText = adjMsg;
+                    }
+                }
                 // Re-fetch fresh data so the UI reflects what was actually
                 // persisted (including any clamping).
                 bridge.getSettings(function (fresh) {
                     if (fresh) window.initializeSettings(fresh);
+                    const finalEarlyLb = deferToShell ? saveEarlyLbToast : earlyLb;
+                    if (deferToShell) {
+                        saveInFlight = false;
+                        saveEarlyLbToast = null;
+                    }
+                    let notice = null;
+                    if (adjMsg) {
+                        notice = finalEarlyLb
+                            ? {message: adjMsg + '\n' + finalEarlyLb.message, isError: finalEarlyLb.isError}
+                            : {message: adjMsg, isError: false};
+                    } else if (finalEarlyLb) {
+                        notice = finalEarlyLb;
+                    }
                     if (lbToast && lbToast.message) {
-                        showToast(lbToast.message, !!lbToast.is_error);
+                        const base = notice ? notice.message : saveAdjustmentText;
+                        notice = {
+                            message: base ? base + '\n' + lbToast.message : lbToast.message,
+                            isError: !!lbToast.is_error,
+                        };
+                    }
+                    if (deferToShell && notice) {
+                        bridge.queueShellToast(notice.message, !!notice.isError);
+                        hideToast();
+                    } else if (lbToast && lbToast.message) {
+                        showToast(notice.message, !!notice.isError);
                     }
                     if (!adj) confirmAction('Saved');
                     if (done) done();
@@ -1698,19 +1739,41 @@
         const toast = document.getElementById('toast');
         clearTimeout(toast._timer);
         toast.classList.remove('visible');
+        saveAdjustmentText = '';
+        saveEarlyLbToast = null;
+        saveInFlight = false;
     }
 
     function showToast(message, isError, isHudBarsNotice) {
         if (!message) return;
+        saveAdjustmentText = '';
         const toast = document.getElementById('toast');
         toast.textContent = message;
         toast.classList.toggle('error', !!isError);
         toast.classList.toggle('hud-bars-notice', !!isHudBarsNotice);
         toast.classList.add('visible');
         clearTimeout(toast._timer);
-        toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
+        toast._timer = setTimeout(() => {
+            saveAdjustmentText = '';
+            toast.classList.remove('visible');
+        }, 2800);
     }
-    window.showSettingsToast = showToast;
+
+    function showLeaderboardToast(message, isError) {
+        if (!message) return;
+        const err = !!isError;
+        if (saveInFlight) {
+            saveEarlyLbToast = {message, isError: err};
+            showToast(message, err);
+            return;
+        }
+        if (saveAdjustmentText) {
+            showToast(saveAdjustmentText + '\n' + message, err);
+            return;
+        }
+        showToast(message, err);
+    }
+    window.showSettingsToast = showLeaderboardToast;
 
     // Sections opened with the arrow keys. Seeing them all earns a hidden badge.
     const toured = new Set();
