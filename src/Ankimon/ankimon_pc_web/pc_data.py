@@ -67,6 +67,7 @@ from ..functions.pokedex_functions import (
     get_pretty_name_for_name,
     is_valid_base_stats,
     load_items_cost_index,
+    maybe_grant_shiny_charm,
     normalize_item_identifier,
     resolve_display_name,
     search_pokedex,
@@ -115,10 +116,32 @@ HELD_CATEGORIES = frozenset({1, 36, 43, 44, 45, 46, *range(12, 20)})
 USED_FROM_THE_BAG = BAG_ONLY_ITEMS | UNIMPLEMENTED_ABILITY_ITEMS | {"smoke-ball"}
 
 GONE = "That Pokémon is no longer in your collection."
+NOT_SAVED = "The trade was not saved, so nothing changed."
+
+
+# Trades whose partner still has to answer, by the id of the player's own Pokémon
+UNFINISHED_TRADES = "unfinished_trades"
 
 
 class Refused(Exception):
     """Why something isn't possible, as a sentence for the player."""
+
+
+def unfinished_trades():
+    saved = services.db.get_user_data(UNFINISHED_TRADES, {})
+    return saved if isinstance(saved, dict) else {}
+
+
+def held_by(record):
+    """The item that a Pokémon holds, or "". As in ``AnkimonDB.replace_pokemon``."""
+    held = record.get("held_item")
+    return held if isinstance(held, str) and held.strip() else ""
+
+
+def is_waiting(individual_id):
+    """Whether the player has the code of a partner for this Pokémon."""
+    trade = unfinished_trades().get(individual_id)
+    return isinstance(trade, dict) and bool(trade.get("theirs"))
 
 
 @dataclass
@@ -570,8 +593,11 @@ class PcData:
         )
         return readiness["required_time"] if waits else None
 
-    def _own_sprite(self, record, entry):
-        """The whole record decides where the spots of a Spinda go."""
+    def _own_sprite(self, record, entry, wait=False):
+        """The whole record decides where the spots of a Spinda go.
+
+        With ``wait``, they are painted before the answer.
+        """
         return self._safely(
             {"sprite": None},
             self._sprite,
@@ -580,13 +606,14 @@ class PcData:
             entry.shiny,
             record.get("gender"),
             record,
+            wait,
         )
 
-    def _sprite(self, species, name, shiny, gender, individual=None):
+    def _sprite(self, species, name, shiny, gender, individual=None, wait=False):
         animated = self._setting("gui.gif_in_collection", True) and not self._is_still()
         kind = "gif" if animated else "png"
         path = get_sprite_path(
-            "front", kind, species, shiny, gender or "N", name, individual
+            "front", kind, species, shiny, gender or "N", name, individual, wait=wait
         )
         return {"sprite": _url(path), "art": self._visible_part(str(path))}
 
@@ -614,6 +641,7 @@ class PcData:
             if entry.gift
             else None,
             "kept": self._safely("", why_not_traded, record),
+            "trading": self._safely(False, is_waiting, entry.id),
             "unusable": why_locked(record, services.db),
             # For the lock: the player's own level, and the one that they need
             "trainer": {
@@ -673,12 +701,7 @@ class PcData:
             "nature": {"n": nature_name(entry.nature)},
             "caught": entry.caught or None,
             "defeated": _int(record.get("pokemon_defeated")),
-            "held": {
-                "n": _item_name(entry.held),
-                "sprite": _url(get_item_sprite_path(entry.held)),
-            }
-            if entry.held
-            else None,
+            "held": _held(entry.held),
             "text": self._safely(
                 "", _pokedex_text, entry.species, entry.number, self._language()
             ),
@@ -1034,12 +1057,11 @@ class PcData:
         return self._record(individual_id)[0]
 
     def tradable(self, individual_id):
-        """The record of a Pokémon that may be traded, and its row for ``traded``."""
+        """The record of a Pokémon that may be traded. Refused if it may not."""
         record, _ = self._not_in_battle(individual_id, "trade")
         if kept := why_not_traded(record):
             raise Refused(kept)
-        row = next(self._rows([individual_id]))[0]
-        return record, row
+        return record
 
     def possible_evolution(self, individual_id, target):
         """The species of a Pokémon that can evolve into ``target`` right now, and the
@@ -1136,22 +1158,53 @@ class PcData:
         message = f"{entry.shown} was released."
         return f"{message} {_item_name(held)} is back in your bag." if held else message
 
-    def traded(self, record, row):
-        """Clean up after a trade in the trade window. Return the id of the new Pokémon.
+    def swap(self, individual_id, arriving):
+        """Put ``arriving`` in the place of a Pokémon that is traded away.
 
-        The trade itself returns any held item to the bag and removes the traded
-        Pokémon from the team.
+        A code carries no items, so what the old one held goes back to the bag. Return
+        the name of that item, or "".
         """
+        return self._save(self._swap, individual_id, arriving)
+
+    def _swap(self, individual_id, arriving):
+        self._refuse_after_a_switch()
+        # It can have become active since the trade was opened, or lost its item.
+        record = self.tradable(individual_id)
+        db = services.db
+        # The save decides, too: the new one would take over its place in battle.
+        if str((db.get_main_pokemon() or {}).get("individual_id")) == individual_id:
+            raise Refused(NOT_SAVED)
+        try:
+            saved = db.replace_pokemon(arriving, individual_id)
+        except Exception as error:
+            self._log("error", f"Pokémon PC: could not save a trade: {error!r}")
+            raise Refused(NOT_SAVED) from None
+        if not saved:
+            raise Refused(NOT_SAVED)
         self.forget()
-        db, individual_id = services.db, str(record["individual_id"])
-        if db.get_pokemon(individual_id) is not None:
-            return None
-        if record.get("held_item"):
-            _returned_to_bag(record["held_item"])
-        new = db.execute(
-            "SELECT individual_id FROM captured_pokemon WHERE rowid = ?", (row,)
-        ).fetchone()
-        return new and str(new["individual_id"])
+        held = held_by(record)
+        self._log("info", f"Traded {record.get('name')} for {arriving['name']}.")
+        # Saved. An error from here on must not look like a trade that failed.
+        self._safely(None, self._after_a_swap, individual_id, held)
+        events.emit(
+            "trade",
+            pokemon=arriving["name"],
+            id=arriving["id"],
+            level=arriving["level"],
+            shiny=arriving["shiny"],
+            individual_id=arriving["individual_id"],
+            gave=record.get("name"),
+            gave_id=record.get("id"),
+        )
+        return _item_name(held) if held else ""
+
+    def _after_a_swap(self, individual_id, held):
+        # XP Share would fail with a Pokémon that doesn't exist.
+        if str(self._setting("trainer.xp_share", None)) == individual_id:
+            services.settings.set("trainer.xp_share", None)
+        if held:
+            _returned_to_bag(held)
+        maybe_grant_shiny_charm(services.db)
 
 
 def _returned_to_bag(item):
@@ -1353,6 +1406,13 @@ def _pokedex_text(species, number, language):
         if found:
             return " ".join(found[0].split())
     return _english_entries().get(str(number), "")
+
+
+def _held(name):
+    """The item that a Pokémon holds, for the page."""
+    if not name:
+        return None
+    return {"n": _item_name(name), "sprite": _url(get_item_sprite_path(name))}
 
 
 def _item_name(name):

@@ -8,6 +8,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.append(sheet);
 });
 
+// Pasting is only heard while a text field has the focus. The page then asks Python for the text.
+document.addEventListener('keydown', (event) => {
+    const {target, key, ctrlKey, metaKey, altKey} = event;
+    if (!(ctrlKey || metaKey) || altKey || key.toLowerCase() !== 'v' || target.closest('input, textarea, [contenteditable]')) return;
+    target.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true}));
+});
+
 // Up to Chromium 110, a canvas doesn't know color-mix() and keeps its last color.
 if (!CSS.supports('color', 'color-mix(in srgb, red, red)')) {
     const canvas = CanvasRenderingContext2D.prototype;

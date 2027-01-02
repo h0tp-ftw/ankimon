@@ -11,8 +11,13 @@ import pytest
 
 pytest.importorskip("PyQt6")
 
+from PyQt6.QtCore import QByteArray
+from PyQt6.QtGui import QColor, QImage
+from PyQt6.QtWidgets import QApplication
+
 from Ankimon.ankimon_pc_web import pc_bridge
 from Ankimon.ankimon_pc_web.pc_data import GONE, PcData
+from Ankimon.functions.trading import passwords, read_code
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.services import services
 
@@ -68,12 +73,18 @@ def _module(monkeypatch, name, **contents):
 
 def test_the_page_calls_only_slots_that_exist():
     """A renamed slot or function fails silently in the web view."""
-    page = (ADDON / "ankimon_pc_web" / "pc.js").read_text(encoding="utf-8")
+    page, trade = (
+        (ADDON / "ankimon_pc_web" / name).read_text(encoding="utf-8")
+        for name in ("pc.js", "trade.js")
+    )
     shell = (ADDON / "ankimon_items_web" / "shop_obj.py").read_text(encoding="utf-8")
     bridge = (ADDON / "ankimon_pc_web" / "pc_bridge.py").read_text(encoding="utf-8")
 
     slots = set(re.findall(r"@pyqtSlot\([^\n]*\)\n    def (\w+)\(", bridge))
-    called = set(re.findall(r"\b(?:call\(|(?:act|ask)\([\w.]+, )'(\w+)'", page))
+    called = set(
+        re.findall(r"\b(?:call\(|(?:act|ask)\([\w.]+, )'(\w+)'", page + trade)
+    )
+    called |= set(re.findall(r"\bask\('(\w+)'", trade))
     assert called and called == slots
     pushed = {"initializePc", "liveRefreshPc", "refreshPcSprites"}
     assert pushed == set(re.findall(r"window\.(\w+Pc\w*)\(", shell))
@@ -98,7 +109,11 @@ def test_every_slot_answers_even_without_a_save(pc, monkeypatch):
         bridge.takeItem("active"),
         bridge.makeActive("active"),
         bridge.release("active"),
-        bridge.trade("active"),
+        bridge.openTrade("active"),
+        bridge.copyForTrade("active", "code"),
+        bridge.pasteForTrade("active", "a code"),
+        bridge.renewTrade("active"),
+        bridge.finishTrade("active", ""),
         bridge.evolve("active", 26),
     ):
         assert answer["ok"] is False and answer["message"]
@@ -147,26 +162,44 @@ def test_make_active_answers_with_the_result(pc, monkeypatch, ok):
     assert pc.bridge.makeActive("gone")["message"] == GONE
 
 
-def test_trade_opens_its_window_after_the_answer(pc, monkeypatch):
-    opened = MagicMock()
-    _module(monkeypatch, "Ankimon.pyobj.pokemon_trade", PokemonTrade=opened)
-    answer = pc.bridge.trade("active")
-    assert answer["ok"] is False and "can't trade it" in answer["message"]
-    assert pc.bridge.trade("riolu")["ok"] is True
-    opened.assert_not_called()
-    pc.wait(20)
-    opened.assert_called_once()
-    assert opened.call_args.args[:3] == ("riolu", 447, 9)
-    assert opened.call_args.kwargs["parent_window"] is pc.window
+def test_a_trade_goes_through_the_clipboard(pc):
+    clipboard = QApplication.clipboard()
+    assert "can't trade it" in pc.bridge.openTrade("active")["message"]
+    assert pc.bridge.openTrade("riolu")["ok"] is True
+    assert pc.bridge.copyForTrade("riolu", "code")["ok"] is True
+    mine = clipboard.text()
+    assert mine.startswith("-200,447,9,")
+    # The page never gets anything else that the player has copied.
+    clipboard.setText("my secret")
+    answer = pc.bridge.pasteForTrade("riolu", "")
+    assert answer["ok"] is False and "secret" not in str(answer)
 
-    # The page then shows the Pokémon that came for it.
-    refresh = opened.call_args.args[11]
-    pc.db.replace_pokemon(
-        {**pc.db.get_pokemon("riolu"), "individual_id": "new"}, "riolu"
-    )
-    refresh()
-    assert pc.window.pending_pc_pokemon == "new"
-    pc.window.push_screen_data.assert_called_once_with()
+    theirs = "-200,143,30,0,0,0,0,0,0,0,0,31,31,31,31,31,31,12,33"
+    clipboard.setText(f"here: {theirs}")
+    assert pc.bridge.pasteForTrade("riolu", "")["theirs"]["name"] == "Snorlax"
+    own, needed = passwords(read_code(mine), read_code(theirs))
+    assert pc.bridge.copyForTrade("riolu", "password")["ok"] is True
+    assert clipboard.text() == own
+    offer = pc.bridge.pasteForTrade("riolu", needed)["offer"]
+    answer = pc.bridge.finishTrade("riolu", offer)
+    assert answer["ok"] is True and pc.db.get_pokemon("riolu") is None
+    assert pc.db.get_pokemon(answer["new"])["id"] == 143
+
+
+def test_a_show_gets_pictures_that_it_can_read(pc, tmp_path, monkeypatch):
+    """A page can't read the pixels of a file, so it gets sprites as data URLs."""
+    folder = tmp_path / "sprites" / "front_default"
+    folder.mkdir(parents=True)
+    image = QImage(4, 3, QImage.Format.Format_ARGB32)
+    image.fill(QColor("red"))
+    assert image.save(str(folder / "1.png"))
+    monkeypatch.setattr(pc_bridge, "user_path", tmp_path)
+    url = pc_bridge.first_picture("../user_files/sprites/front_default/1.png")
+    read = QImage.fromData(QByteArray.fromBase64(url.split(",")[1].encode()))
+    assert url.startswith("data:image/png;base64,") and read.size() == image.size()
+    for other in ("", None, "../../secret.png", "../user_files/sprites/../../secret.png"):
+        assert pc_bridge.first_picture(other) == ""
+    assert pc.bridge.spriteOf(99999) == ""
 
 
 def test_evolve_asks_only_when_it_is_ready(pc, monkeypatch):
@@ -196,10 +229,13 @@ def test_evolve_names_the_item_that_it_uses_up(pc, monkeypatch):
 
 
 def test_a_window_that_fails_to_open_is_reported(pc, monkeypatch):
+    monkeypatch.setattr(
+        "Ankimon.functions.friendship_evolution.get_time_of_day", lambda now=None: "day"
+    )
     problem = RuntimeError("deleted")
-    trade = MagicMock(side_effect=problem)
-    _module(monkeypatch, "Ankimon.pyobj.pokemon_trade", PokemonTrade=trade)
-    assert pc.bridge.trade("riolu")["ok"] is True
+    window = MagicMock(side_effect=problem)
+    _module(monkeypatch, "Ankimon.singletons", get_evo_window=window)
+    assert pc.bridge.evolve("riolu", 448)["ok"] is True
     pc.wait(20)
     services.ui.report_error.assert_called_once()
     assert services.ui.report_error.call_args.args[0] is problem

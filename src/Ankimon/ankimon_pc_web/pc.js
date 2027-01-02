@@ -648,6 +648,8 @@
             button.disabled = mon.main;
             button.dataset.tip = mon.main ? 'It is in battle. Make another Pokémon active first.' : '';
         }
+        // The code of a partner is there, and waits for the rest.
+        $('trade').textContent = mon.trading ? 'Trading' : 'Trade';
         // The keyboard can still reach this one, and its tip.
         $('trade').setAttribute('aria-disabled', Boolean(mon.kept));
         if (mon.kept) {
@@ -939,6 +941,32 @@
         select(null);
         await loadBox();
         focusOn(tiles().find((tile) => Number(tile.dataset.slot) >= state.slot) || last(tiles()));
+    }
+
+    let trade = null;  // The pop-up, from trade.js
+
+    async function openTrade() {
+        if (state.busy) return;
+        state.busy = true;
+        const {ok, message} = await trade.open(state.details.id);
+        state.busy = false;
+        if (!ok) toast(message || 'The trade could not be opened.', true);
+    }
+
+    // The Pokémon from a trade took the place of the old one, and the PC shows it.
+    async function afterTrade(done, isSeen) {
+        if (done && !isSeen) toast([done.message, done.returned].filter(Boolean).join(' '));
+        state.outdated = false;
+        await loadBox({}, done?.new || null);
+        // It was found by a search or a filter that the new one doesn't have to match.
+        if (done && !tileFor(done.new) && isFiltered()) {
+            $('search').value = '';
+            await loadBox({...NO_FILTERS});
+            await loadBox({}, done.new);
+        }
+        await select(wanted, true);
+        uncover(tileFor(wanted));
+        if (!document.querySelector('dialog[open]')) focusOn($('trade'));
     }
 
     let answerConfirm = null;
@@ -1553,7 +1581,7 @@
         });
         onClick('held-item', () => openItems());
         onClick('rename', openRename);
-        onClick('trade', () => state.details.kept || act(state.details, 'trade'));
+        onClick('trade', () => state.details.kept || openTrade());
         onClick('release', release);
         $('pc-sprite').addEventListener('load', fitPortrait);
         addEventListener('resize', () => {
@@ -1589,6 +1617,10 @@
         });
 
         // Pop-ups
+        trade = window.tradeWindow({
+            popUp: $('trade-dialog'), el, icon, nameNodes, setSprite, typeColor, number, call, openPopUp,
+            swapped: (id) => { wanted = id; }, finished: afterTrade,
+        });
         for (const popUp of document.querySelectorAll('dialog')) {
             // A click on the shade closes it. Letting go of the mouse out there after
             // selecting text does not.

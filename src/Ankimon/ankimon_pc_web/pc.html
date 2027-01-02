@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261227.1">
     <link rel="stylesheet" href="pc.css?v=20270102">
+    <link rel="stylesheet" href="trade.css?v=20270102">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -230,6 +231,9 @@
         </form>
     </dialog>
 
+    <!-- A trade with another player, which trade.js draws -->
+    <dialog id="trade-dialog" class="pop-up" aria-labelledby="trade-title"><div class="px-box"></div></dialog>
+
     <!-- Before something that can't be taken back -->
     <dialog id="confirm" class="pop-up" aria-labelledby="confirm-title">
         <div class="px-box">
@@ -250,6 +254,8 @@
     <script src="evolution.js?v=20261227.3"></script>
     <script src="bottle-caps.js?v=20270102"></script>
     <script src="../web/pixel-chains.js?v=20261227"></script>
-    <script src="pc.js?v=20270102"></script>
+    <script src="trade_shows/engine.js?v=20261230"></script>
+    <script src="trade.js?v=20270102"></script>
+    <script src="pc.js?v=20270102.1"></script>
 </body>
 </html>

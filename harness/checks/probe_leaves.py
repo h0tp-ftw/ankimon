@@ -63,6 +63,8 @@ LEAF_MODULES = [
     "Ankimon.functions.hp_values",
     # what the Pokémon PC page shows and saves
     "Ankimon.ankimon_pc_web.pc_data",
+    "Ankimon.ankimon_pc_web.trade_data",
+    "Ankimon.functions.trading",
     # the big IO helper module
     "Ankimon.utils",
 ]

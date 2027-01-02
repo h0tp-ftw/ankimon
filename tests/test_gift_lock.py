@@ -1,6 +1,6 @@
 """A gift that waits for a trainer level can be owned and traded, but not used (#1435).
 
-The trade window: test_pokemon_trade.py. Shedinja: test_evolution_item_consumption.py.
+Trades: test_trade_desk.py. Shedinja: test_evolution_item_consumption.py.
 Undo: test_mobile_handoff.py. The pages: harness/checks/probe_real_pc.py.
 """
 
@@ -231,10 +231,7 @@ def test_a_shedinja_leaves_its_place_in_the_team_alone(db, mew, monkeypatch, bef
 def test_a_trade_leaves_its_place_in_the_team_alone(db, mew):  # noqa: F811
     """It fights again as soon as the level is back."""
     db.save_team([{"individual_id": key} for key in ("abc", mew, "lapras")])
-    record = db.get_pokemon("lapras")
-    row = db.execute("SELECT rowid FROM captured_pokemon WHERE individual_id = 'lapras'").fetchone()[0]
     assert db.replace_pokemon({"individual_id": "new", "id": 7, "name": "squirtle"}, "lapras")
-    assert PcData().traded(record, row) == "new"
     assert on_disk(db, "SELECT individual_id FROM team ORDER BY slot_position") == ["abc", mew]
 
 

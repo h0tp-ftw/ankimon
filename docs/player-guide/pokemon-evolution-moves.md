@@ -635,18 +635,24 @@ A gift can also be marked by the person who gave it as one to keep. It can't be 
 
 ## How do I trade Pokémon with another player?
 
-You swap codes with each other, for example in a chat. Both of you do this at the same time:
+You swap codes with each other, for example in a chat. Both of you do this:
 
 1. Open **Ankimon → Collection → Pokémon PC**, click the Pokémon you give away and press **Trade**.
-2. Copy **Your Trade Code** and send it. Paste the other player's code under **Enter Their Trade Code**.
-3. Press **Generate Trade Password**, send yours and paste theirs.
-4. Press **Perform Trade** and confirm.
+2. Press **Copy your code** and send it. Copy the other player's code and press **Paste their code**.
+3. Do the same with the passwords: **Copy your password**, then **Paste their password**.
+4. Press **Trade**. Your Pokémon leaves for good, and the new one takes its place.
 
-It doesn't work with your main Pokémon, or if both Pokémon are the same species. If the versions don't match, both of you should update. For a much older version, tick **Legacy Mode** before you copy the code.
+You can copy the other player's whole message. Ankimon finds the code in it.
+
+You don't have to be online at the same time. Close the window and go on studying. When you press the button again, everything you copied and pasted is still there. Once you have pasted the other player's code, the button says **Trading** instead of **Trade**. If your Pokémon levels up or gets a Bottle Cap in the meantime, the other player gets it as it was when you copied the code.
+
+It doesn't work with your main Pokémon, or if both Pokémon are the same species. If one of you has an older Ankimon, it can say who has to update. If the other player has Ankimon 2.03 or older, or has ticked **Legacy Mode** in their trade window, paste their code first and then send the one that Ankimon gives you.
+
+An animation plays at the end. There are 21 of them, and you see a new one each time until you've had them all. Click or press a key to skip it.
 
 ## What does a Pokémon keep when I trade it?
 
-It keeps its species and form, level, gender, shininess, IVs, EVs, what Bottle Caps trained, nature and moves. A code made with **Legacy Mode** has no nature, so that Pokémon arrives with the Serious nature.
+It keeps its species and form, level, gender, shininess, IVs, EVs, what Bottle Caps trained, nature and moves. A code from Ankimon 2.03 or older, or one made with **Legacy Mode** in a version up to 2.9.2, has no nature, so that Pokémon arrives with the Serious nature. In the newer one, the other player can untick Legacy Mode to keep it.
 
 It loses its nickname, its friendship (back to 0), its count of defeated Pokémon and its progress toward the next level. Its ability is picked again at random. A held item stays with the player who gave the Pokémon away, back in their bag.
 
