@@ -773,6 +773,7 @@ class DiscordHelpTests(unittest.TestCase):
                     "--thread-tokens", "1600",
                 ]),
             ),
+            "available_tags": [tag["name"] for tag in self.forum.available_tags],
             "threads": [
                 {"thread_id": thread_id, "text": ""}
                 for thread_id in thread_ids[:-1]
@@ -2104,8 +2105,11 @@ class DiscordHelpTests(unittest.TestCase):
                 ):
                     help_cli.main()
             default_scan = json.loads(default_scan_buf.getvalue().decode("utf-8"))
-            self.assertEqual(list(default_scan.keys())[0], "config")
-            self.assertEqual(list(default_scan.keys())[1], "threads")
+            self.assertEqual(list(default_scan.keys())[:3], ["config", "available_tags", "threads"])
+            self.assertEqual(
+                default_scan["available_tags"],
+                ["Resolved", "Question", "Bug report", "Account", "Installation", "Gameplay", "Solved"],
+            )
             self.assertEqual(
                 default_scan["config"],
                 {

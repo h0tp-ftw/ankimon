@@ -1778,6 +1778,7 @@ def scan(forum, args, *, config_report=None, overrides=()):
 
     result = {
         "config": _build_scan_config_header(config_report, args, overrides),
+        "available_tags": [tag["name"] for tag in forum.available_tags],
         "threads": [],
         "errors": [],
         "next_offset": None,

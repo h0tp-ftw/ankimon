@@ -34,7 +34,7 @@ Choose closure when the conversation shows that every substantive question has b
 
 On a live run, close a complete post with `python .agents/skills/ankimon-discord-help/scripts/discord_help.py close --thread THREAD_ID --snapshot SNAPSHOT`. The helper adds `resolved` and archives the post together. It keeps existing tags and the current lock state. Close directly when no further support reply is needed. If a verified reply fully answers an informational question, get a fresh snapshot after sending it before closing. Leave troubleshooting open when the poster still needs to try a fix. On a dry run, show the proposed closure and the evidence that supports it.
 
-On a live run, update tags at your discretion when changes are needed to reflect the thread's actual topic or status (or when directed by the maintainer). Use one `tag --thread THREAD_ID --snapshot SNAPSHOT` command per post with a repeatable `--add TAG` or `--remove TAG` for each change. On a dry run, preview the proposed changes. Use a fresh scan before editing a post whose message or thread state has changed. Report any tag limit or permission error to the maintainer.
+On a live run, update tags at your discretion when changes are needed to reflect the thread's actual topic or status (or when directed by the maintainer). Choose only exact tag names listed in the scan output's `available_tags`. Use one `tag --thread THREAD_ID --snapshot SNAPSHOT` command per post with a repeatable `--add TAG` or `--remove TAG` for each change. On a dry run, preview the proposed changes. Use a fresh scan before editing a post whose message or thread state has changed. Report any tag limit or permission error to the maintainer.
 
 ## Follow-ups to the bot's own reply
 
