@@ -86,20 +86,49 @@ class CursorWrapper:
 
     def _run(self, method, args, kwargs):
         was_in_transaction = self._conn_wrapper._in_transaction()
+        allow_retry = (
+            method == "execute"
+            and not was_in_transaction
+            and not self._conn_wrapper._txn_depth
+        )
         try:
             getattr(self._cursor, method)(*args, **kwargs)
         except sqlite3.OperationalError as error:
             self._conn_wrapper._drop_busy_implicit_transaction(
                 was_in_transaction, error
             )
+            self._conn_wrapper._remember_corruption(error, allow_retry=allow_retry)
+            raise
+        except sqlite3.DatabaseError as error:
+            self._conn_wrapper._remember_corruption(error, allow_retry=allow_retry)
             raise
         return self
+
+    def _fetch(self, method, args, kwargs):
+        try:
+            return getattr(self._cursor, method)(*args, **kwargs)
+        except sqlite3.DatabaseError as error:
+            self._conn_wrapper._remember_corruption(error)
+            raise
+
+    def fetchone(self, *args, **kwargs):
+        return self._fetch("fetchone", args, kwargs)
+
+    def fetchmany(self, *args, **kwargs):
+        return self._fetch("fetchmany", args, kwargs)
+
+    def fetchall(self, *args, **kwargs):
+        return self._fetch("fetchall", args, kwargs)
 
     def __iter__(self):
         return self
 
     def __next__(self):
-        return next(self._cursor)
+        try:
+            return next(self._cursor)
+        except sqlite3.DatabaseError as error:
+            self._conn_wrapper._remember_corruption(error)
+            raise
 
     def __getattr__(self, name):
         return getattr(self._cursor, name)
@@ -147,6 +176,8 @@ class ConnectionWrapper:
         self._close_pending = False
         self._closed = False
         self._pending_repair = None
+        self._pending_repair_retry = False
+        self._release_repair_result = None
 
     def acquire_lease(self):
         with self._lease_lock:
@@ -164,21 +195,40 @@ class ConnectionWrapper:
                 except Exception:
                     pass
             pending = self._pending_repair
+            pending_retry = self._pending_repair_retry
+            self._pending_repair = None
+            self._pending_repair_retry = False
+            if pending is None:
+                self._release_repair_result = None
         if pending is not None and not self._closed:
-            self._request_repair(pending)
+            repaired = self._request_repair(pending, allow_retry=pending_retry)
+            with self._lease_lock:
+                self._release_repair_result = repaired
 
-    def _request_repair(self, error):
+    def _request_repair(self, error, *, allow_retry=True):
         """Attempt repair and say whether a standalone statement can retry."""
         with self._lease_lock:
+            if self._release_repair_result is not None:
+                result = self._release_repair_result and bool(allow_retry)
+                self._release_repair_result = None
+                return result
             if self._closed:
                 return False
             if self._lease_count:
                 # Wait for enclosing transactions and cursors. A traceback
                 # could pin those leases, so keep only the error message.
-                self._pending_repair = str(error)
+                if self._pending_repair is None:
+                    self._pending_repair = str(error)
+                    self._pending_repair_retry = bool(allow_retry)
+                elif not allow_retry:
+                    self._pending_repair_retry = False
                 return False
             try:
-                can_retry = not self._conn.in_transaction
+                can_retry = (
+                    bool(allow_retry)
+                    and not self._conn.in_transaction
+                    and not self._txn_depth
+                )
             except sqlite3.Error:
                 # Rollback can itself fail on a dead handle. Preserve the
                 # operation's original error even if this state is unreadable.
@@ -207,10 +257,14 @@ class ConnectionWrapper:
             raise sqlite3.DatabaseError(self._pending_repair)
         self._conn.commit()
 
-    def _remember_corruption(self, error):
+    def _remember_corruption(self, error, *, allow_retry=False):
         if self._db_mgr is not None and _is_corruption(error):
             # This caller holds a lease. Its final release attempts repair.
-            self._pending_repair = str(error)
+            if self._pending_repair is None:
+                self._pending_repair = str(error)
+                self._pending_repair_retry = bool(allow_retry)
+            elif not allow_retry:
+                self._pending_repair_retry = False
 
     def _rollback_after_failure(self):
         try:
@@ -703,6 +757,7 @@ class AnkimonDB:
         # wholesale, so without this an interleaved save loses an id.
         self._pokedex_lock = threading.Lock()
         self._is_repairing = False
+        self._repair_failure_notified = False
         # When non-None, mark_mobile_battle_resolved defers the mirror-DB sync
         # (which commits on a separate connection, escaping any outer transaction)
         # and collects the revlog ids here to be flushed after the caller's bulk
@@ -1083,24 +1138,55 @@ class AnkimonDB:
         with self._conn_lock:
             yield self._close_locked(wait_seconds)
 
+    def _notify_repair_failed(self, error: BaseException) -> None:
+        """Emit a repair-failure event and invoke any registered recovery prompt once."""
+        if self._repair_failure_notified:
+            return
+        self._repair_failure_notified = True
+        try:
+            from ..events import events
+
+            events.emit("db_repair_failed", db_path=str(self.db_path), error=str(error))
+        except Exception:
+            pass
+        try:
+            from ..services import services
+
+            handler = getattr(services, "_save_recovery_handler", None)
+            if callable(handler):
+                handler(str(self.db_path), str(error))
+        except Exception:
+            pass
+
     def repair_database(self):
         """Repair a corrupted/malformed database out-of-place."""
         # The snapshot and publication must belong to one database generation.
         # Draining only before replacement lets a writer commit after the dump,
         # then silently replaces its progress with the older snapshot.
-        with self._conn_lock:
-            if self._is_repairing:
-                return
-            self._is_repairing = True
-            try:
-                with self.quiesce(2.0) as closed:
-                    if not closed:
-                        raise RuntimeError(
-                            "Database repair aborted because active operations did not finish"
-                        )
-                    self._repair_database_locked()
-            finally:
-                self._is_repairing = False
+        repair_error = None
+        try:
+            with self._conn_lock:
+                if self._is_repairing:
+                    return
+                self._is_repairing = True
+                try:
+                    with self.quiesce(2.0) as closed:
+                        if not closed:
+                            raise RuntimeError(
+                                "Database repair aborted because active operations did not finish"
+                            )
+                        try:
+                            self._repair_database_locked()
+                        except Exception as error:
+                            repair_error = error
+                            raise
+                        self._repair_failure_notified = False
+                finally:
+                    self._is_repairing = False
+        except Exception:
+            if repair_error is not None:
+                self._notify_repair_failed(repair_error)
+            raise
 
     def _repair_database_locked(self):
         """Rebuild with all managed handles closed and the lifecycle lock held."""
@@ -1399,12 +1485,39 @@ class AnkimonDB:
                 )
 
             # Developer mode opens the other save here, long after startup tried
-            # its pending import. A missing save with journals that install has not
-            # set aside is refused, as get_db refuses it, before db_path changes.
-            from ..save_import import refuse_to_open_over_journals
+            # its pending import and backup recovery. Resolve any interrupted or
+            # prior-process restore first (refusing the switch if resolution fails),
+            # and refuse missing saves with journals that install has not set aside.
+            from ..functions.save_recovery import (
+                RestoreFinalizationError,
+                resolve_pending_restore,
+            )
+            from ..save_import import (
+                ImportUnsafeToOpenError,
+                refuse_to_open_over_journals,
+            )
+            from ..services import services
 
-            refuse_to_open_over_journals(user_path / db_filename)
-            self.db_path = user_path / db_filename
+            target_path = user_path / db_filename
+            try:
+                resolve_pending_restore(target_path, logger=self.logger)
+            except RestoreFinalizationError as warning:
+                warnings = getattr(services, "_save_import_warnings", [])
+                warnings.append(f"{target_path}: {warning}")
+                services._save_import_warnings = warnings
+                self._log(
+                    "warning",
+                    f"Pending save restore finalization warning: {warning}",
+                )
+            except Exception as error:
+                self._log(
+                    "error",
+                    f"Pending save restore could not complete before switch: {error}",
+                )
+                raise ImportUnsafeToOpenError(str(error)) from error
+
+            refuse_to_open_over_journals(target_path)
+            self.db_path = target_path
             self._connection = None
             try:
                 self._setup_database()
@@ -4648,11 +4761,16 @@ def get_db(logger=None, db_path=None) -> AnkimonDB:
         # Pending transfers are installed before opening a connection or building
         # settings/game objects. A process identity gate refuses addon reloads
         # and profile switches in the process that staged the import.
+        from ..functions.save_recovery import (
+            RestoreFinalizationError,
+            resolve_pending_restore,
+        )
         from ..save_import import (
             STARTUP_IMPORT_BUDGET,
             ImportInstalledError,
             ImportUnsafeToOpenError,
             commit_pending_import,
+            pending_import_info,
             refuse_to_open_over_journals,
         )
         from ..services import services
@@ -4674,31 +4792,83 @@ def get_db(logger=None, db_path=None) -> AnkimonDB:
         causes = {}
         for target in targets:
             installed = False
-            try:
-                installed = commit_pending_import(target, logger, deadline)
-            except ImportInstalledError as warning:
+            resolved_target_key = str(Path(target).resolve())
+            restored_paths = getattr(services, "_restored_save_paths", None)
+            if (
+                isinstance(restored_paths, set)
+                and resolved_target_key in restored_paths
+            ):
+                restored_paths.discard(resolved_target_key)
                 installed = True
-                warnings = getattr(services, "_save_import_warnings", [])
-                warnings.append(f"{target}: {warning}")
-                services._save_import_warnings = warnings
-            except Exception as error:
-                causes[target] = error
-                reason = error
-                if target != opening:
-                    # Not opened now, so not refused now, but the startup notice
-                    # has to say its journals are at stake, not only why the move
-                    # failed. switch_database refuses it if developer mode opens it.
-                    try:
-                        refuse_to_open_over_journals(target, error)
-                    except ImportUnsafeToOpenError as refusal:
-                        reason = refusal
-                failures = getattr(services, "_save_import_errors", [])
-                failures.append(f"{target}: {reason}")
-                services._save_import_errors = failures
-                if logger is not None:
-                    logger.log(
-                        "error", f"Pending save import could not be installed: {error}"
+            else:
+                try:
+                    resolved = resolve_pending_restore(target, logger=logger)
+                    if resolved and resolved.get("status") in (
+                        "installed",
+                        "recovered_forward",
+                        "completed",
+                    ):
+                        installed = True
+                except RestoreFinalizationError as warning:
+                    installed = True
+                    warnings = getattr(services, "_save_import_warnings", [])
+                    warnings.append(f"{target}: {warning}")
+                    services._save_import_warnings = warnings
+                except Exception as error:
+                    causes[target] = error
+                    failures = getattr(services, "_save_import_errors", [])
+                    failures.append(f"{target}: {error}")
+                    services._save_import_errors = failures
+                    if logger is not None:
+                        logger.log(
+                            "error", f"Pending save restore could not complete: {error}"
+                        )
+                    if target == opening:
+                        raise ImportUnsafeToOpenError(str(error)) from error
+                    continue
+            if installed:
+                try:
+                    conflicting_import = pending_import_info(target)
+                except Exception as conflict_error:
+                    conflicting_import = conflict_error
+                if conflicting_import is not None:
+                    message = (
+                        f"{target.name}: skipped pending save import because a backup "
+                        "recovery restore was just applied. Use "
+                        "Ankimon → Saves & Backups → Cancel Pending Save Import if you "
+                        "do not want that earlier import installed on the next restart."
                     )
+                    warnings = getattr(services, "_save_import_warnings", [])
+                    warnings.append(message)
+                    services._save_import_warnings = warnings
+                    if logger is not None:
+                        logger.log("warning", message)
+            else:
+                try:
+                    installed = commit_pending_import(target, logger, deadline) or installed
+                except ImportInstalledError as warning:
+                    installed = True
+                    warnings = getattr(services, "_save_import_warnings", [])
+                    warnings.append(f"{target}: {warning}")
+                    services._save_import_warnings = warnings
+                except Exception as error:
+                    causes[target] = error
+                    reason = error
+                    if target != opening:
+                        # Not opened now, so not refused now, but the startup notice
+                        # has to say its journals are at stake, not only why the move
+                        # failed. switch_database refuses it if developer mode opens it.
+                        try:
+                            refuse_to_open_over_journals(target, error)
+                        except ImportUnsafeToOpenError as refusal:
+                            reason = refusal
+                    failures = getattr(services, "_save_import_errors", [])
+                    failures.append(f"{target}: {reason}")
+                    services._save_import_errors = failures
+                    if logger is not None:
+                        logger.log(
+                            "error", f"Pending save import could not be installed: {error}"
+                        )
             if installed:
                 from ..events import events
 

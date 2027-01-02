@@ -28,6 +28,136 @@ older_anki.prepare()
 ensure_ankimon_infrastructure(addon_dir, user_path)
 
 
+def _get_profile_folder():
+    from pathlib import Path
+
+    try:
+        profile_manager = getattr(mw, "pm", None)
+        folder = profile_manager.profileFolder() if profile_manager else None
+        return Path(folder) if folder else None
+    except Exception:
+        return None
+
+
+def _show_save_recovery(
+    *,
+    db_path,
+    error_message="",
+    is_zero_byte=False,
+    db_manager=None,
+    is_lock=False,
+):
+    from pathlib import Path
+    from .functions.save_recovery import (
+        backup_search_roots,
+        find_valid_backups,
+        format_no_backups_warning,
+    )
+
+    target = Path(db_path)
+    user_dir = Path(user_path)
+    addon_root = Path(addon_dir)
+    profile_folder = _get_profile_folder()
+
+    if is_lock:
+        aqt.utils.showWarning(
+            format_no_backups_warning(target, error_message, (), is_lock=True)
+        )
+        return
+
+    backups = find_valid_backups(
+        target.name,
+        user_dir,
+        profile_folder=profile_folder,
+        addon_dir=addon_root,
+    )
+    if not backups:
+        checked = [
+            path
+            for _label, path in backup_search_roots(
+                user_dir, profile_folder=profile_folder, addon_dir=addon_root
+            )
+        ]
+        aqt.utils.showWarning(format_no_backups_warning(target, error_message, checked))
+        return
+
+    from .pyobj.save_recovery_dialog import SaveRecoveryDialog
+
+    dialog = SaveRecoveryDialog(
+        target,
+        backups,
+        error_message=error_message,
+        is_zero_byte=is_zero_byte,
+        db_manager=db_manager,
+        parent=mw,
+    )
+    if dialog.exec() and dialog.restored_backup is not None:
+        if getattr(dialog, "staged_for_restart", False):
+            finalization_note = (
+                f"\n\nWarning: {dialog.finalization_warning}"
+                if getattr(dialog, "finalization_warning", None)
+                else ""
+            )
+            aqt.utils.showInfo(
+                f"Scheduled restore of {target.name} from backup {dialog.restored_backup.label}.{finalization_note}\n\n"
+                "Restart Anki to apply the restore and load your save."
+            )
+            return
+        kept = (
+            f"\n\nYour previous file was kept at:\n{dialog.preserved_path}"
+            if dialog.preserved_path is not None
+            else ""
+        )
+        finalization_note = (
+            f"\n\nWarning: {dialog.finalization_warning}"
+            if getattr(dialog, "finalization_warning", None)
+            else ""
+        )
+        aqt.utils.showInfo(
+            f"Restored {target.name} from backup {dialog.restored_backup.label}.{kept}{finalization_note}\n\n"
+            "Restart Anki to load the restored save."
+        )
+
+
+def _schedule_save_recovery(
+    *,
+    db_path,
+    error_message="",
+    profile_open=False,
+    is_zero_byte=False,
+    is_lock=False,
+):
+    from aqt.qt import QTimer
+
+    def _run():
+        _show_save_recovery(
+            db_path=db_path,
+            error_message=error_message,
+            is_zero_byte=is_zero_byte,
+            is_lock=is_lock,
+        )
+
+    hook = getattr(gui_hooks, "profile_did_open", None)
+    if (
+        not is_lock
+        and not profile_open
+        and getattr(mw, "col", None) is None
+        and hook is not None
+    ):
+
+        def _on_profile_open(*_args, **_kwargs):
+            try:
+                hook.remove(_on_profile_open)
+            except Exception:
+                pass
+            QTimer.singleShot(0, _run)
+
+        hook.append(_on_profile_open)
+        return
+
+    QTimer.singleShot(0, _run)
+
+
 def _start_ankimon(*, profile_open=False):
     # Preserve the public module attributes used by integrations.
     global settings_obj, logger, translator, ankimon_tracker_obj
@@ -40,11 +170,86 @@ def _start_ankimon(*, profile_open=False):
     # (test_window, item_window, …) are F31 lazy factories: importing their names
     # constructs them, so those imports are deferred into the async-boot success
     # callback below and the boot never builds a window before Anki is up.
+    from pathlib import Path
+    import sqlite3
     from .engine_install import MissingEngineError, ensure_engine
+    from .functions.save_recovery import (
+        RestoreFinalizationError,
+        detect_zero_byte_recovery,
+        is_corruption_error,
+        is_lock_error,
+        is_zero_byte_save,
+        resolve_pending_restore,
+    )
     from .save_import import ImportUnsafeToOpenError
 
+    db_path = Path(user_path) / "ankimon.db"
     try:
         ensure_engine(addon_dir)
+        from .services import services
+
+        resolved_restore_key = str(db_path.resolve())
+        restored_paths = getattr(services, "_restored_save_paths", None)
+        if not isinstance(restored_paths, set):
+            restored_paths = set()
+            services._restored_save_paths = restored_paths
+        try:
+            resolved_restore = resolve_pending_restore(db_path)
+            if resolved_restore and resolved_restore.get("status") in (
+                "installed",
+                "recovered_forward",
+                "completed",
+            ):
+                restored_paths.add(resolved_restore_key)
+        except RestoreFinalizationError as warning:
+            restored_paths.add(resolved_restore_key)
+            from aqt.qt import QTimer
+
+            QTimer.singleShot(
+                0, lambda message=str(warning): aqt.utils.showWarning(message)
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ImportUnsafeToOpenError(str(error)) from error
+        profile_folder = _get_profile_folder()
+        if (
+            profile_folder is None
+            and not profile_open
+            and getattr(mw, "col", None) is None
+            and is_zero_byte_save(db_path)
+            and hasattr(gui_hooks, "profile_did_open")
+        ):
+            from aqt.addons import AbortAddonImport
+
+            hook = gui_hooks.profile_did_open
+
+            def _on_profile_open(*_args, **_kwargs):
+                try:
+                    hook.remove(_on_profile_open)
+                except Exception:
+                    pass
+                _start_ankimon(profile_open=True)
+
+            hook.append(_on_profile_open)
+            raise AbortAddonImport()
+        zero_byte_backups = detect_zero_byte_recovery(
+            db_path,
+            Path(user_path),
+            profile_folder=profile_folder,
+            addon_dir=Path(addon_dir),
+        )
+        if zero_byte_backups:
+            from aqt.addons import AbortAddonImport
+
+            _schedule_save_recovery(
+                db_path=db_path,
+                error_message="Save file is empty (0 bytes).",
+                profile_open=profile_open,
+                is_zero_byte=True,
+            )
+            if profile_open:
+                start_failed(mw)
+                return
+            raise AbortAddonImport()
         from .singletons import (
             settings_obj,
             logger,
@@ -53,13 +258,30 @@ def _start_ankimon(*, profile_open=False):
             shop_manager,
             trainer_card,
         )
-    except (ImportUnsafeToOpenError, MissingEngineError) as error:
+    except (
+        ImportUnsafeToOpenError,
+        MissingEngineError,
+        sqlite3.DatabaseError,
+    ) as error:
         from aqt.addons import AbortAddonImport
         from aqt.qt import QTimer
 
-        # Anki is still loading add-ons. Show recovery instructions once its event
-        # loop runs, and stop before any database-dependent hooks are registered.
-        QTimer.singleShot(0, lambda message=str(error): aqt.utils.showWarning(message))
+        if isinstance(error, sqlite3.DatabaseError):
+            if not (is_corruption_error(error) or is_lock_error(error)):
+                raise
+            _schedule_save_recovery(
+                db_path=db_path,
+                error_message=str(error),
+                profile_open=profile_open,
+                is_zero_byte=False,
+                is_lock=is_lock_error(error),
+            )
+        else:
+            # Anki is still loading add-ons. Show recovery instructions once its event
+            # loop runs, and stop before any database-dependent hooks are registered.
+            QTimer.singleShot(
+                0, lambda message=str(error): aqt.utils.showWarning(message)
+            )
         if profile_open:
             start_failed(mw)
             return
@@ -84,6 +306,33 @@ def _start_ankimon(*, profile_open=False):
     from .pyobj.backup_manager import BackupManager
     from .services import services
     from .events import events
+
+    def _on_repair_failed(failed_db_path, error_message):
+        db_mgr = getattr(services, "db", None)
+        if db_mgr is None:
+            return
+
+        def _open():
+            _show_save_recovery(
+                db_path=failed_db_path,
+                error_message=error_message,
+                is_zero_byte=False,
+                db_manager=db_mgr,
+            )
+
+        run_on_main = getattr(getattr(services, "ui", None), "run_on_main", None)
+        if callable(run_on_main):
+            run_on_main(_open)
+            return
+        taskman = getattr(mw, "taskman", None)
+        if taskman is not None and callable(getattr(taskman, "run_on_main", None)):
+            taskman.run_on_main(_open)
+            return
+        from aqt.qt import QTimer
+
+        QTimer.singleShot(0, _open)
+
+    services._save_recovery_handler = _on_repair_failed
 
     # LEADERBOARD CREDENTIALS MIGRATION
     # Moved to build_core() in core.py - runs immediately after

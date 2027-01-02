@@ -551,6 +551,31 @@ def stage_import(
             operation.release()
 
 
+def _has_pending_backup_restore(target: Path) -> bool:
+    if __package__:
+        from .functions.save_recovery import has_pending_restore
+
+        return has_pending_restore(target)
+    for candidate in dict.fromkeys((Path(target), Path(target).resolve())):
+        if os.path.lexists(
+            candidate.parent / f".{candidate.name}.restore-journal.json"
+        ):
+            return True
+        pending_path = candidate.parent / f".{candidate.name}.restore-pending.json"
+        if os.path.lexists(pending_path):
+            try:
+                record = json.loads(pending_path.read_text(encoding="utf-8"))
+                if isinstance(record, dict) and (
+                    record.get("mode") in ("completed", "cancelled")
+                    or record.get("cancelled") is True
+                ):
+                    continue
+            except (OSError, ValueError, TypeError):
+                pass
+            return True
+    return False
+
+
 def _stage_import(
     snapshot: Path,
     target: Path,
@@ -607,6 +632,11 @@ def _stage_import(
     if existing is not None:
         raise ImportAlreadyPendingError(
             "An import is already pending; cancel it before choosing another save"
+        )
+    if _has_pending_backup_restore(target):
+        raise RuntimeError(
+            "A backup recovery restore is already pending for this save; "
+            "restart Anki to complete it before choosing another save"
         )
     token = uuid.uuid4().hex
     # A Backup Restore's staged copy keeps credentials, so this folder gets the

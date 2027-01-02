@@ -106,6 +106,7 @@ class Services:
         # Re-entrancy guard for restart_ankimon itself: its wait loop pumps the
         # Qt event queue, which can re-trigger the reload shortcut mid-teardown.
         self._reload_in_progress = False
+        self._restored_save_paths = set()
 
     def populate(
         self,
@@ -181,6 +182,7 @@ class Services:
         self._startup_ui_pending = False
         self._is_reloading = False
         self._reload_in_progress = False
+        self._restored_save_paths = set()
 
 
 # The single shared registry instance. Import this, not the class.
