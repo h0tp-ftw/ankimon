@@ -1364,3 +1364,93 @@ def test_switch_database_resolves_interrupted_restore_and_refuses_on_failure(
             assert not journal.exists()
         finally:
             database_manager.reset_db()
+
+
+def test_immediate_restore_retires_superseded_pending_restore_only_after_success(
+    tmp_path,
+):
+    with _headless_ankimon() as env:
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup_a = tmp_path / "backup_a.db"
+        backup_b = tmp_path / "backup_b.db"
+        corrupt_b = tmp_path / "corrupt_b.db"
+        _make_valid_db(target, "live")
+        _make_valid_db(backup_a, "backup-a")
+        _make_valid_db(backup_b, "backup-b")
+        corrupt_b.write_bytes(b"not-a-sqlite-db")
+
+        staged_a = save_recovery.stage_backup_restore(backup_a, target, label="A")
+        pending_path = save_recovery._pending_restore_path(target)
+        assert pending_path.exists()
+        assert staged_a.exists()
+        # Same-process startup check continues to keep A pending.
+        assert save_recovery.resolve_pending_restore(target) is None
+        assert pending_path.exists()
+        assert staged_a.exists()
+
+        # Failed immediate restore must leave pending A and its staged copy intact.
+        with pytest.raises(ValueError, match="integrity check"):
+            save_recovery.restore_backup_atomic(corrupt_b, target)
+        assert pending_path.exists()
+        assert staged_a.exists()
+        assert _read_marker(target) == "live"
+
+        # Successful immediate restore of B retires pending A and its staged copy.
+        save_recovery.restore_backup_atomic(backup_b, target)
+        assert _read_marker(target) == "backup-b"
+        assert not pending_path.exists()
+        assert not staged_a.exists()
+        assert save_recovery.has_pending_restore(target) is False
+
+        # Next startup must not overwrite B with A.
+        _simulate_new_process(env)
+        assert save_recovery.resolve_pending_restore(target) is None
+        assert _read_marker(target) == "backup-b"
+
+
+def test_immediate_restore_finalization_failure_retires_superseded_pending_restore(
+    tmp_path, monkeypatch
+):
+    with _headless_ankimon() as env:
+        from Ankimon.functions import save_recovery
+
+        target = tmp_path / "ankimon.db"
+        backup_a = tmp_path / "backup_a.db"
+        backup_b = tmp_path / "backup_b.db"
+        _make_valid_db(target, "live")
+        _make_valid_db(backup_a, "backup-a")
+        _make_valid_db(backup_b, "backup-b")
+
+        staged_a = save_recovery.stage_backup_restore(backup_a, target, label="A")
+        pending_path = save_recovery._pending_restore_path(target)
+        assert pending_path.exists()
+        assert staged_a.exists()
+
+        real_fsync_dir = save_recovery._fsync_directory
+        calls = 0
+
+        def fail_post_replace_fsync(path):
+            nonlocal calls
+            calls += 1
+            # Calls: 1) preserve_damaged_save, 2) _write_json_atomic, 3) post-replace sync
+            if calls == 3:
+                raise OSError("disk I/O error on directory sync")
+            return real_fsync_dir(path)
+
+        monkeypatch.setattr(save_recovery, "_fsync_directory", fail_post_replace_fsync)
+        with pytest.raises(save_recovery.RestoreFinalizationError):
+            save_recovery.restore_backup_atomic(backup_b, target)
+
+        assert _read_marker(target) == "backup-b"
+        assert not pending_path.exists()
+        assert not staged_a.exists()
+
+        # Next startup finishes B's journal and keeps B instead of installing A.
+        monkeypatch.setattr(save_recovery, "_fsync_directory", real_fsync_dir)
+        _simulate_new_process(env)
+        resolved = save_recovery.resolve_pending_restore(target)
+        assert resolved is not None
+        assert resolved["status"] == "completed"
+        assert _read_marker(target) == "backup-b"

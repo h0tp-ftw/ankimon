@@ -769,6 +769,21 @@ def _retire_matching_pending_restore(
     _retire_pending_restore_record(pending_path, staged_path, target.parent, record)
 
 
+def _retire_superseded_pending_restore(target: Path) -> None:
+    pending_path = _pending_restore_path(target)
+    if not os.path.lexists(pending_path) or _is_link(pending_path):
+        return
+    try:
+        record = json.loads(pending_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return
+    if not isinstance(record, dict):
+        return
+    raw_staged = record.get("staged_path")
+    staged_path = Path(raw_staged) if isinstance(raw_staged, str) else None
+    _retire_pending_restore_record(pending_path, staged_path, target.parent, record)
+
+
 def _read_journal_identity(
     journal_path: Path,
 ) -> Tuple[Optional[str], Optional[str]]:
@@ -917,6 +932,13 @@ def restore_backup_atomic(
     journal_path = _restore_journal_path(target)
     preserved_path: Optional[Path] = None
 
+    retire_superseded = _on_replaced is None
+    on_replaced = (
+        _on_replaced
+        if _on_replaced is not None
+        else lambda: _retire_superseded_pending_restore(target)
+    )
+
     with _staging_lock(wait=wait_for_staging):
         if _check_pending_import:
             _ensure_no_pending_import(target)
@@ -948,9 +970,14 @@ def restore_backup_atomic(
                 journal_path,
                 logger=logger,
                 pending_token=_pending_token,
-                on_replaced=_on_replaced,
+                on_replaced=on_replaced,
             )
         except RestoreFinalizationError:
+            if retire_superseded:
+                try:
+                    _retire_superseded_pending_restore(target)
+                except Exception:
+                    pass
             raise
         except Exception:
             _remove_file_if_present(staged_path)
