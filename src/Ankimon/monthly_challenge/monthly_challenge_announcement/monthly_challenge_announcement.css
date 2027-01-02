@@ -1,0 +1,51 @@
+/* The Monthly Challenge announcement: a floating stepped box with the stage
+   and the answer. The window has no frame and no background, so this page
+   draws everything. Layout only — the parts and the colors come from the
+   pixel UI. The stage and the seasons are the same as the window's page;
+   change the two together. */
+
+.hidden { display: none !important; }
+
+body { margin: 0; }
+
+#page { width: 640px; padding: 2px; }
+
+.announce { display: flex; flex-direction: column; gap: 14px; padding: 10px 22px 16px; }
+#announce-title { margin: 0; font-size: 1.2rem; font-weight: 700; line-height: 1.35; color: var(--text-bright); }
+#info { margin: 0; font-size: 0.88rem; color: var(--text-main); }
+
+#view { display: flex; align-items: stretch; gap: 20px; }
+
+/* The stage, as in the Pokémon PC and the window's page: the Pokémon stands
+   on a ground of its type, at whole pixel sizes. With sprites hidden the
+   whole stage is gone. */
+#mc-stage { position: relative; width: 200px; height: 192px; flex: none; }
+#mc-stage::before {
+    content: "";
+    position: absolute;
+    left: 22px;
+    bottom: 0;
+    width: 156px;
+    height: 39px;
+    background: color-mix(in srgb, var(--ground, transparent) 34%, var(--bg-side));
+    clip-path: polygon(0 25%, 6% 25%, 6% 12.5%, 15% 12.5%, 15% 0, 85% 0, 85% 12.5%, 94% 12.5%, 94% 25%, 100% 25%,
+                       100% 75%, 94% 75%, 94% 87.5%, 85% 87.5%, 85% 100%, 15% 100%, 15% 87.5%, 6% 87.5%, 6% 75%, 0 75%);
+}
+#sprite { position: absolute; left: 50%; bottom: 0; max-width: none; image-rendering: pixelated; transform: translateX(-50%); }
+.ankimon-sprites-hidden #mc-stage { display: none; }
+
+#details { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+#details .px-book { margin: 0; }
+#details .waiting { margin: 0; color: var(--text-main); }
+
+#tip { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+#tip .px-link { font: inherit; }
+
+#actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+/* The Accept and Reject confirmations, over the dimmed page. */
+.scrim { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: var(--scrim, rgba(15, 23, 42, 0.85)); }
+.confirm { display: flex; flex-direction: column; gap: 12px; width: min(480px, 92vw); padding: 10px 22px 16px; }
+#confirm-title { margin: 0; font-size: 1.2rem; font-weight: 700; color: var(--text-bright); }
+#confirm-text { margin: 0; color: var(--text-main); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }

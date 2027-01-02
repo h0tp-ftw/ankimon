@@ -19,7 +19,10 @@ sys.modules["PyQt6.QtWidgets"] = MagicMock()
 sys.modules["PyQt6.QtGui"] = MagicMock()
 sys.modules["PyQt6.QtCore"] = MagicMock()
 
-# Instead of direct import, use importlib to avoid breaking conftest's module stubbing
+# Instead of direct import, use importlib to avoid breaking conftest's module stubbing.
+# The Monthly Challenge lives in monthly_challenge/monthly_challenge_window now, and
+# pokemon_trade
+# must be loaded first, because the monthly module imports _should_use_gif from it.
 _src = Path(__file__).parent.parent / "src"
 spec = importlib.util.spec_from_file_location(
     "Ankimon.pyobj.pokemon_trade",
@@ -28,7 +31,14 @@ spec = importlib.util.spec_from_file_location(
 pokemon_trade_module = importlib.util.module_from_spec(spec)
 sys.modules["Ankimon.pyobj.pokemon_trade"] = pokemon_trade_module
 spec.loader.exec_module(pokemon_trade_module)
-check_and_award_monthly_pokemon = pokemon_trade_module.check_and_award_monthly_pokemon
+monthly_spec = importlib.util.spec_from_file_location(
+    "Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge",
+    _src / "Ankimon" / "monthly_challenge" / "monthly_challenge_window" / "monthly_challenge.py",
+)
+monthly_module = importlib.util.module_from_spec(monthly_spec)
+sys.modules["Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge"] = monthly_module
+monthly_spec.loader.exec_module(monthly_module)
+check_and_award_monthly_pokemon = monthly_module.check_and_award_monthly_pokemon
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -74,12 +84,12 @@ def mock_mw(mock_db):
     # The module reads the database through the services seam
     # (`services.db`); keep mw.ankimon_db set too for any legacy access.
     with (
-        patch("Ankimon.pyobj.pokemon_trade.mw") as mw_mock,
-        patch("Ankimon.pyobj.pokemon_trade.services.db", mock_db),
+        patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.mw") as mw_mock,
+        patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.services.db", mock_db),
     ):
         mw_mock.ankimon_db = mock_db
         with patch.object(
-            pokemon_trade_module,
+            monthly_module,
             "call_when_anki_idle",
             side_effect=lambda callback, **kwargs: callback(),
         ):
@@ -88,15 +98,15 @@ def mock_mw(mock_db):
 
 @pytest.fixture
 def mock_requests():
-    with patch("Ankimon.pyobj.pokemon_trade.requests.get") as get_mock:
+    with patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.requests.get") as get_mock:
         yield get_mock
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_rate_this_check(
     show_info_mock,
     acceptance_dialog_mock,
@@ -157,11 +167,11 @@ def test_rate_this_check(
     acceptance_dialog_mock.assert_called_once()
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_previous_challenge_pokemon_null_check(
     show_info_mock,
     acceptance_dialog_mock,
@@ -216,11 +226,11 @@ def test_previous_challenge_pokemon_null_check(
     acceptance_dialog_mock.assert_called_once()
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_previous_challenge_pokemon_has_enough_defeats(
     show_info_mock,
     acceptance_dialog_mock,
@@ -271,10 +281,10 @@ def test_previous_challenge_pokemon_has_enough_defeats(
     acceptance_dialog_mock.assert_called_once()
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_rejected_status(
     show_info_mock,
     dialog_mock,
@@ -321,10 +331,10 @@ def test_monthly_challenge_rejected_status(
     dialog_mock.assert_not_called()
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_reconciliation_branch(
     show_info_mock,
     dialog_mock,
@@ -380,11 +390,11 @@ def test_monthly_challenge_reconciliation_branch(
     dialog_mock.assert_not_called()
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_add_failure_leaves_status_unclaimed(
     show_info_mock,
     acceptance_dialog_mock,
@@ -436,11 +446,11 @@ def test_monthly_challenge_add_failure_leaves_status_unclaimed(
     acceptance_dialog_mock.assert_not_called()
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_rejection_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.utils.showInfo")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.utils.showInfo")
 def test_monthly_challenge_rejection_sets_status(
     show_info_mock,
     rejection_dialog_mock,
@@ -536,11 +546,11 @@ def _capture_background_task(mock_mw):
 @pytest.mark.parametrize(
     "switch", ["switch_database", "replace_services_db", "reopen_profile"]
 )
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
 def test_deferred_result_is_discarded_when_session_changes_mid_fetch(
     rejection_dialog_mock,
     acceptance_dialog_mock,
@@ -603,10 +613,10 @@ def test_deferred_result_is_discarded_when_session_changes_mid_fetch(
         db.set_monthly_challenge_state.assert_not_called()
 
 
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
 def test_deferred_result_is_applied_when_database_is_unchanged(
     acceptance_dialog_mock,
     dialog_mock,
@@ -643,11 +653,11 @@ def test_deferred_result_is_applied_when_database_is_unchanged(
 
 
 @pytest.mark.parametrize("accepted", [True, False])
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
 def test_decision_is_not_recorded_when_database_switches_while_dialog_is_open(
     rejection_dialog_mock,
     acceptance_dialog_mock,
@@ -682,11 +692,11 @@ def test_decision_is_not_recorded_when_database_switches_while_dialog_is_open(
 
 
 @pytest.mark.parametrize("restored", [True, False])
-@patch("Ankimon.pyobj.pokemon_trade.datetime")
-@patch("Ankimon.pyobj.pokemon_trade.add_pokemon_to_collection")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_challenge_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_acceptance_dialog")
-@patch("Ankimon.pyobj.pokemon_trade.show_monthly_rejection_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.datetime")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.add_pokemon_to_collection")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_challenge_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_acceptance_dialog")
+@patch("Ankimon.monthly_challenge.monthly_challenge_window.monthly_challenge.show_monthly_rejection_dialog")
 def test_accepted_challenge_with_missing_pokemon_is_re_awarded_without_prompt(
     rejection_dialog_mock,
     acceptance_dialog_mock,
@@ -744,23 +754,23 @@ def monthly_case(mock_db, mock_mw, mock_requests):
     mock_db.identity_token.return_value = ("save-A", 0)
     scheduled = _capture_background_task(mock_mw)
     with ExitStack() as stack:
-        date = stack.enter_context(patch.object(pokemon_trade_module, "datetime"))
+        date = stack.enter_context(patch.object(monthly_module, "datetime"))
         _serve_january_challenge(date, mock_requests)
         decision = stack.enter_context(
             patch.object(
-                pokemon_trade_module, "show_monthly_challenge_dialog", return_value=True
+                monthly_module, "show_monthly_challenge_dialog", return_value=True
             )
         )
         manual = stack.enter_context(
             patch.object(
-                pokemon_trade_module,
+                monthly_module,
                 "_monthly_challenge_info_window",
                 return_value=None,
             )
         )
         add = stack.enter_context(
             patch.object(
-                pokemon_trade_module, "add_pokemon_to_collection", return_value=True
+                monthly_module, "add_pokemon_to_collection", return_value=True
             )
         )
 
@@ -772,16 +782,16 @@ def monthly_case(mock_db, mock_mw, mock_requests):
             return add.return_value
 
         add.side_effect = save_award
-        stack.enter_context(patch.object(pokemon_trade_module, "_refresh_collection"))
+        stack.enter_context(patch.object(monthly_module, "_refresh_collection"))
         stack.enter_context(
-            patch.object(pokemon_trade_module, "show_monthly_acceptance_dialog")
+            patch.object(monthly_module, "show_monthly_acceptance_dialog")
         )
         stack.enter_context(
-            patch.object(pokemon_trade_module, "show_monthly_rejection_dialog")
+            patch.object(monthly_module, "show_monthly_rejection_dialog")
         )
         stack.enter_context(
             patch.object(
-                pokemon_trade_module.services,
+                monthly_module.services,
                 "_monthly_challenge_request",
                 None,
                 create=True,
@@ -815,7 +825,7 @@ def test_monthly_coalesces_fetch_and_nested_dialog_requests(monthly_case):
     done(_Future(task()))
     assert c.state["monthly_challenge"] == 1
     c.add.assert_called_once()
-    assert pokemon_trade_module.services._monthly_challenge_request is None
+    assert monthly_module.services._monthly_challenge_request is None
 
 
 @pytest.mark.parametrize("failure", ["dispatch", "fetch", "future", "dialog"])
@@ -827,7 +837,7 @@ def test_monthly_pending_request_is_released_after_failure(
         c.mw.taskman.run_in_background.side_effect = RuntimeError("dispatch failed")
     elif failure == "fetch":
         mock_requests.side_effect = (
-            pokemon_trade_module.requests.exceptions.ConnectionError("offline")
+            monthly_module.requests.exceptions.ConnectionError("offline")
         )
     elif failure == "dialog":
         c.decision.side_effect = RuntimeError("dialog failed")
@@ -840,7 +850,7 @@ def test_monthly_pending_request_is_released_after_failure(
         else:
             future = _Future(task())
         done(future)
-    assert pokemon_trade_module.services._monthly_challenge_request is None
+    assert monthly_module.services._monthly_challenge_request is None
     c.mw.taskman.run_in_background.side_effect = lambda task, done: c.queued.append(
         (task, done)
     )
@@ -855,15 +865,15 @@ def test_old_completion_cannot_release_new_sessions_request(monthly_case):
     old_task, old_done = c.queued.pop()
     c.db.identity_token.return_value = ("save-B", 1)
     check_and_award_monthly_pokemon(logger)
-    new_request = pokemon_trade_module.services._monthly_challenge_request
+    new_request = monthly_module.services._monthly_challenge_request
     old_done(_Future(old_task()))
-    assert pokemon_trade_module.services._monthly_challenge_request is new_request
+    assert monthly_module.services._monthly_challenge_request is new_request
     check_and_award_monthly_pokemon(logger)
     assert len(c.queued) == 1
     task, done = c.queued.pop()
     done(_Future(task()))
     c.add.assert_called_once()
-    assert pokemon_trade_module.services._monthly_challenge_request is None
+    assert monthly_module.services._monthly_challenge_request is None
 
 
 @pytest.mark.parametrize("choice", [True, False])
@@ -977,11 +987,11 @@ def test_menu_request_during_automatic_fetch_keeps_explicit_intent(
         c.manual.return_value = None
     elif outcome == "offline":
         mock_requests.side_effect = (
-            pokemon_trade_module.requests.exceptions.ConnectionError("offline")
+            monthly_module.requests.exceptions.ConnectionError("offline")
         )
     else:
         c.manual.return_value = "accept"
-    with patch.object(pokemon_trade_module.services, "ui") as ui:
+    with patch.object(monthly_module.services, "ui") as ui:
         check_and_award_monthly_pokemon(MockLogger())
         check_and_award_monthly_pokemon(MockLogger(), reclaim=True)
         check_and_award_monthly_pokemon(MockLogger())
@@ -1005,7 +1015,7 @@ def test_menu_request_during_automatic_fetch_keeps_explicit_intent(
             kind, message = ui.notify.call_args.args
             assert kind == "warning"
             assert "try again" in message
-        assert pokemon_trade_module.services._monthly_challenge_request is None
+        assert monthly_module.services._monthly_challenge_request is None
 
 
 def test_automatic_monthly_result_remains_pending_until_anki_is_idle(
@@ -1014,7 +1024,7 @@ def test_automatic_monthly_result_remains_pending_until_anki_is_idle(
     case = monthly_case
     idle = []
     monkeypatch.setattr(
-        pokemon_trade_module,
+        monthly_module,
         "call_when_anki_idle",
         lambda callback, **kwargs: idle.append((callback, kwargs["on_cancel"])),
     )
@@ -1023,21 +1033,21 @@ def test_automatic_monthly_result_remains_pending_until_anki_is_idle(
     done(_Future(task()))
     case.decision.assert_not_called()
     case.add.assert_not_called()
-    assert pokemon_trade_module.services._monthly_challenge_request is not None
+    assert monthly_module.services._monthly_challenge_request is not None
 
     # Duplicate automatic checks during sync share the pending result.
     check_and_award_monthly_pokemon(MockLogger())
     assert len(case.queued) == 1
     idle[0][0]()
     case.add.assert_called_once()
-    assert pokemon_trade_module.services._monthly_challenge_request is None
+    assert monthly_module.services._monthly_challenge_request is None
 
 
 def test_cancelling_deferred_monthly_prompt_releases_request(monthly_case, monkeypatch):
     case = monthly_case
     idle = []
     monkeypatch.setattr(
-        pokemon_trade_module,
+        monthly_module,
         "call_when_anki_idle",
         lambda callback, **kwargs: idle.append(kwargs["on_cancel"]),
     )
@@ -1046,7 +1056,7 @@ def test_cancelling_deferred_monthly_prompt_releases_request(monthly_case, monke
     done(_Future(task()))
     idle[0]()
     case.add.assert_not_called()
-    assert pokemon_trade_module.services._monthly_challenge_request is None
+    assert monthly_module.services._monthly_challenge_request is None
 
 
 def test_monthly_challenge_and_traded_shedinja_have_one_hp():
@@ -1057,7 +1067,7 @@ def test_monthly_challenge_and_traded_shedinja_have_one_hp():
     test files left in ``sys.modules``.
     """
     with isolated_modules(extra=("Ankimon.pyobj.database_manager",)):
-        challenge = pokemon_trade_module.create_monthly_challenge_pokemon(
+        challenge = monthly_module.create_monthly_challenge_pokemon(
             {
                 "name": "shedinja",
                 "id": 292,

@@ -50,8 +50,8 @@
     .px-meter.hp { position: relative; background: none; }
     .px-meter.hp::after { content: ""; position: absolute; inset: 0; background: currentColor; opacity: 0.25; }
 
-    /* The ground under a Pokémon, in the PC and on Team */
-    #pc-picture::before, .slot::after { background: var(--ground, transparent); opacity: 0.34; }
+    /* The ground under a Pokémon, in the PC, on Team and in the Monthly Challenge */
+    #pc-picture::before, .slot::after, #mc-stage::before { background: var(--ground, transparent); opacity: 0.34; }
 
     :is(.stage, .app-container) { --page: 13, 17, 23; }  /* --bg-dark */
     :root[data-theme="light"] :is(.stage, .app-container) { --page: 246, 248, 250; }

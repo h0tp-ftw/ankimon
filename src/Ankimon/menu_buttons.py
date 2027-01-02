@@ -223,7 +223,9 @@ def create_menu_actions(
     if database_complete:
 
         def _open_monthly_challenge():
-            from .pyobj.pokemon_trade import check_and_award_monthly_pokemon
+            from .monthly_challenge.monthly_challenge_window.monthly_challenge import (
+                check_and_award_monthly_pokemon,
+            )
 
             check_and_award_monthly_pokemon(logger, reclaim=True)
 

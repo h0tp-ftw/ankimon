@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monthly Challenge</title>
+    <!-- The first paint already has the page color. -->
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="../../web/pixel-ui.css?v=20261227">
+    <link rel="stylesheet" href="monthly_challenge.css?v=20261227">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <!-- One dialogue box: this month's Pokémon on its stage, the words, the tip, the buttons. -->
+    <main id="page">
+        <section class="px-box challenge" aria-labelledby="challenge-title">
+            <h1 id="challenge-title"></h1>
+            <div id="view">
+                <div id="mc-stage">
+                    <img id="sprite" alt="" draggable="false">
+                </div>
+                <div id="details"></div>
+            </div>
+            <p id="star" class="hidden"></p>
+            <p id="tip">Tip: For more information, please check the <button id="discord" class="px-link out" type="button">Ankimon Discord</button>!</p>
+            <div id="actions">
+                <button id="accept" class="px-button primary" type="button">Accept Pokémon</button>
+                <button id="reject" class="px-button" type="button">Reject Pokémon</button>
+                <span id="gap"></span>
+                <button id="close" class="px-button" type="button">Close</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- The Accept and Reject confirmations are pop-ups of this page, not windows of their own. -->
+    <div id="scrim" class="scrim hidden">
+        <section class="px-box confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+            <h2 id="confirm-title"></h2>
+            <p id="confirm-text"></p>
+            <div class="confirm-actions">
+                <button id="confirm-cancel" class="px-button" type="button"></button>
+                <button id="confirm-ok" class="px-button" type="button"></button>
+            </div>
+        </section>
+    </div>
+
+    <script src="monthly_challenge.js?v=20261227"></script>
+</body>
+</html>

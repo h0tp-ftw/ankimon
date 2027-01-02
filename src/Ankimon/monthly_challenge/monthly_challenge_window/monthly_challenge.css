@@ -1,0 +1,105 @@
+/* The Monthly Challenge window: one dialogue box, its stage and its pop-up.
+   Layout only — the parts and the colors come from pixel-ui.css. */
+
+.hidden { display: none !important; }
+
+body { margin: 0; }
+#page { width: 640px; padding: 2px; }
+
+.challenge { display: flex; flex-direction: column; gap: 14px; padding: 10px 22px 16px; }
+#challenge-title { margin: 0; font-size: 1.2rem; font-weight: 700; line-height: 1.35; color: var(--text-bright); }
+
+#view { display: flex; align-items: stretch; gap: 20px; }
+
+/* The stage, as in the Pokémon PC: the Pokémon stands on a ground of its type,
+   at whole pixel sizes. With sprites hidden the whole stage is gone. */
+#mc-stage { position: relative; width: 200px; height: 192px; flex: none; }
+#mc-stage::before {
+    content: "";
+    position: absolute;
+    left: 22px;
+    bottom: 0;
+    width: 156px;
+    height: 39px;
+    background: color-mix(in srgb, var(--ground, transparent) 34%, var(--bg-side));
+    clip-path: polygon(0 25%, 6% 25%, 6% 12.5%, 15% 12.5%, 15% 0, 85% 0, 85% 12.5%, 94% 12.5%, 94% 25%, 100% 25%,
+                       100% 75%, 94% 75%, 94% 87.5%, 85% 87.5%, 85% 100%, 15% 100%, 15% 87.5%, 6% 87.5%, 6% 75%, 0 75%);
+}
+#sprite { position: absolute; left: 50%; bottom: 0; max-width: none; image-rendering: pixelated; transform: translateX(-50%); }
+.ankimon-sprites-hidden #mc-stage { display: none; }
+
+#details { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+#details .lead { margin: 0; font-size: 1rem; color: var(--text-main); }
+#details .lead b { font-weight: 700; color: var(--text-bright); }
+.facts { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.facts > div { display: flex; align-items: baseline; gap: 10px; }
+.facts dt { font-size: 0.85rem; color: var(--text-muted); }
+.facts dd { margin: 0; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-bright); }
+#details .px-book { margin: 0; }
+
+#star { margin: 0; font-size: 0.85rem; color: var(--text-main); }
+#star .px-link { font: inherit; }
+#tip { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+#tip .px-link { font: inherit; }
+
+/* The season on the stage: pixel squares rain down the columns with a
+   randomised jiggle; in summer a pixel sun with long, circling rays.
+   Everything stops under prefers-reduced-motion, and the drops then wait
+   above the stage, out of sight. */
+.season { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.season .drop { position: absolute; top: -8px; left: var(--x); }
+.season .drop::before {
+    content: "";
+    display: block;
+    width: var(--size, 3px);
+    height: var(--size, 3px);
+    background: var(--color, #fff);
+}
+.season-summer .sun {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 4px;
+    height: 4px;
+    background: #ffd75e;
+    box-shadow: 4px 0 #ffd75e, -4px 0 #ffd75e, 0 4px #ffd75e, 0 -4px #ffd75e,
+                4px -4px #ffd75e, -4px -4px #ffd75e, 4px 4px #ffd75e, -4px 4px #ffd75e,
+                8px 0 #ffd75e, -8px 0 #ffd75e, 0 8px #ffd75e, 0 -8px #ffd75e;
+}
+.season-summer .rays {
+    position: absolute;
+    left: 24px;
+    top: -144px;
+    width: 320px;
+    height: 320px;
+    background: repeating-conic-gradient(
+        from 0deg at 50% 50%,
+        rgba(255, 213, 94, 0.22) 0deg 10deg, transparent 10deg 28deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .season .drop {
+        animation: mc-fall var(--fall, 7s) linear infinite;
+        animation-delay: var(--delay, 0s);
+    }
+    .season .drop::before {
+        animation: mc-jiggle var(--sway, 1.6s) steps(2, end) infinite;
+    }
+    .season-summer .rays { animation: mc-rays 36s linear infinite; }
+}
+@keyframes mc-fall { to { transform: translateY(200px); } }
+@keyframes mc-jiggle {
+    0%, 100% { transform: translateX(0); }
+    50% { transform: translateX(var(--sidestep, 4px)); }
+}
+@keyframes mc-rays { to { transform: rotate(360deg); } }
+
+#actions { display: flex; align-items: center; gap: 10px; }
+#gap { flex: 1; }
+
+/* The Accept and Reject confirmations, over the dimmed page. */
+.scrim { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: var(--scrim, rgba(15, 23, 42, 0.85)); }
+.confirm { display: flex; flex-direction: column; gap: 12px; width: min(480px, 92vw); padding: 10px 22px 16px; }
+#confirm-title { margin: 0; font-size: 1.2rem; font-weight: 700; color: var(--text-bright); }
+#confirm-text { margin: 0; color: var(--text-main); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }

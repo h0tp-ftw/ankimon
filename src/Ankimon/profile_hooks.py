@@ -17,7 +17,9 @@ from .pyobj.save_transfer import (
     register_media_migration_hooks,
 )
 from .pyobj.tip_of_the_day import show_tip_of_the_day
-from .pyobj.pokemon_trade import check_and_award_monthly_pokemon
+from .monthly_challenge.monthly_challenge_window.monthly_challenge import (
+    check_and_award_monthly_pokemon,
+)
 from .pyobj.error_handler import show_warning_with_traceback
 from .functions.pokedex_functions import clear_pokedex_caches
 from .functions.learnset_retrieval import clear_learnset_cache
