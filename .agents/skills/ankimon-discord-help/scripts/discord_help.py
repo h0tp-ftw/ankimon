@@ -32,8 +32,8 @@ REPLY_MAX_INPUT_BYTES = REPLY_PART_LIMIT * REPLY_MAX_PARTS * 3
 RESOLVED_TAG_NAME = "resolved"
 VALID_MODES = ("dry_run", "live")
 DEFAULT_SCAN_LIMIT = 8
-DEFAULT_HISTORY_TOKENS = 12000
-DEFAULT_THREAD_TOKENS = 3500
+DEFAULT_HISTORY_TOKENS = 40000
+DEFAULT_THREAD_TOKENS = 10000
 DEFAULT_CONFIG = {
     "mode": "dry_run",
     "github": {
@@ -1853,11 +1853,11 @@ def parser(scan_defaults=None):
     read.add_argument("--order-token", help="Order token returned by the scan before this offset.")
     read.add_argument(
         "--history-tokens", type=int, default=defaults["history_tokens"],
-        help="Conservative token ceiling for the complete batch (default: config.json, or 12000).",
+        help="Conservative token ceiling for the complete batch (default: config.json, or 40000).",
     )
     read.add_argument(
         "--thread-tokens", type=int, default=defaults["thread_tokens"],
-        help="Conservative token ceiling for one transcript (default: config.json, or 3500).",
+        help="Conservative token ceiling for one transcript (default: config.json, or 10000).",
     )
     reply = commands.add_parser(
         "reply",

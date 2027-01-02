@@ -1851,7 +1851,7 @@ class DiscordHelpTests(unittest.TestCase):
             self.assertEqual(missing_report["config"]["github"], {"issues": False, "draft_prs": False})
             self.assertEqual(
                 missing_report["config"]["scan"],
-                {"limit": 8, "history_tokens": 12000, "thread_tokens": 3500},
+                {"limit": 8, "history_tokens": 40000, "thread_tokens": 10000},
             )
             self.assertEqual(missing_report["config"]["reply_footer"], "")
 
@@ -1897,7 +1897,7 @@ class DiscordHelpTests(unittest.TestCase):
                 json.dumps({
                     "mode": "dry_run",
                     "github": {"issues": False, "draft_prs": False},
-                    "scan": {"limit": 8, "history_tokens": 12000, "thread_tokens": 3500},
+                    "scan": {"limit": 8, "history_tokens": 40000, "thread_tokens": 10000},
                     "reply_footer": None,
                 }),
                 encoding="utf-8",

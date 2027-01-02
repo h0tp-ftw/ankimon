@@ -100,7 +100,7 @@ Config health states returned by `check`, `config`, and the top of `scan`:
 
 - `ok`: `config.json` exists with every expected key valid — no intervention needed.
 - `partial`: `config.json` is valid JSON, but some keys are listed in `missing_keys`; safe defaults fill them in and `needs_maintainer` is `true` so the bot flags them.
-- `missing`: `config.json` does not exist yet; safe defaults (`mode: "dry_run"`, GitHub disabled, `limit: 8`, `history_tokens: 12000`, `thread_tokens: 3500`, empty footer) apply and `needs_maintainer` is `true`.
+- `missing`: `config.json` does not exist yet; safe defaults (`mode: "dry_run"`, GitHub disabled, `limit: 8`, `history_tokens: 40000`, `thread_tokens: 10000`, empty footer) apply and `needs_maintainer` is `true`.
 - `invalid`: `config.json` has malformed JSON, unknown keys, wrong types, or out-of-range values. `check` and `config` report the error with exit code 1, and `scan`/`reply` fail closed so a typo cannot silently change `mode` or drop a disclosure footer.
 
 ## Before the first scan
@@ -117,7 +117,7 @@ python .agents/skills/ankimon-discord-help/scripts/discord_help.py scan --limit 
 
 From this repository's workspace in your agent harness, invoke `ankimon-discord-help` (e.g., `/ankimon-discord-help` or `$ankimon-discord-help`) to run with the defaults from `config.json`. You can override them in the prompt, for example **“Use `ankimon-discord-help` for a dry run on the three most recent help posts.”** or **“Use `ankimon-discord-help` for a live support batch.”** You can ask for a single thread by providing its ID. The skill is defined in [`SKILL.md`](../SKILL.md).
 
-By default, `scan` uses `config.json` (falling back to eight queued posts, 12,000 batch tokens, and 3,500 thread tokens) in recent activity order and reads at most 50 recent messages per thread plus the original post when needed. Scan output is capped using the UTF-8 byte size of the JSON as a conservative ceiling. Messages that do not fit are omitted and the scan flags incomplete history. Adjust `--history-tokens`, `--thread-tokens`, and `--limit` when a batch needs a different budget. To continue a batch, pass its `next_offset` as `--offset` and its `order_token` as `--order-token`. An order change requires a fresh scan.
+By default, `scan` uses `config.json` (falling back to eight queued posts, 40,000 batch tokens, and 10,000 thread tokens) in recent activity order and reads at most 50 recent messages per thread plus the original post when needed. Scan output is capped using the UTF-8 byte size of the JSON as a conservative ceiling. Messages that do not fit are omitted and the scan flags incomplete history. Adjust `--history-tokens`, `--thread-tokens`, and `--limit` when a batch needs a different budget. To continue a batch, pass its `next_offset` as `--offset` and its `order_token` as `--order-token`. An order change requires a fresh scan.
 
 After the initial scan, the agent handles each post in turn. It aims to answer open questions fully in one reply and close posts whose support issue is clearly complete. A live run sends each verified answer or essential clarification as soon as it is ready. A dry run presents the drafts and proposed closures together. Threads that require further investigation or encounter a thread-specific error are set aside so the rest of the batch can continue.
 
