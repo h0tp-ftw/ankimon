@@ -280,11 +280,11 @@ def run_startup_ui_callbacks(results):
 
     # Missing assets: sprite download agreement + file checker.
     if not results["database_complete"]:
-        show_agreement_and_download_dialog(force_download=True)
+        downloaded = show_agreement_and_download_dialog(force_download=True)
         if _main_window_deleted():
             return None
 
-        if _check_assets_background():
+        if downloaded and _check_assets_background():
             results["database_complete"] = True
             (
                 results["enemy_info"],

@@ -693,6 +693,7 @@ def test_ui_callbacks_recheck_assets_after_successful_first_download(
     def install_sprites(**kwargs):
         env.calls.append(("show_agreement_and_download_dialog", (), kwargs))
         env.folders_exist = True
+        return True
 
     monkeypatch.setattr(env.mod, "show_agreement_and_download_dialog", install_sprites)
 
@@ -714,6 +715,38 @@ def test_ui_callbacks_recheck_assets_after_successful_first_download(
     assert env.enemy.update_kwargs["name"] == "Pikachu"
     assert env.starter_window.calls == [("display_starter_pokemon",)]
     assert len(_called(env, "rate_this_addon")) == 1
+
+
+def test_ui_callbacks_keep_checker_when_download_incomplete_despite_folders(
+    startup_env, monkeypatch
+):
+    """If extraction is cancelled after sprite folders are created, startup
+    must not treat the folder-only check as a finished download (#1482)."""
+    env = startup_env
+    env.folders_exist = False
+    env.db.main_pokemon = None
+    env.badges = ["boulder", "cascade"]
+
+    def partial_download(**kwargs):
+        env.calls.append(("show_agreement_and_download_dialog", (), kwargs))
+        env.folders_exist = True
+        return False
+
+    monkeypatch.setattr(env.mod, "show_agreement_and_download_dialog", partial_download)
+
+    results = env.mod.run_startup_background_checks()
+    returned = env.mod.run_startup_ui_callbacks(results)
+
+    assert returned is False
+    assert results["database_complete"] is False
+    assert len(_called(env, "show_agreement_and_download_dialog")) == 1
+    assert len(FakeCheckFiles.instances) == 1
+    assert FakeCheckFiles.instances[0].shown is True
+    assert env.mod._file_check_dialog is FakeCheckFiles.instances[0]
+    assert env.enemy.update_kwargs is None
+    assert _called(env, "generate_random_pokemon") == []
+    assert env.starter_window.calls == []
+    assert _called(env, "rate_this_addon") == []
 
 
 def test_ui_callbacks_do_not_recheck_assets_when_already_complete(

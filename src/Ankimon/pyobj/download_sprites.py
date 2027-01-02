@@ -302,6 +302,7 @@ class DownloadDialog(QDialog):
         ]
         self.dest_dir_path = Path(user_path_sprites)
         self._flag_file_path = self.dest_dir_path / "download_complete.flag"
+        self.download_succeeded = False
 
         self.init_ui()
         self._check_initial_state()
@@ -403,6 +404,7 @@ class DownloadDialog(QDialog):
         self.status_label.setText(status)
 
     def on_download_finished(self, success: bool, message: str):
+        self.download_succeeded = bool(success)
         # A cancelled or failed extraction may still have installed some files.
         from ..functions.sprite_functions import _clear_sprite_cache
         from ..utils import clear_utils_caches
@@ -458,3 +460,5 @@ def show_agreement_and_download_dialog(force_download=False):
         download_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         # Ensure the dialog is modal and blocks execution until download is complete or cancelled.
         download_dialog.exec()  # Show the dialog modally
+        return bool(download_dialog.download_succeeded)
+    return False

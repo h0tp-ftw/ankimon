@@ -164,3 +164,80 @@ def test_download_dialog_still_runs_when_a_qapplication_exists(
 
     download_sprites.show_agreement_and_download_dialog()
     assert built == [1], "the guard swallowed a legitimate GUI-mode call"
+
+
+@pytest.mark.parametrize(
+    ("agreed", "succeeded", "expected"),
+    [
+        (False, False, False),
+        (True, False, False),
+        (True, True, True),
+    ],
+)
+def test_download_dialog_reports_completion_status(
+    monkeypatch, download_sprites, agreed, succeeded, expected
+):
+    class _Agreement:
+        def exec(self):
+            return (
+                download_sprites.QDialog.DialogCode.Accepted
+                if agreed
+                else download_sprites.QDialog.DialogCode.Rejected
+            )
+
+    class _Download:
+        def __init__(self, force_download=False):
+            self.force_download = force_download
+            self.download_succeeded = False
+
+        def setAttribute(self, _attr):
+            pass
+
+        def exec(self):
+            self.download_succeeded = succeeded
+
+    class _App:
+        @staticmethod
+        def instance():
+            return _app
+
+    _app = _App()
+
+    monkeypatch.setattr(download_sprites, "AgreementDialog", _Agreement)
+    monkeypatch.setattr(download_sprites, "DownloadDialog", _Download)
+    monkeypatch.setattr(download_sprites, "QApplication", _App)
+
+    assert download_sprites.show_agreement_and_download_dialog(True) is expected
+
+
+@pytest.mark.parametrize("success", [False, True])
+def test_on_download_finished_records_completion_flag(
+    monkeypatch, download_sprites, success
+):
+    from unittest import mock
+
+    monkeypatch.setattr(download_sprites, "QMessageBox", mock.Mock())
+    monkeypatch.setattr(
+        importlib.import_module("Ankimon.functions.sprite_functions"),
+        "_clear_sprite_cache",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        importlib.import_module("Ankimon.utils"), "clear_utils_caches", lambda: None
+    )
+    if success:
+        monkeypatch.setattr(
+            importlib.import_module("Ankimon.functions.item_wishlist"),
+            "on_sprites_installed",
+            lambda: None,
+        )
+    dialog = types.SimpleNamespace(
+        download_succeeded=not success,
+        status_label=mock.Mock(),
+        cancel_button=mock.Mock(),
+        start_button=mock.Mock(),
+        progress_bar=mock.Mock(),
+    )
+
+    download_sprites.DownloadDialog.on_download_finished(dialog, success, "done")
+    assert dialog.download_succeeded is success
