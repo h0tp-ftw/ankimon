@@ -23,7 +23,10 @@ main { flex: 1; min-height: 0; }
 .nav-switcher { flex: none; width: calc(var(--sidebar-width) - 2 * var(--side) - 1px); margin: 0 calc(var(--text) - var(--sidebar-width) + var(--side) + 1px) 0 -9px; }
 .tabs { display: flex; gap: 28px; align-self: stretch; }
 .tabs .px-tab { padding-block: 0; }
-.save-actions { display: flex; gap: 8px; margin-left: auto; }
+.save-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+#matchup-order { --step: 4px; width: 136px; font-size: 0.94rem; }
+#matchup-order:focus-visible { --line: var(--cursor); --plate: var(--bg-side); background: var(--box); }
+#matchup-order:focus-visible > * { background: none; }  /* The mouse would cover the frame. */
 #save-btn { min-width: 116px; }
 
 .panel { flex: 1; min-height: 0; overflow-y: auto; padding: 18px var(--edge) 24px; scrollbar-width: none; }
@@ -354,10 +357,12 @@ main { flex: 1; min-height: 0; }
 /* One column of small tiles. The tabs get their own line. */
 @media (max-width: 760px) {
     :root { --heading-height: 55px; --side: 18px; }
-    .top-bar { flex-wrap: wrap; }
+    .top-bar { position: relative; flex-wrap: wrap; }
     .nav-switcher { width: auto; margin-right: 0; }
-    .save-actions { align-items: center; height: 55px; }
+    .save-actions { height: 55px; }
     .tabs { order: 1; width: 100%; height: 34px; }
+    /* At the end of the tabs' line, with the arrow and not its padding on the edge. */
+    #matchup-order { position: absolute; right: calc(var(--edge) - 11px); bottom: 0; }
     .team-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 104px; gap: 6px; }
     .slot .px-name { font-size: 1rem; }
     .strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 0; padding-top: 20px; }
