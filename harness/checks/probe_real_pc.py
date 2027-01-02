@@ -1634,6 +1634,7 @@ def items(pc):
 def bottle_caps(pc):
     """Use a Bottle Cap and then a gold one, from the Stats tab and from the Bag (#1583)."""
     from Ankimon.functions.ivs import counted_ivs
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
 
     caught = {"hp": 31, "atk": 12, "def": 7, "spa": 20, "spd": 3, "spe": 25}
 
@@ -1725,12 +1726,18 @@ def bottle_caps(pc):
         if not pc.visible("#use-cap"):  # The details close when the window gets narrow.
             pc.click('.mon[data-id="crab"]')
             pc.shows("#use-cap")
-        pc.js("document.querySelector('#chart-choice').focus()")
-        pc.press(Key.Key_Down)
-        pc.focused("use-cap")
+        # It is in the corner of the picture, and covers nothing of the largest Pokémon.
+        corner = "document.querySelector('#use-cap').getBoundingClientRect()"
+        picture = "document.querySelector('#pc-picture').getBoundingClientRect()"
+        half = 96 if pc.read(f"{picture}.height") >= 192 else 48  # Of a sprite that fills its picture
+        assert pc.read(f"{corner}.left - {picture}.left - {picture}.width / 2") >= half - 1
+        assert pc.read(f"{corner}.bottom <= {picture}.bottom"), (size, pc.read(f"[JSON.stringify({corner}), JSON.stringify({picture}), document.querySelector('#use-cap').innerHTML]"))
+        pc.js("document.querySelector('#panel-tabs [aria-current=\"true\"]').focus()")
         pc.press(Key.Key_Up)
-        pc.focused("chart-choice")
-    pc.press(Key.Key_Down, Key.Key_Return)
+        pc.focused("use-cap")
+        pc.press(Key.Key_Down)
+        pc.focused("Stats")
+    pc.press(Key.Key_Up, Key.Key_Return)
     pc.focused("Close")
     QTest.qWait(420)
     gold = "document.activeElement.dataset.stat === 'all'"
@@ -1757,6 +1764,28 @@ def bottle_caps(pc):
     assert pc.saved("crab")["iv"] == caught
     tips = pc.read("[...document.querySelectorAll('#stat-chart text[data-tip]')].map(e => e.dataset.tip)")
     assert len(tips) == 5 and "Trained with a Bottle Cap. It was 12." in tips, tips
+
+    # A level that it gains while the pop-up is open, and a low window
+    pc.save("bulba", iv=caught, level=12)
+    pc.db.add_item("bottle-cap", 2)
+    pc.open("bulba", "Stats")
+    pc.window.resize(1180, 500)
+    pc.click("#use-cap")
+    QTest.qWait(420)
+    pc.shows("#cap-picker[open]")
+    assert pc.read("document.querySelector('.caps').getBoundingClientRect().bottom < innerHeight - 12")
+    status = pc.read("document.querySelector('#cap-picker [role=\"status\"]').textContent")
+    assert status == "", f"the result of another Pokémon: {status}"
+    pc.window.resize(*SIZES[0])
+    pc.save("bulba", level=40)
+    pc.click('.cap-corner[data-stat="atk"]')
+    pc.click("#confirm-ok")
+    pc.until(lambda: corners()["atk"][1], False, "Attack can still improve")
+    defense = PokemonObject(**pc.saved("bulba")).stats["def"]
+    pc.point('.cap-corner[data-stat="def"]')
+    pc.until(lambda: (shown().get("def") or "0").split()[0], str(defense), "Defense at the new level")
+    pc.press(Key.Key_Escape)
+    pc.gone()
 
     # From the Bag, which opens the PC on this tab. The one in battle gets better at once.
     bag_page = pc.window.webview_items.page()

@@ -285,10 +285,13 @@ body:not(.ankimon-sprites-hidden) .marks .locked { position: absolute; width: 1p
 .change button { flex: none; }
 
 /* Stats, evolution and the rest */
-#chart-choice { width: 112px; margin-inline: auto; font-size: 0.94rem; }
-/* The name of the chart in the middle, and the caps in the corner */
-.chart-head { position: relative; }
-#use-cap { position: absolute; top: 0; right: 0; min-height: 34px; padding: 0 10px 0 8px; }
+#chart-choice { width: 190px; margin-inline: auto; font-size: 0.94rem; }
+.chart-place { position: relative; }
+#use-cap { position: absolute; z-index: 1; top: 8px; right: 0; min-height: 34px; padding: 0 10px 0 8px; }
+/* Beside the largest sprites only 38px are free. */
+@media (min-height: 720px) and (min-width: 761px) {
+    body:not(.ankimon-sprites-hidden) #use-cap { flex-direction: column; gap: 1px; padding: 5px 4px 4px; }
+}
 .friendship { margin-bottom: 14px; }
 .friendship p { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.94rem; }
 .friendship b { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
@@ -424,10 +427,13 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
    as large as its canvas. Each corner has its words outside of the line. */
 :is(#use-cap, .caps > *) { display: flex; align-items: center; gap: 7px; }
 :is(#use-cap, .caps) img, .cap-flying { width: 30px; height: 28px; image-rendering: pixelated; }
-:is(#use-cap, .caps) span { display: none; }  /* Their names, for when sprites are hidden */
+/* Their names, which can be seen when sprites are hidden */
+:is(#use-cap, .caps) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :is(#use-cap, .caps) b { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-bright); }
-#cap-picker > * { width: min-content; overflow: hidden auto; scrollbar-width: none; }
-#cap-picker > *::-webkit-scrollbar { display: none; }
+#cap-picker > * { width: min-content; }
+/* The caps stay in sight in a low window. */
+@media (max-height: 575px) { .cap-scroll { min-height: 0; margin-inline: -9px; overflow: hidden auto; scrollbar-width: none; } .cap-scroll .cap-chart { margin-inline: 0; } }
+.cap-scroll::-webkit-scrollbar { display: none; }
 #cap-picker[open] ~ #confirm > * { width: min(100%, 396px); }  /* As wide as the pop-up under it */
 #cap-picker h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; overflow-wrap: anywhere; }
 #cap-picker header button { flex: none; }
@@ -444,17 +450,17 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .cap-corner:not(.aimed) b :not(:first-child) { display: none; }
 #cap-picker [data-stat]:disabled { pointer-events: none; }
 .cap-corner:disabled { color: var(--text-main); }
-.caps { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 8px; }
+.caps { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 8px; }
 .caps button { min-height: 38px; padding: 0 12px 0 9px; }
+.caps p { position: relative; }
 .caps .none > * { opacity: 0.4; }
 
 /* Without sprites */
 .ankimon-sprites-hidden :is(#pc-lock img, .mon .picture, #empty img, #pc-picture, .evo-tile, .evo-choice .picture, .item img, #held-item img) { display: none; }
 .ankimon-sprites-hidden :is(#use-cap, .caps, .cap-chart) img { display: none; }
-.ankimon-sprites-hidden :is(#use-cap, .caps) span { display: block; }
+.ankimon-sprites-hidden :is(#use-cap, .caps) span { position: static; width: auto; height: auto; clip-path: none; }
 .ankimon-sprites-hidden #use-cap { padding-left: 10px; }
-.ankimon-sprites-hidden #use-cap b { display: none; }  /* Both don't fit beside the name of the chart. */
-.ankimon-sprites-hidden #chart-choice { width: 100px; }
+.ankimon-sprites-hidden #use-cap b { display: none; }  /* Both don't fit beside the HP. */
 .ankimon-sprites-hidden .evo-choice { justify-content: center; min-height: 84px; }
 .ankimon-sprites-hidden .evo-tree .evo-stage b { grid-column: 2; margin-left: 0; }
 .ankimon-sprites-hidden { --rows: 7; }  /* Lower tiles */

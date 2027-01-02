@@ -240,7 +240,7 @@ They make a Pokémon count as if it had perfect IVs, so its stats and CP go up f
 | Gold Bottle Cap | All six stats | 30,000¥ |
 
 1. Open **Ankimon → Collection → Pokémon PC**, click the Pokémon and open the **Stats** tab.
-2. Click the cap in the top right corner. You only see it while you have one and the Pokémon has a stat below 31.
+2. Click the cap beside your Pokémon's picture. You only see it while you have one and the Pokémon has a stat below 31.
 3. Point at a stat to see what it is now and what it will be, then click it. For all six stats, click the gold cap below.
 4. Press **Train**. Until then nothing is used up.
 

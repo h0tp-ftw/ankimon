@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "profile.js"
 TEAM_JS = ROOT / "src" / "Ankimon" / "ankimon_profile_web" / "team.js"
 PC_JS = ROOT / "src" / "Ankimon" / "ankimon_pc_web" / "pc.js"
-PC_EVOLUTION_JS = PC_JS.with_name("evolution.js")
+PC_PARTS = [PC_JS.with_name(name) for name in ("evolution.js", "bottle-caps.js")]
 HISTORY_JS = ROOT / "src" / "Ankimon" / "ankimon_mobile_web" / "history.js"
 NODE = shutil.which("node")
 
@@ -91,8 +91,9 @@ def test_pc_builds_its_page_without_html():
     """Nicknames, item names and moves can all come from an imported save."""
     source = PC_JS.read_text(encoding="utf-8")
 
+    page = source + "".join(part.read_text(encoding="utf-8") for part in PC_PARTS)
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
-        assert sink not in source + PC_EVOLUTION_JS.read_text(encoding="utf-8")
+        assert sink not in page
     assert "node.textContent = value" in source
 
 

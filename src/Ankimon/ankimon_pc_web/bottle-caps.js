@@ -77,7 +77,7 @@
         let mon = null;
         let opened = 0;
         let caps = [];      // What was in the bag when it opened, with what is left: {item, n, count, place}
-        let corners = [];   // {stat, button, now, solid, reach, shown, step, next, turn}
+        let corners = [];   // {stat, button, now, best, solid, reach, shown, step, next, turn}
         let aim = null;     // What the mouse or the keyboard is on: a stat or ALL_SIX
         let asked = null;   // What the player has to confirm
         let sent = null;    // What a cap is being used on
@@ -140,11 +140,13 @@
                 button.disabled = !isOpen;
                 button.setAttribute('aria-label', `${stat.n} ${stat.value}${isOpen ? `, ${stat.best} with a ${capFor(stat.k).n}` : ''}`);
             }
-            for (const {item, count, place: part} of caps) {
+            for (const {item, n, count, place: part} of caps) {
                 const isOpen = item === GOLD ? canUse(ALL_SIX) : corners.some(({stat}) => canUse(stat.k));
                 part.lastElementChild.textContent = `×${count}`;
                 part.classList.toggle('none', !isOpen);
-                if (item === GOLD) part.disabled = !isOpen;
+                if (item !== GOLD) continue;
+                part.disabled = !isOpen;
+                part.setAttribute('aria-label', `All six with a ${n}. You have ${count}.`);
             }
             draw();
         }
@@ -257,6 +259,9 @@
                 used(about, answer);
                 if (!mon) return;  // It closed before the end.
                 mon = answer.details;
+                // It can have gained a level in the meantime.
+                for (const one of corners) show(one, mon.stats.find(({k}) => k === one.stat.k));
+                paintPortrait();
                 for (const one of caps) one.count = mon.caps.find(({item}) => item === one.item)?.count || 0;
                 close.focus();  // So that one more Enter never uses one more cap
                 play();
@@ -277,9 +282,9 @@
         // ---------------- The pop-up ----------------
         function buildCorner(id, i) {
             const stat = mon.stats.find(({k}) => k === id);
-            const now = el('span');
+            const [now, best] = [el('span'), el('span', {text: number(stat.best)})];
             const button = el('button', {class: 'cap-corner px-tile', 'data-stat': id}, breakable(stat.n),
-                el('b', {}, now, el('i', {class: 'px-arrow solid'}), el('span', {text: number(stat.best)})));
+                el('b', {}, now, el('i', {class: 'px-arrow solid'}), best));
             const [x, y] = corner(i, 1);
             // Clear of the lines, which are slanted at the sides
             const away = (x === X ? 5 : 14) * Math.sign(y - Y);
@@ -287,7 +292,12 @@
             button.style.top = `${(y + 0.5 + away) * PIXEL}px`;
             button.classList.toggle('above', y < Y);
             const share = stat.iv / PERFECT;
-            return {stat, button, now, solid: share, reach: share, shown: stat.value, step: 1, next: stat, turn: 0};
+            return {stat, button, now, best, solid: share, reach: share, shown: stat.value, step: 1, next: stat, turn: 0};
+        }
+
+        function show(one, stat) {
+            one.stat = stat;
+            one.best.textContent = number(stat.best);
         }
 
         // The gold one is a button, because it goes to no corner.
@@ -296,7 +306,7 @@
             setSprite(picture, cap.sprite);
             const isGold = cap.item === GOLD;
             const words = [picture, el('span', {text: cap.n}), el('b')];
-            return {...cap, place: isGold ? el('button', {class: 'px-button', 'data-stat': ALL_SIX, 'aria-label': `All six with a ${cap.n}`}, ...words) : el('p', {}, ...words)};
+            return {...cap, place: isGold ? el('button', {class: 'px-button', 'data-stat': ALL_SIX}, ...words) : el('p', {}, ...words)};
         }
 
         // Twice as large if it fits, so that its pixels stay square. Its middle is what can be seen.
@@ -316,6 +326,7 @@
             mon = details;
             opened = performance.now();
             [aim, asked, sent, sparks] = [null, null, null, []];
+            popUp.querySelector('[role="status"]').textContent = '';
             // A long name without a space starts on the same line.
             popUp.querySelector('h3').replaceChildren('Train\u00a0', ...nameNodes(mon.name, mon.shiny, mon.gift));
             caps = mon.caps.map(buildCap);
@@ -337,6 +348,8 @@
         popUp.addEventListener('focusin', ({target}) => {
             if (!document.documentElement.hasAttribute('data-mouse')) pointAt(pickOf(target));
         });
+        // "Match Anki" can change the colors at any time.
+        new MutationObserver(() => { if (mon) draw(); }).observe(document.documentElement, {attributeFilter: ['data-theme']});
         popUp.addEventListener('close', () => {
             mon = null;
             clearInterval(clock);

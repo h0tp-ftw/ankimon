@@ -631,6 +631,7 @@
         $('make-active').setAttribute('aria-disabled', Boolean(unusable));
         $('make-active').setAttribute('aria-description', unusable);
         paintEvolve();  // It takes some of the room that the tab has.
+        paintCap(mon);
         fitChart();
         fitEntry();
         fitEvolutions();
@@ -725,25 +726,27 @@
             el('button', {class: 'px-button', 'data-act': 'take-back', 'data-key': 'take-back', text: 'Take back'}))];
     }
 
-    function statsTab({caps, stats}) {
+    function statsTab() {
         return [
-            el('div', {class: 'chart-head'},
-                el('button', {id: 'chart-choice', class: 'px-stepper', 'data-act': 'chart', 'data-key': 'chart'},
-                    el('span', {class: 'px-arrow solid previous'}), el('span', {class: 'choice'}), el('span', {class: 'px-arrow solid next'})),
-                capButton(caps, stats)),
-            el('div', {id: 'stat-chart', class: 'px-chart'}),
+            el('button', {id: 'chart-choice', class: 'px-stepper', 'data-act': 'chart', 'data-key': 'chart'},
+                el('span', {class: 'px-arrow solid previous'}), el('span', {class: 'choice'}), el('span', {class: 'px-arrow solid next'})),
+            el('div', {class: 'chart-place'}, el('div', {id: 'stat-chart', class: 'px-chart'})),
         ];
     }
 
-    // While a cap in the bag would make a stat better
-    function capButton([cap], stats) {
-        if (!cap || stats.every(({iv}) => iv >= CHARTS[IVS].best)) return null;
+    // With the stats, and while a cap in the bag would make one better. It is in the corner of
+    // the picture, or of the chart when sprites are hidden.
+    function paintCap({caps: [cap], stats}) {
+        $('use-cap')?.remove();
+        if (state.tab !== 'stats' || !cap || stats.every(({iv}) => iv >= CHARTS[IVS].best)) return;
         const image = el('img', {alt: ''});
         setSprite(image, cap.sprite);
-        return el('button', {
-            id: 'use-cap', class: 'px-button', 'data-act': 'use-cap', 'data-key': 'use-cap',
-            'data-tip': `Use a ${cap.n}.`, 'data-tip-below': true, 'aria-label': `Use a ${cap.n}`,
-        }, image, el('span', {text: 'Bottle Cap'}), el('b', {text: `×${number(cap.count)}`}));
+        const isBare = document.body.classList.contains('ankimon-sprites-hidden');
+        const place = isBare ? $('stat-chart').parentElement : $('pc-picture');
+        place.append(el('button', {
+            id: 'use-cap', class: 'px-button', 'data-key': 'use-cap', 'data-tip': `Use a ${cap.n}.`, 'aria-label': `Use a ${cap.n}`,
+            onclick: () => bottleCaps.open(state.details),
+        }, image, el('span', {text: 'Bottle Cap'}), el('b', {text: `×${number(cap.count)}`})));
     }
 
     // As large as the panel allows
@@ -1208,7 +1211,6 @@
         'take-back': () => act(state.details, 'takeBack', expected(state.details)),
         pick: ({species}) => pick(Number(species)),
         'copy-gift-id': () => act(state.details, 'copyGiftId'),
-        'use-cap': () => bottleCaps.open(state.details),
         chart: (_, target) => turnChart(target.closest('.previous') ? -1 : 1),
     };
 
@@ -1247,7 +1249,7 @@
         box.style.width = `${Math.ceil(width + 2 * (left - box.getBoundingClientRect().left))}px`;
     }
 
-    // Above the part, or below it when there is no room or something that matters
+    // Above the part, or below it when there is no room
     function openTip() {
         if (!tipped?.isConnected) return tipFor(null);
         const box = $('tip');
@@ -1260,7 +1262,7 @@
         const part = tipped.getBoundingClientRect();
         const {width, height} = box.getBoundingClientRect();
         const left = (part.left + part.right - width) / 2;
-        const top = 'tipBelow' in tipped.dataset ? 0 : part.top - height - 6;
+        const top = part.top - height - 6;
         box.style.left = `${Math.round(Math.max(8, Math.min(left, innerWidth - width - 8)))}px`;
         box.style.top = `${Math.round(top >= 8 ? top : part.bottom + 6)}px`;
         return undefined;
@@ -1318,9 +1320,10 @@
             const near = closest(scope.querySelectorAll(group));
             if (near && (dy || !near.aside)) return near.control;
         }
-        // The caps are in a corner of the chart, and so not right below the choice of the chart.
-        if (dy > 0 && from === $('chart-choice') && $('use-cap')) return $('use-cap');
-        if (dy < 0 && from === $('use-cap')) return $('chart-choice');
+        // In the corner of the picture, the caps are far to the side of the tabs under it.
+        const caps = scope.querySelector('#pc-picture #use-cap');
+        if (caps && dy < 0 && from.matches('[data-tab]')) return caps;
+        if (caps && dy > 0 && from === caps) return $('panel-tabs').querySelector('[aria-current="true"]');
         const controls = [...scope.querySelectorAll('button:not(:disabled), select, input')].filter((control) => (
             isVisible(control) && !control.closest('[inert]') && !control.matches('.slide')
             // One way into the box, the lists and the tabs: the current one.
