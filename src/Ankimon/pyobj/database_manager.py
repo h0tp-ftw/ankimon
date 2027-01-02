@@ -31,7 +31,13 @@ from ..resources import (
     team_pokemon_path as team_path,
 )
 from ..functions.gift_lock import UNLOCK_LEVEL, unlock_level, why_locked
-from ..functions.ivs import TRAINED, add_training, counted_ivs, trained_stats
+from ..functions.ivs import (
+    BEST_IV,
+    TRAINED,
+    add_training,
+    counted_ivs,
+    trained_stats,
+)
 
 
 # --- Thread-safe connection layer (Stage A scaffolding) --------------------
@@ -2707,9 +2713,13 @@ class AnkimonDB:
         return cursor.fetchone() is not None
 
     def best_iv_total(self, pokedex_ids) -> Optional[int]:
-        """The highest sum of IVs among the owned Pokémon with one of these ids."""
+        """The highest sum of IVs among the owned Pokémon with one of these ids.
+
+        As everywhere, a stat that a Bottle Cap trained counts as the best one.
+        """
         total = " + ".join(
-            f"json_extract(data, '$.iv.{stat}')"
+            f"CASE WHEN json_extract(data, '$.{TRAINED}') LIKE '%\"{stat}\"%' "
+            f"THEN {BEST_IV} ELSE json_extract(data, '$.iv.{stat}') END"
             for stat in ("hp", "atk", "def", "spa", "spd", "spe")
         )
         cursor = self.execute(
