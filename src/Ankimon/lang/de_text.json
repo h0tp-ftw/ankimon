@@ -48,6 +48,8 @@
   "cures_confusion": "Heilt Verwirrung.",
   "cures_any": "Behebt alle Statusprobleme.",
   "cures_any_and_heals": "Füllt alle KP auf und behebt alle Statusprobleme.",
+  "trains_one_iv": "Ein Statuswert eines Pokémon zählt so, als wäre sein DV 31.",
+  "trains_all_ivs": "Alle sechs Statuswerte eines Pokémon zählen so, als wären ihre DV 31.",
   "battle_item_escape": "Sofort fliehen",
   "battle_item_ball": "Fangchance {chance} %",
   "battle_item_ball_wait": "Nächste Runde",

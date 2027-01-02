@@ -1,5 +1,7 @@
 """Item restrictions shared by the Bag, PC and held-item persistence."""
 
+from ..services import services
+from .ivs import BOTTLE_CAP, BOTTLE_CAPS, GOLD_BOTTLE_CAP
 from .status_cures import STATUS_CURE_ITEMS, cures_status, item_key
 
 KUBFU_SCROLLS = ("scroll-of-darkness", "scroll-of-waters")
@@ -30,6 +32,16 @@ _UNAVAILABLE_EQUIPMENT = frozenset(
 )
 
 
+# In lang/, because the games' own texts only say that the caps are pretty.
+_BOTTLE_CAP_EFFECTS = {BOTTLE_CAP: "trains_one_iv", GOLD_BOTTLE_CAP: "trains_all_ivs"}
+
+
+def bottle_cap_summary(name: str) -> str:
+    """What a Bottle Cap does, in the player's language, or ""."""
+    effect = _BOTTLE_CAP_EFFECTS.get(item_key(name))
+    return services.translator.translate(effect) if effect else ""
+
+
 def is_unavailable_berry_or_gem(name: str) -> bool:
     """Temporary restriction until the effects tracked in #1174 are available.
 
@@ -49,7 +61,11 @@ def is_unavailable_consumable(name: str) -> bool:
 
 def is_non_holdable(name: str) -> bool:
     """Reject new assignments without preventing removal from older saves."""
-    return item_key(name) in BAG_ONLY_ITEMS or is_unavailable_consumable(name)
+    return (
+        item_key(name) in BAG_ONLY_ITEMS
+        or item_key(name) in BOTTLE_CAPS
+        or is_unavailable_consumable(name)
+    )
 
 
 def is_unavailable_in_picker(name: str) -> bool:

@@ -48,6 +48,8 @@
   "cures_confusion": "혼란 상태를 회복한다.",
   "cures_any": "모든 상태 이상을 회복한다.",
   "cures_any_and_heals": "HP와 상태 이상을 모두 회복한다.",
+  "trains_one_iv": "포켓몬의 능력치 하나의 개체값을 31로 계산한다.",
+  "trains_all_ivs": "포켓몬의 능력치 여섯 개 모두의 개체값을 31로 계산한다.",
   "battle_item_escape": "바로 도망가기",
   "battle_item_ball": "포획률 {chance}%",
   "battle_item_ball_wait": "다음 턴",

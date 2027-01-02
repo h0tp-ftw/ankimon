@@ -452,6 +452,19 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The **Stats** tab has the same chart as the Ankidex. Its arrows change it to the IVs and
   the EVs. IVs of 31 and EVs of 252 are green, as they can't get better, and an arrow
   shows what the nature raises and lowers.
+- While a Bottle Cap in the bag would make a stat better, the **Stats** tab has the cap in
+  the corner of the Pokémon's picture. Beside the chart and its name it was too cramped, and
+  the tabs leave no room beside **Evolution**. Only 38px are free beside the largest sprites,
+  so the count is under the cap there. Without sprites it is in the corner of the chart.
+- It opens the chart once more, large and with the Pokémon in the middle (`bottle-caps.js`).
+  The first version was a table with seven rows, and too much to read for one small decision.
+  The shape says how perfect each stat is. A number is only there for the stat under the
+  cursor, as the shape and a number for how high a stat is would contradict each other.
+- A click on a stat or its mark on the line, or on the gold cap for all six, asks first,
+  because a cap is rare and can't be taken back. Then the cap flies there, the corner snaps
+  to the edge and the number counts up. The pop-up stays open for the next one. Nothing
+  crosses the Pokémon: bands of light looked like a broken picture.
+- A trained stat is a green 31 on the IVs chart, and its tip has the IV it was caught with.
 - The **Evolution** tab is a tree: the stages before this Pokémon, itself, and all that it
   can become (`evolution.js`). It has the tiles, the links, the silhouettes and the
   scrambled names of the Discovery Map. A link is dashed until that step can happen, and

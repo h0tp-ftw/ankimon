@@ -1631,6 +1631,227 @@ def items(pc):
     holds(None, "Give an item", 2, 1)
 
 
+def bottle_caps(pc):
+    """Use a Bottle Cap and then a gold one, from the Stats tab and from the Bag (#1583)."""
+    from Ankimon.functions.ivs import counted_ivs
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+    caught = {"hp": 31, "atk": 12, "def": 7, "spa": 20, "spd": 3, "spe": 25}
+
+    def corners():
+        """The numbers at each corner, or None, and whether a cap can go there."""
+        return pc.read(
+            "Object.fromEntries([...document.querySelectorAll('.cap-corner')].map(corner => {"
+            " const numbers = corner.querySelector('b');"
+            " const shown = getComputedStyle(numbers).visibility === 'hidden' ? null"
+            "   : [...numbers.children].filter(e => e.getClientRects().length).map(e => e.textContent).filter(Boolean).join(' ');"
+            " return [corner.dataset.stat, [shown, !corner.disabled]]; }))"
+        )
+
+    def shown():
+        return {stat: numbers for stat, (numbers, _) in corners().items() if numbers}
+
+    def asks(title, text):
+        pc.says("#confirm-title", title)
+        assert pc.text("#confirm-text") == text, pc.text("#confirm-text")
+        pc.focused("Cancel")
+
+    def ivs():
+        while pc.text("#chart-choice .choice") != "IVs":
+            pc.click("#chart-choice .next")
+        numbers = pc.all("#stat-chart .value")
+        return dict(zip(("hp", "atk", "def", "spe", "spd", "spa"), map(int, numbers)))
+
+    def resize(size):
+        """A click must not aim at where a part was before."""
+        pc.window.resize(*size)
+        pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.settle()
+
+    def bag(bottle_caps, gold_ones):
+        found = pc.owned("bottle-cap"), pc.owned("gold-bottle-cap")
+        assert found == (bottle_caps, gold_ones), found
+
+    pc.save("crab", iv=caught)
+    pc.open("crab", "Stats")
+    place = "JSON.stringify(document.querySelector('#stat-chart').getBoundingClientRect())"
+    chart = pc.read(place)
+    assert not pc.visible("#use-cap")  # Nothing to use
+    pc.db.add_item("bottle-cap", 2)
+    pc.db.add_item("gold-bottle-cap", 1)
+    pc.js("window.liveRefreshPc()")
+    pc.says("#use-cap b", "×2")
+    assert pc.all("#use-cap", "data-tip") == ["Use a Bottle Cap."]
+    assert pc.read(place) == chart  # It is in the corner, and takes no room.
+    pc.click("#panel-tabs .px-tab", "Moves")
+    pc.shows("#use-cap", False)
+    pc.click("#panel-tabs .px-tab", "Stats")
+    attack = int(pc.all("#stat-chart .value")[1])
+
+    pc.click("#use-cap")
+    pc.says("#cap-title", "Train\u00a0Crabominable")
+    pc.focused("Close")
+    assert shown() == {} and {stat for stat, (_, is_open) in corners().items() if not is_open} == {"hp"}, corners()
+    QTest.qWait(420)  # The second half of a double click does nothing.
+    pc.picture("bottle-cap")
+    pc.point('.cap-corner[data-stat="atk"]')
+    pc.until(lambda: list(shown()), ["atk"], "numbers only for the stat under the mouse")
+    now, best = map(int, shown()["atk"].split())
+    assert now == attack < best
+    pc.picture("bottle-cap-aim")
+    # A cap is only used after a yes.
+    question = f"It will go from {now} to {best}, using up a Bottle Cap."
+    pc.click('.cap-corner[data-stat="atk"]')
+    asks("Train Attack?", question)
+    pc.picture("bottle-cap-question")
+    pc.press(Key.Key_Return)
+    pc.gone("#confirm[open]")
+    assert pc.visible("#cap-picker[open]")
+    bag(2, 1)
+    assert "hyper_trained" not in pc.saved("crab")
+    # The mark on the line does the same as the name, and nothing is between the two.
+    marks = pc.read(
+        "(() => { const chart = document.querySelector('.cap-chart canvas'), box = chart.getBoundingClientRect();"
+        " const size = box.width / chart.width, {data} = chart.getContext('2d').getImageData(0, 0, chart.width, chart.height);"
+        " return [...document.querySelectorAll('.cap-dot:not([hidden])')].map(dot => {"
+        " const {x, y, width, height} = dot.getBoundingClientRect(), stat = dot.dataset.stat;"
+        " const name = document.querySelector(`.cap-corner[data-stat=${stat}]`).getBoundingClientRect();"
+        " const [left, top] = [x + width / 2, y + height / 2], isAbove = name.y < top;"
+        " const at = [left - box.x, top - box.y].map(value => Math.floor(value / size));"
+        " const isDrawn = [-2, 2].every(away => data[((at[1] + away) * chart.width + at[0] + away) * 4 + 3] === 255);"
+        " const way = Array.from({length: 60}, (_, i) => i).filter(i => isAbove ? top - i > name.bottom - 9 : top + i < name.top + 9);"
+        " const found = way.map(i => document.elementFromPoint(left, top + (isAbove ? -i : i))?.closest('[data-stat]')?.dataset.stat);"
+        " return [stat, isDrawn, way.length > 15 && found.every(one => one === stat)]; }); })()"
+    )
+    assert marks == [[stat, True, True] for stat in ("atk", "def", "spe", "spd", "spa")], marks
+    pc.point('.cap-dot[data-stat="spd"]')
+    pc.until(lambda: list(shown()), ["spd"], "numbers for the mark under the mouse")
+    look = "getComputedStyle(document.querySelector('.cap-corner[data-stat=\"%s\"]')).backgroundColor"
+    assert pc.read(look % "spd") != pc.read(look % "def")
+    pc.picture("bottle-cap-mark")
+    pc.click('.cap-dot[data-stat="spd"]')
+    pc.says("#confirm-title", "Train Sp. Def?")
+    pc.click("#confirm [data-close]")
+    pc.gone("#confirm[open]")
+    assert pc.read("document.activeElement.dataset.stat") == "spd"
+    bag(2, 1)
+    pc.click('.cap-corner[data-stat="atk"]')
+    asks("Train Attack?", question)
+    assert pc.read("document.querySelector('#confirm-ok').className") == "px-button primary"
+    pc.click("#confirm-ok")
+    pc.until(lambda: corners()["atk"], [str(best), False], "Attack")
+    pc.focused("Close")  # One more Enter must not use one more cap.
+    bag(1, 1)
+    record = pc.saved("crab")
+    assert record["iv"] == caught and record["hyper_trained"] == ["atk"]
+    pc.says("#pc-cp", f"{cp(record):,}")
+    assert pc.all(".caps b") == ["×1", "×1"]
+
+    # The gold one with the keyboard, also in a narrow window
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.focused("use-cap")
+    for size in (*SIZES[1:], SIZES[0]):
+        resize(size)
+        if not pc.visible("#use-cap"):  # The details close when the window gets narrow.
+            pc.click('.mon[data-id="crab"]')
+            pc.shows("#use-cap")
+        # It is in the corner of the picture, and covers nothing of the largest Pokémon.
+        corner = "document.querySelector('#use-cap').getBoundingClientRect()"
+        picture = "document.querySelector('#pc-picture').getBoundingClientRect()"
+        half = 96 if pc.read(f"{picture}.height") >= 192 else 48  # Of a sprite that fills its picture
+        assert pc.read(f"{corner}.left - {picture}.left - {picture}.width / 2") >= half - 1
+        assert pc.read(f"{corner}.bottom <= {picture}.bottom"), (size, pc.read(f"[JSON.stringify({corner}), JSON.stringify({picture}), document.querySelector('#use-cap').innerHTML]"))
+        pc.js("document.querySelector('#panel-tabs [aria-current=\"true\"]').focus()")
+        pc.press(Key.Key_Up)
+        pc.focused("use-cap")
+        pc.press(Key.Key_Down)
+        pc.focused("Stats")
+    pc.press(Key.Key_Up, Key.Key_Return)
+    pc.focused("Close")
+    QTest.qWait(420)
+    gold = "document.activeElement.dataset.stat === 'all'"
+    for _ in range(6):
+        if pc.read(gold):
+            break
+        pc.press(Key.Key_Down)
+    assert pc.read(gold), pc.focus()
+    pc.until(lambda: sorted(shown()), sorted(caught.keys() - {"hp", "atk"}), "what the gold one does")
+    pc.press(Key.Key_Return)
+    asks("Train all six?", "This will make every stat perfect and use up your Gold Bottle Cap.")
+    pc.press(Key.Key_Right)
+    pc.focused("confirm-ok")
+    pc.press(Key.Key_Return)
+    pc.until(lambda: [is_open for _, is_open in corners().values()], [False] * 6, "corners")
+    pc.until(lambda: pc.all(".caps b"), ["×1", "×0"], "caps")
+    pc.picture("bottle-cap-gold")
+    bag(1, 0)
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.shows("#use-cap", False)  # One cap is left, but there is nothing to gain.
+    pc.focused("Stats")
+    pc.until(ivs, dict.fromkeys(SIX, 31), "the IVs on the chart")
+    assert pc.saved("crab")["iv"] == caught
+    tips = pc.read("[...document.querySelectorAll('#stat-chart text[data-tip]')].map(e => e.dataset.tip)")
+    assert len(tips) == 5 and "Trained with a Bottle Cap. It was 12." in tips, tips
+
+    # A level that it gains while the pop-up is open, and a low window
+    pc.save("bulba", iv=caught, level=12)
+    pc.db.add_item("bottle-cap", 2)
+    pc.open("bulba", "Stats")
+    resize((1180, 500))
+    pc.click("#use-cap")
+    QTest.qWait(420)
+    pc.shows("#cap-picker[open]")
+    assert pc.read("document.querySelector('.caps').getBoundingClientRect().bottom < innerHeight - 12")
+    status = pc.read("document.querySelector('#cap-picker [role=\"status\"]').textContent")
+    assert status == "", f"the result of another Pokémon: {status}"
+    resize(SIZES[0])
+    pc.save("bulba", level=40)
+    pc.click('.cap-corner[data-stat="atk"]')
+    pc.click("#confirm-ok")
+    pc.until(lambda: corners()["atk"][1], False, "Attack can still improve")
+    defense = PokemonObject(**pc.saved("bulba")).stats["def"]
+    pc.point('.cap-corner[data-stat="def"]')
+    pc.until(lambda: (shown().get("def") or "0").split()[0], str(defense), "Defense at the new level")
+    pc.press(Key.Key_Escape)
+    pc.gone()
+
+    # From the Bag, which opens the PC on this tab. The one in battle gets better at once.
+    bag_page = pc.window.webview_items.page()
+    pc.window.pending_view = "owned"
+    pc.window.load_screen("items")
+
+    def in_the_bag(script):
+        return _run_javascript(bag_page, f"(() => {{ {script} }})()")
+
+    tile = "const tile = [...document.querySelectorAll('.item-tile')].find(e => e.textContent.includes('Bottle Cap'));"
+    assert _wait_until(lambda: in_the_bag(f"{tile} tile?.click(); return Boolean(tile);"), 5)
+    use = "document.querySelector('#use-btn')"
+    assert _wait_until(lambda: in_the_bag(f"return {use}.textContent.startsWith('Use in the Pokémon PC');"), 3), in_the_bag(f"return {use}.textContent")
+    pc.picture("bottle-cap-bag")
+    in_the_bag(f"{use}.click();")
+    assert _wait_until(lambda: pc.window.current_screen == "pc", 3), pc.window.current_screen
+    main = pc.services.main_pokemon
+    before = dict(main.stats)
+    pc.open("active")
+    assert pc.read("document.querySelector('#panel-tabs [aria-current=\"true\"]').textContent") == "Stats"
+    pc.click("#use-cap")
+    QTest.qWait(420)
+    assert pc.all(".caps b") == ["×1"]  # No gold one
+    pc.click('.cap-dot[data-stat="spe"]')
+    pc.click("#confirm-ok")
+    pc.until(lambda: pc.owned("bottle-cap"), 0, "caps")
+    pc.until(lambda: corners()["spe"][1], False, "Speed can still improve")
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.shows("#use-cap", False)
+    saved = pc.saved("active")
+    assert saved["hyper_trained"] == ["spe"] == list(main.hyper_trained)
+    assert counted_ivs(main)["spe"] == 31 and main.stats["spe"] > before["spe"]
+    assert {**main.stats, "spe": 0} == {**before, "spe": 0}
+
+
 def favorite_cards(pc):
     """Favorites, the best friend and gifts are on a card, and one light passes over all cards."""
     def look(key, part=""):
@@ -2842,7 +3063,8 @@ def sizes(pc, look_of):
     # The most that the Moves tab can have, below a gold name
     moves = ["dragonclaw", "swordsdance", "slash", "dragonbreath"]
     change = {"before": ["flamethrower", "airslash", *moves[2:]], "after": moves}
-    pc.save("ember", attacks=moves, locked_moves=["dragonclaw"], last_auto_moves=change)
+    # Another part can have given it 31 everywhere, which leaves nothing to train.
+    pc.save("ember", attacks=moves, locked_moves=["dragonclaw"], last_auto_moves=change, iv=STARS["ember"]["ivs"])
     pc.save("filler-156", level=36)
     settings = pc.services.settings
     settings.set("gui.web_theme", "dark" if look_of == "no-sprites" else look_of)
@@ -2882,6 +3104,23 @@ def sizes(pc, look_of):
         look(f"{name}-stats")
         pc.click("#chart-choice .next")
         look(f"{name}-ivs")
+        # With the caps in the corner, and with the most that their pop-up can have
+        for cap in ("bottle-cap", "gold-bottle-cap"):
+            pc.db.add_item(cap, 1)
+        pc.js("window.liveRefreshPc()")
+        pc.shows("#use-cap")
+        look(f"{name}-ivs-cap")
+        pc.click("#use-cap")
+        pc.shows("#cap-picker")
+        QTest.qWait(420)
+        look(f"{name}-cap-picker")
+        pc.click('.caps [data-stat="all"]')
+        pc.shows("#confirm")
+        look(f"{name}-cap-question")
+        pc.press(Key.Key_Escape, Key.Key_Escape)
+        pc.gone()
+        for cap in ("bottle-cap", "gold-bottle-cap"):
+            pc.db.update_item_quantity(cap, -pc.owned(cap))
         pc.click("#chart-choice .previous")
         pc.click("#panel-tabs .px-tab", "About")
         look(f"{name}-about")
@@ -3061,7 +3300,7 @@ def filters_pop_up(pc, look):
 PARTS = (
     boxes, another_size, pictures_stay, animations, sorting, filters, long_menu, covered_columns, slid_by_hand, choosing, gold_frame, double_clicks, in_a_narrow_window, commands,
     locks, locks_off, take_back, teach, picker_keys, forget, lost_for_good,
-    items, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
+    items, bottle_caps, favorite_cards, favorite_and_name, make_active, release, trade, level_lock, evolution, day_and_night,
     details, at_level_100, focus_stays, html_names, shiny_names, changes_elsewhere,
     coming_back, another_save, from_narrow_to_wide, odd_sizes, large_windows, sizes_dark, sizes_light, sizes_no_sprites,
 )  # fmt: skip

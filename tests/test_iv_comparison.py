@@ -72,6 +72,19 @@ def test_only_a_higher_total_than_the_best_of_the_line_counts(owned):
     assert _is_stronger(db, RATTATA, _iv(4)), "the best one was released"
 
 
+def test_a_stat_that_a_bottle_cap_trained_counts_as_31(owned):
+    db, add = owned
+    add("mine", _iv(10))
+    wild = {**_iv(10), "hp": 31}
+    assert _is_stronger(db, RATTATA, wild)
+    db.save_pokemon({**db.get_pokemon("mine"), "hyper_trained": ["atk"]})
+    assert db.get_pokemon("mine")["iv"] == _iv(10)
+    assert not _is_stronger(db, RATTATA, wild), "a tie"
+    assert _is_stronger(db, RATTATA, {**wild, "spa": 11})
+    db.save_pokemon({**db.get_pokemon("mine"), "hyper_trained": list(STATS)})
+    assert not _is_stronger(db, RATTATA, _iv(31))
+
+
 def test_a_form_belongs_to_the_line_of_its_species(owned):
     db, add = owned
     add("cloak", _iv(5), TRASH_BURMY)

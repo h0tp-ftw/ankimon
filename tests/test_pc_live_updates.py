@@ -18,6 +18,7 @@ def shell(shop_obj):  # noqa: F811
         current_screen="pc",
         ready_screens={"pc"},
         pending_pc_pokemon=None,
+        pending_pc_tab=None,
         pc_data=MagicMock(),
         webview_pc=SimpleNamespace(page=lambda: page),
         _invalidate_pokemon_cache=lambda: None,
@@ -45,11 +46,20 @@ def test_an_evolution_opens_the_new_pokemon_once(shell):
     shell.refresh()
     shell.refresh()
     # One call for the evolution: a refresh beside it would open the old box again.
-    assert _visits(shell.scripts) == [None, {"show": "riolu"}, None]
+    visit = {"show": "riolu", "tab": None}
+    assert _visits(shell.scripts) == [None, visit, None]
 
 
 def test_every_visit_reads_the_save_again(shell):
     """Settings, another save and a trade can have changed everything on the page."""
     shell.push_screen_data()
     shell.pc_data.forget.assert_called_once_with()
-    assert _visits(shell.scripts) == [{"show": None}]
+    assert _visits(shell.scripts) == [{"show": None, "tab": None}]
+
+
+def test_a_bottle_cap_in_the_bag_opens_the_stats_tab_once(shell):
+    shell.pending_pc_tab = "stats"
+    shell.push_screen_data()
+    shell.push_screen_data()
+    visits = [visit["tab"] for visit in _visits(shell.scripts)]
+    assert visits == ["stats", None]

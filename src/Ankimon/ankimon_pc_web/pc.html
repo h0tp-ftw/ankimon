@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261227.3">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261227.1">
-    <link rel="stylesheet" href="pc.css?v=20261227.6">
+    <link rel="stylesheet" href="pc.css?v=20270102">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -206,6 +206,19 @@
         </div>
     </dialog>
 
+    <!-- Which stat a Bottle Cap goes to (bottle-caps.js) -->
+    <dialog id="cap-picker" class="pop-up" aria-labelledby="cap-title">
+        <div class="px-box">
+            <header>
+                <h3 id="cap-title"></h3>
+                <button class="px-button" data-close>Close</button>
+            </header>
+            <div class="cap-scroll"><div class="cap-chart"><canvas aria-hidden="true"></canvas><img alt="" draggable="false"></div></div>
+            <div class="caps"></div>
+            <p class="sr-only" role="status"></p>
+        </div>
+    </dialog>
+
     <dialog id="rename-dialog" class="pop-up" aria-labelledby="rename-title">
         <form class="px-box" method="dialog">
             <h3 id="rename-title"></h3>
@@ -235,7 +248,8 @@
     <script src="../ankimon_items_web/nav-switcher.js?v=20261225"></script>
     <script src="sky.js?v=20261225"></script>
     <script src="evolution.js?v=20261227.3"></script>
+    <script src="bottle-caps.js?v=20270102"></script>
     <script src="../web/pixel-chains.js?v=20261227"></script>
-    <script src="pc.js?v=20261227.3"></script>
+    <script src="pc.js?v=20270102"></script>
 </body>
 </html>

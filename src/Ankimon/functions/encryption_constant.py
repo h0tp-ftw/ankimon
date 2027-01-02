@@ -5,9 +5,9 @@ for one of them: where a Spinda's spots go (``spinda.py``), and also what a
 Wurmple, Dunsparce or Tandemaus evolves into (``evolution_by_constant``).
 
 It is calculated, not saved, so Pokémon caught before this existed have one too.
-Nothing may therefore rewrite a caught Pokémon's IVs, gender or nature. If Bottle
-Caps or Mints are added, do as the games do: keep the original value, record the
-change beside it, and use that only when calculating stats.
+Nothing may therefore rewrite a caught Pokémon's IVs, gender or nature. Bottle Caps
+do as the games do: they keep the original value and record the change beside it, only
+for calculating stats (``ivs.py``). If Mints are added, they have to do the same.
 """
 
 from .encounter_data import ALL_NATURES

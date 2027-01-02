@@ -463,7 +463,8 @@ def test_details(pc, settings, at):
     assert [stat["k"] for stat in mon["stats"]] == list(SIX)
     assert [stat["nature"] for stat in mon["stats"]] == [0, 1, 0, -1, 0, 0]
     hp = {"k": "hp", "n": "HP", "value": 119, "iv": 31, "ev": 0, "nature": 0}
-    assert mon["stats"][0] == hp
+    assert mon["stats"][0] == {**hp, "caught_iv": None, "best": 119}
+    assert mon["caps"] == []
     assert [move["locked"] for move in mon["moves"]] == [False, False, True, False]
     assert mon["moves"][1] == {
         "m": "airslash",
@@ -874,6 +875,121 @@ def test_give_and_take(pc):
     assert pc.take_item("snorlax")["message"] == "Snorlax doesn't hold an item."
     assert saved("snorlax")["held_item"] is None
     assert saved("snorlax")["locked_moves"] == ["tackle"]
+
+
+# ---------------- Bottle Caps ----------------
+def owned(item):
+    return (services.db.get_item(item) or {"quantity": 0})["quantity"]
+
+
+def training_notes():
+    """What is kept for after a visit to an older Ankimon."""
+    rows = services.db.execute(
+        "SELECT json_extract(data, '$.hyper_trained') FROM pokemon_history"
+    )
+    return [json.loads(row[0]) for row in rows.fetchall()]
+
+
+def test_a_bottle_cap_trains_one_stat(pc):
+    spread = {"hp": 3, "atk": 14, "def": 31, "spa": 0, "spd": 9, "spe": 20}
+    pc.add("garchomp", level=100, iv=spread, locked_moves=["tackle"])
+    pc.add("garchomp", "other", level=100, iv=dict.fromkeys(SIX, 15))
+    services.db.add_item("bottle-cap", 2)
+    before = pc.details("garchomp")
+    assert [(cap["item"], cap["count"]) for cap in before["caps"]] == [("bottle-cap", 2)]
+    assert pc.ids(sort="iv") == ["other", "garchomp"]
+
+    answer = pc.train("garchomp", "bottle-cap", "atk")
+    assert answer["message"] == "Garchomp's Attack IV counts as 31 now."
+    attack = answer["details"]["stats"][1]
+    assert (attack["iv"], attack["caught_iv"]) == (31, 14)
+    # As much as the page had promised. Nothing else changed.
+    assert attack["value"] == before["stats"][1]["best"] > before["stats"][1]["value"]
+    assert answer["details"]["stats"][2:] == before["stats"][2:]
+    assert answer["details"]["caps"][0]["count"] == owned("bottle-cap") == 1
+    record = saved("garchomp")
+    assert record["iv"] == spread and record["hyper_trained"] == ["atk"]
+    assert record["cp"] == answer["details"]["cp"] > before["cp"]
+    assert record["cp"] == calculate_cp_from_dict({**record, "iv": {**spread, "atk": 31}})
+    assert record["locked_moves"] == ["tackle"] and training_notes() == [["atk"]]
+    # The box sorts by what the chart shows.
+    assert pc.tile("garchomp")["v"] == f"{record['cp']:,}"
+    assert pc.ids(sort="iv") == ["garchomp", "other"]
+
+
+def test_a_gold_bottle_cap_trains_all_six(pc):
+    pc.add("pidgey", nickname="Ace", iv={**dict.fromkeys(SIX, 1), "spe": 31})
+    services.db.add_item("bottle-cap", 1)
+    services.db.add_item("gold-bottle-cap", 1)
+    answer = pc.train("pidgey", "gold-bottle-cap", "")
+    assert answer["message"] == "All of Ace's IVs count as 31 now."
+    assert [stat["iv"] for stat in answer["details"]["stats"]] == [31] * 6
+    # It was caught with this one.
+    assert answer["details"]["stats"][5]["caught_iv"] is None
+    assert (owned("gold-bottle-cap"), owned("bottle-cap")) == (0, 1)
+    assert saved("pidgey")["hyper_trained"] == ["hp", "atk", "def", "spa", "spd"]
+
+
+@pytest.mark.parametrize(
+    "cap, stat, reason",
+    [
+        ("bottle-cap", "spe", "wouldn't change anything"),  # Caught with 31
+        ("bottle-cap", "def", "wouldn't change anything"),  # Trained
+        ("bottle-cap", "luck", "wouldn't change anything"),
+        ("bottle-cap", "", "wouldn't change anything"),
+        ("gold-bottle-cap", "", "no Gold Bottle Cap left"),
+        ("potion", "atk", "can't train"),
+    ],
+)
+def test_a_cap_that_cannot_be_used_is_kept(pc, cap, stat, reason):
+    pc.add("pidgey", iv={**dict.fromkeys(SIX, 1), "spe": 31}, hyper_trained=["def"])
+    for item in ("bottle-cap", "potion"):
+        services.db.add_item(item, 1)
+    before = saved("pidgey")
+    answer = pc.train("pidgey", cap, stat)
+    assert answer["ok"] is False and reason in answer["message"]
+    assert saved("pidgey") == before
+    assert (owned("bottle-cap"), owned("potion")) == (1, 1)
+
+
+def test_a_failed_save_costs_neither_the_cap_nor_the_training(pc, monkeypatch):
+    pc.add("pidgey")
+    services.db.add_item("bottle-cap", 1)
+    before = saved("pidgey")
+    with monkeypatch.context() as broken:
+        broken.setattr(services.db, "_obfuscate", MagicMock(side_effect=OSError("full")))
+        assert pc.train("pidgey", "bottle-cap", "atk")["ok"] is False
+    assert saved("pidgey") == before and owned("bottle-cap") == 1
+    assert training_notes() == []
+    assert pc.train("pidgey", "bottle-cap", "atk")["ok"]
+    assert owned("bottle-cap") == 0
+
+
+def test_training_counts_in_the_battle_that_is_on(pc, monkeypatch):
+    from Ankimon import battle_loop, poke_engine_hooks
+    from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+    pc.add("snorlax", level=100, iv=dict.fromkeys(SIX, 0), main=True)
+    live = services.main_pokemon = PokemonObject(**saved("snorlax"))
+    services.db.add_item("gold-bottle-cap", 1)
+    told = []
+    monkeypatch.setattr(battle_loop, "_state", SimpleNamespace(new_state="battle"))
+    monkeypatch.setattr(
+        poke_engine_hooks,
+        "sync_active_pokemon_stats",
+        lambda state, main: told.append((state, dict(main.stats))),
+    )
+    services.reviewer = SimpleNamespace(refresh_hud=lambda: told.append("hud"))
+    hp, full = live.current_hp, live.max_hp
+    answer = pc.train("snorlax", "gold-bottle-cap", "")
+    shown = {stat["k"]: stat["value"] for stat in answer["details"]["stats"]}
+    assert told == [("battle", shown), "hud"]
+    assert live.stats == shown and live.cp == answer["details"]["cp"]
+    assert (live.current_hp, live.max_hp) == (hp, full + 31)
+    # The next save of the one in battle keeps it.
+    services.db.save_main_pokemon(live.to_dict())
+    assert saved("snorlax")["hyper_trained"] == list(SIX)
+    assert saved("snorlax")["iv"] == dict.fromkeys(SIX, 0)
 
 
 # ---------------- Goodbyes ----------------

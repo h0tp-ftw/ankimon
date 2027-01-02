@@ -5,6 +5,7 @@ from aqt.qt import QDialog, QLabel, Qt, QVBoxLayout
 from PyQt6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QLineEdit
 
 from ..functions.gui_functions import set_window_icon
+from ..functions.ivs import counted_ivs
 from ..functions.pokedex_functions import search_pokedex
 from ..functions.url_functions import open_browser_window
 
@@ -42,6 +43,7 @@ def export_to_pkmn_showdown():
 
     pokemon_type_text = " ".join(t.capitalize() for t in main_pokemon.type)
     exported_ev = _export_evs(main_pokemon.ev)
+    exported_iv = counted_ivs(main_pokemon)
 
     # Format the Pokemon info
     pokemon_info = "{} ({})\nAbility: {}\nLevel: {}\nType: {}\nEVs: {} HP / {} Atk / {} Def / {} SpA / {} SpD / {} Spe\nIVs: {} HP / {} Atk / {} Def / {} SpA / {} SpD / {} Spe ".format(
@@ -56,12 +58,12 @@ def export_to_pkmn_showdown():
         exported_ev["spa"],
         exported_ev["spd"],
         exported_ev["spe"],
-        main_pokemon.iv["hp"],
-        main_pokemon.iv["atk"],
-        main_pokemon.iv["def"],
-        main_pokemon.iv["spa"],
-        main_pokemon.iv["spd"],
-        main_pokemon.iv["spe"],
+        exported_iv["hp"],
+        exported_iv["atk"],
+        exported_iv["def"],
+        exported_iv["spa"],
+        exported_iv["spd"],
+        exported_iv["spe"],
     )
     for attack in main_pokemon.attacks:
         pokemon_info += f"\n- {attack}"
@@ -150,7 +152,7 @@ def export_all_pkmn_showdown():
                 pokemon_type_text = " ".join(t.capitalize() for t in pokemon_type)
                 pokemon_attacks = pokemon["attacks"]
                 pokemon_ev = _export_evs(pokemon["ev"])
-                pokemon_iv = pokemon["iv"]
+                pokemon_iv = counted_ivs(pokemon)
 
                 if pokemon["nickname"]:
                     pokemon_name_and_nickname = (
@@ -231,7 +233,7 @@ def flex_pokemon_collection():
                 pokemon_type_text = " ".join(t.capitalize() for t in pokemon_type)
                 pokemon_attacks = pokemon["attacks"]
                 pokemon_ev = pokemon["ev"]
-                pokemon_iv = pokemon["iv"]
+                pokemon_iv = counted_ivs(pokemon)
 
                 if pokemon["nickname"]:
                     pokemon_name_and_nickname = (

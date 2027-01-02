@@ -331,6 +331,13 @@ def test_the_live_pokemon_knows_if_it_is_a_gift(collection_dialog, gift):
     assert (main.gift_id, main.gift_from) == gift
 
 
+def test_switching_keeps_what_bottle_caps_trained(collection_dialog):
+    main, db = _call(collection_dialog, _stored_pokemon(hyper_trained=["spe"]))
+    assert main.hyper_trained == ("spe",)
+    main, db = _call(collection_dialog, _stored_pokemon())
+    assert main.hyper_trained == ()
+
+
 def test_switch_preserves_wounded_hp(collection_dialog):
     """A wounded Pokemon is not silently full-healed by being made main."""
     main, db = _call(collection_dialog, _stored_pokemon())

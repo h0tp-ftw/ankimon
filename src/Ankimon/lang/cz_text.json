@@ -48,6 +48,8 @@
   "cures_confusion": "Léčí zmatení.",
   "cures_any": "Léčí jakýkoli stavový problém.",
   "cures_any_and_heals": "Plně obnoví HP a vyléčí jakýkoli stavový problém.",
+  "trains_one_iv": "Jedna statistika Pokémona se počítá, jako by její IV byla 31.",
+  "trains_all_ivs": "Všech šest statistik Pokémona se počítá, jako by jejich IV byly 31.",
   "battle_item_escape": "Ihned utéct",
   "battle_item_ball": "Šance chycení {chance} %",
   "battle_item_ball_wait": "Příští kolo",

@@ -73,7 +73,7 @@ def test_the_page_calls_only_slots_that_exist():
     bridge = (ADDON / "ankimon_pc_web" / "pc_bridge.py").read_text(encoding="utf-8")
 
     slots = set(re.findall(r"@pyqtSlot\([^\n]*\)\n    def (\w+)\(", bridge))
-    called = set(re.findall(r"\b(?:call\(|act\([\w.]+, )'(\w+)'", page))
+    called = set(re.findall(r"\b(?:call\(|(?:act|ask)\([\w.]+, )'(\w+)'", page))
     assert called and called == slots
     pushed = {"initializePc", "liveRefreshPc", "refreshPcSprites"}
     assert pushed == set(re.findall(r"window\.(\w+Pc\w*)\(", shell))

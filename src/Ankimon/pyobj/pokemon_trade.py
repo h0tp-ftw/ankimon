@@ -70,6 +70,14 @@ from ..functions.gift_lock import (
     unlock_level,
 )
 from ..functions.gui_functions import set_window_icon
+from ..functions.ivs import (
+    ALL_TRAINED,
+    TRAINED,
+    add_training,
+    counted_ivs,
+    stats_in,
+    training_number,
+)
 from .animation import Animation
 from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
 
@@ -1751,18 +1759,32 @@ def check_and_award_monthly_pokemon(logger, defer=True, *, reclaim=False):
         logger.log("error", f"Error starting monthly check: {e}")
 
 
-def split_lock(code):
-    """The normal code in that of a locked gift, and the trainer level it needs, or 0.
+def split_code(code):
+    """The normal code in one that says more, the trainer level that the Pokémon needs, or
+    0, and the ``training_number`` of what Bottle Caps trained, or 0.
 
-    A locked one has "-201,<level>," in place of "-200,". Older versions of Ankimon can't
-    read that. They would not notice another number at the end, and lose the lock.
+    A locked gift has "-201,<level>," in place of "-200,", and a trained Pokémon has
+    "-202,<training>,<level or 0>,". Older versions of Ankimon can't read that. They would
+    not notice another number at the end, and lose what it says.
     """
-    start, _, rest = str(code).strip().partition(",")
-    level, _, rest = rest.partition(",")
-    if start.strip() == "-201" and level.strip().isdecimal():
-        if is_unlock_level(int(level)):
-            return f"-200,{rest}", int(level)
-    return code, 0
+    start, *rest = (part.strip() for part in str(code).strip().split(","))
+    extra = {"-201": 1, "-202": 2}.get(start)
+    if not extra or len(rest) < extra or not all(n.isdecimal() for n in rest[:extra]):
+        return code, 0, 0
+    *training, level = map(int, rest[:extra])
+    training = training[0] if training else 0
+    if start == "-202" and not 1 <= training <= ALL_TRAINED:
+        return code, 0, 0
+    if not (is_unlock_level(level) or (training and level == 0)):
+        return code, 0, 0
+    return ",".join(["-200", *rest[extra:]]), level, training
+
+
+def _join_code(numbers, level, training):
+    """The opposite of ``split_code``. ``numbers`` is what follows "-200,"."""
+    if training:
+        return f"-202,{training},{level},{numbers}"
+    return f"-201,{level},{numbers}" if level else f"-200,{numbers}"
 
 
 def _with_lock(name, level):
@@ -1773,16 +1795,17 @@ def _with_lock(name, level):
 
 
 def parse_to_canonical(code_str):
-    """The numbers of a code in one order, or None. The last one of a locked gift is its
-    trainer level, so that the passwords only fit if both players see the same lock."""
+    """The numbers of a code in one order, or None. A locked gift ends with its trainer
+    level, and a trained Pokémon with that and its training, so that the passwords only fit
+    if both players see the same."""
     if not code_str:
         return None
-    code_str, lock = split_lock(code_str)
+    code_str, lock, training = split_code(code_str)
     parts = [p.strip() for p in code_str.strip().split(",") if p.strip()]
     if not parts:
         return None
     try:
-        if parts[0] == "-201":  # With a level that can't be
+        if parts[0] in ("-201", "-202"):  # With a level or training that can't be
             return None
         if parts[0] == "-200":
             if len(parts) < 18:
@@ -1812,8 +1835,10 @@ def parse_to_canonical(code_str):
         attacks = attacks[:4]
 
         canonical = [species_id, level, gender, shiny] + evs + ivs + [nature] + attacks
-        if lock:
+        if lock or training:
             canonical.append(lock)
+        if training:
+            canonical.append(training)
         return ",".join(map(str, canonical))
     except Exception:
         return None
@@ -1821,8 +1846,10 @@ def parse_to_canonical(code_str):
 
 class PokemonTrade:
     TRADE_VERSION = "02"
-    # With a locked gift. Older versions refuse it and ask for an update.
+    # With a locked gift, and with a trained Pokémon. Older versions refuse them and ask for
+    # an update.
     LOCKED_TRADE_VERSION = "03"
+    TRAINED_TRADE_VERSION = "04"
 
     def __init__(
         self,
@@ -1859,8 +1886,11 @@ class PokemonTrade:
         self.pokeapi_db_path = pokeapi_db_path
         self.moves_file_path = moves_file_path
         self.pokedex_path = pokedex_path
-        # The trainer level that this Pokémon needs. Also for who gets it.
-        self.unlock_level = unlock_level(services.db.get_pokemon(individual_id) or {})
+        record = services.db.get_pokemon(individual_id) or {}
+        # The trainer level that this Pokémon needs, and what Bottle Caps trained. Who gets
+        # it gets both, too.
+        self.unlock_level = unlock_level(record)
+        self.training = training_number(record)
         self.trade_version = self.TRADE_VERSION
         self.check_and_trade()
 
@@ -2049,9 +2079,9 @@ class PokemonTrade:
         )
         self.legacy_checkbox.setFont(QFont("Arial", 10))
         self.trade_code_layout.addWidget(self.legacy_checkbox)
-        # An older version can't know about the lock. Never show it here: it has no parent
-        # yet, and would be a window of its own.
-        if self.unlock_level:
+        # An older version can't know about the lock or the training. Never show it here: it
+        # has no parent yet, and would be a window of its own.
+        if self.unlock_level or self.training:
             self.legacy_checkbox.hide()
 
         self.your_code_label = QLabel("Your Trade Code:")
@@ -2079,9 +2109,8 @@ class PokemonTrade:
             if self.legacy_checkbox.isChecked():
                 code = f"{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.attack_ids()}"
             else:
-                code = f"-200,{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.format_nature()},{self.attack_ids()}"
-            if self.unlock_level:
-                code = code.replace("-200,", f"-201,{self.unlock_level},", 1)
+                numbers = f"{self.id},{self.level},{self.format_gender()},{self.format_shiny()},{self.ev_string()},{self.iv_string()},{self.format_nature()},{self.attack_ids()}"
+                code = _join_code(numbers, self.unlock_level, self.training)
             self.trade_code_display.setText(code)
 
         self.legacy_checkbox.stateChanged.connect(lambda _: update_my_trade_code())
@@ -2138,12 +2167,17 @@ class PokemonTrade:
         self.trade_code_input.hide()
         self.trade_button.hide()
 
-        has_lock = bool(split_lock(code1)[1] or split_lock(code2)[1])
-        self.trade_version = (
-            self.LOCKED_TRADE_VERSION if has_lock else self.TRADE_VERSION
-        )
+        (_, lock1, training1), (_, lock2, training2) = map(split_code, (code1, code2))
+        says_more = True
+        if training1 or training2:
+            self.trade_version = self.TRAINED_TRADE_VERSION
+        elif lock1 or lock2:
+            self.trade_version = self.LOCKED_TRADE_VERSION
+        else:
+            self.trade_version = self.TRADE_VERSION
+            says_more = False
         # Check if we should use legacy hashing (checkbox checked OR either code is unversioned)
-        is_legacy = not has_lock and (
+        is_legacy = not says_more and (
             self.legacy_checkbox.isChecked()
             or (not code1.startswith("-200"))
             or (not code2.startswith("-200"))
@@ -2233,6 +2267,7 @@ class PokemonTrade:
         if their_version != self.trade_version:
             showWarning(
                 f"Trade incompatible due to Ankimon trade versions. \n\nYour version: {self.trade_version}, partner's version: {their_version}.\n\nPlease get the latest version of Ankimon for both users!"
+                "\n\nIf you both have it, one of the Pokémon changed after its code was sent. Copy both codes again."
             )
             return
 
@@ -2256,7 +2291,7 @@ class PokemonTrade:
         showInfo("Trade code copied to clipboard!")
 
     def _name_with_lock(self, name, pokemon_id, code):
-        return _with_lock(_local_species_name(name, pokemon_id), split_lock(code)[1])
+        return _with_lock(_local_species_name(name, pokemon_id), split_code(code)[1])
 
     def update_other_pokemon_sprite(self, code):
         from PyQt6.QtGui import QPixmap
@@ -2396,7 +2431,7 @@ class PokemonTrade:
     def confirm_trade(self, parent_window):
         from PyQt6.QtWidgets import QMessageBox
 
-        code, lock = split_lock(self.trade_code_input.text())
+        code, lock, training = split_code(self.trade_code_input.text())
         name = "the other Pokémon"
         parts = [p.strip() for p in code.split(",")]
         if len(parts) > 0:
@@ -2422,6 +2457,10 @@ class PokemonTrade:
             question += (
                 f"\n\nTo use {name}, you need trainer level {lock}. You are at {level}."
             )
+        if training:
+            count = len(stats_in(training))
+            what = f"{count} stats that Bottle Caps" if count > 1 else "stat that a Bottle Cap"
+            question += f"\n\n{name} keeps the {what} trained."
         msg.setText(question)
         msg.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
@@ -2431,9 +2470,11 @@ class PokemonTrade:
             self.trade_pokemon_in(self.trade_code_input.text())
 
     def trade_pokemon_in(self, number_code):
-        code, lock = split_lock(number_code.strip())
+        code, lock, training = split_code(number_code.strip())
         try:
-            numbers = [int(num) for num in code.split(",")]
+            # Like parse_to_canonical, which made the password. If only this failed on a
+            # comma at the end, the partner could finish the trade and this player not.
+            numbers = [int(num) for num in code.split(",") if num.strip()]
             if len(numbers) < 16:
                 showWarning("Code is incomplete.")
                 return
@@ -2448,11 +2489,11 @@ class PokemonTrade:
                     "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
                 )
                 return
-            self.process_trade(numbers, lock)
+            self.process_trade(numbers, lock, training)
         except ValueError:
             showWarning("Please enter a valid Pokémon Code!")
 
-    def process_trade(self, numbers, lock=0):
+    def process_trade(self, numbers, lock=0, training=0):
         from ..functions.pokedex_functions import search_pokedex, get_all_pokemon_moves
         import random
 
@@ -2535,7 +2576,7 @@ class PokemonTrade:
                     details["baseStats"]["hp"],
                     level,
                     ev_stats,
-                    iv_stats,
+                    counted_ivs({"iv": iv_stats, TRAINED: stats_in(training)}),
                     pokemon_id=pokemon_id,
                     pokemon_name=details["name"],
                 ),
@@ -2552,6 +2593,7 @@ class PokemonTrade:
             }
             if lock:
                 new_pokemon[UNLOCK_LEVEL] = lock
+            add_training(new_pokemon, stats_in(training))
             new_pokemon["xp"] = 0
             # Without a held item of its own, it could get a copy of another one's.
             add_missing_fields(new_pokemon)

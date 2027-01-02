@@ -614,3 +614,141 @@ def test_a_code_with_a_lock_that_cannot_be_is_refused(open_window, level):
     trade = open_window(id=133, name="Eevee")
     assert trade.enter(f"-201,{level},{MY_CODE[5:]}") is None
     assert trade.messages == ["Invalid trade code format. Please check the code."]
+
+
+# ---------------- What Bottle Caps trained (#1583) ----------------
+ATTACK_AND_SPEED = 0b100010
+TRAINED_CODE = MY_CODE.replace("-200,", f"-202,{ATTACK_AND_SPEED},0,").replace("31,31,31,31,31,31", "9,8,7,6,5,4")
+
+
+@pytest.fixture
+def trained_players(open_window):
+    """Two players: the first has a trained Pikachu, and the second an Eevee."""
+    db = open_window().db
+    spread = dict(zip(("hp", "atk", "def", "spa", "spd", "spe"), (9, 8, 7, 6, 5, 4)))
+
+    def players(eevee=None, **pikachu):
+        record = {**db.get_pokemon("traded"), "iv": spread, "hyper_trained": ["atk", "spe"]}
+        db.save_pokemon({**record, **pikachu})
+        other = {"individual_id": "eevee", "id": 133, "name": "Eevee", "level": 30}
+        db.save_pokemon({**other, **(eevee or {})})
+        attacks = ["tackle", "tailwhip", "growl", "swift"]
+        return open_window(iv=spread), open_window(**other, attacks=attacks)
+
+    return players
+
+
+def received(player, name):
+    """The newest Pokémon of this name in the save, which both players share here."""
+    old = {"traded", "eevee"}
+    (mon,) = [m for m in player.db.get_all_pokemon() if m["name"] == name and m["individual_id"] not in old]
+    return mon
+
+
+def test_what_bottle_caps_trained_goes_to_the_new_owner(trained_players):
+    from Ankimon.business import calculate_cp_from_dict
+    from Ankimon.functions.ivs import training_number
+
+    mine, theirs = trained_players()
+    assert mine.code() == TRAINED_CODE and mine.window.legacy_checkbox.isHidden()
+    assert theirs.code().startswith("-200,133,")
+    for_them, for_me = mine.enter(theirs.code()), theirs.enter(mine.code())
+    assert for_them[-2:] == for_me[-2:] == "04"
+    assert finish(theirs, for_them) == "Successfully traded for Pikachu!"
+    question = "Are you sure you want to trade your Eevee for Pikachu?"
+    assert theirs.questions == [f"{question}\n\nPikachu keeps the 2 stats that Bottle Caps trained."]
+    pikachu = received(theirs, "Pikachu")
+    assert pikachu["hyper_trained"] == ["atk", "spe"]
+    # With the IVs that it was caught with, as for its first owner
+    assert list(pikachu["iv"].values()) == [9, 8, 7, 6, 5, 4]
+    caught_so = {**pikachu, "iv": {**pikachu["iv"], "atk": 31, "spe": 31}}
+    del caught_so["hyper_trained"]
+    assert calculate_cp_from_dict(pikachu) == calculate_cp_from_dict(caught_so)
+    assert finish(mine, for_me) == "Successfully traded for Eevee!"
+    assert "hyper_trained" not in received(mine, "Eevee")
+    # It can go on to a third player.
+    assert training_number(pikachu) == ATTACK_AND_SPEED
+
+
+def test_trained_hp_arrives_full(trained_players):
+    from Ankimon.functions.battle_functions import calculate_hp
+
+    mine, theirs = trained_players(hyper_trained=["hp"])
+    theirs.enter(mine.code())
+    assert finish(theirs, mine.enter(theirs.code())) == "Successfully traded for Pikachu!"
+    pikachu = received(theirs, "Pikachu")
+    full = calculate_hp(pikachu["stats"]["hp"], 20, pikachu["ev"], {"hp": 31})
+    assert pikachu["current_hp"] == full > calculate_hp(pikachu["stats"]["hp"], 20, pikachu["ev"], pikachu["iv"])
+
+
+def test_both_can_be_trained_and_one_can_be_locked(trained_players):
+    mine, theirs = trained_players(
+        unlock_level=50, eevee={"hyper_trained": ["hp", "atk", "def", "spa", "spd", "spe"]}
+    )
+    assert mine.code().startswith(f"-202,{ATTACK_AND_SPEED},50,25,")
+    assert theirs.code().startswith("-202,63,0,133,")
+    for_them, for_me = mine.enter(theirs.code()), theirs.enter(mine.code())
+    assert theirs.window.other_pokemon_name_label.text().endswith("level 50 to use it.")
+    assert finish(theirs, for_them) == "Successfully traded for Pikachu!"
+    pikachu = received(theirs, "Pikachu")
+    assert (pikachu["unlock_level"], pikachu["hyper_trained"]) == (50, ["atk", "spe"])
+    assert finish(mine, for_me) == "Successfully traded for Eevee!"
+    assert len(received(mine, "Eevee")["hyper_trained"]) == 6
+
+
+@pytest.mark.parametrize(
+    "edited",
+    [
+        TRAINED_CODE.replace(f"-202,{ATTACK_AND_SPEED},0,", "-200,"),  # Cut out
+        TRAINED_CODE.replace(f"-202,{ATTACK_AND_SPEED},", "-202,63,"),  # More
+        TRAINED_CODE.replace(",0,25,", ",7,25,", 1),  # A lock that isn't there
+    ],
+)
+def test_training_that_is_changed_in_the_code_stops_the_trade(trained_players, edited):
+    mine, theirs = trained_players()
+    for_them = mine.enter(theirs.code())
+    theirs.enter(edited)
+    for password in (for_them, for_them[:-2] + theirs.window.trade_version):
+        assert finish(theirs, password).startswith(("Trade incompatible", "Incorrect password"))
+    assert sorted(names_on_disk(mine.db)) == ["Eevee", "Pikachu"]
+
+
+def test_a_version_without_bottle_caps_is_told_to_update(trained_players):
+    """2.9.2 and older take the code for one from before the versions, or refuse it."""
+    mine, theirs = trained_players()
+    for_them = mine.enter(theirs.code())
+    codes = sorted([mine.code(), theirs.code()])
+    digest = hashlib.sha256("|".join(codes).encode()).hexdigest()
+    for half in (digest[:32], digest[32:]):
+        for version in ("02", "03"):
+            assert "get the latest version" in finish(mine, half + version)
+        assert half != for_them[:-2]
+    assert sorted(names_on_disk(mine.db)) == ["Eevee", "Pikachu"]
+
+
+@pytest.mark.parametrize("start", ["0,0", "64,0", "-1,0", "x,0", ",0", "34,1000", "34,-1", "34,x", "34,"])
+def test_a_code_with_training_that_cannot_be_is_refused(open_window, start):
+    trade = open_window(id=133, name="Eevee")
+    assert trade.enter(f"-202,{start},{MY_CODE[5:]}") is None
+    assert trade.messages == ["Invalid trade code format. Please check the code."]
+
+
+@pytest.mark.parametrize("end", [",", " , ", ",,"])
+@pytest.mark.parametrize("training", [["atk"], []])
+def test_a_comma_at_the_end_of_a_code_does_not_stop_one_side(trained_players, end, training):
+    """The password fitted, so the partner could finish and this player could not."""
+    mine, theirs = trained_players(hyper_trained=training)
+    for_them, for_me = mine.enter(theirs.code()), theirs.enter(mine.code() + end)
+    assert finish(mine, for_me) == "Successfully traded for Eevee!"
+    assert finish(theirs, for_them) == "Successfully traded for Pikachu!"
+    assert received(theirs, "Pikachu").get("hyper_trained", []) == training
+
+
+def test_training_after_the_code_was_sent_says_that_it_changed(trained_players, open_window):
+    """Both are up to date then, so asking for an update alone would lead nowhere."""
+    mine, theirs = trained_players(hyper_trained=[])
+    for_me = theirs.enter(mine.code())
+    mine.db.save_pokemon({**mine.db.get_pokemon("traded"), "hyper_trained": ["atk"]})
+    later = open_window(iv=mine.window.iv)
+    later.enter(theirs.code())
+    assert "changed after its code was sent" in finish(later, for_me)

@@ -48,6 +48,8 @@
   "cures_confusion": "混乱を治す。",
   "cures_any": "すべての状態異常を治す。",
   "cures_any_and_heals": "HPをすべて回復し、すべての状態異常を治す。",
+  "trains_one_iv": "ポケモンの能力1つの個体値を31として計算する。",
+  "trains_all_ivs": "ポケモンの能力6つすべての個体値を31として計算する。",
   "battle_item_escape": "すぐに逃げる",
   "battle_item_ball": "捕獲率{chance}%",
   "battle_item_ball_wait": "次のターン",
