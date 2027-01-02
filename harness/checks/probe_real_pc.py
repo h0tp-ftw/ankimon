@@ -1662,6 +1662,12 @@ def bottle_caps(pc):
         numbers = pc.all("#stat-chart .value")
         return dict(zip(("hp", "atk", "def", "spe", "spd", "spa"), map(int, numbers)))
 
+    def resize(size):
+        """A click must not aim at where a part was before."""
+        pc.window.resize(*size)
+        pc.until(lambda: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.settle()
+
     def bag(bottle_caps, gold_ones):
         found = pc.owned("bottle-cap"), pc.owned("gold-bottle-cap")
         assert found == (bottle_caps, gold_ones), found
@@ -1720,9 +1726,7 @@ def bottle_caps(pc):
     pc.gone()
     pc.focused("use-cap")
     for size in (*SIZES[1:], SIZES[0]):
-        pc.window.resize(*size)
-        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-        pc.settle()
+        resize(size)
         if not pc.visible("#use-cap"):  # The details close when the window gets narrow.
             pc.click('.mon[data-id="crab"]')
             pc.shows("#use-cap")
@@ -1769,14 +1773,14 @@ def bottle_caps(pc):
     pc.save("bulba", iv=caught, level=12)
     pc.db.add_item("bottle-cap", 2)
     pc.open("bulba", "Stats")
-    pc.window.resize(1180, 500)
+    resize((1180, 500))
     pc.click("#use-cap")
     QTest.qWait(420)
     pc.shows("#cap-picker[open]")
     assert pc.read("document.querySelector('.caps').getBoundingClientRect().bottom < innerHeight - 12")
     status = pc.read("document.querySelector('#cap-picker [role=\"status\"]').textContent")
     assert status == "", f"the result of another Pokémon: {status}"
-    pc.window.resize(*SIZES[0])
+    resize(SIZES[0])
     pc.save("bulba", level=40)
     pc.click('.cap-corner[data-stat="atk"]')
     pc.click("#confirm-ok")
