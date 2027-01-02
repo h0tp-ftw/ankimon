@@ -609,6 +609,7 @@ class Reviewer_Manager:
             self.settings.get("gui.reviewer_text_message_box"),
             self.settings.get("gui.review_hp_bar_thickness"),
             self.settings.get("gui.xp_bar_location"),
+            self.settings.compute_special_variable("view_main_front"),
             # Anki's theme drives a class on the HUD, so a theme flip has to
             # invalidate the repaint cache or the HUD keeps the old palette
             # until some other piece of state happens to change.
