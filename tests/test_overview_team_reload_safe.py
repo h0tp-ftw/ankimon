@@ -225,3 +225,82 @@ def test_build_card_html_escapes_type_string(monkeypatch):
 
     assert "<script>" not in html_out
     assert "&lt;script&gt;" in html_out
+
+
+def _make_mw(state):
+    calls = []
+    return (
+        SimpleNamespace(
+            state=state,
+            deckBrowser=SimpleNamespace(refresh=lambda: calls.append("deckBrowser")),
+            overview=SimpleNamespace(refresh=lambda: calls.append("overview")),
+        ),
+        calls,
+    )
+
+
+def test_refresh_team_overview_refreshes_deck_browser_when_enabled(monkeypatch):
+    services = _fresh_services(monkeypatch)
+    services.settings = _settings(True)
+    hooks = _fresh_hooks()
+    mod = _exec_overview_team(monkeypatch, hooks)
+    mw, calls = _make_mw("deckBrowser")
+    sys.modules["aqt"].mw = mw
+
+    mod.refresh_team_overview()
+    assert calls == ["deckBrowser"]
+
+
+def test_refresh_team_overview_refreshes_overview_when_enabled(monkeypatch):
+    services = _fresh_services(monkeypatch)
+    services.settings = _settings(True)
+    hooks = _fresh_hooks()
+    mod = _exec_overview_team(monkeypatch, hooks)
+    mw, calls = _make_mw("overview")
+    sys.modules["aqt"].mw = mw
+
+    mod.refresh_team_overview()
+    assert calls == ["overview"]
+
+
+def test_refresh_team_overview_skips_during_review(monkeypatch):
+    services = _fresh_services(monkeypatch)
+    services.settings = _settings(True)
+    hooks = _fresh_hooks()
+    mod = _exec_overview_team(monkeypatch, hooks)
+    mw, calls = _make_mw("review")
+    sys.modules["aqt"].mw = mw
+
+    mod.refresh_team_overview()
+    assert calls == []
+    mod.refresh_team_overview(force=True)
+    assert calls == []
+
+
+def test_refresh_team_overview_respects_setting_unless_forced(monkeypatch):
+    services = _fresh_services(monkeypatch)
+    services.settings = _settings(False)
+    hooks = _fresh_hooks()
+    mod = _exec_overview_team(monkeypatch, hooks)
+    mw, calls = _make_mw("deckBrowser")
+    sys.modules["aqt"].mw = mw
+
+    mod.refresh_team_overview()
+    assert calls == []
+
+    mod.refresh_team_overview(force=True)
+    assert calls == ["deckBrowser"]
+
+
+def test_refresh_team_overview_safe_when_settings_or_mw_missing(monkeypatch):
+    services = _fresh_services(monkeypatch)
+    services.settings = None
+    hooks = _fresh_hooks()
+    mod = _exec_overview_team(monkeypatch, hooks)
+
+    # No mw attribute on aqt stub and no settings: must not raise.
+    mod.refresh_team_overview()
+    mod.refresh_team_overview(force=True)
+
+    sys.modules["aqt"].mw = None
+    mod.refresh_team_overview(force=True)
