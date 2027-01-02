@@ -15,7 +15,16 @@ ANKIMON_LEADERBOARD_API_URL = "https://leaderboard-api.ankimon.com/update_stats"
 _last_sync_outcome = None
 
 
-def sync_data_to_leaderboard(data):
+def _report_result(on_result, outcome):
+    if on_result is None:
+        return
+    try:
+        on_result(outcome)
+    except Exception as e:
+        print(f"Ankimon: Unexpected leaderboard callback error: {e}")
+
+
+def sync_data_to_leaderboard(data, on_result=None):
     """Synchronize player statistics with the Ankimon leaderboard server.
 
     Credentials come from Settings and the HTTP request runs in a daemon thread
@@ -25,10 +34,11 @@ def sync_data_to_leaderboard(data):
         return
 
     try:
-        username = services.settings.get("leaderboard.username", "")
-        api_key = services.settings.get("leaderboard.api_key", "")
+        username = str(services.settings.get("leaderboard.username", "") or "").strip()
+        api_key = str(services.settings.get("leaderboard.api_key", "") or "").strip()
         if not username or not api_key:
             print("Ankimon: Leaderboard sync skipped - credentials missing in settings")
+            _report_result(on_result, "credentials_missing")
             return
 
         request_data = {
@@ -64,10 +74,12 @@ def sync_data_to_leaderboard(data):
             if outcome != _last_sync_outcome:
                 _last_sync_outcome = outcome
                 print(message)
+            _report_result(on_result, outcome)
 
         threading.Thread(target=send_request, daemon=True).start()
     except Exception as e:
         print(f"Ankimon: Unexpected error preparing leaderboard sync: {e}")
+        _report_result(on_result, "error")
 
 
 def migrate_credentials_from_db() -> bool:

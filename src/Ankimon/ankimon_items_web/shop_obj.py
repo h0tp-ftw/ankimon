@@ -4188,6 +4188,11 @@ class AnkimonItemsWeb(QDialog):
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
+                if (
+                    key in ("leaderboard.username", "leaderboard.api_key")
+                    and isinstance(raw_val, str)
+                ):
+                    raw_val = raw_val.strip()
                 # A saved volume of 1 or UTC offset of 0 can come back as
                 # an int. Keep fractional edits like 45% and UTC+5.5.
                 default = DEFAULT_CONFIG.get(key)
@@ -4262,6 +4267,33 @@ class AnkimonItemsWeb(QDialog):
                 pass
             return {"ok": False, "message": f"Save failed: {e}"}
 
+        leaderboard_keys = {
+            "misc.leaderboard",
+            "leaderboard.username",
+            "leaderboard.api_key",
+        }
+        leaderboard_touched = any(str(k) in leaderboard_keys for k in payload)
+        leaderboard_toast = None
+        if leaderboard_touched:
+            join_seq = getattr(self, "_leaderboard_join_seq", 0) + 1
+            self._leaderboard_join_seq = join_seq
+            if final_config.get("misc.leaderboard"):
+                username = str(final_config.get("leaderboard.username", "") or "").strip()
+                api_key = str(final_config.get("leaderboard.api_key", "") or "").strip()
+                if not username or not api_key:
+                    msg, is_error = self._leaderboard_join_message(
+                        "credentials_missing"
+                    )
+                    leaderboard_toast = {"message": msg, "is_error": is_error}
+                else:
+                    if services.trainer_card is not None:
+                        services.trainer_card.sync_leaderboard(
+                            force=True,
+                            on_result=lambda outcome, seq=join_seq: (
+                                self._notify_leaderboard_join_from_thread(outcome, seq)
+                            ),
+                        )
+
         self.apply_theme()
         # Apply sprite visibility to web views and then refresh hotkeys.
         self._apply_sprite_visibility(
@@ -4280,13 +4312,45 @@ class AnkimonItemsWeb(QDialog):
             if logger:
                 logger.log("error", f"Failed to emit settings_changed event: {e}")
 
+        response = {"ok": True, "message": "Settings saved."}
         if adjustments:
-            return {
-                "ok": True,
-                "message": "Saved (with adjustments).",
-                "adjustments": adjustments,
-            }
-        return {"ok": True, "message": "Settings saved."}
+            response["message"] = "Saved (with adjustments)."
+            response["adjustments"] = adjustments
+        if leaderboard_toast is not None:
+            response["leaderboard_toast"] = leaderboard_toast
+        return response
+
+    @staticmethod
+    def _leaderboard_join_message(outcome):
+        if outcome == "ok":
+            return "Connected to the Ankimon leaderboard.", False
+        if outcome == "credentials_missing":
+            return "Add your username and API key to join the leaderboard.", True
+        if outcome == "network":
+            return "Leaderboard sync failed: could not reach the server.", True
+        if isinstance(outcome, str) and outcome.startswith("http:"):
+            status = outcome.split(":", 1)[1]
+            if status in ("401", "403"):
+                return "The leaderboard didn't accept your username and API key.", True
+            return f"Leaderboard sync failed (server responded {status}).", True
+        return "Leaderboard sync failed.", True
+
+    def _notify_leaderboard_join(self, outcome, seq=None):
+        if seq is not None and seq != getattr(self, "_leaderboard_join_seq", 0):
+            return
+        message, is_error = self._leaderboard_join_message(outcome)
+        webview = getattr(self, "webview_settings", None)
+        if not is_alive(webview):
+            return
+        webview.page().runJavaScript(
+            "if (window.showSettingsToast) "
+            f"window.showSettingsToast({json.dumps(message)}, {json.dumps(is_error)});"
+        )
+
+    def _notify_leaderboard_join_from_thread(self, outcome, seq=None):
+        services.ui.run_on_main(
+            lambda: self._notify_leaderboard_join(outcome, seq)
+        )
 
     def _on_settings_changed(self, data):
         """React to a settings_changed event from any source (web settings

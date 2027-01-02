@@ -1596,6 +1596,9 @@
             explicit_hud_overrides: Array.from(state.explicitHudOverrides),
             explicit_gif_overrides: Array.from(state.explicitGifOverrides),
         };
+        // Clear any earlier notice before starting a new save so a fast
+        // async leaderboard failure from this save stays visible.
+        hideToast();
         // Stringify so the bridge sees a stable `str` parameter — see the
         // SettingsBridge.saveSettings comment for why we avoid passing the
         // dict directly through QVariant.
@@ -1603,11 +1606,15 @@
             if (!result) { if (done) done(); return; }
             if (result.ok) {
                 const adj = (result.adjustments || []).join('\n');
+                const lbToast = result.leaderboard_toast;
                 if (adj) showToast(result.message + '\n' + adj);
                 // Re-fetch fresh data so the UI reflects what was actually
                 // persisted (including any clamping).
                 bridge.getSettings(function (fresh) {
                     if (fresh) window.initializeSettings(fresh);
+                    if (lbToast && lbToast.message) {
+                        showToast(lbToast.message, !!lbToast.is_error);
+                    }
                     if (!adj) confirmAction('Saved');
                     if (done) done();
                 });
@@ -1675,6 +1682,7 @@
         state.explicitHudOverrides.clear();
         state.explicitGifOverrides.clear();
         renderAll();
+        hideToast();
         confirmAction('Discarded');
     }
 
@@ -1682,12 +1690,17 @@
     function confirmAction(message) {
         const save = document.getElementById('save-btn');
         if (!save.disabled) return;
-        document.getElementById('toast').classList.remove('visible');
         save.textContent = message;
         clearTimeout(save._timer);
         save._timer = setTimeout(() => {
             if (save.disabled) save.textContent = 'Save changes';
         }, 1800);
+    }
+
+    function hideToast() {
+        const toast = document.getElementById('toast');
+        clearTimeout(toast._timer);
+        toast.classList.remove('visible');
     }
 
     function showToast(message, isError, isHudBarsNotice) {
@@ -1700,6 +1713,7 @@
         clearTimeout(toast._timer);
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
     }
+    window.showSettingsToast = showToast;
 
     // Sections opened with the arrow keys. Seeing them all earns a hidden badge.
     const toured = new Set();
