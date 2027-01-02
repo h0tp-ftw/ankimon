@@ -55,7 +55,10 @@ def test_allowed_name_cannot_escape_through_symlinks(addon, tmp_path, target):
         outside.write_bytes(b"private")
     elif target == "directory":
         outside.mkdir()
-    icon.symlink_to(icon if target == "loop" else outside)
+    try:
+        icon.symlink_to(icon if target == "loop" else outside)
+    except OSError:
+        pytest.skip("This OS does not let a test create symlinks.")
     assert _resolve_bundled_asset(addon, ICON_URL) is None
 
 

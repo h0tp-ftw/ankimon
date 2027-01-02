@@ -80,6 +80,16 @@ class PcBridge(QObject):
     def setFavorite(self, individual_id, favorite):
         return self._data.set_favorite(individual_id, favorite)
 
+    @pyqtSlot(str, bool, result="QVariant")
+    def setTeamMember(self, individual_id, member):
+        """Add the Pokémon to the team, or take it out."""
+        return self._data.act(self._team_member, individual_id, member)
+
+    @pyqtSlot(str, bool, result="QVariant")
+    def setXpShare(self, individual_id, share):
+        """Let the Pokémon hold the XP Share, or take it back."""
+        return self._data.act(self._xp_share, individual_id, share)
+
     @pyqtSlot(str, str, result="QVariant")
     def rename(self, individual_id, nickname):
         return self._data.rename(individual_id, nickname)
@@ -129,6 +139,23 @@ class PcBridge(QObject):
     @pyqtSlot(str, int, result="QVariant")
     def evolve(self, individual_id, target):
         return self._data.act(self._evolve, individual_id, target)
+
+    def _team_member(self, individual_id, member):
+        return self._saved(
+            self._w.profile_data.handle_set_team_member(individual_id, member)
+        )
+
+    def _xp_share(self, individual_id, share):
+        return self._saved(
+            self._w.profile_data.handle_set_xp_share(individual_id, share)
+        )
+
+    @staticmethod
+    def _saved(result):
+        """The team screen's save answer as the message of a PC action."""
+        if not result.get("ok"):
+            raise Refused(result.get("message") or "Your team was not saved.")
+        return result.get("message") or "Team saved."
 
     def _make_active(self, individual_id):
         from ..pyobj.collection_dialog import MainPokemon

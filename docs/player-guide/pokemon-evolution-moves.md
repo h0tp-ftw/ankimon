@@ -608,6 +608,8 @@ Open **Ankimon → Collection → Pokémon Team**.
 2. In Classic, press the button under **Holder** and choose a Pokémon. It can be any Pokémon you own, also one in the PC. Choose **Nobody** to stop sharing.
 3. Press **Save Team**.
 
+In Classic you can also right-click a Pokémon in the PC and choose **Give XP Share** or **Stop XP Share**. It saves at once.
+
 In ORAS there is no holder. Your whole team gets XP, so put the Pokémon you want to raise on the team.
 
 The mode is also in **Ankimon → Settings… → Training → XP and rewards → XP Share**.

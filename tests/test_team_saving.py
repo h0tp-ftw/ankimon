@@ -156,3 +156,34 @@ def test_a_place_without_a_pokemon_does_not_block_saving(db, page):
     assert [member["id"] for member in data["team"]] == ["active", "lapras"]
     result = page.handle_save_team(["active", "lapras"], None, None, data["saved_ids"])
     assert result["ok"] and stored(db) == ["active", "lapras"]
+
+
+def test_the_pc_adds_and_removes_one_member_at_once(db, page, settings):
+    result = page.handle_set_team_member("eevee", True)
+    assert result["ok"] and result["saved_ids"] == [*TEAM, "eevee"] == stored(db)
+    assert settings.get(XP_SHARE) == "lapras"  # The holder is untouched.
+
+    assert page.handle_set_team_member("active", False)["saved_ids"] == [
+        "lapras",
+        "snorlax",
+        "eevee",
+    ]
+    assert stored(db) == ["lapras", "snorlax", "eevee"]
+
+
+def test_the_pc_refuses_a_full_team(db, page, settings):
+    for key in ("aaa", "bbb", "ccc"):
+        db.save_pokemon({"individual_id": key, "id": 133, "name": "eevee", "level": 5})
+        assert page.handle_set_team_member(key, True)["ok"]
+    result = page.handle_set_team_member("eevee", True)
+    assert not result["ok"] and "full" in result["message"]
+    assert stored(db) == [*TEAM, "aaa", "bbb", "ccc"]
+    assert settings.get(XP_SHARE) == "lapras"
+
+
+def test_the_pc_sets_the_xp_share_without_touching_the_team(db, page, settings):
+    assert page.handle_set_xp_share("eevee", True)["ok"]
+    assert settings.get(XP_SHARE) == "eevee" and stored(db) == TEAM
+
+    assert page.handle_set_xp_share("eevee", False)["ok"]
+    assert not settings.get(XP_SHARE) and stored(db) == TEAM
