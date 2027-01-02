@@ -388,6 +388,62 @@ def test_save_caught_pokemon_first_catch_scan_restarts_for_a_new_save(monkeypatc
     assert grant_mock.call_count == 2
 
 
+def test_fossil_hint_fires_on_duplicate_desktop_catch_after_bulk_catch(monkeypatch):
+    from Ankimon.functions import fossil_completion
+
+    caught = {1}
+    user_data = {}
+    bulk = [True]
+    notifications = []
+
+    fake_db = MagicMock()
+    fake_db.identity_token.return_value = "save-v1"
+    fake_db.get_caught_ids.side_effect = lambda: set(caught)
+    fake_db.get_user_data.side_effect = lambda key, default=None: user_data.get(
+        key, default
+    )
+    fake_db.set_user_data.side_effect = lambda key, val: (
+        user_data.__setitem__(key, val) or True
+    )
+
+    def _save_pokemon(pokemon, **extra):
+        caught.add(pokemon["id"])
+        return True
+
+    fake_db.save_pokemon.side_effect = _save_pokemon
+    fake_ui = SimpleNamespace(
+        notify=lambda level, msg: notifications.append((level, msg)),
+        run_on_main=lambda fn: fn(),
+    )
+
+    monkeypatch.setattr(services, "db", fake_db)
+    monkeypatch.setattr(services, "ui", fake_ui)
+    monkeypatch.setattr(encounter_functions, "maybe_grant_shiny_charm", lambda *a, **k: False)
+    monkeypatch.setattr(encounter_functions, "_in_bulk_resolve", lambda: bulk[0])
+    monkeypatch.setattr(
+        fossil_completion, "get_standard_catchable_ids", lambda: frozenset({1, 25})
+    )
+    monkeypatch.setattr(
+        fossil_completion, "get_fossil_base_ids", lambda: frozenset({138})
+    )
+
+    # Bulk/mobile replay catches the final standard species (25).
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+    assert encounter_functions._shiny_charm_catch_scan_save == "save-v1"
+    assert notifications == []
+    assert not user_data.get(fossil_completion.FOSSIL_HINT_FLAG)
+
+    # Subsequent desktop catch is a duplicate (check_dex is False), yet the hint fires.
+    bulk[0] = False
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+    assert notifications == [("info", fossil_completion.FOSSIL_HINT_MESSAGE)]
+    assert user_data[fossil_completion.FOSSIL_HINT_FLAG] is True
+
+    # Persisted flag prevents showing the hint again.
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+    assert len(notifications) == 1
+
+
 # ---------------------------------------------------------------------------
 # 4. items.csv, Sprite, Random-Drop Exclusion & Held-Item Protection
 # ---------------------------------------------------------------------------
