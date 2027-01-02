@@ -1116,11 +1116,11 @@
     const bottleCaps = window.bottleCaps({
         popUp: $('cap-picker'), el, setSprite, nameNodes, number, openPopUp, isStill,
         isSure(cap, stat) {
-            const change = !stat ? 'Every stat becomes perfect.'
+            const text = !stat ? `This will make every stat perfect and use up your ${cap.n}.`
                 // At a low level one IV more or less makes no difference yet.
-                : stat.best === stat.value ? `It stays at ${number(stat.value)} at this level.`
-                    : `It goes from ${number(stat.value)} to ${number(stat.best)}.`;
-            return confirm([`Train ${stat ? stat.n : 'all six'}?`], [`${change} This uses up a ${cap.n}.`], 'Train', true);
+                : stat.best === stat.value ? `It will stay at ${number(stat.value)} at this level, using up a ${cap.n}.`
+                    : `It will go from ${number(stat.value)} to ${number(stat.best)}, using up a ${cap.n}.`;
+            return confirm([`Train ${stat ? stat.n : 'all six'}?`], [text], 'Train', true);
         },
         use: (mon, cap, stat) => ask(mon, 'train', cap, stat),
         // The player saw what a cap did, so only a refusal needs words.

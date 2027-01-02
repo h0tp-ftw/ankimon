@@ -449,6 +449,9 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .cap-corner b :last-child { color: var(--hp); }
 .cap-corner:not(.aimed) b :not(:first-child) { display: none; }
 #cap-picker [data-stat]:disabled { pointer-events: none; }
+/* Around the mark of a corner, up to its name, so that the mouse is never between the two */
+.cap-dot { position: absolute; width: 56px; height: 56px; transform: translate(-50%, -50%); cursor: pointer; }
+.cap-dot:hover + .cap-corner { background: var(--plate); }
 .cap-corner:disabled { color: var(--text-main); }
 .caps { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 8px; }
 .caps button { min-height: 38px; padding: 0 12px 0 9px; }

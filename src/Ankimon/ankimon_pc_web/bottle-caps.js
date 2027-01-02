@@ -77,7 +77,7 @@
         let mon = null;
         let opened = 0;
         let caps = [];      // What was in the bag when it opened, with what is left: {item, n, count, place}
-        let corners = [];   // {stat, button, now, best, solid, reach, shown, step, next, turn}
+        let corners = [];   // {stat, button, dot, now, best, solid, reach, shown, step, next, turn}
         let aim = null;     // What the mouse or the keyboard is on: a stat or ALL_SIX
         let asked = null;   // What the player has to confirm
         let sent = null;    // What a cap is being used on
@@ -138,6 +138,7 @@
                 button.classList.toggle('aimed', isAimed(one));
                 button.classList.toggle('told', isAimed(one) || Boolean(one.isBetter));
                 button.disabled = !isOpen;
+                one.dot.hidden = !isOpen;
                 button.setAttribute('aria-label', `${stat.n} ${stat.value}${isOpen ? `, ${stat.best} with a ${capFor(stat.k).n}` : ''}`);
             }
             for (const {item, n, count, place: part} of caps) {
@@ -288,11 +289,15 @@
             const [x, y] = corner(i, 1);
             // Clear of the lines, which are slanted at the sides
             const away = (x === X ? 5 : 14) * Math.sign(y - Y);
-            button.style.left = `${(x + 0.5) * PIXEL}px`;
+            // The mark on the line does the same as the name.
+            const dot = el('span', {class: 'cap-dot', 'data-stat': id});
+            dot.style.top = `${(y + 0.5) * PIXEL}px`;
+            dot.addEventListener('click', () => button.focus());
+            dot.style.left = button.style.left = `${(x + 0.5) * PIXEL}px`;
             button.style.top = `${(y + 0.5 + away) * PIXEL}px`;
             button.classList.toggle('above', y < Y);
             const share = stat.iv / PERFECT;
-            return {stat, button, now, best, solid: share, reach: share, shown: stat.value, step: 1, next: stat, turn: 0};
+            return {stat, button, dot, now, best, solid: share, reach: share, shown: stat.value, step: 1, next: stat, turn: 0};
         }
 
         function show(one, stat) {
@@ -332,7 +337,7 @@
             caps = mon.caps.map(buildCap);
             popUp.querySelector('.caps').replaceChildren(...caps.map((cap) => cap.place));
             corners = CLOCKWISE.map(buildCorner);
-            place.replaceChildren(canvas, portrait, ...corners.map(({button}) => button));
+            place.replaceChildren(canvas, portrait, ...corners.flatMap(({dot, button}) => [dot, button]));
             paintPortrait();
             paint();
             openPopUp(popUp, close);

@@ -241,7 +241,7 @@ They make a Pokémon count as if it had perfect IVs, so its stats and CP go up f
 
 1. Open **Ankimon → Collection → Pokémon PC**, click the Pokémon and open the **Stats** tab.
 2. Click the cap beside your Pokémon's picture. You only see it while you have one and the Pokémon has a stat below 31.
-3. Point at a stat to see what it is now and what it will be, then click it. For all six stats, click the gold cap below.
+3. Point at a stat to see what it is now and what it will be, then click its name or its dot. For all six stats, click the gold cap below.
 4. Press **Train**. Until then nothing is used up.
 
 It works on any Pokémon at any level, and the cap is used up. You get both from the shop's random stock or as a random item while you review.

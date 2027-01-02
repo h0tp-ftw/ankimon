@@ -460,10 +460,10 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
   The first version was a table with seven rows, and too much to read for one small decision.
   The shape says how perfect each stat is. A number is only there for the stat under the
   cursor, as the shape and a number for how high a stat is would contradict each other.
-- A click on a corner, or on the gold cap for all six, asks first, because a cap is rare and
-  can't be taken back. Then the cap flies there, the corner snaps to the edge and the number
-  counts up. The pop-up stays open for the next one. Nothing crosses the Pokémon: bands of
-  light looked like a broken picture.
+- A click on a stat or its mark on the line, or on the gold cap for all six, asks first,
+  because a cap is rare and can't be taken back. Then the cap flies there, the corner snaps
+  to the edge and the number counts up. The pop-up stays open for the next one. Nothing
+  crosses the Pokémon: bands of light looked like a broken picture.
 - A trained stat is a green 31 on the IVs chart, and its tip has the IV it was caught with.
 - The **Evolution** tab is a tree: the stages before this Pokémon, itself, and all that it
   can become (`evolution.js`). It has the tiles, the links, the silhouettes and the

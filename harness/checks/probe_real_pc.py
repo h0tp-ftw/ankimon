@@ -1700,7 +1700,7 @@ def bottle_caps(pc):
     assert now == attack < best
     pc.picture("bottle-cap-aim")
     # A cap is only used after a yes.
-    question = f"It goes from {now} to {best}. This uses up a Bottle Cap."
+    question = f"It will go from {now} to {best}, using up a Bottle Cap."
     pc.click('.cap-corner[data-stat="atk"]')
     asks("Train Attack?", question)
     pc.picture("bottle-cap-question")
@@ -1709,6 +1709,32 @@ def bottle_caps(pc):
     assert pc.visible("#cap-picker[open]")
     bag(2, 1)
     assert "hyper_trained" not in pc.saved("crab")
+    # The mark on the line does the same as the name, and nothing is between the two.
+    marks = pc.read(
+        "(() => { const chart = document.querySelector('.cap-chart canvas'), box = chart.getBoundingClientRect();"
+        " const size = box.width / chart.width, {data} = chart.getContext('2d').getImageData(0, 0, chart.width, chart.height);"
+        " return [...document.querySelectorAll('.cap-dot:not([hidden])')].map(dot => {"
+        " const {x, y, width, height} = dot.getBoundingClientRect(), stat = dot.dataset.stat;"
+        " const name = document.querySelector(`.cap-corner[data-stat=${stat}]`).getBoundingClientRect();"
+        " const [left, top] = [x + width / 2, y + height / 2], isAbove = name.y < top;"
+        " const at = [left - box.x, top - box.y].map(value => Math.floor(value / size));"
+        " const isDrawn = [-2, 2].every(away => data[((at[1] + away) * chart.width + at[0] + away) * 4 + 3] === 255);"
+        " const way = Array.from({length: 60}, (_, i) => i).filter(i => isAbove ? top - i > name.bottom - 9 : top + i < name.top + 9);"
+        " const found = way.map(i => document.elementFromPoint(left, top + (isAbove ? -i : i))?.closest('[data-stat]')?.dataset.stat);"
+        " return [stat, isDrawn, way.length > 15 && found.every(one => one === stat)]; }); })()"
+    )
+    assert marks == [[stat, True, True] for stat in ("atk", "def", "spe", "spd", "spa")], marks
+    pc.point('.cap-dot[data-stat="spd"]')
+    pc.until(lambda: list(shown()), ["spd"], "numbers for the mark under the mouse")
+    look = "getComputedStyle(document.querySelector('.cap-corner[data-stat=\"%s\"]')).backgroundColor"
+    assert pc.read(look % "spd") != pc.read(look % "def")
+    pc.picture("bottle-cap-mark")
+    pc.click('.cap-dot[data-stat="spd"]')
+    pc.says("#confirm-title", "Train Sp. Def?")
+    pc.click("#confirm [data-close]")
+    pc.gone("#confirm[open]")
+    assert pc.read("document.activeElement.dataset.stat") == "spd"
+    bag(2, 1)
     pc.click('.cap-corner[data-stat="atk"]')
     asks("Train Attack?", question)
     assert pc.read("document.querySelector('#confirm-ok').className") == "px-button primary"
@@ -1752,7 +1778,7 @@ def bottle_caps(pc):
     assert pc.read(gold), pc.focus()
     pc.until(lambda: sorted(shown()), sorted(caught.keys() - {"hp", "atk"}), "what the gold one does")
     pc.press(Key.Key_Return)
-    asks("Train all six?", "Every stat becomes perfect. This uses up a Gold Bottle Cap.")
+    asks("Train all six?", "This will make every stat perfect and use up your Gold Bottle Cap.")
     pc.press(Key.Key_Right)
     pc.focused("confirm-ok")
     pc.press(Key.Key_Return)
@@ -1813,7 +1839,7 @@ def bottle_caps(pc):
     pc.click("#use-cap")
     QTest.qWait(420)
     assert pc.all(".caps b") == ["×1"]  # No gold one
-    pc.click('.cap-corner[data-stat="spe"]')
+    pc.click('.cap-dot[data-stat="spe"]')
     pc.click("#confirm-ok")
     pc.until(lambda: pc.owned("bottle-cap"), 0, "caps")
     pc.until(lambda: corners()["spe"][1], False, "Speed can still improve")
