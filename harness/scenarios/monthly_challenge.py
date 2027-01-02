@@ -592,7 +592,8 @@ def run(scenario):
                     refresh.assert_called_once_with()
                     refused(pc.getDetails(iid))
                     box = pc.getBox(json.dumps({"show": iid}))
-                    assert [mon["id"] for mon in box["pokemon"]] == [
+                    # A team member has a slot in place of a tile in the box.
+                    assert [mon["id"] for mon in box["pokemon"] + box["team"]] == [
                         "monthly-picker-backup"
                     ]
                 else:

@@ -171,7 +171,7 @@ and tiles.
   its actions. The X or Escape closes it, as in the Ankidex. The main action comes first:
   **Buy** in the shop, and the item's use in the bag. In a narrow window the panel opens
   under the list.
-- Opening the panel moves no item, as in the Pokémon PC. It covers the last column, and the
+- Opening the panel moves no item. It covers the last column, and the
   list glides over by one column for an item in that one. An arrow stands on the side that
   has more. `items.css` sets how many columns fit. Just above the narrow layout the title,
   the search field and the pictures are smaller, so that three do.
@@ -395,13 +395,26 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - A box fills the window with whole columns and rows and never scrolls: 45 Pokémon in the
   usual window, more in a larger one. `pc.css` sets how many, and `pc.js` asks for them.
   The arrows around its number, Page Up, Page Down and the mouse wheel open the next box.
-- A tile has the same size and shows the same with the details open or closed. They open
-  with a click and cover the last three columns, so the other tiles stay where they are.
-  For a tile that is covered, the box glides just far enough. In a narrow window they
-  cover the whole box.
-- Covered Pokémon must not look lost. An arrow stands on each side that has some, on the
-  line of the sidebar or the details. A click on it or a swipe to the side shows them,
-  and they stay in sight until the player chooses another Pokémon or box.
+- The team has the sidebar, because players change it more often than the order. Its six
+  slots share the height above the clock. Each has a frame, as the funnel does, so that it
+  looks like a button. A member is in no box, as in the games. It comes
+  back when it leaves the team. If a search only finds members, the empty box says so.
+  Without a slot, as a seventh member or in a team that can't be read, it stays in its box.
+  A click opens a member. **Add to team** and **Remove from team** are in the menu of a right click or Shift+F10,
+  on a slot and in the box. Unlike on Team they are saved at once, as everything here. In a
+  narrow window the slots are a row above the box, with only the pictures.
+- `_change_team` in `pc_data.py` reads and saves the team in one transaction. A team that
+  can't be read has a line that says so instead of six empty slots, and is never saved. A
+  member with a damaged record keeps its slot, so that the player can remove it. So does a
+  gift that waits for a trainer level. It can't join, but an older Ankimon let it.
+- Order and filters open under the [funnel](screenshots/pc/filters.png) beside the arrows. It
+  is grey, and blue while a filter is on. The arrows keep their room when a filter leaves one
+  box, so neither the funnel nor its pop-up moves. The arrow keys stay in the pop-up. Escape,
+  a click beside it and Tab out of it close it.
+- The details open with a click and take the room of three columns. The box gets narrower
+  and its Pokémon move together, some of them to the next box, so none is covered. The
+  tiles keep their size, and the box has the chosen one. When the details close, the box is
+  as it was. In a narrow window they cover the whole box.
 - The name of the Pokémon is the title of the details. It has the size of the box's title
   and is on the same line. Everything under it is smaller.
 - A tile shows one number, the one that the boxes are sorted by. Without its sprite there
