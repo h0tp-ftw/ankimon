@@ -303,6 +303,9 @@ def add_pokemon_to_collection(
     
     # add shiny charm if trade completed pokedex.
     maybe_grant_shiny_charm(db)
+    from ..functions.fossil_completion import maybe_show_fossil_completion_hint
+
+    maybe_show_fossil_completion_hint(db=db)
 
     if refresh:
         _refresh_collection(refresh_callback, parent_window)
@@ -2683,6 +2686,9 @@ class PokemonTrade:
                 f"{_local_species_name(new_pokemon['name'], new_pokemon.get('id'))}!",
             )
             self.refresh_callback()
+            from ..functions.fossil_completion import maybe_show_fossil_completion_hint
+
+            maybe_show_fossil_completion_hint(db=services.db)
         except Exception as e:
             show_warning_with_traceback(
                 parent=self.parent_window,

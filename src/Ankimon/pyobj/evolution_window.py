@@ -1097,6 +1097,9 @@ class EvoWindow(QWidget):
 
             # add shiny charm if evolution completed pokedex.
             maybe_grant_shiny_charm(db)
+            from ..functions.fossil_completion import maybe_show_fossil_completion_hint
+
+            maybe_show_fossil_completion_hint(db=db)
 
             if (
                 auto_move_replacement_enabled(services.settings)

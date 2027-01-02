@@ -614,3 +614,27 @@ def test_a_code_with_a_lock_that_cannot_be_is_refused(open_window, level):
     trade = open_window(id=133, name="Eevee")
     assert trade.enter(f"-201,{level},{MY_CODE[5:]}") is None
     assert trade.messages == ["Invalid trade code format. Please check the code."]
+
+
+def test_replacing_a_pokemon_shows_fossil_completion_hint(trade, monkeypatch):
+    fossil_completion = importlib.import_module("Ankimon.functions.fossil_completion")
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    notifications = []
+    fake_ui = types.SimpleNamespace(
+        notify=lambda level, msg: notifications.append((level, msg)),
+        run_on_main=lambda fn: fn(),
+    )
+    monkeypatch.setattr(module.services, "ui", fake_ui)
+    monkeypatch.setattr(
+        fossil_completion, "get_standard_catchable_ids", lambda: frozenset({133})
+    )
+    monkeypatch.setattr(
+        fossil_completion, "get_fossil_base_ids", lambda: frozenset({138})
+    )
+
+    trade.window.password_button.click()
+
+    assert trade.messages == [SAVED]
+    assert names_on_disk(trade.db) == ["Eevee"]
+    assert notifications == [("info", fossil_completion.FOSSIL_HINT_MESSAGE)]
+    assert trade.db.get_user_data(fossil_completion.FOSSIL_HINT_FLAG) is True

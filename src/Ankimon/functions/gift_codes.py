@@ -335,6 +335,9 @@ def after_opening(event, pokemon):
         shiny=pokemon["shiny"],
         individual_id=pokemon["individual_id"],
     )
+    from .fossil_completion import maybe_show_fossil_completion_hint
+
+    maybe_show_fossil_completion_hint(db=services.db)
     try:
         from ..singletons import notify_stats_changed
 
