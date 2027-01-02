@@ -90,12 +90,12 @@ def _normalize_line_endings(value):
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def format_reply_footer(footer):
+def format_reply_footer(footer, *, source_label="config.json"):
     """Format an optional reply footer using Discord small text (-# )."""
     if footer is None:
         return ""
     if not isinstance(footer, str):
-        raise DiscordError("reply_footer in config.json must be a string or null.")
+        raise DiscordError(f"reply_footer in {source_label} must be a string or null.")
     normalized = _normalize_line_endings(footer).strip()
     if not normalized:
         return ""
@@ -195,7 +195,10 @@ def _validate_config_object(raw, *, source, source_label, config_exists=True):
 
     if "reply_footer" not in raw:
         missing_keys.append("reply_footer")
-    reply_footer = format_reply_footer(raw.get("reply_footer", DEFAULT_CONFIG["reply_footer"]))
+    reply_footer = format_reply_footer(
+        raw.get("reply_footer", DEFAULT_CONFIG["reply_footer"]),
+        source_label=source_label,
+    )
 
     status = "partial" if missing_keys else "ok"
     result = {

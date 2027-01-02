@@ -2326,6 +2326,17 @@ class DiscordHelpTests(unittest.TestCase):
                     self.assertEqual(health["source"], "env")
                     self.assertIsNone(health["config_path"])
 
+                # Invalid reply_footer type names the env var, not config.json.
+                with patch.dict(
+                    help_cli.os.environ,
+                    {help_cli.CONFIG_JSON_ENV: json.dumps({"reply_footer": 5}), help_cli.CONFIG_PATH_ENV: ""},
+                ):
+                    with self.assertRaisesRegex(
+                        help_cli.DiscordError,
+                        r"^reply_footer in ANKIMON_DISCORD_HELP_CONFIG_JSON must be a string or null\.$",
+                    ):
+                        help_cli.load_config_report()
+
                 # `scan` and `reply` work end-to-end using ANKIMON_DISCORD_HELP_CONFIG_JSON.
                 scan_buf = BytesIO()
                 view = self.forum.view(self.discord.thread, 3500)

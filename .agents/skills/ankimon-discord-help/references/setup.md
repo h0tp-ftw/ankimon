@@ -104,12 +104,12 @@ Fields in `config.json` (`discord_help.py scan` injects the effective values int
 - `scan.limit` (`1`–`25`), `scan.history_tokens`, and `scan.thread_tokens` (`768 <= thread_tokens <= history_tokens <= 100000`): default bounds used by `discord_help.py scan` when `--limit`, `--history-tokens`, or `--thread-tokens` are omitted.
 - `reply_footer`: optional text (string or `null`) automatically appended as Discord small text (`-# `) to the end of the final message of every reply sent by `discord_help.py reply`. Each non-empty line is prefixed with `-# ` automatically if it does not already start with `-# `. Set it to `""` or `null` to disable the footer.
 
-Config health states returned by `check`, `config`, and the top of `scan`:
+Config health states returned by `check`, `config`, and the top of `scan` (alongside `source`: `"env"`, `"env_file"`, `"file"`, or `"default"`):
 
-- `ok`: `config.json` exists with every expected key valid — no intervention needed.
-- `partial`: `config.json` is valid JSON, but some keys are listed in `missing_keys`; safe defaults fill them in and `needs_maintainer` is `true` so the bot flags them.
-- `missing`: `config.json` does not exist yet; safe defaults (`mode: "dry_run"`, GitHub disabled, `limit: 8`, `history_tokens: 40000`, `thread_tokens: 10000`, empty footer) apply and `needs_maintainer` is `true`.
-- `invalid`: `config.json` has malformed JSON, unknown keys, wrong types, or out-of-range values. `check` and `config` report the error with exit code 1, and `scan`/`reply` fail closed so a typo cannot silently change `mode` or drop a disclosure footer.
+- `ok`: the selected configuration source (inline `ANKIMON_DISCORD_HELP_CONFIG_JSON`, the file from `ANKIMON_DISCORD_HELP_CONFIG`, or local `config.json`) has every expected key valid — no intervention needed.
+- `partial`: the selected configuration source is valid JSON, but some keys are listed in `missing_keys`; safe defaults fill them in and `needs_maintainer` is `true` so the bot flags them.
+- `missing`: no env config was set and local `config.json` does not exist (`source: "default"`); safe defaults (`mode: "dry_run"`, GitHub disabled, `limit: 8`, `history_tokens: 40000`, `thread_tokens: 10000`, empty footer) apply and `needs_maintainer` is `true`.
+- `invalid`: the selected configuration source has malformed JSON, unknown keys, wrong types, or out-of-range values, or `ANKIMON_DISCORD_HELP_CONFIG` points to a missing/unreadable file. `check` and `config` report the error with exit code 1, and `scan`/`reply` fail closed so a typo cannot silently change `mode` or drop a disclosure footer.
 
 ## Before the first scan
 
