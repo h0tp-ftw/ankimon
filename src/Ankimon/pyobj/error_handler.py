@@ -14,6 +14,7 @@ import os
 import re
 import json
 import random
+import time
 import traceback
 import requests
 import platform
@@ -34,7 +35,7 @@ try:
         QSizePolicy,
     )
     from PyQt6.QtGui import QPixmap, QImage
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import Qt, QTimer
     from PyQt6 import sip
 
     _HAVE_QT = True
@@ -49,15 +50,169 @@ manifest_path = addon_dir / "manifest.json"
 # The window is always dark, so a link must not take its color from Anki's theme.
 LINK_COLOR = "#a6dcef"
 
+# Dialog lifecycle state (GUI thread only). A modal exec() runs a nested Qt
+# event loop, so without these guards timers/callbacks firing while the window
+# is open can stack more "Ankimon Error" dialogs, including during shutdown.
+_active_dialog: Optional["QDialog"] = None
+_dialog_open: bool = False
+_suppressed_count: int = 0
+_profile_closing: bool = False
+_profile_close_pending: Optional[object] = None
+_profile_close_started_at: Optional[float] = None
+_PROFILE_CLOSE_GRACE_SECONDS: float = 2.0
+_quitting: bool = False
+_hooked_app_id: Optional[int] = None
 
-def _logger():
-    """Best-effort access to the shared logger without importing aqt."""
+
+def _services():
+    """Best-effort access to the shared service registry without importing aqt."""
     try:
         from ..services import services
 
-        return services.logger
+        return services
     except Exception:
         return None
+
+
+def _logger():
+    """Best-effort access to the shared logger without importing aqt."""
+    svc = _services()
+    return svc.logger if svc is not None else None
+
+
+def _is_deleted(obj) -> bool:
+    """True when ``obj`` is a Qt wrapper whose C++ object has been destroyed."""
+    return bool(_HAVE_QT and isinstance(obj, sip.wrapper) and sip.isdeleted(obj))
+
+
+def _fit_dialog_height(dialog: "QDialog") -> None:
+    """Resize ``dialog`` vertically to fit wrapped text without exceeding screen height."""
+    primary = getattr(QApplication, "primaryScreen", None)
+    screen = dialog.screen() or (primary() if callable(primary) else None)
+    if screen is None:
+        return
+    # adjustSize() stops at two thirds of the screen, which can cut off the text.
+    needed = dialog.heightForWidth(dialog.width())
+    room = screen.availableGeometry().height() * 9 // 10
+    dialog.resize(dialog.width(), min(needed, room))
+
+
+def _dismiss_active_dialog() -> None:
+    """Close the currently open error dialog if one is alive."""
+    if _active_dialog is not None and not _is_deleted(_active_dialog):
+        _active_dialog.reject()
+
+
+def _on_app_about_to_quit() -> None:
+    """Suppress new error dialogs and close any open one during application quit."""
+    global _quitting, _profile_close_pending, _profile_close_started_at
+    _quitting = True
+    _profile_close_pending = None
+    _profile_close_started_at = None
+    _dismiss_active_dialog()
+
+
+def _ensure_quit_hook(app) -> None:
+    """Connect ``_on_app_about_to_quit`` to ``app.aboutToQuit`` once per app."""
+    global _hooked_app_id
+    if _hooked_app_id == id(app):
+        return
+    about_to_quit = getattr(app, "aboutToQuit", None)
+    if about_to_quit is None or not callable(getattr(about_to_quit, "connect", None)):
+        return
+    svc = _services()
+    prev = getattr(svc, "_error_handler_quit_cb", None) if svc is not None else None
+    if prev is not None and callable(getattr(about_to_quit, "disconnect", None)):
+        try:
+            about_to_quit.disconnect(prev)
+        except Exception:
+            pass
+    about_to_quit.connect(_on_app_about_to_quit)
+    _hooked_app_id = id(app)
+    if svc is not None:
+        svc._error_handler_quit_cb = _on_app_about_to_quit
+
+
+def _clear_profile_closing() -> None:
+    """Clear profile-close suppression."""
+    global _profile_closing, _profile_close_pending, _profile_close_started_at
+    _profile_closing = False
+    _profile_close_pending = None
+    _profile_close_started_at = None
+
+
+def _finish_profile_close_pending(token: object) -> None:
+    """Mark the synchronous ``profile_will_close`` phase complete."""
+    global _profile_close_pending
+    if _profile_close_pending is token:
+        _profile_close_pending = None
+
+
+def _profile_close_abandoned(mw) -> bool:
+    """True when the profile stayed open and usable after ``profile_will_close``."""
+    if _profile_close_pending is not None or _quitting:
+        return False
+    if (
+        _profile_close_started_at is not None
+        and time.monotonic() - _profile_close_started_at < _PROFILE_CLOSE_GRACE_SECONDS
+    ):
+        return False
+    closing_down = getattr(QApplication, "closingDown", None)
+    if callable(closing_down) and closing_down():
+        return False
+    if mw is None or _is_deleted(mw) or getattr(mw, "col", None) is None:
+        return False
+    is_visible = getattr(mw, "isVisible", None)
+    if callable(is_visible) and not is_visible():
+        return False
+    is_enabled = getattr(mw, "isEnabled", None)
+    if callable(is_enabled) and not is_enabled():
+        return False
+    active_modal = getattr(QApplication, "activeModalWidget", None)
+    if callable(active_modal) and active_modal() is not None:
+        return False
+    return True
+
+
+def on_profile_will_close() -> None:
+    """Dismiss any open error dialog and suppress new ones while closing a profile."""
+    global _profile_closing, _profile_close_pending, _profile_close_started_at
+    _profile_closing = True
+    token = object()
+    _profile_close_pending = token
+    _profile_close_started_at = time.monotonic()
+    _dismiss_active_dialog()
+    if _HAVE_QT and isinstance(QApplication.instance(), QApplication):
+        QTimer.singleShot(0, lambda t=token: _finish_profile_close_pending(t))
+
+
+def on_profile_did_open() -> None:
+    """Re-enable error dialogs after a profile opens (e.g. after switching profiles)."""
+    global _profile_closing, _profile_close_pending, _profile_close_started_at
+    _profile_closing = False
+    _profile_close_pending = None
+    _profile_close_started_at = None
+
+
+def _record_suppressed_error() -> None:
+    """Count a re-entrant error and show the total on the open dialog."""
+    global _suppressed_count
+    _suppressed_count += 1
+    if _active_dialog is None or _is_deleted(_active_dialog):
+        return
+    notice = _active_dialog.findChild(QLabel, "suppressed_errors")
+    if notice is None or _is_deleted(notice):
+        return
+    noun = "error" if _suppressed_count == 1 else "errors"
+    notice.setText(
+        f"{_suppressed_count} more {noun} occurred while this window was open "
+        "(see the Ankimon log)."
+    )
+    notice.setVisible(True)
+    layout = _active_dialog.layout()
+    if layout is not None:
+        layout.activate()
+    _fit_dialog_height(_active_dialog)
 
 
 def get_environment_info() -> str:
@@ -228,6 +383,13 @@ def build_dialog_ui(
     links_label.setStyleSheet("margin-bottom: 4px; font-size: 12px;")
     left_layout.addWidget(links_label)
 
+    suppressed_label = QLabel()
+    suppressed_label.setObjectName("suppressed_errors")
+    suppressed_label.setStyleSheet("color: #a0a0a0; font-size: 11px;")
+    suppressed_label.setWordWrap(True)
+    suppressed_label.setVisible(False)
+    left_layout.addWidget(suppressed_label)
+
     # Action buttons
     button_layout = QHBoxLayout()
     for btn in [("Copy Debug Info", "copy"), ("OK", "ok")]:
@@ -351,7 +513,8 @@ def show_warning_with_traceback(
     # isinstance, not `is None`: QApplication.instance() is inherited from
     # QCoreApplication and returns whatever application exists, so a console-only
     # QCoreApplication reads as non-None and the QDialog below aborts anyway.
-    if not isinstance(QApplication.instance(), QApplication):
+    app = QApplication.instance()
+    if not isinstance(app, QApplication):
         return
 
     # Constructing a QWidget/QDialog off the Qt GUI thread is a hard Qt violation
@@ -368,51 +531,82 @@ def show_warning_with_traceback(
     except Exception:
         pass
 
+    _ensure_quit_hook(app)
+
     try:
         from aqt import mw as _mw
     except Exception:
         _mw = None
+
+    if _profile_closing and _profile_close_abandoned(_mw):
+        _clear_profile_closing()
+
+    closing_down = getattr(QApplication, "closingDown", None)
+    if _quitting or _profile_closing or (callable(closing_down) and closing_down()):
+        return
+
+    global _active_dialog, _dialog_open, _suppressed_count
+    if _dialog_open:
+        _record_suppressed_error()
+        return
+
     if parent is None:
+        if _mw is not None and _is_deleted(_mw):
+            return
         parent = _mw
+    elif _is_deleted(parent):
+        if _mw is not None and not _is_deleted(_mw):
+            parent = _mw
+        elif _mw is not None:
+            return
+        else:
+            parent = None
 
-    # Load error images
-    error_json_path = pyobj_path / "error_images.json"
-    chosen_image = load_error_images(error_json_path)
+    _dialog_open = True
+    _suppressed_count = 0
+    try:
+        # Load error images
+        error_json_path = pyobj_path / "error_images.json"
+        chosen_image = load_error_images(error_json_path)
 
-    # Create and configure dialog
-    from ..functions.gui_functions import set_window_icon
+        # Create and configure dialog
+        from ..functions.gui_functions import set_window_icon
 
-    dialog = QDialog(parent)
-    set_window_icon(dialog)
-    dialog.setWindowTitle("Ankimon Error")
-    dialog.setModal(True)
+        dialog = QDialog(parent)
+        set_window_icon(dialog)
+        dialog.setWindowTitle("Ankimon Error")
+        dialog.setModal(True)
 
-    # Build UI components (without env_info parameter)
-    build_dialog_ui(dialog, message, exception, chosen_image)
-    setup_dialog_style(dialog)
+        # Build UI components (without env_info parameter)
+        build_dialog_ui(dialog, message, exception, chosen_image)
+        setup_dialog_style(dialog)
 
-    # Configure button actions
-    copy_button = dialog.findChild(QPushButton, "copy")
-    ok_button = dialog.findChild(QPushButton, "ok")
+        # Configure button actions
+        copy_button = dialog.findChild(QPushButton, "copy")
+        ok_button = dialog.findChild(QPushButton, "ok")
 
-    def copy_debug_info():
-        # Wrap in triple backticks for markdown code block formatting
-        full_debug = (
-            f"```python\n{env_info}\n\n{message} {exception!s}\n\n{tb_text}\n```"
-        )
-        if _mw is not None:
-            _mw.app.clipboard().setText(full_debug)
+        def copy_debug_info():
+            # Wrap in triple backticks for markdown code block formatting
+            full_debug = (
+                f"```python\n{env_info}\n\n{message} {exception!s}\n\n{tb_text}\n```"
+            )
+            if _mw is not None and not _is_deleted(_mw):
+                _mw.app.clipboard().setText(full_debug)
 
-        # The button says it, because a low screen may have no room for another line.
-        copy_button.setText("Debug info copied!")
+            # The button says it, because a low screen may have no room for another line.
+            copy_button.setText("Debug info copied!")
 
-    copy_button.clicked.connect(copy_debug_info)
-    ok_button.clicked.connect(dialog.accept)
+        copy_button.clicked.connect(copy_debug_info)
+        ok_button.clicked.connect(dialog.accept)
 
-    # Finalize and show dialog
-    dialog.adjustSize()
-    # adjustSize() stops at two thirds of the screen, which can cut off the text.
-    needed = dialog.heightForWidth(dialog.width())
-    room = dialog.screen().availableGeometry().height() * 9 // 10
-    dialog.resize(dialog.width(), min(needed, room))
-    dialog.exec()
+        # Finalize and show dialog
+        _active_dialog = dialog
+        dialog.adjustSize()
+        _fit_dialog_height(dialog)
+        if _quitting or _profile_closing:
+            return
+        dialog.exec()
+    finally:
+        _active_dialog = None
+        _dialog_open = False
+        _suppressed_count = 0
