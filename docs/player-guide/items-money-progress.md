@@ -237,7 +237,7 @@ They make a Pokémon count as if it had perfect IVs, so its stats and CP go up f
 | Item | What it trains | Price |
 | --- | --- | --- |
 | Bottle Cap | One stat that you choose | 5,000¥ |
-| Gold Bottle Cap | All six stats | 30,000¥ |
+| Gold Bottle Cap | All six stats | 15,000¥ |
 
 1. Open **Ankimon → Collection → Pokémon PC**, click the Pokémon and open the **Stats** tab.
 2. Click the cap beside your Pokémon's picture. You only see it while you have one and the Pokémon has a stat below 31.
@@ -246,7 +246,7 @@ They make a Pokémon count as if it had perfect IVs, so its stats and CP go up f
 
 It works on any Pokémon at any level, and the cap is used up. You get both from the shop's random stock or as a random item while you review.
 
-Spinda keeps its spots, and a Wurmple still evolves into the same Pokémon. The training is lost in a trade: the other player gets the Pokémon with the IVs you caught it with.
+Spinda keeps its spots, and a Wurmple still evolves into the same Pokémon. The training also stays when you trade the Pokémon. For that, both of you need a version after 2.9.2. An older one refuses the trade and asks for an update, and nobody loses anything.
 
 ## How do I use a TM?
 

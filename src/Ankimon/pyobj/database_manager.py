@@ -2636,6 +2636,7 @@ class AnkimonDB:
                     (old_individual_id,),
                 )
                 self._note_level_lock(cursor, pokemon_data)
+                self._note_training(cursor, pokemon_data)
             conn.commit()
         except Exception:
             # A swap left pending would be saved by the next unrelated commit.

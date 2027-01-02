@@ -646,9 +646,9 @@ It doesn't work with your main Pokémon, or if both Pokémon are the same specie
 
 ## What does a Pokémon keep when I trade it?
 
-It keeps its species and form, level, gender, shininess, IVs, EVs, nature and moves. A code made with **Legacy Mode** has no nature, so that Pokémon arrives with the Serious nature.
+It keeps its species and form, level, gender, shininess, IVs, EVs, what Bottle Caps trained, nature and moves. A code made with **Legacy Mode** has no nature, so that Pokémon arrives with the Serious nature.
 
-It loses what Bottle Caps trained, its nickname, its friendship (back to 0), its count of defeated Pokémon and its progress toward the next level. Its ability is picked again at random. A held item stays with the player who gave the Pokémon away, back in their bag.
+It loses its nickname, its friendship (back to 0), its count of defeated Pokémon and its progress toward the next level. Its ability is picked again at random. A held item stays with the player who gave the Pokémon away, back in their bag.
 
 Trading doesn't evolve a Pokémon. For Haunter, Kadabra and the like, use a Linking Cord.
 

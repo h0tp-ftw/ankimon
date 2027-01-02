@@ -295,8 +295,7 @@ def test_bottle_caps_drop_and_are_sold(monkeypatch, tmp_path):
     monkeypatch.setattr(utils, "services", SimpleNamespace(db=None))
     assert set(ivs.BOTTLE_CAPS) <= set(utils.get_review_item_pool())
     prices = {item["name"]: item["price"] for item in utils.daily_item_list()}
-    # Six stats cost as much with one gold cap as with six others.
-    assert prices["gold-bottle-cap"] == 6 * prices["bottle-cap"] == 30000
+    assert (prices["bottle-cap"], prices["gold-bottle-cap"]) == (5000, 15000)
 
 
 def test_the_bag_sends_the_player_to_the_pc():

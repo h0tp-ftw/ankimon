@@ -58,6 +58,19 @@ A single player is required to enter the trade code of their trading partner to 
 
 > 🚨 Note: During this step a trader may change the code that was given to them by the trading partner. This allows `🦂 cheaters 🦂` to modify the Pokémon that they will receive after the trade, if they are familiar with the [attribute mappings](#value-mappings). Due to the sprite changing whenever the `Pokémon ID` part in the trade code is modified, this may lead traders to maliciously change code values since the GUI gives direct feedback to altered inputs.
 
+### How a code starts
+
+| Start | Pokémon | Password ends in |
+| ----- | ------- | ---------------- |
+| `<Pokémon_ID>,` | From Ankimon 2.03 or older, without a nature | `02` |
+| `-200,` | Any other | `02` |
+| `-201,<level>,` | A gift that needs a trainer level | `03` |
+| `-202,<training>,<level or 0>,` | One that Bottle Caps trained, which can also be such a gift | `04` |
+
+If the two codes differ, the higher ending counts. `<training>` is the sum of 1 for HP, 2 for Attack, 4 for Defense, 8 for Sp. Atk, 16 for Sp. Def and 32 for Speed. The level and the training are also part of what the passwords are made from, so a trade stops if one of them was changed.
+
+An older version can't read a start that it doesn't know. It then refuses the password and asks for an update, and both players keep their Pokémon. So give anything new a start and an ending of its own, and never add a number at the end, which an older version would not notice.
+
 ### Errors
 
 A list of every Error that users may encounter during this process is listed below.

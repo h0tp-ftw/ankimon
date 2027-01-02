@@ -16,6 +16,7 @@ from .encounter_data import LEGENDARY, MYTHICAL, ULTRA
 STATS = ("hp", "atk", "def", "spa", "spd", "spe")
 BEST_IV = 31
 TRAINED = "hyper_trained"
+ALL_TRAINED = 2 ** len(STATS) - 1  # As a training_number
 
 # In items.csv. The first one trains one stat, and the other all six.
 BOTTLE_CAP = "bottle-cap"
@@ -99,3 +100,13 @@ def add_training(pokemon, stats):
     trained = {*trained_stats(pokemon), *stats}
     if trained:
         pokemon[TRAINED] = [stat for stat in STATS if stat in trained]
+
+
+def training_number(pokemon):
+    """The trained stats as one number for a trade code, or 0. Each stat is one bit of it."""
+    return sum(1 << STATS.index(stat) for stat in trained_stats(pokemon))
+
+
+def stats_in(number):
+    """The stats in a ``training_number``."""
+    return [stat for i, stat in enumerate(STATS) if number >> i & 1]
