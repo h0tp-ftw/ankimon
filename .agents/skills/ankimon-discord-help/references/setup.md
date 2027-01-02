@@ -68,7 +68,15 @@ This agent workflow runs each time a maintainer invokes it. The agent researches
 
 ## Configure batch behavior
 
-Local batch defaults live in `.agents/skills/ankimon-discord-help/config.json`, which is **gitignored** so each maintainer can customize it without merge conflicts or accidentally sharing `mode: "live"`. It is separate from the secret bot token in `.config/discord-bot-token`, which the agent must never read. For first-time setup, copy the committed template `.agents/skills/ankimon-discord-help/config.example.json` to `config.json` and edit it:
+For local checkouts, batch defaults live in `.agents/skills/ankimon-discord-help/config.json`, which is **gitignored** so each maintainer can customize it without merge conflicts or accidentally sharing `mode: "live"`. It is separate from the secret bot token in `.config/discord-bot-token`, which the agent must never read. For Docker or ephemeral remote sessions, you can supply the same JSON schema via environment variable instead (no file creation needed):
+
+1. CLI flags (`--mode`, `--github-issues` / `--no-github-issues`, `--github-draft-prs` / `--no-github-draft-prs`, `--limit`, `--history-tokens`, `--thread-tokens`)
+2. `ANKIMON_DISCORD_HELP_CONFIG_JSON` (inline JSON string matching `config.example.json`)
+3. `ANKIMON_DISCORD_HELP_CONFIG` (path to a mounted JSON file; must exist and be readable)
+4. Local `.agents/skills/ankimon-discord-help/config.json`
+5. Safe built-in defaults (`mode: "dry_run"`, GitHub disabled, `limit: 8`, `history_tokens: 40000`, `thread_tokens: 10000`, empty footer)
+
+For first-time local setup, copy the committed template `.agents/skills/ankimon-discord-help/config.example.json` to `config.json` and edit it:
 
 **Windows PowerShell**
 

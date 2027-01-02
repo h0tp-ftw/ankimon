@@ -24,6 +24,8 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILE = SKILL_ROOT / "config.json"  # Local, gitignored, bot-readable defaults.
 CONFIG_EXAMPLE_FILE = SKILL_ROOT / "config.example.json"  # Committed template.
+CONFIG_JSON_ENV = "ANKIMON_DISCORD_HELP_CONFIG_JSON"
+CONFIG_PATH_ENV = "ANKIMON_DISCORD_HELP_CONFIG"
 TOKEN_FILE = REPO_ROOT / ".config" / "discord-bot-token"  # Ignored by git.
 MESSAGE_LIMIT = 50
 REPLY_PART_LIMIT = 2000
@@ -127,39 +129,22 @@ def _default_config_copy():
     }
 
 
-def load_config_report(config_path=None):
-    """Load and validate local defaults, reporting whether the file is missing or partial."""
-    path = CONFIG_FILE if config_path is None else Path(config_path)
-    if not path.exists():
-        return {
-            "status": "missing",
-            "config_exists": False,
-            "needs_maintainer": True,
-            "message": (
-                "No config.json found; using safe dry_run defaults. "
-                "Copy config.example.json to config.json to configure defaults."
-            ),
-            "missing_keys": [],
-            "config": _default_config_copy(),
-        }
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError, UnicodeError) as exc:
-        raise DiscordError(f"Could not read config.json: {exc}") from None
+def _validate_config_object(raw, *, source, source_label, config_exists=True):
+    """Validate a decoded config dict and return a normalized report."""
     if not isinstance(raw, dict):
-        raise DiscordError("config.json must contain a JSON object.")
+        raise DiscordError(f"{source_label} must contain a JSON object.")
 
     allowed_top = {"mode", "github", "scan", "reply_footer"}
     unknown_top = sorted(set(raw) - allowed_top)
     if unknown_top:
-        raise DiscordError(f"Unknown config.json setting(s): {', '.join(unknown_top)}.")
+        raise DiscordError(f"Unknown {source_label} setting(s): {', '.join(unknown_top)}.")
 
     missing_keys = []
     if "mode" not in raw:
         missing_keys.append("mode")
     mode = raw.get("mode", DEFAULT_CONFIG["mode"])
     if not isinstance(mode, str) or mode not in VALID_MODES:
-        raise DiscordError("mode in config.json must be 'dry_run' or 'live'.")
+        raise DiscordError(f"mode in {source_label} must be 'dry_run' or 'live'.")
 
     if "github" not in raw:
         missing_keys.extend(("github.issues", "github.draft_prs"))
@@ -167,17 +152,17 @@ def load_config_report(config_path=None):
     else:
         github_raw = raw["github"]
         if not isinstance(github_raw, dict):
-            raise DiscordError("github in config.json must be a JSON object.")
+            raise DiscordError(f"github in {source_label} must be a JSON object.")
         unknown_github = sorted(set(github_raw) - {"issues", "draft_prs"})
         if unknown_github:
-            raise DiscordError(f"Unknown github setting(s) in config.json: {', '.join(unknown_github)}.")
+            raise DiscordError(f"Unknown github setting(s) in {source_label}: {', '.join(unknown_github)}.")
     github = {}
     for key in ("issues", "draft_prs"):
         if "github" in raw and key not in github_raw:
             missing_keys.append(f"github.{key}")
         value = github_raw.get(key, DEFAULT_CONFIG["github"][key])
         if not isinstance(value, bool):
-            raise DiscordError(f"github.{key} in config.json must be a boolean.")
+            raise DiscordError(f"github.{key} in {source_label} must be a boolean.")
         github[key] = value
 
     if "scan" not in raw:
@@ -186,10 +171,10 @@ def load_config_report(config_path=None):
     else:
         scan_raw = raw["scan"]
         if not isinstance(scan_raw, dict):
-            raise DiscordError("scan in config.json must be a JSON object.")
+            raise DiscordError(f"scan in {source_label} must be a JSON object.")
         unknown_scan = sorted(set(scan_raw) - {"limit", "history_tokens", "thread_tokens"})
         if unknown_scan:
-            raise DiscordError(f"Unknown scan setting(s) in config.json: {', '.join(unknown_scan)}.")
+            raise DiscordError(f"Unknown scan setting(s) in {source_label}: {', '.join(unknown_scan)}.")
         for key in ("limit", "history_tokens", "thread_tokens"):
             if key not in scan_raw:
                 missing_keys.append(f"scan.{key}")
@@ -197,14 +182,14 @@ def load_config_report(config_path=None):
     history_tokens = scan_raw.get("history_tokens", DEFAULT_HISTORY_TOKENS)
     thread_tokens = scan_raw.get("thread_tokens", DEFAULT_THREAD_TOKENS)
     if not (_is_int(limit) and 1 <= limit <= 25):
-        raise DiscordError("scan.limit in config.json must be an integer from 1 to 25.")
+        raise DiscordError(f"scan.limit in {source_label} must be an integer from 1 to 25.")
     if not (
         _is_int(history_tokens)
         and _is_int(thread_tokens)
         and 768 <= thread_tokens <= history_tokens <= 100000
     ):
         raise DiscordError(
-            "scan.thread_tokens and scan.history_tokens in config.json must satisfy "
+            f"scan.thread_tokens and scan.history_tokens in {source_label} must satisfy "
             "768 <= thread_tokens <= history_tokens <= 100000."
         )
 
@@ -215,7 +200,8 @@ def load_config_report(config_path=None):
     status = "partial" if missing_keys else "ok"
     result = {
         "status": status,
-        "config_exists": True,
+        "source": source,
+        "config_exists": config_exists,
         "needs_maintainer": bool(missing_keys),
         "missing_keys": missing_keys,
         "config": {
@@ -231,34 +217,90 @@ def load_config_report(config_path=None):
     }
     if missing_keys:
         result["message"] = (
-            f"config.json is missing key(s): {', '.join(missing_keys)}; "
+            f"{source_label} is missing key(s): {', '.join(missing_keys)}; "
             "safe defaults filled them in."
         )
     return result
 
 
+def _load_config_file(path, *, source, source_label):
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError, UnicodeError) as exc:
+        raise DiscordError(f"Could not read {source_label}: {exc}") from None
+    return _validate_config_object(raw, source=source, source_label=source_label, config_exists=True)
+
+
+def load_config_report(config_path=None):
+    """Load and validate non-secret defaults from env vars, config.json, or safe defaults."""
+    if config_path is None:
+        env_json = os.environ.get(CONFIG_JSON_ENV, "").strip()
+        if env_json:
+            try:
+                raw = json.loads(env_json)
+            except (json.JSONDecodeError, UnicodeError) as exc:
+                raise DiscordError(f"Could not parse {CONFIG_JSON_ENV}: {exc}") from None
+            return _validate_config_object(
+                raw, source="env", source_label=CONFIG_JSON_ENV, config_exists=True
+            )
+        env_path = os.environ.get(CONFIG_PATH_ENV, "").strip()
+        if env_path:
+            path = Path(env_path)
+            if not path.is_file():
+                raise DiscordError(f"{CONFIG_PATH_ENV} does not point to a readable file: {path}")
+            return _load_config_file(path, source="env_file", source_label=CONFIG_PATH_ENV)
+        path = CONFIG_FILE
+    else:
+        path = Path(config_path)
+
+    if not path.exists():
+        return {
+            "status": "missing",
+            "source": "default",
+            "config_exists": False,
+            "needs_maintainer": True,
+            "message": (
+                "No config.json found; using safe dry_run defaults. "
+                f"Copy config.example.json to config.json or set {CONFIG_JSON_ENV} to configure defaults."
+            ),
+            "missing_keys": [],
+            "config": _default_config_copy(),
+        }
+    return _load_config_file(path, source="file", source_label="config.json")
+
+
 def load_config(config_path=None):
-    """Load and validate non-secret skill defaults from config.json."""
+    """Load and validate non-secret skill defaults from env vars or config.json."""
     return load_config_report(config_path)["config"]
 
 
 def _inspect_config_health(config_path=None):
     """Return a structured config health summary without raising on invalid config."""
-    path = CONFIG_FILE if config_path is None else Path(config_path)
+    if config_path is None and os.environ.get(CONFIG_JSON_ENV, "").strip():
+        source = "env"
+        path = None
+    elif config_path is None and os.environ.get(CONFIG_PATH_ENV, "").strip():
+        source = "env_file"
+        path = Path(os.environ.get(CONFIG_PATH_ENV, "").strip())
+    else:
+        source = "file"
+        path = CONFIG_FILE if config_path is None else Path(config_path)
     try:
-        report = load_config_report(path)
+        report = load_config_report(config_path)
     except DiscordError as exc:
         return {
             "status": "invalid",
-            "config_path": str(path),
+            "source": source,
+            "config_path": str(path) if path is not None else None,
             "example_path": str(CONFIG_EXAMPLE_FILE),
-            "config_exists": path.exists(),
+            "config_exists": path.is_file() if path is not None else True,
             "needs_maintainer": True,
             "error": str(exc),
         }
     summary = {
         "status": report["status"],
-        "config_path": str(path),
+        "source": report["source"],
+        "config_path": str(path) if path is not None else None,
         "example_path": str(CONFIG_EXAMPLE_FILE),
         "config_exists": report["config_exists"],
         "needs_maintainer": report["needs_maintainer"],
@@ -1728,10 +1770,12 @@ def _scan_error_text(exc):
 def _build_scan_config_header(config_report, args, overrides=()):
     if config_report is None:
         status = "default"
+        source = "default"
         missing_keys = []
         base_config = _default_config_copy()
     else:
         status = config_report["status"]
+        source = config_report.get("source", "default")
         missing_keys = list(config_report.get("missing_keys", []))
         base_config = {
             "mode": config_report["config"]["mode"],
@@ -1754,6 +1798,7 @@ def _build_scan_config_header(config_report, args, overrides=()):
             override_list.append("github.draft_prs")
     header = {
         "status": status,
+        "source": source,
         "mode": base_config["mode"],
         "github": base_config["github"],
         "scan": {

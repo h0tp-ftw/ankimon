@@ -804,8 +804,8 @@ class DiscordHelpTests(unittest.TestCase):
             "config": help_cli._build_scan_config_header(
                 None,
                 help_cli.parser().parse_args([
-                    "scan", "--limit", "10", "--history-tokens", "1600",
-                    "--thread-tokens", "1600",
+                    "scan", "--limit", "10", "--history-tokens", "1700",
+                    "--thread-tokens", "1700",
                 ]),
             ),
             "available_tags": [tag["name"] for tag in self.forum.available_tags],
@@ -818,7 +818,7 @@ class DiscordHelpTests(unittest.TestCase):
             "order_token": order_token,
             "errors": [],
         }
-        self.assertLess(help_cli.size(expected_result), 1600)
+        self.assertLess(help_cli.size(expected_result), 1700)
         budgets = []
 
         def view(thread, budget):
@@ -836,8 +836,8 @@ class DiscordHelpTests(unittest.TestCase):
             result = help_cli.scan(
                 self.forum,
                 help_cli.parser().parse_args([
-                    "scan", "--limit", "10", "--history-tokens", "1600",
-                    "--thread-tokens", "1600",
+                    "scan", "--limit", "10", "--history-tokens", "1700",
+                    "--thread-tokens", "1700",
                 ]),
             )
 
@@ -846,7 +846,7 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertEqual(len(budgets), 10)
         self.assertLess(budgets[-1], budgets[0])
         self.assertTrue(result["threads"][-1]["text"])
-        self.assertLessEqual(help_cli.size(result) + 1, 1600)
+        self.assertLessEqual(help_cli.size(result) + 1, 1700)
 
     def test_ignored_bot_and_webhook_arrivals_after_scan_do_not_block_reply(self):
         self.discord.thread["last_message_id"] = THREAD
@@ -2068,7 +2068,11 @@ class DiscordHelpTests(unittest.TestCase):
         )
 
     def test_cli_config_check_scan_header_overrides_and_reply_footer(self):
-        with tempfile.TemporaryDirectory() as directory:
+        clean_env = {
+            help_cli.CONFIG_JSON_ENV: "",
+            help_cli.CONFIG_PATH_ENV: "",
+        }
+        with tempfile.TemporaryDirectory() as directory, patch.dict(help_cli.os.environ, clean_env):
             config_file = Path(directory) / "config.json"
             config_file.write_text(
                 json.dumps({
@@ -2149,6 +2153,7 @@ class DiscordHelpTests(unittest.TestCase):
                 default_scan["config"],
                 {
                     "status": "ok",
+                    "source": "file",
                     "mode": "live",
                     "github": {"issues": True, "draft_prs": True},
                     "scan": {"limit": 3, "history_tokens": 9000, "thread_tokens": 2000},
@@ -2242,6 +2247,136 @@ class DiscordHelpTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as exc:
                     help_cli.main()
                 self.assertEqual(exc.exception.code, 0)
+
+
+    def test_env_config_json_and_path_precedence_and_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            local_config = Path(directory) / "local.json"
+            local_config.write_text(json.dumps({"mode": "dry_run"}), encoding="utf-8")
+            env_file = Path(directory) / "mounted.json"
+            env_file.write_text(
+                json.dumps({
+                    "mode": "live",
+                    "github": {"issues": False, "draft_prs": True},
+                    "scan": {"limit": 4, "history_tokens": 12000, "thread_tokens": 4000},
+                    "reply_footer": "Mounted footer.",
+                }),
+                encoding="utf-8",
+            )
+            env_json = json.dumps({
+                "mode": "live",
+                "github": {"issues": True, "draft_prs": False},
+                "scan": {"limit": 6, "history_tokens": 20000, "thread_tokens": 5000},
+                "reply_footer": "Env JSON footer.",
+            })
+
+            with patch.object(help_cli, "CONFIG_FILE", local_config):
+                # Whitespace-only env vars fall back cleanly to local config.json.
+                with patch.dict(
+                    help_cli.os.environ,
+                    {help_cli.CONFIG_JSON_ENV: "   ", help_cli.CONFIG_PATH_ENV: "  "},
+                ):
+                    report = help_cli.load_config_report()
+                    self.assertEqual(report["source"], "file")
+                    self.assertEqual(report["status"], "partial")
+
+                # ANKIMON_DISCORD_HELP_CONFIG overrides local config.json.
+                with patch.dict(
+                    help_cli.os.environ,
+                    {help_cli.CONFIG_JSON_ENV: "", help_cli.CONFIG_PATH_ENV: str(env_file)},
+                ):
+                    report = help_cli.load_config_report()
+                    self.assertEqual(report["source"], "env_file")
+                    self.assertEqual(report["status"], "ok")
+                    self.assertEqual(report["config"]["scan"]["limit"], 4)
+                    self.assertEqual(report["config"]["reply_footer"], "-# Mounted footer.")
+
+                # ANKIMON_DISCORD_HELP_CONFIG_JSON overrides both env file and local config.json.
+                with patch.dict(
+                    help_cli.os.environ,
+                    {help_cli.CONFIG_JSON_ENV: env_json, help_cli.CONFIG_PATH_ENV: str(env_file)},
+                ):
+                    report = help_cli.load_config_report()
+                    self.assertEqual(report["source"], "env")
+                    self.assertEqual(report["status"], "ok")
+                    self.assertEqual(report["config"]["github"], {"issues": True, "draft_prs": False})
+                    self.assertEqual(report["config"]["reply_footer"], "-# Env JSON footer.")
+
+                # Missing explicit ANKIMON_DISCORD_HELP_CONFIG fails closed.
+                missing_mount = Path(directory) / "does-not-exist.json"
+                with patch.dict(
+                    help_cli.os.environ,
+                    {help_cli.CONFIG_JSON_ENV: "", help_cli.CONFIG_PATH_ENV: str(missing_mount)},
+                ):
+                    with self.assertRaisesRegex(help_cli.DiscordError, "ANKIMON_DISCORD_HELP_CONFIG"):
+                        help_cli.load_config_report()
+                    health = help_cli._inspect_config_health()
+                    self.assertEqual(health["status"], "invalid")
+                    self.assertEqual(health["source"], "env_file")
+
+                # Invalid ANKIMON_DISCORD_HELP_CONFIG_JSON fails closed with source="env".
+                with patch.dict(
+                    help_cli.os.environ,
+                    {help_cli.CONFIG_JSON_ENV: "{bad json", help_cli.CONFIG_PATH_ENV: ""},
+                ):
+                    with self.assertRaisesRegex(help_cli.DiscordError, "ANKIMON_DISCORD_HELP_CONFIG_JSON"):
+                        help_cli.load_config_report()
+                    health = help_cli._inspect_config_health()
+                    self.assertEqual(health["status"], "invalid")
+                    self.assertEqual(health["source"], "env")
+                    self.assertIsNone(health["config_path"])
+
+                # `scan` and `reply` work end-to-end using ANKIMON_DISCORD_HELP_CONFIG_JSON.
+                scan_buf = BytesIO()
+                view = self.forum.view(self.discord.thread, 3500)
+                with (
+                    patch.dict(
+                        help_cli.os.environ,
+                        {help_cli.CONFIG_JSON_ENV: env_json, help_cli.CONFIG_PATH_ENV: ""},
+                    ),
+                    patch.object(help_cli.sys, "argv", ["discord_help.py", "scan", "--limit", "2"]),
+                    patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=scan_buf)),
+                    patch.object(help_cli, "Discord", return_value=self.discord),
+                    patch.object(help_cli, "Forum", return_value=self.forum),
+                    patch.object(help_cli, "load_token", return_value="test-token"),
+                ):
+                    help_cli.main()
+                scan_out = json.loads(scan_buf.getvalue().decode("utf-8"))
+                self.assertEqual(scan_out["config"]["source"], "env")
+                self.assertEqual(scan_out["config"]["scan"]["limit"], 2)
+                self.assertEqual(scan_out["config"]["overrides"], ["scan.limit"])
+
+                real_forum_cls = help_cli.Forum
+                with (
+                    patch.dict(
+                        help_cli.os.environ,
+                        {help_cli.CONFIG_JSON_ENV: env_json, help_cli.CONFIG_PATH_ENV: ""},
+                    ),
+                    patch.object(
+                        help_cli.sys,
+                        "argv",
+                        [
+                            "discord_help.py", "reply",
+                            "--thread", THREAD,
+                            "--message", view["reply_to"],
+                            "--snapshot", view["snapshot"],
+                        ],
+                    ),
+                    patch.object(help_cli.sys, "stdin", SimpleNamespace(buffer=BytesIO(b"Env answer."))),
+                    patch.object(help_cli.sys, "stdout", SimpleNamespace(buffer=BytesIO())),
+                    patch.object(help_cli, "Discord", return_value=self.discord),
+                    patch.object(
+                        help_cli,
+                        "Forum",
+                        side_effect=lambda d, f, *, reply_footer="": real_forum_cls(d, f, reply_footer=reply_footer),
+                    ),
+                    patch.object(help_cli, "load_token", return_value="test-token"),
+                ):
+                    help_cli.main()
+                self.assertEqual(
+                    self.discord.posts[-1]["content"],
+                    "Env answer.\n\n-# Env JSON footer.",
+                )
 
 
 if __name__ == "__main__":
