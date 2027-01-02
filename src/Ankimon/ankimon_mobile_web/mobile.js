@@ -948,8 +948,8 @@ function renderReplayBattle(result) {
             const tEnemyHurt = setTimeout(() => {
                 enemyCard.classList.remove('damaged');
 
-                // If enemy fainted, skip enemy turn and finish battle. It may have hit first.
-                if (turn.enemy_hp <= 0) {
+                // If enemy fainted or enemy attacks are disabled, skip enemy turn.
+                if (turn.enemy_hp <= 0 || !turn.enemy_attack) {
                     setHp('player', turn.comp_hp, playerMax);
                     animateTurn(idx + 1);
                     return;

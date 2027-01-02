@@ -16,6 +16,7 @@
     "battle.daily_average": "How many cards you can realistically review each day.\nRare Pokémon start at 40% of this goal. The odds are best from 80%.",
     "battle.review_based_damage": "Your recent card ratings affect how hard you hit.",
     "battle.ignore_learning_cards": "New and learning cards count as Good for damage.\nRelearning cards keep their actual rating.",
+    "battle.enemy_attacks": "Let wild Pokémon attack back during battles.\nWhen off, wild Pokémon skip their attacks even if you press Again.",
     "battle.heal_on_swap": "Switching fully heals both Pokémon without costing a turn.\nWhen off, both keep their HP and switching costs one attack.",
     "battle.hp_regeneration": "Injured Pokémon recover full HP in up to eight hours.\nFainted Pokémon can’t recover this way.",
     "battle.auto_move_replacement": "Choose the best four moves on level-up and evolution, without asking.\nLocked moves always stay. You lock them in the Pokémon PC.",

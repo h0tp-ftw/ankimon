@@ -18,6 +18,7 @@ from .functions.badges_functions import (
     receive_badge,
 )
 from .functions.battle_functions import (
+    enemy_attacks_enabled,
     update_pokemon_battle_status,
     validate_pokemon_status,
     BattleLine,
@@ -585,12 +586,27 @@ def on_review_card(*args):
             )
             user_forced = user_forced or user_locked
 
+            allow_enemy_attacks = enemy_attacks_enabled(settings_obj)
+            if not allow_enemy_attacks and s.new_state is not None:
+                if opponent_forced:
+                    # Drop any semi-invulnerable volatile (e.g. Fly/Dig) if the
+                    # player turned enemy attacks off mid-charge so the wild
+                    # Pokémon does not remain untargetable.
+                    s.new_state.opponent.active.volatile_status.discard(opponent_forced)
+                    opponent_forced = None
+                s.new_state.opponent.future_sight = (0, 0)
+
             enemy_active = (
                 ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
             )
+            enemy_will_attack = (
+                allow_enemy_attacks
+                and enemy_active
+                and (opponent_forced or multiplier < 1)
+            )
             enemy_attack = "splash"
             color_move = None
-            if enemy_active and (opponent_forced or multiplier < 1):
+            if enemy_will_attack:
                 enemy_attack = (
                     opponent_forced
                     or opponent_locked
@@ -640,11 +656,12 @@ def on_review_card(*args):
                 )
                 color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
 
-            # A correct answer makes the wild Pokemon sit out (it uses Splash),
-            # which would leave Me First nothing to copy. Let it copy a damaging
-            # move from the wild Pokemon's moveset instead.
+            # A correct answer (or disabled enemy attacks) makes the wild
+            # Pokemon sit out (it uses Splash), which would leave Me First
+            # nothing to copy. Let it copy a damaging move from the wild
+            # Pokemon's moveset instead.
             me_first_copy_source = None
-            if enemy_active and not (opponent_forced or multiplier < 1):
+            if enemy_active and not enemy_will_attack:
                 me_first_copy_source = sample_me_first_copy_source(
                     enemy_pokemon, user_attack
                 )
@@ -791,7 +808,7 @@ def on_review_card(*args):
 
             if true_dmg_from_enemy_move > 0:
                 _show_hp_change(-int(true_dmg_from_enemy_move), x=-150)
-            if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
+            if true_dmg_from_enemy_move > 0 and enemy_will_attack:
                 reviewer_obj.myseconds = settings_obj.compute_special_variable(
                     "animate_time"
                 )

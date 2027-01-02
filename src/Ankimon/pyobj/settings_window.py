@@ -394,6 +394,7 @@ class SettingsWindow(QMainWindow):
                     "Cards per Round",
                     "Review Based Damage",
                     "Ignore Learning Cards",
+                    "Wild Pokémon Attacks",
                     "Heal on Swap",
                     "HP Regeneration",
                     "Friendship & Time Evolution",

@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "battle.daily_average": 100,
     "battle.review_based_damage": True,
     "battle.ignore_learning_cards": False,
+    "battle.enemy_attacks": True,
     "battle.heal_on_swap": False,
     "battle.hp_regeneration": True,
     "battle.auto_move_replacement": False,
