@@ -1632,25 +1632,34 @@ def items(pc):
 
 
 def bottle_caps(pc):
-    """Train a stat and then all six, from the Stats tab and from the Bag (#1583)."""
+    """Use a Bottle Cap and then a gold one, from the Stats tab and from the Bag (#1583)."""
     from Ankimon.functions.ivs import counted_ivs
 
     caught = {"hp": 31, "atk": 12, "def": 7, "spa": 20, "spd": 3, "spe": 25}
 
-    def rows():
-        """The words of each row, whether it can be picked, and whether it is."""
+    def corners():
+        """The numbers at each corner, or None, and whether a cap can go there."""
         return pc.read(
-            "[...document.querySelectorAll('#train-list button')].map(row => ["
-            " [...row.children].map(e => e.textContent).filter(Boolean).join(' '),"
-            " !row.ariaDisabled, row.ariaPressed === 'true'])"
+            "Object.fromEntries([...document.querySelectorAll('.cap-corner')].map(corner => {"
+            " const numbers = corner.querySelector('b');"
+            " const shown = getComputedStyle(numbers).visibility === 'hidden' ? null"
+            "   : [...numbers.children].filter(e => e.getClientRects().length).map(e => e.textContent).filter(Boolean).join(' ');"
+            " return [corner.dataset.stat, [shown, !corner.disabled]]; }))"
         )
 
-    def picked():
-        return [words.split(" IV ")[0] for words, _, is_picked in rows() if is_picked]
+    def shown():
+        return {stat: numbers for stat, (numbers, _) in corners().items() if numbers}
+
+    def asks(title, text):
+        pc.says("#confirm-title", title)
+        assert pc.text("#confirm-text") == text, pc.text("#confirm-text")
+        pc.focused("Cancel")
 
     def ivs():
-        shown = pc.all("#stat-chart .value")
-        return dict(zip(("hp", "atk", "def", "spe", "spd", "spa"), map(int, shown)))
+        while pc.text("#chart-choice .choice") != "IVs":
+            pc.click("#chart-choice .next")
+        numbers = pc.all("#stat-chart .value")
+        return dict(zip(("hp", "atk", "def", "spe", "spd", "spa"), map(int, numbers)))
 
     def bag(bottle_caps, gold_ones):
         found = pc.owned("bottle-cap"), pc.owned("gold-bottle-cap")
@@ -1658,91 +1667,96 @@ def bottle_caps(pc):
 
     pc.save("crab", iv=caught)
     pc.open("crab", "Stats")
-    assert not pc.visible("#train")  # Nothing to use
+    place = "JSON.stringify(document.querySelector('#stat-chart').getBoundingClientRect())"
+    chart = pc.read(place)
+    assert not pc.visible("#use-cap")  # Nothing to use
     pc.db.add_item("bottle-cap", 2)
     pc.db.add_item("gold-bottle-cap", 1)
     pc.js("window.liveRefreshPc()")
-    pc.says("#train", "Train")
-    assert pc.all("#train", "data-tip") == ["Use a Bottle Cap."]
-    pc.click("#chart-choice .previous")  # The EVs have their own items.
-    pc.shows("#train", False)
-    pc.click("#chart-choice .next")
+    pc.says("#use-cap b", "×2")
+    assert pc.all("#use-cap", "data-tip") == ["Use a Bottle Cap."]
+    assert pc.read(place) == chart  # It is in the corner, and takes no room.
     pc.click("#panel-tabs .px-tab", "Moves")
-    pc.shows("#train", False)
+    pc.shows("#use-cap", False)
     pc.click("#panel-tabs .px-tab", "Stats")
-    values = [int(words) for words in pc.all("#stat-chart .value")]
-    attack = values[1]
+    attack = int(pc.all("#stat-chart .value")[1])
 
-    pc.click("#train")
-    pc.says("#train-title", "Train Crabominable")
-    assert [pick for _, pick, _ in rows()] == [False, True, True, True, True, True, True], rows()
-    assert rows()[0][0] == "HP IV 31" and rows()[6][0] == "All six Gold Bottle Cap", rows()
-    assert rows()[1][0].startswith(f"Attack IV 12 {attack} "), rows()
-    promised = int(rows()[1][0].split()[-1])
-    assert promised > attack and pc.read("document.querySelector('#train-ok').disabled")
+    pc.click("#use-cap")
+    pc.says("#cap-title", "Train\u00a0Crabominable")
+    pc.focused("Close")
+    assert shown() == {} and {stat for stat, (_, is_open) in corners().items() if not is_open} == {"hp"}, corners()
+    QTest.qWait(420)  # The second half of a double click does nothing.
     pc.picture("bottle-cap")
-    # Nothing to gain in HP. A cap is only used with the button.
-    pc.click("#train-list .stat", "HP")
-    assert picked() == []
-    pc.click("#train-list .stat", "All six")
-    assert len(picked()) == 6 and pc.text("#train-ok") == "Use Gold Bottle Cap ×1", rows()
-    pc.picture("bottle-cap-gold")
-    pc.click("#train-list .stat", "Speed")
-    assert picked() == ["Speed"] and pc.text("#train-ok") == "Use Bottle Cap ×2", rows()
-    pc.press(Key.Key_Escape)
-    pc.gone()
-    pc.focused("train")
+    pc.point('.cap-corner[data-stat="atk"]')
+    pc.until(lambda: list(shown()), ["atk"], "numbers only for the stat under the mouse")
+    now, best = map(int, shown()["atk"].split())
+    assert now == attack < best
+    pc.picture("bottle-cap-aim")
+    # A cap is only used after a yes.
+    question = f"It goes from {now} to {best}. This uses up a Bottle Cap."
+    pc.click('.cap-corner[data-stat="atk"]')
+    asks("Train Attack?", question)
+    pc.picture("bottle-cap-question")
+    pc.press(Key.Key_Return)
+    pc.gone("#confirm[open]")
+    assert pc.visible("#cap-picker[open]")
     bag(2, 1)
     assert "hyper_trained" not in pc.saved("crab")
-
-    # With the keyboard, also in a narrow window, where the button is farther to the side
-    for size in (*SIZES[1:], SIZES[0]):
-        pc.window.resize(*size)
-        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
-        pc.settle()
-        if not pc.visible("#train"):  # The details close when the window gets narrow.
-            pc.click('.mon[data-id="crab"]')
-            pc.shows("#train")
-        pc.js("document.querySelector('#chart-choice').focus()")
-        pc.press(Key.Key_Down)
-        pc.focused("train")
-        pc.press(Key.Key_Up)
-        pc.focused("chart-choice")
-    pc.press(Key.Key_Down)
-    # The first one that can improve, then down to the button
-    pc.press(Key.Key_Return)
-    pc.shows("#train-picker")
-    pc.press(Key.Key_Return)
-    pc.until(picked, ["Attack"], "the picked stat")
-    pc.press(*[Key.Key_Down] * 6)
-    pc.focused("train-ok")
-    pc.press(Key.Key_Return)
-    pc.gone()
-    pc.says("#toast.visible", "Crabominable's Attack IV counts as 31 now.")
-    pc.until(ivs, {**caught, "atk": 31}, "the IVs on the chart")
-    assert pc.text("#chart-choice .choice") == "IVs"
-    pc.focused("train")
+    pc.click('.cap-corner[data-stat="atk"]')
+    asks("Train Attack?", question)
+    assert pc.read("document.querySelector('#confirm-ok').className") == "px-button primary"
+    pc.click("#confirm-ok")
+    pc.until(lambda: corners()["atk"], [str(best), False], "Attack")
+    pc.focused("Close")  # One more Enter must not use one more cap.
     bag(1, 1)
     record = pc.saved("crab")
     assert record["iv"] == caught and record["hyper_trained"] == ["atk"]
     pc.says("#pc-cp", f"{cp(record):,}")
-    tips = pc.read("[...document.querySelectorAll('#stat-chart text[data-tip]')].map(e => e.dataset.tip)")
-    assert tips == ["Trained with a Bottle Cap. It was 12."], tips
-    pc.click("#chart-choice .previous")
-    assert int(pc.all("#stat-chart .value")[1]) == promised
+    assert pc.all(".caps b") == ["×1", "×1"]
 
-    pc.click("#train")
-    pc.click("#train-list .stat", "All six")
-    pc.click("#train-ok")
+    # The gold one with the keyboard, also in a narrow window
+    pc.press(Key.Key_Escape)
     pc.gone()
-    pc.says("#toast.visible", "All of Crabominable's IVs count as 31 now.")
-    pc.until(ivs, dict.fromkeys(SIX, 31), "the IVs on the chart")
-    assert pc.text("#stat-chart .total") == "Total186/186"
-    pc.shows("#train", False)  # One cap is left, but there is nothing to gain.
-    pc.focused("Stats")
+    pc.focused("use-cap")
+    for size in (*SIZES[1:], SIZES[0]):
+        pc.window.resize(*size)
+        pc.until(lambda size=size: pc.read("[innerWidth, innerHeight]"), list(size), "window size")
+        pc.settle()
+        if not pc.visible("#use-cap"):  # The details close when the window gets narrow.
+            pc.click('.mon[data-id="crab"]')
+            pc.shows("#use-cap")
+        pc.js("document.querySelector('#chart-choice').focus()")
+        pc.press(Key.Key_Down)
+        pc.focused("use-cap")
+        pc.press(Key.Key_Up)
+        pc.focused("chart-choice")
+    pc.press(Key.Key_Down, Key.Key_Return)
+    pc.focused("Close")
+    QTest.qWait(420)
+    gold = "document.activeElement.dataset.stat === 'all'"
+    for _ in range(6):
+        if pc.read(gold):
+            break
+        pc.press(Key.Key_Down)
+    assert pc.read(gold), pc.focus()
+    pc.until(lambda: sorted(shown()), sorted(caught.keys() - {"hp", "atk"}), "what the gold one does")
+    pc.press(Key.Key_Return)
+    asks("Train all six?", "Every stat becomes perfect. This uses up a Gold Bottle Cap.")
+    pc.press(Key.Key_Right)
+    pc.focused("confirm-ok")
+    pc.press(Key.Key_Return)
+    pc.until(lambda: [is_open for _, is_open in corners().values()], [False] * 6, "corners")
+    pc.until(lambda: pc.all(".caps b"), ["×1", "×0"], "caps")
+    pc.picture("bottle-cap-gold")
     bag(1, 0)
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.shows("#use-cap", False)  # One cap is left, but there is nothing to gain.
+    pc.focused("Stats")
+    pc.until(ivs, dict.fromkeys(SIX, 31), "the IVs on the chart")
     assert pc.saved("crab")["iv"] == caught
-    pc.picture("bottle-cap-done")
+    tips = pc.read("[...document.querySelectorAll('#stat-chart text[data-tip]')].map(e => e.dataset.tip)")
+    assert len(tips) == 5 and "Trained with a Bottle Cap. It was 12." in tips, tips
 
     # From the Bag, which opens the PC on this tab. The one in battle gets better at once.
     bag_page = pc.window.webview_items.page()
@@ -1763,13 +1777,16 @@ def bottle_caps(pc):
     before = dict(main.stats)
     pc.open("active")
     assert pc.read("document.querySelector('#panel-tabs [aria-current=\"true\"]').textContent") == "Stats"
-    pc.click("#train")
-    assert not any("All six" in words for words, _, _ in rows())
-    pc.click("#train-list .stat", "Speed")
-    pc.click("#train-ok")
-    pc.gone()
+    pc.click("#use-cap")
+    QTest.qWait(420)
+    assert pc.all(".caps b") == ["×1"]  # No gold one
+    pc.click('.cap-corner[data-stat="spe"]')
+    pc.click("#confirm-ok")
     pc.until(lambda: pc.owned("bottle-cap"), 0, "caps")
-    pc.shows("#train", False)
+    pc.until(lambda: corners()["spe"][1], False, "Speed can still improve")
+    pc.press(Key.Key_Escape)
+    pc.gone()
+    pc.shows("#use-cap", False)
     saved = pc.saved("active")
     assert saved["hyper_trained"] == ["spe"] == list(main.hyper_trained)
     assert counted_ivs(main)["spe"] == 31 and main.stats["spe"] > before["spe"]
@@ -3028,17 +3045,20 @@ def sizes(pc, look_of):
         look(f"{name}-stats")
         pc.click("#chart-choice .next")
         look(f"{name}-ivs")
-        # With a button below the chart, and with the most that its pop-up can have
+        # With the caps in the corner, and with the most that their pop-up can have
         for cap in ("bottle-cap", "gold-bottle-cap"):
             pc.db.add_item(cap, 1)
         pc.js("window.liveRefreshPc()")
-        pc.shows("#train")
+        pc.shows("#use-cap")
         look(f"{name}-ivs-cap")
-        pc.click("#train")
-        pc.shows("#train-picker")
-        pc.click("#train-list .stat", "All six")
-        look(f"{name}-train-picker")
-        pc.press(Key.Key_Escape)
+        pc.click("#use-cap")
+        pc.shows("#cap-picker")
+        QTest.qWait(420)
+        look(f"{name}-cap-picker")
+        pc.click('.caps [data-stat="all"]')
+        pc.shows("#confirm")
+        look(f"{name}-cap-question")
+        pc.press(Key.Key_Escape, Key.Key_Escape)
         pc.gone()
         for cap in ("bottle-cap", "gold-bottle-cap"):
             pc.db.update_item_quantity(cap, -pc.owned(cap))

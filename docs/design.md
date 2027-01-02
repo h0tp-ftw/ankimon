@@ -450,12 +450,18 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The **Stats** tab has the same chart as the Ankidex. Its arrows change it to the IVs and
   the EVs. IVs of 31 and EVs of 252 are green, as they can't get better, and an arrow
   shows what the nature raises and lowers.
-- **Train** is in the free corner of that chart, opposite the total, because a wide button
-  squeezed the chart. It is only there while a Bottle Cap in the bag would change
-  something, and not beside the EVs. Its pop-up has a row for each stat with what it is
-  now and what it will be. Nothing is used up until the button is pressed, and that says
-  which cap it takes. **All six** picks every row, so what the gold one does can be seen.
-  A trained stat is a green 31, and its tip has the IV it was caught with.
+- While a Bottle Cap in the bag would make a stat better, the cap and its count are in the
+  corner, on the line of the chart's name. So the button takes no room from the chart, and
+  nothing moves when it goes.
+- It opens the chart once more, large and with the Pokémon in the middle (`bottle-caps.js`).
+  The first version was a table with seven rows, and too much to read for one small decision.
+  The shape says how perfect each stat is. A number is only there for the stat under the
+  cursor, as the shape and a number for how high a stat is would contradict each other.
+- A click on a corner, or on the gold cap for all six, asks first, because a cap is rare and
+  can't be taken back. Then the cap flies there, the corner snaps to the edge and the number
+  counts up. The pop-up stays open for the next one. Nothing crosses the Pokémon: bands of
+  light looked like a broken picture.
+- A trained stat is a green 31 on the IVs chart, and its tip has the IV it was caught with.
 - The **Evolution** tab is a tree: the stages before this Pokémon, itself, and all that it
   can become (`evolution.js`). It has the tiles, the links, the silhouettes and the
   scrambled names of the Discovery Map. A link is dashed until that step can happen, and

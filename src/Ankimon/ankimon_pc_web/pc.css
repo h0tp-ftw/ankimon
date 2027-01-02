@@ -285,11 +285,10 @@ body:not(.ankimon-sprites-hidden) .marks .locked { position: absolute; width: 1p
 .change button { flex: none; }
 
 /* Stats, evolution and the rest */
-#chart-choice { width: 190px; margin-inline: auto; font-size: 0.94rem; }
-.chart-place { position: relative; }
-/* In the free corner opposite the total. A wide button squeezed the chart. */
-#train { position: absolute; top: -6px; right: 0; min-height: 30px; padding: 3px 11px; font-size: 0.88rem; }
-
+#chart-choice { width: 112px; margin-inline: auto; font-size: 0.94rem; }
+/* The name of the chart in the middle, and the caps in the corner */
+.chart-head { position: relative; }
+#use-cap { position: absolute; top: 0; right: 0; min-height: 34px; padding: 0 10px 0 8px; }
 .friendship { margin-bottom: 14px; }
 .friendship p { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.94rem; }
 .friendship b { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
@@ -421,21 +420,41 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
 .evo-choice[aria-disabled="true"] .px-silhouette img { opacity: 0.13; }
 .evo-choice[aria-disabled="true"] :is(b, span) { color: var(--text-muted); }
 
-/* What a stat is now, and what it is after a Bottle Cap */
-#train-picker .picker-list { flex: 0 1 auto; margin: 14px -8px 0; }
-#train-list { display: grid; gap: 2px; }
-.stat { display: grid; grid-template-columns: minmax(0, 1fr) 54px 46px 9px 46px; align-items: center; gap: 12px; min-height: 38px; padding: 4px 12px 4px 8px; text-align: left; font-variant-numeric: tabular-nums; color: var(--text-main); }
-.stat b { font-weight: 600; color: var(--text-bright); }
-.stat .best { color: var(--hp); }
-.stat .number { text-align: right; }
-.stat .cap { grid-column: 2 / -1; text-align: right; }
-.stat[aria-disabled="true"] { cursor: default; }
-/* It can't get better, or only the gold one is left, which trains every stat. */
-.stat[aria-disabled="true"]:not(.chosen) { background: none; }
-.stat[aria-disabled="true"]:not(.chosen) b { font-weight: 500; color: var(--text-muted); }
+/* The Bottle Caps in the bag, and the chart that they go to. bottle-caps.js draws it, twice
+   as large as its canvas. Each corner has its words outside of the line. */
+:is(#use-cap, .caps > *) { display: flex; align-items: center; gap: 7px; }
+:is(#use-cap, .caps) img, .cap-flying { width: 30px; height: 28px; image-rendering: pixelated; }
+:is(#use-cap, .caps) span { display: none; }  /* Their names, for when sprites are hidden */
+:is(#use-cap, .caps) b { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-bright); }
+#cap-picker > * { width: min-content; overflow: hidden auto; scrollbar-width: none; }
+#cap-picker > *::-webkit-scrollbar { display: none; }
+#cap-picker[open] ~ #confirm > * { width: min(100%, 396px); }  /* As wide as the pop-up under it */
+#cap-picker h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; overflow-wrap: anywhere; }
+#cap-picker header button { flex: none; }
+.cap-chart { position: relative; flex: none; width: 358px; height: 414px; margin: 4px -9px 0; }
+.cap-chart canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.cap-chart > img { position: absolute; max-width: none; image-rendering: pixelated; pointer-events: none; }
+.cap-chart .cap-flying { top: -14px; left: -15px; }
+.cap-corner { position: absolute; width: 102px; padding: 3px 6px 4px; font-size: 0.94rem; line-height: 1.25; text-align: center; overflow-wrap: anywhere; color: var(--value); transform: translateX(-50%); }
+/* The name is beside the shape, and the number on its other side. */
+.cap-corner.above { display: flex; flex-direction: column-reverse; align-items: center; transform: translate(-50%, -100%); }
+.cap-corner:not(.told) b { visibility: hidden; }
+.cap-corner b { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 1.06rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text-bright); }
+.cap-corner b :last-child { color: var(--hp); }
+.cap-corner:not(.aimed) b :not(:first-child) { display: none; }
+#cap-picker [data-stat]:disabled { pointer-events: none; }
+.cap-corner:disabled { color: var(--text-main); }
+.caps { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 8px; }
+.caps button { min-height: 38px; padding: 0 12px 0 9px; }
+.caps .none > * { opacity: 0.4; }
 
 /* Without sprites */
 .ankimon-sprites-hidden :is(#pc-lock img, .mon .picture, #empty img, #pc-picture, .evo-tile, .evo-choice .picture, .item img, #held-item img) { display: none; }
+.ankimon-sprites-hidden :is(#use-cap, .caps, .cap-chart) img { display: none; }
+.ankimon-sprites-hidden :is(#use-cap, .caps) span { display: block; }
+.ankimon-sprites-hidden #use-cap { padding-left: 10px; }
+.ankimon-sprites-hidden #use-cap b { display: none; }  /* Both don't fit beside the name of the chart. */
+.ankimon-sprites-hidden #chart-choice { width: 100px; }
 .ankimon-sprites-hidden .evo-choice { justify-content: center; min-height: 84px; }
 .ankimon-sprites-hidden .evo-tree .evo-stage b { grid-column: 2; margin-left: 0; }
 .ankimon-sprites-hidden { --rows: 7; }  /* Lower tiles */
@@ -556,7 +575,6 @@ button.evo { --step: 4px; min-width: 0; text-align: inherit; }
     #evolution-picker > * { padding: 12px 14px 14px; }
     #evolution-list { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
     .evo-choice { min-height: 0; padding: 6px 4px 8px; }
-    .stat { gap: 8px; }  /* For the longest names, which are German */
     .evo-choice .picture, .evo-choice img { width: 72px; height: 72px; }
     .search-container { width: 44%; }
     #panel .current .px-name::before { left: -11px; }
