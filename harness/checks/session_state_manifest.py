@@ -136,6 +136,7 @@ STATE = {
     "Ankimon.pyobj.error_handler:_quitting": (PROCESS, "set once on QApplication.aboutToQuit for the Anki process"),
     "Ankimon.pyobj.error_handler:_profile_closing": (PROFILE, "on_profile_did_open"),
     "Ankimon.pyobj.error_handler:_profile_close_pending": (PROFILE, "on_profile_did_open"),
+    "Ankimon.pyobj.error_handler:_profile_close_started_at": (PROFILE, "on_profile_did_open"),
     "Ankimon.menu_buttons:game_menu": (PROCESS, _QT),
     "Ankimon.menu_buttons:profile_menu": (PROCESS, _QT),
     "Ankimon.functions.encounter_persistence:_revision": (PROCESS, "an identity marker compared with `is`; holds no save data"),

@@ -321,6 +321,8 @@ def test_cancelled_profile_close_restores_error_dialogs(monkeypatch, qapp):
         dialog.close()
 
     monkeypatch.setattr(QtWidgets.QDialog, "exec", fake_exec)
+    clock = [100.0]
+    monkeypatch.setattr(handler, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     events.enable(sink=seen.append)
     prompt = None
     try:
@@ -331,11 +333,23 @@ def test_cancelled_profile_close_restores_error_dialogs(monkeypatch, qapp):
         )
         assert opened == []
 
-        # While Anki's Discard / Keep editing modal is open, still suppressed.
+        # After the event loop turns, still suppressed during the grace period
+        # even while mw is visible/enabled with an open collection and no modal
+        # (e.g. while Anki waits asynchronously for an editor save).
+        qapp.processEvents()
+        handler.show_warning_with_traceback(
+            exception=ValueError("async-save"), message="During async editor save"
+        )
+        assert opened == []
+        assert handler._profile_closing is True
+
+        # While Anki's Discard / Keep editing modal is open, still suppressed
+        # even after the grace period elapses.
         prompt = QtWidgets.QMessageBox(host)
         prompt.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
         prompt.open()
         qapp.processEvents()
+        clock[0] += handler._PROFILE_CLOSE_GRACE_SECONDS + 0.1
         handler.show_warning_with_traceback(
             exception=ValueError("prompt-open"), message="During discard prompt"
         )
@@ -351,10 +365,12 @@ def test_cancelled_profile_close_restores_error_dialogs(monkeypatch, qapp):
         assert len(opened) == 1
         assert handler._profile_closing is False
 
-        # A real close disables mw (before_sync), hides mw, or clears mw.col.
+        # A real close disables mw (before_sync), hides mw, or clears mw.col,
+        # and stays suppressed even after the grace period expires.
         handler.on_profile_will_close()
         host.setEnabled(False)
         qapp.processEvents()
+        clock[0] += handler._PROFILE_CLOSE_GRACE_SECONDS + 0.1
         handler.show_warning_with_traceback(
             exception=ValueError("real-close-disabled"), message="Disabled during close"
         )
@@ -374,7 +390,7 @@ def test_cancelled_profile_close_restores_error_dialogs(monkeypatch, qapp):
         )
         assert len(opened) == 1
 
-        assert sum(ev.get("type") == "error" for ev in seen) == 6
+        assert sum(ev.get("type") == "error" for ev in seen) == 7
     finally:
         if prompt is not None:
             prompt.close()
