@@ -127,7 +127,7 @@
     let overlayObserver = null;
 
     const hasVisibleColor = (color) =>
-      Boolean(color && color !== "transparent" && !/rgba?\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(color));
+      Boolean(color && color !== "transparent" && !/^rgba\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(color));
 
     const isVisuallyPainted = (el, style) => {
       if (PAINTED_TAGS.has(el.tagName)) return true;
@@ -280,21 +280,21 @@
         const hidden = style.visibility === "hidden" || style.visibility === "collapse";
         const isCandidate = pos === "fixed" || inTransparentFixed;
 
+        let paintedCandidate = false;
         if (isCandidate && style.pointerEvents !== "none") {
-          const painted = isVisuallyPainted(el, style);
-          if (painted) {
-            if (!hidden) {
-              const rect = clampVisibleRect(el.getBoundingClientRect());
-              if (rect) recordOverlay(rect);
-            }
-            continue;
+          paintedCandidate = isVisuallyPainted(el, style);
+          if (paintedCandidate) {
+            if (hidden) continue;
+            const rect = clampVisibleRect(el.getBoundingClientRect());
+            if (rect && recordOverlay(rect)) continue;
+          } else {
+            const union = collectPaintedUnion(el);
+            if (union && recordOverlay(union)) continue;
           }
-          const union = collectPaintedUnion(el);
-          if (union && recordOverlay(union)) continue;
         }
 
         if (el.tagName === "SVG" || el.tagName === "svg") continue;
-        const passTransparentFixed = inTransparentFixed || pos === "fixed";
+        const passTransparentFixed = !paintedCandidate && (inTransparentFixed || pos === "fixed");
         if (el.shadowRoot) {
           for (const child of el.shadowRoot.children) stack.push([child, passTransparentFixed]);
         }
